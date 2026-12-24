@@ -1,13 +1,14 @@
 # Escape analysis and RC traffic: the borrow-sandwich prototype, and the stack-allocation design
 
-Item 20's Allocation-and-RC lever, prototype phase: "paired increment/decrement
+The Allocation-and-RC lever: "paired increment/decrement
 elision and a local-value (borrow) analysis; escape analysis that
 stack-allocates non-escaping structs, tuples and enums". This note carries the
-survey of where the RC traffic is today, the landed prototype (the
+survey of where the RC traffic is today, the prototype (the
 borrow-sandwich pass, `packages/compiler/src/rcborrow.ts`), its measured
 kernels (`lab/results/escape-proto.json`), and the design for the stack
-allocation half — which is NOT built here; it names the exact emitter hooks
-the follow-up lane implements.
+allocation half — which is NOT built here; it names the exact emitter hooks,
+and the built half's route is the narrower scalar replacement
+(`lab/notes/escape.md`).
 
 ## Survey: how allocations are refcounted today, and which pairs are already folded
 
@@ -52,7 +53,7 @@ zero-heap law in rc.ts — so "stack-allocating tuples" is already the emitted
 reality for scalar tuples; the lever's remaining substance is structs and
 boxed enums.)
 
-## The landed prototype: the borrow-sandwich pass
+## The prototype: the borrow-sandwich pass
 
 `elideBorrowSandwiches` (rcborrow.ts, wired between `coalesceTempLocals` and
 `verifyRcBalance`): per flat instruction list, find `dup t, x ... drop t`
@@ -146,7 +147,8 @@ probe at 0.
    and the verifier balances it; `borrowArgs: true` call sites skip the
    consumption and the emitter's slot zeroing. The work is the analysis and
    the call-site/param rewrite pre-rc-insert, AFTER tailrec (whose bail
-   reads `borrowedRecv`) — no emitter change. Follow-up lane material.
+   reads `borrowedRecv`) — no emitter change; the analysis and the
+   call-site/param rewrite are the work.
 2. **dupReg field copies out of surviving containers** (20-option-struct):
    moving a payload out needs the dying-container move — the drop walk must
    skip a nulled field — an emitter/runtime-adjacent change, refused here.
@@ -156,16 +158,15 @@ probe at 0.
 
 ## Design: stack allocation for non-escaping structs and enums
 
-(The design below was named but NOT built by that prototype lane. The lane
-that landed this half chose a narrower route — scalar replacement into frame
+(The design below was named but NOT built here. The built half chose a
+narrower route — scalar replacement into frame
 slots, `packages/compiler/src/escape.ts`, no shadow stack and no emitter
 change — and its story, measurement and widening path live in
 `lab/notes/escape.md`. The shadow-stack hooks below remain the route for
 shapes that need a real address to exist.)
 
-The qualification analysis is IR-level (the lane this note belongs to owns
-it); the emission needs hooks in `wasm/emit.ts` and the runtime bodies —
-named here, not implemented (the emitter split is in flight on another lane).
+The qualification analysis is IR-level; the emission needs hooks in
+`wasm/emit.ts` and the runtime bodies — named here, not implemented.
 
 ### What qualifies (the escape analysis, conservative cut)
 
@@ -254,10 +255,10 @@ One wasm global and two inline sequences:
   removed header traffic, not bytes. A second cut may pack the payload at
   +0 and save the 12 B header per object (the fine-band note's 24/32 B
   classes then shrink 12 B) — that variant needs a parallel set of field
-  offsets per type and is explicitly follow-up work, not part of the first
-  landing.
+  offsets per type and is explicitly a second-cut variant, not part of the
+  first.
 
-### What the follow-up lane implements, in order
+### What the stack-allocation half needs, in order
 
 1. The qualification pass (IR, pre-rc-insert, post-inliner) + the balance
    verifier's rule for qualified slots (a qualified `drop` is a no-op

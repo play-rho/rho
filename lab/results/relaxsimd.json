@@ -1238,7 +1238,7 @@
     "tests/syntax/v128.rho"
    ],
    "cfg_simd_pairs_outside_std_simd": [],
-   "capabilities_page_named_pairs": "docs/capabilities.md names graphics/image's copyRow16/addPrevRow16 and nn's kernels as the worked cfg(simd)/cfg(not(simd)) pairs — stage-8 platform-library units that are NOT landed; no std kernel today calls a V128 method outside std/simd's own wrappers"
+   "capabilities_page_named_pairs": "docs/capabilities.md names graphics/image's copyRow16/addPrevRow16 and nn's kernels as the worked cfg(simd)/cfg(not(simd)) pairs — stage-8 platform-library units that are NOT built; no std kernel today calls a V128 method outside std/simd's own wrappers"
   },
   "per_op_gain": {
    "madd_nmadd_x4": "the only instruction-count lever (mul+add pair -> one instruction); the delta leg measured NO win on this machine (ratio > 1, churn-guarded, stable across two load regimes) — and its answer is CPU-shape-dependent by spec",
@@ -1247,7 +1247,7 @@
    "swizzle_laneselect_q15mulr": "1:1 swaps for core siblings; none of the three has a wrapper in std/simd's surface today",
    "dot_x2": "the only genuinely NEW computation class (8-bit dot products with no core sibling); a scalar-loop win for a future nn/dsp unit, of which none exists in std today"
   },
-  "verdict": "no std kernel would clear a measurable delta today: the units the capabilities page names as simd consumers are not landed, the one throughput lever (madd) measured no win, and the dot class has no consumer; the tier has nothing to ship"
+  "verdict": "no std kernel would clear a measurable delta today: the units the capabilities page names as simd consumers are not built, the one throughput lever (madd) measured no win, and the dot class has no consumer; the tier has nothing to ship"
  },
  "verdict": {
   "relaxed_ops_agree": 20,

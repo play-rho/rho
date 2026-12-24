@@ -299,7 +299,7 @@
    }
   },
   "after": {
-   "provenance": "dist at the lane's merged tip (master 4f5e07df1 merged; lane commit series 906755f31+) vs the committed baseline copy \u2014 the pre-merge after run (load 182-132) read the same verdicts: identity x4, widekept wall min 25.8 vs 0.9 ms, cap 73 vs 31 MB",
+   "provenance": "dist at the merged tip (master 4f5e07df1) vs the committed baseline copy \u2014 the pre-merge after run (load 182-132) read the same verdicts: identity x4, widekept wall min 25.8 vs 0.9 ms, cap 73 vs 31 MB",
    "machine": {
     "takenAt": "2026-12-23T20:45:10.276Z",
     "stage": "after-merged",

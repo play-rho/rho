@@ -937,7 +937,7 @@ async function measure({ out, force }) {
 
     // Sizes are facts, recorded once: the project does not chase them.
     const sizes = {
-      note: "measured facts, not targets — no lever in this lane aims at a byte column",
+      note: "measured facts, not targets — no lever in this record aims at a byte column",
       lib_wasm_bytes: wasmBytes.length,
       lib_glue_js_bytes: Buffer.byteLength(glueText),
       lib_dts_bytes: readFileSync(join(baseDir, "convertlib.d.ts")).length,
@@ -1251,7 +1251,7 @@ function budgetsFromMeasured({ nodeCold, chromeCold, boundary, kernel, allowMiss
   }
   return {
     derived_from:
-      "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take lands quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
+      "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take supplies quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
     multipliers: BUDGET_MULTIPLIERS,
     first_call_note: "first-call walls are one-shot samples and carry no budget — the record keeps them as facts",
     checks,

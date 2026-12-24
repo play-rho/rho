@@ -1,7 +1,7 @@
 {
   "record": "rcborrow A/B: the paired increment/decrement elision and the read-only user call (rcborrow.ts), each measured through its own off switch — one compiler, both sides",
   "date": "2026-12-21T20:37:34.235Z",
-  "lever": "the borrow-sandwich pass landed default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
+  "lever": "the borrow-sandwich pass is default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
   "method": "House timing per leg: 3 warm-ups, min of 9 timed runs in one process, 5-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and 3 rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.",
   "machine": {
     "node": "v26.15.0",
@@ -12,7 +12,7 @@
     "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
   },
   "switch": "compile(source, { lever: false }) keeps rc-insert's full read discipline (the lever is borrowSandwichOpt or readOnlyCallOpt per kernel); the default build runs both passes (the off-build pins ride packages/compiler/test/rcborrow.test.ts and mut-methods.test.ts)",
-  "verification": "2026-12-22, lane-recv59 after the master merge (aggregate constants, diagnostics families, leak-fail default): `node lab/rcborrow-ab.mjs --smoke` reproduced every kernel's dup/drop counts exactly on both sides — the module bytes moved only by the const pool's landing (report@4M off 4521->4710, on 4463->4652; json@8MiB off 57982->58226, on 57234->57478), never by this pass. The walls above stand as recorded (load-noted); re-run the harness on a quiet machine for fresh ratios",
+  "verification": "2026-12-22, on the tree past the master merge (aggregate constants, diagnostics families, leak-fail default): `node lab/rcborrow-ab.mjs --smoke` reproduced every kernel's dup/drop counts exactly on both sides — the module bytes moved only by the const pool (report@4M off 4521->4710, on 4463->4652; json@8MiB off 57982->58226, on 57234->57478), never by this pass. The walls above stand as recorded (load-noted); re-run the harness on a quiet machine for fresh ratios",
   "static_traffic_final_ir": {
     "note": "whole-module dup/drop/dupReg counts, off -> on, the elision's direct evidence (compile-only legs; balance verifier green on both sides); each kernel's lever names the switch measured",
     "per_kernel": {

@@ -27,7 +27,7 @@
     "invocation": "whole-process wall of `wasmtime run <module.wasm>` (baseline) and `wasmtime -W function-references=y run <module.wasm>` (flavor), min-of-15 interleaved rounds after 3 warm-ups — the ABI's native recipe pins the plain invocation with no flags, so the baseline column is the contract flavor and the flag column is what a function-references wouldmtime would run",
     "validity": [
       "stdout bytes, exit status and stderr equal across flavors per kernel per round (asserted; a checksum whose low byte sits outside wasmtime's accepted proc_exit window lands in the documented crash-class — both flavors identically)",
-      "the flavor module under the PLAIN invocation is refused (the probe above names the error) — the reason this lane lands the measurement + design, not the emitter change"
+      "the flavor module under the PLAIN invocation is refused (the probe above names the error) — the reason this record carries the measurement + design, not an emitter change"
     ]
   },
   "walls": {

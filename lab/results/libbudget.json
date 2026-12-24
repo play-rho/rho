@@ -82,7 +82,7 @@
     }
   ],
   "sizes": {
-    "note": "measured facts, not targets — no lever in this lane aims at a byte column",
+    "note": "measured facts, not targets — no lever in this record aims at a byte column",
     "lib_wasm_bytes": 7821,
     "lib_glue_js_bytes": 29411,
     "lib_dts_bytes": 4413,
@@ -596,7 +596,7 @@
     }
   },
   "budgets": {
-    "derived_from": "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take lands quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
+    "derived_from": "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take supplies quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
     "multipliers": {
       "wall": 3,
       "perCallNs": 5,

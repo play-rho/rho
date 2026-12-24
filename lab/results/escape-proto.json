@@ -1,6 +1,6 @@
 {
   "date": "2026-12-20",
-  "lever": "item 20's Allocation and RC row — paired increment/decrement elision (borrow-sandwich pass), prototype phase",
+  "lever": "paired increment/decrement elision (the borrow-sandwich pass)",
   "pass": "elideBorrowSandwiches (packages/compiler/src/rcborrow.ts), wired between coalesceTempLocals and verifyRcBalance",
   "machine": {
     "node": "v26.15.0",

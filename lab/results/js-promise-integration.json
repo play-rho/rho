@@ -1,5 +1,5 @@
 {
-  "record": "the js-promise-integration tier's evaluation record — what the async wave landed WITHOUT the tier, what the tier itself would buy, and the triggers for its next evaluation (written when the async face landed, against the tier table's reserved row)",
+  "record": "the js-promise-integration tier's evaluation record — what the async surface answers WITHOUT the tier, what the tier itself would buy, and the triggers for its next evaluation (written against the tier table's reserved row)",
   "date": "2026-12-24",
   "status": "deferred",
   "tier": {
@@ -8,7 +8,7 @@
     "engine_floors": { "chrome": 137, "firefox": 153, "safari": 27, "node": 26, "deno": "2.3.2", "wasmtime": null },
     "probe": "none — the tier is import-shaped, so validation cannot see it on today's engines; the engine answers at instantiate"
   },
-  "landed_without_the_tier": {
+  "answered_without_the_tier": {
     "completion_form": "the async extern's call returns at once and delivers Result[T, JsError] to the completion closure on the host's turn (the re-entrancy law: never inside a rho frame); the raw protocol is the trailing-i32 ticket plus one rho_async_resolve$<ordinal> export per extern, keyed by the section's async-imports record",
     "await_state_machine": "async fn + await lowers to a state machine (one heap frame per source fn, the locals spilled to it, each await a resume point kept alive by the delivery closure's capture), under the RC balance checker and the leak check",
     "exported_promise_face": "an exported async fn answers the frame pointer; rho_async_watch$<ordinal>(frame, ticket) installs the done closure; the machine's completion calls the module's rho_async_done$<ordinal> import with the answer — the Promise settles on the host's turn; the async-exports record (13) keys the face; the Promise-face set is scalars, string and unit (E0251 names it)",

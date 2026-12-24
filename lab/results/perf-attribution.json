@@ -203,6 +203,6 @@
   "cross_check_notes": {
     "mandel_fnv": "mandel 1.03x and fnv 1.23x are consistent with this attribution: both are genuinely serial-chain-bound (f64 iteration chain, hash chain), where rho and rust pay the same latency floor and instruction-count differences hide; fir's chain is load-fed (fast on M4) and luma's fill chain is breakable by exact integer reassociation, which is why instruction overhead shows up only there",
     "v8_semantics": "V8 executes every probe bit-identically to wasmtime 40.0.0 (checksums compared), including the serial FP chains; Liftoff and TurboFan timings are identical on the chain probes, so no V8 transform is involved",
-    "bounds_checks": "rho's emitted fir/luma inner loops contain zero bounds checks (the interval elision pass landed); LLVM still keeps 7.5 ops/tap of compares in fir and 12 ops/pixel in luma - this is a rho advantage already banked"
+    "bounds_checks": "rho's emitted fir/luma inner loops contain zero bounds checks (the interval elision pass is in); LLVM still keeps 7.5 ops/tap of compares in fir and 12 ops/pixel in luma - this is a rho advantage already banked"
   }
 }

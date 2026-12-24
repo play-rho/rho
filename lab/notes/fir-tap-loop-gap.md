@@ -46,14 +46,11 @@ Net emitted shape for the tap loop's group body: 38 ops / 2 taps (was 46):
 condition 5, two taps x 10 (load cs, load xs, mul, get acc, add, set acc),
 counter 4, TWO walker bumps 8, br 1. Module bytes 4953 -> 4875.
 
-## Two reverted transforms — re-landed (2026-12-19)
+## Two transforms on the current pass architecture
 
-The first cut with all four transforms measured 128.5 KB of compiler.js
-gzip, and the site's bundle was pinned below 128 KB at the time, so the
-two smallest transforms came back out to get under that pin. The revert
-reason is retired: module size is not a goal, so both transforms below
-are re-landed on the current pass architecture (the const-at-use reader
-index and the frozen-copy law's strength resolve landed since), with the
+Module size is not a goal, so both transforms below ride
+the current pass architecture (the const-at-use reader
+index and the frozen-copy law's strength resolve included), with the
 unsound-shape laws encoded in the plan scan itself.
 
 1. **Accumulator-chain fusion** (skipStore + producer-less skipGet pairs):
@@ -80,8 +77,8 @@ unsound-shape laws encoded in the plan scan itself.
    opt/condinvert-nan-refused pins the loop answering zero trips, where a
    wrongly inverted lt would spin).
 
-Re-landing measurements (the fir tap loop is now FULLY unrolled — the
-constant-trip unroll dissolved the inner 32-tap loop into straight-line
+The current-architecture measurements (the fir tap loop is FULLY unrolled —
+the constant-trip unroll dissolves the inner 32-tap loop into straight-line
 copies — so the chain is 32 members per sample loop, 31 fused boundaries):
 
 | Kernel | module bytes | emitted ops | per-loop |
@@ -99,14 +96,13 @@ checksums are bit-identical pre/post (fir 140155835816922, luma 32895964
 and mandel 1562711 against the JS oracles at the small sizes; fnv's
 printed digest identical pre/post). Compiler bundle bytes recorded as a
 fact, never a goal: the site's compiler.js grows 202344 -> 203391 gzip
-(+1047 B — the span-law machinery costs more than the first cut's
-discovery-only scan, whose revert message priced the pair at ~534 B).
+(+1047 B — the span-law machinery costs more than a discovery-only
+scan of the pair, priced at ~534 B).
 Compile CPU on the 4-kernel battery is within contention noise
 (interleaved A/B min-of-3 ~38 ms before, ~37-47 ms after).
 
-**Forensic correction to the record**: the first cut's commit message said
-both unsound shapes were "found and refused before landing", but the code
-that shipped encoded neither. Rebuilding the pre-revert tree and running
+**Forensic correction to the record**: the reverted cut encoded neither
+refusal its claim promised. Rebuilding the pre-revert tree and running
 the shapes through it: the transfer shape MISCOMPILED (`a += 2; s += a`
 over 7 trips answered 14 — a stale `a` — where the spelling demands 56),
 and the interleaved shape never formed in that tree (no unroll fired on
@@ -133,9 +129,10 @@ an instruction-count one. The cheap wins are spent; the next fir lever is
 compiler scheduling quality (or an f32 element slot, which changes the
 representation, not the chain).
 
-**Postscript (2026-12-23, todo 97's probe):** the scheduling lever above
-was measured and answered no-go — the acc-chain fusion and walker sharing
-of this note's re-landing had already spent it (fir's rho ÷ Rust is 0.60
+**The scheduling answer:** the lever above
+measures no-go (`lab/notes/fir-scheduling-probe.md`) — the acc-chain fusion
+and walker sharing
+of this note's transforms had already spent it (fir's rho ÷ Rust is 0.60
 in the 2026-12-19 baseline), and the hand-scheduled tap loop
 (`lab/notes/fir-scheduling-probe.md`) holds ratio 1.000 at every scheduling
 depth on V8 default, V8 Liftoff-locked and wasmtime. The 224-instruction

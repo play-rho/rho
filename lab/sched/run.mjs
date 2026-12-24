@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * The instruction-scheduling probe (todo item 97's mandated first step).
+ * The instruction-scheduling probe.
  *
  * The fir tap loop's remaining gap was attributed to codegen scheduling
  * quality (`lab/notes/fir-tap-loop-gap.md`): "the next fir lever is compiler
- * scheduling quality". Before the item's pass is written, this probe answers
+ * scheduling quality". The probe answers
  * the lever's worth question with a HAND-SCHEDULED fir: the tap loop is
  * fully unrolled into a straight-line stream of 32 tap groups inside the
  * sample-loop body, and the probe reorders that emitted instruction list the
@@ -21,7 +21,7 @@
  * MEDIAN paired round ratio (variant-min / base-min inside one round) AND
  * its floor ratio (floor-of-round-mins against base's floor) are both
  * <= 0.97 — a sustained >= 3% kernel win on both estimators; otherwise
- * NO-GO and the item closes on the record. Absolute walls are not claims:
+ * NO-GO and the question closes on the record. Absolute walls are not claims:
  * the machine runs under parallel load and every number rides the
  * paired-ratio interleave law, with the calibration kernel read once per
  * round and its ratio recorded beside (the walls re-take owes this record
@@ -370,7 +370,7 @@ const go = best.median <= 0.97 && best.floor <= 0.97;
 
 // --- The wasmtime leg (optional) -------------------------------------------------
 //
-// The item's premise names wasmtime's tier alongside V8's baseline: unlike V8
+// The probe's premise names wasmtime's tier alongside V8's baseline: unlike V8
 // (which OSRs hot loops to TurboFan, its own scheduler), the wasmtime CLI runs
 // the emitted order as-is through its single optimizing tier. The leg spawns
 // the CLI per run (process start and engine compile are inside the wall —
@@ -460,9 +460,9 @@ if (args.values.wasmtime) {
 const record = {
   date: new Date().toISOString().slice(0, 10),
   machine: `${os.type()} ${os.arch()} (${os.cpus().length} cores)`,
-  item: "todo 97 — instruction scheduling: the mandated hand-scheduled fir probe",
+  probe: "instruction scheduling: the mandated hand-scheduled fir probe",
   method: `The tap stream (32 fully-unrolled groups) of fir's sample loop is reordered at depth D in {${DEPTHS.join(", ")}}: each tap's two element loads move D groups ahead of their mul/add consumers. ${WARMUP_ROUNDS} interleaved warm-up rounds, then ${ROUNDS} timed rounds; every round rotates the module order and reads the calibration kernel, and each module's round sample is the MIN of ${RUNS_PER_MODULE} runs (load only inflates a reading; the min is the house estimator under churn). The claim is the MEDIAN paired round ratio (variant-min/base-min inside one round), with the floor ratio (floor-of-round-mins against base's floor) as the best-case bound and the round-ratio spread naming the window's churn. The fill-share isolate (taps=1) attributes the non-tap share of the wall.`,
-  verdict_rule: `GO when the best variant's median paired round ratio <= 0.97 AND its floor ratio <= 0.97 (a sustained >= 3% kernel win on both estimators); else NO-GO and item 97 closes on this record.`,
+  verdict_rule: `GO when the best variant's median paired round ratio <= 0.97 AND its floor ratio <= 0.97 (a sustained >= 3% kernel win on both estimators); else NO-GO and the question closes on this record.`,
   verdict: go ? "GO" : "NO-GO",
   best_variant: best.name,
   best_median_ratio: best.median,

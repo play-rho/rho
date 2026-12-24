@@ -21,7 +21,7 @@
       "checksum": "5399970000"
     },
     "after": {
-      "commit": "lane-strhash20",
+      "commit": "the working tree with the eight-bytes-a-step hash change",
       "hash": "eight-bytes-a-step xxhash64-style, control-byte group scan",
       "bestMs": 8.166,
       "moduleBytes": 7350,

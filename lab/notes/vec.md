@@ -1,12 +1,12 @@
-# Vectorization: the engine prize probe, the landed pass, and the numbers
+# Vectorization: the engine prize probe, the compiler pass, and the numbers
 
-Item 20's Codegen row: an auto-vectorizer for alias-free element-wise loops
-over `Array[f32]`/`Array[i32]`. Prototype-first with a hard go/no-go, per the
-todo's own law ("auto-vectorizing loops whose aliasing is unknown" stays in
-the not-to-do list; the BASELINE simd tier is the riding surface). This note
+An auto-vectorizer for alias-free element-wise loops
+over `Array[f32]`/`Array[i32]`. Prototype-first with a hard go/no-go —
+"auto-vectorizing loops whose aliasing is unknown" stays in
+the not-to-do list; the BASELINE simd tier is the riding surface. This note
 carries the engine probe (`lab/results/vec-prize.json`, the harness
-`lab/vec-ab.mjs --mode=hand`), the landed pass (`packages/compiler/src/vec.ts`),
-and the landed A/B (`lab/results/vec-autovec.json`, `lab/vec-ab.mjs
+`lab/vec-ab.mjs --mode=hand`), the compiler pass (`packages/compiler/src/vec.ts`),
+and the A/B (`lab/results/vec-autovec.json`, `lab/vec-ab.mjs
 --mode=autovec`). All walls ride a 10-lane machine; only within-record ratios
 are claims and every record carries its load note and churn guards.
 
@@ -25,14 +25,14 @@ exact).
 
 Findings (two runs, both on the loaded shared machine — the first at loadavg
 60 with the pre-base-subtraction harness, the committed re-take at loadavg
-148 whose kernel-only ratios are the reading; every landed-shape big leg is
+148 whose kernel-only ratios are the reading; every promoted-shape big leg is
 churn-clean in the re-take, the flagged legs are named below):
 
 - The scalar loop does NOT auto-tier to SIMD anywhere. V8's TurboFan compiles
   the scalar element-wise loop to per-element loads/adds/stores (the kernel
   moves ~1.1 ns/element at 4M — exactly the scalar op count), and wasmtime's
-  Liftoff never optimizes at all. The TurboFan-reality question the lane
-  started with is answered: the prize is real on both engines, not an engine
+  Liftoff never optimizes at all. The TurboFan-reality question is
+  answered: the prize is real on both engines, not an engine
   artifact.
 - The kernel-only simd/scalar ratios on the big element-wise kernels (4M/1M
   elements, 24-48 in-main reps): V8 0.393-0.563 (1.78-2.55x), wasmtime
@@ -41,14 +41,14 @@ churn-clean in the re-take, the flagged legs are named below):
   compressed by the spawn's startup and the fill/checksum dilution the base
   subtraction removes).
 - The small sizes (16/256/257 elements, L1-resident, high rep counts) are the
-  BIGGEST relative wins, not the epilogue-cost losses the todo feared:
+  BIGGEST relative wins, not the epilogue-cost losses a small-size reading predicts:
   1.15-11.4x on both engines — they are instruction-issue-bound, and 4-wide
   cuts the per-element instruction count 4x. No small config regresses.
 - The bytes shapes win hardest (xor at 4M: 6.1x V8 / 5.2x wasmtime
   kernel-only).
 - The re-take's churn-BAD legs (bytesxor-4m, f32add-256 scalar, f32add-16
   scalar, f32add-257 simd, i32add-256 simd, bytesxor-256 scalar) are the
-  machine's load swings, not the measurement's: the four LANDED shapes' big
+  machine's load swings, not the measurement's: the four promoted shapes' big
   legs (f32add/f32wide/i32add/f32scale at 4M) are all churn-clean, and the
   flagged small legs show no regression either way. A quiet re-take rides the
   walls-retake machinery.
@@ -57,7 +57,7 @@ Verdict: GO. The engine win is real on both engines, far outside the 0.94-1.06
 control band, and the hand shape itself is not already reaching the same speed
 anywhere.
 
-## 2. The landed pass
+## 2. The compiler pass
 
 `vectorizeElementwiseLoops` (`packages/compiler/src/vec.ts`), wired after
 `unswitchInvariantLoops`, before `unrollCountingLoops` and rc-insert; it runs
@@ -117,7 +117,7 @@ exactness — the 1..257 sweep (every odd size drives the scalar tail) for the
 f32 add/wide and i32 add/bitwise bodies, in-program and across separate
 compilations, leak-free, bit-identical.
 
-## 3. The landed A/B
+## 3. The A/B
 
 `lab/results/vec-autovec.json` (`lab/vec-ab.mjs --mode=autovec`): the same
 scalar element-wise kernel compiled twice by this compiler — the len-bound
@@ -151,11 +151,11 @@ the const-bound spelling) are most of the gap, the 4-wide arithmetic the rest.
   (kernel-only 1.57-2.55x on the big shapes; its window checks stay). A hand
   writer who spells `loadF32x4Unchecked` — claiming the same proof the pass
   derives — reaches the pass's numbers. The pass's output is faster than the
-  idiomatic shape because its proof lets it drop the checks: the landed A/B
+  idiomatic shape because its proof lets it drop the checks: the A/B
   runs the same shapes 5.7-10x over the scalar twin.
 - The wasmtime spawn walls carry ~5.5-19 ms of process startup (recorded);
   the kernel-only ratios are the engine's answer.
-- The todo's small-size fear is refuted: the epilogue's scalar tail costs
+- The small-size fear is refuted: the epilogue's scalar tail costs
   nothing measurable — the small shapes are the biggest relative wins.
 - Bytes vectorization never fires on push-built Bytes in v1 (the build law
   has no Bytes shape); a Bytes param receiver's in-place xor fires.
@@ -171,7 +171,7 @@ the const-bound spelling) are most of the gap, the 4-wide arithmetic the rest.
   them) would let the two-parameter library shape fire.
 - A horizontal add in the tier's vocabulary would open reductions.
 
-## 6. The widened ops (the item-96 remainder)
+## 6. The widened ops
 
 Once the std/simd surface carried the full family set, the pass's own op
 vocabulary was the remainder: the shifts and the rounding family the
@@ -196,9 +196,9 @@ it rides, `packages/compiler/src/vec.ts`'s THE WIDENED OPS paragraph):
   UNMASKED WORDS (the scalar twin answered 4464, the vectorized loop 70000 —
   the divergence the pin holds); and a shift count that is the counter or
   any per-iteration operand refuses (no varying-lane shape exists).
-- The scanned stretch admits `rho_array_get8f` now — its set twin was
-  listed and its get twin was not, and one earlier Array[f64] loop silently
-  kept every later candidate in the function scalar.
+- The scanned stretch admits `rho_array_get8f`: the stretch's law is
+  completeness — a missing get or set twin silently keeps every later
+  candidate in the function scalar.
 
 The A/B (`lab/results/vec-widened.json`, harness `lab/vec-widened-ab.mjs`,
 the era-free vec-autovec shape at load 1m ~32/28 under the 120 bar,

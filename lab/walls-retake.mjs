@@ -50,8 +50,9 @@
  * per record and headline, and `lab/notes/walls-retake-<date>.md.skeleton`
  * is written — headers, the table, and TODO markers for the narrative. It is
  * a skeleton by construction: this script cannot take quiet numbers on a
- * loaded machine, and the committed skeleton in lab/notes/ is its no-run
- * state.
+ * loaded machine, so a written skeleton is an operator's worksheet, never a
+ * committed record; the quiet run promotes the refreshed records under
+ * `lab/results/walls-retake/` and the note beside them.
  *
  * Time is recorded, never asserted. The gate is the only hard wall check in
  * this file, and it refuses rather than passes.

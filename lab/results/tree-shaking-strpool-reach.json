@@ -4,13 +4,13 @@
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro",
     "os": "darwin arm64 25.2.0",
-    "note": "measured on the lane under a loaded machine; bytes are deterministic, load only moves wall time"
+    "note": "measured under a loaded machine; bytes are deterministic, load only moves wall time"
   },
   "item": "104",
   "sub_item": "1 — string-pool reachability (a dropped function's literals stop being emitted)",
   "counting_basis": "module bytes (EmitReport.moduleBytes, the finished wasm file) and data-section bytes (EmitReport.dataSectionBytes, id byte + size prefix + payload); the string pool's own weight rides stringPoolBytes (emitted) and stringPoolPruned (what the walk dropped)",
   "before": "commit a9fad0f0 (the base repair) — the whole pool emits whenever non-empty",
-  "after": "this lane's emit/strpool.ts walk — the kept functions' mentions root their entries, the kept entries emit in runs at their original offsets",
+  "after": "the emit/strpool.ts walk — the kept functions' mentions root their entries, the kept entries emit in runs at their original offsets",
   "fixtures": {
     "A_unused_import": {
       "source": "a two-unit project: main.rho imports lib; lib's pub hello() is called, its pub unusedFn() never is; each holds one distinct long literal",

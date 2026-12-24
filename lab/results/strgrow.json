@@ -306,7 +306,7 @@
    "identical": true
   }
  },
- "escape_rcborrow": "unchanged: this record's lane moves no compiler code (the law already landed in 926b2200), the escape-prize/escape-proto/escape-stack and rcborrow/rcidx-ab records' levers are untouched, and this build's claimcheck escape/rcborrow filters run GREEN=39 and GREEN=29, RED=0 \u2014 the allocation COUNTS never moved (the fill law reallocs once per class crossing, the same count the doubling law reallocs; only the block sizes moved, which is what the sweep pins)",
+ "escape_rcborrow": "unchanged: this record's lever moves no compiler code (the fill law already in place), the escape-prize/escape-proto/escape-stack and rcborrow/rcidx-ab records' levers are untouched, and this build's claimcheck escape/rcborrow filters run GREEN=39 and GREEN=29, RED=0 \u2014 the allocation COUNTS never moved (the fill law reallocs once per class crossing, the same count the doubling law reallocs; only the block sizes moved, which is what the sweep pins)",
  "guards": {
   "mem/str-grow-to-class-64k": "PAGECAP cap 7 pages: green on this build (peak 7 pages absolute; the before law lands 13)",
   "str-grow-to-class.test.ts": "22/22 \u2014 the six white-box tests re-derive the ENTIRE heap state from the class ladder at the boundary set",

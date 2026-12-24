@@ -1,12 +1,13 @@
 # Allocator size classes: the fine band, its refused first attempt, and the standing refusals
 
-## The fine band (landed)
+## The fine band
 
-The allocator before the fine band used 28 power-of-two size classes
-(16 B .. 2 GiB).
-Small heap objects — strings above all, whose request is `align8(20 + len)` and
-therefore hits every 8-aligned size — paid up to ~49% rounding waste at each
-class top (a 21-char string needs 41 B and got a 64 B block). The landed law:
+The pre-fine-band allocator's 28 power-of-two size classes
+(16 B .. 2 GiB)
+paid up to ~49% rounding waste at each
+class top for the small heap objects that hit every 8-aligned size — strings
+above all, whose request is `align8(20 + len)` (a 21-char string needs 41 B
+and got a 64 B block). The law:
 two-bit-granularity classes below 256 B (8-byte steps 16..56, 16-byte steps
 64..128, then 160/192/224), powers of two 256 B..32 MiB above — 32 classes,
 head table 3712..3840, drop-stack cells relocated into the reserved band at
@@ -47,7 +48,7 @@ zeroing/alignment check stays green.
 The fine band was first built while the `rho_str_concat_n` bug below was still
 present; every variant of it — with or without shared-helper calls for the
 class math, 28 or 32 classes, either drop-cell placement — corrupted the same
-repro. Its measured wins were the same as the landed lever's:
+repro. Its measured wins were the same as the fine band's:
 
 | Case | Before | After | Delta |
 |---|---|---|---|
@@ -117,7 +118,7 @@ allocator: the mismatch additionally needs `align8(20 + len)` to sit exactly
 on a power-of-two boundary plus a matching later request — never fired in the
 suite.)
 
-**The fix.** The accumulator holds the flag in bit 31 throughout: initialized
+**The flag law.** The accumulator holds the flag in bit 31 throughout: initialized
 to `STR_ASCII_FLAG`, the char piece shifts its `cp < 0x80` predicate into
 bit 31 before the AND; every other construction site already carried the flag
 form.
@@ -125,17 +126,17 @@ form.
 **Guards.** `tools/claimcheck.mjs` carries two claims for this lever:
 - `mem/reentry-reuse` (TWICE kind): `main()` runs twice on one instance; both
   runs must return the same value, end leak-free, and NOT grow linear memory
-  by one page. Red on the refused lever's state, green landed.
+  by one page. Red at the refused lever's state, green on the tree.
 - `mem/string-cap-word-law` (TWICE-LAW kind): the re-entry checks plus a
   white-box walk of the free-list head table asserting no listed block's class
   size reaches into a later listed block — RED with the flag re-broken
-  ("block listed at class 2 (32 B) reaches into block …"), green landed.
+  ("block listed at class 2 (32 B) reaches into block …"), green on the tree.
 
 **Module sizes recorded while the refused attempt was built** (for the
 record): the runtime additions cost ~1.2 KB of module bytes per program —
 `fir` went 4695 → 5885 B (tools/lab.test.mjs records the sizes). Sharing the
 class math as two cold-path runtime helpers brought every lab program's
-module back down (fir to the landed 4953 B).
+module back down (fir to 4953 B).
 
 ## REFUSED: empty-collection trims (array starter data, lazy map table) — no beneficiary
 
