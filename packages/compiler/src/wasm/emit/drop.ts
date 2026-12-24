@@ -242,7 +242,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // element slots, the element buffer recycles at cap * 8 — the shared
   // scalar-array push would state cap * 4, one class below the block's bump
   // reservation, and the exact-class free lists (no split) would strand the
-  // block there under churn (the measured 818-page strand this branch heals).
+  // block there under churn.
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_I32_CONST).s32(ARRAY_WIDE_TYPE_TAG);
   w.byte(OP_I32_EQ);

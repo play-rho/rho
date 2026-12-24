@@ -95,7 +95,7 @@ export function emitOomAbort(w: ByteWriter, sizeL: number, siteL?: number): void
 // scalar tag's cap*4 would state one class BELOW the block's bump
 // reservation — sound (never above the true capacity) but leak-shaped, since
 // the exact-class free lists never split and a mis-listed block can never
-// serve its own class again (the measured 818-page strand). Byte-packed and
+// serve its own class again. Byte-packed and
 // half-packed arrays carry their own tags for the same law in the other
 // direction (a stated cap*4 would be a class ABOVE their cap*1/cap*2 truth).
 // Group-typed elements (value structs, fixed arrays, inline enums) share the
