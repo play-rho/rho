@@ -43,10 +43,6 @@
 /// formatting cost; guard an expensive message with `atLevel` when that
 /// cost matters.
 ///
-/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
-/// reorganization (todo item 33) will move it to `std/dev/log.rho` with
-/// its import path becoming `import "std/dev/log";`.
-///
 /// Deterministic behavior: the gate, the counters and the rho-side
 /// plumbing are pure functions of their inputs; what a host sink does
 /// with a line is the host's law, not this unit's; no input traps, and

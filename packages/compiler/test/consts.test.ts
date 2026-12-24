@@ -250,7 +250,7 @@ describe("consts: modules and the ABI", () => {
 
   it("the std corpus still compiles against the new surfaces (read-only)", () => {
     // Reserve-check: the corpus's zero-arg-fn constants keep working beside
-    // the new surface (this lane does NOT migrate std).
+    // the new surface (std does not migrate here).
     const math = readFileSync(join(rootDir, "std/math.rho"), "utf8");
     const parsed = parse(math);
     assert.equal(parsed.diagnostics.length, 0, "std/math.rho parses");

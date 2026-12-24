@@ -238,7 +238,7 @@ describe("createLanguageService completions", () => {
   it("method completions after a dot carry the call as a snippet", () => {
     // Picking a method writes the whole call shape, tab stops named after
     // the signature's own parameters, the final cursor after the paren —
-    // picking `push` no longer leaves the parens to type.
+    // picking `push` leaves no parens to type.
     const source = [
       "struct Counter {",
       "  n: i32,",
@@ -928,7 +928,7 @@ describe("createLanguageService receiver methods", () => {
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));
-    // The stditer lane's method surface (insert/removeAt/contains/indexOf/
+    // The std iteration methods' surface (insert/removeAt/contains/indexOf/
     // first/last/clear/truncate) rides Array[T] beside the original six.
     assert.deepEqual(arrayItems.map((item) => item.label), [
       "push",

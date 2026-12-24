@@ -1,11 +1,11 @@
 // the byte-shaped units: inflate (api, synthesized error branches and
 // compression), bytesio, io, codec, the recorded serial frame, bits
-// (with the JS bit references) and base64/hex. Split out of
-// tools/std.test.mjs (todo 54); the shared drivers and oracles live in
-// tools/std-test-shared.mjs.
+// (with the JS bit references) and base64/hex. The shared drivers and
+// oracles live in tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import net from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import zlib from "node:zlib";
@@ -1114,6 +1114,213 @@ gatedDescribe("std/fs", () => {
       rmSync(seeded, { recursive: true, force: true });
     }
   });
+
+  // The FileKind edge tree (std/tests/fs_kinds.rho): every kind the seeded
+  // tree can carry on an unprivileged host — the regular file, the
+  // subdirectory, the empty directory, a fifo, a unix socket, both link
+  // shapes — plus the 4 KiB readdir boundary (busy's 130 mixed-stride
+  // entries cross it on every host, so listDir's batched walk must lose
+  // nothing and resume at d_next itself) and the kind's Show form. The
+  // expected lines are built from the seed table the leg lays down, so a
+  // host without mkfifo or a bindable socket still pins its tree exactly.
+  const seedEdgeTree = (dir) => {
+    writeFileSync(join(dir, "notes.txt"), "hi");
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "sub", "inner.txt"), "inner");
+    mkdirSync(join(dir, "empty"));
+    mkdirSync(join(dir, "busy"));
+    for (let i = 0; i < 130; i++) {
+      const stem = `entry-${String(i).padStart(3, "0")}`;
+      writeFileSync(join(dir, "busy", i % 2 === 0 ? stem : `${stem}Z`), "x");
+    }
+    symlinkSync("notes.txt", join(dir, "lfile"));
+    symlinkSync("empty", join(dir, "ldir"));
+    // mkfifo is a command, not a node:fs call — a host without it seeds a
+    // tree whose `pipe` subject answers the missing-path refusal, and the
+    // expected lines name that shape.
+    const fifo = spawnSync("mkfifo", [join(dir, "pipe")], { encoding: "utf8" });
+    return { pipe: fifo.status === 0 };
+  };
+
+  /** A bound unix socket at `path`, held open until the leg closes it. */
+  const bindSocket = (path) =>
+    new Promise((resolve) => {
+      const server = net.createServer(() => {});
+      server.once("error", () => resolve(null));
+      server.listen(path, () => resolve(server));
+    });
+
+  /** The kernel's exact stdout for the seeded tree (built, never assumed). */
+  const edgeTreeExpected = (seeded) =>
+    [
+      "stat notes.txt File",
+      "stat sub Directory",
+      "stat empty Directory",
+      "stat busy Directory",
+      "stat lfile Symlink",
+      "stat ldir Symlink",
+      seeded.pipe ? "stat pipe Unknown" : "stat pipe Err not found",
+      seeded.sock ? "stat sock Unknown" : "stat sock Err not found",
+      "stat missing Err not found",
+      "size notes.txt 2",
+      "size lfile 9",
+      "size ldir 5",
+      "list sub n=1 first=inner.txt last=inner.txt File=1 Directory=0 Symlink=0 Unknown=0 Other=0 d=-4115040330733016159",
+      "list empty n=0 first= last= File=0 Directory=0 Symlink=0 Unknown=0 Other=0 d=-3750763034362895579",
+      "list busy n=130 first=entry-000 last=entry-129Z File=130 Directory=0 Symlink=0 Unknown=0 Other=0 d=-1290175278809207368",
+      "list missing Err not found",
+      "show notes.txt File",
+      "show ldir Symlink",
+      seeded.pipe ? "show pipe Unknown" : "show pipe Err not found",
+    ].join("\n") + "\n";
+
+  it("pins the FileKind edge tree on the Node shim: fifo, socket, both links, the empty dir, the 4 KiB boundary and the Show form", async () => {
+    const source = readFileSync(join(testsDir, "fs_kinds.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(testsDir, "fs_kinds.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    const fsDir = mkdtempSync(join(tmpdir(), "rho-std-fs-kinds-"));
+    const seeded = seedEdgeTree(fsDir);
+    const sockServer = await bindSocket(join(fsDir, "sock"));
+    seeded.sock = sockServer !== null;
+    const out = { text: "" };
+    let instance;
+    let ret;
+    const decoder = new TextDecoder();
+    try {
+      const fsHost = wasiByteImports((chunk) => {
+        if (typeof chunk !== "undefined") out.text += decoder.decode(chunk);
+      }, undefined, { root: fsDir });
+      instance = await instantiateRho(
+        project.result.wasm.slice(),
+        (chunk) => {
+          out.text += decoder.decode(chunk);
+        },
+        undefined,
+        { imports: fsHost.imports },
+      );
+      fsHost.attach(instance);
+      ret = instance.exports.main();
+    } finally {
+      sockServer?.close();
+      rmSync(fsDir, { recursive: true, force: true });
+    }
+    assert.equal(ret, 0, `main() must answer 0 (stdout:\n${out.text})`);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the kinds walk must end leak-free");
+    assert.equal(out.text, edgeTreeExpected(seeded));
+  });
+
+  it("answers the same edge-kind stdout under rho run AND wasmtime (the FileKind edge two-host gate)", { skip: wtBin === undefined ? "no wasmtime on PATH (set RHO_WASMTIME); the Node-shim pin above carries the tree" : false }, async (t) => {
+    // One seed recipe, two fresh trees, two hosts — byte-equal stdout, so
+    // kindOf's fold and listDir's batched walk speak one law across the
+    // shim and the reference engine (the fifo and the socket included:
+    // both hosts answer the unknown byte for the kinds preview1 has no
+    // name for). The seeds are laid before the sockets bind so both trees
+    // carry the same subjects whatever the host's bind law answers.
+    const seedA = mkdtempSync(join(tmpdir(), "rho-fs-kinds-a-"));
+    const seedB = mkdtempSync(join(tmpdir(), "rho-fs-kinds-b-"));
+    const source = readFileSync(join(testsDir, "fs_kinds.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(testsDir, "fs_kinds.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    const wasmPath = join(seedA, "..", "fs_kinds.wasm");
+    writeFileSync(wasmPath, project.result.wasm.slice());
+    seedEdgeTree(seedA);
+    seedEdgeTree(seedB);
+    const servers = [await bindSocket(join(seedA, "sock")), await bindSocket(join(seedB, "sock"))];
+    const seeded = { pipe: true, sock: servers[0] !== null && servers[1] !== null };
+    try {
+      if (seeded.sock === false) {
+        t.skip("the socket seed is not bindable on this host; the Node-shim pin above carries the tree");
+        return;
+      }
+      const runA = spawnSync(process.execPath, [join(REPO_ROOT, "packages/cli/dist/cli.js"), "run", wasmPath], { encoding: "utf8", timeout: 120000, cwd: seedA });
+      assert.equal(runA.status, 0, `rho run failed: ${runA.stderr?.slice(0, 500)}`);
+      const runB = spawnSync(wtBin, ["run", "--dir", seedB, wasmPath], { encoding: "utf8", timeout: 120000, cwd: seedB });
+      assert.equal(runB.status, 0, `wasmtime run failed: ${runB.stderr?.slice(0, 500)}`);
+      assert.equal(runB.stdout, runA.stdout, `the two hosts' stdout must be byte-equal:\n--- rho run ---\n${runA.stdout}--- wasmtime ---\n${runB.stdout}`);
+      assert.equal(runA.stdout, edgeTreeExpected(seeded), "the seeded tree pins its own lines");
+    } finally {
+      for (const server of servers) server?.close();
+      rmSync(seedA, { recursive: true, force: true });
+      rmSync(seedB, { recursive: true, force: true });
+    }
+  });
+
+  it("drives the shim's readdir batching and the lookupflags follow bit directly: whole records, d_next resume, and a link to a directory", () => {
+    // The byte law under listDir's walk, no rho program needed: the shim
+    // writes WHOLE records only (a buffer smaller than one record answers
+    // used=0, never partial bytes), the cookie resumes exactly at d_next
+    // (no repeat, no skip), and the follow bit distinguishes a link to a
+    // DIRECTORY — flags=0 answers the link's own symbolic_link byte (7),
+    // flags=1 follows to the directory's byte (3).
+    const fsDir = mkdtempSync(join(tmpdir(), "rho-std-fs-"));
+    try {
+      for (const name of ["p1.txt", "q2.txt", "r3.txt"]) writeFileSync(join(fsDir, name), "x");
+      const fsHost = wasiByteImports(() => {}, undefined, { root: fsDir });
+      const memory = new WebAssembly.Memory({ initial: 1 });
+      fsHost.attach({ exports: { memory } });
+      const wasi = fsHost.imports.wasi_snapshot_preview1;
+      const view = new DataView(memory.buffer);
+      const bytes = new Uint8Array(memory.buffer);
+      const at = 2048;
+      const rbuf = at + 128;
+      const used = at + 8;
+      const path = (p) => {
+        const encoded = new TextEncoder().encode(p);
+        bytes.set(encoded, at);
+        return encoded.length;
+      };
+      const nameAt = (base) => Buffer.from(bytes.subarray(base + 24, base + 24 + view.getUint32(base + 16, true))).toString("utf8");
+      // A 40-byte buffer fits exactly one 30-byte record (24 header +
+      // 6 name): one record, its d_next naming the entry after it.
+      assert.equal(wasi.fd_readdir(3, rbuf, 40, 0n, used), 0);
+      assert.equal(view.getUint32(used, true), 30, "one whole record, never a cut");
+      assert.equal(view.getBigUint64(rbuf, true), 1n, "d_next names the first entry not yet taken");
+      const first = nameAt(rbuf);
+      // The cookie d_next handed back resumes exactly there: the next
+      // batch serves the second entry only.
+      assert.equal(wasi.fd_readdir(3, rbuf, 40, 1n, used), 0);
+      assert.equal(view.getUint32(used, true), 30);
+      assert.equal(view.getBigUint64(rbuf, true), 2n);
+      const second = nameAt(rbuf);
+      assert.notEqual(second, first, "the resume never repeats a taken entry");
+      // The third batch serves the last entry; the fourth answers used=0.
+      assert.equal(wasi.fd_readdir(3, rbuf, 40, 2n, used), 0);
+      assert.equal(view.getUint32(used, true), 30);
+      const third = nameAt(rbuf);
+      assert.notEqual(third, first);
+      assert.notEqual(third, second);
+      assert.equal(wasi.fd_readdir(3, rbuf, 40, 3n, used), 0);
+      assert.equal(view.getUint32(used, true), 0, "the walk's end is the empty batch");
+      assert.deepEqual([first, second, third].sort(), ["p1.txt", "q2.txt", "r3.txt"], "the three batches carried the whole set");
+      // A buffer smaller than one record's 24-byte header: the shim writes
+      // no partial bytes — used=0.
+      assert.equal(wasi.fd_readdir(3, rbuf, 10, 0n, used), 0);
+      assert.equal(view.getUint32(used, true), 0, "no partial record crosses the buffer's edge");
+      // The lookupflags follow bit on a link whose target is a DIRECTORY.
+      mkdirSync(join(fsDir, "tdir"));
+      symlinkSync("tdir", join(fsDir, "ldir"));
+      assert.equal(wasi.path_filestat_get(3, 0, at, path("ldir"), rbuf), 0);
+      assert.equal(view.getUint8(rbuf + 16), 7, "flags=0 lstats the link: symbolic_link (7)");
+      assert.equal(wasi.path_filestat_get(3, 1, at, path("ldir"), rbuf), 0);
+      assert.equal(view.getUint8(rbuf + 16), 3, "flags=1 follows to the directory: directory (3)");
+      assert.equal(wasi.path_filestat_get(3, 0, at, path("tdir"), rbuf), 0);
+      assert.equal(view.getUint8(rbuf + 16), 3, "the target itself answers directory (3) either way");
+    } finally {
+      rmSync(fsDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // --------------------------------------------------------------- codec --
@@ -1429,10 +1636,10 @@ gatedDescribe("std/base64 and std/hex", () => {
       "b14=err invalid base64 length@5",
       // The canonical-form law (RFC 4648 §3.5): a padded group whose last
       // data character carries nonzero unused bits is rejected. b15/b17
-      // previously pinned "ok" here — the module's own header documents
-      // "AB==" as a rejection, and the checks were dead code (they masked
-      // bits the shift had already moved out); fixed 2026-12-13, goldens
-      // moved accordingly. The JS reference below recomputes every b-line
+      // rejected here (b15/b17): the module's own header documents
+      // "AB==" as a rejection, and dead checks would mask the bits the
+      // shift had already moved out.
+      // The JS reference below recomputes every b-line
       // from the RFC rules.
       "b15=err non-canonical trailing bits@1",
       "b16=ok 001f",

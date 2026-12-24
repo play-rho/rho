@@ -61,6 +61,7 @@ import {
   LoopCtx,
   STATIC_STRING_DATA_OFFSET,
   STR_OBJ_LEN,
+  STRING_TYPE,
   arrayElemSuffix,
   fixArrayElementStride,
   isByteType,
@@ -224,6 +225,10 @@ return class extends Base {
       }
       if (srcType.kind === "prim" && srcType.name === "string") {
         this.lowerForOverString(stmt);
+        return;
+      }
+      if (srcType.kind === "handle" && srcType.def.dynamic === true) {
+        this.lowerForOverDynamic(stmt);
         return;
       }
     }
@@ -450,7 +455,7 @@ return class extends Base {
    * discipline.
    */
   /**
-   * `for v in d` over a dynamic (item 132): the host iterable streams. The
+   * `for v in d` over a dynamic: the host iterable streams. The
    * loop binds the bridge's iterator once (`dynamic.iter`), then per
    * iteration pulls one step (`dynamic.next` — the {value, done} wrapper as
    * a fresh dynamic), ends on `dynamic.doneOf`, and binds the loop variable
@@ -570,6 +575,95 @@ return class extends Base {
    * `for i, v` binds the element ORDINAL (the count of yielded elements —
    * the same numbers the old snapshot positions had), not the slot index.
    */
+  /**
+   * `for v in d` over a dynamic: the host iterable streams —
+   * the JS iterator protocol through the bridge's own doors, the same
+   * doors a written call takes, so the object table, the codec and the
+   * drop walk see one discipline. The shape is the read-ahead walk:
+   *
+   *   it   = dynamic__iter(d)      — bound once, before the loop
+   *   n    = dynamic__next(it)     — the { value, done } wrapper, a fresh
+   *                                  dynamic per step
+   *   done = dynamic__doneOf(n)
+   *   while !done:
+   *     v = dynamic__get(n, "value") — the element as a fresh dynamic
+   *     body
+   *     n = dynamic__next(it); done = dynamic__doneOf(n)   (the step)
+   *
+   * The disposal walk the loop-carried slots ride: `it` and the first `n`
+   * home in the function frame (the RC pass releases them at frame exit;
+   * every door call borrows its receiver, so nothing consumes them
+   * mid-loop), the per-step `n` re-bind drops the previous wrapper through
+   * the RC reinit law, and the per-iteration element homes in the loop
+   * frame (one iteration-end drop, like a Map loop's pair). The element
+   * stays opaque — the loop variable is a `dynamic` the body reads through
+   * the surface's own doors.
+   */
+  lowerForOverDynamic(stmt: ForStmt): void {
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
+    const seqType = this.typeOf(iterable.expr);
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (seqTemp === undefined) return;
+
+    // The iterator: one bridge call, the receiver borrowed (a host value
+    // is never consumed by a door).
+    const itTemp = this.newTemp(seqType, "forIter");
+    this.emit({ k: "call", dst: itTemp.index, func: "dynamic__iter", args: [seqTemp.index], borrowArgs: true, span: iterable.expr.span });
+
+    // The first step, run BEFORE the loop so the condition reads a flag:
+    // the wrapper (loop-carried, re-bound per step) and the scalar done.
+    const wrapper = this.newTemp(seqType, "forStepWrap");
+    this.emit({ k: "call", dst: wrapper.index, func: "dynamic__next", args: [itTemp.index], borrowArgs: true, span: iterable.expr.span });
+    const doneLocal = this.newTemp(BOOL_TYPE, "forDone");
+    this.emit({ k: "call", dst: doneLocal.index, func: "dynamic__doneOf", args: [wrapper.index], borrowArgs: true, span: iterable.expr.span });
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      // continue while NOT done: (done == 0)
+      const lhs = this.newTemp(I32_TYPE, "forDoneL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: doneLocal.index, wasm: "i32" });
+      const zero = this.emitConstI32(0, "forDoneZero");
+      this.emit({ k: "binop", dst: condTemp.index, op: "eq", wasm: "i32", lhs: lhs.index, rhs: zero.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forDynamic", iterator: itTemp, stepWrap: wrapper, doneLocal, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      // v = dynamic__get(n, "value"): the element as a fresh dynamic. The
+      // key temp is the loop body's own (a static string, homed in the
+      // loop frame — one iteration-end release, borrowed by the door).
+      const recv = this.newTemp(seqType, "forStepWrapRead");
+      this.emit({ k: "loadLocal", dst: recv.index, src: wrapper.index, wasm: "i32" });
+      const keyTemp = this.newTemp(STRING_TYPE, "forValueKey");
+      const entry = this.addString("value");
+      this.emit({ k: "loadStaticString", dst: keyTemp.index, dataOffset: entry.offset, len: entry.len });
+      const elem = this.newTemp(seqType, "forElem");
+      this.emit({ k: "call", dst: elem.index, func: "dynamic__get", args: [recv.index, keyTemp.index], borrowArgs: true, span: iterable.expr.span });
+
+      // The loop variable owns the element for the iteration (a dynamic
+      // binding, per-iteration like a Map loop's pair).
+      const loopVar = this.makeLocal(seqType, stmt.name, false, false);
+      this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+
+      this.pushScope();
+      this.declareInScope(stmt.name, loopVar);
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
   lowerForOverTable(stmt: ForStmt, keyType: RhoType, valType: RhoType | undefined): void {
     const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
     const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
@@ -1562,6 +1656,17 @@ return class extends Base {
    */
   emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
+    if (ctx.kind === "forDynamic") {
+      // The streaming walks step: the next wrapper re-binds in
+      // place (the RC reinit law drops the previous wrapper) and the done
+      // flag re-reads — the same two doors the loop head ran, so a
+      // `continue` pulls the next step exactly like a natural fall-through.
+      const wrap = ctx.stepWrap!;
+      const it = ctx.iterator!;
+      this.emit({ k: "call", dst: wrap.index, func: "dynamic__next", args: [it.index], borrowArgs: true });
+      this.emit({ k: "call", dst: ctx.doneLocal!.index, func: "dynamic__doneOf", args: [wrap.index], borrowArgs: true });
+      return;
+    }
     if (ctx.kind === "forZip") {
       // The shared ordinal counts YIELDED iterations (a dead-slot skip
       // continues without it), and each side advances its own private cursor:

@@ -32,7 +32,7 @@ import { boundaryRegionEmit, rt, smSiteMark, stackEmit } from "./state.js";
  * body, byte for byte.
  */
 export function emitRhoTrapBody(resolve: (name: string) => number, fireName: string, unwindTagIndex?: number): Uint8Array {
-  // The unwind build's whole body (item 129): `throw` the trap tag — the
+  // The unwind build's whole body: `throw` the trap tag — the
   // six record words are the tag's parameters, pushed in order so the
   // boundary's typed catch receives them in the record's own order. The
   // record is written ONCE, at the boundary's landing (the only place the
@@ -177,7 +177,7 @@ export function emitRhoPanicDispatchBody(hookType: () => number): Uint8Array {
  * re-instantiate a stateful kernel or continue a stateless one. Between
  * calls (no trap pending) the same difference reads as the previous call's
  * net allocation, which is why the host-facing readers (`trapState()`,
- * item 94's `memory.stats()`) report a leaked count only alongside a
+ * calls (no trap pending) the same difference reads as the previous call's
  * nonzero trap-record kind. Reads no memory structure and traps never: a
  * host may call it any time after a trap, before any recovery step.
  */
@@ -616,7 +616,7 @@ export function emitOverflowCheck(
 
 
 // ---------------------------------------------------------------------------
-// The unwind build's boundary handlers (item 129). The shapes and their
+// The unwind build's boundary handlers. The shapes and their
 // byte-level facts:
 //
 // A landing pad's catch clauses' LABELS resolve OUTSIDE the try_table

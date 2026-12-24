@@ -1,8 +1,8 @@
 // std/nn and std/linalg: the differential line-up against the naive
 // references, the generic instantiations, the training losses and
 // optimizers against finite differences, and the blocked matmul at its
-// second tile (nn at scale). Split out of tools/std.test.mjs (todo 54);
-// the shared drivers and oracles live in tools/std-test-shared.mjs.
+// second tile (nn at scale). The shared drivers and oracles live in
+// tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

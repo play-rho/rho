@@ -458,8 +458,6 @@ describe("lexer", () => {
   });
 
   it("validates the char-literal escape set exactly like string literals", () => {
-    // Regression: `'\q'` used to silently evaluate to the bare letter 'q'
-    // while strings rejected the same escape.
     const known = tokenize("'\\0' '\\x41' '\\'' '\\\\' '\\$' '\\n' '\\r' '\\t'");
     assert.deepEqual(known.diagnostics, [], JSON.stringify(known.diagnostics));
     assert.deepEqual(
@@ -586,8 +584,8 @@ describe("lexer: diagnostic messages are pinned", () => {
   });
 
   it("E0002: a decimal digit after a binary literal run is that digit's fault", () => {
-    // `0b12` used to come out as two juxtaposed literals and a cryptic syntax
-    // error about `2`; now the lexer reports the digit itself.
+    // `0b12` reports the digit itself, not two juxtaposed literals and a cryptic syntax
+    // error about `2`.
     expectOneDiag("0b12", "E0002", "invalid digit '2' in binary literal");
     expectOneDiag("0b1_2", "E0002", "invalid digit '2' in binary literal");
   });

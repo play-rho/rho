@@ -11,7 +11,7 @@ import {
   sha256Hex,
 } from "../src/index.js";
 
-// Build-time constants and build identity (todo item 86): a `const
+// Build-time constants and build identity: a `const
 // NAME: T = …;` whose initializer the BUILD supplies — `EmitOptions.define`
 // (the CLI's `--set`, the manifest's `[build.define]`, the plugins'
 // `define`) parses the raw text against the declared type and the

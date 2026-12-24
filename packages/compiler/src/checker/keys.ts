@@ -54,7 +54,7 @@ import {
 export function WithKeys<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   // ------------------------------------------------------------------
-  // Synthesized composite-key walks (the Show precedent, item 8)
+  // Synthesized composite-key walks (the Show precedent)
   // ------------------------------------------------------------------
 
   /**

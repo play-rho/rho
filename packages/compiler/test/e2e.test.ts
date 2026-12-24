@@ -1811,7 +1811,7 @@ describe("runtime traps", () => {
     // The emitted check intercepts the fault BEFORE the raw div: the record
     // carries kind 3 with divisor, dividend and the site's offset, and the
     // wasm trap itself is the check's `unreachable` — the engine's own
-    // "divide by zero" class is no longer reachable for checked programs.
+    // "divide by zero" class is unreachable for checked programs.
     const source = "fn main() -> i32 {\n  let zero = 0;\n  return 7 / zero;\n}\n";
     const err = await trapOf(source);
     assert.ok(err instanceof WebAssembly.RuntimeError, `expected a WebAssembly.RuntimeError, got ${String(err)}`);
@@ -3238,9 +3238,9 @@ ${arms}    _ => -1,
   });
 
   it("shadowing rebinds in the same scope and the initializer reads the shadowed value", async () => {
-    // Regression: lowering used to put the new name in scope before evaluating
-    // its own initializer, so `let x = x + 1` read the fresh, zero local (and a
-    // string redeclaration failed the RC balance check as a read before init).
+    // Lowering scopes the new name only after its own initializer evaluates:
+    // `let x = x + 1` reads the outer x, and a
+    // string redeclaration must not fail the RC balance check as a read before init.
     // The checker always resolved the initializer to the outer binding; the
     // two passes must agree.
     const { value, liveObjects } = await runMain(`

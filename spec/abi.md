@@ -318,7 +318,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 21 | handle | `u32 node id` — the referenced struct's pool node (the handle face's positions, chapter 5's handle kind: a handle-exported struct's method receivers). The payload spells the type-ref's own shape, and the edge is alone in referencing ANY id — a handle position may close a shape cycle (the DAG law below), because the receiver never builds the shape from the edge; the range check is the pool's end alone |
 | 22 | array-packed | `u32 size` — the element's packed byte size, the stride: `Array[S]` over a `#[repr(packed)]` struct S (the 1.6 addition; the crossing direction is OUT only — chapter 5's collection law names it) |
 | 23 | extern-handle | `u32 tag`, `u32 nsRank`, `ns`: name, `name`: name — the `extern "ns" type/class` declarations' opaque host-object references (1.7; chapter 5's extern-handle kind: the wire is the module-side object's pointer, the id at +16, one `rho.js_release` per object death) |
-| 24 | dynamic | `u32 tag`, `u32 nsRank`, `ns`: name — the builtin `dynamic` type (1.8, item 132): a JavaScript value held opaque, no declaration behind the position, the doors the synthesized `rho_extern_js.dynamic.*` imports carry (`get`/`has`/`index`/`set`/`call`/`to` — the host's dynamic bridge serves them), the same object wire and the same `rho.js_release` drop the extern-handle kind rides. Signature position only: the wire trio reads composites by shape records, and the dynamic's identity is the table row, not a shape a descriptor can spell |
+| 24 | dynamic | `u32 tag`, `u32 nsRank`, `ns`: name — the builtin `dynamic` type (1.8; chapter 5's dynamic kind): a JavaScript value held opaque, no declaration behind the position, the doors the synthesized `rho_extern_js.dynamic.*` imports carry (`get`/`has`/`index`/`set`/`call`/`json`, the walk trio `iter`/`next`/`doneOf`, and the leaf conversion `as` — one import per value/leaf shape, the throws cell set on an `as` row whose result is the auto `Result[T, JsError]` composite — the host's dynamic bridge serves them), the same object wire and the same `rho.js_release` drop the extern-handle kind rides. Signature position only: the wire trio reads composites by shape records, and the dynamic's identity is the table row, not a shape a descriptor can spell |
 
 The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
 POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
@@ -1724,6 +1724,37 @@ without the loader: a plain host reads the numbers from `abi.json`, grows
 and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,
 no rho package on the page.
+
+**The shared library (`rho build --lib --shared`, and `--both`).** The
+shared build writes the same dynamic module — the shape above is the ABI's
+and does not move — and a loader whose `core` option is OPTIONAL: a load
+that omits it creates the default core first, through the `@play-rho/runtime`
+package the loader imports (`createCore()` instantiates the core provider
+wasm that package ships, binding the caller's `write`/`read` so a print a
+core helper formats lands on the caller's sink, and compiling those bytes
+once per JavaScript realm), and then runs the same law an explicit core
+takes — identity, version pair, the module's exact `rho.core` field set,
+the grow, the heap aim. An `options.core` a host hands is still honored in
+full: the host-managed core is the way several independently built
+libraries share one heap (the composition law above), while libraries
+loaded without one default to a core instance per library, every instance
+served by the same compiled core bytes. The package skeleton declares the
+`@play-rho/runtime` dependency (the loader's import resolves in a fresh
+consumer's install), names `shared: true` beside the required core pair in
+its `rho` marker, and the version pair the loader refuses on is the pair
+that marker names — a foreign core with a different major, or a minor
+below the module's requirement, is refused naming both sides exactly as
+the explicit path refuses it. `--lib --both` writes the auto-core loader
+at the package's main entry AND the explicit-core loader beside it (the
+`./core` subpath), over one wasm and one `abi.json`: the zero-configuration
+reading is the default one, the host-managed core the spelled-out
+alternative. The runtime package is the integration surface for hosts that
+own the runtime: `createCore(options?)`/`loadCore()` build a core with
+injectable `bytes`/`write`/`read`/`imports`/`memory`,
+`coreVersionOf()` reads the identity pair back, and the core provider wasm
+ships as the package's `core.wasm` asset — a host can provision its own
+core and hand it to every loader's `options.core` without any generated
+file knowing.
 
 **The link path (case (b)'s mechanics).** An application build that
 binds a binary dependency — a dependency root carrying `<name>.wasm`

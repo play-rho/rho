@@ -1,0 +1,473 @@
+{
+ "date": "2026-12-24",
+ "channel": "final-IR census (deterministic, load-independent; one compiler, default switches)",
+ "lever": "the read-only heap-parameter rewrite generalized above position 0 (readOnlyCallOpt covers the receiver shape only)",
+ "units": 115,
+ "compileErrors": [
+  {
+   "name": "examples/25-word-frequency.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.take'"
+  },
+  {
+   "name": "examples/34-pendulum-table.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/35-print-queue.rho",
+   "error": "type 'string' has no method 'padEnd'; undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefi"
+  },
+  {
+   "name": "examples/37-seeded-darts.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/38-leaderboard.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/39-csv-to-json.rho",
+   "error": "undefined function 'json.serializeText'; 'json.parseAs' is not generic and takes no explicit type arguments; write the call as 'json.parseAs(...)'; undefined function 'json.serializeText'"
+  },
+  {
+   "name": "examples/40-image-pipeline.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.encodePng'; undefined function 'image.decodePng'; undefined variable 'back'; the match scrutinee failed to check, so this arm's pattern did not bind 'bac"
+  },
+  {
+   "name": "examples/43-mlp-xor.rho",
+   "error": "undefined function 'nn.sigmoid'; undefined function 'nn.dense'; undefined function 'nn.sigmoid'; undefined function 'nn.dense'; undefined function 'indexOf'; undefined variable 'at'; the match scrutin"
+  },
+  {
+   "name": "examples/45-nn-train.rho",
+   "error": "undefined function 'nn.adamStep'; undefined function 'nn.sigmoid'; undefined function 'nn.dense'; undefined function 'nn.dense'; undefined function 'nn.softmaxCrossEntropy'; undefined function 'nn.sof"
+  },
+  {
+   "name": "examples/46-picture-ppm.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.writePpm'; undefined function 'decodeRgba'; undefined function 'readPpm'; undefined function 'rgbaFromImage'; undefined variable 'img'; the match scrutin"
+  },
+  {
+   "name": "examples/48-compress.rho",
+   "error": "undefined function 'inflate.deflateStoreRaw'; undefined function 'inflate.deflateFixedRaw'; undefined function 'inflate.deflateDynamicRaw'; undefined function 'inflate.deflateRaw'; undefined function "
+  },
+  {
+   "name": "examples/49-case-map.rho",
+   "error": "type 'string' has no method 'toUpper'; undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undef"
+  },
+  {
+   "name": "examples/50-image-from-stdin.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.toGray'; undefined function 'image.writePpm'; undefined function 'image.decodePng'; undefined variable 'img'; the match scrutinee failed to check, so thi"
+  },
+  {
+   "name": "examples/55-bitset.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'indexOf'; undefined variable 'at'; the match s"
+  },
+  {
+   "name": "examples/58-ini.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/59-props.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/64-heart-svg.rho",
+   "error": "module 'geom' has no type 'FillRule'; module 'geom' has no type 'LineCap'; module 'geom' has no type 'LineJoin'; unknown type 'Rgba'; undefined function 'geom.fillPolygon'; module 'geom' has no enum '"
+  },
+  {
+   "name": "examples/66-regex-log.rho",
+   "error": "unknown type 'Scratch'; undefined function 'regex.compile'; undefined variable 'r'; the match scrutinee failed to check, so this arm's pattern did not bind 'r' — fix that error first; unknown enum 'e'"
+  },
+  {
+   "name": "examples/67-arc-dial.rho",
+   "error": "module 'geom' has no type 'FillRule'; module 'geom' has no type 'LineCap'; module 'geom' has no type 'LineJoin'; unknown type 'Rgba'; undefined function 'geom.fillPolygon'; module 'geom' has no enum '"
+  },
+  {
+   "name": "examples/69-json.rho",
+   "error": "undefined function 'json.parse'; undefined function 'json.serialize'; undefined function 'json.serialize'; undefined function 'json.equal'; undefined function 'json.depth'; undefined function 'json.se"
+  },
+  {
+   "name": "examples/70-text-encodings.rho",
+   "error": "type 'string' has no method 'utf16Units'; undefined function 'text.utf8FeedNew'; undefined function 'text.utf8FeedPush'; undefined function 'text.utf8FeedPush'; undefined function 'text.utf8FeedFinish"
+  },
+  {
+   "name": "examples/71-random-shapes.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'indexOf'; undefined variable 'at'; the match s"
+  },
+  {
+   "name": "examples/72-sort-once.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'indexOf'; undefined variable 'at'; the match s"
+  },
+  {
+   "name": "examples/83-word-census.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.lazy'; undefined function 'iter.lazy'; un"
+  },
+  {
+   "name": "examples/84-load-report.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/85-route-ledger.rho",
+   "error": "undefined function 'text.compare'; undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined"
+  },
+  {
+   "name": "examples/89-grep.rho",
+   "error": "undefined function 'text.indexOfFrom'; undefined variable 'p'; the match scrutinee failed to check, so this arm's pattern did not bind 'p' — fix that error first; undefined function 'text.stripSuffix'"
+  },
+  {
+   "name": "examples/92-index-and-conversions.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/93-toml-config.rho",
+   "error": "undefined function 'toml.formatDoc'; undefined function 'toml.formatDoc'; undefined function 'parseDoc'"
+  },
+  {
+   "name": "examples/94-decimal-money.rho",
+   "error": "undefined function 'indexOf'; undefined variable 'at'; the match scrutinee failed to check, so this arm's pattern did not bind 'at' — fix that error first; undefined variable 'at'; the match scrutinee"
+  },
+  {
+   "name": "examples/95-device-session.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.lazy'"
+  },
+  {
+   "name": "examples/96-midi-scale.rho",
+   "error": "undefined function 'midi.track'; undefined function 'midi.metaTrackName'; undefined function 'midi.metaTempo'; module 'midi' has no enum 'Kind'; module 'midi' has no enum 'Kind'; undefined function 'm"
+  },
+  {
+   "name": "lab/kernels/json.rho",
+   "error": "'bytes_target' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'bytesTarget'); 'json_checksum' carries an underscore — functions and methods are came"
+  }
+ ],
+ "totals": {
+  "heapParamCount": 102,
+  "borrowable": 89,
+  "dupOpenedSites": 24,
+  "convertibleSites": 18,
+  "refused": {
+   "callee mention refuses": 13,
+   "site not dup-opened": 77,
+   "site already borrowed-marked": 68,
+   "site window refuses": 6
+  }
+ },
+ "topCallees": [
+  {
+   "unit": "examples/68-bigint.rho",
+   "callee": "bigint.sub",
+   "param": 1,
+   "sites": 2,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/68-bigint.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 3,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/88-cleanup.rho",
+   "callee": "transfer",
+   "param": 2,
+   "sites": 4,
+   "convertible": 2
+  },
+  {
+   "unit": "lab/kernels/fft.rho",
+   "callee": "fillTwiddles",
+   "param": 2,
+   "sites": 2,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/41-audio-spectrum.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/44-audio-chain.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/47-clock-bench.rho",
+   "callee": "time.addChecked",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/51-audio-from-stdin.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/61-time.rho",
+   "callee": "time.addChecked",
+   "param": 1,
+   "sites": 2,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/87-cat.rho",
+   "callee": "fs.openRaw",
+   "param": 2,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/87-cat.rho",
+   "callee": "fs.openDirRaw",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/87-cat.rho",
+   "callee": "io.copy__dyn io.Writer__fs.File$d0",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/88-wc.rho",
+   "callee": "fs.openRaw",
+   "param": 2,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/88-wc.rho",
+   "callee": "fs.openDirRaw",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  }
+ ],
+ "perUnit": [
+  {
+   "name": "examples/41-audio-spectrum.rho",
+   "heapParamCount": 7,
+   "borrowable": 6,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 8,
+    "site already borrowed-marked": 7,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/44-audio-chain.rho",
+   "heapParamCount": 10,
+   "borrowable": 9,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site already borrowed-marked": 10,
+    "site not dup-opened": 10,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/47-clock-bench.rho",
+   "heapParamCount": 7,
+   "borrowable": 7,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 4,
+    "site already borrowed-marked": 3
+   },
+   "topCallees": [
+    {
+     "callee": "time.addChecked",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/51-audio-from-stdin.rho",
+   "heapParamCount": 10,
+   "borrowable": 9,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site already borrowed-marked": 10,
+    "site not dup-opened": 10,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/61-time.rho",
+   "heapParamCount": 1,
+   "borrowable": 1,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 1
+   },
+   "topCallees": [
+    {
+     "callee": "time.addChecked",
+     "param": 1,
+     "sites": 2,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/68-bigint.rho",
+   "heapParamCount": 3,
+   "borrowable": 3,
+   "dupOpenedSites": 4,
+   "convertibleSites": 4,
+   "refused": {
+    "site not dup-opened": 5
+   },
+   "topCallees": [
+    {
+     "callee": "bigint.sub",
+     "param": 1,
+     "sites": 2,
+     "convertible": 2
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 3,
+     "convertible": 2
+    }
+   ]
+  },
+  {
+   "name": "examples/87-cat.rho",
+   "heapParamCount": 19,
+   "borrowable": 18,
+   "dupOpenedSites": 5,
+   "convertibleSites": 3,
+   "refused": {
+    "site not dup-opened": 11,
+    "callee mention refuses": 1,
+    "site window refuses": 2,
+    "site already borrowed-marked": 12
+   },
+   "topCallees": [
+    {
+     "callee": "fs.openRaw",
+     "param": 2,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "fs.openDirRaw",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "io.copy__dyn io.Writer__fs.File$d0",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/88-cleanup.rho",
+   "heapParamCount": 2,
+   "borrowable": 1,
+   "dupOpenedSites": 2,
+   "convertibleSites": 2,
+   "refused": {
+    "site not dup-opened": 2,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "transfer",
+     "param": 2,
+     "sites": 4,
+     "convertible": 2
+    }
+   ]
+  },
+  {
+   "name": "examples/88-wc.rho",
+   "heapParamCount": 19,
+   "borrowable": 18,
+   "dupOpenedSites": 4,
+   "convertibleSites": 2,
+   "refused": {
+    "site not dup-opened": 11,
+    "callee mention refuses": 1,
+    "site window refuses": 2,
+    "site already borrowed-marked": 12
+   },
+   "topCallees": [
+    {
+     "callee": "fs.openRaw",
+     "param": 2,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "fs.openDirRaw",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "lab/kernels/fft.rho",
+   "heapParamCount": 5,
+   "borrowable": 5,
+   "dupOpenedSites": 4,
+   "convertibleSites": 2,
+   "refused": {
+    "site already borrowed-marked": 6,
+    "site window refuses": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fillTwiddles",
+     "param": 2,
+     "sites": 2,
+     "convertible": 2
+    }
+   ]
+  }
+ ]
+}

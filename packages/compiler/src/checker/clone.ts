@@ -58,7 +58,7 @@ return class extends Base {
       case "error":
         return false;
       case "handle":
-        // A handle is a capability (item 80): one id names one host object,
+        // A handle is a capability: one id names one host object,
         // and a copy would name it twice — the Clone walk refuses, the
         // call site's wording says so.
         return false;
@@ -155,7 +155,7 @@ return class extends Base {
    * member-naming refusal) speaks for those.
    */
   cloneReceiverNote(recvType: RhoType): string | undefined {
-    // The handle's own voice (item 084's sibling law): a handle is a
+    // The handle's own voice (the E0253 sibling law): a handle is a
     // capability — the E0253 code, the wording naming the one-object law.
     if (recvType.kind === "handle") {
       return `an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`;

@@ -37,8 +37,8 @@ export interface AbiIdentity {
  * `rho_release` specification export): records this reader's fast path
  * never parses, the generic-machinery layers they serve being exactly
  * what the kinds' crossings ride. Minor 6 is the `array-packed` kind
- * (edge 22), the packed-element array crossing OUT through (item 130):
- * an edge this reader's prologue-only fast path never parses. Minor 7
+ * (edge 22), the packed-element array crossing OUT through — an edge
+ * this reader's prologue-only fast path never parses. Minor 7
  * is the docs record and the worker-exports record (declaration
  * polish's additions, both written with clear must-understand bits):
  * records this reader's load gate skips by the same law — and the

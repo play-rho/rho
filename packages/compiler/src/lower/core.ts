@@ -387,7 +387,7 @@ export class Lowerer {
     sourcemapStamps = false,
     /**
      * The unwind build's panic mode (`EmitOptions.panic === "unwind"`,
-     * item 129): the lowering allocates a pad-flag local per `defer`
+     * unwind): the lowering allocates a pad-flag local per `defer`
      * registration, emits its store, and records the registration so
      * `lowerFunction` can build the trap landing pad's guarded replays.
      * False (the default) in every abort build — no pad, no flags, today's

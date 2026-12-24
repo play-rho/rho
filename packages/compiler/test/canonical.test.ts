@@ -1,5 +1,5 @@
 /**
- * The canonical-flat boundary (item 125 slice 2), end to end through the
+ * The canonical-flat boundary, end to end through the
  * real pipeline: `[abi] canonical = "flat"` (the EmitOptions `canonical`
  * flag) puts a thunk door in front of every export whose signature carries
  * a flat-eligible composite — a flat scalar struct and a boxed enum's

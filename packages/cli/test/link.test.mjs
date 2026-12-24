@@ -1,5 +1,5 @@
 /**
- * Black-box tests of the link (item 125's slice 3): a package built with
+ * Black-box tests of the link: a package built with
  * `rho build --lib` ships its `$name` doors in its section's link record; a
  * consumer build links the binary dependency — synthesizes the surface from
  * the dep's own section, prunes the linked module to the doors the program

@@ -1,5 +1,5 @@
 /**
- * Per-commit regression flags (todo 20's Measurement row): re-run the
+ * Per-commit regression flags: re-run the
  * committed lab kernel records against fresh runs of the same kernels on
  * the CURRENT compiler and flag a performance regression only when the
  * fresh wall is provably worse than the committed bar. This is a manual /
@@ -438,7 +438,7 @@ fn main() -> i32 {
 function rcborrowJsonSource() {
   const source = readRhoKernel("json");
   if (!source.includes("1048576")) {
-    throw new Error("lab/kernels/json.rho no longer carries the 1048576 size literal the rcborrow bar dialed up");
+    throw new Error("lab/kernels/json.rho does not carry the 1048576 size literal the rcborrow bar dialed up");
   }
   return source.replace("1048576", "8388608");
 }

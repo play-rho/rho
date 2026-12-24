@@ -451,7 +451,7 @@ return class extends Base {
    * Returns the runtime helper that formats the scalar straight into the
    * accumulator's buffer (`rho_str_concat_char` and friends) plus the piece
    * expression, or undefined when the value keeps the generic append path —
-   * the old shape formatted the scalar into a fresh one-value string first,
+   * the generic path formats the scalar into a fresh one-value string first,
    * one allocation and one drop per appended character or digit. The helpers
    * consume the receiver exactly like `rho_str_concat`, so every append site's
    * RC shape is unchanged.

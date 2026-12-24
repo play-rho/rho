@@ -3703,7 +3703,7 @@ function externEnvImpl(spec) {
   };
 }
 
-// ---------- async surface lane (the async wave's boundary kinds) ----------
+// ---------- async surface generator (the async face's boundary kinds) ----------
 /**
  * The async boundary's program alphabet, as a focused generator: the
  * completion form, the await state machine (two-await chains, the `?` ride
@@ -4756,7 +4756,7 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports) {
 }
 
 /**
- * The async lane's runner: the recorded pump — the host stubs capture
+ * The async battery's runner: the recorded pump — the host stubs capture
  * (extern ordinal, args, ticket), main runs, then every recorded ticket
  * resolves with `args[0] * 2 + 1` in FIFO order (the registry's own
  * order), and the drain turns let the delivered machines finish before
@@ -4765,7 +4765,7 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports) {
  * balance (zero live objects after the drain). The host stubs stay on the
  * RAW protocol: no asyncHosts wrap, the ticket is the last wasm argument,
  * and the resolve export's ordinal is the extern's declaration order (the
- * only declared externs are the lane's own async ones).
+ * only declared externs are the battery's own async ones).
  */
 async function runAsyncCompiled(wasm, label, seed, src) {
   const runs = [];
@@ -4885,7 +4885,7 @@ function checkFormatter(src, label, seed, mode) {
   const reparsed = parse(res.text);
   spanLaw(reparsed.diagnostics, res.text, label, seed, mode);
   if (reparsed.diagnostics.length > 0) {
-    fail(label, seed, mode, src, `formatted output no longer parses: ${reparsed.diagnostics[0].message}`);
+    fail(label, seed, mode, src, `formatted output must re-parse: ${reparsed.diagnostics[0].message}`);
   }
   const again = formatResult(res.text);
   if (again.text !== res.text) fail(label, seed, mode, src, "fmt∘fmt not idempotent");
@@ -4967,7 +4967,7 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
   const fc = compile(res.text, compileOpts);
   spanLaw(fc.diagnostics, res.text, label, seed, mode);
   if (!fc.ok) {
-    fail(label, seed, mode, res.text, `formatted program no longer compiles: ${fc.diagnostics[0]?.message}`);
+    fail(label, seed, mode, res.text, `formatted program must compile: ${fc.diagnostics[0]?.message}`);
     return;
   }
   let out = "";
@@ -5406,7 +5406,7 @@ async function fuzzSeed(r, seed, mode, label) {
           });
           spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
           if (!fpc.result.ok) {
-            fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatted project no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+            fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatted project must compile: ${fpc.result.diagnostics[0]?.message}`);
           } else {
             const frun = await runCompiled(fpc.result.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
             if (frun === null) {
@@ -5521,7 +5521,7 @@ async function fuzzSeed(r, seed, mode, label) {
         });
         spanLaw(fpc.result.diagnostics, res.text, label, seed, "inflate");
         if (!fpc.result.ok) {
-          fail(label, seed, "inflate", gen.src, `formatted driver no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+          fail(label, seed, "inflate", gen.src, `formatted driver must compile: ${fpc.result.diagnostics[0]?.message}`);
         } else {
           let fout = "";
           const finst = await instantiateRho(fpc.result.wasm.slice(), (t) => { fout += t; });

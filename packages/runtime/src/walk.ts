@@ -295,7 +295,7 @@ export interface CompositeEnv {
    */
   tableInsert?: (obj: number, keyLo: number, keyHi: number, valueLo: number, valueHi: number, keyMode: number) => void;
   /**
-   * The handle face's accept half (the handle wave): validate `v` as a LIVE
+   * The handle face's accept half (the handle face): validate `v` as a LIVE
    * instance of the named struct's handle class — the exact class (a plain
    * object or another type's instance refuses, naming the type), never a
    * disposed one (the refusal names the type and the use-after-dispose law)
@@ -365,7 +365,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   const checkV = (fn: string, param: string, d: any, v: unknown, path: string): void => {
     const k = d.k;
     if (k === "handle") {
-      // The handle face (item 81): the instance and the type, checked
+      // The handle face: the instance and the type, checked
       // before anything moves — the exact class, never a disposed one. The
       // refusal names the type (the registry's law), the walk adds nothing.
       if (handleAccept === undefined) fail(fn, param + path, descPhrase(d));

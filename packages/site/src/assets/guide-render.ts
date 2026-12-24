@@ -1,8 +1,8 @@
 /**
  * The guide page's renderer: the typed block model (guide-blocks.ts) to the
  * page body's HTML, one string, no DOM. The build (prepare.mjs) splices the
- * output into the page fragment where the hand-authored sections used to
- * sit; the corpus test renders the same model to hold the quizzes honest
+ * output into the page fragment; the corpus test renders the same model to
+ * hold the quizzes honest
  * (the keyed answer must not appear in the rendered markup).
  *
  * Every translatable element carries its data-i18n (text) or

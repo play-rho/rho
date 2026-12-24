@@ -898,7 +898,7 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     });
   });
 
-  // The capture law after the item-63 lift: an INLINE GROUP capture rides
+  // The capture law under the group-capture lift: an INLINE GROUP capture rides
   // the env object member-wise (value structs and inline enums), so the
   // group-capture refusals are gone — the slice view's capture keeps the
   // refusal (E0216): the env object may outlive the owner's scope, and the

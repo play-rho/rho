@@ -71,17 +71,16 @@ function countCalls(body: IrInstr[], name: string): number {
 
 describe("inline: deep instruction trees", () => {
   it("rewrites a call site at the bottom of a 60000-deep nesting without overflowing", async () => {
-    // transformList used to recurse one JS frame per nesting level; lowered
-    // match arms nest one `if` per arm, so the recursion depth grew with the
-    // arm count and overflowed past ~8000 nested ifs (observed manually on
-    // this machine: a 10000-arm match threw RangeError: Maximum call stack
-    // size exceeded with frames of transformList; 2026-12-13). rc.ts's
-    // RcInserter.walk and the emitter's emitList were rewritten the same way
-    // for the same reason. The other passes that bound how deep a SOURCE
-    // program may nest (the checker's visitors and bounds-check elision)
-    // have their own limits, so this test builds the deep IR directly and
-    // exercises inlineFunctions in isolation, where the inliner's own stack
-    // safety is the only thing under test.
+    // transformList must not recurse one JS frame per nesting level: lowered
+    // match arms nest one `if` per arm, so the recursion depth grows with the
+    // arm count and overflows past ~8000 nested ifs (a 10000-arm match throws
+    // RangeError: Maximum call stack size exceeded with frames of
+    // transformList). rc.ts's RcInserter.walk and the emitter's emitList hold
+    // the same bound for the same reason. The other passes that bound how
+    // deep a SOURCE program may nest (the checker's visitors and
+    // bounds-check elision) have their own limits, so this test builds the
+    // deep IR directly and exercises inlineFunctions in isolation, where
+    // the inliner's own stack safety is the only thing under test.
     const checked = check(`
       fn helper(a: i32) -> i32 { return a + 1; }
       fn main() -> i32 { return helper(41); }
@@ -123,12 +122,11 @@ describe("inline: deep instruction trees", () => {
 
 describe("lowerer: string pool", () => {
   it("compiles and runs a 200KB string literal", async () => {
-    // addString used to append a literal's bytes with one spread call
-    // `poolBytes.push(...immortal)`; the spread passes every byte as a call
+    // addString must not append a literal's bytes with one spread call:
+    // `poolBytes.push(...immortal)` passes every byte as a call
     // argument, and V8 throws once the argument frame exceeds the machine
-    // stack (observed on the pre-fix build: a 200KB literal threw
-    // `RangeError: Maximum call stack size exceeded`, and 1MB/5MB literals
-    // threw the same way; 2026-12-13). The chunked copy keeps every push
+    // stack (a 200KB literal threw `RangeError: Maximum call stack size
+    // exceeded`, 1MB/5MB the same). The chunked copy keeps every push
     // call's argument count bounded regardless of literal size.
     const len = 200_000;
     // The static pool rides the data segment, which must fit the INITIAL

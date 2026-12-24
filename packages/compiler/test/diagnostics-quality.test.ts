@@ -570,7 +570,7 @@ describe("corpus: the forgotten import", () => {
 
 describe("corpus: one diagnostic per root cause", () => {
   it("a stray '(' before the return arrow reports once and keeps the return type", () => {
-    // `fn main( -> i32` used to cascade: the missing parameter name, a second
+    // `fn main( -> i32` would cascade: the missing parameter name, a second
     // "expected ')'" at the body brace, and a unit/i32 body mismatch — three
     // diagnostics for one stray parenthesis. The one report names both ways
     // out, and `-> i32` still parses so the body check sees the annotation.
@@ -887,8 +887,8 @@ describe("corpus: cascade attribution", () => {
   // When a match scrutinee's type cannot be checked (a call into a module
   // whose fn signature failed is the common shape), the arms are checked
   // loosely and their pattern bindings are never declared. Every use of such
-  // a binding used to report a bare `undefined variable` — far from the
-  // cause, reading as a second independent bug. The checker now proves the
+  // a binding reports a bare `undefined variable` — far from the
+  // cause, reading as a second independent bug. The checker proves the
   // link (the name is one the written pattern would have bound) and the
   // message names the cause; the diagnostic is marked `downstream` so the
   // CLI's tally can split roots from followers.
@@ -971,13 +971,13 @@ describe("corpus: cascade attribution", () => {
 });
 
 describe("corpus: cascade attribution — the write side and the destructuring let", () => {
-  // Two shapes in the same family as the match-arm attribution above used to
-  // lose their bindings WITHOUT the note. An assignment through a name the
-  // failed pattern would have bound took the assignment-target walk, whose
-  // `undefined variable` never consulted the dropped-bindings context; a
-  // destructuring `let` whose initializer failed never declared its bindings,
-  // so every later use stayed a bare wall. Both now prove the same link (the
-  // name is one the written pattern binds) and carry the same causal
+  // Two shapes in the same family as the match-arm attribution above need the
+  // note when its binding is lost. An assignment through a name the
+  // failed pattern would have bound rides the assignment-target walk, whose
+  // `undefined variable` never consults the dropped-bindings context; a
+  // destructuring `let` whose initializer failed never declares its bindings,
+  // so every later use is a bare wall — unless the checker proves the link (the
+  // name is one the written pattern binds) and carries the same causal
   // sentence; genuine typos keep the plain message, and a use outside the
   // failed let's block — outside the causal scope — stays a root.
 
@@ -1376,8 +1376,8 @@ describe("corpus: the structured diagnostic fields", () => {
   });
 
   it("a parser refusal carries its help footer and the CLI shape prints it", () => {
-    // The reserved-word pin (`await`, whose own construct joined the
-    // language with the async wave; `derive` carries the pin now): the
+    // The reserved-word pin (`await`, whose construct is in the language;
+    // `derive` carries the pin): the
     // refusal names the word's future construct, and the rendered CLI shape
     // carries the help line.
     const source = "fn main() -> i32 { let derive = 1; return 0; }";

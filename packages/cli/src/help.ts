@@ -54,8 +54,7 @@ const BUILD_OVERRIDES: HelpOption[] = [
   { flag: "--features <a,b>", text: "add project features to this build (a [features] name; additive over the table's defaults — the names #[cfg(...)] selects beside the wasm tiers)" },
   { flag: "--initial-pages <N>, --max-pages <N>", text: "override [build] initial-pages (wasm pages) / max-pages" },
   { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },
-  { flag: "--fixed-memory", text: "override [build] fixed-memory (memory never grows)" },
-  { flag: "--oom-hook", text: "override [build] oom hook (in-process engines only)" },
+  { flag: "--fixed-memory, --oom-hook", text: "override [build] fixed-memory (memory never grows) / oom hook (in-process engines only)" },
 ];
 
 /**
@@ -68,7 +67,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
     usage:
-      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared] [--out dist/]",
+      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared|--both] [--out dist/]",
     summary: "Compile to a WebAssembly binary — a file, a project, or the --lib library set",
     options: [
       {
@@ -78,7 +77,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "-o <out.wasm>", text: "where the module lands (in a project: target/<name>/<name>.wasm)" },
       {
         flag: "--lib",
-        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export), <name>.d.ts, abi.json, a complete package.json from the [package] table; --shared builds the dynamic-core shape instead (the loader takes a core instance); refuses -o, --web, --dts, --report, --compare",
+        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export), <name>.d.ts, abi.json, a complete package.json from the [package] table; --shared builds the dynamic-core shape instead (see below); refuses -o, --web, --dts, --report, --compare",
+      },
+      {
+        flag: "--shared, --both",
+        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, named shared: true in its rho marker); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
@@ -502,7 +505,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--out <file>", text: "write there (default src/externs/<pkg>.rho in a project, ./<pkg>.rho outside one)" },
     ],
     notes: [
-      "Emits `extern \"ns\" class …` declarations (item 80): one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
+      "Emits `extern \"ns\" class …` declarations: one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
       "The types map onto the boundary value table's kinds: numbers to f64, bigint to i64, Uint8Array to Bytes, the typed arrays to their Array[T] rows, `T | null` to Option[T], a callback to an fn value, a class or interface reference to a handle.",
       "Members the mapping cannot carry are skipped and named on stdout, never guessed at; a referenced class or interface that is not selected is emitted as a bare `extern \"ns\" type Name;` handle.",
       "The output is an ordinary .rho file the project edits and commits; it is written in the formatter's own shape.",
@@ -517,35 +520,45 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "init",
-    usage: "init [<dir>] [--force]",
-    summary: "Scaffold a hello-world project",
+    usage: "init [<dir>] [--force] | init --lib [<dir>]",
+    summary: "Scaffold a hello-world project, or a library with --lib",
     options: [
       { flag: "[<dir>]", text: "where to scaffold (default .)" },
       {
         flag: "--force",
         text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
       },
+      {
+        flag: "--lib",
+        text: "scaffold a library project: rho.toml with the library entry (no main — the pub fns are the wasm exports), src/<name>.rho, its std/test suite, a README, .gitignore and the npm dev scripts; 'rho build --lib' writes the publishable artifact set",
+      },
     ],
     notes: [
-      "Writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
+      "The program scaffold writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
+      "The --lib scaffold writes the library-entry manifest, src/<name>.rho, the std/test suite beside it, the npm dev scripts (test, build, pack), a README and .gitignore; the authoring guide is docs/libraries.md in the toolchain checkout.",
       "A non-empty directory refuses without --force. 'rho new' is an alias.",
-      "'rho run' inside the directory builds and runs the program.",
+      "'rho run' inside the program directory builds and runs the program; in a --lib directory 'rho test' runs the suite.",
     ],
     examples: [
       { line: "rho init hello", comment: "scaffold into ./hello" },
+      { line: "rho init --lib sample", comment: "scaffold a library into ./sample" },
       { line: "rho init --force", comment: "fill in the missing files of a non-empty directory" },
     ],
     exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",
   },
   {
     name: "new",
-    usage: "new [<dir>] [--force]",
+    usage: "new [<dir>] [--force] | new --lib [<dir>]",
     summary: "Alias for rho init",
     options: [
       { flag: "[<dir>]", text: "where to scaffold (default .)" },
       {
         flag: "--force",
         text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
+      },
+      {
+        flag: "--lib",
+        text: "scaffold a library project (no main — the pub fns are the wasm exports); see 'rho help init'",
       },
     ],
     notes: [
@@ -554,6 +567,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     examples: [
       { line: "rho new hello", comment: "scaffold into ./hello" },
+      { line: "rho new --lib sample", comment: "scaffold a library into ./sample" },
       { line: "rho new --force", comment: "fill in the missing files of a non-empty directory" },
     ],
     exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",

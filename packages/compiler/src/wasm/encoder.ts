@@ -42,7 +42,7 @@ export const enum SectionId {
    * tag (attribute byte, then the signature type index whose PARAMETERS
    * name what a `throw` of the tag carries). A module's position in the
    * section order is between memory and global. Present only in an unwind
-   * build (the trap and exit tags, item 129).
+   * build (the trap and exit tags).
    */
   Tag = 13,
 }
@@ -107,7 +107,7 @@ export class ByteWriter {
   }
 
   /**
-   * Overwrite a previously written `i32.const` immediate with `value`, in the
+   * Overwrite an already-written `i32.const` immediate with `value`, in the
    * same fixed-width 5-byte padded signed LEB128 form `constPlaceholder`
    * wrote — the patch can never shift the bytes after it, so a body whose
    * prologue needs a constant only known after the body exists (the stack

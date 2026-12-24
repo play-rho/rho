@@ -216,8 +216,8 @@ fn main() -> i32 {
   ['trap/trace-reentry-fresh-debug', 'fn sum(list: Array[i32], i: i32) -> i32 {\n  if i >= list.len() {\n    2147483647\n  } else {\n    sum(list, i + 1) + list.get(i)\n  }\n}\nfn main() -> i32 {\n  let mut list: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 2 {\n    list.push(5);\n    k += 1;\n  }\n  sum(list, 0)\n}\n',
     "TRAP-KIND", { kind: 9, build: { debug: true }, reentry: true, traceCount: 2 }],
 
-  // ---- The instrumented build's step hook (`debug = "full"`, todo 42's
-  // phases 2-3): the import rides every instrumented module, the rho_debug
+  // ---- The instrumented build's step hook (`debug = "full"`): the import
+  // rides every instrumented module, the rho_debug
   // section spells the layout, an observer sees exactly one event per
   // statement boundary (about-to-execute: the while head fires once at
   // loop entry, the two body sites once per iteration), and the no-op run
@@ -625,7 +625,7 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
 `, "", 0],
 
   // ---- Value structs and fixed arrays as return values: the multi-value
-  // wasm ABI (todo item 11, phase 1). A group result flattens to one wasm
+  // wasm ABI. A group result flattens to one wasm
   // result per member; the return path moves it with ZERO RC operations.
   // The default probe path checks stdout, main()'s value AND the leak law
   // (zero live objects) on every probe below; the first probe pins the IR

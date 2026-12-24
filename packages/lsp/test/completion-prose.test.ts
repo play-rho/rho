@@ -9,7 +9,7 @@ import {
 /**
  * Completion in prose positions: a request whose offset sits inside a line
  * comment, a block comment or a string literal's text must complete to
- * NOTHING (the walk-back over identifier characters used to pick up the prose
+ * NOTHING (the walk-back over identifier characters must not pick up the prose
  * and pop the whole keyword and identifier list). A `${...}` interpolation
  * part of a string is its own code context: requests inside one — including
  * right at its `${` and `}` edges — still complete like the same text outside

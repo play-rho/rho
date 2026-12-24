@@ -399,8 +399,8 @@ describe("compile scaling cadence", () => {
   });
 
   it("wide-struct literals scale without a quadratic blowup", (t) => {
-    // The checker and the lowerer used to rescan the field list per written
-    // field (O(F^2) per literal); both now use a name->index memo on the
+    // Without a memo the checker and the lowerer rescan the field list per written
+    // field (O(F^2) per literal); both use a name->index memo on the
     // struct def. Median at the 16000-field point for calibration: 77ms with
     // the memo, 938ms with the per-field scans (2026-12-13, best-of-5).
     const gate = scalingWallGate(t);

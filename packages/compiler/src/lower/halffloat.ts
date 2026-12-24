@@ -1,4 +1,4 @@
-// The 16-bit float storage types' conversions (item 130), lowered inline:
+// The 16-bit float storage types' conversions, lowered inline:
 // the conversion is software, spelled as integer bit math over the i32 lane.
 // One law for both widths (f16 = IEEE binary16, bf16 = bfloat16):
 // - `toF32` is exact (every 16-bit value is a binary32 value; the NaNs

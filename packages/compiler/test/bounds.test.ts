@@ -1158,6 +1158,218 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
   });
 });
 
+describe("bounds: the counting law's compound condition", () => {
+  // The short-circuit spine `counter < end && REST` — the search, take and
+  // digit-classifier spellings — carries the same evidence the simple form
+  // does (the body runs only when the whole condition held), so its element
+  // reads elide under the same clauses, with the REST priced by its own law:
+  // scalar spine kinds, condition-local writes, safe reads, and calls that
+  // receive no heap value (a scalar argument is a copy, not a reference, so
+  // the callee cannot reach X). A call with a heap argument could reach X's
+  // object through any chain this pass does not track — it refuses the loop.
+
+  it("a search loop's condition read elides (while i < n && a.get(i) != t)", () => {
+    const result = compile(
+      `fn find(a: Array[i32], t: i32) -> i32 {
+        let n = a.len();
+        let mut i = 0;
+        while i < n && a.get(i) != t {
+          i += 1;
+        }
+        i
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(4);
+        a.push(5);
+        a.push(6);
+        find(a, 6)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "find")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the condition's read elides");
+    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
+  });
+
+  it("a digit-classifier condition elides (a scalar-argument call over the read)", () => {
+    const result = compile(
+      `fn classify(c: i32, radix: i32) -> i32 {
+        if c >= 48 && c < 48 + radix {
+          c - 48
+        } else {
+          -1
+        }
+      }
+      fn digits(cs: Array[i32], radix: i32) -> i32 {
+        let n = cs.len();
+        let mut i = 0;
+        while i < n && classify(cs.get(i), radix) >= 0 {
+          i += 1;
+        }
+        i
+      }
+      fn main() -> i32 {
+        let mut cs: Array[i32] = Array.new();
+        cs.push(1);
+        cs.push(2);
+        cs.push(0);
+        digits(cs, 10)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "digits")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the classifier's operand read elides");
+    assert.ok(!names.includes("rho_array_get") && !names.includes("rho_array_get_b"), "no checked get left");
+  });
+
+  it("the take-shaped || spine elides", () => {
+    const result = compile(
+      `fn takeSum(a: Array[i32], limit: i32) -> i32 {
+        let n = a.len();
+        let mut i = 0;
+        let mut seen = 0;
+        let mut s = 0;
+        while i < n && (limit < 0 || seen < limit) {
+          s += a.get(i);
+          seen += 1;
+          i += 1;
+        }
+        s
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(1);
+        a.push(2);
+        a.push(3);
+        takeSum(a, 2)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(allCalls(result.ir!).includes("rho_array_get_unchecked_b"), "the body read elides");
+  });
+
+  it("a heap-argument call in the condition keeps every check", () => {
+    // The callee is fat on purpose: a small one inlines into the condition
+    // and the call this clause prices never exists.
+    const probe = [
+      "fn probe(xs: Array[i32], i: i32) -> i32 {",
+      "  let mut acc = i;",
+      ...Array.from({ length: 39 }, (_, k) => `  acc = acc * 3 + ${k + 1} - acc / 7 + (acc % 97);`),
+      "  acc + xs.get(0)",
+      "}",
+    ].join("\n");
+    const result = compile(
+      `${probe}
+      fn f(a: Array[i32], t: i32) -> i32 {
+        let n = a.len();
+        let mut i = 0;
+        while i < n && probe(a, i) < t {
+          i += 1;
+        }
+        i
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(1);
+        f(a, 5)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      !allCalls(result.ir!).some((n) => n.includes("get_unchecked")),
+      "the condition's read keeps its check: the callee receives the array itself",
+    );
+  });
+
+  it("a heap-argument call in the body keeps every check", () => {
+    const probe = [
+      "fn probe(xs: Array[i32], i: i32) -> i32 {",
+      "  let mut acc = i;",
+      ...Array.from({ length: 39 }, (_, k) => `  acc = acc * 3 + ${k + 1} - acc / 7 + (acc % 97);`),
+      "  acc + xs.get(0)",
+      "}",
+    ].join("\n");
+    const result = compile(
+      `${probe}
+      fn g(a: Array[i32]) -> i32 {
+        let n = a.len();
+        let mut i = 0;
+        while i < n {
+          probe(a, a.get(i));
+          i += 1;
+        }
+        i
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(1);
+        g(a)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      !allCalls(result.ir!).some((n) => n.includes("get_unchecked")),
+      "the body's read keeps its check: the callee receives the array itself",
+    );
+  });
+
+  it("the switch off keeps the compound loop's checks (the A/B off-build law)", () => {
+    const result = compile(
+      `fn find(a: Array[i32], t: i32) -> i32 {
+        let n = a.len();
+        let mut i = 0;
+        while i < n && a.get(i) != t {
+          i += 1;
+        }
+        i
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(4);
+        find(a, 4)
+      }`,
+      { boundsCompoundOpt: false },
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(
+      !allCalls(result.ir!).some((n) => n.includes("get_unchecked")),
+      "with the switch off the compound loop keeps its checks",
+    );
+  });
+
+  it("the elided search answers exactly what the checked spelling answers", async () => {
+    const source = `fn find(a: Array[i32], t: i32) -> i32 {
+      let n = a.len();
+      let mut i = 0;
+      while i < n && a.get(i) != t {
+        i += 1;
+      }
+      i
+    }
+    fn main() -> i32 {
+      let mut a: Array[i32] = Array.new();
+      a.push(7);
+      a.push(8);
+      a.push(9);
+      let at = find(a, 9);
+      let missing = find(a, 42);
+      print("at=\${at} missing=\${missing}");
+      0
+    }`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let printed = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (text, fd) => {
+      if (fd === 1) printed += text;
+    });
+    (instance.exports["main"] as () => unknown)();
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(live, 0, "no live objects after main");
+    assert.equal(printed.trim(), "at=2 missing=3", "the elided search's answers are the checked spelling's");
+  });
+});
+
 describe("bounds: interval analysis (condition length reads)", () => {
   // The condition-snapshot law: `while k < a.len()` reads the length inside
   // the loop's own condition block, so the result slot holds the length as
@@ -2405,8 +2617,6 @@ fn main() -> i32 {
     // fresh (`while k < ys.len()`): the condition-snapshot law re-reads the
     // CURRENT object's length at every check and the body provably cannot
     // change it, so the stale prefix law is irrelevant and the reads elide.
-    // (This is exactly the shape the previous test's second loop used to
-    // keep checked, before the condition snapshot existed.)
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;

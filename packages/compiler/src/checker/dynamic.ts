@@ -1,4 +1,4 @@
-// The type checker, the builtin `dynamic` surface (item 132) — a JavaScript
+// The type checker, the builtin `dynamic` surface — a JavaScript
 // value held opaque. The doors are SYNTHESIZED extern signatures (the same
 // machinery an `extern "ns" class` member rides): each call site's shape
 // mints or reuses one import in the `rho_extern_js` namespace, the section
@@ -7,7 +7,7 @@
 // extern call path. No declaration exists to check — the surface IS this
 // resolution law.
 
-import type { CallExpr, FieldExpr } from "../ast.js";
+import type { CallExpr, CastExpr, FieldExpr } from "../ast.js";
 import type { Span } from "../span.js";
 import { RhoType, typeName, type HandleType } from "../types.js";
 import type { CheckerCtor } from "./core.js";
@@ -26,7 +26,7 @@ function shapeToken(type: RhoType): string {
 }
 
 /**
- * The builtin `dynamic` surface (item 132). One door per SHAPE (a shape two
+ * The builtin `dynamic` surface. One door per SHAPE (a shape two
  * call sites share is one import — the map keys by the method and the
  * argument types' spellings), each a synthesized extern signature in
  * `functions` under its mangled name so the section, the glue and the
@@ -40,10 +40,14 @@ function shapeToken(type: RhoType): string {
  *   d.call(m: string, a, b, ...)  -> dynamic   `dynamic.call.<V...>` — the
  *                                              method's name then any
  *                                              boundary values, at most 3
- *   d.as[T]()                     -> Result[T, JsError]
- *                                              `dynamic.as.<T>` — a leaf T,
- *                                              the throws law answering
- *                                              the Err arm
+ *   d.json()                      -> string    `dynamic.json` — the JSON
+ *                                              form the Show printer prints
+ *   d as? T                       -> Result[T, JsError]
+ *                                              `dynamic.as.<T>` — a boundary
+ *                                              leaf T, the throws law
+ *                                              answering the Err arm
+ *   (the `for v in d` streaming walk mints `dynamic.iter`, `dynamic.next`
+ *   and `dynamic.doneOf` beside the get door — see mintDynamicLoopDoors)
  */
 export function WithDynamic<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -183,15 +187,156 @@ return class extends Base {
           `call(method: string${argTypes.length > 0 ? `, ${argTypes.map(typeName).join(", ")}` : ""}) -> dynamic`,
         );
       }
+      case "json":
+        // The JSON form: the door the Show printer prints through (and a
+        // direct call takes). The spelling law lives host-side — the
+        // bridge answers stringify's own face with the pinned edges (the
+        // declined values' bounded typeof form, the cycle's TypeError
+        // propagating uncaptured) — the module sees one string.
+        return this.dynamicDoorCall(
+          expr,
+          callee,
+          recvType,
+          "json",
+          "json",
+          [],
+          this.ctx.string,
+          false,
+          "json() -> string",
+        );
       default:
         this.error(
-          `type 'dynamic' has no method '${callee.field}' — the dynamic surface is: get(key: string) -> dynamic, has(key: string) -> bool, index(i: i32) -> dynamic, set(key: string, value), call(method: string, ...) -> dynamic`,
+          `type 'dynamic' has no method '${callee.field}' — the dynamic surface is: get(key: string) -> dynamic, has(key: string) -> bool, index(i: i32) -> dynamic, set(key: string, value), call(method: string, ...) -> dynamic, json() -> string, and the 'as?' cast to a boundary leaf answers Result[T, JsError]`,
           callee.fieldSpan,
           "E0206",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
     }
+  }
+
+  /**
+   * Mint (or reuse) one door WITHOUT a call site: the registration half of
+   * `dynamicDoorCall`, shared with the streaming walk's doors (the `for v
+   * in d` lowering calls `dynamic__iter`/`dynamic__next`/`dynamic__doneOf`
+   * with no written call site to record). Keyed by the same shape map, so
+   * a loop's get door and a written `d.get(...)` share one import.
+   */
+  ensureDynamicDoor(
+    shapeKey: string,
+    doorName: string,
+    params: { name: string; type: RhoType; nameSpan: Span }[],
+    recvType: HandleType,
+    returnType: RhoType,
+    throws: boolean,
+    span: Span,
+    diagnosticReturn?: RhoType,
+  ): string {
+    const mangled = `dynamic__${doorName.replace(/\./g, "_")}`;
+    let door = this.dynamicDoors.get(shapeKey);
+    if (door === undefined) {
+      door = { mangled, ordinal: this.dynamicDoorOrdinal++ };
+      this.dynamicDoors.set(shapeKey, door);
+    }
+    if (!this.functions.has(door.mangled)) {
+      // The door's own signature checks against the extern boundary law —
+      // the same walk a written extern declaration runs, with the door's
+      // own name on the diagnostics. A throws door checks its DECLARED
+      // (unwrapped) return, exactly like a written `throws` extern does;
+      // the unit-returning set door skips the result walk (a unit result
+      // is the section's own omission, the law every extern keeps).
+      const checkReturn = diagnosticReturn ?? (returnType.kind === "prim" && returnType.name === "unit" ? undefined : returnType);
+      if (checkReturn !== undefined) {
+        externSignatureDiagnostics(this, `dynamic.${doorName}`, params, checkReturn, span);
+      }
+      const sig: FnSignature = {
+        name: door.mangled,
+        nameSpan: span,
+        params: [{ name: "self", type: recvType, nameSpan: span }, ...params],
+        returnType,
+        declSpan: span,
+        extern: {
+          module: DYNAMIC_MODULE,
+          name: `dynamic.${doorName}`,
+          ordinal: door.ordinal,
+          ...(throws ? { throws: true } : {}),
+        },
+      };
+      this.functions.set(door.mangled, sig);
+      this.fnOrder.push(door.mangled);
+    }
+    return door.mangled;
+  }
+
+  /**
+   * The streaming walk's doors (the `for v in d` lowering's imports):
+   * minted once per module the first time a dynamic iterable is checked —
+   * the loop binds the iterator once, pulls one { value, done } wrapper
+   * per step, ends on the wrapper's done flag, and reads the element
+   * through the get door a written call shares.
+   */
+  mintDynamicLoopDoors(span: Span): void {
+    const dynamic = this.ctx.dynamicHandle();
+    this.ensureDynamicDoor("get", "get", [
+      { name: "key", type: this.ctx.string, nameSpan: span },
+    ], dynamic, dynamic, false, span);
+    this.ensureDynamicDoor("iter", "iter", [], dynamic, dynamic, false, span);
+    this.ensureDynamicDoor("next", "next", [], dynamic, dynamic, false, span);
+    this.ensureDynamicDoor("doneOf", "doneOf", [], dynamic, this.ctx.bool, false, span);
+  }
+
+  /**
+   * The boundary LEAF the leaf conversion accepts: the scalars the extern
+   * results carry (i32, i64, f32, f64, byte, bool, char), string and
+   * Bytes. Anything else answers undefined — a composite comes off the
+   * host tree through the element walk's own doors (an extern's declared
+   * composite parameter), never off an opaque value.
+   */
+  dynamicAsLeaf(targetType: RhoType): RhoType | undefined {
+    if (targetType.kind === "prim") {
+      switch (targetType.name) {
+        case "i32":
+        case "i64":
+        case "f32":
+        case "f64":
+        case "byte":
+        case "bool":
+        case "char":
+        case "string":
+          return targetType;
+      }
+      return undefined;
+    }
+    if (targetType.kind === "bytes") return targetType;
+    return undefined;
+  }
+
+  /**
+   * The leaf conversion's cast arm (`d as? T`): one door per leaf SHAPE
+   * (`dynamic.as.<T>`), the section row spelling the auto
+   * `Result[T, JsError]` composite whole and the throws cell set — the
+   * bridge catches the host's mismatch and builds the Err arm through the
+   * composite walk's check/build, the same law the `throws`-marked rows
+   * keep. The boundary diagnostics run on the leaf (the declared Ok arm),
+   * the throws rows' own law; the cast records the door's mangled name for
+   * the lowerer's cast path.
+   */
+  checkDynamicAsDoor(expr: CastExpr, recvType: HandleType, targetType: RhoType): RhoType {
+    const leaf = this.dynamicAsLeaf(targetType)!;
+    const resultType = this.ctx.getOrCreateResult(leaf, this.ctx.getOrCreateJsError());
+    const token = shapeToken(leaf);
+    const mangled = this.ensureDynamicDoor(
+      `as:${token}`,
+      `as.${token}`,
+      [],
+      recvType,
+      resultType,
+      true,
+      expr.span,
+      leaf,
+    );
+    this.dynamicAsCasts.set(expr, mangled);
+    return resultType;
   }
 
   /**
@@ -222,45 +367,13 @@ return class extends Base {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
-    const mangled = `dynamic__${doorName.replace(/\./g, "_")}`;
-    let door = this.dynamicDoors.get(shapeKey);
-    if (door === undefined) {
-      door = { mangled, ordinal: this.dynamicDoorOrdinal++ };
-      this.dynamicDoors.set(shapeKey, door);
-    }
-    if (!this.functions.has(door.mangled)) {
-      // The door's own signature checks against the extern boundary law —
-      // the same walk a written extern declaration runs, with the door's
-      // own name on the diagnostics. A throws door checks its DECLARED
-      // (unwrapped) return, exactly like a written `throws` extern does;
-      // the unit-returning set door skips the result walk (a unit result
-      // is the section's own omission, the law every extern keeps).
-      const checkReturn = diagnosticReturn ?? (returnType.kind === "prim" && returnType.name === "unit" ? undefined : returnType);
-      if (checkReturn !== undefined) {
-        externSignatureDiagnostics(this, `dynamic.${doorName}`, params, checkReturn, callee.fieldSpan);
-      }
-      const sig: FnSignature = {
-        name: door.mangled,
-        nameSpan: callee.fieldSpan,
-        params: [{ name: "self", type: recvType, nameSpan: callee.fieldSpan }, ...params],
-        returnType,
-        declSpan: expr.span,
-        extern: {
-          module: DYNAMIC_MODULE,
-          name: `dynamic.${doorName}`,
-          ordinal: door.ordinal,
-          ...(throws ? { throws: true } : {}),
-        },
-      };
-      this.functions.set(door.mangled, sig);
-      this.fnOrder.push(door.mangled);
-    }
+    const mangled = this.ensureDynamicDoor(shapeKey, doorName, params, recvType, returnType, throws, callee.fieldSpan, diagnosticReturn);
     for (let i = 0; i < expr.args.length; i++) {
       const param = params[i]!;
       const argType = this.checkExpr(expr.args[i]!, param.type);
       this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of 'dynamic.${callee.field}'`);
     }
-    this.handleCalls.set(expr, door.mangled);
+    this.handleCalls.set(expr, mangled);
     return returnType;
   }
 

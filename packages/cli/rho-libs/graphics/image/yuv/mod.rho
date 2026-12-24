@@ -1,8 +1,8 @@
 /// yuv — the YUV color conversions: the studio-swing RGB round trip the
 /// video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a
 /// whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated
-/// arms ride the item-96 families — the bit-exactness law on each twin's
-/// own doc).
+/// arms ride the widened SIMD families — the bit-exactness law on each
+/// twin's own doc).
 
 import "std/math";
 

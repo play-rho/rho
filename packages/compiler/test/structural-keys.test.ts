@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { check, compile, instantiateRho } from "../src/index.js";
 
 /**
- * Structural Map/Set keys (todo item 8): the key-type law, the synthesized
+ * Structural Map/Set keys: the key-type law, the synthesized
  * per-type walks (hash, eq, clone), and the table operations' composite
  * path. The laws under test:
  * - the key-type law: the primitive leaves and `Bytes`, plus tuples, structs

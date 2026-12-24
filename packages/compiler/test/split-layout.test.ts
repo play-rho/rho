@@ -157,9 +157,9 @@ describe("the split packages' layout law", () => {
       for (const f of successors(dir)) {
         const lines = readFileSync(join(dir, f), "utf8").split("\n").length;
         assert.ok(
-          // +16 over the old 2000: item 125 slice 2 chunk 1's trap-record
+          // +16 over the earlier ceiling: the trap-record
           // plumbing (the `rho_trap` export seeding and the entry-clear
-          // reset law) grew module.ts on its own landing. +10 more (2100 →
+          // reset law) sits in module.ts. +10 more (2100 →
           // 2110): the generic-methods landing's method-template and
           // overload-resolution surface grew checker/methods.ts. +4 more
           // (2110 → 2114): the fixed-array landing's `.show()` dispatch
@@ -178,7 +178,7 @@ describe("the split packages' layout law", () => {
           // const-argument slot mapping, the WithConstArgs folding and
           // the monomorphizer's per-tuple instantiation (2493 lines
           // measured on the batch's union). +100 more (2500 → 2600): the
-          // handle wave (item 81) grew items.ts with the export-face law —
+          // handle face's export-face law sits in items.ts —
           // exportFaceOf's handle/value resolution and the
           // hasPubInherentMethod default (2570 lines measured on this
           // union). +20 more (2600 → 2620): the async surface's
@@ -191,7 +191,7 @@ describe("the split packages' layout law", () => {
           // on that union).
           // +17 more (2623 → 2640): the async emit's section rows and the
           // exported Promise face's entry plumbing share wasm/emit/module.ts
-          // with master's component face and the externs lane's additions on
+          // with the component face and the extern-handle additions on
           // the merged tree (2637 lines measured on that union).
           lines <= 2640,
           `${join(dir, f)} is ${lines} lines — the split's ceiling is 2640; the monolith is reforming`,

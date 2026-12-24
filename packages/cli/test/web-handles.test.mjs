@@ -1,5 +1,5 @@
 /**
- * Black-box tests of the handle face (item 81): a `#[export(handle)]`
+ * Black-box tests of the handle face: a `#[export(handle)]`
  * struct's instances cross as live pointers a JS class holds — the class's
  * `new`/`fromValue` construct, the type's `pub` methods are the members,
  * `dispose()` / `[Symbol.dispose]` release once through the module's

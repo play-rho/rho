@@ -36,7 +36,7 @@ export function WithIndexing<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
    * The packed-struct view creation — `Vertex.view(bytes, byteOffset)` (the
-   * item-130 zero-copy view). The callee names a `#[repr(packed)]` struct
+   * zero-copy view). The callee names a `#[repr(packed)]` struct
    * and its `view` static; the arguments are the Bytes the view borrows and
    * the view's byte offset. The laws, per the slice view's family (E0216,
    * the borrowing-view code):

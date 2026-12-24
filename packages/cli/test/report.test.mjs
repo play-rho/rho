@@ -437,7 +437,7 @@ fn main() -> i32 {
   });
 });
 
-describe("rho build --report=why:<symbol>: the one-item keep chain (item 104)", () => {
+describe("rho build --report=why:<symbol>: the one-item keep chain", () => {
   it("a kept function's chain prints from the unit/leaf spelling on a real std project", async () => {
     await inScratch(async (dir) => {
       makeProject(dir, `import "std/json";

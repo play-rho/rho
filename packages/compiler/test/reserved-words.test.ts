@@ -10,11 +10,11 @@ import { check, compile } from "../src/index.js";
  * field, a function name, a type name, an expression start — refuses with
  * the pin the word is saved for: one pointed diagnostic (E0100) naming the
  * future spelling, never the generic found-word wording. `defer`, `ext`,
- * `use`, `async` and `await` are no longer among them: their forms landed
- * (the deferred statements, the extension blocks, the dotted module
+ * `use`, `async` and `await` are not among them: their forms are in the
+ * language (the deferred statements, the extension blocks, the dotted module
  * binding, the async fn declaration and the await expression), the words
  * are wired, and the pins below keep the still-unwired spellings (a pin row
- * leaves with the wiring, like `defer`'s did).
+ * leaves with its wiring).
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [

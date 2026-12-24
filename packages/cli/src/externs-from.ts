@@ -1,7 +1,7 @@
 /**
  * `rho externs from <pkg>` — the TypeScript → rho declaration generator
- * (item 85). The command reads a package's `.d.ts` and emits `extern "ns"
- * class …` declarations (item 80's surface) for the members the project
+ * The command reads a package's `.d.ts` and emits `extern "ns"
+ * class …` declarations for the members the project
  * uses — functions, methods, accessors, constructors — mapping the
  * TypeScript types onto the boundary value table's kinds (spec/abi.md
  * chapter 5). The output is an ordinary `.rho` file: the project edits it,

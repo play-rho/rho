@@ -13,10 +13,9 @@ export const LANDING_COPY: Copy = {
     "landing.meta":
       "rho compiles to plain WebAssembly with reference-counted memory: no garbage collector, no pauses, modules of a few kilobytes. Try it in your browser.",
 
-    // NAV2 lane: the landing keeps four sections (hero, tour, numbers,
-    // install) — the old in-page anchor nav entries went with the sections
-    // they anchored, and the site nav's groups (SHARED_COPY) carry every
-    // page uniformly now.
+    // The landing keeps four sections (hero, tour, numbers,
+    // install) — the site nav's groups (SHARED_COPY) carry every
+    // page uniformly.
 
     "hero.eyebrow": "A small language for WebAssembly",
     "hero.title": "Small programs. <em>Deterministic</em> memory. WebAssembly.",
@@ -33,8 +32,8 @@ export const LANDING_COPY: Copy = {
     "tour.title": "A tour in four programs",
     "tour.lede":
       "Every program is a real file in the repository, checked by the test suite. Press Run to compile and execute it.",
-    // NAV2 lane: the language-ideas grid went back to the spec page's home
-    // ground; its signpost stays here, pointing the tour's reader on.
+    // The language-ideas grid lives on the spec page; its signpost stays
+    // here, pointing the tour's reader on.
     "tour.spec": "Read the language overview →",
     "tour.stop1": "Stop 1",
     "tour.stop2": "Stop 2",

@@ -1,5 +1,5 @@
 /**
- * Tests of the host's MODE law (todo item 53) at the CLI: the precedence
+ * Tests of the host's MODE law at the CLI: the precedence
  * chain — an explicit option (--profile, --debug) > the profile the command's
  * mode maps to ([profiles.dev] for run/test, [profiles.release] for
  * build/package, layered over [build]) > [build] > the compiler defaults —
@@ -108,7 +108,7 @@ const OVERFLOW_DISCARD = [
   "}",
 ].join("\n");
 
-describe("the host's mode decides debug (item 53)", () => {
+describe("the host's mode decides debug", () => {
   it("run and test default to the dev profile when the manifest defines one; the decision line names mode, signal and profile", () =>
     inScratch(async (dir) => {
       const project = makeProject(dir, "app", "[profiles.dev]\ndebug = true\n", OVERFLOW);

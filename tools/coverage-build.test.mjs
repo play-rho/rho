@@ -4,8 +4,8 @@ import { compile, run } from "../packages/compiler/dist/src/index.js";
 import { readDebugSection } from "../packages/lsp/dist/src/debug/section.js";
 
 /**
- * The coverage build's law (`EmitOptions.coverage`, todo 45's half of
- * `rho test --coverage`), through the real pipeline:
+ * The coverage build's law (`EmitOptions.coverage`, the `rho test
+ * --coverage` half), through the real pipeline:
  *
  * - the coverage build is the ONLY build that grows: a plain build and a
  *   plain-debug build stay byte-identical with the flag spelled false or

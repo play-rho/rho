@@ -1,4 +1,4 @@
-// The component face's canonical wire under seeded garbage (item 126, the
+// The component face's canonical wire under seeded garbage (the
 // security review's fuzz law): the core module the compiler emits for
 // `--component` is instantiated RAW — no glue, no wrappers, exactly the
 // surface a wasmtime host binds — and driven with seeded malformed wire

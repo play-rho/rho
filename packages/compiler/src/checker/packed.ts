@@ -1,5 +1,5 @@
 // The type checker, the `#[repr(packed)]` struct's field eligibility law —
-// Checker members on the Show precedent (item 130's packed layout).
+// Checker members on the Show precedent (the packed layout).
 
 import { TypeExpr } from "../ast.js";
 import { RhoType, isHeap, isV128, packedFieldTypeLegal, typeName } from "../types.js";

@@ -15,8 +15,8 @@ import type { IrInstr } from "../src/index.js";
  *  - the promoted shapes: the allocation is gone from the final IR (a zero
  *    `allocStruct` count in the owning function is the pin), including the
  *    loop-carried reassignment form and heap-typed fields;
- *  - the item-99 widenings: the boxed enum (a tag slot plus per-variant
- *    payload slots at item 63's widest-word election), the field-read
+ *  - the widenings: the boxed enum (a tag slot plus per-variant
+ *    payload slots at the widest variant's word election), the field-read
  *    receiver, the whole-value move between promoted locals, the
  *    branch-select merge (structs and enums), and the enum payload's
  *    consuming read (the dying-container move) — each with a firing pin
@@ -29,7 +29,7 @@ import type { IrInstr } from "../src/index.js";
  *  - the run law: every promoted program answers the same values leak-free
  *    (`__rho_live_objects() == 0`), and the promoted death points (scope
  *    end, `break`, `continue`, field overwrite) release exactly what the
- *    object's own `rho_drop` used to.
+ *    object's own `rho_drop` would.
  */
 
 /** Per-instruction-kind counts over one function's body, nested flow included. */
@@ -229,7 +229,7 @@ describe("escape promotion: the refusals", () => {
       expect: { main: 1 },
     },
     {
-      name: "a whole-struct copy dissolves both locals (the item-99 move)",
+      name: "a whole-struct copy dissolves both locals (the whole-value move)",
       source: `
         struct Node { id: i32 }
         fn main() -> i32 { let p = Node { id: 3 }; let q = p; q.id }
@@ -249,7 +249,7 @@ describe("escape promotion: the refusals", () => {
           c.n
         }
       `,
-      // The item-99 widening takes the FIELD-READ receiver (o.inner.bump());
+      // The widening takes the FIELD-READ receiver (o.inner.bump());
       // the direct receiver's borrow temp feeds the call itself — a shape
       // the widened vetting still refuses for tightness (the borrow's slot
       // mirror has no field read to anchor it).
@@ -267,7 +267,7 @@ describe("escape promotion: the refusals", () => {
           o.inner.n
         }
       `,
-      // The item-99 field-read receiver: o dissolves (0), the inner value
+      // The field-read receiver: o dissolves (0), the inner value
       // is born as the outer's field source (never a pairing) and stays
       // heap — the slot names the real object the callee mutates.
       expect: { main: 1 },
@@ -346,11 +346,11 @@ describe("escape promotion: the refusals", () => {
   }
 });
 
-describe("escape promotion: the item-99 widenings fire", () => {
+describe("escape promotion: the widening shapes fire", () => {
   it("a boxed enum churns through the merge and the match with zero allocations", () => {
-    // The item-99 boxed-enum shape: the tag slot answers the dispatch's
+    // The boxed-enum shape: the tag slot answers the dispatch's
     // enumTag, the payload slots (each position at the widest variant's
-    // word — item 63's layout record) answer the payload reads, and the
+    // word — the layout record) answer the payload reads, and the
     // branch-select merge homes the slots at the carrier's bare declare.
     const result = compile(`
       enum Shape { Pt(i32), Round(f64, string) }

@@ -919,7 +919,7 @@ recovery call, the externs-from generator's recorded round trip (the
 generated declarations' test host's drive ends leak-free, the host table holding no live
 entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
 generated declarations compile and the members round-trip against the
-item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
+typed test host, leak-free") and the fuzz leg's recovery law ("seeds
 1..200: ... the recovery leaves nothing live", pinned per seed).
 
 **The corpus rides the kind.** The security corpus grows 3,569 → 3,609
@@ -1038,27 +1038,53 @@ binding (the binding loop wires the doors to the generated
 `DYNAMIC_BRIDGE`, and the declarations' host-interface filter keeps the
 namespace out of the `.d.ts` host group). This review extends over the
 doors the surface ships — `get`, `has`, `index`, `set.<V>`,
-`call.<tok>` — the materialization (`__dynamicOut`), the object table it
-shares with the extern handles, and the export-result ownership
-crossing. Two real gaps were found; one is fixed, one is cut.
+`call.<tok>`, the leaf conversion `as.<T>`, and the walk/json trio —
+the materialization (`__dynamicOut`), the object table it shares with
+the extern handles, and the export-result ownership crossing. The gaps
+found all carry their named resolution below.
 
-**F11 — the leaf-conversion door's Err-arm build corrupted memory; the
-door is cut.** The first cut of the surface carried a `to[T]` door (a
-leaf conversion riding the throws law: the bridge catches the host's
+**F11 — the leaf-conversion door: the first cut's corruption named and
+cured by the clean re-derivation.** The first cut of the surface carried
+a conversion door (riding the throws law: the bridge catches the host's
 mismatch and builds the Err arm through the composite walk's
 `checkV`/`buildV`). The boundary fuzz's 200-seed battery reproduced
 order- and shape-dependent corruption — an out-of-bounds access in the
 allocator under the Err-arm build, stranded live objects, an id word
-zeroed while the row lived — that the narrower suites (7/7 web legs,
-the compiler's own pins) never reached. The root cause sits in the
-interaction between the catch-built Result tree and the bridge's shell
-accounting; it was not root-caused inside this lane's budget, so the
-door is CUT, not shipped broken: the checker refuses `to` with the
-surface voice (the door set names what exists), the bridge carries no
-conversion arm, and the fuzz battery's law is now the opaque-carry law
-(any seeded value rides the doors untouched — no trap, identity intact,
-release balanced). What the surface cannot yet do — read a leaf as a
-rho value — is the honest line in the todo record, not a silent gap.
+zeroed while the row lived — that the narrower suites never reached.
+The dirty tree that carried the door also carried unrecorded changes to
+the checker's record synthesis and the cast lowering beyond the door
+itself; the budget expired before the interaction could be isolated, so
+the whole dirty work was removed (the cure commit names the files that
+returned byte-identical), the door stayed cut, and the fuzz battery's
+law stood as the opaque-carry law.
+
+The re-derivation from this record holds. The leaf conversion landed as
+the fallible cast (`d as? T`, one `dynamic.as.<T>` door per boundary
+leaf — the scalars, string, Bytes), built only from machinery the
+shipped surface already hammers: the section row spells the auto
+`Result[T, JsError]` composite and the throws cell; the bridge's arm
+applies the throws wrapper's own discipline verbatim — `checkV`
+validates the host value as the leaf BEFORE anything allocates (reading
+law 1), the catch builds the Err arm's two facts (constructor name,
+message text) through the same walk's `buildV`, and the module owns the
+whole tree from the return. Under the same battery extended to the
+conversion — 200 seeds cycling the garbage pool through both arms in
+per-seed-varied order, plus fresh-instance legs, plus loop and churn
+drives in the recorded-host suite — the re-derived door answers 900+
+door calls with the leaf law's arm per shape, identity intact on the Ok
+arm, the boundary's own phrase on the Err arm, and zero live objects
+after every call. The two corruptions the re-derivation's hunt did find
+were the instrumentation's own (a stale glue answering `undefined`
+where the door's pointer belongs — the kind-6 record the rich-result
+zero check correctly raised), named here because the hunt for them is
+part of the record. The door's law: a conversion allocates nothing
+before the check runs; a mismatch builds two strings and nothing else.
+Also found under the same drive and fixed beside it: the set door's
+scalar value never bound its slot word (`t0[t1] = t2` with no `t2`) —
+a set of a number crashed with a ReferenceError; the scalar decode
+binds its slot like every rich decode now (the fuzz battery's set legs
+pin numbers, bools and i64s beside the strings that were already
+pinned).
 
 **F12 — an export returning a dynamic leaked the caller-owned shell.**
 The export wrapper's dynamic-result arm resolved the id word and handed
@@ -1085,6 +1111,30 @@ its garbage pool (numbers, bigints, symbols, objects, functions, null,
 undefined, `-0`, `NaN`) rides load → get → bounce → release with
 `Object.is` identity and zero live objects after, across 200 seeds.
 
+**The doors' rho values cross out as keepable copies.** A rich rho value
+the module sends through the dynamic doors — a set's value, a call's
+argument — crosses as a JS value the host KEEPS: Bytes and the typed
+scalar arrays answer fresh copies (the codec's `"copy"` mode), the
+composites ride `readObj`'s element-by-element copy, a string is its own
+immutable value. The law is the export results' own: a value the host
+stores outlives the call, so module memory never backs it — a borrow in
+that position reads freed, reused bytes as data (a `[7, 8, 9]` array
+stored through a borrow view answered `[0, 4124, 0]` after later calls
+re-tenanted its block, silently). The plain import wrappers keep their
+own documented borrow — the host reads the parameter for the call only —
+and a callback's Bytes result reads as a copy for the same keepable
+reason: the wrapper frees the result block the moment the answer
+crosses, so a returned view would hang over freed memory. Every
+iteration-law kind crosses in a face JS's own protocols iterate (typed
+arrays, arrays, strings, Maps, Sets). Pinned:
+`packages/cli/test/web-dynamic.test.mjs`'s keepable legs (the stored
+values survive a 200-round churn, the export results iterate beside
+them), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+copies intact across interleaved free-and-reuse, zero live after), the
+codec suite's copy-mode pin (a held copy reads its own bytes after its
+block's free and reuse), and `packages/cli/test/web-closures.test.mjs`'s
+Bytes-answer leg.
+
 **The checker holds the door; the composites stay out.** The bare name
 `dynamic` resolves with no declaration; the surface is method-shaped
 (get/has/index/set/call), `.clone()` refuses with the capability law
@@ -1092,8 +1142,11 @@ undefined, `-0`, `NaN`) rides load → get → bounce → release with
 outside the boundary set refuses with the boundary voice (E0202), a
 composite position (`Option[dynamic]`, a nested edge) refuses with the
 member law (E0228 — the walk trio reads composites by shape records and
-a dynamic is a table row), and `for` over a dynamic refuses naming the
-not-yet-landed streaming walk. A module that never writes `dynamic`
+a dynamic is a table row), the walk's loop forms refuse with their own
+cures (the streaming walk is the element-alone binding), and the cast
+off a dynamic follows the door set — the fallible spelling to a
+boundary leaf is the `as.<T>` door, every other spelling refuses with
+the surface voice naming the leaf set (E0202). A module that never writes `dynamic`
 compiles byte-identical to the shape before the kind existed — no
 doors, no capability, no release import (pinned in the compiler suite's
 byte-identity leg).
@@ -1111,19 +1164,117 @@ resumes.
 **The leak law holds across the dynamic kind.** Zero live objects
 after: the nested get chain, the method call, the index read, the set
 round-trip, every pass-through (parameter in, result out — F12's fix),
-every fuzz seed's poison drive and recovery call. Pinned:
-`packages/cli/test/web-dynamic.test.mjs` (seven legs, each ending at
+every fuzz seed's poison drive and recovery call, every push seed's
+stored-copy checks, every cast seed's Ok and Err trees. Pinned:
+`packages/cli/test/web-dynamic.test.mjs` (twelve legs, each ending at
 the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
 canonical pin before and after, the materialization leg, the 200-seed
-leg per seed), and `packages/compiler/test/dynamic.test.ts` (the
-checker's laws, the section's rows, the byte identity).
+leg per seed, the walk and JSON-form edges, the keepable-copy push
+leg, the leaf-conversion leg), and
+`packages/compiler/test/dynamic.test.ts` (the checker's laws, the
+section's rows, the byte identity).
+
+**The iteration doors' return rode this review's rules.** `for` over a
+dynamic re-entered the boundary as the streaming walk: the checker
+mints `dynamic.iter`/`dynamic.next`/`dynamic.doneOf` beside the shared
+`get` door (the door set stays the surface's law — nothing else
+exists), the bridge's `dynamicIteratorOf`/`dynamicNextOf` carry the
+protocol's laws (the iterable bound once at loop entry, each step a
+fresh `{value, done}` wrapper released under the reinit law, `done`
+through the host's ToBoolean, a non-object step refusing by name), and
+the lower's read-ahead walk holds exactly one element and one wrapper
+live past the loop body's own lifetimes. The fuzz battery's
+opaque-carry law extends to the walk: an array and a string cross in
+order with identity intact and zero live after; a non-iterable and a
+broken iterator refuse on fresh instances with the walk's own legs
+ending at the zero pin. `Show`'s JSON form rides the same bridge
+through the `json()` door — the printer and the door spell one text,
+the declined values take the bounded `(<typeof>)` form, and a cyclic
+structure raises the stringify TypeError uncaptured (the host's own
+law). The leaf conversion's return rode this review whole when it landed:
+F11's paragraph names the first cut's corruption and the clean
+re-derivation that cured it, and the cast law (the leaf door, the
+surface voice beside it) is pinned.
 
 What would reopen it: a new boundary surface (a new shim, a new glue
 flavor, a new value kind), an ABI version bump, an engine-level change
 to how imports, traps or memory growth behave, a change to the
 `[RC][ns][id]` shell's layout, a change to the drop walk's handle
-branch, or the leaf-conversion/iteration doors' return (they re-enter
-this review whole — F11's corruption is the open question they carry).
+branch, or the door decode laws' mode pair (the keepable-value law the
+doors' value crossings and the callback results read as copies under).
+
+## The auto-core loader path (2026-12-24)
+
+The shared library flavor adds a loader path with no caller-supplied
+core: a load whose `options.core` is omitted acquires the default core —
+the runtime package's `createCore()` instantiating the `core.wasm` asset
+that package's own build produced. The review question is what the new
+path adds to the trust base, and the answer is: no new authority.
+
+**The acquired core is toolchain bytes, not caller input.** The glue's
+auto-acquire passes exactly two things from the call — the already
+defaults-bound `write`/`read` sinks (`options.write ?? noop`,
+`options.read ?? null`), the same values the module's own WASI shims
+bind — and nothing else. The bytes come from the runtime package's
+shipped asset; no field of the caller's options object reaches the
+core's import object. `createCore(options)` itself takes `bytes`,
+`write`, `read`, `imports` and `memory`, and every one of them binds
+under the laws the compiler host's loader keeps: the caller's `imports`
+merge UNDER the built WASI shims per namespace with a named pair taking
+the caller's (the escape hatch every rho loader grants its own host),
+`memory` is refused outright for a core that defines its own memory (a
+knob that silently did nothing would be a typo wearing a name), and a
+bytes build that is not a provider build is refused by name on the
+surface check (memory, `g_heap_ptr`, the identity export) before any
+loader sees it.
+
+**The version gate is the same gate.** The auto-acquired core rides the
+identical validation path an explicit `options.core` takes — the
+identity export, the packed version pair against the module's section
+(the major equal, the minor at least), the exact `rho.core` field set,
+the grow, the heap aim. The shipped bytes answer the toolchain's own
+pair, so the check cannot fire on the default path — which is the point:
+the check exists for the override, and the override keeps it whole. A
+foreign core with a wrong major/minor is refused naming both sides
+exactly as before (pinned through the shared loader).
+
+**The asset read adds the sibling-file law, nothing more.** Node reads
+`core.wasm` from beside the built runtime module through
+`process.getBuiltinModule` (no top-level `node:` import for a bundler to
+stub); the browser fetches the same sibling URL. Both are the same
+trust position every generated library glue has always kept for its own
+`.wasm` — a same-origin or same-directory asset — and a failed read
+refuses with a named error before anything instantiates, never a
+partial load. The bytes are read and compiled once per realm and the
+compiled module is shared; a second `createCore` call answers a fresh
+instance over the same module object, so one asset cannot be swapped
+mid-session by a second read.
+
+**The dependency declaration is npm's ordinary graph.** The shared
+package skeleton declaring `@play-rho/runtime` makes the loader's
+bare-specifier import resolve in a fresh consumer's install; the
+installed package is subject to exactly the supply-chain trust any
+npm dependency carries, and the package's `rho` marker (abi pair, core
+pair, `shared`) is what the build-time gates read — a runtime package
+whose pairs do not meet the module's refuses at the loader (and, in a
+bundler build, at the plugin's build-time ABI check) rather than
+corrupting a shared heap.
+
+**The composition law is unchanged, and it is the security law too.**
+The bump heap raises and never rewinds, the static windows are
+build-checked disjoint, and the acquired-per-library default cannot
+alias another library's heap (each load without a core instantiates its
+own core instance; only a caller who hands the SAME core to several
+loaders shares one heap, and that caller owns the composition decision
+exactly as an explicit-`options.core` host always has).
+
+What would reopen it: the core provider gaining a start section or any
+executing-on-instantiate behavior, the auto-acquire growing past
+`{ write, read }` (anything else the caller could inject into the core
+re-enters this review), the asset read gaining a resolution step beyond
+the sibling URL, or the threads-built core's shared-memory import
+landing (the `memory` option's binding path is spelled but unexercised
+until a core that imports its memory exists).
 
 ## Accepted risks
 

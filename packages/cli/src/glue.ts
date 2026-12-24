@@ -248,7 +248,7 @@ export interface ModuleImport {
 }
 
 /**
- * The debug carry (item 53): the source table a debug build embeds into the
+ * The debug carry: the source table a debug build embeds into the
  * generated glue, so a runtime error renders the trap record's own text and
  * the shadow call stack the build kept — the same words `rho run` prints,
  * located `file:line:col` against the compile. The host passes it only for
@@ -344,6 +344,16 @@ export interface GlueDynamicSpec {
   coreMinor: number;
   heapStart: number;
   poolBase: number;
+  /**
+   * The shared flavor (`rho build --lib --shared`): the load options' `core`
+   * turns OPTIONAL and the loader acquires the core itself when the call
+   * omits it — one `createCore()` call into the runtime package (the
+   * shipped core.wasm, the caller's write/read riding along), then the same
+   * validation path an explicit core takes. The override stays: an
+   * `options.core` a host hands is validated and used exactly as the
+   * non-shared flavor's.
+   */
+  shared?: boolean;
 }
 
 /** Raised when the per-export configuration names something the module's own signature does not carry. */
@@ -565,13 +575,13 @@ function checkExpr(
   }
   if (value.kind === "string") return `typeof ${arg} === "string"`;
   if (value.kind === "extern-handle") {
-    // An extern handle is the host's own object (item 80): anything
+    // An extern handle is the host's own object: anything
     // reference-shaped passes — the module names no fields, the object's
     // face is the host's.
     return `(${arg} !== null && ${arg} !== undefined && (typeof ${arg} === "object" || typeof ${arg} === "function"))`;
   }
   if (value.kind === "dynamic") {
-    // A dynamic is ANY JavaScript value (item 132): the wrapper wraps what
+    // A dynamic is ANY JavaScript value: the wrapper wraps what
     // it receives into a fresh object-table row — primitives included —
     // so nothing refuses here (the check answers, the encode wraps).
     return "true";
@@ -892,7 +902,7 @@ function descNode(value: RhoAbiValueType): unknown {
     return { k: "fn", x: descExpected(value) };
   }
   if (value.kind === "extern-handle") {
-    // The extern-handle kind (item 80): the host table's row answers the
+    // The extern-handle kind: the host table's row answers the
     // reads — the descriptor carries the door facts (the materialization
     // tag and namespace rank the alloc_obj + writes need) and the refusal
     // phrase.
@@ -907,7 +917,7 @@ function descNode(value: RhoAbiValueType): unknown {
     };
   }
   if (value.kind === "dynamic") {
-    // The dynamic kind (item 132): the host table's row answers identity —
+    // The dynamic kind: the host table's row answers identity —
     // no shape to spell. (The checker keeps a dynamic out of composites;
     // this arm exists so a hand-built section renders honestly.)
     return { k: "dynamic", s: value.size, t: value.tag, ns: value.ns, nsi: value.nsIndex, x: descExpected(value) };
@@ -1272,7 +1282,7 @@ export interface GlueDeclarationOptions {
    * The exports whose Result answers the value union (`[web.results]`,
    * see `GlueResultSpec`): a named export's Result result spells
    * `{ ok: true, value: T } | { ok: false, error: <P>RhoError<E> }` —
-   * both arms in the type, the Err arm no longer a `@throws`. Resolved
+   * both arms in the type, the Err arm not a `@throws`. Resolved
    * and validated by `generateGlue` against the module's own signatures.
    */
   results?: Set<string>;
@@ -1297,7 +1307,10 @@ export interface GlueDeclarationOptions {
    * required `core` instance (the CoreExports interface spells what the
    * loader reads off it: the shared memory, the heap-pointer global, the
    * identity hash), and the module object interface gains one constructor
-   * property per exported type (`typeClasses`).
+   * property per exported type (`typeClasses`). The spec's `shared` flag
+   * (`rho build --lib --shared`) makes `core` optional instead: the loader
+   * acquires a default core through the runtime package's `createCore`
+   * when the call omits it.
    */
   dynamic?: GlueDynamicSpec;
   /**
@@ -1318,7 +1331,7 @@ export interface GlueDeclarationOptions {
       }
   )[];
   /**
-   * The handle faces (the handle wave): one entry per HANDLE-exported
+   * The handle faces (the handle face): one entry per HANDLE-exported
    * struct with a class — the face's method table rides it, and the
    * declarations spell the class's members: the construction statics, the
    * field accessors, the type's `pub` methods, and the release surface
@@ -1374,7 +1387,7 @@ class CompositeTsTypes {
   private readonly byKey = new Map<string, string>();
   /** The `export interface`/`export type` lines, in first-use order. */
   readonly decls: string[] = [];
-  /** The opaque handle interfaces (item 80): one named empty face per declared class. */
+  /** The opaque handle interfaces: one named empty face per declared class. */
   readonly namedInterfaces = new Set<string>();
   /** True once a Result-shaped value crossed (the error class is emitted). */
   hasResult = false;
@@ -1526,7 +1539,7 @@ class CompositeTsTypes {
       return rhoValueTsType(value) ?? "unknown";
     }
     if (value.kind === "extern-handle") {
-      // An opaque host handle (item 80): the declaration's own nominal
+      // An opaque host handle: the declaration's own nominal
       // interface — the module stores and passes the value, the object's
       // usable face is the host's own. One empty interface per declared
       // name, emitted beside the other named shapes.
@@ -1535,7 +1548,7 @@ class CompositeTsTypes {
       return name;
     }
     if (value.kind === "dynamic") {
-      // A dynamic (item 132): the value is ANY JavaScript value held
+      // A dynamic: the value is ANY JavaScript value held
       // opaque — `unknown`, the honest spelling of "the host's own value".
       return "unknown";
     }
@@ -1684,7 +1697,7 @@ export function generateGlueDeclarations(
         const spelled = types.resultType(method.rawResult);
         if (opts?.results?.has(method.name) === true) {
           // The value mode ([web.results]): both arms answer as the union —
-          // the Err arm no longer a throw, its carrier the same RhoError
+          // the Err arm not a throw, its carrier the same RhoError
           // class (payload = the converted Err value) the throw mode uses,
           // so the arm's shape does not depend on the mode.
           result = `{ ok: true, value: ${spelled.text} } | { ok: false, error: ${names.error}<${spelled.errText}> }`;
@@ -1923,7 +1936,7 @@ export function generateGlueDeclarations(
   if (opts?.handleFaces !== undefined) {
     for (const face of opts.handleFaces) {
       lines.push(
-        `  /** The handle face's live class (\`${face.jsName}.new(...)\`, \`dispose()\` — the handle wave). */`,
+        `  /** The handle face's live class (\`${face.jsName}.new(...)\`, \`dispose()\` — the handle face). */`,
       );
       lines.push(`  ${face.jsName}: typeof ${face.jsName};`);
     }
@@ -1987,7 +2000,7 @@ export function generateGlueDeclarations(
   }
 
   // The handle faces' classes: one real class declaration per
-  // HANDLE-exported struct — the shape the `.d.ts` law spells for the wave
+  // HANDLE-exported struct — the shape the `.d.ts` law spells
   // (`class Decoder { ... dispose(): void; [Symbol.dispose](): void }`).
   // The construction builds through the plain value shape (`new` /
   // `fromValue` — the value view still crosses); the type's `pub` methods
@@ -2126,7 +2139,7 @@ export function generateGlueDeclarations(
     lines.push(`export interface ${names.imports} {`);
     const byModule = new Map<string, RhoAbiImport[]>();
     for (const imp of walked.imports) {
-      // The dynamic bridge's doors (item 132) are the runtime's own surface
+      // The dynamic bridge's doors are the runtime's own surface
       // — the glue implements them, no host binding supplies them, so they
       // spell nowhere the declarations name a host function.
       if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;
@@ -2181,12 +2194,27 @@ export function generateGlueDeclarations(
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
     if (opts?.dynamic !== undefined) {
-      lines.push(
-        "  /** The core instance's exports this dynamic library loads against (see " +
-          names.coreExports +
-          "). */",
-      );
-      lines.push(`  core: ${names.coreExports};`);
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          "  /** The core instance's exports to load against (see " +
+            names.coreExports +
+            "). Optional: the loader creates a default core through the",
+        );
+        lines.push(
+          "   * runtime package's createCore when the call omits it — a host-managed",
+        );
+        lines.push(
+          "   * core (one heap shared across libraries) rides this option instead.",
+        );
+        lines.push("   */");
+      } else {
+        lines.push(
+          "  /** The core instance's exports this dynamic library loads against (see " +
+            names.coreExports +
+            "). */",
+        );
+      }
+      lines.push(`  core${opts.dynamic.shared === true ? "?" : ""}: ${names.coreExports};`);
     }
     lines.push(
       "  /** Receives the program's fd 1/fd 2 text, one call per write. */",
@@ -2224,6 +2252,20 @@ export function generateGlueDeclarations(
       lines.push(
         " * major differs or whose minor does not meet the module's, naming both).",
       );
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          " * Omit it and the loader creates the default core for you (one core",
+        );
+        lines.push(
+          " * instance — one shared heap — per library); pass one to compose several",
+        );
+        lines.push(
+          " * libraries over a single host-managed heap, or to hand a core built by",
+        );
+        lines.push(
+          " * the runtime package's createCore with your own write/read sinks.",
+        );
+      }
       lines.push(" */");
       lines.push(`export interface ${names.coreExports} {`);
       lines.push("  readonly memory: WebAssembly.Memory;");
@@ -2236,12 +2278,27 @@ export function generateGlueDeclarations(
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
     if (opts?.dynamic !== undefined) {
-      lines.push(
-        "  /** The core instance's exports this dynamic library loads against (see " +
-          names.coreExports +
-          "). */",
-      );
-      lines.push(`  core: ${names.coreExports};`);
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          "  /** The core instance's exports to load against (see " +
+            names.coreExports +
+            "). Optional: the loader creates a default core through the",
+        );
+        lines.push(
+          "   * runtime package's createCore when the call omits it — a host-managed",
+        );
+        lines.push(
+          "   * core (one heap shared across libraries) rides this option instead.",
+        );
+        lines.push("   */");
+      } else {
+        lines.push(
+          "  /** The core instance's exports this dynamic library loads against (see " +
+            names.coreExports +
+            "). */",
+        );
+      }
+      lines.push(`  core${opts.dynamic.shared === true ? "?" : ""}: ${names.coreExports};`);
     }
     lines.push(
       "  /** Receives the program's fd 1/fd 2 text, one call per write. */",
@@ -2279,6 +2336,20 @@ export function generateGlueDeclarations(
       lines.push(
         " * major differs or whose minor does not meet the module's, naming both).",
       );
+      if (opts.dynamic.shared === true) {
+        lines.push(
+          " * Omit it and the loader creates the default core for you (one core",
+        );
+        lines.push(
+          " * instance — one shared heap — per library); pass one to compose several",
+        );
+        lines.push(
+          " * libraries over a single host-managed heap, or to hand a core built by",
+        );
+        lines.push(
+          " * the runtime package's createCore with your own write/read sinks.",
+        );
+      }
       lines.push(" */");
       lines.push(`export interface ${names.coreExports} {`);
       lines.push("  readonly memory: WebAssembly.Memory;");
@@ -2511,8 +2582,12 @@ export function generateGlue(
      * whose major differs or whose minor does not meet the module's before
      * anything instantiates, and returns the
      * class surface for the module's exported types on top of the methods.
-     * Absent (every static shape): none of it is emitted and the text stays
-     * byte-identical to the plain shape.
+     * The spec's `shared` flag (`rho build --lib --shared`) keeps every one
+     * of those laws and makes the option optional: a call without a core
+     * creates the default one through the runtime package's `createCore`
+     * (this call's write/read riding along) before the same validation
+     * path runs. Absent (every static shape): none of it is emitted and
+     * the text stays byte-identical to the plain shape.
      */
     dynamic?: GlueDynamicSpec;
     /**
@@ -2813,7 +2888,7 @@ export function generateGlue(
       };
   const typeClasses: TypeClass[] = [];
   {
-    // The handle faces' types (the handle wave) never take the VALUE class:
+    // The handle faces' types (the handle face) never take the VALUE class:
     // their class is the live handle (the face below), whose `fromValue` is
     // the value view — one class per type, the face replaces the plain one.
     const handleTypeNames = new Set<string>(abi.handles.map((h) => h.typeName));
@@ -2840,7 +2915,7 @@ export function generateGlue(
     }
   }
   const hasTypeClasses = typeClasses.length > 0;
-  // The handle faces (the handle wave): one entry per HANDLE-exported
+  // The handle faces (the handle face): one entry per HANDLE-exported
   // struct with a declarable class name — the face's shape record and the
   // method table (the member name paired with its wasm export). An
   // undeclarable name is reported in `skipped` like any class surface.
@@ -2982,6 +3057,7 @@ export function generateGlue(
   // resolves, the frozen bundle the standalone package shape embeds) bind
   // the same names, so the body reads identically either way.
   const runtimeNames: string[] = [];
+  if (dynamic?.shared === true) runtimeNames.push("createCore"); // the auto-core leg (below)
   if (hasWasiStreams || hasProcExit) runtimeNames.push("wasiStreams");
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
   if (hasWrappedImports || hasRichFnSlots) runtimeNames.push("makeImportCodec");
@@ -3002,6 +3078,21 @@ export function generateGlue(
   if (hasBuffers || hasTypeClasses || hasRichFnSlots)
     runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
+  // The dynamic doors' shared semantics: the JSON spelling, the
+  // iterator-protocol entry and step — the runtime package's own halves of
+  // the bridge, imported exactly when a door of each shape exists.
+  if (abi.imports.some((imp) => imp.module === "rho_extern_js" && imp.name === "dynamic.json")) {
+    runtimeNames.push("dynamicJsonOf");
+  }
+  if (
+    abi.imports.some(
+      (imp) =>
+        imp.module === "rho_extern_js" &&
+        (imp.name === "dynamic.iter" || imp.name === "dynamic.next"),
+    )
+  ) {
+    runtimeNames.push("dynamicIteratorOf", "dynamicNextOf");
+  }
   if (hasOptionalImports)
     runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   // The trap law's one carrier (declaration polish): every flavor's trap
@@ -3438,6 +3529,11 @@ export function generateGlue(
   if (importByKey.size > 0) {
     emit("  const WRAP = {");
     for (const imp of abi.imports) {
+      // The dynamic doors  are the bridge's own surface: they
+      // bind from DYNAMIC_BRIDGE directly (the binding loop claims the
+      // namespace before any wrap is consulted), so no wrapper row emits
+      // for them — the door's law lives in one place, never two.
+      if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;
       if (!needsImportWrapper(imp)) continue;
       const key = JSON.stringify(`${imp.module}.${imp.name}`);
       const plainKey = `${imp.module}.${imp.name}`;
@@ -3479,7 +3575,7 @@ export function generateGlue(
           return;
         }
         if (param.kind === "dynamic") {
-          // A dynamic crosses IN the same way (item 132): the id word
+          // A dynamic crosses IN the same way: the id word
           // resolves to the row's JS value — any value the host wrapped.
           const desc = JSON.stringify({ n: "dynamic", x: expectedOf(param) });
           emit(`      const t${i} = __externHandleIn(${arg}, ${desc});`);
@@ -3498,7 +3594,7 @@ export function generateGlue(
         // Bytes / Array[byte]: len at +12, byte-packed payload behind the
         // data pointer at +20 — one subarray, a view over module memory.
         if (param.kind === "bytes" || param.kind === "array-byte") {
-          emit(`      const t${i} = __codec.readBytes(${key}, ${arg});`);
+          emit(`      const t${i} = __codec.readBytes(${key}, ${arg}, "view");`);
           callArgs.push(`t${i}`);
           return;
         }
@@ -3582,7 +3678,7 @@ export function generateGlue(
         );
         emit(`      return __externHandleOut(r, ${desc});`);
       } else if (result.kind === "dynamic") {
-        // The dynamic result (item 132): ANY value wraps — primitives
+        // The dynamic result: ANY value wraps — primitives
         // included — one fresh row per crossing, the drop walk's release
         // pays it back.
         const desc = JSON.stringify({ s: result.size, t: result.tag, ns: result.ns, nsi: result.nsIndex });
@@ -3612,10 +3708,26 @@ export function generateGlue(
     // module imports). Then the exact rho.core surface this module imports
     // is validated by name, the shared memory is grown over this module's
     // relocated static data, and the shared heap begins above it.
-    emit("  const CORE = options.core;");
+    if (dynamic.shared === true) {
+      // The shared flavor's zero-configuration leg: no core on the call,
+      // the loader creates the default one — the runtime package's
+      // createCore over the core.wasm its build ships, this call's
+      // write/read riding along so a print a CORE helper formats lands on
+      // the same sink the module's own writes do. One core instance (one
+      // shared heap) per load; the explicit option below stays the
+      // host-managed override, validated by the same path.
+      emit("  let CORE = options.core;");
+      emit("  if (CORE === undefined || CORE === null) {");
+      emit("    CORE = await createCore({ write, read });");
+      emit("  }");
+    } else {
+      emit("  const CORE = options.core;");
+    }
     emit(`  if (CORE === null || typeof CORE !== "object") {`);
     emit(
-      `    throw new TypeError(${JSON.stringify("load: options.core is required — the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`,
+      dynamic.shared === true
+        ? `    throw new TypeError(${JSON.stringify("load: options.core, when given, must be the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`
+        : `    throw new TypeError(${JSON.stringify("load: options.core is required — the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`,
     );
     emit("  }");
     emit(`  if (typeof CORE.${CORE_VERSION_EXPORT} !== "function") {`);
@@ -3779,7 +3891,7 @@ export function generateGlue(
   // the interrupt registration refuses by name on every host. A host
   // table for the namespace replaces the group wholesale.
   const hasProcImports = importPairs.some(([m]) => m === "rho_process");
-  // The extern-handle machinery (item 80): one row when any signature
+  // The extern-handle machinery: one row when any signature
   // carries the kind — the host table (id -> { obj, count }), the two
   // crossing helpers (materialize on the way in, resolve on the way out),
   // and the release the module's `rho.js_release` import lands on. The id
@@ -3797,7 +3909,7 @@ export function generateGlue(
         (e.params.some((p) => p.kind === "extern-handle") ||
           e.result?.kind === "extern-handle"),
     );
-  // The dynamic kind (item 132) shares the same machinery — the object
+  // The dynamic kind shares the same machinery — the object
   // table, the release door — plus its own materialization helper (any
   // value wraps, primitives included).
   const hasDynamic =
@@ -3831,7 +3943,7 @@ export function generateGlue(
     emit("  // the instantiate, the first call is a crossing.");
     emit("  const __ALLOC_OBJ = (s, t) => M.rho_abi_alloc_obj(s, t);");
     emit(
-      "  // The host object table (item 80): one entry per crossing-in, the",
+      "  // The host object table: one entry per crossing-in, the",
     );
     emit("  // count mirroring the module-side references exactly (one per");
     emit(
@@ -3880,7 +3992,7 @@ export function generateGlue(
     emit("    return __externHandles.size;");
     emit("  };");
     if (hasDynamic) {
-      emit("  // The dynamic materialization (item 132): ANY JavaScript value wraps");
+      emit("  // The dynamic materialization: ANY JavaScript value wraps");
       emit("  // — a fresh table row per crossing (primitives included, so a");
       emit("  // dynamic can carry a number, a string, even undefined), the same");
       emit("  // [RC][ns][id] shell the extern handles ride, the same release.");
@@ -3899,7 +4011,7 @@ export function generateGlue(
     }
     emit("");
   }
-  // The dynamic bridge (item 132): the synthesized `dynamic.*` doors are
+  // The dynamic bridge: the synthesized `dynamic.*` doors are
   // the RUNTIME's own surface, never a user binding — the glue implements
   // each door over the section's own row (the parameters decode exactly
   // like any import's: the receiver and the dynamic values resolve through
@@ -3907,6 +4019,11 @@ export function generateGlue(
   // records), operates on the host value the row names, and answers in the
   // row's own result shape.
   const dynamicDoorRows = abi.imports.filter((imp) => imp.module === "rho_extern_js" && imp.name.startsWith("dynamic."));
+  if (dynamicDoorRows.some((imp) => imp.name === "dynamic.json")) {
+    emit("  // The JSON door's spelling law: the runtime's own function, bound once.");
+    emit("  const __dynamicJson = dynamicJsonOf;");
+    emit("");
+  }
   if (dynamicDoorRows.length > 0) {
     emit("  const DYNAMIC_BRIDGE = {");
     for (const imp of dynamicDoorRows) {
@@ -3936,7 +4053,12 @@ export function generateGlue(
           return;
         }
         if (param.kind === "scalar") {
-          callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
+          // The scalar binds its own t-name like every rich decode: the
+          // set arm writes t0[t1] = t2 positionally, and a value left as a
+          // raw argument reference would read undefined there (the door
+          // arms name their slots, never the raw argument list).
+          emit(param.name === "bool" ? `      const t${i} = (${arg} !== 0);` : `      const t${i} = ${arg};`);
+          callArgs.push(`t${i}`);
           return;
         }
         if (param.kind === "string") {
@@ -3944,13 +4066,22 @@ export function generateGlue(
           callArgs.push(`t${i}`);
           return;
         }
+        // The rich rho values cross OUT as values the host KEEPS: a set
+        // stores them into the host object and a call hands them to a
+        // method that may hold them past the call, so module memory never
+        // backs them — the keepable-value law. Bytes and the typed scalar
+        // arrays answer fresh copies (the deep-copy law's flavors); the
+        // composites ride readObj's element-by-element copy below; a string
+        // is its own immutable JS value. A borrow here would back the
+        // stored value with blocks the module frees and reuses — the host
+        // would read freed bytes as data, silently.
         if (param.kind === "bytes" || param.kind === "array-byte") {
-          emit(`      const t${i} = __codec.readBytes(${plainKey}, ${arg});`);
+          emit(`      const t${i} = __codec.readBytes(${plainKey}, ${arg}, "copy");`);
           callArgs.push(`t${i}`);
           return;
         }
         if (isArrayValue(param)) {
-          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "view");`);
+          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "copy");`);
           callArgs.push(`t${i}`);
           return;
         }
@@ -3959,15 +4090,67 @@ export function generateGlue(
         callArgs.push(`t${i}`);
       });
       if (door === "dynamic.get") {
-        emit(`      return __dynamicOut(t0[t1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(t0[t1], ${dynamicOutDesc(imp.result)});`);
       } else if (door === "dynamic.index") {
-        emit(`      return __dynamicOut(t0[arg1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(t0[arg1], ${dynamicOutDesc(imp.result)});`);
       } else if (door === "dynamic.has") {
         emit(`      return t0 !== null && t0 !== undefined && Reflect.has(Object(t0), t1) ? 1 : 0;`);
       } else if (door.startsWith("dynamic.set.")) {
         emit(`      t0[t1] = t2;`);
       } else if (door.startsWith("dynamic.call.")) {
-        emit(`      return __dynamicOut(dynCall(t0, t1, [${callArgs.slice(2).join(", ")}]), ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(dynCall(t0, t1, [${callArgs.slice(2).join(", ")}]), ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.json") {
+        // The JSON form: the runtime's spelling law — stringify's own face
+        // where it produces a string, the bounded typeof form where it
+        // declines (a function, a symbol, undefined at the top: no source
+        // text, no host detail beyond the four letters), the cycle's own
+        // TypeError propagating uncaptured.
+        emit(`      return __codec.storeString(${plainKey}, __dynamicJson(t0));`);
+      } else if (door === "dynamic.iter") {
+        // The streaming walk's entry: the value's own [Symbol.iterator]
+        // bound, wrapped as a fresh dynamic row (a module object the drop
+        // walk releases). A value with no iterator is the named refusal —
+        // the same voice `call`'s missing method carries.
+        emit(`      const it = dynamicIteratorOf(t0);`);
+        emit(
+          `      if (it === null) throw new TypeError("dynamic.iter: the value carries no iterator (no [Symbol.iterator])");`,
+        );
+        emit(`      return __dynamicOut(it, ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.next") {
+        // One protocol step, wrapped as the { value, done } object a fresh
+        // dynamic names — the loop reads done through the doneOf door and
+        // the element through get(n, "value"), one discipline for the
+        // object table, the codec and the drop walk.
+        emit(`      const step = dynamicNextOf(t0);`);
+        emit(`      return __dynamicOut({ value: step.value, done: step.done }, ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.doneOf") {
+        // The step's done flag, the protocol's own truthiness (the bridge
+        // wrapped it as a boolean at next() time).
+        emit(`      return t0 !== null && t0 !== undefined && t0.done ? 1 : 0;`);
+      } else if (door.startsWith("dynamic.as.")) {
+        // The leaf conversion (the `as?` cast's door): the host value
+        // validates as the row's Ok leaf through the walk's check, and the
+        // mismatch builds the Err arm through the same walk — the throws
+        // cell's law this row spells: the caught TypeError's two facts
+        // (constructor name, message text) cross as the JsError, never the
+        // exception itself, and the module owns the whole Result tree from
+        // the return on. Nothing allocates before the check runs (the
+        // boundary's reading law 1): a wrong-shaped value builds nothing
+        // but the Err arm's two strings.
+        const rdesc = importCompositeInfo.get(`${imp.module}.${imp.name}`)?.result?.name;
+        if (rdesc === undefined) {
+          throw new Error(`glue generation: the ${door} row names no result descriptor`);
+        }
+        emit(`      let r;`);
+        emit(`      try {`);
+        emit(`        checkV(${plainKey}, "value", ${rdesc}.ok, t0, "");`);
+        emit(`        r = t0;`);
+        emit(`      } catch (e) {`);
+        emit(
+          `        r = new ${names.error}({ name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message : String(e) });`,
+        );
+        emit(`      }`);
+        emit(`      return buildV(${rdesc}, r);`);
       } else {
         emit(`      return undefined;`);
       }
@@ -4132,7 +4315,7 @@ export function generateGlue(
   if (hasExternHandles || hasDynamic) {
     emit('    } else if (module === "rho" && field === "js_release") {');
     emit(
-      "      // The handles' release door (item 80): the drop walk's branch",
+      "      // The handles' release door: the drop walk's branch",
     );
     emit(
       "      // answers it with the dying handle's id — the entry's module-side",
@@ -4153,7 +4336,7 @@ export function generateGlue(
   }
   if (dynamicDoorRows.length > 0) {
     emit("    } else if (module === \"rho_extern_js\" && field.startsWith(\"dynamic.\")) {");
-    emit("      // The dynamic bridge (item 132): the runtime's own doors — the");
+    emit("      // The dynamic bridge: the runtime's own doors — the");
     emit("      // generated implementations above, never a user binding.");
     emit("      imports[module] = imports[module] ?? {};");
     emit("      imports[module][field] = DYNAMIC_BRIDGE[module + \".\" + field];");
@@ -4398,7 +4581,7 @@ export function generateGlue(
     emit("  }");
   }
 
-  // The debug carry (item 53): the trap record and the shadow call stack,
+  // The debug carry: the trap record and the shadow call stack,
   // rendered the way `rho run` prints them, located against the compile's
   // own source table. Emitted only for a build with the debug instruments
   // on; a release glue carries none of it.
@@ -4547,16 +4730,22 @@ export function generateGlue(
       `  // RhoError: the checked trap text under the shadow call stack, the`,
     );
     emit(`  // record's source offset resolved to its file:line:col in the at`);
-    emit(`  // field; an error the compiler did not instrument (kind 0, a`);
-    emit(`  // TypeError, an extern throw) passes through unwrapped.`);
+    emit(`  // field. The message carries the trace's frames under the trap`);
+    emit(`  // line — a consumer printing the error reads the whole render —`);
+    emit(`  // and the frames ride the structured stack beside it; an error`);
+    emit(`  // the compiler did not instrument (kind 0, a TypeError, an`);
+    emit(`  // extern throw) passes through unwrapped.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
     emit(`    const trap = __TRAP();`);
     emit(`    if (trap === null) return err;`);
+    emit(`    const trace = __TRACE();`);
     emit(
       `    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`,
     );
-    emit(`    throw new __rhoTrapError(what, __TRACE(), trap.at);`);
+    emit(
+      `    throw new __rhoTrapError(trace === undefined ? what : what + "\\n" + trace, trace, trap.at);`,
+    );
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(
@@ -5012,8 +5201,12 @@ export function generateGlue(
     emit(
       `      if (d.r.k === "string") { const p = dv.getUint32(ro, true); const t = __codec.readString("the callback's result", p); FREE(p); return t; }`,
     );
+    emit("      // The result block is the invoke's transient output: the string");
+    emit("      // decodes to its own JS value and the buffer reads as a COPY —");
+    emit("      // the host keeps the answer past the free below, so module");
+    emit("      // memory never backs it (the keepable-value law).");
     emit(
-      `      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p); FREE(p); return b; }`,
+      `      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p, "copy"); FREE(p); return b; }`,
     );
     emit("      switch (d.r.s) {");
     emit(`        case "i64": return dv.getBigInt64(ro, true);`);
@@ -5170,7 +5363,7 @@ export function generateGlue(
       emit("  const TABLE_NEW = M.rho_abi_table_new;");
       emit("  const TABLE_INSERT = M.rho_abi_table_insert;");
     }
-    // The handle face's registry (the handle wave): the live-handle table
+    // The handle face's registry (the handle face): the live-handle table
     // this module instance keeps — the struct name -> the class's
     // accept/wrap pair, filled when the classes below define — and the
     // fallback release, the FinalizationRegistry dropping the pointer of an
@@ -5476,7 +5669,7 @@ export function generateGlue(
         return;
       }
       if (param.kind === "dynamic") {
-        // The dynamic (item 132) materializes the same way — any value,
+        // The dynamic materializes the same way — any value,
         // one fresh row per crossing (the identity loop reuses a row when
         // the same object crosses again).
         const desc = JSON.stringify({ s: param.size, t: param.tag, ns: param.ns, nsi: param.nsIndex });
@@ -5674,7 +5867,7 @@ export function generateGlue(
         );
       }
     } else if (resultInfo !== undefined && resultInfo.kind === "handle") {
-      // A HANDLE result (the handle wave): the returned pointer wraps LIVE —
+      // A HANDLE result (the handle face): the returned pointer wraps LIVE —
       // the instance owns the reference from here (the held-longer class),
       // so nothing is released and the finalizer is the fallback release.
       // The instance joins the module's live-handle table (the wrap does).
@@ -5761,7 +5954,7 @@ export function generateGlue(
       exp.result !== undefined &&
       exp.result.kind === "extern-handle"
     ) {
-      // An extern-handle result (item 80): the module hands back its
+      // An extern-handle result: the module hands back its
       // object's pointer; the id word resolves through the host table (the
       // entry lives while any module-side reference does). The table's OWN
       // reference count is untouched — the host receiving the object holds
@@ -5771,7 +5964,7 @@ export function generateGlue(
         `    return __externHandleIn(r, ${JSON.stringify({ n: exp.result.name, x: expectedOf(exp.result) })});`,
       );
     } else if (exp.result !== undefined && exp.result.kind === "dynamic") {
-      // A dynamic result (item 132): the same table row resolution — the
+      // A dynamic result: the same table row resolution — the
       // JS value the module holds comes back as itself. The caller owns
       // the returned shell, so one rho_abi_free drop pays both sides:
       // the walk's handle branch hands the id back through the module's
@@ -6026,7 +6219,7 @@ export function generateGlue(
     emit("");
   }
 
-  // The handle faces' classes (the handle wave): one live class per
+  // The handle faces' classes (the handle face): one live class per
   // HANDLE-exported struct. The construction (`new`/`fromValue`) builds and
   // wraps; the field accessors read and write through the held pointer; the
   // type's `pub` methods delegate into the method wrappers (their argument

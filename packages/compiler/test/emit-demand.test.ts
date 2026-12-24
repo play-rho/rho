@@ -52,7 +52,7 @@ describe("emit: demand-driven runtime", () => {
     // module carries) + __rho_trap (the budget check is on by default and
     // every prologue's overflow path calls the one shared writer) + main +
     // the _start wrapper. No allocator: nothing in the program allocates.
-    // +1 on item 125 slice 2 chunk 1's `rho_trap` — the specification export
+    // +1 on the `rho_trap` specification export
     // every module carries at ordinal 95, answering the pending record.
     assert.equal(bodyCount(wasm), 12);
   });
@@ -66,8 +66,8 @@ describe("emit: demand-driven runtime", () => {
     // fib and main — but its overflow path keeps the shared __rho_trap writer
     // in every module built with the default stackBudget, and the trap law
     // appends its __rho_trap_leaked answer to every module, beside the six
-    // memory-statistics getters every module carries — and, from item 125
-    // slice 2 chunk 1, the `rho_trap` specification export (+1 body).
+    // memory-statistics getters every module carries — and the `rho_trap`
+    // specification export (+1 body).
     assert.equal(bodyCount(wasm), 13);
   });
 
@@ -79,7 +79,7 @@ describe("emit: demand-driven runtime", () => {
     // statistics getters and counting helpers (the print path allocates and
     // drops, pulling __rho_stats_alloc and __rho_stats_free) + main +
     // _start. The static literal allocates nothing itself. +1: the
-    // `rho_trap` specification export (item 125 slice 2 chunk 1).
+    // `rho_trap` specification export.
     assert.equal(bodyCount(wasm), 19);
   });
 
@@ -99,15 +99,15 @@ describe("emit: demand-driven runtime", () => {
     // statistics' helpers and getters joined the runtime a map-and-drop
     // module pulls, and +42 more for the rho_abi record grammar's
     // reshaping (the 8-byte prologue plus the length-framed records) —
-    // 7031 measured on that composite. +166 more on item 125 slice 2
-    // chunk 1's `rho_trap` (the export entry, the name-section entry and
+    // 7031 measured on that composite. +166 more on the `rho_trap`
+    // specification export (the export entry, the name-section entry and
     // body, and the entry-clear prologue stores) — 7197 measured. The
     // union since then moves it twice: the constant-time character
     // access landing's drop-walk string branch and the generic-methods
     // surface, then +13 on the [host] wasi recording — the capability
     // list records the tiers the import section carries, and this
     // module's status main carries the `_start` wrapper's `proc_exit` —
-    // 7303 measured on that union. Item 130's half-array disposal branch
+    // 7303 measured on that union. The half-array disposal branch
     // then added its +85 (the tag compare-and-push every walk-carrying
     // module carries, Array[f16]/Array[bf16] recycling at cap * 2). The
     // wide-array strand's heal added its +82 (the same compare-and-push
@@ -132,7 +132,7 @@ describe("emit: demand-driven runtime", () => {
     // leak answer + the statistics getters and counting helpers (the
     // constructor allocates and the walk recycles) + sink + main + _start.
     // No collection runtime: the parameter's field reads borrow. +1: the
-    // `rho_trap` specification export (item 125 slice 2 chunk 1).
+    // `rho_trap` specification export.
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn sink(p: P) -> i32 { p.x } fn main() -> i32 { return sink(P { x: 1, y: 2 }); }`,
     );
@@ -145,7 +145,7 @@ describe("emit: demand-driven runtime", () => {
     // disposal walk, no allocator body in the module — the leak counter,
     // the trap law's leak answer, the statistics getters, __rho_trap, main
     // and _start is the whole runtime — plus the `rho_trap` specification
-    // export (+1, item 125 slice 2 chunk 1).
+    // export (+1).
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
@@ -162,7 +162,7 @@ describe("emit: demand-driven runtime", () => {
     const wasm = compileOk(
       `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
     );
-    // +1 on item 125 slice 2 chunk 1's `rho_trap` specification export.
+    // +1 on the `rho_trap` specification export.
     assert.equal(bodyCount(wasm), 24);
   });
 

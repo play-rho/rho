@@ -34,7 +34,7 @@ import { executeProgram, type ExecutionResult } from "@play-rho/playground/core"
  *   ceiling reports the compile-cap message and the run never starts (a
  *   compile that never returns freezes the page as it always has — the
  *   worker-based preemptible compile is a different shape and a different
- *   lane).
+ *   design).
  * - `RUN_LIMIT_MS` bounds the run — the worker is terminated at it, the
  *   runner's original single limit, now named for what it covers and
  *   covering only the run.

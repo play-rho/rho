@@ -160,7 +160,7 @@ pool.
 
 A library built with `rho build --lib` is consumed by bare specifier, with no
 compile step: the plugin recognizes an installed rho package by the `rho`
-field its `package.json` carries (`{ "abi": "1.7", "module": "./geomlib.wasm", "core": { "major": 1, "minor": 0 } }`,
+field its `package.json` carries (`{ "abi": "1.9", "module": "./geomlib.wasm", "core": { "major": 1, "minor": 0 } }`,
 the artifact set's own marker), reads that prebuilt wasm, and serves it
 through the same glue — so the import keeps its package shape and the
 TypeScript types come from the package's shipped `.d.ts` (the `exports.types`
@@ -182,6 +182,13 @@ geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 }); // plain values cross exactly as in N
 In a `vite build` each package's `.wasm` rides as its own build asset beside
 the chunk; in dev the bytes serve inline. A package whose module declares
 externs needs the same `externs` option a `.rho` import needs.
+
+A package built with `rho build --lib --shared` carries `"shared": true` in
+its marker: its loader's `core` option is optional — a load that omits it
+acquires the default core through `@play-rho/runtime`'s `createCore` (the
+runtime the package declares as a dependency). The plugin reads that marker
+and serves the same auto-core glue in dev and in build; a package without
+the marker keeps the required-core loader.
 
 ## Notes
 

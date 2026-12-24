@@ -10,7 +10,7 @@ setWrite((text) => {
 
 // JavaScript calls rho's pub fns: the wasm exports, with every argument
 // validated on the JavaScript side of the boundary. The wrappers answer
-// promises (the wasm loads on the first wrapper used — item 104's lazy
+// promises (the wasm loads on the first wrapper used — the lazy
 // glue), so the app awaits each call; this entry's own awaits are what
 // first trigger the fetch.
 const doubled = await twice(21); // scale(21) = 42 in the JS host, doubled again: 84

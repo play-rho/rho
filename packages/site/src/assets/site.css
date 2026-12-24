@@ -4827,9 +4827,8 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
 }
 
 /* The guide's teaching prose is the page's primary content, not a caption:
-   full body ink (the muted pass used to leave every paragraph washed out).
-   The genuinely secondary lines — the tooling note's .muted — keep the
-   quiet voice. */
+   full body ink. The genuinely secondary lines — the tooling note's
+   .muted — keep the quiet voice. */
 .guide-stop p {
   margin: 0 0 10px;
   color: var(--text);

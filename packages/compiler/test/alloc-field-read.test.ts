@@ -17,11 +17,11 @@ import { compile, instantiateRho } from "../src/index.js";
  * suppressed the store, and the allocation's `local.get` answered an unset
  * wasm local — zero — where the spelling demands the produced value.
  *
- * Observed live in std/wasm's rho-side ABI reader (item 125 slice 1): the
+ * Observed live in std/wasm's rho-side ABI reader: the
  * prologue's `abiMajor as u32` — compared once early, then read again by the
  * `Abi` construction ~340 lines later — answered 0 (the unwritten slot's
- * default), not the 1 the compare had accepted. The lane worked around it
- * by binding the value early; this file pins the law itself.
+ * default), not the 1 the compare had accepted. Binding the value early
+ * works around it; this file pins the law itself.
  *
  * The miscompile needed every leg together: the same operand expression
  * spelled twice (the GVN commons the two `u16 as u32` converts into the

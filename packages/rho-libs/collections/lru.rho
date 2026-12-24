@@ -54,10 +54,6 @@
 /// law. Keys are `string` — the web cache shape (URLs, resource keys,
 /// request ids) — because the builtin Map hashes primitive keys only.
 ///
-/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
-/// reorganization (todo item 33) will move it to `std/data/lru.rho` with
-/// its import path becoming `import "std/data/lru";`.
-///
 /// Deterministic behavior: every operation is a pure function of the cache
 /// and its arguments; eviction order, pair order and every answer are
 /// deterministic within a toolchain version; no input traps, and every run

@@ -1,5 +1,5 @@
 /**
- * The flat boundary carries the inline groups (item 63): under
+ * The flat boundary carries the inline groups: under
  * `[abi] canonical = "flat"` a value struct and an inline enum cross the
  * export and extern boundaries as their own flat member expansion — the
  * group's whole representation IS the wire, so the thunk door assembles a

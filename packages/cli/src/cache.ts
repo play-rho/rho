@@ -111,7 +111,7 @@ interface CacheEntry {
    * True when the entry carries a source map: the build asked for one
    * (`build.sourcemap` rides the key), and the map's JSON sits beside the
    * wasm at `<key>.map`. A hit re-reads it with the bytes; a record that
-   * names a map the disk no longer holds is a miss (a build without its
+   * names a map the disk does not hold is a miss (a build without its
    * map would write an artifact whose section points at nothing).
    */
   map?: boolean;
@@ -370,12 +370,16 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * entry invalidates once. v5 rides the rho_abi section's record order fix
  * (the docs record moving before the worker-exports record): the emitted
  * section's bytes changed under the standing 1.7 pair, so a pre-fix
- * entry must not answer a fixed build.
+ * entry must not answer a fixed build. v6 rides the component face's
+ * canonical fixes (the WIT speller passes an already-kebab core export
+ * name through; the option adapter spells the canonical none=0/some=1
+ * disc): the emitted adapter and world bytes changed under the standing
+ * pair, so a pre-fix component build must not answer a fixed one.
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
-      v: 5,
+      v: 6,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),

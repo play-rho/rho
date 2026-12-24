@@ -110,7 +110,7 @@ const GATES = [
   },
   {
     id: "pack",
-    title: "the eight public packages pack and audit clean; a tarball install serves the shipped std",
+    title: "the eleven public packages pack and audit clean; a tarball install serves the shipped std",
     cmd: "node --test tools/publish.test.mjs",
     slow: true,
     record: false,
@@ -120,6 +120,13 @@ const GATES = [
     title: "packed rho libraries through tsc --strict and a bare-prefix install",
     cmd: "node --test tools/libpack.test.mjs",
     slow: true,
+    record: false,
+  },
+  {
+    id: "isolated-consumer",
+    title: "a packed rho library installs and runs in an isolated /tmp consumer with zero undeclared imports",
+    cmd: "node --test tools/isolated-consumer.test.mjs",
+    slow: false,
     record: false,
   },
   {

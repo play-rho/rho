@@ -161,7 +161,7 @@ export const GUIDE_COPY: Copy = {
     "guide.together.body":
       "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
 
-    // COMPPROFILE lane: the build-profile system. The table's markup rides
+    // The build-profile system. The table's markup rides
     // the guide fragment (English) and is replaced wholesale for zh through
     // the data-i18n-html hook — one key carries the whole matrix.
     "guide.profiles.title": "Build profiles",
@@ -190,8 +190,8 @@ export const GUIDE_COPY: Copy = {
         "</table>",
       ].join(""),
 
-    // DEBUG42 lane: the debugging surface — phase 1's backtraces, phase 2's
-    // instrumented build, phase 3's DAP adapter. The launch shape rides the
+    // The debugging surface's tiers — the backtraces, the instrumented
+    // build, the DAP adapter. The launch shape rides the
     // guide fragment as a static code card (the adapter is a separate
     // process, nothing here runs it in the page).
     "guide.debugging.title": "Debugging",
@@ -210,9 +210,9 @@ export const GUIDE_COPY: Copy = {
     "guide.debugging.sourcemaps":
       "Release builds have a second debugging layer: the browser DevTools. <code>rho build --sourcemap</code> (or <code>=embedded</code> for one self-contained file) emits a Source Map in the wasm dialect the browsers read — one map per module, every mapping keyed by the instruction's byte offset in the module — and points the module's <code>sourceMappingURL</code> section at it. DevTools then shows the <code>.rho</code> sources in the Sources panel, a breakpoint set on a source line stops inside the compiled code, and a trap's console stack names <code>src/main.rho:3</code> lines. The map rides a release build independently of <code>debug</code> (code generation is unchanged; a build without the flag is byte-identical), the bundler plugins (<code>rhoPlugin</code>, the esbuild and webpack twins) emit it for every compile, and the generated glue embeds the same offset table so a release build's <code>RhoError</code> carries a translated stack — the playground's release error panel reads the same table and marks the line.",
     "guide.debugging.readme":
-      "The playground's own debugger panel (gutter breakpoints over the same protocol, phase 4 of the debugging item) is the next leg; the CLI help (<code>rho help build</code>) spells the <code>debug</code> key's three spellings.",
+      "The playground's own debugger panel (gutter breakpoints over the same protocol) is not built yet; the CLI help (<code>rho help build</code>) spells the <code>debug</code> key's three spellings.",
 
-    // NAV2 lane: the tooling section relocated here from the landing page
+    // The tooling section's home is the guide
     // (the landing keeps hero, tour, numbers and install). The std link's
     // href is the guide's own docs depth (../../std/), not the landing's.
     "tooling.title": "Tooling built on the same compiler",
@@ -388,7 +388,7 @@ export const GUIDE_COPY: Copy = {
     "guide.together.body":
       "压轴的示例读入文本，用 <code>Map</code> 统计词频，再用 trait 和元组排出名次——程序不大，但五脏俱全，自己动笔时从这里抄起最合适。playground 收录了本页的全部示例，还有输入框、格式化、重命名和多文件项目。",
 
-    // COMPPROFILE lane: the build-profile system, zh mirror of the en keys
+    // The build-profile system, zh mirror of the en keys
     // above (same key set, same table markup law).
     "guide.profiles.title": "构建配置档",
     "guide.profiles.body":
@@ -416,7 +416,7 @@ export const GUIDE_COPY: Copy = {
         "</table>",
       ].join(""),
 
-    // DEBUG42 lane: the debugging surface, zh mirror of the en keys above
+    // The debugging surface, zh mirror of the en keys above
     // (same key set; the launch shape rides the guide fragment).
     "guide.debugging.title": "调试",
     "guide.debugging.body":
@@ -432,11 +432,11 @@ export const GUIDE_COPY: Copy = {
     "guide.debugging.sourcemaps":
       "release 构建还有第二层调试面：浏览器的 DevTools。<code>rho build --sourcemap</code>（或 <code>=embedded</code> 写成单个自包含文件）会产出一副浏览器认得的 wasm 方言 Source Map——每个模块一张映射，每条映射以指令在模块中的字节偏移为键——并把模块的 <code>sourceMappingURL</code> 节指向它。于是 DevTools 的 Sources 面板能看到 <code>.rho</code> 源码，在源码行上设断点会停在编译后的代码里，陷阱的控制台栈会标出 <code>src/main.rho:3</code> 这样的行。这张图独立于 <code>debug</code>（代码生成不变；不带该旗标的构建字节完全一致），三个打包器插件（<code>rhoPlugin</code> 与 esbuild、webpack 双子）为每次编译都会产出它，生成的 glue 也内嵌同一张偏移表，让 release 构建的 <code>RhoError</code> 带着翻译过的栈——playground 的 release 错误面板读同一张表并标出所在行。",
     "guide.debugging.readme":
-      "playground 自己的调试面板（同一协议上的装订线断点，调试条目的第 4 阶段）是下一条腿；CLI 帮助（<code>rho help build</code>)写明 <code>debug</code> 键的三种写法。",
+      "playground 自己的调试面板（同一协议上的装订线断点）尚未实现；CLI 帮助（<code>rho help build</code>)写明 <code>debug</code> 键的三种写法。",
     "guide.debugging.hook":
       "程序可以亲自接住每一次陷阱：<code>setPanicHook(fn(info: TrapInfo) { ... })</code> 登记一个函数，运行时在写入记录之后、运行结束之前调用它。<code>TrapInfo</code> 携带陷阱的 <code>kind</code>、渲染好的 <code>msg</code>、入口源码路径 <code>file</code>、出错站点的字节 <code>offset</code>，以及——<code>debug</code> 构建——同一影子调用栈的 <code>frames</code>，最内层在前。钩子可以记日志、冲刷缓冲输出，也可以经 <code>std/process.exit</code> 用自己的码结束运行；钩子内部的陷阱会立刻结束运行，所以每次陷阱恰好调用一次钩子。再次登记会顶替上一个钩子；登记后干净结束的程序不报泄漏——被武装的闭包是运行时自己的状态。",
 
-    // NAV2 lane: the tooling section relocated here from the landing page
+    // The tooling section's home is the guide
     // (the landing keeps hero, tour, numbers and install). The std link's
     // href is the guide's own docs depth (../../std/), not the landing's.
     "tooling.title": "建立在同一个编译器上的工具",

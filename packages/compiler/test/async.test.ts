@@ -1,5 +1,5 @@
 /**
- * The async wave's end-to-end face, through the real pipeline: an async
+ *  * The async face, end to end through the real pipeline: an async: an async
  * extern's completion-form call, the await-sugar state machine, the
  * await-carrying loop, and the checked laws. The recorded host here is the
  * raw one — the module's imports name the host functions directly and the

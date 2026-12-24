@@ -607,7 +607,7 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(
         usage.code.includes(line),
-        `the usage card no longer shows: ${line}`,
+        `the usage card must show: ${line}`,
       );
     }
     // The card's file names no module path it has to manage: no readFile,
@@ -640,7 +640,7 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(
         config.code.includes(line),
-        `the config card no longer shows: ${line}`,
+        `the config card must show: ${line}`,
       );
     }
 
@@ -654,7 +654,7 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(
         env.code.includes(line),
-        `the externs card no longer shows: ${line}`,
+        `the externs card must show: ${line}`,
       );
     }
 
@@ -668,7 +668,7 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(
         app.code.includes(line),
-        `the app card no longer shows: ${line}`,
+        `the app card must show: ${line}`,
       );
     }
   });
@@ -862,7 +862,7 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(
         esbuildCard.code.includes(line),
-        `the esbuild card no longer shows: ${line}`,
+        `the esbuild card must show: ${line}`,
       );
     }
 
@@ -1149,7 +1149,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the cheat sheet renders every syntax-inventory construct and every Option/Result method", () => {
-    // The completeness law (todo item 50): the page's syntax table is
+    // The completeness law: the page's syntax table is
     // generated one row per inventory entry and the method tables from the
     // compiler's builtin tables — the build cannot omit a construct, and
     // this pin holds the built page to both inventories independently.

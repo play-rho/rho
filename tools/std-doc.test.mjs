@@ -85,7 +85,7 @@ describe("the library sources are fully documented", () => {
     assert.deepEqual(
       stale,
       [],
-      `allowlist entries that no longer match any empty cell (remove them):\n  ${stale.join("\n  ")}`,
+      `allowlist entries that match no empty cell (remove them):\n  ${stale.join("\n  ")}`,
     );
   });
 });

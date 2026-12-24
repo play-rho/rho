@@ -107,7 +107,7 @@ export const DROP_STACK_CAP = 3872;
 export const DROP_STACK_INIT_CAP = 64;
 
 /**
- * The unwind build's entry-save word (item 129): every instance entry's
+ * The unwind build's entry-save word: every instance entry's
  * prologue stores `g_stack` here BEFORE its reset, and the entry's boundary
  * landing restores the counter from it (`emitUnwindWrapper`'s landings, see
  * fe-unwind.ts). The restored value is the counter the entry's prologue
@@ -233,7 +233,7 @@ export const ALLOC_LOG_MAX_LOAD_DEN = 4;
 // the old head its new in-edge; an unlink rewires the one predecessor; a
 // fresh link happens only for a block whose in-edge died with its unlink),
 // so every walk from the head visits each registered block exactly once and
-// terminates. The order is no longer pure allocation order — a resumed block
+// terminates. The order is not pure allocation order — a resumed block
 // sits where it first linked — but it stays deterministic, which is what the
 // collector's answer needs.
 //

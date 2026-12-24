@@ -1,4 +1,4 @@
-// The type checker, the extern class member doors (item 80) — Checker
+// The type checker, the extern class member doors — Checker
 // members moved out of mono.ts to keep the split's line ceiling.
 
 import type { ExternTypeDecl } from "../ast.js";
@@ -21,7 +21,7 @@ import { boundaryAbiValue } from "../abi.js";
 import { ExternTypeMember } from "../ast.js";
 
 /**
- * An opaque host handle (item 80): the nominal type registers here — every
+ * An opaque host handle: the nominal type registers here — every
  * mention resolves to it regardless of declaration order — and its laws
  * check at the declaration: `pub` has no meaning on an import-side type (an
  * extern is an import, never an export), the namespace is spelled, and
@@ -63,7 +63,7 @@ export function WithExternClass<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
    * Register one `extern "ns" type/class` handle declaration's member
-   * surface (item 80's third piece). Each member becomes a synthesized
+   * surface. Each member becomes a synthesized
    * extern signature in `functions` under its mangled name — the wasm
    * import one `rho_extern_<ns>` door per declared shape — so the
    * emitter's import section, the section's import rows and the glue's

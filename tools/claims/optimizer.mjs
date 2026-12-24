@@ -26,7 +26,7 @@ export const optimizer = [
   // COMPUTED, which the recognition refuses — a memory.fill paints one
   // byte, so only a uniform constant is expressible. The perf12 computed-fill
   // pre-sizing pass DOES take that twin (it is exactly the computed-fill
-  // family), so the twin no longer carries the push helper bodies and the
+  // family), so the twin does not carry the push helper bodies and the
   // body sets now tie; the remaining byte gap isolates the one-instruction
   // memory.fill against the twin's store loop (measured 2026-12-17, contended
   // box; pages and bytes are deterministic so the number is exact).
@@ -71,17 +71,17 @@ export const optimizer = [
   // The frozen-copy law (strength.ts): a write-once copy of the induction
   // created BEFORE the loop (`let j = i`) snapped the induction's ENTRY
   // value, so the site's index never steps — the register walk must refuse
-  // it and the per-access address must stay. resolve() used to descend
-  // through the copy, alias the live induction, and walk the frozen site at
-  // the induction's rate: this program then read a[1],a[2],a[3] (60) instead
+  // it and the per-access address must stay. resolve() must not descend
+  // through the copy — that aliases the live induction and walks the frozen
+  // site at the induction's rate: this program would read a[1],a[2],a[3] (60)
   // of a[1] three times (30).
   ["opt/strength-frozen-copy-refused",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let j = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(j);\n    i += 1;\n  }\n  s\n}\n',
     "", 30],
   // The frozen base in a COMBINATION index (`a.get(base + i)`): the base
   // atom stays a loop-invariant prologue term while only `i` steps, so the
-  // register walks at 1x from base. resolve() used to fold the frozen copy
-  // into the live induction and walk at 2x from the entry, reading past the
+  // register walks at 1x from base. resolve() folding the frozen copy
+  // into the live induction would walk at 2x from the entry, reading past the
   // true indices: this program must read a[2],a[3],a[4] = 90.
   ["opt/strength-frozen-base-value",
     'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
@@ -116,8 +116,8 @@ export const optimizer = [
       } }],
   // The for spellings are recognized: `for v in a` const-initializes its
   // cursor temp and `for i in a..b` copies the start temp in — spellings the
-  // counting proof always chased but the interval law and the strength pass
-  // used to refuse. The firing side elides AND strength-reduces the implicit
+  // counting proof always chased and the interval law and the strength pass
+  // take. The firing side elides AND strength-reduces the implicit
   // element read; the twin's computed index refuses both, keeping the check
   // and the index arithmetic. The twin's bound is a LOCAL so both sides
   // unroll (unroll.ts refuses a const bound) and the byte gap isolates the
@@ -225,7 +225,7 @@ export const optimizer = [
           "no hoist annotation anywhere in the refused loop");
       } }],
   // The string flavor: `rho_str_len` is the one collection len the emitter
-  // does not expand in place, so a condition-spelled string loop used to pay
+  // does not expand in place, so a condition-spelled string loop would pay
   // a real runtime call every iteration. The collapse turns it into one
   // prologue load — this probe pins the VALUE and the zero-leak law (the
   // deleted call was borrowed, so no drop moved): 100 characters, hits =
@@ -243,7 +243,7 @@ export const optimizer = [
   ["opt/const-use-fires",
     'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let mut b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let mut xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
     "", 15844108],
-  // Set/setBytes value reposition (the perfcoal3 lane): the store's value
+  // Set/setBytes value reposition: the store's value
   // operand is the tip of a straight-line single-use chain (the mask
   // `state >> 16 & 255` -> byte-cast chain), and the whole chain re-emits
   // inside the store expansion at the value operand position, after the
@@ -262,7 +262,7 @@ export const optimizer = [
     { twin:
         'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 12 }],
-  // The chain ride's widened walk (the perf11 lane): the fill group's
+  // The chain ride's widened walk: the fill group's
   // recurrence chains (`state * 1664525 + 1013904223` per channel) ride
   // WHOLE into each store's expansion — the walk crosses the sibling
   // channels' pure segments and the earlier unchecked stores, so channels
@@ -322,8 +322,8 @@ export const optimizer = [
       // still duplicates (bodies delta 0 pinned below); 90 keeps the same
       // tripwire with the fold's savings banked.
       wantBodiesDelta: 0, wantSelfBytesMore: 90 }],
-  // The cloned group's coalesced shape (the temp-local coalescing lever the
-  // fill clones used to block): the group clones now privately own every
+  // The cloned group's coalesced shape (the temp-local coalescing lever):
+  // the group clones privately own every
   // non-heap temp they write, so the write-once law holds and coalescing
   // folds every copy — the group body carries NO loadLocal and exactly ONE
   // state write (the s4 store-back; the first cut cloned the recurrence's
@@ -431,10 +431,10 @@ export const optimizer = [
   // if are not emitted, so the branch (a coin flip on random data) leaves
   // the loop. The twin spells the identical value with `bits <= -1`, which
   // the fold's law (lt against the constant zero) refuses, so the twin
-  // keeps the branch and must be the LARGER module. The gap was 20 until
-  // item 96's temp-IR diet: the twin's kept `if` now rides its adjacent
+  // keeps the branch and must be the LARGER module. The gap records
+  // at 19: the twin's kept `if` rides its adjacent
   // condition producer on the operand stack (its set/get pair gone, two
-  // bytes), re-recorded at 19 with the mover named. A red means the fold
+  // bytes). A red means the fold
   // stopped firing (silent perf rot) or changed a value (miscompile).
   ["opt/signfix-fires",
     'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits < 0 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
@@ -720,7 +720,7 @@ export const optimizer = [
           expect(dangling, [], `${fn.name}: no read of a never-written local`);
         }
       } }],
-  // The bulk copy rewrite (perf9 lane): the graphics/image row-copy idiom
+  // The bulk copy rewrite: the graphics/image row-copy idiom
   // `cur[x] = inflated[rowStart + 1 + x]` in a bounds-proven loop becomes one
   // `__rho_bytes_copy` call (memory.copy, with the helper keeping the scalar's
   // own order for the one overlap direction memmove would get wrong). This
@@ -805,8 +805,7 @@ export const optimizer = [
   // The append lever's IR shape: the whole function carries ONE
   // rho_str_concat_char call consuming the accumulator, and no formatter
   // call anywhere — the intermediate one-value string is the thing the lever
-  // deletes, so a surviving rho_fmt_char means the intercept stopped firing
-  // (silent regression back to the old shape).
+  // deletes, so a surviving rho_fmt_char means the intercept stopped firing.
   ["opt/scalarappend-irshape",
     'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s += "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
     "IRSHAPE",

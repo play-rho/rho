@@ -1,10 +1,10 @@
 /**
- * The --opt levels (item 100): `none`, `size`, `speed` — one compiler, three
+ * The --opt levels: `none`, `size`, `speed` — one compiler, three
  * pass selections. The law the corpus leg holds: a program's observable
  * result (stdout, exit status) is bit-identical at every level, because the
  * levels decide only which passes run. Beside it, the default law: `speed`
  * (the flag absent) compiles byte-identical to the explicit spelling — the
- * release pipeline nothing on this lane moved. `size` additionally drops no
+ * release pipeline, unchanged. `size` additionally drops no
  * semantics while the unrolls, the unswitch and the vectorizer stand down
  * and the inline budgets halve; `none` keeps only the semantically required
  * shape (lowering, deterministic RC insertion, the balance verifier).
