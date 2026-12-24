@@ -1038,27 +1038,53 @@ binding (the binding loop wires the doors to the generated
 `DYNAMIC_BRIDGE`, and the declarations' host-interface filter keeps the
 namespace out of the `.d.ts` host group). This review extends over the
 doors the surface ships — `get`, `has`, `index`, `set.<V>`,
-`call.<tok>` — the materialization (`__dynamicOut`), the object table it
-shares with the extern handles, and the export-result ownership
-crossing. Two real gaps were found; one is fixed, one is cut.
+`call.<tok>`, the leaf conversion `as.<T>`, and the walk/json trio —
+the materialization (`__dynamicOut`), the object table it shares with
+the extern handles, and the export-result ownership crossing. The gaps
+found all carry their named resolution below.
 
-**F11 — the leaf-conversion door's Err-arm build corrupted memory; the
-door is cut.** The first cut of the surface carried a `to[T]` door (a
-leaf conversion riding the throws law: the bridge catches the host's
+**F11 — the leaf-conversion door: the first cut's corruption named and
+cured by the clean re-derivation.** The first cut of the surface carried
+a conversion door (riding the throws law: the bridge catches the host's
 mismatch and builds the Err arm through the composite walk's
 `checkV`/`buildV`). The boundary fuzz's 200-seed battery reproduced
 order- and shape-dependent corruption — an out-of-bounds access in the
 allocator under the Err-arm build, stranded live objects, an id word
-zeroed while the row lived — that the narrower suites (7/7 web legs,
-the compiler's own pins) never reached. The root cause sits in the
-interaction between the catch-built Result tree and the bridge's shell
-accounting; it was not root-caused inside this lane's budget, so the
-door is CUT, not shipped broken: the checker refuses `to` with the
-surface voice (the door set names what exists), the bridge carries no
-conversion arm, and the fuzz battery's law is now the opaque-carry law
-(any seeded value rides the doors untouched — no trap, identity intact,
-release balanced). What the surface cannot yet do — read a leaf as a
-rho value — is the honest line in the todo record, not a silent gap.
+zeroed while the row lived — that the narrower suites never reached.
+The dirty tree that carried the door also carried unrecorded changes to
+the checker's record synthesis and the cast lowering beyond the door
+itself; the budget expired before the interaction could be isolated, so
+the whole dirty work was removed (the cure commit names the files that
+returned byte-identical), the door stayed cut, and the fuzz battery's
+law stood as the opaque-carry law.
+
+The re-derivation from this record holds. The leaf conversion landed as
+the fallible cast (`d as? T`, one `dynamic.as.<T>` door per boundary
+leaf — the scalars, string, Bytes), built only from machinery the
+shipped surface already hammers: the section row spells the auto
+`Result[T, JsError]` composite and the throws cell; the bridge's arm
+applies the throws wrapper's own discipline verbatim — `checkV`
+validates the host value as the leaf BEFORE anything allocates (reading
+law 1), the catch builds the Err arm's two facts (constructor name,
+message text) through the same walk's `buildV`, and the module owns the
+whole tree from the return. Under the same battery extended to the
+conversion — 200 seeds cycling the garbage pool through both arms in
+per-seed-varied order, plus fresh-instance legs, plus loop and churn
+drives in the recorded-host suite — the re-derived door answers 900+
+door calls with the leaf law's arm per shape, identity intact on the Ok
+arm, the boundary's own phrase on the Err arm, and zero live objects
+after every call. The two corruptions the re-derivation's hunt did find
+were the instrumentation's own (a stale glue answering `undefined`
+where the door's pointer belongs — the kind-6 record the rich-result
+zero check correctly raised), named here because the hunt for them is
+part of the record. The door's law: a conversion allocates nothing
+before the check runs; a mismatch builds two strings and nothing else.
+Also found under the same drive and fixed beside it: the set door's
+scalar value never bound its slot word (`t0[t1] = t2` with no `t2`) —
+a set of a number crashed with a ReferenceError; the scalar decode
+binds its slot like every rich decode now (the fuzz battery's set legs
+pin numbers, bools and i64s beside the strings that were already
+pinned).
 
 **F12 — an export returning a dynamic leaked the caller-owned shell.**
 The export wrapper's dynamic-result arm resolved the id word and handed
@@ -1116,8 +1142,11 @@ Bytes-answer leg.
 outside the boundary set refuses with the boundary voice (E0202), a
 composite position (`Option[dynamic]`, a nested edge) refuses with the
 member law (E0228 — the walk trio reads composites by shape records and
-a dynamic is a table row), and `for` over a dynamic refuses naming the
-not-yet-landed streaming walk. A module that never writes `dynamic`
+a dynamic is a table row), the walk's loop forms refuse with their own
+cures (the streaming walk is the element-alone binding), and the cast
+off a dynamic follows the door set — the fallible spelling to a
+boundary leaf is the `as.<T>` door, every other spelling refuses with
+the surface voice naming the leaf set (E0202). A module that never writes `dynamic`
 compiles byte-identical to the shape before the kind existed — no
 doors, no capability, no release import (pinned in the compiler suite's
 byte-identity leg).
@@ -1136,12 +1165,12 @@ resumes.
 after: the nested get chain, the method call, the index read, the set
 round-trip, every pass-through (parameter in, result out — F12's fix),
 every fuzz seed's poison drive and recovery call, every push seed's
-stored-copy checks. Pinned:
+stored-copy checks, every cast seed's Ok and Err trees. Pinned:
 `packages/cli/test/web-dynamic.test.mjs` (twelve legs, each ending at
 the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
 canonical pin before and after, the materialization leg, the 200-seed
 leg per seed, the walk and JSON-form edges, the keepable-copy push
-leg), and
+leg, the leaf-conversion leg), and
 `packages/compiler/test/dynamic.test.ts` (the checker's laws, the
 section's rows, the byte identity).
 
@@ -1162,17 +1191,17 @@ ending at the zero pin. `Show`'s JSON form rides the same bridge
 through the `json()` door — the printer and the door spell one text,
 the declined values take the bounded `(<typeof>)` form, and a cyclic
 structure raises the stringify TypeError uncaptured (the host's own
-law). What remains held out is unchanged: the leaf conversion's return
-still re-enters this review whole — F11's corruption is the open
-question it carries — and a cast off a dynamic refuses with the
-surface voice, pinned.
+law). The leaf conversion's return rode this review whole when it landed:
+F11's paragraph names the first cut's corruption and the clean
+re-derivation that cured it, and the cast law (the leaf door, the
+surface voice beside it) is pinned.
 
 What would reopen it: a new boundary surface (a new shim, a new glue
 flavor, a new value kind), an ABI version bump, an engine-level change
 to how imports, traps or memory growth behave, a change to the
 `[RC][ns][id]` shell's layout, a change to the drop walk's handle
-branch, or the leaf-conversion door's return (it re-enters this review
-whole — F11's corruption is the open question it carries).
+branch, or the door decode laws' mode pair (the keepable-value law the
+doors' value crossings and the callback results read as copies under).
 
 ## Accepted risks
 

@@ -199,16 +199,75 @@ fn main() -> i32 {
     assert.match(zip.message, /streams a host iterator with no index/, "the zip refusal names the index loop");
   });
 
-  it("a cast off a dynamic refuses with the surface voice: no door builds a rho value", () => {
+  it("the leaf conversion mints the as door: the section spells the Result composite and the throws cell", () => {
+    const c = compileOr(`extern "host" fn load() -> dynamic;
+pub fn probe() -> i32 {
+  let d = load();
+  let r = d as? i32;
+  match r {
+    Result.Ok(v) => { d.set("ok", v); return 1; }
+    Result.Err(e) => { d.set("err", e.message); return 2; }
+  }
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(c.ok, true, c.ok ? "" : c.message);
+    if (!c.ok) return;
+    const abi = readRhoAbi(c.wasm);
+    const door = abi!.imports.find((imp) => imp.name === "dynamic.as.i32");
+    assert.ok(door, "the cast mints the dynamic.as.i32 door");
+    assert.equal(door!.throws, true, "the door row carries the throws cell — the bridge catches the mismatch");
+    assert.ok(door!.result !== undefined && door!.result.kind === "result", "the row's result is the Result composite");
+    const shared = compileOr(`extern "host" fn load() -> dynamic;
+pub fn probe() -> i32 {
+  let a = load() as? i32;
+  let b = load() as? i32;
+  return 1;
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(shared.ok, true, shared.ok ? "" : shared.message);
+    if (!shared.ok) return;
+    const sharedAbi = readRhoAbi(shared.wasm);
+    const asRows = sharedAbi!.imports.filter((imp) => imp.name.startsWith("dynamic.as."));
+    assert.equal(asRows.length, 1, "two casts of one leaf share one import row");
+    // The full leaf set: nine leaves, nine rows — the scalars, string, Bytes.
+    const all = compileOr(`extern "host" fn load() -> dynamic;
+pub fn probe(d: dynamic) -> i32 {
+  let a = d as? i32;
+  let b = d as? i64;
+  let c = d as? f32;
+  let e = d as? f64;
+  let f = d as? byte;
+  let g = d as? bool;
+  let h = d as? char;
+  let j = d as? string;
+  let k = d as? Bytes;
+  return 1;
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(all.ok, true, all.ok ? "" : all.message);
+    if (!all.ok) return;
+    const allAbi = readRhoAbi(all.wasm);
+    const leaves = ["i32", "i64", "f32", "f64", "byte", "bool", "char", "string", "Bytes"];
+    for (const leaf of leaves) {
+      const row = allAbi!.imports.find((imp) => imp.name === `dynamic.as.${leaf}`);
+      assert.ok(row, `the ${leaf} leaf mints its own as door`);
+    }
+  });
+
+  it("a cast off a dynamic refuses with the surface voice: a composite is not a leaf", () => {
     const fallible = compileOr(`extern "host" fn load() -> dynamic;
+struct P { x: i32 }
 fn main() -> i32 {
-  let r = load() as? i32;
+  let r = load() as? P;
   return 0;
 }
 `);
     assert.equal(fallible.ok, false);
-    assert.match(fallible.message, /answers through its doors only/, "the fallible cast names the door set");
-    assert.match(fallible.message, /typed boundary function/, "the refusal names the typed boundary's cure");
+    assert.equal(fallible.code, "E0202");
+    assert.match(fallible.message, /converts a boundary leaf only/, "the fallible cast to a non-leaf names the leaf set");
 
     const infallible = compileOr(`extern "host" fn load() -> dynamic;
 fn main() -> i32 {
@@ -217,7 +276,8 @@ fn main() -> i32 {
 }
 `);
     assert.equal(infallible.ok, false);
-    assert.match(infallible.message, /answers through its doors only/, "the infallible cast refuses the same way");
+    assert.equal(infallible.code, "E0202");
+    assert.match(infallible.message, /spell 'as\?' to a boundary leaf/, "the infallible cast names the as? cure");
   });
 
   it("Show prints the JSON form: the printer resolves through the json door", () => {

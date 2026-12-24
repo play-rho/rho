@@ -3920,7 +3920,12 @@ export function generateGlue(
           return;
         }
         if (param.kind === "scalar") {
-          callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
+          // The scalar binds its own t-name like every rich decode: the
+          // set arm writes t0[t1] = t2 positionally, and a value left as a
+          // raw argument reference would read undefined there (the door
+          // arms name their slots, never the raw argument list).
+          emit(param.name === "bool" ? `      const t${i} = (${arg} !== 0);` : `      const t${i} = ${arg};`);
+          callArgs.push(`t${i}`);
           return;
         }
         if (param.kind === "string") {
@@ -3989,6 +3994,30 @@ export function generateGlue(
         // The step's done flag, the protocol's own truthiness (the bridge
         // wrapped it as a boolean at next() time).
         emit(`      return t0 !== null && t0 !== undefined && t0.done ? 1 : 0;`);
+      } else if (door.startsWith("dynamic.as.")) {
+        // The leaf conversion (the `as?` cast's door): the host value
+        // validates as the row's Ok leaf through the walk's check, and the
+        // mismatch builds the Err arm through the same walk — the throws
+        // cell's law this row spells: the caught TypeError's two facts
+        // (constructor name, message text) cross as the JsError, never the
+        // exception itself, and the module owns the whole Result tree from
+        // the return on. Nothing allocates before the check runs (the
+        // boundary's reading law 1): a wrong-shaped value builds nothing
+        // but the Err arm's two strings.
+        const rdesc = importCompositeInfo.get(`${imp.module}.${imp.name}`)?.result?.name;
+        if (rdesc === undefined) {
+          throw new Error(`glue generation: the ${door} row names no result descriptor`);
+        }
+        emit(`      let r;`);
+        emit(`      try {`);
+        emit(`        checkV(${plainKey}, "value", ${rdesc}.ok, t0, "");`);
+        emit(`        r = t0;`);
+        emit(`      } catch (e) {`);
+        emit(
+          `        r = new ${names.error}({ name: e instanceof Error ? e.name : typeof e, message: e instanceof Error ? e.message : String(e) });`,
+        );
+        emit(`      }`);
+        emit(`      return buildV(${rdesc}, r);`);
       } else {
         emit(`      return undefined;`);
       }

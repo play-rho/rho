@@ -8,6 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The dynamic surface's leaf conversion** (item 132's last slice) —
+  the fallible cast `d as? T` to a boundary leaf (the scalars i32, i64,
+  f32, f64, byte, bool, char, plus string and Bytes) answers
+  `Result[T, JsError]`: one `dynamic.as.<T>` door per leaf shape, the
+  section row spelling the auto `Result` composite and the throws cell,
+  the bridge arm applying the throws wrapper's own discipline verbatim
+  (`checkV` validates the host value as the leaf before anything
+  allocates, the catch builds the Err arm's two facts — constructor
+  name, message text — through the same walk's `buildV`, the module
+  owns the tree from the return). The security review's F11 closes with
+  it: the first cut's corruption (allocator OOB under the Err-arm
+  build, stranded live objects, an id word zeroed) rode the dirty
+  tree's unrecorded changes beyond the door — the record's
+  re-derivation holds under the same battery extended to the
+  conversion (200 seeds, both arms in varied order, fresh instances,
+  zero live after every call; 900+ door calls, the leaf law's arm per
+  shape), and the door lands with the law pinned. Beside it, the set
+  door's scalar value now binds its slot word (a set of a number
+  crashed with a ReferenceError — `t0[t1] = t2` with no `t2`; the
+  fuzz's set legs pin numbers, bools and i64s beside the pinned
+  strings). Every other cast spelling off a dynamic refuses with the
+  surface voice naming the leaf set (E0202); a cast off anything else
+  keeps its own law. Suites: compiler dynamic 13/0, web-dynamic
+  recorded-host 14/0 (the Ok/Err conversion legs and the
+  twenty-five-tree loop leg new), boundary-fuzz 21/0 (the
+  leaf-conversion leg new), capabilities and abi-conformance green at
+  the same build.
+
 - **The dynamic doors' rho values cross out as keepable JS iterables**
   (item 132's JS-iterables slice) — the rich rho values the module sends
   through the dynamic surface (a set's value, a call's arguments) and the
@@ -1709,11 +1737,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   loop binds the iterator once, pulls one `{ value, done }` wrapper per
   step, ends on its done flag, and the loop variable is the yielded
   element held opaque — no index binding, no destructure, no zip form
-  beside it. The doors keep the leaf read closed still — a cast off a
-  dynamic refuses with the surface voice, the leaf conversion the one
-  remaining slice (rho values crossing out as JS iterables landed — the
-  doors' set/call values and the export results cross as the keepable
-  copies the new bullet above states) — and the checker
+  beside it. The leaf read is open now — the fallible cast `d as? T` to a
+  boundary leaf converts through the `dynamic.as.<T>` door (the next
+  bullet), and every other cast spelling refuses with the surface
+  voice — and the checker
   holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section

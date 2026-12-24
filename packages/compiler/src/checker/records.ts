@@ -835,6 +835,8 @@ export interface CheckResult {
    * impl's `Result[T, E]` for `as?`) the lowerer calls with the operand.
    */
   castCalls: Map<CastExpr, string>;
+  /** The dynamic leaf-conversion casts (`d as? T`), keyed to their door's fn name. */
+  dynamicAsCasts: Map<CastExpr, string>;
   /** Labeled `break`/`continue` resolved to their target loop statement. */
   labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopExpr | ForStmt>;
   /** The declared index binding of a `for i, v in items` header, when written. */

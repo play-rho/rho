@@ -174,6 +174,30 @@ const SOURCE = [
   "  return s;",
   "}",
   "",
+  "pub fn castLeaf() -> i32 {",
+  "  let d = load();",
+  '  let r = d.get("count") as? i32;',
+  "  match r {",
+  "    Result.Ok(v) => { d.set(\"seen\", v); return 1; }",
+  "    Result.Err(e) => { d.set(\"seen\", e.message); return 2; }",
+  "  }",
+  "}",
+  "",
+  "pub fn castLoop() -> i32 {",
+  "  let d = load();",
+  "  let mut sum = 0;",
+  "  let mut i = 0;",
+  "  while i < 25 {",
+  '    let r = d.get("count") as? i32;',
+  "    match r {",
+  "      Result.Ok(v) => { sum += v; }",
+  "      Result.Err(_) => { sum -= 1; }",
+  "    }",
+  "    i += 1;",
+  "  }",
+  "  return sum;",
+  "}",
+  "",
   "fn main() -> i32 { 0 }",
 ].join("\n");
 
@@ -184,6 +208,7 @@ function freshHost() {
   const host = {
     user: { name: "Ada" },
     items: [10, 20, 30],
+    count: 7,
     calc: { add: (a, b) => a + b },
     takeArray: (a) => {
       taken.push(a);
@@ -315,6 +340,33 @@ describe("web glue: the builtin dynamic (item 132)", () => {
     });
   });
 
+  it("the leaf conversion reads a typed leaf off the host tree: the Ok arm crosses, the mismatch spells the Err arm's two facts", async () => {
+    await inScratch(async (dir) => {
+      const { host, options } = freshHost();
+      const { app } = await buildAndLoad(dir, SOURCE, options);
+      assert.equal(app.castLeaf(), 1, "the count leaf converts under the Ok arm");
+      assert.equal(host.seen, 7, "the Ok arm's value crosses through the set door's keepable copy");
+      assert.equal(app.liveObjects(), 0, "the conversion's Result tree releases cleanly");
+      host.count = "not a number";
+      assert.equal(app.castLeaf(), 2, "the mismatch rides the Err arm");
+      assert.equal(
+        host.seen,
+        "rho_extern_js.dynamic.as.i32: parameter 'value' must be an i32 (integer in [-2147483648, 2147483647])",
+        "the Err arm carries the boundary's own phrase — the two facts the throws law keeps",
+      );
+      assert.equal(app.liveObjects(), 0, "the Err tree releases cleanly");
+    });
+  });
+
+  it("a loop of conversions builds and drops fifty Result trees and stays balanced", async () => {
+    await inScratch(async (dir) => {
+      const { options } = freshHost();
+      const { app } = await buildAndLoad(dir, SOURCE, options);
+      assert.equal(app.castLoop(), 175, "twenty-five Ok arms sum the leaf");
+      assert.equal(app.liveObjects(), 0, "the loop's trees drop at each binding's scope end");
+    });
+  });
+
   it("an export result iterates: every iteration-law kind returned across the boundary is its JS iterable", async () => {
     await inScratch(async (dir) => {
       const { options } = freshHost();
@@ -349,7 +401,7 @@ describe("web glue: the builtin dynamic (item 132)", () => {
     await inScratch(async (dir) => {
       const { options } = freshHost();
       const { app, glueText } = await buildAndLoad(dir, SOURCE, options);
-      const form = '{"user":{"name":"Ada"},"items":[10,20,30],"calc":{}}';
+      const form = '{"user":{"name":"Ada"},"items":[10,20,30],"count":7,"calc":{}}';
       assert.equal(app.showForm(), form, "the Show printer prints stringify's own face (a function-valued property drops, its object stays)");
       assert.equal(app.jsonForm(), form, "the json() door answers the same text");
       assert.match(glueText, /dynamicJsonOf/, "the glue binds the runtime's JSON spelling");

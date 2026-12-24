@@ -1102,6 +1102,22 @@ const DYNAMIC_MODULE_SOURCE = [
   "pub fn showLoad() -> i32 {",
   "  return takeText(load().json());",
   "}",
+  "pub fn asI32() -> i32 {",
+  "  let d = load();",
+  '  let r = d.get("v") as? i32;',
+  "  match r {",
+  '    Result.Ok(v) => { d.set("seen", v); return 1; }',
+  '    Result.Err(e) => { d.set("seen", e.message); return 2; }',
+  "  }",
+  "}",
+  "pub fn asText() -> i32 {",
+  "  let d = load();",
+  '  let r = d.get("v") as? string;',
+  "  match r {",
+  '    Result.Ok(v) => { d.set("seen", v); return 1; }',
+  '    Result.Err(e) => { d.set("seen", e.message); return 2; }',
+  "  }",
+  "}",
   "pub fn pushMix(v: dynamic) -> i32 {",
   '  v.set("nums", [11, 22, 33, 44]);',
   "  let mut b: Bytes = Bytes.new();",
@@ -1343,6 +1359,80 @@ describe("boundary fuzz: the dynamic doors' materialization under seeded garbage
     assertDynamicCanonical("after push");
     const seconds = ((Date.now() - t0) / 1000).toFixed(1);
     console.log(`DYNAMIC PUSH FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
+  });
+
+  it("seeds 1..200: the leaf conversion under seeded garbage — the check-first Err arm holds, order and shape varied", async () => {
+    assertDynamicCanonical("before cast");
+    const t0 = Date.now();
+    let calls = 0;
+    // The leaf law each door checks, mirroring the boundary walk's own
+    // element checks exactly.
+    const isI32 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647;
+    const isText = (v) => typeof v === "string";
+    const probeArm = (leaf, v) => (leaf === "i32" ? isI32(v) : isText(v)) ? 1 : 2;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // Order varied per seed: which door runs first, then the other. The
+      // Err arm builds through the same walk the Ok arm builds through —
+      // the throws rows' catch law — so both arms' trees allocate and drop
+      // under the battery's poison cycling, balanced per call.
+      const doors = r.pick([["asI32", "asText"], ["asText", "asI32"]]);
+      const poison = r.pick(DYNAMIC_GARBAGE);
+      for (const doorName of doors) {
+        const leaf = doorName === "asI32" ? "i32" : "string";
+        dynamicOverride.value = { v: poison };
+        dynamicObserved.length = 0;
+        calls++;
+        let arm;
+        try {
+          arm = dm[doorName]();
+        } catch (e) {
+          assert.fail(`seed ${seed}: the ${doorName} door must convert or refuse, not raise: ${e}`);
+        }
+        assert.equal(arm, probeArm(leaf, poison), `seed ${seed}: the ${doorName} door answers the leaf law's arm for ${String(poison)}`);
+        const seen = dynamicOverride.value.seen;
+        if (arm === 1) {
+          if (leaf === "string") {
+            assert.equal(seen, poison, `seed ${seed}: the Ok arm hands the host string back as itself`);
+          } else {
+            // The i32 leaf crosses as its word: -0 normalizes to 0 the
+            // same law every i32 crossing keeps (a scalar carries no
+            // signed zero), so the answer compares by value.
+            if (poison === 0) {
+              // The i32 leaf crosses as its word: -0 normalizes to +0, the
+              // same law every i32 crossing keeps (a scalar carries no
+              // signed zero).
+              assert.ok(seen === 0 && Object.is(seen, 0), `seed ${seed}: the -0 leaf crosses as its +0 word (seen ${String(seen)})`);
+            } else {
+            assert.equal(seen, poison, `seed ${seed}: the Ok arm hands the number's word back (seen ${String(seen)} typeof ${typeof seen}, poison ${String(poison)} typeof ${typeof poison})`);
+            }
+          }
+        } else {
+          assert.equal(typeof seen, "string", `seed ${seed}: the Err arm carries the message text`);
+          assert.match(seen, /must be/, `seed ${seed}: the Err arm carries the boundary's own phrase`);
+        }
+        assert.equal(dm.liveObjects(), 0, `seed ${seed}: the conversion tree releases cleanly`);
+      }
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      // Fresh instances carry the raising-law legs: a fresh instance per
+      // handful of seeds answers the same arms.
+      if (seed % 20 === 0) {
+        const fresh = await freshDynamic();
+        dynamicOverride.value = { v: poison };
+        calls++;
+        assert.equal(fresh.asI32(), probeArm("i32", poison), `seed ${seed}: the fresh instance answers the same arm`);
+        assert.equal(fresh.liveObjects(), 0, `seed ${seed}: the fresh instance stays balanced`);
+      }
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after cast");
+    const castSeconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC CAST FUZZ OK — 200 seeds, ${calls} door calls, ${castSeconds}s`);
   });
 });
 
