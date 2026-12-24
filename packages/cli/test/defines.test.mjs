@@ -1,7 +1,8 @@
 /**
  * Black-box tests of the build-time constants and the build identity:
  * `rho build --set NAME=value`, the manifest's `[build.define]`
- * table, `--build-id <none|content|hash|string>` into the module's `rho_abi`
+ * table, the `[build.comptime]` evaluation budgets, `--build-id
+ * <none|content|hash|string>` into the module's `rho_abi`
  * section, and `rho run --build-info` printing it. Each run starts the built
  * CLI as a new process, exactly the way a user does.
  */
@@ -156,6 +157,74 @@ describe("build --set and [build.define]", () => {
       const run = rhoIn(project, "test");
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /1 passed/);
+    });
+  });
+});
+
+describe("[build.comptime] evaluation budgets", () => {
+  // A comptime evaluation that outruns any budget: a recursion the step
+  // counter blows through long before the call returns. Never spelled
+  // without a max-steps ceiling well under the default.
+  const SPIN = [
+    "fn spin(n: i32) -> i32 {",
+    "  if n <= 0 {",
+    "    0",
+    "  } else {",
+    "    spin(n - 1) + 1",
+    "  }",
+    "}",
+    "const T: i32 = comptime spin(100000);",
+    "fn main() -> i32 { 0 }",
+  ].join("\n");
+
+  it("a max-steps ceiling the evaluation overruns refuses the build, naming the budget (E0240)", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, "capped", "\n[build.comptime]\nmax-steps = 1000\n", SPIN);
+      const run = rhoIn(project, "build");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /error\[E0240\]/);
+      assert.match(run.stderr, /comptime evaluation of 'T' exceeded the step budget \(1000 steps/);
+      assert.match(run.stderr, /raise \[build\.comptime\] max-steps or simplify the computation/);
+    });
+  });
+
+  it("budgets the evaluation fits build and run clean", async () => {
+    await inScratch(async (dir) => {
+      const main = [
+        "fn sq(n: i32) -> i32 { n * n }",
+        "const T: i32 = comptime sq(6);",
+        "fn main() -> i32 {",
+        '  println("t=${T}");',
+        "  0",
+        "}",
+      ].join("\n");
+      const project = makeProject(dir, "fits", "\n[build.comptime]\nmax-steps = 1000000\nmax-depth = 64\n", main);
+      const out = join(project, "fits.wasm");
+      const build = rhoIn(project, "build", "-o", out);
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(await runWasm(out), /t=36/);
+    });
+  });
+
+  it("malformed [build.comptime] keys are manifest refusals naming the key and the constraint", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, "sick");
+      const manifestPath = join(project, "rho.toml");
+      const cases = [
+        [
+          "[build]\ncomptime = 3\n",
+          `'comptime' must be a table ([build.comptime] with max-steps and max-depth), found integer`,
+        ],
+        ["[build.comptime]\nbogus = 1\n", `unknown '[build.comptime]' key 'bogus' — known keys: max-steps, max-depth`],
+        ["[build.comptime]\nmax-steps = 0\n", `'[build.comptime] max-steps' must be a positive integer, found integer`],
+        ['[build.comptime]\nmax-steps = "fast"\n', `'[build.comptime] max-steps' must be a positive integer, found string`],
+      ];
+      for (const [extra, message] of cases) {
+        writeFileSync(manifestPath, `[package]\nname = "sick"\n${extra}`);
+        const result = rhoIn(project, "build");
+        assert.equal(result.status, 1, `build should fail on: ${extra}`);
+        assert.equal(result.stderr, `error: rho.toml: ${message}\n`, `build on: ${extra}`);
+      }
     });
   });
 });

@@ -261,6 +261,27 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
     });
   });
 
+  it("malformed [link] keys are manifest refusals naming the key and the constraint", async () => {
+    await inScratch(async (dir) => {
+      // The refusals are the manifest parse's: no dependency chain needed,
+      // `rho build` refuses before it reads any source.
+      const app = join(dir, "app");
+      mkdirSync(join(app, "src"), { recursive: true });
+      writeFileSync(join(app, "src", "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const manifest = join(app, "rho.toml");
+      const cases = [
+        ['[link]\nseperate = ["image"]\n', `unknown '[link]' key 'seperate' — known keys: separate`],
+        ['[link]\nseparate = "image"\n', `'[link] separate' must be an array of names, found string`],
+      ];
+      for (const [extra, message] of cases) {
+        writeFileSync(manifest, `[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n${extra}`);
+        const build = rhoIn(app, "build");
+        assert.equal(build.status, 1, `build should fail on: ${extra}`);
+        assert.equal(build.stderr, `error: rho.toml: ${message}\n`, `build on: ${extra}`);
+      }
+    });
+  });
+
   it("a call to an unlisted generic item refuses naming the two fixes", async () => {
     await inScratch(async (dir) => {
       buildAndStageDep(dir);

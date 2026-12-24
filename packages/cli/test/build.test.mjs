@@ -979,6 +979,35 @@ describe("--inline-max-bytes: the small module's self-contained glue", () => {
       assert.ok(!readFileSync(gluePath, "utf8").includes("__rhoInlineBytes"), "the flag overrides the key");
     }));
 
+  it("the manifest's [web] inline-max-bytes wrong type or sign refuses naming the key; the flag's refusal stays its own", () =>
+    inScratch((dir) => {
+      const project = join(dir, "proj");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "src", "main.rho"), WEB_SMALL);
+      const manifest = join(project, "rho.toml");
+      const refusal = (typeName) =>
+        `error: rho.toml: 'web.inline-max-bytes' must be a non-negative integer (the byte threshold a --web glue embeds the module at), found ${typeName}\n`;
+      const cases = [
+        ['[web]\ninline-max-bytes = "big"\n', refusal("string")],
+        ["[web]\ninline-max-bytes = -5\n", refusal("integer")],
+      ];
+      for (const [extra, stderr] of cases) {
+        writeFileSync(manifest, `[package]\nname = "proj"\nversion = "0.1.0"\n\n${extra}`);
+        // The refusal is the manifest parse's, `--web` or not.
+        for (const args of [["build"], ["build", "--web"]]) {
+          const result = rhoIn(project, ...args);
+          assert.equal(result.status, 1, `${args.join(" ")} should fail on: ${extra}`);
+          assert.equal(result.stderr, stderr, `${args.join(" ")} on: ${extra}`);
+        }
+      }
+      // With a clean manifest the flag path is untouched: a bad flag value is
+      // the usage refusal, never the manifest's wording.
+      writeFileSync(manifest, '[package]\nname = "proj"\nversion = "0.1.0"\n\n[web]\ninline-max-bytes = 1000000\n');
+      const byFlag = rhoIn(project, "build", "--web", "--inline-max-bytes", "big");
+      assert.equal(byFlag.status, 2);
+      assert.equal(byFlag.stderr, "error: --inline-max-bytes expects a non-negative integer (bytes), found 'big'\n");
+    }));
+
   it("a bad threshold is a usage refusal", () =>
     inScratch((dir) => {
       const file = join(dir, "app.rho");
