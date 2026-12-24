@@ -69,6 +69,7 @@
           <li class="spec-outline-top"><a href="#programs">4 · Programs</a>
             <ol>
               <li><a href="#imports">Imports and multi-file programs</a></li>
+              <li><a href="#atomics">Atomics: the shared region's words</a></li>
               <li><a href="#dependencies">Path dependencies</a></li>
               <li><a href="#npm-dependencies">npm dependencies and the npm projection</a></li>
               <li><a href="#tests">Tests</a></li>
@@ -660,9 +661,12 @@ fn main() -> i32 {
             and the <code>pub fn</code> export / <code>extern</code> boundary unless the build
             states <code>[abi] canonical = "flat"</code> (the flat wire carries the group as
             its own member expansion; the pointer wire keeps the refusal, its wording naming
-            the flat cure). Slices keep their own refusal set (E0216 — the slice-return lifetime
-            law). Out of scope for 0.1.x, each a named follow-up: slice returns and
-            <code>V128</code> fields; inline enums (the section below).
+            the flat cure). Slices keep their own refusal set (E0216 — a view cannot ride a
+            slot it would outlive; a slice never captures, never keys a table, and returns
+            only over a parameter — the parameter law the slices section states). Out of
+            scope for 0.1.x, each a named follow-up: slice returns over an owner other than
+            a parameter, and <code>V128</code> fields; inline enums landed as the section
+            below.
           </p>
 
           <h3 id="types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></h3>
@@ -800,13 +804,23 @@ fn main() -> i32 {
             runtime functions and no new IR shapes. Writes need no <code>mut</code> (as today's
             <code>a[i] = v</code>), and a slice views live memory: growth is transparent, and
             mutation through another alias made before the slice is visible. Refusals, family
-            E0216: a slice as a return type (closures, methods and trait requirements
-            included), a closure capture or method-value receiver, a <code>dyn Trait</code> box,
-            an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum
+            E0216: a slice return whose view does not root at the returning function's
+            parameters (the parameter law — module functions, inherent methods and overloads
+            return views over a parameter, and a temporary owner argument refuses at the call
+            site; closures, fn values, trait requirements and impls keep the outright
+            refusal), a closure capture or method-value receiver, a <code>dyn Trait</code> box,
+            an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, a fixed-array
+            element (the inline array copies by assignment, so a view in a slot would outlive
+            the owner's scope), an enum
             payload (Option/Result included), a <code>Weak[T]</code> inner, a struct or tuple
             field, <code>Slice[T]</code> itself as a slice element, the
             <code>pub fn</code> export / <code>extern</code> boundary, literal construction —
-            and the source-law, loop-rule and outlives refusals above. Range analysis and the
+            and the source-law, loop-rule and outlives refusals: a fresh view of a binding
+            declared outside the loop body refuses (the next iteration would take a second
+            root view of a moved binding; the kernel idiom is one root slice before the loop,
+            slice-of-slice per row), and a view assigned into a binding whose scope is
+            shallower than the owner's refuses (the outlives law — the view would dangle
+            after the owner's drop). Range analysis and the
             interval analysis key on slice receivers too, so proven loops over a view run
             with their check groups deleted; the pre-sizing pass never meets a slice, and
             bulk fill/copy still refuse slice-store loops — named follow-ups. Outside a
@@ -2408,13 +2422,17 @@ fn main() -> i32 {
             <li>
               <code>rho build</code>, <code>rho check</code> and <code>rho run</code> resolve
               imports from disk, relative to the input file; the language server resolves them
-              best-effort for the open file, and its go-to-definition follows qualified references
-              into the imported files. Rename and references
+              through the same project law (a strict manifest scanner, drift-pinned against the CLI
+              loader), and its go-to-definition follows qualified references into the imported files
+              and dependency roots. Rename and references
               (<code>textDocument/prepareRename</code>, <code>textDocument/rename</code>,
-              <code>textDocument/references</code>) and whole-document formatting
-              (<code>textDocument/formatting</code>) resolve within the open document only. The
-              playground compiles a single source string, so multi-file programs are a CLI and LSP
-              feature.
+              <code>textDocument/references</code>) cross the project: a reverse-import index finds
+              the files that import the open one, so renaming an exported item updates its
+              importers through one workspace edit, references list the reverse sites, and
+              workspace symbol search covers indexed files no editor has open. Whole-document
+              formatting (<code>textDocument/formatting</code>) stays within the open document. The
+              playground compiles multi-file projects too — the example dropdown opens them as
+              multi-tab projects, and a source that declares an import compiles as a project.
             </li>
             <li>
               A host that re-resolves the same import closure on every reload — the language
@@ -2447,6 +2465,43 @@ fn main() -> i32 {
             module. The vocabularies stay distinct — a project name is never a tier's name, a
             <code>#[requires]</code> contract still states a tier alone, and no project name rides
             the module's recorded feature list (that wire is the engines').
+          </p>
+
+          <h3 id="atomics">Atomics: the shared region's words</h3>
+          <p>
+            The <code>threads</code> tier reserves a <strong>shared region</strong> of linear
+            memory — a fixed, immortal, zero-initialized block laid below the heap start
+            (<code>shared-region-bytes</code> spells a larger one; the key without the tier
+            refuses at the check stage, E0256) — and the atomic operations are its surface: typed
+            operations over raw i32 and i64 words at raw addresses inside it, each lowering to
+            exactly one wasm atomic instruction at the site. The operations are
+            <strong>public core builtins, callable bare in any source</strong>
+            (<code>atomic_add_i32(base, 5)</code>), and <code>std/atomic</code> is their typed,
+            documented wrapper — nothing about a name, a route or a filename grants or gates
+            them; the gate is the build's <code>threads</code> feature alone, the same E0213
+            voice the SIMD surface answers (a threads-off build refuses every direct atomic call
+            at its site, naming the flag). The memory statistics' readers
+            (<code>mem_stats_live_objects</code> and its six twins) are public builtins the same
+            way, in every build, <code>std/memory</code> the typed wrapper;
+            <code>rho doc --builtins</code> documents both families beside the visible builtins.
+          </p>
+          <p>
+            The ordering is the proposal's own: every operation is <strong>sequentially
+            consistent</strong> — one total order over all the workers' loads, stores,
+            read-modify-writes and compare-and-swaps — so publish-then-flag is exact, an rmw
+            reads the last write in the order, a cas claims exactly once, and the
+            wait/notify pair rides the same order; there are no fences to spell and no relaxed
+            spellings in the surface. The widths follow the proposal's matrix — 8 and 16 bits
+            carry loads and stores only, the rmw/cas/wait family lives at 32 and 64 bits — and
+            every width shares the one order. A plain (non-atomic) load or store over a
+            shared-region address is not part of the surface: the region's words move only
+            through the atomic operations — the bare builtins, <code>std/atomic</code>'s typed
+            wrappers, and <code>std/parallel</code>'s copy kernels, which lower to them. The
+            alignment is the program's layout law (a byte access unaligned, a 16-bit access
+            2-aligned, the 32-bit family 4-aligned, the 64-bit family 8-aligned); a misaligned
+            wide cell traps in the engine with the located record. The orderings' two-worker
+            proof (<code>tests/threads/orderings.rho</code>) pins the publish-then-flag behavior
+            across hundreds of rounds, deterministically.
           </p>
 
           <h3 id="dependencies">Path dependencies</h3>
@@ -2495,9 +2550,14 @@ geom = "vendor/geom"</code></pre>
               dependency.
             </li>
             <li>
-              The importing file's directory answers <strong>first</strong>; the named dependency's
-              root answers second. An import <strong>both</strong> could answer is a compile error
-              naming both candidates — an import must resolve to exactly one file.
+              The candidates are, in law order: the importing file's directory first (then the
+              enclosing package's source root, when one is in play), then the source root of the
+              package the importing file itself lives in — a package's own nested files reach
+              their siblings by bare name — then the named dependency's source root; at each
+              location the file module <code>x.rho</code> answers before the directory module
+              <code>x/mod.rho</code>. An import <strong>more than one</strong> candidate could
+              answer is a compile error naming them all — a module binding must resolve to
+              exactly one module.
             </li>
             <li>
               Each project's table routes only <strong>its own files</strong>: a file's owner is the
@@ -2506,9 +2566,11 @@ geom = "vendor/geom"</code></pre>
               its own table. A dependency without a manifest is a plain source directory.
             </li>
             <li>
-              Module names stay file stems in the <strong>one project-wide namespace</strong>, so a
-              dependency's <code>vec.rho</code> is reached as <code>vec.</code> everywhere — and
-              two dependencies cannot both ship a <code>vec.rho</code>.
+              Module names are <strong>per file</strong>: a dependency's <code>vec.rho</code> is
+              reached as <code>vec.</code> wherever its stem is the bound name, and two
+              dependencies can both ship a <code>vec.rho</code> — imported side by side under two
+              aliases. One file binding the same name to two different modules is the collision
+              error the imports section spells.
             </li>
             <li>
               Import cycles across project bounds stay compile errors
@@ -2581,38 +2643,51 @@ geom = "vendor/geom"             # a local path</code></pre>
             projection is never a second place to author or resolve dependencies.
           </p>
           <p>
-            Runtime failures have fixed shapes. A division or modulo by zero traps at run time, a
-            source-level <code>+</code>, <code>-</code> or <code>*</code> on <code>i32</code>/
-            <code>i64</code> whose wrapped result leaves the type's range traps with the operands
-            and the operator's site in the record (a debug build always; a release build through
-            <code>[build] overflow = "trap"</code> — the plain release build wraps, the wasm law),
-            a <code>for</code> over a <code>Map</code>/<code>Set</code> whose table changed
-            underneath it traps with the kind-11 record (the fixed "map changed during iteration"
-            message, the loop as the reported position, both generation words in the record), and
-            unbounded recursion traps with the kind-4 record once a frame would take the charged
-            stack past the build's budget — <code>stack budget exceeded (used N of B bytes) at
-            file:line:col</code>, naming the recursive function; the default budget is 512 KiB
-            (<code>stack-budget = 0</code> turns the check off). Allocating past the linear memory
-            limit is not a bare trap: every module imports a <code>rho.oom</code> host function,
-            the allocator calls it when <code>memory.grow</code> refuses, and the host ends the run
-            with an <code>out of memory</code> error (<code>rho run</code> prints that on stderr and
-            exits with status 1; <code>@play-rho/compiler</code> throws <code>RhoOOM</code> from
-            <code>instantiateRho</code>).
+            Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
+            <code>unwrap()</code> on <code>Option.None</code> traps with the kind-8 record (the
+            fixed "unwrap on None" message in the static pool, the call site as the reported
+            position), a source-level <code>+</code>, <code>-</code> or <code>*</code> on
+            <code>i32</code>/<code>i64</code> whose wrapped result leaves the type's range traps
+            with the operands and the operator's site in the record (a debug build always; a
+            release build through <code>[build] overflow = "trap"</code> — the plain release build
+            wraps, the wasm law), a <code>for</code> over a <code>Map</code>/<code>Set</code> whose
+            table changed underneath it traps with the kind-11 record (the fixed "map changed
+            during iteration" message, the loop as the reported position, both generation words in
+            the record), and unbounded recursion traps with the kind-4 record once a frame would
+            take the charged stack past the build's budget — <code>stack budget exceeded (used N of
+            B bytes) at file:line:col</code>, naming the recursive function; the default budget is
+            512 KiB (<code>stack-budget = 0</code> turns the check off). Allocating past the linear
+            memory limit imports nothing non-standard: the growth refusal compiles to a trap that
+            carries the kind-2 failure record, so the module stays a plain WASI command —
+            <code>rho run</code> prints the refused size, the allocating expression's
+            <code>file:line:col</code> where the allocation rode a sited call, and the pages the
+            run reached against the maximum; allocations inside shared runtime helpers name no
+            site (<code>@play-rho/compiler</code> throws <code>RhoOOM</code> carrying
+            <code>bytes</code> and <code>site</code> from <code>instantiateRho</code>). The maximum
+            is the program's own declaration: an unset <code>max-pages</code> pins nothing, so a
+            leaking program runs until it exhausts the whole 4 GiB wasm32 space — set it
+            deliberately on every build that allocates in a loop. A build with
+            <code>oom = "hook"</code> opts into the other shape: the module imports a
+            <code>rho.oom(bytes, site)</code> host function and calls it when
+            <code>memory.grow</code> refuses, for hosts that want to own the abort — that import
+            is the one non-standard import rho has, and it is off by default.
           </p>
           <p>
             The abort is the whole out-of-memory contract. Every runtime allocation happens before
             the state changes it enables: an array's length and buffer pointer move only after the
-            growth allocation succeeded, a map's rehashed slot table is installed only after its
-            allocation succeeded, a concatenated string is built before its operands are released.
-            When <code>rho.oom</code> fires, no half-mutated collection exists.
+            growth allocation succeeded, a concatenated string is built before its operands are
+            released. When the abort fires — the trap in a default build, the host hook in an
+            <code>oom = "hook"</code> build — no half-mutated collection exists.
           </p>
           <p>
-            The host throw ends the wasm call at that point, and the emitted code traps immediately
+            The abort ends the wasm call at that point, and the emitted code traps immediately
             after the call — so even a host shim that returns instead of throwing cannot resume the
-            module. An aborted instance keeps no recoverable state: a caught <code>RhoOOM</code>
-            means the program is gone, not paused, and re-calling its exports just fails again; the
-            only response is to instantiate the module fresh (with a larger memory limit if one is
-            warranted).
+            module. An aborted instance keeps no recoverable program state: a caught
+            <code>RhoOOM</code> means the call is gone, not paused, and its locals' objects stay
+            stranded (the trap law's leaked count names them). The heap itself stays valid, so what
+            a host may do next is the trap law's call: a stateful kernel is re-instantiated fresh
+            (with a larger memory limit if one is warranted), and a stateless one may continue with
+            calls that fit what remains.
           </p>
           <p>
             Out of memory is not catchable from rho code, and no in-run recovery is offered.
@@ -2624,9 +2699,10 @@ geom = "vendor/geom"             # a local path</code></pre>
             import, print and read its own sources. Its verdict is its run's exit status: it must
             compile, run without trapping, and <code>main()</code> must return 0; anything else
             fails the test. A test states its expectations in code, as checks — the conventional
-            shape is a <code>std/test</code> <code>Suite</code>, whose <code>exitCode(s)</code> is
-            <code>main</code>'s return — never in comment headers, which stay prose. The optional
-            leading <code>// title:</code> comment only names the test.
+            shape is a <code>std/test</code> <code>Suite</code>, whose
+            <code>s.exitCode()</code> is <code>main</code>'s return — never in comment headers,
+            which stay prose. The optional leading <code>// title:</code> comment only names the
+            test.
           </p>
           <p>
             <code>rho test</code> runs those files. With no paths it discovers them under the
@@ -2899,7 +2975,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0252</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0256</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2997,8 +3073,9 @@ fn main() -&gt; i32 {
               and <code>W0201</code> names the naming-style lint (the deprecation lint that held
               <code>W0202</code> left with the bare constructor builtins it warned on — the block
               renumbered), and a message is pinned by at least one test. The language server's
-              lint voice continues the warning block append-only
-              (<code>W0202</code>–<code>W0205</code>), and the next lint family takes the next
+              lint voice fills <code>W0202</code>–<code>W0205</code>, the checker warnings and
+              style lints continue the block append-only
+              (<code>W0206</code>–<code>W0216</code>), and the next lint family takes the next
               free warning number.
             </li>
           </ul>
@@ -3482,7 +3559,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>W0208</code></th>
                   <td>documentation</td>
                   <td>module example coverage</td>
-                  <td>a std unit whose header <code>///</code> run carries no fenced <code>rho</code> example — the tested-examples law compiles and runs the block; the std suite gates on it</td>
+                  <td>a std-profile unit — selected only by the lint command's <code>--std-profile &lt;root&gt;</code> flag, never by a directory name, a route or a filename — whose header <code>///</code> run carries no fenced <code>rho</code> example — the tested-examples law compiles and runs the block; the std suite gates on it</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>W0209</code></th>
@@ -3617,13 +3694,16 @@ fn main() -&gt; i32 {
           <p>What is not guaranteed — the honest edges:</p>
           <ul class="spec-list">
             <li>
-              <strong>Reference cycles leak.</strong> Reference counting cannot free a cycle, and
-              there is no cycle collector; a cycle is counted live by
-              <code>__rho_live_objects</code> forever. The leak check is the detector, and the
-              CLI hosts run it by default: a <code>rho run</code> or <code>rho test</code> that
-              leaves objects alive at exit fails, printing the per-type report with the
-              allocation sites, and <code>[build] allow-leaks = true</code> turns the check
-              off for the builds that mean it. End interactive scenarios at zero live objects.
+              <strong>Reference cycles leak.</strong> Reference counting cannot free a cycle;
+              a cycle is counted live by <code>__rho_live_objects</code> until something frees
+              it. The leak check is the detector, and the CLI hosts run it by default: a
+              <code>rho run</code> or <code>rho test</code> that leaves objects alive at exit
+              fails, printing the per-type report with the allocation sites, and
+              <code>[build] allow-leaks = true</code> turns the check off for the builds that
+              mean it. The opt-in cycle collector (<code>cycle-collector = true</code> links the
+              registry and exports <code>rho_gc_collect()</code>) is the safety net for the
+              shapes RC cannot reach — it never runs by itself; RC frees everything acyclic
+              deterministically. End interactive scenarios at zero live objects.
             </li>
             <li>
               <strong>Use after release is undefined.</strong> The move rules turn most

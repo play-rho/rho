@@ -78,9 +78,11 @@ frozen rules live in `spec/abi.md` chapter 1.
 - The reader and the generated glue gate at load: a module whose major differs
   is refused with both versions named; a higher minor loads. `rho build --lib`
   writes the pair into the artifact set's `package.json` (`rho.abi`) and
-  `abi.json`, so a mismatched module/glue pair is caught at build or
-  instantiation rather than in production. This is the one place a minor may
-  refuse.
+  `abi.json`, and the bundler build's gate refuses an installed package whose
+  marker names a pair the build's runtime does not serve — a foreign major, or
+  a minor newer than the runtime's; an older or equal minor loads — so a stale
+  package is caught at build time rather than at instantiation in the page.
+  The gate is the one place a minor may refuse.
 - Before publication the pair moves freely with the section; once published,
   it moves only when the *published* ABI changes. The enumerated history and
   the current counter live in `spec/abi.md` and `spec/internals/abi.md`, not
