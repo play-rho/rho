@@ -8,8 +8,12 @@
  * key law names gets its own row: the optimization level, the features
  * selection, the module identity path (file-mode builds keep the spelling as
  * typed), the host mode, and the warning-bearing compiles that are never
- * recorded at all. Each run starts the built CLI as a new process, exactly
- * the way a user does.
+ * recorded at all. The verbose channel names every hit and miss directly —
+ * a warm run says served, a cold one says compiled — a manifest or
+ * std-source edit recompiles under its moved key, and a `--report` run
+ * never touches the cache: the instrumented build is the report's own
+ * product, and a recorded entry survives it untouched. Each run starts the
+ * built CLI as a new process, exactly the way a user does.
  */
 
 import { describe, it } from "node:test";
@@ -63,6 +67,14 @@ function cacheWasm(dir) {
 /** How many compiled entries a cache directory holds (the key-law tests read it). */
 function cacheWasmCount(dir) {
   return readdirSync(join(dir, ".rho-cache")).filter((f) => f.endsWith(".wasm")).length;
+}
+
+/** The parsed cache records a project's cache directory holds. */
+function cacheEntries(dir) {
+  const cache = join(dir, ".rho-cache");
+  return readdirSync(cache)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(join(cache, f), "utf8")));
 }
 
 describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
@@ -515,6 +527,148 @@ describe("rho run rides the cache in file mode", { skip: loadSkip }, () => {
       assert.equal(prebuilt.status, 2);
       assert.match(prebuilt.stderr, /--no-cache/);
       writeFileSync(join(home, "target.wasm"), readFileSync(cacheWasm(home)));
+    });
+  });
+});
+
+describe("the run's cache laws observed directly: the verbose hit line, the manifest, the std closure, the report bypass", { skip: loadSkip }, () => {
+  it("the verbose channel names the hit: a warm run says served, a cold or edited run says compiled", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run", "--verbose");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.match(cold.stderr, /verbose: compiled the project in \d+ ms/);
+      assert.ok(!/served the project/.test(cold.stderr), "the cold run names no hit");
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+      assert.ok(!/verbose: compiled the project/.test(warm.stderr), "the hit names no compile");
+      writeFileSync(join(project, "src", "main.rho"), MAIN.replace("twice(21)", "twice(20)"));
+      const edited = rhoIn(project, "run", "--verbose");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "40\n");
+      assert.match(edited.stderr, /verbose: compiled the project in \d+ ms/, "the edited run recompiles, named as such");
+    });
+  });
+
+  it("the verbose channel names the file-mode hit the same way, input spelled as typed", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run", "--verbose", "src/main.rho");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.match(cold.stderr, /verbose: compiled src\/main\.rho in \d+ ms/);
+      const warm = rhoIn(project, "run", "--verbose", "src/main.rho");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      assert.match(warm.stderr, /verbose: served src\/main\.rho's compile from the cache in \d+ ms/);
+      const home = join(dir, "solo");
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "solo.rho"), 'fn main() -> i32 {\n  println("one");\n  0\n}\n');
+      const soloCold = rhoIn(home, "run", "--verbose", "solo.rho");
+      assert.equal(soloCold.status, 0, soloCold.stderr);
+      assert.match(soloCold.stderr, /verbose: compiled solo\.rho in \d+ ms/);
+      const soloWarm = rhoIn(home, "run", "--verbose", "solo.rho");
+      assert.equal(soloWarm.status, 0, soloWarm.stderr);
+      assert.equal(soloWarm.stdout, "one\n");
+      assert.match(soloWarm.stderr, /verbose: served solo\.rho's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("a manifest edit invalidates: the same program recompiles under the moved key", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const first = rhoIn(project, "run", "--verbose");
+      assert.equal(first.status, 0, first.stderr);
+      assert.match(first.stderr, /verbose: compiled the project in \d+ ms/);
+      assert.equal(cacheWasmCount(project), 1);
+      // A comment-only edit: no meaning moves, the manifest TEXT does — the
+      // key hashes the manifest's bytes, so the recorded entry must not
+      // answer.
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n\n# a note the key must see\n');
+      const second = rhoIn(project, "run", "--verbose");
+      assert.equal(second.status, 0, second.stderr);
+      assert.equal(second.stdout, "42\n", "the program is unchanged");
+      assert.match(second.stderr, /verbose: compiled the project in \d+ ms/, "the manifest edit moves the key: a miss, never the pre-edit entry");
+      assert.equal(cacheWasmCount(project), 2, "the two manifest texts hold two entries");
+      const third = rhoIn(project, "run", "--verbose");
+      assert.equal(third.status, 0, third.stderr);
+      assert.equal(third.stdout, "42\n");
+      assert.match(third.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the new key answers warm");
+      assert.equal(cacheWasmCount(project), 2, "no third entry appeared");
+    });
+  });
+
+  it("a std-source edit invalidates: the imported std closure rides the recorded units", async () => {
+    await inScratch(async (dir) => {
+      // The std override roots the `std` dependency at a local tree — the
+      // same shape the toolchain's builtin std rides (a dependency root's
+      // units are closure files the cache records and re-hashes on every
+      // lookup), so the pin edits a std unit without touching the repo's
+      // own std tree.
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      mkdirSync(join(project, "vendor-std"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n\n[dependencies]\nstd = "vendor-std"\n');
+      writeFileSync(join(project, "vendor-std", "math.rho"), "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n");
+      writeFileSync(join(project, "src", "main.rho"), 'import "std/math" as m;\n\nfn main() -> i32 {\n  println(m.triple(14));\n  0\n}\n');
+      const first = rhoIn(project, "run", "--verbose");
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(first.stdout, "42\n");
+      // The entry names the std unit among its recorded inputs: the closure
+      // law's subject, spelled out.
+      const units = cacheEntries(project).flatMap((entry) => entry.units.map((unit) => unit.path));
+      assert.ok(units.some((p) => p.endsWith("vendor-std/math.rho")), `the std unit rides the recorded closure: ${JSON.stringify(units)}`);
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+      // The std edit: the recorded hash no longer matches the file, the
+      // lookup refuses, the run recompiles and answers the edited program.
+      writeFileSync(join(project, "vendor-std", "math.rho"), "pub fn triple(n: i32) -> i32 {\n  n * 4\n}\n");
+      const edited = rhoIn(project, "run", "--verbose");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "56\n", "the edited std unit answers, never the stale bytes");
+      assert.match(edited.stderr, /verbose: compiled the project in \d+ ms/, "the std edit refuses the entry");
+    });
+  });
+
+  it("a --report run never touches the cache: it compiles on the verbose channel and a recorded entry survives it untouched", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      // A report run on a fresh tree: the instrumented build is the
+      // report's own product, so no entry is read and none is written.
+      const report = rhoIn(project, "run", "--report");
+      assert.equal(report.status, 0, report.stderr);
+      assert.ok(report.stderr.includes("run report"), report.stderr);
+      assert.ok(!existsSync(join(project, ".rho-cache")), "the reporting run left no cache");
+      // A plain run records the entry; poison its bytes with a sentinel.
+      const plain = rhoIn(project, "run");
+      assert.equal(plain.status, 0, plain.stderr);
+      const entry = cacheWasm(project);
+      const stored = readFileSync(entry);
+      const sentinel = Buffer.from(stored);
+      sentinel[64] = (sentinel[64] + 1) % 256;
+      writeFileSync(entry, sentinel);
+      // The warm report run compiles its own instrumented module — the
+      // verbose channel names the compile, never a served entry — and the
+      // poisoned entry survives byte-for-byte: no read answered it, no
+      // write healed it, no count moved.
+      const reportWarm = rhoIn(project, "run", "--report", "--verbose");
+      assert.equal(reportWarm.status, 0, reportWarm.stderr);
+      assert.ok(reportWarm.stderr.includes("run report"), reportWarm.stderr);
+      assert.match(reportWarm.stderr, /verbose: compiled the project in \d+ ms/, "the report run compiles, named as such");
+      assert.ok(!/served the project/.test(reportWarm.stderr), "the report run never names a hit");
+      assert.deepEqual(readFileSync(entry), sentinel, "the reporting run touched no entry");
+      assert.equal(cacheWasmCount(project), 1, "no second entry appeared");
+      // The plain spelling still answers the recorded entry — the recorded
+      // bytes restored first, the poisoned module is proof-shaped, not
+      // runnable.
+      writeFileSync(entry, stored);
+      const back = rhoIn(project, "run", "--verbose");
+      assert.equal(back.status, 0, back.stderr);
+      assert.equal(back.stdout, "42\n");
+      assert.match(back.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the recorded entry survived the report run and still answers");
     });
   });
 });
