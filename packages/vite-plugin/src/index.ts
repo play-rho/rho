@@ -742,13 +742,14 @@ function devEpilogueJs(
           `function __rhoModule() { return Promise.resolve(__rhoHot.module); }`,
         ]
       : [
-          `// The instance promise: the wasm loads when the first wrapper runs. The`,
-          `// generation object re-runs replace the cell's promise — a .rho edit`,
-          `// swaps the instance on the next call, the writer carries over.`,
-          `const __gen = {};`,
+          `// The instance promise: the wasm loads when the first wrapper runs.`,
+          `// The cell's promise is one per generation: the self-accept re-run`,
+          `// clears it and primes the fresh instance — the swap the page's held`,
+          `// bindings dispatch through (they read the cell, never a stale`,
+          `// closure) — and the fresh instance's arrival announces the swap.`,
+          `// The first instantiation is silent.`,
           `function __rhoModule() {`,
-          `  if (__rhoHot.gen !== __gen) {`,
-          `    __rhoHot.gen = __gen;`,
+          `  if (__rhoHot.promise === undefined) {`,
           `    __rhoHot.promise = __loadBytes(${sourceExpr}).then((bytes) => ${loadName}(bytes, ${optionsExpr}));`,
           `    __rhoHot.promise.then((m) => {`,
           `      __rhoHot.module = m;`,
@@ -765,6 +766,17 @@ function devEpilogueJs(
           `}`,
         ]),
     `if (__rhoHot.write) __write = __rhoHot.write;`,
+    // The re-run's prime rides THIS evaluation, not the accept callback:
+    // vite captures the module's callbacks before it fetches the update, so
+    // the callback it invokes belongs to the previous generation — a closure
+    // whose bytes URL is the old text's. This evaluation's bytes expression
+    // is the fresh text's. The first evaluation stays lazy (the wasm loads
+    // when the first wrapper runs); a re-run is an update already applied,
+    // so its cell's promise is replaced and the fresh instance announces.
+    `if (import.meta.hot && __rhoHot.promise !== undefined) {`,
+    `  __rhoHot.promise = undefined;`,
+    `  __rhoModule();`,
+    `}`,
     `if (import.meta.hot) import.meta.hot.accept(() => {});`,
     ``,
   ];
@@ -1590,9 +1602,12 @@ interface LoadContext {
         // refusal and the page keeps serving from the last good module.
         return [];
       }
-      // Clear a refusal overlay a previous edit left up, announce on the
-      // event channel, and let vite re-run the affected glue modules.
-      server.ws.send({ type: "error", err: null } as unknown as Parameters<typeof server.ws.send>[0]);
+      // Announce on the event channel and let vite re-run the affected glue
+      // modules. No overlay-clear message rides ahead of the update: vite's
+      // own `update` message clears the refusal overlay on every supported
+      // version, and vite 7's client renders `{ err: null }` as an overlay
+      // and dies reading its fields (`Cannot read properties of null
+      // (reading 'frame')`) — the old clear convention crashes there.
       server.ws.send({ type: "custom", event: "rho:hot", data: { file: displayPath(file, root) } });
       const nodes = [...roots]
         .map((served) => server.moduleGraph.getModuleById(served))
@@ -1905,9 +1920,16 @@ interface LoadContext {
       const { wasm, units } = compiled;
 
       // The watch graph and the hot-update reverse map ride the compile's
-      // input list — every unit (the root, each imported file) joins the
-      // watcher, and each imported unit records the roots that pull it in.
+      // input list — every unit that is a real file (the root, each
+      // imported file) joins the watcher, and each imported one records the
+      // roots that pull it in. The compile's rider units (the embedded core
+      // builtins) are not files: they carry synthetic display paths no
+      // resolver answers. vite 7 normalizes every watched file as an added
+      // import after the module's own, and resolving a rider's synthetic
+      // path fails the whole served module (`Failed to resolve import
+      // "core/builtins/mod.rho"`), which 500s the dev page's first import.
       for (const unit of units) {
+        if (!path.isAbsolute(unit.path) || !existsSync(unit.path)) continue;
         this.addWatchFile(unit.path);
         if (!unit.isRoot) {
           const roots = rootsByUnit.get(unit.path) ?? new Set<string>();
