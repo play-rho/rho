@@ -20,6 +20,7 @@ import {
   structuralSpelling,
   fnv1a64Hex,
   CORE_REGISTRY_EXPORT,
+  CORE_REGISTRY_MAX_ENTRIES,
   CORE_TYPE_ID_BASE,
 } from "../src/index.js";
 import type { RhoAbiExport } from "../src/index.js";
@@ -358,6 +359,52 @@ describe("the type registry: cross-module identity resolves at instantiation", (
     // The intern stays stable across later registrations: the first hash
     // still answers its id.
     assert.equal(register(hashA), first, "the intern is append-only and stable");
+  });
+
+  it("the intern probes by slot hash: a capacity fill keeps registration-order ids, forced collisions walk, and the wall refuses only a new shape", async () => {
+    // A deterministic distinct-hash family (splitmix64 over the index), so
+    // the fill is the same sequence on every run and every machine.
+    const hashAt = (i: number): bigint => {
+      let z = (BigInt(i) + 0x9e3779b97f4a7c15n) & 0xffffffffffffffffn;
+      z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & 0xffffffffffffffffn;
+      z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & 0xffffffffffffffffn;
+      return z ^ (z >> 31n);
+    };
+    const core = await providerExports();
+    const register = core[CORE_REGISTRY_EXPORT] as (hash: bigint) => number;
+    // Filling the registry to its documented capacity mints ids
+    // 16..2063 in first-registration order — the probe places each entry
+    // by slot hash and ids mint from the count, never from a slot.
+    for (let i = 0; i < CORE_REGISTRY_MAX_ENTRIES; i++) {
+      assert.equal(
+        register(hashAt(i)),
+        CORE_TYPE_ID_BASE + i,
+        `shape ${i} mints the next id in first-registration order`,
+      );
+    }
+    // At the full region every held hash still answers its id, wherever
+    // the probe placed it; a NEW shape meets the 0 refusal the loader
+    // names; and a held shape keeps answering beside that refusal.
+    for (let i = 0; i < CORE_REGISTRY_MAX_ENTRIES; i += 64) {
+      assert.equal(register(hashAt(i)), CORE_TYPE_ID_BASE + i, `shape ${i} answers at the full region`);
+    }
+    assert.equal(register(hashAt(CORE_REGISTRY_MAX_ENTRIES)), 0, "a new shape at the wall answers 0");
+    assert.equal(register(hashAt(0)), CORE_TYPE_ID_BASE, "a held shape still answers beside the refusal");
+    // Forced collisions: eight distinct hashes folded to ONE slot
+    // (slot = (low ^ high) & 2047, so low = j and high = slot ^ j share
+    // slot 7) — the first shape takes the slot and each next one walks
+    // forward past the run, exercising the probe's advance; ids mint in
+    // registration order and every re-ask walks to the same entry.
+    const fresh = await providerExports();
+    const probe = fresh[CORE_REGISTRY_EXPORT] as (hash: bigint) => number;
+    const slot = 7n;
+    const collided = Array.from({ length: 8 }, (_, j) => ((slot ^ BigInt(j)) << 32n) | BigInt(j));
+    for (let j = 0; j < collided.length; j++) {
+      assert.equal(probe(collided[j]!), CORE_TYPE_ID_BASE + j, `colliding shape ${j} walks forward and mints the next id`);
+    }
+    for (let j = 0; j < collided.length; j++) {
+      assert.equal(probe(collided[j]!), CORE_TYPE_ID_BASE + j, `colliding shape ${j} re-ask walks to the same entry`);
+    }
   });
 
   it("a type two separately compiled modules describe resolves to one id — even from different local tags", async () => {

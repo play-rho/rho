@@ -75,7 +75,10 @@ export const CORE_REGISTRY_ENTRY_BYTES = 12;
 /**
  * The registry's entry area: the top of the core provider's reserve, ending
  * where the dynamic module's relocated pool begins. 8- and 4-aligned so
- * every i32 access the intern body makes is naturally aligned.
+ * every i32 access the intern body makes is naturally aligned. The intern
+ * probes the region by slot hash — the slot count is the entry capacity, so
+ * a full region is exactly the wall — and an entry's id word doubles as the
+ * occupancy mark (ids mint from CORE_TYPE_ID_BASE, so zero reads empty).
  */
 export const CORE_REGISTRY_ENTRIES_ADDR = 40960;
 
