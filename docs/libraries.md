@@ -134,8 +134,9 @@ npm publish dist/sample-<version>.tgz
 
 The generated `dist/package.json` is the package npm publishes: name and
 version from the manifest, `type: "module"`, the `exports`/`types` pair
-aimed at the glue and its declarations, `files` listing the artifact set,
-and the `rho` marker naming the wasm. npm ships the tarball; the registry
+aimed at the glue and its declarations, and `files` listing the artifact
+set — no toolchain marker (the shape is what the entry is; the wasm's own
+`rho_abi` section is the ABI record). npm ships the tarball; the registry
 never sees the sources — a consumer needs nothing but the artifact set.
 
 ## Using a library from rho

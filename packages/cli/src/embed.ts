@@ -552,32 +552,6 @@ export function runtimeAbiPair(): RhoAbiPair {
 }
 
 /**
- * The build-time ABI check a bundler build runs on a PREBUILT module
- * (an installed `rho build --lib` package) before serving it: the
- * module's ABI pair — its package marker's `rho.abi` — must sit within
- * what this build's `@play-rho/runtime` provides. A different major, or
- * a minor the runtime does not reach yet, fails the build naming both
- * pairs and the fix. The check is deliberately stricter than the
- * reader's law — a build controls both sides and can refuse a minor a
- * reader would load; the point is to catch a stale package at build
- * time, not at instantiation in the page.
- */
-export function checkAbiWithinRuntime(moduleAbi: RhoAbiPair, runtime: RhoAbiPair, what: string): void {
-  if (moduleAbi.major !== runtime.major || moduleAbi.minor > runtime.minor) {
-    const relation =
-      moduleAbi.major !== runtime.major
-        ? "its ABI major differs from the runtime's"
-        : "its ABI minor is newer than the runtime's";
-    throw new RhoEmbedError(
-      `${what} was built for rho ABI ${moduleAbi.major}.${moduleAbi.minor}, and ${relation} — ` +
-        `this build's @play-rho/runtime provides ABI ${runtime.major}.${runtime.minor}. ` +
-        `Rebuild the package with the current rho (its glue and the runtime must serve one ABI), ` +
-        `or update @play-rho/runtime to at least ${moduleAbi.major}.${moduleAbi.minor}`,
-    );
-  }
-}
-
-/**
  * The disk resolver the loaders compile with: an import candidate — always a
  * file path (`x.rho`, or a directory module's entry `x/mod.rho`) — resolved
  * against the importing file's directory; the file's located answer (source

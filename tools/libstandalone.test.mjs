@@ -8,9 +8,8 @@
  *
  * 1. `npm pack` the artifact set, `npm install` the tarball into an empty
  *    consumer prefix; the installed package.json is the complete standalone
- *    document (the rho marker naming the wasm and the shape, no runtime
- *    dependency) and the glue carries its machinery (no bare-specifier
- *    import anywhere in it).
+ *    document (no toolchain marker, no runtime dependency) and the glue
+ *    carries its machinery (no bare-specifier import anywhere in it).
  * 2. `tsc --strict` accepts a bare-specifier import with direct named calls
  *    — every named export types off the module interface — and refuses a
  *    mis-typed call.

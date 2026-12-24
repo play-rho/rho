@@ -1780,9 +1780,10 @@ function libLoaderJs(wasmName: string): string {
  * `<name>.d.ts`, the `abi.json` and the `package.json`. Every generated
  * TypeScript name carries the module's name as its prefix (`rhoTsNames`), so
  * two libraries' artifact sets import into one app without identifier
- * collisions — the law the multi-module story is built on. The `rho` field
- * names the module's `.wasm` for tooling (the vite plugin resolves an
- * installed package through it) and the shape the set carries.
+ * collisions — the law the multi-module story is built on. The package
+ * document carries no toolchain marker: the shape is what the entry IS (a
+ * consumer imports it and the shipped loader answers), and the wasm's own
+ * `rho_abi` section is the ABI record.
  *
  * The default shape is `standalone`: the module is the ordinary static
  * `library: true` build (no `rho.core` import), the glue embeds the frozen
@@ -1964,8 +1965,9 @@ function writeLibPackage(
   // The package manifest the shapes spell. The standalone shape is the
   // complete, publishable document: every field is final — the name,
   // version, description and license ride the rho.toml `[package]` table
-  // (the description generated when the author spelled none), and the `rho`
-  // marker names the wasm and the standalone shape. Nothing here awaits a
+  // (the description generated when the author spelled none), and no
+  // toolchain marker rides the field list — the shape is what the entry is,
+  // and the wasm's rho_abi section is the ABI record. Nothing here awaits a
   // hand edit, and no runtime dependency rides the field list: the glue
   // carries its machinery. The dynamic flavors keep the skeleton to fill in
   // before publishing: the shared flavor's loader imports its machinery
@@ -2003,11 +2005,6 @@ function writeLibPackage(
           engines: { node: ">=20.16.0" },
           sideEffects: false,
           license: meta.license ?? "UNLICENSED",
-          rho: {
-            abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
-            module: `./${wasmName}`,
-            shape: "standalone",
-          },
         }
       : {
           name,
@@ -2020,12 +2017,6 @@ function writeLibPackage(
           sideEffects: false,
           license: "MIT",
           ...(sharedWanted ? { dependencies: { "@play-rho/runtime": `^${runtimePackageVersion()}` } } : {}),
-          rho: {
-            abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
-            module: `./${wasmName}`,
-            core: { major: report!.coreVersion.major, minor: report!.coreVersion.minor },
-            ...(sharedWanted ? { shared: true } : {}),
-          },
         },
     null,
     2,
