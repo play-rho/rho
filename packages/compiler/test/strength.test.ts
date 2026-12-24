@@ -133,7 +133,7 @@ ${buildList(4)}
   });
 
   it("the start form reads its write-once snapshots, not a re-derivation over a multi-write local", async () => {
-    // THE FROZEN-VALUE LAW (the item-99 stage-C shape): the second loop's
+    // THE FROZEN-VALUE LAW (the stage-C shape): the second loop's
     // induction starts at `intStart + intLen + 1`, where `intLen = i -
     // intStart` was computed from a MULTI-WRITE `i` that a later loop
     // advances again. The register base must read the frozen snapshots —

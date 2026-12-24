@@ -141,7 +141,7 @@ function assertLinksResolve(pkg, markdown) {
   for (const skipped of GITHUB_TREE_SKIPS[`packages/${pkg}/README.md`] ?? []) {
     assert.ok(
       markdown.includes(skipped),
-      `the GitHub-tree skip list names '${skipped}', which the README no longer carries — prune the entry`,
+      `the GitHub-tree skip list names '${skipped}', which the README does not carry — prune the entry`,
     );
   }
 }
@@ -175,7 +175,7 @@ describe("@play-rho/compiler README", () => {
     assert.ok(block, "no js block");
     assert.ok(
       block.code.includes('from "@play-rho/compiler"'),
-      "the snippet no longer imports the package by name — rewrite the check",
+      "the snippet does not import the package by name — rewrite the check",
     );
     const scratchDir = scratch("compiler");
     try {
@@ -618,7 +618,7 @@ describe("@play-rho/std README", () => {
         .replaceAll("<version>", version);
       assert.ok(
         recipeBlock.includes("rho run main.rho"),
-        "the recipe block no longer ends in the documented run — rewrite the check",
+        "the recipe block does not end in the documented run — rewrite the check",
       );
       const run = spawnSync("sh", ["-c", recipeBlock], {
         cwd: join(ROOT, "packages", "std"),
@@ -758,7 +758,7 @@ describe("@play-rho/vite-plugin README", () => {
 
   it("the installed-package marker parses and its abi is the compiler's ABI version", () => {
     const match = /\{ "abi": "([^"]+)", "module": "(\.[^"]*\.wasm)", "core": \{ "major": \d+, "minor": \d+ \} \}/.exec(markdown);
-    assert.ok(match, "the README no longer shows the marker shape — rewrite the check");
+    assert.ok(match, "the README does not show the marker shape — rewrite the check");
     assert.equal(match[1], abi, "the marker's abi field must track the ABI version pair");
     assert.ok(match[2].startsWith("./"), "the module path is package-relative");
   });
@@ -796,7 +796,7 @@ describe("@play-rho/vite-plugin README", () => {
     const dts = dist.generateModuleDeclarations(project.result.wasm, { moduleName: "app" });
     assert.ok(dts, "the plugin generates declarations for the module");
     // The vite flavor's wrappers are lazy — the wasm loads when the first
-    // wrapper runs (item 104) — so every export answers a promise, exactly
+    // wrapper runs — so every export answers a promise, exactly
     // what the plugin's own test pins beside the transform.
     assert.match(dts, /export declare const twice: \(x: number\) => Promise<number>/);
     assert.match(dts, /export declare const main: \(\) => Promise<number>/);
@@ -827,7 +827,7 @@ describe("@play-rho/register README", () => {
       const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
       assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
       for (const name of ["double(21)", "main()"]) {
-        assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+        assert.ok(block.code.includes(name), `the snippet does not show: ${name}`);
       }
     } finally {
       s.clean();
@@ -846,7 +846,7 @@ describe("@play-rho/register README", () => {
     } finally {
       s.clean();
     }
-    assert.ok(block.code.includes('externs: "./rho-env.mjs"'), "the wrapper no longer spells the externs option");
+    assert.ok(block.code.includes('externs: "./rho-env.mjs"'), "the wrapper does not spell the externs option");
   });
 
   it("the documented surface is exported from the built package", async () => {
@@ -885,7 +885,7 @@ describe("@play-rho/esbuild-plugin README", () => {
       s.clean();
     }
     for (const name of ["bundle: true", 'format: "esm"']) {
-      assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+      assert.ok(block.code.includes(name), `the snippet does not show: ${name}`);
     }
   });
 
@@ -923,7 +923,7 @@ describe("@play-rho/webpack-plugin README", () => {
       s.clean();
     }
     for (const name of ['module: true', 'library: { type: "module" }', "topLevelAwait: true"]) {
-      assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+      assert.ok(block.code.includes(name), `the snippet does not show: ${name}`);
     }
   });
 

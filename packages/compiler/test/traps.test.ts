@@ -1011,7 +1011,7 @@ describe("traps: the _start wrapper's name-section entry", () => {
 });
 
 describe("traps: record discipline across the kinds", () => {
-  it("a clean main entry still clears a previously pending record", async () => {
+  it("a clean main entry still clears an already-pending record", async () => {
     const result = compile(`fn main() -> i32 { 7 }`);
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     const view = readRecord(instance);

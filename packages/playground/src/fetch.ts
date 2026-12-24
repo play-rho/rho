@@ -2,7 +2,7 @@
  * `src/fetch.ts` — the playground's recorded net: the `rho_fetch` host
  * group, bound exactly when a program declares the namespace (`extern
  * "rho_fetch" async fn fetch(url: string) -> string;` — the async face the
- * async wave's example races against). No page fetches anything at run
+ * async example races against). No page fetches anything at run
  * time: the answers come from a fixed table of recorded responses, the
  * same bodies the recorded harnesses serve, so a run here reads exactly
  * the run the recorded pins speak for. An unrecorded url never answers —

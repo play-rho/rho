@@ -50,41 +50,6 @@ Working rules for every item:
 
 ## Language
 
-### 132. `dynamic`: JavaScript values without a declaration
-
-**Why.** Split from item 82. Code with no declaration to write against — a
-JSON-shaped host object, an untyped event payload — has no rho type:
-`extern "ns" class` (item 80) and the generated `.d.ts` declarations cover
-the typed host, not the untyped one.
-
-**Change.** Slices, each green and merged in order. Slices 1–2 are in
-(the changelog's Unreleased bullet names them; the item leaves when the
-last slice lands):
-
-- Slice 1 — the cheaper answer, tried and recorded: a JSON-shaped host
-  value converted at the boundary into `std/json`'s `JsonValue` through
-  the boundary's landed element-walking kinds answers most of the need
-  with no new type; the record (`lab/results/jsonvalue-boundary.json`)
-  states what it answers and what it cannot.
-- Slice 2 — the `dynamic` value type for what remains: a JS value held
-  opaque, with `dyn.get("x")`, `dyn.set("x", v)`, `dyn.call("m", args)`,
-  `dyn.index(i)`, `dyn.has("x")`, the kind taking its number from the
-  record grammar's reserved range (item 125) and the security review
-  (item 88) covering it. The checker's door set is the surface's law:
-  the leaf conversion (`to`) is cut — the fuzz battery exposed
-  corruption under its Err-arm build that was not root-caused inside
-  the lane's budget — so what remains after this slice is the leaf
-  conversion (`dyn.as(T) -> Result[T, …]`, its root cause named in the
-  security review's F11), iteration over a JS iterable under `for` (the
-  streaming walk), and rho values exposed as JS iterables through the
-  runtime package; `Show` for `dynamic` prints the JSON form.
-
-**Acceptance.** A record states what the `JsonValue` boundary did not
-answer (slice 1's record); a `dynamic` reads a nested host object,
-calls a method and iterates an array in a recorded-host test (the
-reads and the call are pinned; the iteration rides the last slice); the
-fuzz covers the kind's type tests; the security review names the kind.
-
 ## Toolchain, libraries and distribution
 
 ### 133. `rho build --lib` — the self-contained npm library package (standalone)
@@ -248,64 +213,6 @@ gate passes from `/tmp` with no repo resolution on both Node and a browser
 bundle; a dry-run/local-registry publish followed by install in an empty
 project runs; the release workflow's lists equal the publish gate's public
 package list; the runbook is pinned by a test or a checked example.
-
-### 137. Multi-host artifact acceptance: browser, Node and wasmtime/component
-
-**Why.** The first stage is a great browser and Node JS library, with
-wasmtime and other hosts painless through their own artifacts. Those outputs
-exist in pieces (`--component`, WASI commands, the static/dynamic libraries)
-but no single acceptance scenario proves the same rho source delivers all of
-them cleanly, nor that bundlers consume the npm library shapes without
-manual asset plumbing.
-
-**Change.**
-- Pin one sample library/program built from the same source into: the npm
-  standalone package and shared package (JS glue for browser + Node), a
-  component (`rho build --component`) with synchronous exported functions and
-  a WIT world, and a WASI command when a `main` exists.
-- Make the bundler integrations consume both npm library shapes: standalone
-  as a plain ESM package whose sibling wasm resolves through the bundler's
-  asset pipeline, shared with the runtime core asset emitted and deduplicated
-  once per app; Vite, esbuild and webpack legs run in Node and the browser
-  contract leg. Keep the plugin's existing installed-package marker law and
-  document the `shared`/`both` shapes.
-- Exercise the component artifact under wasmtime (or the component host the
-  toolchain uses) with scalars, strings, records, variants/`Result`/tuples
-  where the ABI allows, checking zero leaks across calls. Other component
-  import interfaces are not part of this item. wasmtime does not load npm
-  JS glue; its path is the component
-  and WASI-command artifacts.
-
-**Acceptance.** `scripts`/tests build the sample once and assert all four
-artifact paths: strict-TS browser+Node import and call for both npm shapes,
-bundled browser run with a single core asset for shared libraries, wasmtime
-component calls round-trip bit-exactly and leak-free, and a WASI command
-returns its documented exit status. Docs list the host matrix and the exact
-commands.
-
-### 138. Library experience budgets: size, cold start, boundary overhead, throughput
-
-**Why.** "Browser-first, excellent experience" and "performance matters" are
-promises until measured for library consumers. Existing records cover four
-compute kernels and browser-specific platform scenarios; nothing states the
-cost a JS/TS user pays to load and call a rho npm library, or how image/file
-conversion throughput compares across Node and Chrome.
-
-**Change.** Add a library-experience measurement (lab script + committed
-record under `lab/results/` with machine/load notes) using the sample library:
-package size (wasm/JS/vendored runtime for standalone; shared lib + runtime),
-browser cold load/compile/instantiate time, first-call and steady-state call
-overhead for scalars/strings/Bytes/typed arrays, and a realistic conversion
-kernel's throughput in Chrome and Node. Set soft budgets/regression gates
-following the existing wall-pin/load-gate law; record the A/B for each
-optimization lever (for example collocation/bundling, wasm-opt, shared core).
-Do not assert wall-clock against a loaded machine.
-
-**Acceptance.** The record exists and is consumed by the lab/site with
-machine and load notes; a regression gate fails on a real budget breach
-under quiet calibrated conditions and skips with a named reason on a
-saturated machine; the sample library's measured numbers are quoted from the
-record in its README, not hand-written.
 
 ## Standard library, release and cleanup
 

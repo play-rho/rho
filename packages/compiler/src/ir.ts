@@ -650,8 +650,8 @@ export type IrInstr =
    */
   | { k: "simdShuffle"; dst: number; a: number; b: number; lanes: number[] }
   /**
-   * Change an integer local's width: `to: "i64"` zero-extends an i32 (used to
-   * feed an i32 shift count to an i64 shift), `to: "i32"` wraps an i64
+   * Change an integer local's width: `to: "i64"` zero-extends an i32 (the
+   * shift count an i64 shift consumes), `to: "i32"` wraps an i64
    * (feeding an i64 count to an i32 shift; the shift only looks at the low
    * bits, which the wrap preserves).
    */
@@ -952,8 +952,8 @@ export type IrInstr =
    * result); `cases` lists one body per tag ascending from `base`; the
    * `fallback` runs for every tag outside the case set. The emitter lowers
    * the node to `br_table` over one nested `block` per target — one
-   * dispatch decision in place of the per-arm test/flag `if` chain the
-   * lowering used to spell. Only `lowerMatchDispatch` creates these.
+   * dispatch decision in place of the per-arm test/flag `if` chain.
+   * Only `lowerMatchDispatch` creates these.
    */
   | { k: "switch"; cond: number; base: number; cases: { body: IrInstr[] }[]; fallback: IrInstr[] }
   | { k: "return"; src?: number }
@@ -1023,7 +1023,7 @@ export interface IrFunc {
    */
   exportName?: string;
   /**
-   * True on a handle-exported struct's method export (item 81's handle face):
+   * True on a handle-exported struct's method export (the handle face):
    * parameter 0 crosses as the boundary's HANDLE kind — the live pointer the
    * host class holds across calls, forwarded by the glue's own instance
    * check, never built from a plain object or copied. The export surface
@@ -1210,7 +1210,7 @@ export interface IrFunc {
    */
   declSpan?: Span;
   /**
-   * The unwind build's landing-pad facts (item 129), carried per function.
+   * The unwind build's landing-pad facts, carried per function.
    * All three stay undefined in an abort build (the default) — the bytes
    * are today's — and in an unwind build for every function without
    * cleanup.
@@ -1365,7 +1365,7 @@ export interface IrModule {
   /** Closure capture layouts referenced by this module (drop dispatch). */
   closures?: ClosureDef[];
   /**
-   * The extern handle declarations (item 80): the opaque host-object
+   * The extern handle declarations: the opaque host-object
    * records whose drop path releases the host table's id. The drop walk
    * emits one branch per def (the tag dispatch calling the module's
    * `rho.js_release` import), the GC shape table records each tag's plain
@@ -1777,8 +1777,8 @@ export const TRAP_KIND_EXTERN_BOUND = 12;
  * export's declaration), and `msgPtr`/`msgLen` stay 0. The JavaScript
  * path reports the same refusal as a thrown error naming the numbers
  * (the glue's span law, @play-rho/runtime's `checkSpan`) — the two spell
- * one law over the two hosts. No emitter writes the kind yet: it lands
- * with the flat thunks of item 125 slice 2's canonical form, which are
+ * one law over the two hosts. No emitter writes the kind yet.
+ * The canonical form's flat thunks are
  * the first wasm-side code that validates a host-handed span.
  */
 export const TRAP_KIND_BOUNDARY_SPAN = 13;

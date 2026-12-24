@@ -1219,7 +1219,7 @@ fn main() -> i32 {
   // (pulling text transitively) in one project. Every bare constructor —
   // the root's own `Some(bytes)` included — must resolve by the expected
   // type its site carries; no unit's monomorphized Option may answer
-  // another unit's bare name. Historically this triple failed to compile.
+  // another unit's bare name. The triple pins the law.
   // Leak-checked at zero live objects.
   ["std/bare-variant-payload-law-leakfree", "STDDEP " + `import "audio/video";
 import "std/text";

@@ -230,12 +230,12 @@ function reduceFunc(fn: IrFunc): void {
       // THE FROZEN-VALUE LAW: a write-once copy whose chain never reaches the
       // induction is a frozen scalar — the register reads the copy itself,
       // never a re-derivation through its producer chain. Descending here
-      // used to re-derive e.g. `intLen = i - intStart` into `i - i` over a
+      // would re-derive e.g. `intLen = i - intStart` into `i - i` over a
       // multi-write `i`, canceling two reads taken at different program
-      // points into the constant 0 — the register base then dropped a whole
-      // term (scanNumber's frac-digit loop built exactly this shape once the
-      // item-99 stage-C hoist let push-bearing loops qualify, and every
-      // parseF64 digit after the integer part read the wrong element). A
+      // points into the constant 0 — the register base would drop a whole
+      // term (scanNumber's frac-digit loop builds exactly this shape once
+      // the stage-C widening lets push-bearing loops qualify, and every
+      // parseF64 digit after the integer part would read the wrong element). A
       // copy that DOES reach the induction still descends: the unroll's
       // substituted index copies must resolve at the induction's own rate.
       return { atoms: new Map([[local, 1]]), c: 0 };
@@ -314,7 +314,7 @@ function reduceFunc(fn: IrFunc): void {
   };
 
   /** Read counts over the CURRENT body; an unchecked annotated site's index
-   *  operand is excluded — the emitter no longer reads it (a checked site
+   *  operand is excluded — the emitter does not read it (a checked site
    *  keeps its check, so its index stays live). */
   const computeReads = (): number[] => {
     const reads: number[] = [];

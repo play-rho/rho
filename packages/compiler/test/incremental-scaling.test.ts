@@ -1,4 +1,4 @@
-// The incremental-lowering scaling gate (item 117): the wall claim over the
+// The incremental-lowering scaling gate: the wall claim over the
 // synthetic multi-file project — the cold compile (everything lowered and
 // fingerprinted), the rebuild after one function's edit (only that function
 // and its callers re-lower; every other function replays), and the byte

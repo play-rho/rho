@@ -470,7 +470,7 @@ describe("value structs: the formatter", () => {
 
 describe("value structs: the E0214 refusal set", () => {
   it("a closure capture moves the group into the env (the capture law's lift)", async () => {
-    // The item-63 capture law: the env object's capture span packs the
+    // The capture-span law: the env object's capture span packs the
     // group's member words (one slot per member, the same alignment struct
     // fields keep), the creation stores them member-wise, and every read
     // copies them back out — the old E0214 capture refusal turned into
@@ -520,7 +520,7 @@ describe("value structs: the E0214 refusal set", () => {
   });
 
   it("an Array element rides the inline-array law, written type or inferred literal", () => {
-    // The inline-array landing (todo 22): an Array[P] slot stores the group
+    // The inline-array law: an Array[P] slot stores the group
     // inline at stride sizeof(P), written type and inferred literal alike
     // (array-inline-structs.test.ts runs the whole law).
     const written = check(

@@ -323,6 +323,36 @@ fn main() -> i32 {
   println("${text.lines("a\rb\n").len()}");
   println("${text.lines("\r\n").len()}");
 
+  // The many-piece cut: 400 lines built by the driver (each carrying its
+  // index and a multibyte char mid-line), every line's content intact
+  // after the cut, and a join over the pieces plus the trailing newline
+  // restoring the input exactly — the cut costs one snapshot over the
+  // whole text, never one per piece.
+  let mut many = "";
+  let mut li = 0;
+  while li < 400 {
+    many += "line ${li} é\n";
+    li += 1;
+  }
+  let lns = text.lines(many);
+  println("${lns.len()} ${lns[0]} ${lns[199]} ${lns[399]}");
+  println("roundtrip=${flag01(text.join(lns, "\n") + "\n" == many)}");
+
+  // The many-token cut: 300 tokens out of an edge-whitespace soup,
+  // first, mid and last token intact, and the tokens joined back with
+  // the separator spelling the whitespace-free body.
+  let mut soup = "   ";
+  let mut wi = 0;
+  while wi < 300 {
+    soup += " t${wi}  ";
+    wi += 1;
+  }
+  let toks = text.splitWhitespace(soup);
+  println("${toks.len()} ${toks[0]} ${toks[150]} ${toks[299]}");
+  // The round trip: joining with one space and re-cutting answers the same
+  // token sequence (runs of whitespace are ONE separator).
+  println("glue=${flag01(text.splitWhitespace(text.join(toks, " ")) == toks)}");
+
   // replaceFirst: the first hit splices and the scan stops there — a `to`
   // containing `from` changes nothing further — a miss answers s, an
   // empty needle never splices (replaceAll's law), the empty string and

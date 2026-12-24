@@ -513,7 +513,7 @@ describe("fixed arrays: toArray", () => {
   });
 
   it("toArray rides the inline-array law: a value-struct element converts", async () => {
-    // The inline-array landing (todo 22) lets an Array slot hold the group,
+    // The inline-array law lets an Array slot hold the group,
     // so the heap-struct-only refusal is gone and the conversion runs —
     // fixarr_toArray copies member-wise into the inline layout.
     const src =
@@ -599,7 +599,7 @@ describe("fixed arrays: the E0215 index law", () => {
 
 describe("fixed arrays: the E0214 refusal set", () => {
   it("a closure capture moves the group into the env (the capture law's lift)", async () => {
-    // The item-63 capture law: a fixed array is an anonymous value struct
+    // The capture-span law: a fixed array is an anonymous value struct
     // whose member words pack into the env object's capture span, so the
     // old E0214 capture refusal turned into acceptance — the capture moves
     // (the aggregate law), and the original binding is invalidated.
@@ -628,7 +628,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
   });
 
   it("an Array of fixed arrays rides the inline-array law; tables keep the refusal", () => {
-    // The inline-array landing (todo 22): an Array slot holds the group, so
+    // The inline-array law: an Array slot holds the group, so
     // Array[[i32; 2]] is a legal inline layout — the collection refusal
     // stays on the table sides, which deep-copy keys and refuse group
     // values (the E0214 law's remaining home).

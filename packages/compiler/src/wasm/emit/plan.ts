@@ -23,7 +23,7 @@ import { isPlainIntegerDivision } from "./traps.js";
 // element-access helper bodies at all — the get/set/len runtime defs are
 // gone from the runtime tables, and a lowered shape the expander ever failed
 // to recognize would fail loudly at emission (`call to '...' has no function
-// index`), not silently fall back to a body that no longer exists.
+// index`), not silently fall back to a dropped body.
 // `planFunc` still decides per call site, and both the inclusion set and the
 // emitter read that one decision, so they can never disagree.
 //
@@ -103,7 +103,7 @@ const ARRAY_STRIDE_OF: Record<SimdLanes, number> = {
   i32x4: 4,
   f64x2: 8,
   i64x2: 8,
-  // The i16x8 window acts on Array[f16]/Array[bf16] (item 130): the element
+  // The i16x8 window acts on Array[f16]/Array[bf16]: the element
   // slot is 2 bytes, eight lanes contiguous — the proposal has no f16x8, so
   // the patterns move as i16x8. No Array spelling exists for i8x16 (an
   // Array[i8] element rides a 4-byte slot, so its lanes are not contiguous):
@@ -153,7 +153,7 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     // The SIMD window loads/stores (std/simd): same four-spelling law per
     // helper (checked, borrowed, unchecked, unchecked-borrowed). Array
     // windows index elements of the array families (f32/i32 at stride 4,
-    // f64/i64 at stride 8, the half-slots at 2 — item 130's i16x8 window
+    // f64/i64 at stride 8, the half-slots at 2 — the i16x8 window
     // over Array[f16]/Array[bf16]); the bytes twins index bytes of a Bytes
     // object in every lane family's reinterpret. The extended loads ride
     // Bytes only (8-byte window, loads only).
@@ -548,9 +548,9 @@ export function planFunc(fn: IrFunc): FnPlan {
       // the enumeration twin (`instrReadLocals`) counts them, and every
       // fold law below judges a temp by its total read count — a temp an
       // allocation reads is not single-read, exactly like one a binop
-      // reads. The counts previously missed these sources, so a producer
-      // whose only other reader was an allocation field folded its store
-      // away and the allocation's `local.get` answered an unset slot.
+      // reads. The counts include the allocation's field sources: a producer
+      // whose only other reader is an allocation field keeps its store —
+      // folding it would leave the allocation's `local.get` an unset slot.
       case "allocStruct":
         for (const f of instr.fields) noteRead(f.src);
         noteWrite(instr.dst, undefined);
@@ -686,10 +686,10 @@ export function planFunc(fn: IrFunc): FnPlan {
 
   // Per-list reader index for the const-at-use scan: local -> the first
   // instruction reading it, in list order (`instrReadsLocal`'s predicate,
-  // enumerated by `instrReadLocals`). The scan used to answer "who reads
+  // enumerated by `instrReadLocals`). Without the index, answering "who reads
   // this temp" with a full-list `find` per candidate producer — O(producers
   // x instructions) on a function with many single-use constants (a wide
-  // struct literal, a long straight-line body, a big array literal); one
+  // struct literal, a long straight-line body, a big array literal); the
   // shared pass answers every lookup. The scan runs before any list is
   // rewritten (the plan's walks only annotate), so the index cannot go
   // stale inside this function.
@@ -1709,7 +1709,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
-  // The temp-IR diet's straight-line shapes (item 96): a producer whose sole
+  // The temp-IR diet's straight-line shapes: a producer whose sole
   // read is the ADJACENT next instruction's condition, store source or
   // return source loses its trailing `local.set`, and the consumer loses its
   // `local.get` — the producer's bytes push and the consumer pops, the same

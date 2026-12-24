@@ -172,25 +172,6 @@ describe("the roadmap's anchored landed statements", () => {
 describe("the versions policy's living numbers", () => {
   const versions = read("spec/versions.md");
 
-  /** todo.md's open items: the `### NN.` headings, sorted. */
-  function todoItems() {
-    return [...read("todo.md").matchAll(/^### (\d+)\./gm)].map((m) => Number(m[1])).sort((a, b) => a - b);
-  }
-
-  /** The numbers a versions.md sentence names: `80–85, 96, 107–108, … and 132` */
-  function expand(numbersText) {
-    const out = [];
-    for (const part of numbersText.replace(/\s+and\s+/g, ",").split(",").map((s) => s.trim())) {
-      const range = /^(\d+)[–-](\d+)$/.exec(part);
-      if (range) {
-        for (let n = Number(range[1]); n <= Number(range[2]); n++) out.push(n);
-      } else {
-        out.push(Number(part));
-      }
-    }
-    return out.sort((a, b) => a - b);
-  }
-
   it("the ABI pair versions.md states is the pair the compiler declares", () => {
     const abiSource = read("packages/compiler/src/abi.ts");
     const major = /RHO_ABI_MAJOR = (\d+)/.exec(abiSource);
@@ -203,15 +184,12 @@ describe("the versions policy's living numbers", () => {
     );
   });
 
-  it("the todo items versions.md names are exactly todo.md's open headings", () => {
-    const sentence = /the working\s+list is todo\.md, whose open items are ([^)]*)\)/.exec(versions);
-    assert.ok(sentence, "versions.md carries the working-plan sentence with its item numbers");
-    const named = expand(sentence[1]);
-    const open = todoItems();
-    assert.deepEqual(
-      named,
-      open,
-      `versions.md's item list drifted from todo.md — the open items are ${open.join(", ")}; regenerate the sentence`,
+  it("versions.md points at the working list without naming an item", () => {
+    assert.match(
+      versions,
+      /tracked\s+separately in todo\.md, the project's working list/,
+      "versions.md names todo.md as the working list",
     );
+    assert.doesNotMatch(versions, /item \d+/, "no spec chapter cites a todo item — the working list is todo.md's own law");
   });
 });

@@ -1,0 +1,175 @@
+# The host matrix
+
+One rho source delivers every artifact path the toolchain ships, and each
+path answers to the host it exists for. The sample that proves the law is
+[examples/projects/multihost](../examples/projects/multihost/) — one
+project, one entry module, whose exports carry every boundary kind the
+component ABI accepts (scalars, bool, string, a record, a variant, an
+option, a result, a tuple) plus the allocator's live count. The harness
+that builds that sample once and drives every host is
+`tools/multihost.test.mjs`: it packs and installs the library package,
+bundles it with vite, esbuild and webpack, runs the bundles in Node and in
+headless Chrome, drives the component under wasmtime, and reads the WASI
+command's exit status. Every claim below is one of that harness's checks.
+
+## The artifact paths
+
+| Command (inside the project) | Artifacts | The hosts that take them |
+| --- | --- | --- |
+| `rho build --lib --out dist` | `<name>.wasm`, the glue `<name>.js`, `<name>.d.ts`, `<name>.abi.json`, the `package.json` skeleton | Node and every browser — the glue as-is, or bundled: vite (the plugin's installed-package path), esbuild, webpack |
+| `rho build --component -o <out>.wasm` | the component binary plus its WIT world (a `.wit` file on a library build, the resolver's directory layout on the command face) | wasmtime and the component hosts |
+| `rho build -o <out>.wasm` | the WASI command — a static module exporting `main`, the `_start` wrapper, every `pub fn` and the `__rho_live_objects` leak counter | wasmtime run and every WASI engine; the Node shim instantiates it directly |
+
+The builds compose: the same project runs all three (the multihost sample
+runs `--lib` into `dist/`, `--component` and the plain command into one
+`artifacts/` directory).
+
+## The npm library package
+
+The lib build ships the dynamic-core shape: the module imports the shared
+core surface (`rho.core`), and the generated loader's options carry a core
+instance — the exports object of a core provider build (the compiler's
+`coreProvider: true, library: true` shape). The glue imports
+`@play-rho/runtime` and the package skeleton carries the
+`"rho": { "abi": "major.minor", "module": "./<name>.wasm", "core": … }`
+marker the bundler integrations key on.
+
+```sh
+cd <project>
+rho build --lib --out dist
+cd dist && npm pack
+```
+
+A consumer installs the tarball, instantiates one core provider, and loads
+against it:
+
+```js
+import loadMultihost from "multihost";
+import { loadCore } from "./core.mjs"; // one WebAssembly.instantiate of the provider bytes
+
+const m = await loadMultihost({ core: await loadCore() });
+m.greet("host");           // "hello, host" — strings cross as JS strings
+m.widen(1229782938247303441n); // 3689348814741910323n — i64 answers bigint
+m.dot({ x: 3.0, y: 4.0 }, { x: 1.0, y: 1.0 }); // 7 — records cross as objects
+m.label({ tag: "Named", f0: "wing" });         // "wing" — variants as tagged unions
+m.maybe(3);                // "positive" — Option reads None as null
+await m.divide(8, 2);      // 4 — a Result's Ok resolves
+m.divide(1, 0);            // throws RhoError, payload "division by zero"
+m.minmax(9, 2);            // [2, 9]
+m.liveCount();             // 0 — the leak probe
+m.liveObjects();           // 0 — the exit-time leak counter
+```
+
+The laws the harness pins: `tsc --strict` accepts a bare-specifier import
+against the shipped `.d.ts` and refuses a mis-typed call; the exact program
+tsc accepts is the program Node runs; every call leaves
+`liveObjects() === 0`.
+
+The bundlers consume the installed package by bare specifier:
+
+- **vite** — `rhoPlugin()` intercepts the import through the package's
+  `rho` marker (the installed-package law: no compile step touches the
+  package; the wasm it ships is the wasm the app runs), applies the
+  build-time ABI gate (a foreign major or a newer minor refuses the build,
+  naming both pairs), and emits the package's wasm as the build's own
+  asset. The bundle runs in Node and in the browser unchanged.
+- **esbuild and webpack** — the package is a plain ESM dependency; the
+  glue reads its sibling `<name>.wasm` at run time (Node `fs`, browser
+  `fetch`), so a browser bundle serves the wasm beside the bundle. The
+  standalone shape's asset-pipeline story tightens this when it lands.
+
+## The component face
+
+```sh
+rho build --component -o <out>.wasm
+```
+
+The flag needs the offline `wasm-tools` embed (`RHO_WASM_TOOLS` names an
+explicit path; a missing binary is a named refusal, never a skip). The
+compile injects the canonical lift/lower adapters and `cabi_realloc`,
+generates the WIT world from the module's `rho_abi` section — the same
+export table the `.d.ts` reads, so the world and the declarations cannot
+disagree — and wraps the pair into the component binary. A program's
+`main` lifts as the world's `wasi:cli/run` door (exit status 0 is `Ok`); a
+library build spells no run door. The component face refuses a module that
+imports WASI (the command body must be I/O-free to ride this face).
+
+wasmtime drives the api face with the WAVE syntax; the multihost sample's
+world spells:
+
+```wit
+package play-rho:multihost@0.1.0;
+
+interface api {
+  record vec2 { x: f64, y: f64 }
+  variant shape { dot, named(string) }
+  add: func(a: s32, b: s32) -> s32;
+  widen: func(v: s64) -> s64;
+  divide: func(a: s32, b: s32) -> result<s32, string>;
+  minmax: func(a: s32, b: s32) -> tuple<s32, s32>;
+  live-count: func() -> s32;
+  // … both, shrink, greet, dot, label, maybe
+}
+```
+
+```sh
+wasmtime run --invoke 'add(2, 3)' multihost.component.wasm                 # 5
+wasmtime run --invoke 'greet("wasmtime")' multihost.component.wasm        # "hello, wasmtime"
+wasmtime run --invoke 'dot({x: 3.0, y: 4.0}, {x: 1.0, y: 1.0})' …         # 7
+wasmtime run --invoke 'label(named("wing"))' …                            # "wing"
+wasmtime run --invoke 'maybe(3)' …                                        # some("positive")
+wasmtime run --invoke 'divide(1, 0)' …                                    # err("division by zero")
+wasmtime run --invoke 'minmax(9, 2)' …                                    # (2, 9)
+wasmtime run --invoke 'live-count()' …                                    # 0
+wasmtime run multihost.component.wasm                                     # exit 0 — the run door
+```
+
+Every call round-trips bit-exactly through the WAVE text (the shortest
+round-trip spelling of an f64 is the value's own bits; an i64 past 2^53
+answers exact), and the leak probe rides the api face itself — the same
+live count every other host reads — so a host without a module-level probe
+still answers it. The command door's run calls the allocating exports and
+reads that probe before it answers, so its exit 0 is the multi-call leak
+law in one host run.
+
+The canonical ABI's option encoding spells none=0/some=1; rho's own
+Option object numbers Some first, and the component face's adapter carries
+the mapping in exactly one place (the crossing), so a host reads the
+canonical arms whatever the module's internals number. `Result` needs no
+mapping: ok/err match on both sides.
+
+wasmtime does not load npm glue — its path is the component and the WASI
+command. wasmtime's own discovery rides the repo's helper (`RHO_WASMTIME`
+names a binary; the harness skips by name when none answers, as does the
+build when `RHO_WASM_TOOLS` resolves nothing).
+
+## The WASI command
+
+```sh
+rho build -o multihost.wasm
+wasmtime run multihost.wasm   # exit status = main()'s value: 0
+```
+
+The module imports only `wasi_snapshot_preview1.proc_exit`. The Node shim
+instantiates the built bytes against that one import and calls `main`
+directly — the status and the leak counter are the same law the in-process
+engine applies:
+
+```js
+const { instance } = await WebAssembly.instantiate(bytes, {
+  wasi_snapshot_preview1: { proc_exit: () => { throw new Error("proc_exit"); } },
+});
+instance.exports.main();                    // 0 — the documented exit status
+instance.exports.__rho_live_objects();      // 0 — the command ends clean
+```
+
+The sample's command body is I/O-free (one source must build on the
+component face too, and that face refuses a WASI import); the status is
+the documented answer: 0 when every internal probe holds, 1 otherwise.
+
+## The sample's own pins
+
+The example project pins its values in code
+(`examples/projects/multihost/src/multihost.test.rho`, a `std/test` suite
+`rho test` judges by exit status), and the harness holds every host to the
+same numbers — one source, every host, one set of values.

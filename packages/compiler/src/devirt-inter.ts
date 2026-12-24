@@ -480,7 +480,7 @@ class Walker {
    * construction site as the argument's object loses its fact. A callee
    * writing through its borrowed receiver (`mut self`) changes what the
    * object holds — the construction-time field words the fact carries are
-   * no longer the words the object answers — and a fact naming another
+   * not the words the object answers — and a fact naming another
    * local's copied view of the same object dies with it (the copies ride
    * one site tag). A num fact names a scalar that crossed by value; no
    * write through the callee reaches it. Under an active recording the
@@ -713,7 +713,7 @@ class Walker {
             // facts: the callee's borrowed parameter (`mut self` — the
             // param carries `borrowedRecv`) may write through the object
             // the argument names, so the construction the fact recorded is
-            // no longer the object's state. A callee the table lookup
+            // not the object's state. A callee the table lookup
             // misses answers through the call site's own mark (the same
             // borrowed-receiver shape, set by the lowerer's mut-call
             // lowering and by rc-insert's borrowed-variant rewrite — the

@@ -1,4 +1,4 @@
-// The function-level incremental lowering (item 117): the soundness and
+// The function-level incremental lowering: the soundness and
 // invalidation pins. Everything here reads IR, bytes and the session's own
 // counters — never the clock — so the pins are load-immune and run
 // unconditionally.

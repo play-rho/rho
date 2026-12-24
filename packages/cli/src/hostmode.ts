@@ -1,6 +1,6 @@
 /**
  * The host's mode decides debug — the shared precedence, detection and
- * warning law every host applies (todo item 53).
+ * warning law every host applies.
  *
  * One chain, spelled once, used by the CLI commands, the vite/esbuild/webpack
  * plugins and the register loader:

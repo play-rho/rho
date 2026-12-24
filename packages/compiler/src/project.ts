@@ -282,7 +282,7 @@ export interface ProjectOptions {
    * debugged against.
    * The levels decide only which passes run: a program's observable result
    * is the same at every level (the corpus identity pins hold it), and the
-   * level is orthogonal to the debug/release profile (item 53's build
+   * level is orthogonal to the debug/release profile (the build
    * configuration), which decides what the passes emit, not which run.
    */
   opt?: "none" | "size" | "speed";
@@ -1703,7 +1703,7 @@ function rewriteModule(
       rewriteExtDecl(item, ctx);
       out.push(item);
     } else if (item.kind === "ExternTypeDecl") {
-      // An opaque handle declaration (item 80): the type name mangles like
+      // An opaque handle declaration: the type name mangles like
       // any declaration's, the member doors' types rewrite like any type
       // position (the doors are the module's own imports, so a second
       // module declaring one namespace's class binds its own doors).

@@ -4,9 +4,9 @@ import { check, compile, compileProject, instantiateRho } from "../src/index.js"
 
 /**
  * The removed bare constructors: the four legacy spellings
- * (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language with
- * the deprecation lint (W0202) that used to warn on them — a pre-release
- * has nothing published, so there was nothing to deprecate. The tree
+ * (`array_new`, `map_new`, `set_new`, `bytes_new`) are not the language's,
+ * no deprecation lint (W0202) warns on them — a pre-release
+ * has nothing published, so there is nothing to deprecate. The tree
  * writes the `Type.new()` constructor spellings (`Array.new()`, …); each
  * bare spelling refuses OUTRIGHT — inside std included — with E0205 naming
  * the sugar that replaces it. The laws under test:
@@ -15,12 +15,12 @@ import { check, compile, compileProject, instantiateRho } from "../src/index.js"
  *   warning — the aliases are gone, not discouraged;
  * - a user declaration shadowing the name still wins (the opt-out law the
  *   other builtins carry), with the name now linted like any underscore
- *   name since it is no longer a builtin's own spelling;
+ *   name since it is not a builtin's own spelling;
  * - the other bare primitives (`str_len`, `array_push`, …) still resolve
  *   inside std under the std-only law, untouched by the removal.
  */
 
-/** The std-rooted compile, where the bare spellings used to resolve. */
+/** The std-rooted compile: the bare spellings refuse here too. */
 function checkInStd(source: string) {
   return check(source, {
     path: "/toolchain/std/unit.rho",
@@ -133,7 +133,7 @@ describe("removed bare constructors: the spelling refuses", () => {
 describe("removed bare constructors: the laws around them", () => {
   it("a user declaration named array_new still shadows — and now lints as a name", () => {
     // The shadow check answers before the removal: the user's own fn wins.
-    // The spelling carries an underscore and is no longer a builtin's own
+    // The spelling carries an underscore and is not a builtin's own
     // name, so the naming lint (W0201) sees it — the one observable change
     // the removal makes to a shadowing program.
     const result = checkInStd(

@@ -1,5 +1,5 @@
 /**
- * Tests of the host's MODE law (todo item 53) at the vite plugin:
+ * Tests of the host's MODE law at the vite plugin:
  *
  * - a vite project with `[profiles.dev] debug = true` and no plugin options
  *   compiles its .rho files with overflow traps under the dev server (an
@@ -14,8 +14,8 @@
  * - `rhoPlugin({ std: false })` refuses a std import with the error naming
  *   the setting, and the removed `stdRoot` spelling is refused with its cure;
  * - an explicit `mode`/`debug` option beats every manifest layer;
- * - the manifest's `[web.views]` now applies under vite (it had no effect
- *   before item 53's manifest read).
+ * - the manifest's `[web.views]` applies under vite (the manifest read
+ *   includes it).
  *
  * The Chrome leg (browser.test.mjs) pins the in-page console shape of the
  * dev trap and the page-unload leak report; everything here runs in Node.
@@ -179,7 +179,7 @@ async function serveBoom(root, pluginOptions) {
   }
 }
 
-describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () => {
+describe("@play-rho/vite-plugin: the host's mode decides debug", () => {
   it("a [profiles.dev] debug = true project traps under vite serve with no plugin options — the glue renders the trap and the shadow stack", async () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-devprof-"));
     try {
@@ -190,7 +190,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       // The one-typed-error law's debug carrier (declaration polish slice 4):
       // the message carries the record's located words, the SHADOW STACK
       // rides the error's stack (the frames' home beside the structured
-      // `at`), no longer folded into the message text.
+      // `at`), not folded into the message text.
       assert.match(served.stack, /at overflow \(src\/app\.rho:48:3\)/, `the shadow stack renders on the error's stack:\n${served.stack}`);
       // The plain surface still answers: the dev compile is otherwise the
       // same module.

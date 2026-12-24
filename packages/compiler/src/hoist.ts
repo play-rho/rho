@@ -35,12 +35,12 @@
  *     reference, and a moved-out receiver (a store consuming it) leaves the
  *     object alive with the hoisted words still naming its header.
  *
- * The strict allow-list has been widened in two recorded stages (item 99,
- * `lab/results/widenings.json`):
+ * The strict allow-list has two widening stages (`lab/results/widenings.json`
+ * records the pins):
  *
  * **Stage B — the provably header-neutral shapes.** `allocStruct`,
- * `allocEnum`, `allocClosure`, `concatN`, `storeField` and `dropField` no
- * longer reject the loop. A fresh object has no aliases, so constructing
+ * `allocEnum`, `allocClosure`, `concatN`, `storeField` and `dropField`
+ * all pass the scan. A fresh object has no aliases, so constructing
  * one (or concatenating a fresh string) cannot write +12/+20 of any
  * existing object; a `storeField` writes a field slot of a struct — a
  * struct has no header words, and the type system keeps field stores off
@@ -52,8 +52,8 @@
  *
  * **Stage C — the per-receiver scan.** A call outside the header-neutral
  * set (a user function, a runtime mutator or consumer, `rho_str_concat`
- * and friends) no longer rejects the loop wholesale: it rejects only the
- * receivers it can actually reach. The reach proof is alias-identity:
+ * and friends) rejects only the receivers it can actually reach.
+ * The reach proof is alias-identity:
  * each argument's identity root is chased through write-once copies
  * (`loadLocal`, `declareLocal` init, `storeLocal` src) to a birth
  * instruction; two roots name the same object when they are the same
@@ -176,8 +176,8 @@ type RhoType = IrLocal["type"];
 const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
 
 /**
- * The stage-B kinds: provably header-neutral instructions the strict scan
- * used to reject wholesale. A fresh object has no aliases (hoist.ts's own
+ * The stage-B kinds: provably header-neutral instructions outside the
+ * strict scan's allow-list. A fresh object has no aliases (hoist.ts's own
  * allocation argument), a struct field store touches a struct's own field
  * words, and a drop writes only the +0 strong count of the released
  * reference — never the +12/+20 words the hoist reads.

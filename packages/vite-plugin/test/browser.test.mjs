@@ -335,8 +335,8 @@ describe("@play-rho/vite-plugin in a browser", () => {
     }
   });
 
-  it("an app importing only a type from a .rho module ships no wasm fetch (item 104)", { skip }, async () => {
-    // The pin the lane's acceptance names: the type-only import erases at
+  it("an app importing only a type from a .rho module ships no wasm fetch", { skip }, async () => {
+    // The pin: the type-only import erases at
     // the bundler, the glue chunk shakes out with it, and the lazy glue —
     // no top-level side effects — leaves nothing to keep it alive. The
     // build carries no wasm asset and the page fetches none.
@@ -435,7 +435,7 @@ describe("@play-rho/vite-plugin in a browser", () => {
   });
 });
 
-describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — the Chrome-leg acceptance", () => {
+describe("@play-rho/vite-plugin in a browser: what debug carries — the Chrome-leg acceptance", () => {
   const executable = findBrowser();
   const skip = executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
   let browser;

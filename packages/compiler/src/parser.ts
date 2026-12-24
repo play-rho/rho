@@ -1196,7 +1196,7 @@ class Parser {
     }
 
     // The handle form (`extern "ns" type Name;` / `extern "ns" class Name
-    // { ... }` — the item-80 declarations): the contextual `type`/`class`
+    // { ... }`): the contextual `type`/`class`
     // word right after the module string picks the opaque-reference
     // declaration; anything else keeps the function path.
     const formTok = this.peek();
@@ -1284,7 +1284,7 @@ class Parser {
 
   /**
    * `extern "ns" type Name;` and `extern "ns" class Name { members }` —
-   * the opaque host-object declarations (item 80). The bare `type` form
+   * the opaque host-object declarations. The bare `type` form
    * ends at `;`; the `class` form carries a body whose members mirror the
    * host surface: `new(params);` (the constructor), `static fn name(...);`
    * (a static), `fn name(self, ...);` (a method, the receiver spelled

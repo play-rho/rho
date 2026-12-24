@@ -1698,7 +1698,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 describe("module-file rewrite edges (2026 audit)", () => {
   it("rewrites dyn traits, for-in, casts, try, struct literals, block exprs and interpolation inside a module", async () => {
     // Every construct here gains the module prefix during flattening when it
-    // names one of this module's own items; each one used to have a hole.
+    // names one of this module's own items; each one is pinned here.
     const { value, live } = await runProject(
       `import "aux";
        fn main() -> i32 {

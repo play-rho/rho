@@ -190,10 +190,10 @@ describe("run: the paren statement after a block-like statement executes its cal
     assert.equal(liveObjects, 0);
   });
 
-  it("a parenthesized tuple tail after an if statement — the spelling the media-image test had to route through a let binding", async () => {
-    // `if` in statement position, then the block's tail opens with `(`. The
-    // natural spelling used to glue into `(ifexpr)(n, "ok")` and fail E0205,
-    // so the test suite had to spell it `let answer = (n, "ok"); answer`.
+  it("a parenthesized tuple tail after an if statement parses as statement plus tail", async () => {
+    // `if` in statement position, then the block's tail opens with `(`: the
+    // statement/tail split parses the tail as the block's own expression —
+    // the call-shaped glue `(ifexpr)(n, "ok")` must not form.
     const { value, stdout, liveObjects } = await runMain(`
       fn pick(n: i32) -> (i32, string) {
         if n > 0 {

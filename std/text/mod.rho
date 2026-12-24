@@ -323,6 +323,24 @@ pub fn isAsciiWhitespace(c: char) -> bool {
   c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
+// The characters cs[lo..hi) as one string — the piece builder the cutting
+// family shares. The caller already holds the ONE `chars()` snapshot the
+// module's index law takes per input; building the piece from that held
+// array keeps a cut's whole cost O(n) in the input, where a `substring`
+// call per piece would re-snapshot the ENTIRE string for every piece
+// (O(n) per piece, quadratic over the cut). The window is in range by
+// construction: every caller derives [lo, hi) from the same walk over
+// `cs` it cut the pieces with, so no clamping happens here.
+fn charsSlice(cs: Array[char], lo: i32, hi: i32) -> string {
+  let mut out = "";
+  let mut i = lo;
+  while i < hi {
+    out += "${cs[i]}";
+    i += 1;
+  }
+  out
+}
+
 // Does the char array `hay` contain the char array `pat` starting exactly at
 // index `at`? The caller supplies `pat`'s length; a pattern extending past
 // the haystack never matches. Pure array comparison, no decoding per call:
@@ -591,7 +609,7 @@ pub fn splitWhitespace(s: string) -> Array[string] {
       i += 1;
     }
     if i > start {
-      out.push(substring(s, start, i));
+      out.push(charsSlice(cs, start, i));
     }
   }
   out
@@ -638,14 +656,14 @@ pub fn lines(s: string) -> Array[string] {
       if end > start && cs[end - 1] == '\r' {
         end -= 1;
       }
-      out.push(substring(s, start, end));
+      out.push(charsSlice(cs, start, end));
       start = i + 1;
     }
     i += 1;
   }
   // No trailing '\n': the tail after the last cut is the last line.
   if start < n {
-    out.push(substring(s, start, n));
+    out.push(charsSlice(cs, start, n));
   }
   out
 }

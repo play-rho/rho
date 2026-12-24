@@ -360,8 +360,8 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
 }
 
 // The scanline copy, the unit's one accelerated kernel, in BOTH shapes —
-// the pilot migration of the capability design (todo 34): one name per
-// function, the build's features list picks the arm, and the results are
+// the capability design: one name per function, the build's features list
+// picks the arm, and the results are
 // identical (a byte run moves; tools/capabilities.test.mjs decodes one
 // PNG under both builds and holds the output byte-for-byte).
 //

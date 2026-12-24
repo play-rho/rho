@@ -60,6 +60,7 @@ export {
 } from "./core.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
+export { dynamicJsonOf, dynamicIteratorOf, dynamicNextOf } from "./dynbridge.js";
 export {
   spawnRhoGlueWorker,
   rhoGlueWorkerBody,

@@ -147,8 +147,8 @@ describe("compileProjectProgram", () => {
     assert.ok((outcome.outcome.wasm?.length ?? 0) > 0);
     assert.deepEqual(outcome.outcome.diagnostics, []);
     // The composite text is the root first, then the import after a
-    // newline — and core.builtins rides every compile appended last (todo
-    // 52 phase 3), so the import is a middle file now, not the tail: the
+    // newline — and core.builtins rides every compile appended last, so
+    // the import is a middle file, not the tail: the
     // composite ends with the embedded module's own source.
     assert.ok(outcome.composite.startsWith(MAIN));
     assert.ok(outcome.composite.includes(`\n${VEC}`));
@@ -238,8 +238,7 @@ describe("the std layer", () => {
     assert.deepEqual(outcome.main, []);
     // The unit loaded (its name rides the module infos) without joining the
     // project's file map. Two non-root modules ride the infos: the unit and
-    // core.builtins, which the loader appends to every compile (todo 52
-    // phase 3).
+    // core.builtins, which the loader appends to every compile.
     assert.equal(outcome.infos.some((info) => info.path === "std/unit.rho"), true);
     assert.equal(
       [...outcome.infos.filter((info) => info.path !== "main.rho" && info.path !== api.CORE_BUILTINS_ENTRY)].length,

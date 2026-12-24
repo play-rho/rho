@@ -295,7 +295,7 @@ function rewriteFunc(fn: IrFunc): void {
     //    write collection and rejects the shape when it can touch `k` at any
     //    depth; the sound start is one written by the flat init alone.
     //
-    //    The item-99 widening: when the loop's own list is exhausted, the
+    //    The unswitch widening: when the loop's own list is exhausted, the
     //    scan crosses an `if` ancestor with the branch-exclusivity law —
     //    the shape the loop unswitching emits (each specialized copy is the
     //    sole loop of its guard arm, its init sitting before the guard).

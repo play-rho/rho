@@ -240,10 +240,14 @@ the host groups. Eight exist today:
   JavaScript value crosses as a `[RC header][namespace][id]` record over
   the extern handles' own object table and release law, the module
   drives it through the synthesized `rho_extern_js` doors (`get`,
-  `has`, `index`, `set`, `call` — the runtime's own bridge, never a
-  user binding), and the shell's last drop fires the same
-  `rho.js_release(id)` import. The doors keep the value opaque: a leaf
-  conversion and iteration are not on the surface yet.
+  `has`, `index`, `set`, `call`, the JSON form's `json`, the `for`
+  walk's `iter`/`next`/`doneOf`, and the leaf conversion `as` — one
+  door per boundary leaf; the runtime's own bridge, never a user
+  binding), and the shell's last drop fires the same
+  `rho.js_release(id)` import. The doors keep the value opaque: a
+  composite is never on the surface — the `as?` cast converts a
+  boundary leaf through `Result[T, JsError]`, every other spelling
+  refuses.
 
 - `target-wasm` / `target-browser` / `target-node` — the manifest named
   the build target (`[host] target = "browser"`), and the

@@ -370,10 +370,10 @@ export function exportClosureWalk(
     // refuses with its kind's clause.
     if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
     if (type.kind === "bytes") return false;
-    // A handle is a leaf crossing at any depth (item 80): the wire is the
+    // A handle is a leaf crossing     // A handle is a leaf crossing at any depth: the wire is the
     // module-side object's pointer, the edge is self-contained, and the
     // drop walk releases the host table's row — no shape to walk. The
-    // builtin `dynamic` (item 132) is the one handle that does NOT ride
+    //     // builtin `dynamic` is the one handle that does NOT ride that does NOT ride
     // member positions: the wire trio reads composites by shape records,
     // and the dynamic's identity is the host table's row, not a shape a
     // descriptor can spell — it crosses at a signature's own position only.
@@ -602,7 +602,7 @@ export function externSignatureDiagnostics(
 ): void {
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    // An fn PARAMETER is the closures-out crossing (the item-80 law): the
+    // An fn PARAMETER is the closures-out crossing     // An fn PARAMETER is the closures-out crossing: the
     // module registers the closure and the host receives a callable that
     // enters `rho_invoke`. Its own signature stays in the invoke set —
     // checked here with its located voice; everything else about the

@@ -40,7 +40,7 @@
  *   — to the same constant or the same source local as X's own build's count
  *   (X must be build-proven too: a parameter's length is known only equal to
  *   the bound, never to Y's) — keeps the exact pre-widening rewrite; and the
- *   MIN-BOUND law (the item-99 widening) for everything the build law cannot
+ *   MIN-BOUND law for everything the build law cannot
  *   prove: the rewrite hoists one `len(Y)` read of its own into a prelude
  *   immediately before the main loop and conjuncts the main condition with
  *   `i + step <= len(Y)`, so every window it executes is in range for Y by
@@ -53,7 +53,7 @@
  * - Every access site's index is EXACTLY the counter — no offsets, no second
  *   induction — and every get precedes every set (the map shape; a body that
  *   reads a slot it already wrote this iteration refuses). The body writes
- *   nothing but the counter's step — and, under the item-99 REDUCTION
+ *   nothing but the counter's step — and, under the REDUCTION
  *   widening, the one accumulator: a final image whose four lanes add onto
  *   the accumulator in the exact scalar order (`total += a[i]`), replacing
  *   the horizontal add the lane vocabulary lacks with four lane extracts
@@ -437,7 +437,7 @@ interface Plan {
   /** The window stores, in body order: receiver slot + value slot + span. */
   stores: { recv: number; value: number; span: { start: number; end: number } | undefined }[];
   /**
-   * The widened receivers (the item-99 min-bound law): each one hoists its
+   * The widened receivers (the min-bound law): each one hoists its
    * own length read before the main loop and adds one `i + step <= len(Y)`
    * conjunct to the main condition, which proves every window in range for
    * it without any build proof. A build-law receiver never lands here, so
@@ -445,7 +445,7 @@ interface Plan {
    */
   minBound: number[];
   /**
-   * The reduction shape (the item-99 horizontal add): the accumulator slot
+   * The reduction shape (the horizontal add): the accumulator slot
    * and the slot of the final image whose four lanes add onto it in exact
    * scalar order. Undefined on the store shapes.
    */
@@ -743,7 +743,7 @@ function recognize(
   //    recognized dataflow. The vector plan builds here; any surprise
   //    refuses.
   //
-  //    The reduction pre-detect (the item-99 horizontal add): the body's
+  //    The reduction pre-detect (the horizontal add): the body's
   //    last write before the STEP CHAIN is a storeLocal to a scalar
   //    accumulator whose source is one `add` — one side chases (through
   //    write-once loads) to the accumulator itself, the other is the
@@ -965,8 +965,8 @@ function recognize(
   //    runs for EVERY candidate: the counting law needs len(X) stable from
   //    the len call to the loop (else `end` over-shoots and an unchecked
   //    window traps), and the chase needs every other length stable too.
-  //    The item-99 widening: a receiver the build law cannot prove does not
-  //    refuse any more — it rides the min-bound law, hoisting its own
+  //    The min-bound widening: a receiver the build law cannot prove
+  //    rides the min-bound law, hoisting its own
   //    length read and conjuncting the main condition with `i + step <= ny`
   //    so every window it executes is in range by the same argument X's
   //    own bound gives (aliased or not: same-index windows with loads
@@ -1292,7 +1292,7 @@ function gapClean(
             if (ins.func === "__rho_trap") break;
             if (BUILD_FILL.test(ins.func) && ins.args.length === 3) break;
             if (LENGTH_PRESERVING.test(ins.func)) break;
-            // The item-99 widening: the pre-sizing constructors allocate a
+            // The pre-sizing widening: these constructors allocate a
             // FRESH object (a push-built receiver's builder — length-neutral
             // for every existing object), so the builder call and the
             // fill loop it heads stay in the scanned stretch. The builder's

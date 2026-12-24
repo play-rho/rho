@@ -896,7 +896,7 @@ fn main() -> i32 {
               shape: "example",
               file: "25-word-frequency.rho",
               expect: 1,
-              needs: ["std/iter"],
+              needs: ["std/iter", "std/sort"],
             },
           },
         ],

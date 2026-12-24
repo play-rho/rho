@@ -318,9 +318,9 @@ describe("naming lint W0201: clean code stays silent", () => {
   });
 
   it("the legacy spellings of the three renamed names warn like any underscore name", () => {
-    // The rename is complete: is_finite, is_normal and read_line no longer
-    // answer, and a declaration with one of those spellings is just an
-    // underscore name — W0201, like spec/style.md says for every one.
+    // is_finite, is_normal and read_line do not answer, and a declaration
+    // with one of those spellings is just an underscore name — W0201,
+    // like spec/style.md says for every one.
     expectWarning(
       "fn is_finite(x: f64) -> bool { return true; }\nfn main() -> i32 { if is_finite(1.0) { 1 } else { 0 } }",
       "'is_finite' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'isFinite')",

@@ -66,7 +66,9 @@
 ///
 /// Prints `1 2 3`, then `2 + 1` — the lengths add, nothing else changes.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
-  let mut out: Array[T] = Array.new();
+  // Exactly len(a) + len(b) pushes follow: the reservation skips the
+  // growth chain (the same law sortBy's fills state).
+  let mut out: Array[T] = Array.new(a.len() + b.len());
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -117,7 +119,7 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
   } else {
     b.len()
   };
-  let mut out: Array[(T, U)] = Array.new();
+  let mut out: Array[(T, U)] = Array.new(n);
   let mut i = 0;
   while i < n {
     out.push((a[i], b[i]));
@@ -208,12 +210,15 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
   } else {
     end
   };
-  let mut out: Array[T] = Array.new();
-  let mut i = if lo > n {
+  let from = if lo > n {
     n
   } else {
     lo
   };
+  // Exactly the clamped window's pushes follow: the reservation skips the
+  // growth chain.
+  let mut out: Array[T] = Array.new(hi - from);
+  let mut i = from;
   while i < hi {
     out.push(a[i]);
     i += 1;
@@ -226,7 +231,8 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
 /// values) the new array holds its own references to the same values, like
 /// any rho value copy. Exact.
 pub fn copyOf[T](a: Array[T]) -> Array[T] {
-  let mut out: Array[T] = Array.new();
+  // Exactly a.len() pushes follow: the reservation skips the growth chain.
+  let mut out: Array[T] = Array.new(a.len());
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -240,12 +246,13 @@ pub fn copyOf[T](a: Array[T]) -> Array[T] {
 /// answer is empty — the call never traps. For a value type with reference
 /// semantics every slot holds its own reference to the same value.
 pub fn repeat[T](v: T, n: i32) -> Array[T] {
-  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
     n
   };
+  // Exactly `count` pushes follow: the reservation skips the growth chain.
+  let mut out: Array[T] = Array.new(count);
   let mut i = 0;
   while i < count {
     out.push(v);

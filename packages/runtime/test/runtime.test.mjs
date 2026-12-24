@@ -453,7 +453,7 @@ describe("the import-boundary codec", () => {
     const stored = codec.storeString("m.f", "payload");
     assert.equal(codec.readString("m.f", stored), "payload");
     const bytes = codec.storeBytes("m.f", new Uint8Array([1, 2, 3]), "bytes");
-    const borrowed = codec.readBytes("m.f", bytes);
+    const borrowed = codec.readBytes("m.f", bytes, "view");
     assert.ok(borrowed instanceof Uint8Array);
     assert.deepEqual([...borrowed], [1, 2, 3]);
   });

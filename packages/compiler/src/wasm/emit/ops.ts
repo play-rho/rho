@@ -145,8 +145,8 @@ export const OP_I32_SHL = 0x74;
 export const OP_I32_SHR_S = 0x75;
 /**
  * The sign-extension pair (0xC0/0xC1): one instruction in place of the
- * `i32.const N; shl; i32.const N; shr_s` spelling the emitter used to
- * write. The i64 twins (`i64.extend8_s`/`i64.extend16_s`/`i64.extend32_s`,
+ * `i32.const N; shl; i32.const N; shr_s` pair spelling.
+ * The i64 twins (`i64.extend8_s`/`i64.extend16_s`/`i64.extend32_s`,
  * the same bytes on an i64 word) have no production site in rho 0.1.x —
  * the narrow types are i32 words, so every signed narrow reduction runs on
  * i32.
@@ -476,7 +476,7 @@ export const SUB_ATOMIC_I32_STORE8 = 0x19;
 export const SUB_ATOMIC_I32_STORE16 = 0x1a;
 export const SUB_ATOMIC_I32_RMW_ADD = 0x1e;
 export const SUB_ATOMIC_I64_RMW_ADD = 0x1f;
-// The rest of the rmw family (item 96's atomic additions): each operator
+// The rest of the rmw family (the atomic additions): each operator
 // occupies a 7-opcode run (full i32, full i64, then the five sub-width
 // forms the emitter never writes — the narrow types are i32 words and the
 // shared region's cells are program-laid-out full words), so the full-width

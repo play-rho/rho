@@ -1,5 +1,5 @@
 /**
- * The module law's negative and edge matrix (the 2026-12 audit lane): the
+ * The module law's negative and edge matrix: the
  * cross-feature resolution edges the per-feature landings each pinned only
  * one side of. Every pin here states WHAT IS through the real pipeline —
  * a project through the in-memory resolver the disk hosts mirror, with the

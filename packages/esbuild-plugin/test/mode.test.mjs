@@ -1,5 +1,5 @@
 /**
- * Tests of the host's MODE law (todo item 53) at the esbuild plugin: NODE_ENV
+ * Tests of the host's MODE law at the esbuild plugin:
  * decides the mode (unset — esbuild is a build tool — release, the signal
  * says so), the mode maps the manifest's `[profiles.<mode>]` table over
  * `[build]`, an explicit `debug` option beats every layer, the warning law
@@ -84,7 +84,7 @@ async function buildApp(entry, pluginOptions, env) {
   }
 }
 
-describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", () => {
+describe("@play-rho/esbuild-plugin: the host's mode decides debug", () => {
   it("NODE_ENV=development over [profiles.dev] debug = true compiles the debug build: the bundle traps with the rendered trace", async () => {
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-devprof-"));
     try {
@@ -102,7 +102,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
           /integer overflow at .*src\/app\.rho:44:3/.test(err.message) &&
           // The one-typed-error law's debug carrier (declaration polish
           // slice 4): the SHADOW STACK rides the error's stack, beside the
-          // structured `at` — no longer folded into the message text.
+          // structured `at` — not folded into the message text.
           err instanceof Error && /at overflow \(/.test(err.stack ?? ""),
         "the bundle traps with the trap text on the message and the shadow stack on the error's stack",
       );

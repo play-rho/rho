@@ -617,7 +617,7 @@ return class extends Base {
     if (isSlice(binding.type)) {
       // The dispatch answered for slices (E0216, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive
-      // the owner's frame entirely). The inline groups this refusal used to
+      // the owner's frame entirely). The inline groups outside its cover
       // cover fall through to the capture law above.
       this.refuseSlicePlacement(binding.type, span, "closure capture");
       return;

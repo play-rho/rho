@@ -155,7 +155,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
     // The string/tuple rows pin the shared-fill law on the heap element
     // families (the wrapper builds per slot through the tabulate form — a
     // heap-struct fill refuses the shared-fill spelling). The inline-enum
-    // element rides the group array directly since item 63 (its fill test
+    // element rides the group array directly (its fill test
     // is its own row below); the wrapper spelling stays legal either way.
     await runMain(
       `struct BoxedOpt { v: Option[i32] }
@@ -176,7 +176,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
   });
 
   it("an inline enum fill paints every slot (the element law's lift)", async () => {
-    // The item-63 element law lifted the old E0223: an inline enum element
+    // The element boxing law answers the old E0223: an inline enum element
     // rides the group array, so the fill constructor paints the packed
     // member words into every slot — one allocation, the array's own.
     await runMain(
@@ -398,7 +398,7 @@ describe("the sharing law: mutable reference fills refuse with the tabulate fix"
   });
 
   it("a value-struct fill compiles under the inline-array law: the fill copies into the slots", () => {
-    // The inline-array landing (todo 22) made Array[V] with V a value
+    // The inline-array law makes Array[V] with V a value
     // struct an inline layout, so the value-semantic fill is legal — the
     // aliasing refusal stays on the mutable reference types above.
     const result = check(

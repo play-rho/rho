@@ -351,7 +351,7 @@ fn main() -> i32 {
   ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E.Leaf(_) => {\n      return acc;\n    }\n    E.Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E.Node(1, E.Node(2, E.Node(3, E.Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
 
   // ---- legacy guards ----
-  // The legacy map-key refusal became item 8's composite-key law: a struct
+  // The composite-key law: a struct
   // whose members are key types keys the table (boxed, walked, deep-copied),
   // so the positive run below proves the composite key works end to end and
   // the stale COMPILE-REJECT row is gone. The refusal space lives in the

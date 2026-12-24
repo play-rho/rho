@@ -19,8 +19,8 @@
  * shapes: an operator who pointed the variable somewhere is owed the error.
  *
  * The speed ladder only: `1`, `2`, `3` map to wasm-opt's `-O1`/`-O2`/`-O3`.
- * The size-shrink levels (`-Os`/`-Oz`) are deliberately not offered — this
- * lane exists as a run-performance lever, never a byte-size lever, and the
+ * The size-shrink levels (`-Os`/`-Oz`) are deliberately not offered — the
+ * flag is a run-performance lever, never a byte-size lever, and the
  * flag's validation says so when a size spelling is refused.
  *
  * The semantics guard: a processed module must behave identically. The pass

@@ -316,7 +316,7 @@ return class extends Base {
           this.lowerMethodValue(expr, methodValue, dst);
           return;
         }
-        // An extern class getter (item 80): the read lowers to the getter
+        // An extern class getter: the read lowers to the getter
         // door — the receiver borrowed, the answer into the destination.
         const getterMangled = this.check.handlePropReads.get(expr);
         if (getterMangled !== undefined) {
@@ -539,7 +539,7 @@ return class extends Base {
       const entry = this.lookupEntry(capture.name);
       // Capturing a local into another closure's env escapes the frame: the
       // new closure may outlive it, store it, or call it in another body —
-      // so the value's identity can no longer be proven here.
+      // so the value's identity is unprovable here.
       if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
         this.devirtFacts.delete(entry.index);
       }

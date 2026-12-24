@@ -180,7 +180,7 @@ return class extends Base {
         // The FromJson conversion form is the one trait surface whose method
         // may take no `self`: it is `fromJson(v: Json) -> Result[X, JErr]`,
         // a conversion function like `From`'s `from`, with the target type
-        // named by the impl header (item 37). The relaxation is shape-gated:
+        // named by the impl header. The relaxation is shape-gated:
         // a FromJson-named trait whose single method is named `fromJson`
         // with a non-self first parameter is the conversion form; anything
         // else keeps the ordinary trait law below.
@@ -1452,7 +1452,7 @@ return class extends Base {
     if (typeExpr.name === "TrapInfo") {
       return this.ctx.getOrCreateTrapInfo();
     }
-    // The builtin `dynamic` (item 132): a JavaScript value held opaque, no
+    // The builtin `dynamic`: a JavaScript value held opaque, no
     // declaration written — the bare name (type arguments refuse with the
     // ordinary arity law below) resolves to the context's interned handle,
     // and the FIRST mention marks the def used (the drop walk's release
@@ -2298,8 +2298,8 @@ return class extends Base {
   }
 
   /**
-   * The export FACE an annotated type's instances cross with (item 81's
-   * handle wave): `"handle"` — a live pointer the host class holds across
+   * The export FACE an annotated type's instances cross with (the handle
+   * face): `"handle"` — a live pointer the host class holds across
    * calls and releases once through the handle surface's release door, the
    * type's `pub` inherent methods the class's methods — or `"value"` — the
    * plain by-value object. `#[export(handle)]` and `#[export(value)]` spell

@@ -72,9 +72,9 @@ describe("the std tree's lint gate", () => {
       keeps !== undefined && Number(keeps[1]) > 0,
       "the keep list must name std's deliberate manual-index loops — an empty list means the backlog vanished without a rewrite, and the lints' std coverage is unproven",
     );
-    // The count is the record todo 13 asks the test to keep: printed on
-    // every run, so a rewrite session can watch it fall without the suite
-    // pinning a moving number.
+    // The count is a watch line, not a pin: printed on every run, so a
+    // rewrite session can watch it fall without the suite pinning a
+    // moving number.
     console.log(`std manual-index-loop keeps (W0209): ${keeps[1]} named across the keep files (std's and the packages' own)`);
   });
 
