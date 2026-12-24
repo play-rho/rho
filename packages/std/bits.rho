@@ -31,6 +31,32 @@
 /// a put of any width produces exactly the same byte sequence as one-bit-
 /// at-a-time writing (the round-trip tests pin this).
 ///
+/// # Example
+///
+/// ```rho
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // Three fields packed MSB-first — 3 bits, then 5, then a byte —
+///   // one register, one flush, and the reader walks them back whole.
+///   let w = bits.putBitsMSB(bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 19, 5), 200, 8);
+///   let out = bits.flushBits(w);
+///   let r1 = bits.readBitsMSB(out, 0, 3);
+///   let r2 = bits.readBitsMSB(out, 3, 5);
+///   let r3 = bits.readBitsMSB(out, 8, 8);
+///   if let Result.Ok((a, _)) = r1 {
+///     if let Result.Ok((b, _)) = r2 {
+///       if let Result.Ok((c, _)) = r3 {
+///         if a == 5 && b == 19 && c == 200 {
+///           return 0;
+///         }
+///       }
+///     }
+///   }
+///   return 1;
+/// }
+/// ```
+///
 /// Value laws, both orders: readBits(n) of what putBits(n) wrote returns
 /// the same value; the value written is `v` masked to its low `n` bits
 /// (n = 0 writes nothing and reads 0). Reads of n = 32 return the full

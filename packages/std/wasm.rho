@@ -1439,7 +1439,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               }
               let mut m = 0;
               while m < methodCount {
-                let _methodName = r.name();
+                let methodName = r.name();
                 if r.failed {
                   return Option.None;
                 }
