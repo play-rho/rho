@@ -49,7 +49,7 @@ and the control array back at their exact allocation lengths
 
 ## What the group-scan experiment said
 
-This lane first built the full Swiss shape — 16-slot groups, four-lane
+The experiment first built the full Swiss shape — 16-slot groups, four-lane
 SWAR matching, a first-lap window law so a wrapped lane could not win the
 stop, a tombstone bound against that stop. It measured 1.2-1.3x SLOWER on
 the strmap kernel: the benchmark's loads (fill at 0.375-0.75, gets at 0.46)
@@ -58,7 +58,7 @@ keep probe runs at one to three slots, where the per-group constant
 per-slot walk's cost, and long keys — where the eight-byte rounds were
 expected to win — only reached parity because the old word-lane FNV was
 already word-at-a-time. The machinery also quadrupled the probe's code
-size. The lane kept the hash, the control bytes and the fast paths, and
+size. The tree kept the hash, the control bytes and the fast paths, and
 replaced the group scan with the byte walk the record now shows.
 
 Two traps worth remembering from the experiment, both found by the

@@ -20,7 +20,7 @@ compiler emitted and the pass has no business dropping; the module's own
   specified" — so the CLI's default must name a real level). The size-shrink
   levels (`-Os`/`-Oz`) are refused by the validator, with the refusal saying
   why: this lever is a run-performance lever, never a byte-size lever, and
-  no result of this lane is framed in module bytes.
+  no result of it is framed in module bytes.
 - **Refuse or skip, never silently.** The flag-given spelling with no binary
   resolvable refuses with a named message (the user asked for the pass); the
   manifest spelling skips cleanly with a stderr note (the project builds
@@ -80,7 +80,7 @@ run speed on these shapes.** That is the expected answer, and it is the
 useful one: rho's emission already carries the targeted passes (budgeted
 inlining, bounds elision, strength reduction, coalescing) that produce code
 close to what Binaryen's general-purpose optimizer converges to; the
-pass's known wins elsewhere are size-driven, and size is not this lane's
+pass's known wins elsewhere are size-driven, and size is not this lever's
 goal — the record carries no module byte counts, deliberately. The lever
 stays what the roadmap scoped it as: an OPTIONAL offline tool for hosts
 that want Binaryen's passes over a rho artifact, plumbed end to end,

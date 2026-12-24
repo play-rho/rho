@@ -31,8 +31,8 @@ churn-clean in the re-take, the flagged legs are named below):
 - The scalar loop does NOT auto-tier to SIMD anywhere. V8's TurboFan compiles
   the scalar element-wise loop to per-element loads/adds/stores (the kernel
   moves ~1.1 ns/element at 4M — exactly the scalar op count), and wasmtime's
-  Liftoff never optimizes at all. The TurboFan-reality question the lane
-  started with is answered: the prize is real on both engines, not an engine
+  Liftoff never optimizes at all. The TurboFan-reality question is
+  answered: the prize is real on both engines, not an engine
   artifact.
 - The kernel-only simd/scalar ratios on the big element-wise kernels (4M/1M
   elements, 24-48 in-main reps): V8 0.393-0.563 (1.78-2.55x), wasmtime
