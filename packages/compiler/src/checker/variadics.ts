@@ -241,7 +241,7 @@ return class extends Base {
         case "DeferStmt":
           // The exit-walked body is not among the refined read paths' proven
           // shapes: any defer in a candidate keeps the owned array form (the
-          // refinement skips the callee; the call site builds as before).
+          // refinement walks this function's body only).
           return true;
         case "ExprStmt":
           return walkExpr(stmt.expr, inClosure);

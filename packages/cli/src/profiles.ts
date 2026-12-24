@@ -44,7 +44,7 @@ export class ProfileError extends Error {}
  * flags still override either layer — `resolveBuildOptions` handles that on
  * top of whatever base this returns.
  */
-export function layerProfileOver(base: BuildConfig, profile: ProfileTable): BuildConfig {
+function layerProfileOver(base: BuildConfig, profile: ProfileTable): BuildConfig {
   const spelled = new Set(profile.spelled);
   const pick = <T>(key: string, profileValue: T | undefined, baseValue: T | undefined): T | undefined =>
     spelled.has(key) ? profileValue : baseValue;

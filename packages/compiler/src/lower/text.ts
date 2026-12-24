@@ -394,7 +394,8 @@ return class extends Base {
     if (dst === undefined) return;
     if (pieces.length === 1) {
       // A lone string piece is the result itself. A lone scalar piece has no
-      // other piece to ride along with, so format it into a string as before.
+      // other piece to ride along with, so it formats into a string through
+      // its kind's own formatter.
       if (allStrings) {
         this.emit({ k: "storeLocal", dst: dst.index, src: pieces[0]!.index, wasm: "i32" });
       } else {
