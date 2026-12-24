@@ -1,14 +1,14 @@
-# Arena scopes that reset per frame — the probe, and why the lane landed report-only
+# Arena scopes that reset per frame — the probe, and why report-only is the verdict
 
 The lever: an arena is a region allocator whose whole scope frees at once —
 a game frame's vectors, one render pass's intermediates pay zero per-object
-RC traffic and one scope reset instead of N release walks. This lane's law
+RC traffic and one scope reset instead of N release walks. The law
 was PROBE FIRST: measure what
 escaping-but-frame-bounded allocation actually costs through today's
 pipeline before building anything, because the escape-promotion pass
 (`packages/compiler/src/escape.ts`, `lab/results/escape-stack.json`) already
 dissolves the non-escaping per-iteration shapes. If escape promotion plus the
-borrow sandwich already cover the frame shapes, the record IS the landing.
+borrow sandwich already cover the frame shapes, the record IS the deliverable.
 
 ## What today's pipeline already covers, and what it cannot
 
@@ -129,7 +129,7 @@ release); strings today→sim kills the same shape for ~1.01 ms → ~15 ns
 per string lifecycle (concat + copy + walk release). Both line up with
 the escape A/B's pricing of the alloc/drop cycle.
 
-## The verdict: report-only is the full landing
+## The verdict: report-only is the full answer
 
 1. **The canonical struct frame shape's majority prize is already bankable
    today, for free.** Hoisting takes x0.426 of the wall against the bump
@@ -144,7 +144,7 @@ the escape A/B's pricing of the alloc/drop cycle.
    (or scope-tagged refs) threaded through every string runtime op, map
    hashing, the dup/release sites, the escape and borrow walks' skips,
    the balance verifier's scope enter/leave pair, the std module and the
-   gating, with the off build byte-identical. That is a multi-lane
+   gating, with the off build byte-identical. That is a multi-part
    program with its own proof rounds, not one slice next to a probe.
 3. **A pure-rho `std/arena` module would sell the pattern without its
    prize — refused.** Without compiler recognition, an `Arena` value's
@@ -159,13 +159,13 @@ the escape A/B's pricing of the alloc/drop cycle.
    shapes, ~0.5M RC calls per 64k-particle frame set. Folding it needs no
    new representation.
 
-**Staged conditions for a future lane** (what would change this verdict):
+**Staged conditions** (what would change this verdict):
 a workload census showing hot programs dominated by per-frame strings,
 map keys or variable-size escaping collections that hoisting cannot
 serve — the strings/map prize is real (x0.13) and grows with frame rate;
 then the arena VALUE design (compiler-recognized scope, RC-transparent
 interior, walk skips, balance-verifier scope pairs, feature-gated,
-off-build byte-identical pins) as its own lane. Until then, the honest
+off-build byte-identical pins) as its own program. Until then, the honest
 guidance the record gives rho programmers is: hoist fixed-size frame
 state (banked: x0.43), and the string/map frames' prize stays uncollected.
 
@@ -176,12 +176,12 @@ state (banked: x0.43), and the string/map frames' prize stays uncollected.
 - `lab/arena/*.rho` — the seven kernels; `lab/arena-probe.mjs` — the
   harness (`--smoke` compiles and checks without timing; `--rounds N`).
 - `lab/results/rcidx-ab.json` — the indexed-element read's A/B record
-  (below); `lab/rcidx-ab.mjs` — its harness; the lever landed in
+  (below); `lab/rcidx-ab.mjs` — its harness; the lever lives in
   `packages/compiler/src/rcborrow.ts` (`elideIndexedElementRetains`).
 
-## Fact 4 landed: the indexed-element read's RC elision
+## Fact 4's lever: the indexed-element read's RC elision
 
-The adjacent lever this probe surfaced folded into the borrow-sandwich
+The adjacent lever this probe surfaced rides the borrow-sandwich
 pass's module (`packages/compiler/src/rcborrow.ts`,
 `elideIndexedElementRetains`): the window opens at a retained heap-word
 element get with a borrowed receiver (`rho_array_get`, its `_b` and both
