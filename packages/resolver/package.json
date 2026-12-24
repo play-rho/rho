@@ -1,0 +1,45 @@
+{
+  "name": "@play-rho/resolver",
+  "version": "0.1.0",
+  "description": "The shared Node-side resolver for rho projects: reads rho.toml's authoring entries (identity, source root, [dependencies]), maps each dependency route to the actual installed package or path — canonical realpath, physical origin, configured source root, readonly status — and builds rho.toml's npm publication projection.",
+  "keywords": [
+    "rho",
+    "resolver",
+    "manifest",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/resolver"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

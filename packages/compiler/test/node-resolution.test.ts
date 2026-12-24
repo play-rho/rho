@@ -329,7 +329,9 @@ describe("node_modules resolution: a third-party rho npm package", () => {
       const diag = project.result.diagnostics.find((d) => d.message.startsWith("cannot resolve import 'ghost/mod'"));
       assert.ok(diag, `expected the cannot-resolve error: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`);
       assert.ok(
-        diag!.message.includes("'ghost' with a path inside the project, or { npm = \"...\" } for an npm-installed package"),
+        diag!.message.includes(
+        "add 'ghost = { version = \"...\" }' (an npm package, then run 'npm install ghost') or 'ghost = \"vendor/ghost\"' (a local path) to rho.toml's [dependencies]",
+      ),
         diag!.message,
       );
     });

@@ -37,7 +37,7 @@ const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
  */
 const npmEnv = (dir) => ({ ...process.env, npm_config_cache: join(dir, "npm-cache") });
 
-/** One `rho build --lib` library project, written and built into `dir`; extra flags ride the build (`--shared`). */
+/** One `rho build --lib` library project, written and built into `dir`; extra flags ride the build (`--shared`). The standalone package's manifest carries the project's own version, so the tarball name follows it. */
 function makeLib(dir, name, source, ...flags) {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
@@ -48,14 +48,15 @@ function makeLib(dir, name, source, ...flags) {
     encoding: "utf8",
   });
   assert.equal(run.status, 0, `--lib build of ${name} failed:\n${run.stderr}`);
+  const packed = JSON.parse(readFileSync(join(project, "dist", "package.json"), "utf8"));
   mkdirSync(join(dir, "tarballs"), { recursive: true });
-  const packed = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
+  const npmPack = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
     cwd: join(project, "dist"),
     encoding: "utf8",
     env: npmEnv(dir),
   });
-  assert.equal(packed.status, 0, `npm pack of ${name} failed:\n${packed.stderr}`);
-  return join(dir, "tarballs", `${name}-0.0.0.tgz`);
+  assert.equal(npmPack.status, 0, `npm pack of ${name} failed:\n${npmPack.stderr}`);
+  return join(dir, "tarballs", `${packed.name}-${packed.version}.tgz`);
 }
 
 /**

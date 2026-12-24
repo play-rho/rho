@@ -846,9 +846,9 @@ main.rho:1:1: error[E0210]: import '/abs/vec' must be a relative path (imports r
 
 an import cannot be resolved to a module — the candidate law (the file module x.rho, then the directory module x/mod.rho, against the importing file's directory, then the enclosing package's root, then the named dependency's root) answered nothing — or it names a file inside a module, which no import can reach
 
-**Cause.** no location the candidate law searches holds the imported module — not beside the importing file under either shape, and not under the named dependency's root — or the path spells a file inside a directory module (`json/parser` under a `json/` that holds mod.rho): a module's files are not modules, the module is
+**Cause.** no location the candidate law searches holds the imported module — not beside the importing file under either shape, and not under the named dependency's root — or the path spells a file inside a directory module (`json/parser` under a `json/` that holds mod.rho): a module's files are not modules, the module is. When the path's first segment names no declared dependency at all, the import routes only through `[dependencies]`, and nothing declares the route it needs
 
-**Fix.** create the module at one of the tried paths the message lists, or correct the import's spelling; a path inside a module imports the module instead — write 'json', not 'json/parser'
+**Fix.** create the module at one of the tried paths the message lists, or correct the import's spelling; a path inside a module imports the module instead — write 'json', not 'json/parser'. A route no dependency declares needs its `[dependencies]` entry, and the message spells it: add `head = { version = "..." }` (an npm package, then run the install command the message names) or `head = "vendor/head"` (a local path) to rho.toml's `[dependencies]`
 
 **Example message.**
 

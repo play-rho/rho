@@ -68,6 +68,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+      '@play-rho/resolver':
+        specifier: workspace:^
+        version: link:../resolver
       '@play-rho/runtime':
         specifier: workspace:^
         version: link:../runtime
@@ -180,6 +183,8 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+
+  packages/resolver: {}
 
   packages/rho-libs/audio:
     dependencies:

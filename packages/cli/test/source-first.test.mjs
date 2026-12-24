@@ -59,7 +59,10 @@ function writeProject(dir) {
     join(dir, name, "rho.toml"),
     ["[package]", `name = "${name}"`, 'version = "0.1.0"', "", "[dependencies]", 'util = "vendor/util"', ""].join("\n"),
   );
-  writeFileSync(join(dir, name, "vendor", "util", "rho.toml"), ['[package]', 'name = "util"', 'version = "0.1.0"', ""].join("\n"));
+  writeFileSync(
+    join(dir, name, "vendor", "util", "rho.toml"),
+    ['[package]', 'name = "util"', 'version = "0.1.0"', 'source = "."', ""].join("\n"),
+  );
   writeFileSync(
     join(dir, name, "vendor", "util", "add.rho"),
     ["// A tiny library unit: the dependency's whole surface.", "pub fn add(a: i32, b: i32) -> i32 {", "  a + b", "}", ""].join("\n"),

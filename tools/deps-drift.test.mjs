@@ -216,6 +216,41 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
     assert.deepEqual(lspPairs(text), []);
   });
 
+  // The route/package grammar ([dependencies] entries spelled
+  // `key = { package = "...", version = "..." }` or `key = { version = "..." }`)
+  // belongs to the shared authoring reader the CLI loads; the line scanner
+  // predates it and keeps its conservatism: a table it cannot fully scan
+  // blinds it, a single-key table it scans but drops as junk. The build
+  // stays the authority that resolves the new spellings, and the scanner's
+  // replacement (the shared reader itself) lands with the host cutover.
+  for (const [name, text, dep] of [
+    [
+      "a single-key route table: the CLI resolves it, the scanner drops the entry",
+      `${HEADER}[dependencies]\nwords = { version = "^4.0.0" }\n`,
+      "words",
+    ],
+    [
+      "a route and its package: the CLI resolves it, the scanner bails on the two-pair table",
+      `${HEADER}[dependencies]\nstd = { package = "@alice/rho-std", version = "^1.0.0" }\n`,
+      null,
+    ],
+  ]) {
+    it(`the route/package grammar: ${name}`, () => {
+      const cli = cliRead(text);
+      assert.equal(cli.ok, true, `CLI rejected a fixture meant to parse: ${cli.error ?? ""}`);
+      const lsp = lspPairs(text);
+      if (dep === null) {
+        assert.equal(lsp, null, "the scanner should bail on the two-pair table");
+        return;
+      }
+      assert.ok(lsp !== null, "the scanner should keep scanning a one-pair table");
+      assert.ok(
+        lsp.some(([key, value]) => key === dep && value !== null && typeof value === "object" && "junk" in value),
+        `the scanner should carry the route/package entry '${dep}' as the junk marker it drops`,
+      );
+    });
+  }
+
   it("the walks agree on a transitive project: same scopes, same dependency names", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-drift-walk-"));
     try {

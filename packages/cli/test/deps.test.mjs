@@ -74,7 +74,7 @@ function writeGeomProject(dir) {
     ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', "", ""].join("\n"),
   );
   put(dir, "src/main.rho", MAIN_GEOM);
-  put(dir, "vendor/geom/rho.toml", ['[package]', 'name = "geom"', 'version = "0.1.0"', "", ""].join("\n"));
+  put(dir, "vendor/geom/rho.toml", ['[package]', 'name = "geom"', 'version = "0.1.0"', 'source = "."', "", ""].join("\n"));
   put(dir, "vendor/geom/vec.rho", GEOM_VEC);
 }
 
@@ -176,7 +176,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/rho.toml",
-        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+        ['[package]', 'name = "a"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
       );
       put(
         dir,
@@ -205,7 +205,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/rho.toml",
-        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+        ['[package]', 'name = "a"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
       );
       put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
       put(
@@ -239,7 +239,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/rho.toml",
-        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+        ['[package]', 'name = "a"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
       );
       put(
         dir,
@@ -398,7 +398,7 @@ describe("rho path dependencies", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: rho.toml: dependency 'geom' 'path:vendor/geom' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, 'geom' = { npm = "..." }\n`,
+        `error: rho.toml: dependency 'geom' 'path:vendor/geom' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, 'geom' = { package = "...", version = "..." }\n`,
       );
     }));
 
@@ -406,7 +406,7 @@ describe("rho path dependencies", () => {
     inScratch(async (dir) => {
       const { run: typed } = await manifestFault("geom = 3");
       assert.equal(typed.status, 1);
-      assert.match(typed.stderr, /dependency 'geom' must be a quoted relative path or an \{ npm = "\.\.\." \} table, found integer/);
+      assert.match(typed.stderr, /dependency 'geom' must be a quoted relative path or a \{ package = "\.\.\.", version = "\.\.\." \} table, found integer/);
 
       const { run: named } = await manifestFault('_geom = "vendor/geom"');
       assert.equal(named.status, 1);
@@ -686,7 +686,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       writeConsumer(dir, "words = {}");
       const bare = rhoIn(dir, "run");
       assert.equal(bare.status, 1);
-      assert.match(bare.stderr, /dependency 'words' must spell a range: 'words' = \{ npm = "\.\.\." \}/);
+      assert.match(bare.stderr, /dependency 'words' must spell a range: 'words' = \{ version = "\.\.\." \} or 'words' = \{ npm = "\.\.\." \}/);
     }));
 
   it("a transitive npm dependency resolves through the package's own rho.toml", () =>
@@ -714,6 +714,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
           "[package]",
           'name = "alpha"',
           'version = "1.0.0"',
+          'source = "."',
           "",
           "[dependencies]",
           'beta = { npm = "^1.0.0" }',

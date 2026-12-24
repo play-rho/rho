@@ -151,7 +151,7 @@ sample = "vendor/sample"
 ```
 
 ```rho
-import "sample/src/sample";
+import "sample/sample";
 
 fn main() -> i32 {
   println(sample.greet("rho"));
