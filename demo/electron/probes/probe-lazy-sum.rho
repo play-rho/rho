@@ -4,10 +4,11 @@
 // rebuild the view (no per-element allocation, no intermediate array), and
 // each terminal — `.sum()`, `.count()`, `.first()`, `.collect()` — runs ONE
 // fused loop over the raw elements. A `.filter` after a `.map` still tests
-// the RAW element (the view's own law); the one stage that changes the
-// element type is the free function `iter.lazyMap`. Every printed line
-// states the answer it expects; the verdict is main()'s exit status (0)
-// plus stdout matching the captured CLI answer byte for byte.
+// the RAW element (the view's own law); the cross-type stage is the
+// inherent impl's generic method `.map`, whose own type parameter `V` is
+// what changes the element type. Every printed line states the answer it
+// expects; the verdict is main()'s exit status (0) plus stdout matching the
+// captured CLI answer byte for byte.
 
 import "std/iter";
 
@@ -36,10 +37,11 @@ fn main() -> i32 {
   // mapped x10 answers (none would pass).
   println("raw-filter: ${iter.lazy(xs).map(fn(v: i32) -> i32 { v * 10 }).filter(fn(v: i32) -> bool { v < 5 }).count()}");
 
-  // The cross-type projection is the free function lazyMap (a generic impl
-  // method cannot declare its own type parameters); sumF64 consumes it in
-  // one fused walk.
-  println("f64: ${iter.lazyMap(iter.lazy(xs), fn(v: i32) -> f64 { v as f64 / 2.0 }).sumF64()}");
+  // The cross-type projection is the generic method `.map` (a trait impl
+  // method's signature is concrete, so the cross-type surface lives in the
+  // inherent impl, whose methods declare their own type parameters);
+  // sumF64 consumes it in one fused walk.
+  println("f64: ${iter.lazy(xs).map(fn(v: i32) -> f64 { v as f64 / 2.0 }).sumF64()}");
 
   // An empty root answers zero, not an error.
   let none: Array[i32] = [];
