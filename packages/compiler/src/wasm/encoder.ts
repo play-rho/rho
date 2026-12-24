@@ -127,7 +127,9 @@ export class ByteWriter {
   private ensure(extra: number): void {
     const needed = this.len + extra;
     if (needed <= this.buf.length) return;
-    let capacity = this.buf.length;
+    // A degenerate initial capacity (0) never doubles anywhere, so the
+    // doubling starts from at least one byte.
+    let capacity = Math.max(this.buf.length, 1);
     while (capacity < needed) capacity *= 2;
     const next = new Uint8Array(capacity);
     next.set(this.buf.subarray(0, this.len));
