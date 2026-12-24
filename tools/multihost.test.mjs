@@ -217,9 +217,10 @@ const APP_TS = [
 /** The bundler apps' bodies. esbuild and webpack consume the package as a
  * plain ESM dependency — the package's own glue, whose default export is
  * the module object (initialized once at import). The vite leg's app
- * spells the plugin's virtual-glue law instead: its default export is
- * the loader (one validated instance per call). The call plan below each
- * head is identical. */
+ * spells the plugin's installed-package law for the same flavor: the
+ * plugin serves a standalone package's own glue, so its default export is
+ * the module object too (the named load<Name> stays the fresh-instance
+ * loader). The call plan below each head is identical. */
 const APP_MJS = [
   "// The package's own glue: the module object rides the default import,",
   "// initialized once at import — no core, no options.",
@@ -229,11 +230,10 @@ const APP_MJS = [
 ].join("\n");
 
 const APP_VITE_MJS = [
-  "// The plugin glue's default export is the loader; the standalone",
-  "// default needs no options, no core.",
-  'import loadMultihost, { MultihostRhoError } from "multihost";',
-  "",
-  "const m = await loadMultihost();",
+  "// The plugin serves a standalone package's own glue: the module object",
+  "// rides the default import, initialized once at import — the named",
+  "// load<Name> is the fresh-instance loader beside it.",
+  'import m, { MultihostRhoError } from "multihost";',
   "",
   ...APP_BODY.slice(APP_BODY.indexOf("const lines = [];")),
 ].join("\n");
