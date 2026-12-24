@@ -65,6 +65,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { createServer } from "node:http";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -141,6 +142,9 @@ function makeSampleProject(work) {
   mkdirSync(project, { recursive: true });
   copyFileSync(join(SAMPLE, "rho.toml"), join(project, "rho.toml"));
   cpSync(join(SAMPLE, "src"), join(project, "src"), { recursive: true });
+  // The sample's std route needs the install within reach: the repo's own
+  // node_modules, the nearest walk-up from the scratch project.
+  ensureStdInstall();
   return project;
 }
 
@@ -427,12 +431,13 @@ describe("multi-host acceptance: one sample, every artifact path", { skip: loadS
       npmInstall(work, app, tgz);
     });
 
-    /** Vite's build: the plugin's installed-package path serves the wasm. */
-    async function buildVite(out) {
+    /** Vite's build: the shipped entry is a plain dependency, its wasm a build asset. */
+    async function buildVite(out, base = undefined) {
       await viteBuild({
         root: app,
         logLevel: "silent",
         plugins: [rhoPlugin()],
+        base,
         build: {
           outDir: out,
           emptyOutDir: true,
@@ -492,7 +497,10 @@ describe("multi-host acceptance: one sample, every artifact path", { skip: loadS
 
     it("vite serves the package's prebuilt wasm as its own build asset, and the bundle runs in Node", async () => {
       const out = join(bundlerDir, "vite-out");
-      await buildVite(out);
+      // The relative base: the shipped loader reads its sibling wasm with
+      // `new URL('./<name>.wasm', import.meta.url)`, so the built output
+      // runs from disk exactly as it serves from a web root.
+      await buildVite(out, "./");
       // The package's wasm rides the build's assets — the plugin's
       // installed-package path emitted it once, from the shipped bytes.
       const assets = readdirSync(join(out, "assets"));

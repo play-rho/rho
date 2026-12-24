@@ -27,6 +27,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { spawnSync } from "node:child_process";
 import {
   compile,
@@ -59,6 +60,10 @@ import { LIBRARIES, unitComposite, unitNames, libRoot } from "./package-catalog.
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { pollOneoffShim } from "./std-test-shared.mjs";
+
+// The `rho test` leg compiles the std-docs project through its declared
+// routes; the installs ride the repo's node_modules.
+ensureStdInstall(["std", "audio", "binary", "collections", "crypto", "csv", "decimal", "graphics", "ini", "nn", "web", "xml"]);
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "packages", "std", "src");

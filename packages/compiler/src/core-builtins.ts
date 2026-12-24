@@ -9,8 +9,8 @@
  * — project or single file, CLI or browser — the way the runtime's own
  * hand-written wasm bodies are. It needs no dependency registration, no
  * import, no manifest entry: a module that never imports anything still
- * carries it, which is the `std = false` law's other half — std removes the
- * library, never the language's own builtins.
+ * carries it — std is a dependency of the project, never a prerequisite
+ * of the language's own builtins.
  *
  * The text lives in `core-builtins-src.ts`, generated from
  * `packages/core/builtins/mod.rho` by `tools/gen-core-builtins.mjs` (the

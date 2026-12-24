@@ -57,13 +57,11 @@
  * `rho:hot` window event (plus the `rho:hot` dev-server WS event) announces
  * the swap to an app that wants to re-render.
  *
- * First-class std imports work exactly as under the CLI: `import
- * "std/json";` routes into the std dependency — an npm-installed
- * `@play-rho/std` above the project wins over the std the CLI package
- * bundles, and an explicit `[dependencies] std = …` manifest entry wins over
- * both (std is a dependency, not a root — there is no `stdRoot` option; the
- * `std: false` option removes the builtin and refuses `import "std/…"`
- * naming the setting).
+ * Package imports work exactly as under the CLI: `import "std/json";`
+ * routes through the `[dependencies]` table the manifest declares — the
+ * standard library is the ordinary `@play-rho/std` npm package, declared
+ * and installed like any other dependency (the toolchain injects nothing;
+ * an undeclared std import names the declaration and install steps).
  *
  * The host's mode decides debug: NODE_ENV first ("production" → release,
  * "development" → dev), then config.command ("build" → release, serve →
@@ -151,7 +149,7 @@ import {
   rhoDiskResolver,
   rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
-  refusingStdResolver,
+  resolverWithStdCure,
   writeModuleDeclarations,
   writeStandaloneDeclarations,
 } from "@play-rho/cli/embed";
@@ -254,14 +252,6 @@ export interface RhoPluginOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std dependency: `true` (the default) registers the builtin — the
-   * npm-installed `@play-rho/std` above the project wins over the std the
-   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
-   * entry wins over both. `false` removes the builtin AND refuses `import
-   * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot` option).
-   */
-  std?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly — the
    * generalization of the old `simd` option. The list is handed to the
@@ -359,7 +349,6 @@ const KNOWN_KEYS = [
   "config",
   "mode",
   "debug",
-  "std",
   "features",
   "simd",
   "link",
@@ -815,16 +804,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   }
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
-  // The removed spellings are refused with their cure named: `stdRoot`
-  // is refused (std is the @play-rho/std dependency,
-  // or a path dependency in rho.toml), and `manifest` never existed here.
+  // Unknown keys are refused by name — a misspelled option must not
+  // silently fall back to defaults, the same law every rho tool applies.
   for (const key of Object.keys(options)) {
-    if (key === "stdRoot") {
-      throw new Error(
-        "unknown rhoPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by a path " +
-          "dependency in rho.toml); pass rhoPlugin({ std: false }) to compile without std, or declare the dependency",
-      );
-    }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
     }
@@ -839,9 +821,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     options.debug !== "full"
   ) {
     throw new Error(`rhoPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`);
-  }
-  if (options.std !== undefined && typeof options.std !== "boolean") {
-    throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   if (
     options.workers !== undefined &&
@@ -912,8 +891,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
    * The project context one compile runs with — the shared per-file
    * builder's answer: the mode-resolved `[build]` (the mode-mapped profile
    * layered over it, the explicit `debug` option applied), the
-   * `[dependencies]` scopes with the builtin std (or the `std: false`
-   * refusal), and the manifest's `[web]` glue configuration.
+   * `[dependencies]` scopes, and the manifest's `[web]` glue configuration.
    */
   function hostContext(file: string) {
     return rhoHostContextForFile(file, {
@@ -922,8 +900,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ...(rawModeName !== undefined ? { rawModeName } : {}),
       ...(options.config !== undefined ? { config: options.config } : {}),
       ...(options.debug !== undefined ? { debug: options.debug } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.simd !== undefined ? { simd: options.simd } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
@@ -961,8 +937,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       host: "vite",
       mode: modeDecision.mode,
       ...(options.config !== undefined ? { config: options.config } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
       generator: "@play-rho/vite-plugin",
@@ -975,7 +949,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   /**
    * The one compile path every served `.rho` import (and every hot-update
    * validation) runs through: the shared compile cache — identity inputs
-   * (source, manifest, mode, resolved build, std setting) hash into the
+   * (source, manifest, mode, resolved build) hash into the
    * key, the recorded import closure re-hashes on every lookup — feeding
    * the surface walk and the context the glue embeds. Throws
    * RhoCompileError (with the structured location attached) for a
@@ -1030,7 +1004,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       manifestText: manifestTextOf(context.manifestPath),
       mode: modeDecision.mode + (rawModeName !== undefined ? `:${rawModeName}` : ""),
       build: buildOptions,
-      stdDisabled: options.std === false || context.stdRefusal !== undefined,
       compile: () => {
         const watched: string[] = [];
         // The CLI's disk resolver — the module law's answer: a located source
@@ -1063,14 +1036,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             }
             return cache;
           })(),
-          // std: false refuses a std import naming the setting, before the
-          // compiler can report a bare unresolved import — the host's own
-          // option spelling, or the manifest's `[dependencies] std = false`
-          // key when the manifest removed std.
-          resolve:
-            options.std === false || context.stdRefusal !== undefined
-              ? refusingStdResolver(context.stdRefusal ?? "rhoPlugin({ std: false })", resolveImport)
-              : resolveImport,
+          // An undeclared std import names the declaration and install
+          // steps, before the compiler can report a bare unresolved
+          // import; a declared std route resolves under its dependency
+          // root like any other.
+          resolve: resolverWithStdCure(context.projectOptions.scopes, resolveImport),
           onPath(importingFile, imported) {
             watched.push(path.resolve(path.dirname(importingFile), imported));
           },
@@ -1580,7 +1550,7 @@ interface LoadContext {
       servedRoots.add(file);
 
       // The one compile path: the shared cache (source, manifest, mode,
-      // resolved build, std setting — the whole import closure re-hashed)
+      // resolved build — the whole import closure re-hashed)
       // answers a warm session byte-identically and compiles a cold one
       // once. Refusals carry the structured .rho location for the build
       // failure and the dev overlay.

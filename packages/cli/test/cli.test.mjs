@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 import { VERSION, instantiateRho } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -153,11 +154,11 @@ describe("rho CLI", () => {
     }));
 
   it("check: accepts the examples and prints '<file>: ok'", () => {
-    // The command the website's "Get started" section shows.
-    const file = join(EXAMPLES, "03-result.rho");
-    const result = rho("check", file);
+    // The command the website's "Get started" section shows: the file
+    // spells the way the caller wrote it, and the label answers in kind.
+    const result = rho("check", join("examples", "03-result.rho"));
     assert.equal(result.status, 0);
-    assert.equal(result.stdout, `${file}: ok\n`);
+    assert.equal(result.stdout, "examples/03-result.rho: ok\n");
   });
 
   it("check: reports every type error once, with line, source and caret", () =>
@@ -1036,7 +1037,10 @@ describe("rho CLI", () => {
       // Expectations live in code: the suite's eqStr check records the
       // failure, main returns the suite's exit code, and the report line —
       // naming the broken check and both sides — prints indented under the
-      // result line, on stderr so the result lines stay one per test.
+      // result line, on stderr so the result lines stay one per test. The
+      // suite imports std/test: the scratch declares the standard library
+      // the way a consumer does.
+      declareStdDependency(dir);
       writeFileSync(
         join(dir, "suite.test.rho"),
         'import "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "greet", "world", "whirled");\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',

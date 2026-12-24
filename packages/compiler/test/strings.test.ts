@@ -75,7 +75,7 @@ function rejectInStd(source: string, messagePart: string): void {
     scopes: [
       {
         dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        dependencies: [{ name: "std", root: "/toolchain/std" }],
       },
     ],
   });

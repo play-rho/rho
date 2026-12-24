@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import webpack from "webpack";
 import { rhoWebpackPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
@@ -197,11 +198,24 @@ describe("@play-rho/webpack-plugin", () => {
     }
   });
 
-  it('the builtin std dependency answers import "std/hex" with no manifest in play', async () => {
+  it("a declared std dependency answers import \"std/hex\"", async () => {
     const out = outDir("std");
     try {
       const dir = join(out, "src");
       mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(out, "rho.toml"),
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(out, "@play-rho/std", STD_PKG_ROOT);
       writeFileSync(
         join(dir, "hexy.rho"),
         'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n',
@@ -213,9 +227,10 @@ describe("@play-rho/webpack-plugin", () => {
       const run = runBundle(outfile);
       assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
       assert.equal(run.stdout, "000000ff\n");
-      // A std unit gets no declarations beside it: the std trees are shared
-      // surfaces, and a stray generated file would ride them everywhere.
-      const stdUnit = new URL("../../cli/std/hex.rho", pathToFileURL(join(PACKAGE, "x"))).pathname;
+      // A std unit gets no declarations beside it: the dependency's source
+      // tree is the package's own surface, and a stray generated file would
+      // ride it everywhere.
+      const stdUnit = new URL("../../std/src/hex.rho", pathToFileURL(join(PACKAGE, "x"))).pathname;
       assert.ok(!existsSync(`${stdUnit}.d.ts`), "a std unit grew a generated .d.ts beside it");
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
@@ -310,7 +325,7 @@ describe("@play-rho/webpack-plugin", () => {
   it("unknown options are refused by name, in the plugin and in the loader", async () => {
     assert.throws(
       () => rhoWebpackPlugin({ featurz: ["simd"] }),
-      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, std, features, simd, link, define, strict/,
+      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, features, simd, link, define, strict/,
     );
     const out = outDir("loader-unknown");
     try {

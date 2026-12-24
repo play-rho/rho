@@ -256,8 +256,6 @@ export interface RhoCachedCompileOptions {
   opt?: "none" | "size" | "speed" | undefined;
   /** The resolved emit options the compile runs with (functions ignored). */
   build?: EmitOptions | undefined;
-  /** True when the builtin std was removed for this compile (the resolver's identity). */
-  stdDisabled?: boolean;
   /**
    * The enabled project-feature names (the manifest's `[features]` defaults
    * plus the host's `--features` additions), when the build carries one.
@@ -400,7 +398,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
 function cacheKey(options: Omit<RhoCachedCompileOptions, "compile">): string {
   return sha256(
     stableStringify({
-      v: 6,
+      v: 7,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),
@@ -410,7 +408,6 @@ function cacheKey(options: Omit<RhoCachedCompileOptions, "compile">): string {
       modulePath: options.modulePath ?? null,
       opt: options.opt ?? null,
       build: options.build ?? null,
-      std: options.stdDisabled === true,
       ...(options.features !== undefined ? { features: [...options.features].sort() } : { features: null }),
     }),
   );

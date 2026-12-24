@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency, installPackage, STD_PKG_ROOT } from "./std-fixture.mjs";
 import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -125,10 +126,12 @@ describe("rho projects", () => {
         main,
         [
           '// `println` is builtin, and "${expr}" interpolates any value with Show.',
-          "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
-          '// a unit in (the ".rho" spelling works too), and its items — fmt.str,',
-          "// fmt.f64, the width/precision Spec — are used qualified. A relative",
-          "// import stays yours: it resolves against this file's directory.",
+          '// A unit import (`import "std/fmt";`) routes through the manifest\'s',
+          "// [dependencies] table — the standard library is the @play-rho/std",
+          "// package, declared there and installed with npm like any other. Its",
+          "// items are used qualified (fmt.str, fmt.f64, the width/precision",
+          "// Spec). A relative import stays yours: it resolves against this",
+          "// file's directory.",
           "",
           "fn main() -> i32 {",
           '  println("hello, world");',
@@ -311,6 +314,7 @@ describe("rho projects", () => {
       // artifact could not be a plain WASI command.
       assert.equal(rhoIn(dir, "init", "stdwt").status, 0);
       const project = join(dir, "stdwt");
+      declareStdDependency(project);
       writeFileSync(
         join(project, "src", "main.rho"),
         'import "std/fmt";\n\nfn main() -> i32 {\n  println(fmt.i32(7, fmt.spec()));\n  0\n}\n',
@@ -332,10 +336,11 @@ describe("rho projects", () => {
       assert.equal(plain.stdout, "7\n");
     }));
 
-  it("single-file run --wasmtime resolves std the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+  it("run --wasmtime compiles a std-importing file the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
-      // No manifest anywhere: the single-file host registers the builtin std
-      // dependency, and the external engine runs what it compiled.
+      // The file's scratch declares the standard library (the manifest and
+      // the install), and the external engine runs what the compile built.
+      declareStdDependency(dir);
       writeFileSync(
         join(dir, "one.rho"),
         'import "std/fmt";\n\nfn main() -> i32 {\n  let mut spec = fmt.spec();\n  spec.prec = 0;\n  println(fmt.str("one with std", spec));\n  9\n}\n',
@@ -347,6 +352,7 @@ describe("rho projects", () => {
 
   it("test --wasmtime runs a std-importing test through the external engine", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
+      declareStdDependency(dir);
       writeFileSync(
         join(dir, "std.test.rho"),
         '// title: std under wasmtime\nimport "std/fmt";\nfn main() -> i32 {\n  assert(fmt.i32(3, fmt.spec()).len() == 1, "len");\n  0\n}\n',
@@ -801,12 +807,14 @@ describe("rho check's file-argument shapes", () => {
 
 describe("[features]: the project's own selection vocabulary", () => {
   /** A project whose png surface is optional: off by default, `--features png` compiles it in. */
-  function scaffoldFeatureProject(dir) {
+  function scaffoldFeatureProject(dir, withStd = false) {
     const project = join(dir, "feat");
     mkdirSync(join(project, "src"), { recursive: true });
+    const deps = withStd ? '\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n' : "";
+    if (withStd) installPackage(project, "@play-rho/std", STD_PKG_ROOT);
     writeFileSync(
       join(project, "rho.toml"),
-      '[package]\nname = "feat"\nversion = "0.1.0"\n\n[features]\npng = false\ntext = true\n',
+      `[package]\nname = "feat"\nversion = "0.1.0"\n\n[features]\npng = false\ntext = true\n${deps}`,
     );
     writeFileSync(
       join(project, "src", "png.rho"),
@@ -847,7 +855,7 @@ describe("[features]: the project's own selection vocabulary", () => {
 
   it("the same selection rides rho test and rho run's file mode", () =>
     inScratch((dir) => {
-      const project = scaffoldFeatureProject(dir);
+      const project = scaffoldFeatureProject(dir, true);
       writeFileSync(
         join(project, "src", "main.test.rho"),
         'import "std/test";\nimport "png";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32("version", png.version(), 1);\n  s.exitCode()\n}\n',

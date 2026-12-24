@@ -107,18 +107,22 @@ const LIB_TEST = [
   "// title: sample — the scaffold's test suite",
   "",
   'import "sample";',
-  'import "std/test";',
   "",
-  "// The suite records every check, and main returns its exit code — 0 only",
-  "// when every check passed. Expectations live in code, never in comments.",
+  "// The suite's verdict is its run's exit code — 0 only when every",
+  "// check passed, 1 with the failures printed when one did not.",
+  "// Expectations live in code, never in comments. This scaffold declares",
+  "// no dependency, so the checks are plain code; the std/test suite is",
+  "// the shape once the project declares the standard library.",
   "fn main() -> i32 {",
-  "  let s = test.suiteNew();",
-  '  let s = test.eqI32(s, "twice", 42, sample.twice(21));',
-  '  let s = test.eqStr(s, "greet", "hello, world!", sample.greet("world"));',
-  "  if test.failed(s) {",
-  "    println(test.report(s));",
+  "  if sample.twice(21) != 42 {",
+  '    println("twice: want 42");',
+  "    return 1;",
   "  }",
-  "  test.exitCode(s)",
+  '  if sample.greet("world") != "hello, world!" {',
+  '    println("greet: want the greeting");',
+  "    return 1;",
+  "  }",
+  "  0",
   "}",
   "",
 ].join("\n");
@@ -241,8 +245,9 @@ describe("the library scaffold's files", () => {
       });
       assert.deepEqual(pkg.files, ["sample.wasm", "sample.js", "sample.d.ts", "sample.abi.json"]);
       assert.equal(pkg.sideEffects, false);
-      assert.equal(pkg.rho.module, "./sample.wasm");
-      assert.equal(pkg.rho.shape, "standalone");
+      // The package document carries no toolchain marker: the shape is what
+      // the entry is, and the wasm's own rho_abi section is the ABI record.
+      assert.equal(pkg.rho, undefined);
       const dts = readFileSync(join(project, "dist", "sample.d.ts"), "utf8");
       assert.match(dts, /export declare function loadSample\(/);
       assert.match(dts, /export interface SampleRhoModule \{/);

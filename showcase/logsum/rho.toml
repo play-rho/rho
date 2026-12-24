@@ -5,7 +5,11 @@ version = "0.1.0"
 # The logsum showcase: a service-log summarizer that reads JSONL or CSV
 # logs on stdin and writes a health report (human section, then a
 # machine-readable JSON line) on stdout. Library modules live under src/;
-# the entry is src/main.rho. Modules import std by the relative path that
-# points at the repository's std/ tree, so every module also compiles
-# standalone (`rho test` inside this directory and the repo's fast suite
-# both build them that way).
+# the entry is src/main.rho. The routes the modules import — the standard
+# library and the csv reader — are declared here like any consumer spells
+# them; the tool harness that spawns the CLI links the installs under the
+# repo's node_modules (tools/std-install.mjs).
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+csv = { package = "@rho-libs/csv", version = "^0.1.0" }

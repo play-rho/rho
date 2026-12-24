@@ -56,7 +56,7 @@ describe("invalidFileNameReason", () => {
     // failure line printed when one did not (report() lists only the
     // failures, so a passing suite prints an empty report).
     const unit = readFileSync(
-      fileURLToPath(new URL("../../../cli/std/test.rho", import.meta.url)),
+      fileURLToPath(new URL("../../../std/src/test.rho", import.meta.url)),
       "utf8",
     );
     const std = new Map([["std/test.rho", unit]]);

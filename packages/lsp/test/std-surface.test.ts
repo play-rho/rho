@@ -13,7 +13,7 @@ import {
   type LspTextEdit,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareStdDependency, STD_UNITS_ROOT } from "./std-fixture.js";
 
 /**
  * The module-surface editor experience: `mod.` completes an imported
@@ -249,11 +249,8 @@ describe("module-surface completions for project modules", () => {
 
 describe("module-surface completions for builtin std units", () => {
   it("a `json.` position offers the unit's exports before any import exists", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = ["fn main() -> i32 {", "  json.", "}", ""].join("\n");
@@ -287,11 +284,8 @@ describe("module-surface completions for builtin std units", () => {
   });
 
   it("an `env.` position offers the program environment's surface", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-env-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = ['import "std/env";', "", "fn main() -> i32 {", "  env.", "}", ""].join("\n");
@@ -329,11 +323,8 @@ describe("module-surface completions for builtin std units", () => {
   });
 
   it("the prose guard holds for the std path: a request inside a comment answers nothing", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-prose-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = ["fn main() -> i32 {", "  // json. is great", "  0", "}", ""].join("\n");
@@ -355,11 +346,8 @@ describe("module-surface completions for builtin std units", () => {
 
 describe("the std-tier import fixes", () => {
   it("an unimported `json.` use gets `import \"std/json\";` and the program compiles after", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -406,11 +394,8 @@ describe("the std-tier import fixes", () => {
   });
 
   it("a sibling file whose stem is the module name wins over the std unit", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-sib-"));
+    declareStdDependency(dir);
     try {
       writeFileSync(join(dir, "json.rho"), "pub fn local() -> i32 {\n  1\n}\n");
       const mainPath = join(dir, "main.rho");
@@ -436,11 +421,8 @@ describe("the std-tier import fixes", () => {
   });
 
   it("an imported module's member typo and a declared enum's variant typo get no import fix", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-neg-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const imported = [
@@ -485,11 +467,8 @@ describe("the std-tier import fixes", () => {
   });
 
   it("an unresolved `import \"json\";` re-spells the path `std/json`, and the import resolves", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-path-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = ['import "json";', "", "fn main() -> i32 {", "  json.depth(json.Json.Null)", "}", ""].join("\n");
@@ -523,11 +502,8 @@ describe("the std-tier import fixes", () => {
   });
 
   it("a std-routed missing unit and a stem that names no unit refuse the path fix", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-pathneg-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = ['import "std/ghost";', "", "fn main() -> i32 {", "  0", "}", ""].join("\n");
@@ -643,11 +619,8 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
   }
 
   it("a std fn's hover shows the unit's doc comment above the signature", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stddoc-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -687,6 +660,7 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
 
   it("a project module's doc-commented fn hovers with its doc; an undocumented one stays bare", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-doclib-"));
+    declareStdDependency(dir);
     try {
       writeFileSync(
         join(dir, "lib.rho"),
@@ -746,11 +720,8 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
 
 describe("dot completion offers the imported units' callable fns", () => {
   it("a string receiver lists text. fns below its methods, inserted as the full call", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotstd-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -805,11 +776,8 @@ describe("dot completion offers the imported units' callable fns", () => {
   });
 
   it("the typed prefix filters the callable fns by their bare names", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotfilter-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -848,11 +816,8 @@ describe("dot completion offers the imported units' callable fns", () => {
   });
 
   it("an array receiver gets the iter fns with its element substituted; wrong first params stay out", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotarr-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -897,11 +862,8 @@ describe("dot completion offers the imported units' callable fns", () => {
   });
 
   it("a fn whose first parameter cannot take the receiver never surfaces", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotrefuse-"));
+    declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -942,6 +904,7 @@ describe("dot completion offers the imported units' callable fns", () => {
 
   it("a project module's fn taking the type surfaces after a dot on that type", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotproj-"));
+    declareStdDependency(dir);
     try {
       writeFileSync(
         join(dir, "lib.rho"),

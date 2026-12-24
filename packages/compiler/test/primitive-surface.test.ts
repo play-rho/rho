@@ -66,7 +66,7 @@ describe("the raw vocabulary's law: the primitives refuse outside the intrinsic 
       scopes: [
         {
           dir: "/toolchain",
-          dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+          dependencies: [{ name: "std", root: "/toolchain/std" }],
         },
       ],
     });

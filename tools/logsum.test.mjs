@@ -13,6 +13,11 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
+
+// The CLI legs compile the project through its declared routes; the
+// installs ride the repo's node_modules.
+ensureStdInstall(["std", "csv"]);
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");

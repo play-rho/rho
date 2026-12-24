@@ -12,3 +12,7 @@ version = "0.1.0"
 render = { result = true }
 roundTrip = { result = true }
 filter = { result = true }
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+web = { package = "@rho-libs/web", version = "^0.1.0" }

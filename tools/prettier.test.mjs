@@ -162,7 +162,7 @@ describe("the VS Code extension's formatter and the plugin agree", () => {
     // plugin package's own suite.
     const sample = [
       ...rhoFiles("examples").filter((_, i) => i % 5 === 0),
-      ...rhoFiles("std").filter((_, i) => i % 20 === 0),
+      ...rhoFiles(join("packages", "std", "src")).filter((_, i) => i % 20 === 0),
     ];
     assert.ok(sample.length >= 20, `the sample is too thin: ${sample.length}`);
     const disagreements = [];

@@ -28,6 +28,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -65,6 +66,12 @@ function makeProject(dir, name, extra = "", source = SMALL) {
   writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\n${extra}`);
   writeFileSync(join(project, "src", "main.rho"), source);
   return project;
+}
+
+/** The declared standard library in a made project: install only (the
+ * manifest's table the leg spells itself). */
+function installStd(project) {
+  installPackage(project, "@play-rho/std", STD_PKG_ROOT);
 }
 
 const SMALL = "fn main() -> i32 {\n  0\n}\n";
@@ -267,7 +274,7 @@ describe("the host's mode decides debug", () => {
       const project = makeProject(
         dir,
         "simi",
-        "[profiles.dev]\nfeatures = []\n",
+        "[profiles.dev]\nfeatures = []\n\n[dependencies]\nstd = { package = \"@play-rho/std\", version = \"^0.1.0\" }\n",
         [
           "fn main() -> i32 {",
           "  let v = 1.0f32.f32x4Splat();",
@@ -276,6 +283,7 @@ describe("the host's mode decides debug", () => {
           "}",
         ].join("\n"),
       );
+      installStd(project);
       writeFileSync(
         join(project, "src", "simd.test.rho"),
         [

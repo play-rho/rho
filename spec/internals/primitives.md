@@ -114,7 +114,7 @@ The rho source that states what the method surfaces above compute — and the
 census classifying every spelling as rho-expressible or
 intrinsic-requiring — lives at `packages/core/builtins/mod.rho` and
 `spec/internals/core-builtins.md`. The module rides the compiler embedded
-and loads into every compile; a project whose manifest says `std = false`
+and loads into every compile; a project with an empty dependency table
 keeps the whole surface, because this layer is core, not std.
 
 ## core/raw — the intrinsic module

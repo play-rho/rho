@@ -548,8 +548,7 @@ rewrites `lab/results/baseline.json`, the committed record the page renders.
 ```text
 examples/          Showcased rho programs; multi-file ones live in examples/projects/
 demo/              The runnable demos, by kind (demo/README.md indexes them)
-std/               The standard library: units the toolchain ships as the builtin `std` dependency
-packages/          compiler, cli, std, lsp, playground, vite/esbuild/webpack plugins, the prettier plugin, register, the @rho-libs libraries, vscode, site
+packages/          compiler, cli, std (the standard library, an ordinary rho package), lsp, playground, vite/esbuild/webpack plugins, the prettier plugin, register, the @rho-libs libraries, vscode, site
 lab/               The performance lab: kernels, benchmark runners, committed results
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              The language overview, the charter, the roadmap, the style guide

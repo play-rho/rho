@@ -178,7 +178,7 @@ import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
 import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
 import { libRuntimeBundle, standalonePackageDts, standalonePackageJs } from "./libstandalone.js";
-import { lineStartsOf, refusingStdResolver, RhoEmbedError } from "./embed.js";
+import { lineStartsOf, resolverWithStdCure, RhoEmbedError } from "./embed.js";
 import {
   buildArtifactPath,
   DependencyScope,
@@ -198,15 +198,6 @@ import {
   WebConfig,
 } from "./manifest.js";
 import { syncState } from "@play-rho/resolver";
-import {
-  builtinStdRoot,
-  builtinLibRoots,
-  resolvedStdDependency,
-  withBuiltinStd,
-  withBuiltinPackages,
-  dependencyUnitsFor,
-} from "./std.js";
-import { installedStdRoot, nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml } from "./toml.js";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { applyWasmOpt, WasmOptError, wasmOptLevel } from "./wasmopt.js";
@@ -252,7 +243,7 @@ import {
   type BenchSample,
 } from "./benchcmd.js";
 import { calibrationReading } from "@play-rho/compiler/calibration";
-import { rhoDiskResolver } from "./embed.js";
+import { dependencyUnitsFor, rhoDiskResolver, stdRouteDeclared } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
 import { generateExternDeclarations, resolveDeclarationFile } from "./externs-from.js";
 
@@ -749,34 +740,22 @@ function displayPath(path: string): string {
  * offending rho.toml. With `realpath` the scope directories go through the
  * filesystem first: the command that searches for files through
  * `realpathSync` (`rho test`) needs the same spelling, or a test file inside
- * a dependency would not prefix-match its own project's table. The builtin
- * `std` dependency rides on the root scope's table unless the manifest
- * declares a `std` entry of its own — a path or npm entry replaces it, and
- * `std = false` (the manifest's removal spelling) removes it alone, so the
- * builtin steps aside here exactly as the hosts do; its root follows the std
- * resolution order — an npm-installed `@play-rho/std` above the project when
- * one exists (the version the project pinned), else the std directory shipped
- * with this package.
+ * a dependency would not prefix-match its own project's table. The table is
+ * the whole route law: nothing rides on it that the manifest does not
+ * declare, the standard library included.
  */
 function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
-  return withBuiltinPackages(
-    withBuiltinStd(
-      withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
-        toCompilerScope(scope, realpath),
-      ),
-      manifest.stdDisabled ? null : resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
-    ),
+  return withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
+    toCompilerScope(scope, realpath),
   );
 }
 
 /**
- * The resolver a manifest-aware compile uses: the plain disk resolver,
- * wrapped with the std-import refusal when the manifest's `std = false`
- * removed the builtin — the error names the manifest key instead of
- * reporting a bare unresolved import, the same voice the hosts apply for
- * their own `std: false` option.
+ * A compile body whose embedded machinery may refuse (an undeclared std
+ * import's cure): the message prints once and the command exits, the same
+ * voice every other refusal carries.
  */
-function stdRefusalGuard<T>(body: () => T): T {
+function resolverGuard<T>(body: () => T): T {
   try {
     return body();
   } catch (err) {
@@ -788,29 +767,25 @@ function stdRefusalGuard<T>(body: () => T): T {
   }
 }
 
-function manifestResolver(manifest: Manifest): NonNullable<ProjectOptions["resolve"]> {
-  return manifest.stdDisabled === true
-    ? refusingStdResolver(
-        `[dependencies] std = false (${displayPath(manifest.filePath)})`,
-        diskResolver(),
-        "restore it (drop 'std = false' from rho.toml — the builtin std is the default) or declare the dependency the import names in rho.toml",
-      )
-    : diskResolver();
+/**
+ * The resolver for a compile whose scopes are known: the plain disk
+ * resolver, wrapped with the undeclared-std cure when the root scope's
+ * table names no `std` route — the error names the rho.toml entry and the
+ * install step instead of a bare unresolved import.
+ */
+function diskResolverFor(scopes: ProjectScope[] | undefined): NonNullable<ProjectOptions["resolve"]> {
+  return resolverWithStdCure(scopes, diskResolver());
 }
 
 /**
  * The scopes for a single-file compile (no manifest in play): one root scope
- * over the file's directory with no dependencies of its own, plus the
- * builtin `std` dependency every host registers — so `import "std/json";`
- * compiles the same way it does inside a manifest project. The std root
- * follows the same resolution order as a manifest project's: an installed
- * `@play-rho/std` above the file's directory wins over the bundled one.
+ * over the file's directory with no dependencies. An import of a package —
+ * the standard library included — needs the rho.toml that declares it; a
+ * std-prefixed import refuses with that cure (the wrapped resolver).
  */
 function singleFileScopes(input: string): ProjectScope[] {
   const dir = dirname(input).split(sep).join("/");
-  return withBuiltinPackages(
-    withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir)?.root ?? null),
-  );
+  return [{ dir, dependencies: [] }];
 }
 
 /**
@@ -2644,13 +2619,12 @@ function compileManifestEntry(
   // no features and none were spelled — the compile option stays unset, the
   // cfg vocabulary stays the tiers alone, exactly the no-manifest law.
   const unitFeatures = enabledUnitFeatures(manifest, featureOverride);
-  // A std import under the manifest's `std = false` refuses naming the
-  // setting — std is a dependency, and the manifest said this project
-  // carries none (the same voice the hosts' own std:false option wraps its
-  // resolver with; without it the import would report a bare unresolved
-  // name and never mention the key that removed it). The throw surfaces as
-  // the one-line error the other manifest mistakes print.
-  const resolve = manifestResolver(manifest);
+  // The compile resolver: the plain disk resolver wrapped with the
+  // undeclared-std cure — an import of a route the table does not declare
+  // names the rho.toml entry and the install step, the same voice the
+  // single-file commands print. The throw surfaces as the one-line error
+  // the other manifest mistakes print.
+  const resolve = diskResolverFor(manifestScopes);
   // The binary dependencies (the link doors' consumers): the synthesized
   // surface modules the checker type-checks the program's calls against —
   // plus the `[link] separate` builds' staged modules (their wasm landed
@@ -4700,25 +4674,23 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  */
 /**
  * The directory roots a library-walking command (fmt, lint) covers when the
- * caller names the toolchain's std tree: the std root itself PLUS every
- * @rho-libs package beside it — the whole library surface the packages law
- * ships, whether the caller is inside this repo (std/ with
- * packages/rho-libs/) or a shipped CLI (std/ with rho-libs/ beside it, the
- * layout scripts/copy-std.mjs lays down). Any other directory stands for
- * itself: the expansion recognizes a std tree by its name, its direct
- * units, and a sibling packages directory — never by a hardcoded path.
+ * caller names the toolchain's std tree: the std source root itself PLUS
+ * every @rho-libs package in the sibling `packages/rho-libs/` workspace —
+ * the whole library surface the packages law ships. Any other directory
+ * stands for itself: the expansion recognizes a std tree by its name, its
+ * units (directly under the directory, or under the `src/` root a
+ * carrying rho.toml declares), and that sibling workspace — never by a
+ * hardcoded path.
  */
 /**
  * The repo's own library source trees, when the linted file lives inside
- * one: the nearest ancestor holding both a `std` unit directory and a
- * `rho-libs` package directory — the repo layout (`std/` with
- * `packages/rho-libs/`) or the shipped layout (`std/` with `rho-libs/`
- * beside it). Linting the library's own sources must route every
- * dependency at those SOURCE trees, never at the copies the build lays
- * down beside dist: a driver that imports a std unit by its climb and a
- * package by its route would otherwise load one unit twice from two
- * spellings of the same tree, and the types would clash (E0200 on two
- * `random.Xo`s). Null outside such a tree — the builtin roots answer.
+ * one: the nearest ancestor holding both a `packages/std` package and a
+ * `packages/rho-libs` workspace — the canonical workspace layout. Linting
+ * the library's own sources must route every dependency at those SOURCE
+ * trees, never at an installed copy: a driver that imports a std unit by
+ * its climb and a package by its route would otherwise load one unit twice
+ * from two spellings of the same tree, and the types would clash (E0200 on
+ * two `random.Xo`s). Null outside such a tree.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
   // A tree's units sit either directly under the directory (a vendored copy)
@@ -4748,16 +4720,13 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
     }
   };
   // The closest ancestor carrying BOTH trees answers — the canonical
-  // workspace layout is `packages/std` beside `packages/rho-libs`; a
-  // vendored `std` beside `rho-libs` (the pre-relocation spelling) answers
-  // for a tree laid out that way. A driver living inside the std package
-  // routes its std at the tree its own relative imports climb into — one
-  // copy of every unit, never two.
+  // workspace layout is `packages/std` beside `packages/rho-libs`. A driver
+  // living inside the std package routes its std at the tree its own
+  // relative imports climb into — one copy of every unit, never two.
   let dir = dirname(absDisplay);
   for (;;) {
     for (const [stdDir, libsDir] of [
       [join(dir, "packages", "std"), join(dir, "packages", "rho-libs")],
-      [join(dir, "std"), join(dir, "rho-libs")],
     ] as const) {
       const stdRoot = unitsRoot(stdDir);
       if (hasPackages(libsDir) && stdRoot !== null) {
@@ -4776,7 +4745,7 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
   return null;
 }
 
-/** The scope table's builtin dependencies re-rooted at the repo's source trees. */
+/** The scope table's dependencies re-rooted at the repo's source trees. */
 function scopesAtRepoLibrary(
   scopes: ProjectScope[],
   repoLib: { std: string; libs: string[] },
@@ -4784,14 +4753,13 @@ function scopesAtRepoLibrary(
   if (scopes.length === 0) return scopes;
   const [project, ...rest] = scopes;
   // The repo trees REPLACE every same-named dependency the scope carried:
-  // an npm-routed root answers from a build copy (node_modules, or the
-  // bundled packages beside dist) — a second spelling of the same units —
-  // and a driver that mixes a climb with a package route would load one
-  // module twice and clash its types. Linting the library's own sources
-  // routes every name at the source tree, once.
+  // an npm-routed root answers from an installed copy — a second spelling
+  // of the same units — and a driver that mixes a climb with a package
+  // route would load one module twice and clash its types. Linting the
+  // library's own sources routes every name at the source tree, once.
   const repoDeps: ProjectDependency[] = [
-    { name: "std", root: repoLib.std, builtin: true },
-    ...repoLib.libs.map((root) => ({ name: basename(root), root, builtin: true }) as ProjectDependency),
+    { name: "std", root: repoLib.std },
+    ...repoLib.libs.map((root) => ({ name: basename(root), root }) as ProjectDependency),
   ];
   const repoNames = new Set(repoDeps.map((dep) => dep.name));
   return [
@@ -4827,7 +4795,7 @@ function expandLibraryRoots(base: string): string[] {
   const own = unitsRoot(base);
   if (own === null) return [base];
   const roots: string[] = [own];
-  for (const candidate of [join(base, "..", "packages", "rho-libs"), join(base, "..", "rho-libs")]) {
+  for (const candidate of [join(base, "..", "packages", "rho-libs")]) {
     let entries;
     try {
       entries = readdirSync(candidate, { withFileTypes: true });
@@ -4986,8 +4954,9 @@ export async function runOneTest(
     unitFeatures?: ProjectOptions["unitFeatures"];
     /**
      * The resolver the compile uses, when the caller pre-wraps it — the
-     * group manifest's `std = false` refusal (the std import names the key
-     * that removed the builtin). Absent: the plain disk resolver.
+     * group manifest's undeclared-dependency refusal (a std import names
+     * the rho.toml entry and the install step that answer it). Absent: the
+     * plain disk resolver.
      */
     resolve?: ProjectOptions["resolve"];
     timeoutSec?: number;
@@ -5037,12 +5006,10 @@ export async function runOneTest(
   // byte-identical to the plain shape.
   const covSink: { report?: EmitReport } = {};
   const covOn = build.coverage === true;
-  const project = stdRefusalGuard(() =>
+  const project = resolverGuard(() =>
     compileProject(source, {
       path: absFile,
-      // The group manifest's `std = false` removal rides the same refusal
-      // the build commands use: a std import names the key that removed it.
-      resolve: resolve ?? diskResolver(),
+      resolve: resolve ?? diskResolverFor(testScopes),
       ...(covOn
         ? {
             build: {
@@ -5055,7 +5022,7 @@ export async function runOneTest(
           }
         : { build: runBuild }),
       // The project's dependency graph when the run is project-rooted; a
-      // single-file test still gets the builtin `std` dependency.
+      // single-file test compiles with no dependencies at all.
       scopes: testScopes,
       // The std/dependency unit names, for the forgotten-import diagnostic.
       dependencyUnits: dependencyUnitsFor(testScopes),
@@ -5718,12 +5685,10 @@ async function runCommand(): Promise<void> {
     }
     const checkScopes = scopes ?? singleFileScopes(checkPath);
     const checkStart = Date.now();
-    const project = stdRefusalGuard(() =>
+    const project = resolverGuard(() =>
       checkProject(root.source, {
         path: root.path,
-        // The checked manifest's `std = false` removes the builtin here the
-        // same way the build honors it: a std import names the key.
-        resolve: manifest !== undefined ? manifestResolver(manifest) : diskResolver(),
+        resolve: diskResolverFor(checkScopes),
         // A project-rooted check routes the manifest's dependencies; a
         // single-file check still gets the builtin `std` dependency.
         scopes: checkScopes,
@@ -6518,13 +6483,10 @@ async function runCommand(): Promise<void> {
         singleFileLibReport = { flavors: libFlavors, report: libReport };
       }
       const runStandalone = (): ProjectCompileResult =>
-        stdRefusalGuard(() =>
+        resolverGuard(() =>
           compileProject(source, {
             path: input,
-            // File mode honors the manifest's `std = false` the same way the
-            // project commands do: the builtin steps aside and a std import
-            // names the key that removed it.
-            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            resolve: diskResolverFor(buildScopes),
             // File mode honors the manifest's `[host]` table the same way:
             // the wasi setting gates the module's WASI needs at their sites.
             build:
@@ -6532,8 +6494,8 @@ async function runCommand(): Promise<void> {
                 ? { ...buildOpts, host: fileManifest.host }
                 : buildOpts,
             ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
-            // The scopes: the file's project when a manifest sits above it, the
-            // builtin-std single-file shape otherwise.
+            // The scopes: the file's project when a manifest sits above it,
+            // one dependency-less root scope otherwise.
             scopes: buildScopes,
             // The std/dependency unit names, for the forgotten-import diagnostic.
             dependencyUnits: dependencyUnitsFor(buildScopes),
@@ -7267,13 +7229,10 @@ async function runCommand(): Promise<void> {
       const source = readSource(input);
       const runFileCompileStart = Date.now();
       const runFileCompile = (): ProjectCompileResult =>
-        stdRefusalGuard(() =>
+        resolverGuard(() =>
           compileProject(source, {
             path: resolve(process.cwd(), input).split(sep).join("/"),
-            // File mode honors the manifest's `std = false` the same way the
-            // project commands do: the builtin steps aside and a std import
-            // names the key that removed it.
-            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            resolve: diskResolverFor(runScopes),
             // File mode honors the manifest's `[host]` table the same way:
             // the wasi setting gates the module's WASI needs at their sites.
             build:
@@ -7281,8 +7240,8 @@ async function runCommand(): Promise<void> {
                 ? { ...runBuildOpts, host: fileManifest.host }
                 : runBuildOpts,
             ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
-            // The scopes: the file's project when a manifest sits above it, the
-            // builtin-std single-file shape otherwise.
+            // The scopes: the file's project when a manifest sits above it,
+            // one dependency-less root scope otherwise.
             scopes: runScopes,
             // The std/dependency unit names, for the forgotten-import diagnostic.
             dependencyUnits: dependencyUnitsFor(runScopes),
@@ -8061,7 +8020,10 @@ async function runCommand(): Promise<void> {
           // flag would.
           build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
-          ...(group.manifest?.stdDisabled === true ? { resolve: manifestResolver(group.manifest) } : {}),
+          // The resolver carries the undeclared-std cure: with no manifest
+          // above a test file (or a manifest declaring no std route), an
+          // std import names the declaration and install steps.
+          ...(scopes === undefined || !stdRouteDeclared(scopes) ? { resolve: diskResolverFor(scopes) } : {}),
           ...(group.unitFeatures !== undefined ? { unitFeatures: group.unitFeatures } : {}),
           timeoutSec,
           ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
@@ -8355,11 +8317,12 @@ async function runCommand(): Promise<void> {
     for (const group of groups) {
       const files = ordered.filter((file) => group.files.has(file));
       for (const file of files) {
+        const benchScopes = group.manifest !== undefined ? compilerScopes(group.manifest, true) : singleFileScopes(file);
         tasks.push({
           file,
           buildOpts: group.buildOpts,
-          scopes: group.manifest !== undefined ? compilerScopes(group.manifest, true) : singleFileScopes(file),
-          ...(group.manifest?.stdDisabled === true ? { resolver: manifestResolver(group.manifest) } : {}),
+          scopes: benchScopes,
+          ...(stdRouteDeclared(benchScopes) ? {} : { resolver: diskResolverFor(benchScopes) }),
           ...(group.unitFeatures !== undefined ? { unitFeatures: group.unitFeatures } : {}),
         });
       }
@@ -8409,7 +8372,7 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         fail(`error: failed to read '${label}': ${err instanceof Error ? err.message : String(err)}`);
       }
-      const project = stdRefusalGuard(() =>
+      const project = resolverGuard(() =>
         compileProject(source, {
           path: task.file,
           resolve: task.resolver ?? diskResolver(),
@@ -9140,9 +9103,9 @@ async function runCommand(): Promise<void> {
       // cannot bind as a module name) and a file declaring `fn main` (a
       // module's main is the driver's own law-refused shape). A manifest at
       // or above the file routes the project's dependency graph; without
-      // one the builtin `std` dependency answers, exactly like a single-file
-      // check. Paths stay absolute so the lint target's display path names
-      // the file the driver loaded.
+      // one the file lints with no dependency routes, exactly like a
+      // single-file check. Paths stay absolute so the lint target's display
+      // path names the file the driver loaded.
       const abs = resolve(file);
       const absDisplay = abs.split(sep).join("/");
       const found = findManifest(dirname(abs));
@@ -9172,7 +9135,7 @@ async function runCommand(): Promise<void> {
       } else {
         scopes = singleFileScopes(absDisplay);
       }
-      // Linting inside the repo's own library sources routes the builtin
+      // Linting inside the repo's own library sources routes the
       // dependencies at the source trees (see repoLibraryRootsFor).
       const repoLib = repoLibraryRootsFor(absDisplay);
       if (repoLib !== null) scopes = scopesAtRepoLibrary(scopes, repoLib);
@@ -9193,7 +9156,7 @@ async function runCommand(): Promise<void> {
       try {
         project = checkProject(root.source, {
           path: root.path,
-          resolve: lintedManifest?.stdDisabled === true ? manifestResolver(lintedManifest) : diskResolver(),
+          resolve: diskResolverFor(scopes),
           scopes,
           dependencyUnits: dependencyUnitsFor(scopes),
           lints: {
@@ -9328,7 +9291,7 @@ async function runCommand(): Promise<void> {
           // whose import reads the rewritten file back from disk.
           const recheck = checkProject(base !== undefined ? root.source : fixedText, {
             path: root.path,
-            resolve: lintedManifest?.stdDisabled === true ? manifestResolver(lintedManifest) : diskResolver(),
+            resolve: diskResolverFor(scopes),
             scopes,
             dependencyUnits: dependencyUnitsFor(scopes),
             lints: {
@@ -9576,21 +9539,12 @@ async function runCommand(): Promise<void> {
     // Unused dependency files are already excluded — reachability decides,
     // and only loaded modules are emitted.
     const walked = withManifestErrors(() => loadDependencyScopes(manifest));
-    // The builtin dependencies' units are toolchain-provided: whatever rho
-    // rebuilds the archive resolves `std/…` imports from its own std (the
-    // bundled one, or an `@play-rho/std` its own project installed) and
-    // `<pkg>/…` imports from its own @rho-libs copy, so the units this
-    // build loaded are not project sources and stay out of the archive. An
-    // explicit `[dependencies] … = ...` root lies inside the project (or
-    // names one) and ships normally.
-    const stdRoots = [
-      builtinStdRoot(),
-      installedStdRoot(manifest.dir),
-      ...builtinLibRoots().map((lib) => lib.root),
-      ...builtinLibRoots().map((lib) => nodeModulesPackageRoot(manifest.dir, `@rho-libs/${lib.name}`)),
-    ].filter((root): root is string => root !== null);
-    const underStd = (absolute: string): boolean =>
-      stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
+    // Installed material stays out of the archive: whatever unpacks it
+    // declares the same dependency in its own rho.toml and installs it, so
+    // a copy of the units would be a second, competing spelling of the one
+    // package. A path dependency lies strictly inside its declaring
+    // project — authored source, and it ships normally.
+    const underStd = (absolute: string): boolean => absolute.split(sep).join("/").includes("/node_modules/");
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
       // core.builtins and the core/raw intrinsic module ride the compiler
@@ -10004,7 +9958,6 @@ async function runCommand(): Promise<void> {
       host: "cli",
       mode: "release",
       config: manifest !== undefined ? manifest.filePath : null,
-      stdSetting: "[dependencies] std = false in rho.toml",
       generator: "@play-rho/cli",
     };
     // The pass runs parallel over the worker pool when the tree is big

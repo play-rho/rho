@@ -15,9 +15,11 @@
  *   and the `[web]` glue configuration when a manifest sits above it (the
  *   CLI's walk, or the integration's pinned `config` path, or none under
  *   `config: null`), or the single-file defaults — one root scope over the
- *   file's directory plus the builtin `std` dependency, following the std
- *   resolution order every host applies. The `std: false` option removes the
- *   builtin and the resolver refuses `import "std/…"` naming the setting.
+ *   file's directory, no dependencies (a package import names itself in a
+ *   rho.toml). `stdDeclared` reports whether the project declares the `std`
+ *   route; a host whose resolver answers std-prefixed misses wraps it with
+ *   `resolverWithStdCure` when false, so the undeclared import names the
+ *   declaration and install steps.
  * - `rhoDiagnosticsMessage` — the compile diagnostics as one refusal
  *   message: every diagnostic formatted with its file, line:col and a
  *   source snippet, exactly the way the CLI prints them.
@@ -55,6 +57,7 @@ import type {
   ParamDefault,
   ProjectModuleInfo,
   ProjectOptions,
+  ProjectScope,
   RhoAbiValueType,
 } from "@play-rho/compiler";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR } from "@play-rho/compiler/constants";
@@ -67,7 +70,6 @@ import {
   tsParamName,
   walkDeclarableMethods,
 } from "@play-rho/compiler/host";
-import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueDebugCarry, GlueResultSpec, GlueViewSpec, ModuleImport } from "./glue.js";
 import { rhoCacheLookup, rhoCachedProjectCompile } from "./cache.js";
@@ -83,7 +85,6 @@ async function loadCompiler(): Promise<void> {
 }
 import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
-import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
 
 /**
  * A refusal from the embedding pipeline itself — a module without a
@@ -189,14 +190,6 @@ export interface RhoHostContextOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std option (default true): `false` removes the builtin std
-   * dependency AND refuses `import "std/…"` with an error naming the
-   * setting (`stdSetting`) — std is a dependency, not a root.
-   */
-  std?: boolean;
-  /** The option spelling the std refusal names, e.g. `rhoPlugin({ std: false })`. */
-  stdSetting?: string;
-  /**
    * The integration's own feature-gate override, spelled like the compiler's
    * `build.features`: when present it decides the gate — an omitted tier is
    * rejected at its use sites — over the manifest's `[build] features`, the
@@ -231,8 +224,12 @@ export interface RhoHostContextOptions {
  * and the `[web]`; manifest, profile-activation and dependency-graph errors
  * throw with the loader's user-facing message (`ManifestError` /
  * `ProfileError`). Without a manifest the file compiles as a single-file
- * program: one root scope over its directory plus the builtin `std`
- * dependency every host registers.
+ * program: one root scope over its directory, no dependencies — an import
+ * that wants a package names it in a rho.toml. The context reports whether
+ * the project declares the `std` route (`stdDeclared`): a host whose
+ * resolver answers std-prefixed misses wraps it with
+ * `resolverWithStdCure` when false, so an undeclared std import names the
+ * declaration and install steps instead of a bare cannot-resolve.
  */
 export function rhoHostContextForFile(
   file: string,
@@ -244,16 +241,9 @@ export function rhoHostContextForFile(
   base: BuildConfig;
   lines: HostLogLine[];
   debugCarry: boolean;
-  /**
-   * Set when the manifest's `[dependencies] std = false` removed the builtin
-   * std for this project: the setting string a std-import refusal names
-   * (the manifest key, not the host's own option spelling). The host passes
-   * it to `refusingStdResolver` when wrapping its resolver, exactly as it
-   * does for its own `std: false` option; absent, no removal is in play.
-   */
-  stdRefusal?: string;
+  /** True when the project's dependency table declares a `std` route. */
+  stdDeclared: boolean;
 } {
-  const bundled = builtinStdRoot();
   // The integration's own feature gate rides LAST over the manifest's — an
   // explicit features list (or the deprecated simd = false) on the
   // integration wins over the manifest's, like a CLI flag does.
@@ -270,11 +260,7 @@ export function rhoHostContextForFile(
         : findManifest(path.dirname(file));
   if (manifestPath === null) {
     const dir = displayDirOf(path.dirname(file));
-    // std: false removes the builtin — and the std import refusal rides the
-    // resolver the caller wraps (`refusingStdResolver`), so the error names
-    // the setting instead of a bare unresolved import.
-    const stdRoot = opts.std === false ? null : installedStdRoot(dir) ?? bundled;
-    const scopes = withBuiltinPackages(withBuiltinStd([{ dir, dependencies: [] }], stdRoot));
+    const scopes: ProjectScope[] = [{ dir, dependencies: [] }];
     const decision = resolveHostBuild({
       host: opts.host,
       manifest: undefined,
@@ -300,6 +286,7 @@ export function rhoHostContextForFile(
       base: decision.base,
       lines: decision.lines,
       debugCarry: decision.debugCarry,
+      stdDeclared: false,
     };
   }
   const manifest = loadManifest(manifestPath);
@@ -313,19 +300,13 @@ export function rhoHostContextForFile(
     ...(opts.alwaysLogDecision === true ? { alwaysLogDecision: true } : {}),
     ...(opts.strict === true ? { strict: true } : {}),
   });
-  // The manifest's `std = false` removal shares the host's own std:false
-  // law: the builtin steps aside, and the returned stdRefusal names the
-  // manifest key so the host's resolver wrap reports the setting that
-  // removed std instead of a bare unresolved import.
-  const stdDisabled = opts.std === false || manifest.stdDisabled === true;
-  const stdRefusal = stdDisabled ? stdRefusalSetting(opts.stdSetting, manifest) : null;
-  const stdRoot = stdDisabled ? null : installedStdRoot(manifest.dir) ?? bundled;
-  const scopes = withBuiltinPackages(
-    withBuiltinStd(
-      loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({ dir, dependencies })),
-      stdRoot,
-    ),
-  );
+  // The dependency scopes are the manifest walk's alone: the table is the
+  // whole route law, and nothing joins it that the project did not declare.
+  const scopes: ProjectScope[] = loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({
+    dir,
+    dependencies,
+  }));
+  const stdDeclared = scopes[0]!.dependencies.some((dep) => dep.name === STD_ROUTE_NAME);
   // The manifest's `[features]` selection rides the compile options beside
   // the `[build]` ones: the table's declared names join the cfg vocabulary,
   // its default-on names compile in — the same law a CLI build applies.
@@ -362,60 +343,99 @@ export function rhoHostContextForFile(
     base: decision.base,
     lines: decision.lines,
     debugCarry: decision.debugCarry,
-    ...(stdRefusal !== null ? { stdRefusal } : {}),
+    stdDeclared,
   };
 }
 
+/** The route name the standard library's imports spell (`std/json`). */
+export const STD_ROUTE_NAME = "std";
+
 /**
- * The setting a std-import refusal names, spelled for what removed std: the
- * host's own option (`rhoPlugin({ std: false })` — the caller's spelling,
- * `stdSetting`) when the HOST turned it off, else the manifest key that did
- * (`[dependencies] std = false` in rho.toml). The refusal's fix clause
- * reads the same way: a host option drops, a manifest key the project's
- * author removes.
+ * True when `scopes`' root project declares the `std` route — the one case
+ * where a std-prefixed miss is a MISSING UNIT under a declared dependency
+ * (the compiler's own cannot-resolve names it), not an undeclared route.
  */
-function stdRefusalSetting(
-  hostSetting: string | undefined,
-  manifest: NonNullable<ReturnType<typeof loadManifest>>,
-): string {
-  if (hostSetting !== undefined) return hostSetting;
-  return `[dependencies] std = false in ${displayPathOf(manifest.filePath)}`;
+export function stdRouteDeclared(scopes: ProjectScope[] | undefined): boolean {
+  return scopes?.[0]?.dependencies.some((dep) => dep.name === STD_ROUTE_NAME) === true;
 }
 
 /**
- * The std-import refusal a `std: false` host wraps its resolver with: every
- * import whose first segment names `std` refuses with an error naming the
- * setting, before the compiler can report a bare unresolved import. std is
- * a dependency (the `@play-rho/std` install, overridden by a path
- * dependency in rho.toml when std itself is being developed) — there is no
- * root to point at, and a host that turns it off says so by name. The
- * optional `fix` re-spells the restore clause for a setting that is not the
- * host's own option — the manifest's `std = false` key names removing the
- * entry, not dropping an option.
+ * The resolver a host compiles with when the project declares no `std`
+ * route: every std-prefixed candidate that the base resolver misses throws
+ * the declaration-and-install cure — the standard library is the ordinary
+ * `@play-rho/std` npm package, and an import of it needs the rho.toml
+ * entry and the install like any other dependency. A project that declares
+ * the route gets its base resolver back untouched: a missing unit under a
+ * declared dependency is the compiler's own cannot-resolve diagnostic,
+ * which names the declared root. A project-local `std/` module (a sibling
+ * file or directory beside the importing file) answers through the base
+ * resolver before any cure fires — the route is the project's own.
  */
-export function refusingStdResolver(
-  setting: string,
+export function resolverWithStdCure(
+  scopes: ProjectScope[] | undefined,
   base: NonNullable<ProjectOptions["resolve"]>,
-  fix = "restore it (drop the option — std: true is the default) or declare the dependency the import names in rho.toml",
 ): NonNullable<ProjectOptions["resolve"]> {
+  if (stdRouteDeclared(scopes)) return base;
   return (imported, importingFile) => {
-    // The guard fires on the shapes that name a std FILE module (`std.rho`,
+    const answer = base(imported, importingFile);
+    // The cure fires on the shapes that name a std FILE module (`std.rho`,
     // `std/math.rho` — the import the user wrote, with the shape stripped).
     // A directory-ENTRY candidate (`std/mod.rho`) is also the compiler's
     // files-inside-module existence probe for `std/math`'s parent — firing
     // there would refuse `import "std/math"` with the parent's name before
-    // the real shape ever probed — so entry-shaped candidates consult the
-    // disk like any other: a project-local `std/` directory module answers,
-    // the absent builtin does not.
-    if (imported === "std" || (imported.startsWith("std/") && !imported.endsWith("/mod.rho"))) {
-      const named = imported === "std" || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
+    // the real shape ever probed.
+    if (
+      answer === null &&
+      (imported === STD_ROUTE_NAME ||
+        (imported.startsWith(`${STD_ROUTE_NAME}/`) && !imported.endsWith("/mod.rho")))
+    ) {
+      const named =
+        imported === STD_ROUTE_NAME || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
       throw new RhoEmbedError(
-        `${displayPathOf(importingFile)} imports '${named}' — the builtin std dependency was removed ` +
-          `(${setting}): ${fix}`,
+        `${displayPathOf(importingFile)} imports '${named}' — the standard library is an ordinary package: ` +
+          `declare it in rho.toml's [dependencies] ` +
+          `('${STD_ROUTE_NAME} = { package = "@play-rho/std", version = "^0.1.0" }') and run ` +
+          `'npm install @play-rho/std'`,
       );
     }
-    return base(imported, importingFile);
+    return answer;
   };
+}
+
+/**
+ * The units each dependency of the ROOT scope offers — the table the
+ * compiler's forgotten-import diagnostic reads. The root scope's table is
+ * the one that routes the project's own files, so its dependencies are the
+ * imports a missing-qualifier diagnostic can honestly name; a dependency
+ * root that cannot be read contributes nothing. The values are the units
+ * directly under the root, in readdir order — the `.rho` stems and, the
+ * module law's second shape, the `x/` directories holding an entry
+ * `mod.rho` (a directory without one is a plain folder of file modules and
+ * contributes its files, never its own name).
+ */
+export function dependencyUnitsFor(scopes: ProjectScope[] | undefined): ReadonlyMap<string, string[]> {
+  const table = new Map<string, string[]>();
+  const root = scopes?.[0];
+  if (root === undefined) return table;
+  for (const dep of root.dependencies) {
+    if (table.has(dep.name)) continue;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dep.root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const units: string[] = [];
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith(".rho")) {
+        units.push(entry.name.slice(0, -".rho".length));
+      } else if (entry.isDirectory() && existsSync(path.join(dep.root, entry.name, "mod.rho"))) {
+        units.push(entry.name);
+      }
+    }
+    table.set(dep.name, units);
+  }
+  return table;
 }
 
 /** The offsets each of `source`'s lines starts at (line 1 starts at 0). */
@@ -1038,10 +1058,10 @@ export function generateModuleDeclarations(
 /**
  * Write (or refresh) the `.d.ts` beside one .rho source — the writer the
  * webpack loader and the esbuild plugin share (the vite plugin keeps its
- * own copy, pinned to its generator name). A std unit gets no declarations
- * beside it — the std trees are shared surfaces (the CLI publish pack ships
- * its bundled copy verbatim), and a stray generated file would ride that
- * tree everywhere. The file only appears when its text changes, so
+ * own copy, pinned to its generator name). A file under any node_modules
+ * tree gets no declarations beside it — installed material is the
+ * package's own surface (its shipped `.d.ts` types the imports), never a
+ * generated file's host. The file only appears when its text changes, so
  * watch-mode rebuilds stay quiet.
  */
 export function writeModuleDeclarations(
@@ -1051,14 +1071,8 @@ export function writeModuleDeclarations(
   asyncMain = false,
   opts?: { lazy?: boolean },
 ): void {
-  const dir = path.dirname(file);
-  const bundled = builtinStdRoot();
-  const installed = installedStdRoot(dir);
-  for (const stdRoot of [bundled, installed]) {
-    if (stdRoot === null || stdRoot === undefined) continue;
-    const rel = path.relative(stdRoot, file);
-    if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
-  }
+  const slashed = file.split(path.sep).join("/");
+  if (slashed.includes("/node_modules/")) return;
   const moduleName = path.basename(file, ".rho");
   const dts = generateModuleDeclarations(wasm, { moduleName, generator, ...(asyncMain ? { asyncMain: true } : {}), ...(opts?.lazy === true ? { lazy: true } : {}) });
   if (dts === undefined) return;
@@ -1084,10 +1098,6 @@ export interface StandaloneDeclarationsOptions {
   mode: HostMode;
   /** The pinned `rho.toml`, as the host spelled it (path or null). */
   config?: string | null;
-  /** The host's std option (default true). */
-  std?: boolean;
-  /** The setting a std-import refusal names. */
-  stdSetting: string;
   /** The host's feature gate, when it has an opinion. */
   features?: string[];
   /** The host's define table, when it has one. */
@@ -1115,8 +1125,6 @@ export async function writeStandaloneDeclarations(file: string, opts: Standalone
       host: opts.host,
       modeDecision: { mode: opts.mode, signal: "the declaration pass" },
       ...(opts.config !== undefined ? { config: opts.config } : {}),
-      ...(opts.std !== undefined ? { std: opts.std } : {}),
-      stdSetting: opts.stdSetting,
       ...(opts.features !== undefined ? { features: opts.features } : {}),
       ...(opts.define !== undefined ? { define: opts.define } : {}),
     });
@@ -1139,7 +1147,6 @@ export async function writeStandaloneDeclarations(file: string, opts: Standalone
     manifestText: manifestTextOf(context.manifestPath),
     mode: opts.mode,
     build: context.projectOptions.build,
-    stdDisabled: opts.std === false || context.stdRefusal !== undefined,
   };
   let outcome: ReturnType<typeof rhoCachedProjectCompile>;
   try {
@@ -1155,10 +1162,7 @@ export async function writeStandaloneDeclarations(file: string, opts: Standalone
         compile: () => {
           const project = compileProject!(source, {
             path: file,
-            resolve:
-              opts.std === false || context.stdRefusal !== undefined
-                ? refusingStdResolver(context.stdRefusal ?? opts.stdSetting, rhoDiskResolver())
-                : rhoDiskResolver(),
+            resolve: resolverWithStdCure(context.projectOptions.scopes, rhoDiskResolver()),
             ...context.projectOptions,
           });
           return {
@@ -1169,8 +1173,8 @@ export async function writeStandaloneDeclarations(file: string, opts: Standalone
         },
       });
   } catch {
-    // A file whose compile refuses outright (a std import under the
-    // removal, a resolver answer that throws) gets no declarations here —
+    // A file whose compile refuses outright (an undeclared std import's
+    // cure, a resolver answer that throws) gets no declarations here —
     // the pass never fails a build; the importing build surfaces its own
     // pointed refusal when it serves the file.
     return;

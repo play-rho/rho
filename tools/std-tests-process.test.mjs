@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { declareStdDependency } from "../packages/cli/test/std-fixture.mjs";
 import {
   compileProject,
   instantiateRho,
@@ -260,6 +261,7 @@ fn main() -> i32 {
     // the tree, and a scratch dir created and removed here raced that walk
     // (an ENOENT mid-descent reded an unrelated law).
     const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+    declareStdDependency(dir);
     const src = `import "std/process";
 
 fn main() -> i32 {
@@ -287,6 +289,7 @@ fn main() -> i32 {
     // the tree, and a scratch dir created and removed here raced that walk
     // (an ENOENT mid-descent reded an unrelated law).
     const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+    declareStdDependency(dir);
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "interrupt.rho");
     writeFileSync(
@@ -322,6 +325,7 @@ fn main() -> i32 {
     // the tree, and a scratch dir created and removed here raced that walk
     // (an ENOENT mid-descent reded an unrelated law).
     const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+    declareStdDependency(dir);
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "exit7.rho");
     writeFileSync(
@@ -354,6 +358,7 @@ fn main() -> i32 {
     // the tree, and a scratch dir created and removed here raced that walk
     // (an ENOENT mid-descent reded an unrelated law).
     const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+    declareStdDependency(dir);
     mkdirSync(dir, { recursive: true });
     const poll = join(dir, "poll.rho");
     writeFileSync(

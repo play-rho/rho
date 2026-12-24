@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "./std-fixture.mjs";
 import { instantiateRho, readRhoAbi, sha256BytesHex } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -46,7 +47,13 @@ async function inScratch(body) {
 function makeProject(dir, name, extra = "", main = PROGRAM) {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
-  writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\n${extra}`);
+  // The std/test suites declare the standard library beside whatever the
+  // leg's own manifest extra spells.
+  writeFileSync(
+    join(project, "rho.toml"),
+    `[package]\nname = "${name}"\n${extra}\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n`,
+  );
+  installPackage(project, "@play-rho/std", STD_PKG_ROOT);
   writeFileSync(join(project, "src", "main.rho"), main);
   return project;
 }

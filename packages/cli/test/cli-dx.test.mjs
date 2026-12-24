@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 import { VERSION } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -42,6 +43,7 @@ async function inScratch(body) {
 
 /** A directory of three test files: two titled, one plain — the filter corpus. */
 function writeFilterCorpus(dir) {
+  declareStdDependency(dir);
   writeFileSync(
     join(dir, "alpha.test.rho"),
     '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "alpha", 4, 2 + 2);\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
@@ -457,19 +459,17 @@ describe("the scaffold's smoke test and README", () => {
         [
           "// title: smoke — the scaffold compiles and runs",
           "",
-          'import "std/test";',
-          "",
-          "// A test's verdict is its run's exit status: the checks below record",
-          "// any failure into the suite, and main returns the suite's exit code —",
-          "// 0 when every check passed, 1 when one failed. Expectations live in",
-          "// code, never in comment headers.",
+          "// A test's verdict is its run's exit status: main returns 0 when the",
+          "// checks passed, 1 with the failure printed when one did not.",
+          "// Expectations live in code, never in comment headers. This scaffold",
+          "// declares no dependency, so the checks are plain code; the std/test",
+          "// suite is the shape once a project declares the standard library.",
           "fn main() -> i32 {",
-          "  let s = test.suiteNew();",
-          '  let s = test.eqI32(s, "smoke", 4, 2 + 2);',
-          "  if test.failed(s) {",
-          "    println(test.report(s));",
+          "  if 2 + 2 != 4 {",
+          '    println("smoke: want 4, got a different sum");',
+          "    return 1;",
           "  }",
-          "  test.exitCode(s)",
+          "  0",
           "}",
           "",
         ].join("\n"),

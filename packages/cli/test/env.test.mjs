@@ -21,6 +21,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -45,6 +46,9 @@ function rhoEnv(extra, ...args) {
 async function inScratch(body) {
   const dir = mkdtempSync(join(tmpdir(), "rho-env-"));
   try {
+    // The env programs import std/env: the scratch declares the standard
+    // library the way a consumer does (the manifest + the install).
+    declareStdDependency(dir);
     return await body(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });

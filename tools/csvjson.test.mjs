@@ -42,6 +42,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { performance } from "node:perf_hooks";
 import {
   compileProject,
@@ -52,6 +53,7 @@ import {
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
+ensureStdInstall(["std", "csv"]);
 const mainPath = join(demoDir, "tools", "csvjson", "main.rho");
 
 

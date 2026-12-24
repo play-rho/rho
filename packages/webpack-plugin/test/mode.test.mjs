@@ -4,7 +4,8 @@
  * "development" → dev), a raw mode string naming a `[profiles.<mode>]`
  * table selects it, the mode maps the manifest's table over `[build]`, an
  * explicit `debug` option beats every layer, the warning law rides the
- * compilation's logger, `strict` throws before any compile, `std: false`
+ * compilation's logger, `strict` throws before any compile, an undeclared
+ * std import refuses with the cure
  * refuses a std import naming the setting, and the removed spellings
  * (`stdRoot`, the renamed `manifest`) refuse with their cure named.
  */
@@ -15,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import webpack from "webpack";
 import { rhoWebpackPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
@@ -163,7 +165,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug", () => {
     }
   });
 
-  it("std: false refuses a std import naming the setting; the removed spellings refuse with their cure named", async () => {
+  it("an undeclared std import refuses with the cure; a declared one compiles; the removed spellings refuse", async () => {
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-nostd-"));
     try {
       mkdirSync(join(src, "src"), { recursive: true });
@@ -176,15 +178,21 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug", () => {
         join(src, "app.mjs"),
         ['import { abs2 } from "./src/app.rho";', "", "export const a = abs2;", ""].join("\n"),
       );
-      const json = await webpackBuild(join(src, "app.mjs"), outDir("nostd"), "production", { std: false });
+      const json = await webpackBuild(join(src, "app.mjs"), outDir("nostd"), "production");
       const text = json.errors.map((e) => e.message).join("\n");
-      assert.ok(text.length > 0, "the build refuses the std import");
+      assert.ok(text.length > 0, "the build refuses the undeclared std import");
       assert.match(text, /imports 'std\/math'/);
-      assert.match(text, /rhoWebpackPlugin\(\{ std: false \}\)/);
-      assert.throws(() => rhoWebpackPlugin({ stdRoot: "/tmp/vendor" }), /stdRoot.*removed/);
+      assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
+      assert.throws(() => rhoWebpackPlugin({ stdRoot: "/tmp/vendor" }), /unknown rhoWebpackPlugin option 'stdRoot'/);
       assert.throws(() => rhoWebpackPlugin({ manifest: "./rho.toml" }), /manifest.*renamed to 'config'/);
+      // Declaring the route (and the install) compiles the same project.
+      writeFileSync(
+        join(src, "rho.toml"),
+        '[package]\nname = "app"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
+      );
+      installPackage(src, "@play-rho/std", STD_PKG_ROOT);
       const withStd = await webpackBuild(join(src, "app.mjs"), outDir("withstd"), "production");
-      assert.deepEqual(withStd.errors, [], `the default (std: true) build failed:\n${withStd.errors.map((e) => e.message).join("\n")}`);
+      assert.deepEqual(withStd.errors, [], `the declared-std build failed:\n${withStd.errors.map((e) => e.message).join("\n")}`);
     } finally {
       rmSync(src, { recursive: true, force: true, maxRetries: 5 });
     }

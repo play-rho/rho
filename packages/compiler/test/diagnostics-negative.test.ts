@@ -34,7 +34,7 @@ function checkInStd(source: string): Diagnostic[] {
     scopes: [
       {
         dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        dependencies: [{ name: "std", root: "/toolchain/std" }],
       },
     ],
   }).diagnostics;

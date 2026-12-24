@@ -19,6 +19,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import {
   compileProject,
   instantiateRho,
@@ -28,6 +29,10 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { loadGateSkip } from "./load-gate.mjs";
+
+// The CLI legs compile through the proof project's declared routes; the
+// install rides the repo's node_modules.
+ensureStdInstall(["std"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "packages", "std");

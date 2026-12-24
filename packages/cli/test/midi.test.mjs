@@ -19,6 +19,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareWorkspace } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -34,6 +35,7 @@ function rho(...args) {
 /** Run `body` with a scratch directory, removed afterwards. */
 function inScratch(body) {
   const dir = mkdtempSync(join(tmpdir(), "rho-midi-"));
+  declareWorkspace(dir, ["web"]);
   try {
     return body(dir);
   } finally {

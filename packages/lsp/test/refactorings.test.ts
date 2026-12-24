@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareDependencies, STD_UNITS_ROOT } from "./std-fixture.js";
 import { check, checkProject } from "@play-rho/compiler";
 import {
   LspServer,
@@ -363,6 +363,7 @@ describe("organize imports", () => {
   it("adds the std unit a qualified use names when no sibling ships the module", () => {
     const h = createHarness();
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-"));
+    declareDependencies(dir, [{ route: "std", root: STD_UNITS_ROOT.slice(0, STD_UNITS_ROOT.length - "/src".length), packageName: "@play-rho/std" }]);
     try {
       const mainFile = [
         "fn main() {",
@@ -376,11 +377,10 @@ describe("organize imports", () => {
       assert.ok(action !== undefined, "a missing std import acts");
       const organized = applyEdits(mainFile, action.edit.changes[uri]!);
       assert.equal(organized.split("\n")[0], 'import "std/json";', "the std unit routes the way the build spells it");
-      // The edited program compiles against the toolchain's own std unit —
-      // json and the siblings it imports, served the way the build routes
-      // them from the toolchain's std root.
-      const root = builtinStdRoot();
-      assert.ok(root !== null, "the toolchain's std root exists");
+      // The edited program compiles against the declared std dependency's
+      // units — json and the siblings it imports, read the way the build
+      // routes them.
+      const root = STD_UNITS_ROOT;
       // A directory unit reads as its composite — the entry first, then its
       // sibling units sorted — the one text carrying the namespace the
       // import merges (the same reading the shipped payloads use).

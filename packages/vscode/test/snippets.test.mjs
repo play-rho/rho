@@ -83,7 +83,7 @@ const resolveStdTest = (path) => {
 const suiteProject = {
   path: "/workspace/scratch/suite.test.rho",
   resolve: resolveStdTest,
-  scopes: [{ dir: "/workspace/scratch", dependencies: [{ name: "std", root: STD_ROOT, builtin: true }] }],
+  scopes: [{ dir: "/workspace/scratch", dependencies: [{ name: "std", root: STD_ROOT }] }],
   dependencyUnits: new Map([["std", ["test"]]]),
 };
 

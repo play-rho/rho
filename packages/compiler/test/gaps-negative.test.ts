@@ -25,7 +25,7 @@ function expectDiagInStd(source: string, expected: Expected): Diagnostic[] {
     scopes: [
       {
         dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        dependencies: [{ name: "std", root: "/toolchain/std" }],
       },
     ],
   });

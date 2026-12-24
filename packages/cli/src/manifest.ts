@@ -499,16 +499,6 @@ export interface Manifest {
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
   dependencies: ManifestDependency[];
   /**
-   * The `[dependencies] std = false` removal: the manifest turned the builtin
-   * std dependency OFF for this project. The placement law: `std = false`
-   * removes std alone; the language's own builtins are core and stay.
-   * Every host that would register the builtin std steps aside, and a std
-   * import refuses with an error naming this setting. False when the table
-   * carries no `std = false` — an explicit path or npm `std` entry is a
-   * REPLACEMENT (it rides `dependencies` like any dependency), not a removal.
-   */
-  stdDisabled: boolean;
-  /**
    * The `[lib.instantiate]` table's keys, in manifest order (a library
    * build's cross-module doors): each key spells one generic item
    * instantiation the package offers over the link (`dup[i32]` — the item's
@@ -889,15 +879,12 @@ export function loadManifest(filePath: string): Manifest {
   }
 
   let dependencies: ManifestDependency[] = [];
-  let stdDisabled = false;
   const rawDependencies = root["dependencies"];
   if (rawDependencies !== undefined) {
     if (typeof rawDependencies !== "object" || rawDependencies === null || Array.isArray(rawDependencies)) {
       throw new ManifestError(`${disp(filePath)}: '[dependencies]' must be a table`);
     }
-    const parsed = parseDependenciesSection(filePath, dir, rawDependencies);
-    dependencies = parsed.dependencies;
-    stdDisabled = parsed.stdDisabled;
+    dependencies = parseDependenciesSection(filePath, dir, rawDependencies);
   }
 
   // The `[features]` table: the project's own feature switches — each key
@@ -973,7 +960,6 @@ export function loadManifest(filePath: string): Manifest {
     web,
     host,
     dependencies,
-    stdDisabled,
     libInstantiate,
     linkSeparate,
     features,
@@ -994,12 +980,6 @@ export function loadManifest(filePath: string): Manifest {
  * installed is a manifest error telling the reader so, raised by
  * `loadDependencyScopes`).
  *
- * `std = false` (the removal spelling) comes back apart from the table —
- * it names no dependency root, so it never rides `dependencies` — and
- * every caller that would register the builtin std (the CLI's
- * `compilerScopes`, the hosts' `rhoHostContextForFile`) checks it before
- * stepping in.
- *
  * Shape and lexical laws are checked by the shared grammar (relative, no
  * `..`, strictly inside the declaring project, never the project itself;
  * the table spellings carry their exact keys with non-empty string
@@ -1010,11 +990,11 @@ function parseDependenciesSection(
   filePath: string,
   dir: string,
   table: Record<string, TomlValue | undefined>,
-): { dependencies: ManifestDependency[]; stdDisabled: boolean } {
+): ManifestDependency[] {
   const parsed = sharedManifest(() =>
     parseDependenciesGrammar(disp(filePath), dir, table as Record<string, unknown>),
   );
-  const dependencies = parsed.dependencies.map((dep: ParsedDependency) => {
+  const dependencies = parsed.map((dep: ParsedDependency) => {
     if (dep.kind === "path") {
       return {
         name: dep.key,
@@ -1036,7 +1016,7 @@ function parseDependenciesSection(
       root: "",
     };
   });
-  return { dependencies, stdDisabled: parsed.stdDisabled };
+  return dependencies;
 }
 
 /** The name of a parsed TOML value's type, as the manifest's type errors print it. */
@@ -1851,10 +1831,11 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# with `npm install <name>`; `import \"name/module\";` then resolves",
       "# module.rho under the installed package. The compiler never fetches:",
       "# installing is npm's job. A dependency may carry its own rho.toml with",
-      "# its own [dependencies]. The toolchain's std is a builtin dependency:",
-      '# `import "std/fmt";` resolves without any table entry — an explicit',
-      "# `std = ...` here would override the builtin with your own directory.",
+      "# its own [dependencies]. The standard library is no exception — a",
+      '# program importing `std/...` declares the package (@play-rho/std) and',
+      "# installs it like any other:",
       "# [dependencies]",
+      '# std = { package = "@play-rho/std", version = "^0.1.0" }',
       '# geom = "vendor/geom"',
       '# words = { npm = "^4.0.0" }',
       "",
@@ -1875,10 +1856,12 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
     ].join("\n"),
     [join("src", "main.rho")]: [
       "// `println` is builtin, and \"${expr}\" interpolates any value with Show.",
-      "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
-      '// a unit in (the ".rho" spelling works too), and its items — fmt.str,',
-      "// fmt.f64, the width/precision Spec — are used qualified. A relative",
-      "// import stays yours: it resolves against this file's directory.",
+      "// A unit import (`import \"std/fmt\";`) routes through the manifest's",
+      "// [dependencies] table — the standard library is the @play-rho/std",
+      "// package, declared there and installed with npm like any other. Its",
+      "// items are used qualified (fmt.str, fmt.f64, the width/precision",
+      "// Spec). A relative import stays yours: it resolves against this",
+      "// file's directory.",
       "",
       "fn main() -> i32 {",
       '  println("hello, world");',
@@ -1889,19 +1872,17 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
     [join("src", "main.test.rho")]: [
       "// title: smoke — the scaffold compiles and runs",
       "",
-      'import "std/test";',
-      "",
-      "// A test's verdict is its run's exit status: the checks below record",
-      "// any failure into the suite, and main returns the suite's exit code —",
-      "// 0 when every check passed, 1 when one failed. Expectations live in",
-      "// code, never in comment headers.",
+      "// A test's verdict is its run's exit status: main returns 0 when the",
+      "// checks passed, 1 with the failure printed when one did not.",
+      "// Expectations live in code, never in comment headers. This scaffold",
+      "// declares no dependency, so the checks are plain code; the std/test",
+      "// suite is the shape once a project declares the standard library.",
       "fn main() -> i32 {",
-      "  let s = test.suiteNew();",
-      '  let s = test.eqI32(s, "smoke", 4, 2 + 2);',
-      "  if test.failed(s) {",
-      "    println(test.report(s));",
+      "  if 2 + 2 != 4 {",
+      '    println("smoke: want 4, got a different sum");',
+      "    return 1;",
       "  }",
-      "  test.exitCode(s)",
+      "  0",
       "}",
       "",
     ].join("\n"),
@@ -1970,18 +1951,22 @@ export function scaffoldLibFiles(projectName: string): Record<string, string> {
       `// title: ${projectName} — the scaffold's test suite`,
       "",
       importLine,
-      'import "std/test";',
       "",
-      "// The suite records every check, and main returns its exit code — 0 only",
-      "// when every check passed. Expectations live in code, never in comments.",
+      "// The suite's verdict is its run's exit code — 0 only when every",
+      "// check passed, 1 with the failures printed when one did not.",
+      "// Expectations live in code, never in comments. This scaffold declares",
+      "// no dependency, so the checks are plain code; the std/test suite is",
+      "// the shape once the project declares the standard library.",
       "fn main() -> i32 {",
-      "  let s = test.suiteNew();",
-      `  let s = test.eqI32(s, "twice", 42, ${moduleQual}.twice(21));`,
-      `  let s = test.eqStr(s, "greet", "hello, world!", ${moduleQual}.greet("world"));`,
-      "  if test.failed(s) {",
-      "    println(test.report(s));",
+      `  if ${moduleQual}.twice(21) != 42 {`,
+      '    println("twice: want 42");',
+      "    return 1;",
       "  }",
-      "  test.exitCode(s)",
+      `  if ${moduleQual}.greet("world") != "hello, world!" {`,
+      '    println("greet: want the greeting");',
+      "    return 1;",
+      "  }",
+      "  0",
       "}",
       "",
     ].join("\n"),
@@ -2004,7 +1989,7 @@ export function scaffoldLibFiles(projectName: string): Record<string, string> {
       "",
       "A rho library: `src/" + projectName + '.rho` is the public module — its `pub fn`s are the',
       "wasm exports the artifact set ships — and `src/" + projectName + ".test.rho` holds the",
-      "std/test suite. There is no `main`: a library exports functions, it does not",
+      "test suite. There is no `main`: a library exports functions, it does not",
       "run, so `rho test` and `rho build --lib` are its commands (`rho run` is for",
       "programs).",
       "",

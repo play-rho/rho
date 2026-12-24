@@ -16,8 +16,9 @@
  * found above it supplies the mode-resolved `[build]` emit options (the
  * mode-mapped `[profiles.<mode>]` table layered over it), the `[web]` glue
  * configuration and the `[dependencies]` scope graph; without one the file
- * compiles as a single-file program with the builtin `std` dependency, so
- * `import "std/json";` works the same way it does under `rho run`. The
+ * compiles as a single-file program with no dependencies — an import of a
+ * package needs the rho.toml that declares it (an undeclared std import
+ * names the cure). The
  * host's mode decides debug: the register keys on NODE_ENV
  * ("production" → release, "development" → dev; unset — this is a run path —
  * dev, the signal says so), with `rhoRegister({ mode })` and
@@ -52,7 +53,7 @@ import { compileProject } from "@play-rho/compiler";
 import {
   embedGlueModule,
   lineStartsOf,
-  refusingStdResolver,
+  resolverWithStdCure,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
   rhoHostContextForFile,
@@ -98,14 +99,6 @@ export interface RegisterOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std dependency: `true` (the default) registers the builtin — the
-   * npm-installed `@play-rho/std` above the project wins over the std the
-   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
-   * entry wins over both. `false` removes the builtin AND refuses `import
-   * "std/…"` with an error naming the setting.
-   */
-  std?: boolean;
-  /**
    * The wasm feature tiers the compiles declare (the compiler's
    * `build.features` spelling): an omitted tier is rejected at its use
    * sites over the manifest's `[build] features`, like a CLI flag. Absent,
@@ -144,23 +137,16 @@ export interface RhoHooks {
 /**
  * Build the hook pair for one options object. Unknown keys are refused by
  * name — a misspelled option must not silently fall back to defaults, the
- * same law every rho tool applies to its config. The removed spellings are
- * refused with their cure named (the `stdRoot` spelling is refused).
+ * same law every rho tool applies to its config.
  */
 export function makeHooks(options: RegisterOptions = {}): RhoHooks {
   if (typeof options !== "object" || options === null) {
     throw new Error(`rhoRegister options must be an object, found ${typeof options}`);
   }
   for (const key of Object.keys(options)) {
-    if (key === "stdRoot") {
+    if (!["externs", "config", "mode", "debug", "features", "define", "strict"].includes(key)) {
       throw new Error(
-        "unknown rhoRegister option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by a path " +
-          "dependency in rho.toml); pass rhoRegister({ std: false }) to compile without std",
-      );
-    }
-    if (!["externs", "config", "mode", "debug", "std", "features", "define", "strict"].includes(key)) {
-      throw new Error(
-        `unknown rhoRegister option '${key}' — known keys: externs, config, mode, debug, std, features, define, strict`,
+        `unknown rhoRegister option '${key}' — known keys: externs, config, mode, debug, features, define, strict`,
       );
     }
   }
@@ -177,9 +163,6 @@ export function makeHooks(options: RegisterOptions = {}): RhoHooks {
     options.debug !== "full"
   ) {
     throw new Error(`rhoRegister option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`);
-  }
-  if (options.std !== undefined && typeof options.std !== "boolean") {
-    throw new Error(`rhoRegister option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   if (options.define !== undefined) {
     if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
@@ -302,8 +285,6 @@ function loadHook(
       modeDecision,
       ...(options.config !== undefined ? { config: options.config } : {}),
       ...(options.debug !== undefined ? { debug: options.debug } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoRegister({ std: false })",
       alwaysLogDecision: true,
       ...(options.features !== undefined ? { features: options.features } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
@@ -315,14 +296,9 @@ function loadHook(
     const disk = rhoDiskResolver();
     const project = compileProject(source, {
       path: file,
-      // std: false refuses a std import naming the setting, before the
-      // compiler can report a bare unresolved import — the host's own
-      // option spelling, or the manifest's `[dependencies] std = false`
-      // key when the manifest removed std.
-      resolve:
-        options.std === false || hostContext.stdRefusal !== undefined
-          ? refusingStdResolver(hostContext.stdRefusal ?? "rhoRegister({ std: false })", disk)
-          : disk,
+      // An undeclared std import names the declaration and install steps,
+      // before the compiler can report a bare unresolved import.
+      resolve: resolverWithStdCure(projectOptions?.scopes, disk),
       ...projectOptions,
     });
     if (!project.result.ok || project.result.wasm === undefined) {

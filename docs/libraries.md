@@ -63,24 +63,32 @@ pub fn greet(name: string) -> string {
 ```
 
 The suite beside it holds the surface to its values, the way every rho
-program's tests do:
+program's tests do. The scaffold declares no dependency, so its checks are
+plain code; once a project declares the standard library
+(`std = { package = "@play-rho/std", version = "^0.1.0" }` in
+`[dependencies]`, installed with `npm install @play-rho/std`), the std/test
+suite is the shape:
 
 ```rho
 // title: sample — the scaffold's test suite
 
 import "sample";
-import "std/test";
 
-// The suite records every check, and main returns its exit code — 0 only
-// when every check passed. Expectations live in code, never in comments.
+// The suite's verdict is its run's exit code — 0 only when every
+// check passed, 1 with the failures printed when one did not.
+// Expectations live in code, never in comments. This scaffold declares
+// no dependency, so the checks are plain code; the std/test suite is
+// the shape once the project declares the standard library.
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "twice", 42, sample.twice(21));
-  let s = test.eqStr(s, "greet", "hello, world!", sample.greet("world"));
-  if test.failed(s) {
-    println(test.report(s));
+  if sample.twice(21) != 42 {
+    println("twice: want 42");
+    return 1;
   }
-  test.exitCode(s)
+  if sample.greet("world") != "hello, world!" {
+    println("greet: want the greeting");
+    return 1;
+  }
+  0
 }
 ```
 

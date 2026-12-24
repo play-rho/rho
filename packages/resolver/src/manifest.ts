@@ -138,27 +138,23 @@ export interface ParsedDependency {
  * error names it); `dir` is the manifest's directory, against which path
  * dependencies resolve.
  *
- * `std = false` (the removal spelling) comes back in `stdDisabled`, apart
- * from the table: it names no dependency, so it never rides `dependencies`.
  */
 export function parseDependenciesGrammar(
   displayPath: string,
   dir: string,
   table: Record<string, unknown>,
-): { dependencies: ParsedDependency[]; stdDisabled: boolean } {
+): ParsedDependency[] {
   const deps: ParsedDependency[] = [];
-  let stdDisabled = false;
   for (const key of Object.keys(table)) {
     const value = table[key];
-    if (key === "std" && value === false) {
-      // The removal spelling. Recorded apart; no dependency entry exists for
-      // it, so the dependency walk and every std-routed lookup see nothing.
-      stdDisabled = true;
-      continue;
-    }
-    if (key === "std" && value === true) {
+    if (typeof value === "boolean") {
+      // A dependency entry spells a path or a package; `true` and `false`
+      // name no dependency root, so neither is a spelling. The standard
+      // library is no exception: a project that imports it declares the
+      // entry (an npm package or a vendored path), a project that does not
+      // simply omits it — no host injects it.
       throw new ManifestError(
-        `${displayPath}: dependency 'std' must be a quoted relative path, an { npm = "..." } table, or false — 'std = true' spells nothing: drop the entry to keep the builtin std, spell a path to replace it, or spell 'std = false' to remove it`,
+        `${displayPath}: dependency '${key}' must be a quoted relative path or a table spelling ('${key}' = { npm = "..." }, or '${key}' = { package = "...", version = "..." }) — '${key} = ${value}' names no dependency root: spell the path or package the route resolves under, or drop the entry`,
       );
     }
     if (!NAME_PATTERN.test(key) && !SCOPED_NAME_PATTERN.test(key)) {
@@ -182,7 +178,7 @@ export function parseDependenciesGrammar(
     }
     deps.push(parseRegistryDependency(displayPath, key, value as Record<string, unknown>));
   }
-  return { dependencies: deps, stdDisabled };
+  return deps;
 }
 
 /** The path spelling: a bare relative path, resolved against the manifest's directory. */
@@ -347,8 +343,6 @@ export interface AuthoringManifest {
   pkg: AuthoringPackage;
   /** The `[dependencies]` table, in manifest order. */
   dependencies: ParsedDependency[];
-  /** The `[dependencies] std = false` removal spelling, apart from the table. */
-  stdDisabled: boolean;
 }
 
 /**
@@ -434,17 +428,14 @@ export function loadAuthoringManifest(filePath: string): AuthoringManifest {
   }
 
   let dependencies: ParsedDependency[] = [];
-  let stdDisabled = false;
   const rawDependencies = root["dependencies"];
   if (rawDependencies !== undefined) {
     if (typeof rawDependencies !== "object" || rawDependencies === null || Array.isArray(rawDependencies)) {
       throw new ManifestError(`${display}: '[dependencies]' must be a table`);
     }
-    const parsedTable = parseDependenciesGrammar(display, dir, rawDependencies as Record<string, unknown>);
-    dependencies = parsedTable.dependencies;
-    stdDisabled = parsedTable.stdDisabled;
+    dependencies = parseDependenciesGrammar(display, dir, rawDependencies as Record<string, unknown>);
   }
-  return { dir, filePath, pkg, dependencies, stdDisabled };
+  return { dir, filePath, pkg, dependencies };
 }
 
 /** The entry's lexical laws: a `.rho` path inside the project, relative to rho.toml. */

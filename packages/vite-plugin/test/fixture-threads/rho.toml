@@ -7,3 +7,6 @@ version = "0.1.0"
 
 [build]
 features = ["threads"]
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

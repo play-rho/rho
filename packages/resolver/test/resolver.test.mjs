@@ -45,7 +45,7 @@ function dirname(p) {
 
 describe("the authoring grammar", () => {
   it("parses the three dependency spellings", () => {
-    const { dependencies, stdDisabled } = parseDependenciesGrammar("rho.toml", "/proj", {
+    const dependencies = parseDependenciesGrammar("rho.toml", "/proj", {
       std: { package: "@play-rho/std", version: "^0.1.0" },
       words: { version: "^4.0.0" },
       geom: "vendor/geom",
@@ -58,7 +58,6 @@ describe("the authoring grammar", () => {
         ["geom", "path", undefined, undefined, "vendor/geom"],
       ],
     );
-    assert.equal(stdDisabled, false);
   });
 
   it("keeps the package defaulting to the route, and the npm spelling naming both", () => {
@@ -72,13 +71,16 @@ describe("the authoring grammar", () => {
     assert.equal(dependencies[1].route, "graphics");
   });
 
-  it("records the std removal apart from the table", () => {
-    const { stdDisabled, dependencies } = parseDependenciesGrammar("rho.toml", "/proj", {
-      std: false,
-      geom: "vendor/geom",
-    });
-    assert.equal(stdDisabled, true);
-    assert.deepEqual(dependencies.map((d) => d.route), ["geom"]);
+  it("refuses a boolean dependency value: an entry names a dependency root or it drops", () => {
+    for (const value of [false, true]) {
+      assert.throws(
+        () => parseDependenciesGrammar("rho.toml", "/proj", { std: value, geom: "vendor/geom" }),
+        (err) =>
+          err instanceof ManifestError &&
+          /names no dependency root/.test(err.message) &&
+          /spell the path or package the route resolves under, or drop the entry/.test(err.message),
+      );
+    }
   });
 
   it("refuses a scoped key in the route grammar with the package fix", () => {
@@ -165,7 +167,6 @@ describe("the authoring grammar", () => {
       assert.equal(manifest.pkg.source, "rho");
       assert.equal(manifest.pkg.entry, "rho/main.rho");
       assert.deepEqual(manifest.dependencies.map((d) => d.route), ["geom"]);
-      assert.equal(manifest.stdDisabled, false);
     }));
 });
 

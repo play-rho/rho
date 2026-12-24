@@ -170,7 +170,7 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   const stdScopes = [
     {
       dir: dirname(stdDir),
-      dependencies: [{ name: "std", root: stdDir, builtin: true }],
+      dependencies: [{ name: "std", root: stdDir }],
     },
   ];
   const stdProjectWasm = (source: string): Uint8Array => {

@@ -43,8 +43,9 @@
  * A `rho.toml` above the source shapes the build exactly as it shapes
  * `rho build`: the mode-resolved `[build]` emit options (the mode-mapped
  * `[profiles.<mode>]` table layered over it), the `[web]` per-export glue
- * configuration, and the `[dependencies]` graph (`import "std/json";` works
- * with no manifest at all — the builtin `std` dependency every host
+ * configuration, and the `[dependencies]` graph (a package import — the
+ * standard library included — routes through the table the manifest
+ * declares; the toolchain injects nothing, and a host compiling
  * registers). The host's mode decides debug: esbuild keys on
  * NODE_ENV ("production" → release, "development" → dev, unset — this is a
  * build tool — release, the signal says so); an explicit
@@ -85,7 +86,7 @@ import {
   rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
   rhoModuleSurface,
-  refusingStdResolver,
+  resolverWithStdCure,
   RhoEmbedError,
   writeModuleDeclarations,
   writeStandaloneDeclarations,
@@ -139,15 +140,6 @@ export interface RhoEsbuildPluginOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std dependency: `true` (the default) registers the builtin — the
-   * npm-installed `@play-rho/std` above the project wins over the std the
-   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
-   * entry wins over both. `false` removes the builtin AND refuses `import
-   * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot` option).
-   */
-  std?: boolean;
-  /**
    * The wasm feature tiers the build declares, spelled exactly — the
    * generalization of the old `simd` option. The list is handed to the
    * compiler as `build.features`: omitting `"simd"` rejects every SIMD call
@@ -198,7 +190,7 @@ export interface RhoEsbuildPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "simd", "link", "define", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -229,12 +221,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
   // Unknown keys are refused by name; the removed spellings are refused
   // with their cure named (the `stdRoot` spelling is refused).
   for (const key of Object.keys(options)) {
-    if (key === "stdRoot") {
-      throw new Error(
-        "unknown rhoEsbuildPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by " +
-          "a path dependency in rho.toml); pass rhoEsbuildPlugin({ std: false }) to compile without std",
-      );
-    }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoEsbuildPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
     }
@@ -253,9 +239,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
     throw new Error(
       `rhoEsbuildPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`,
     );
-  }
-  if (options.std !== undefined && typeof options.std !== "boolean") {
-    throw new Error(`rhoEsbuildPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   if (options.define !== undefined) {
     if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
@@ -324,8 +307,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             host: "esbuild",
             mode: modeDecision.mode,
             ...(options.config !== undefined ? { config: options.config } : {}),
-            ...(options.std !== undefined ? { std: options.std } : {}),
-            stdSetting: "rhoEsbuildPlugin({ std: false })",
             ...(options.features !== undefined ? { features: options.features } : {}),
             ...(options.define !== undefined ? { define: options.define } : {}),
             generator: "@play-rho/esbuild-plugin",
@@ -381,8 +362,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             modeDecision,
             ...(options.config !== undefined ? { config: options.config } : {}),
             ...(options.debug !== undefined ? { debug: options.debug } : {}),
-            ...(options.std !== undefined ? { std: options.std } : {}),
-            stdSetting: "rhoEsbuildPlugin({ std: false })",
             alwaysLogDecision: true,
             ...(options.features !== undefined ? { features: options.features } : {}),
             ...(options.simd !== undefined ? { simd: options.simd } : {}),
@@ -397,7 +376,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           let failure: { diagnostics: Diagnostic[]; modules: ProjectModuleInfo[] } | undefined;
           // The shared compile cache: a warm session answers this import
           // from `.rho-cache/` (the identity inputs — source, manifest,
-          // mode, resolved build, std setting — unchanged, every recorded
+          // mode, resolved build — unchanged, every recorded
           // input re-hashed), a miss compiles and records.
           // The source map (the item's DevTools layer): every compile
           // carries one unless the option opted out — the build options gain
@@ -422,7 +401,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             manifestText: manifestTextOf(context.manifestPath),
             mode: modeDecision.mode,
             build: buildOptions,
-            stdDisabled: options.std === false || context.stdRefusal !== undefined,
             compile: () => {
               const disk = rhoDiskResolver();
               const project = compileProject(source, {
@@ -436,15 +414,11 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                   }
                   return cache;
                 })(),
-                // std: false refuses a std import naming the setting, before
-                // the compiler can report a bare unresolved import — the
-                // host's own option spelling, or the manifest's
-                // `[dependencies] std = false` key when the manifest removed
-                // std.
-                resolve:
-                  options.std === false || context.stdRefusal !== undefined
-                    ? refusingStdResolver(context.stdRefusal ?? "rhoEsbuildPlugin({ std: false })", disk)
-                    : disk,
+                // An undeclared std import names the declaration and
+                // install steps, before the compiler can report a bare
+                // unresolved import; a declared std route resolves under
+                // its dependency root like any other.
+                resolve: resolverWithStdCure(context.projectOptions.scopes, disk),
                 ...context.projectOptions,
               });
               if (!project.result.ok || project.result.wasm === undefined) {
