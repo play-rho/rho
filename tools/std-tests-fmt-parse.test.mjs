@@ -643,6 +643,19 @@ gatedDescribe("std/parse integers", () => {
       "err integer out of range@18", // 20 nines: the 19th crossed, 20th unexamined
       "err integer out of range@18", // 20 nines + 'x': range error before the junk
       "err integer out of range@9", // "21474836480": the trailing 0 never scanned
+      // The radix-16 prefix rides a sign; radix 10 never takes one (the
+      // 'x' is an invalid digit there).
+      "ok 255", // "+0xff": sign, prefix, digits
+      "ok -16", // "-0x10"
+      "err no digits@3", // "-0x": the prefix consumed, nothing behind it
+      "err invalid digit@1", // "0x10" in radix 10: the 'x' is junk
+      // One past each hex boundary through the sign: the crossing digit
+      // is named, and the digit(s) after it are never examined (both
+      // 2^63 spellings stop at their 16th digit, the trailing '1' unread).
+      "err integer out of range@16", // "+8000000000000000": the 16th digit
+      "err integer out of range@16", // "+8000000000000001": the 16th digit
+      "err integer out of range@16", // "-8000000000000001": the '1' crossed
+      "ok 2147483647", // "+7fffffff": hex i32.MAX via the sign
       "",
     ]);
   });
@@ -662,6 +675,10 @@ const PARSE_F64_CASES = [
   " 1", "1 ", "abc", "1x", "", "-", "123456789012345678901234567890.1234567890123456789e-50",
   "3.141592653589793238462643383279502884197169399375105820974944592307816406286",
   "100000e5",
+  // The exponent's case and explicit-sign spellings, the all-zeros
+  // fraction with its sign, and the huge-exponent clamp.
+  "1E5", "-1.5E-3", "1e+5", "0E0", ".0", "-.0",
+  "1e12345678", "-1e12345678", "1e-12345678", "1e-999999999",
 ];
 // Cases where JS parseFloat would parse a PREFIX but std/parse is strict
 // (the whole string must be the literal): the driver must report an error.

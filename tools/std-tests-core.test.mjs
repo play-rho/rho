@@ -1215,6 +1215,178 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "ms4={\"solo\":7}",
       "ms5={\"a\":3}",
       "ms6=319 154 0 30",
+      // Raw UTF-8 pass-through (the scan's law: bytes >= 0x20 ride the
+      // document unvalidated, DEL 0x7F included), the \u00xx re-escape
+      // spellings with their lower-case hex, and \/ decoding to a raw
+      // slash the serializer emits unescaped.
+      "u1=\"\\xc3\\xa9\\xf0\\x9f\\x98\\x80\"",
+      "u2=\"\\x7f\"",
+      "u3=\"\\u0001\\u000b\\u001f\"",
+      "u4=\"/\"",
+      // Number grammar edges: the exponent's uppercase E and explicit
+      // plus, the rejected '+' starts, the whole non-JSON literal words,
+      // the float spelling of negative zero, and the exponent clamp.
+      "n27=100",
+      "n28=0.0025",
+      "n29=100",
+      "n30=ERR unexpected character@0", // "+1": '+' starts no value
+      "n31=ERR expected a digit after '.'@2",
+      "n32=ERR unexpected character@5", // {"a":+1}
+      "n33=ERR unexpected character@0", // NaN is not a JSON literal
+      "n34=ERR unexpected character@0", // Infinity is not a JSON literal
+      "n35=-0",
+      "n36=1e999",
+      "n37=0",
+      // Equality edges: signed zeros compare equal across the numeric
+      // pair, exact i64 magnitudes past 2^53 stay distinct.
+      "q6=true",
+      "q7=true",
+      "q8=false",
+      // Keys sort by BYTES: 'Z' (0x5A) before 'a' (0x61) before é.
+      "ks1={\"Z\":2,\"a\":3,\"\\xc3\\xa9\":1}",
+      // Objects nest deep without the call stack too: parse, depth and
+      // serialize all walk explicit stacks, and serialize∘parse is the
+      // fixed point at 10,000 object levels.
+      "deepObj1=10001",
+      "deepObj2=true",
+      // The builder: obj sorts into a new array, obj never merges (the
+      // duplicate rides its array order), serializeText answers the
+      // canonical text, and a hand-built Str with non-UTF-8 bytes keeps
+      // its bytes through serialize while asText answers None (the
+      // empty serializeText answer is that decode guard).
+      "b1={\"a\":\"w\",\"m\":2.5,\"z\":1}",
+      "b2={\"k\":1,\"k\":2}",
+      "b3=none",
+      "b4=",
+      "b5=\"\\xff\\xfe\"",
+      // parseAs: parse and the synthesized decode in one call; a decode
+      // miss names the member and answers pos -1 (no document offsets).
+      "pa1=34",
+      "pa2=field 'y': missing@-1",
+      // Container tails: a comma with no value behind it, in both shapes.
+      "e15=ERR unexpected character@5",
+      "e16=ERR unexpected character@3",
+      "",
+    ]);
+  });
+
+  // ------------------------------------------------------------ base64 + hex --
+  //
+  // The two strict text codecs: RFC 4648 vectors and padding shapes,
+  // every rejection at its documented position (length before characters,
+  // strict alphabet, strict padding shape, canonical-form trailing
+  // bits), decodeToStr's ASCII ceiling, hex's case law and word
+  // spellings, and the round trips over edge corpora up to all 256 byte
+  // values.
+
+  it("driver: base64's RFC 4648 law — vectors, padding, canonical bits, positioned rejections, ASCII ceiling, round trips", async () => {
+    const out = await driverLines("base64_hex_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      // The RFC 4648 section 10 vectors, one per padding shape.
+      "v0=[]",
+      "v1=Zg==",
+      "v2=Zm8=",
+      "v3=Zm9v",
+      "v4=Zm9vYg==",
+      "v5=Zm9vYmE=",
+      "v6=Zm9vYmFy",
+      "v7=SGVsbG8sIHJobyE=",
+      // Boundary bytes: all-zero, all-ones, the '+'/'/' spellings.
+      "v8=AA==",
+      "v9=/w==",
+      "v10=AP8=",
+      "v11=+++/",
+      "v12=AAAA",
+      // The vectors ride back; the empty input round trips both ways.
+      "d1=ok(1)f",
+      "d2=ok(6)foobar",
+      "d3=ok(0)",
+      "d4=ok(1)\\xff",
+      "d5=ok(3)\\xfb\\xef\\xbf",
+      // Length first ("Zm9" at the count, a 7- and a 13-character input
+      // at theirs — even a stray space fails the length law before any
+      // character is looked at), then '=' off the final one-or-two
+      // positions of the final group (at the '=' itself, at the data
+      // character that follows padding, at a pad run that cannot make a
+      // group, at a leading '=', at padding carried into an earlier
+      // group), then the URL-safe alphabet and whitespace, then the
+      // canonical-form law: the unused bits of the final group's last
+      // data character must be zero, named at that character.
+      "x1=err invalid base64 length@3",
+      "x2=err invalid base64 length@7",
+      "x3=err invalid character@1",
+      "x4=err invalid character@3",
+      "x5=err invalid character@1",
+      "x6=err invalid character@0",
+      "x7=err invalid character@2",
+      "x8=err non-canonical trailing bits@1",
+      "x9=err non-canonical trailing bits@2",
+      "x10=err invalid character@3",
+      "x11=err invalid character@3",
+      "x12=err invalid base64 length@5",
+      "x13=err invalid base64 length@13",
+      // decodeToStr: text rides through, a byte >= 0x80 refuses at its
+      // own index, the empty input answers the empty text.
+      "t1=ok[foobar]",
+      "t2=err non-ascii content@0",
+      "t3=err non-ascii content@1",
+      "t4=ok[]",
+      // Round trips: the edge corpus (NUL, controls, DEL, high bytes,
+      // the '+'/'/' producers, all-ones) and all 256 byte values through
+      // both codecs, both hex cases.
+      "rt1=ok true",
+      "rt2=ok true",
+      "rt3=ok true",
+      "rt4=ok true",
+      // Hex: case is the encoder's choice, the decoder reads either
+      // mixed freely; the string flavor hexes the UTF-8 bytes.
+      "h1=[]",
+      "h2=00ff",
+      "h3=00FF",
+      "h4=0ff0",
+      "h5=72686f",
+      "h6=c3a9",
+      "h7=ok(2)fo",
+      "h8=ok(1)\\xff",
+      "h9=ok(3)\\x00\\xff\\x10",
+      "h10=ok(3)\\xab\\xcd\\xef",
+      // Strict: odd length at the count where the missing digit would
+      // sit (before any character is looked at), a non-hex digit at its
+      // index, no prefixes, no whitespace.
+      "hx1=err odd length@3",
+      "hx2=err invalid hex digit@1",
+      "hx3=err invalid hex digit@0",
+      "hx4=err odd length@3",
+      "hx5=err invalid hex digit@1",
+      "hx6=err odd length@3",
+      "rt5=ok true",
+      "rt6=ok(4)\\xff\\x0a\\x10\\xff",
+      // The word spellings: the unsigned pattern (a negative i32/i64 is
+      // its two's-complement bits), digits a floor never a cap (the
+      // pattern's own width when wider; zero or negative never pads),
+      // the answer never empty (zero is "0" or its pad).
+      "w1=00000000",
+      "w2=0",
+      "w3=DE00",
+      "w4=02",
+      "w5=1f600",
+      "w6=ffffffff",
+      "w7=ffffffff",
+      "w8=12345678",
+      "w9=f000000",
+      "w10=10",
+      "w11=10",
+      "w12=ffffffffffffffff",
+      "w13=ffffffffffffffff",
+      "w14=0000000000000000",
+      "w15=1234",
+      "w16=8000000000000000",
+      "w17=7FFFFFFFFFFFFFFF",
+      // The digit tables at every documented boundary: the characters
+      // either side of each accepted range answer -1.
+      "g1=-1 0 9 -1 -1 10 15 -1 -1 10 15 -1 -1",
+      "g2=0 9 a f A F",
+      "g3=g G / /",
       "",
     ]);
   });
