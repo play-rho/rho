@@ -8,6 +8,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The dynamic surface's leaf conversion** (item 132's last slice) —
+  the fallible cast `d as? T` to a boundary leaf (the scalars i32, i64,
+  f32, f64, byte, bool, char, plus string and Bytes) answers
+  `Result[T, JsError]`: one `dynamic.as.<T>` door per leaf shape, the
+  section row spelling the auto `Result` composite and the throws cell,
+  the bridge arm applying the throws wrapper's own discipline verbatim
+  (`checkV` validates the host value as the leaf before anything
+  allocates, the catch builds the Err arm's two facts — constructor
+  name, message text — through the same walk's `buildV`, the module
+  owns the tree from the return). The security review's F11 closes with
+  it: the first cut's corruption (allocator OOB under the Err-arm
+  build, stranded live objects, an id word zeroed) rode the dirty
+  tree's unrecorded changes beyond the door — the record's
+  re-derivation holds under the same battery extended to the
+  conversion (200 seeds, both arms in varied order, fresh instances,
+  zero live after every call; 900+ door calls, the leaf law's arm per
+  shape), and the door lands with the law pinned. Beside it, the set
+  door's scalar value now binds its slot word (a set of a number
+  crashed with a ReferenceError — `t0[t1] = t2` with no `t2`; the
+  fuzz's set legs pin numbers, bools and i64s beside the pinned
+  strings). Every other cast spelling off a dynamic refuses with the
+  surface voice naming the leaf set (E0202); a cast off anything else
+  keeps its own law. Suites: compiler dynamic 13/0, web-dynamic
+  recorded-host 14/0 (the Ok/Err conversion legs and the
+  twenty-five-tree loop leg new), boundary-fuzz 21/0 (the
+  leaf-conversion leg new), capabilities and abi-conformance green at
+  the same build.
+
+- **The dynamic doors' rho values cross out as keepable JS iterables**
+  (item 132's JS-iterables slice) — the rich rho values the module sends
+  through the dynamic surface (a set's value, a call's arguments) and the
+  values an export returns cross as values the host KEEPS: Bytes and the
+  typed scalar arrays answer fresh copies (the codec's `readBytes` gains
+  the `"view"`/`"copy"` mode pair — the live borrow a plain import
+  wrapper hands over stays read-for-the-call-only; the doors and a
+  callback's Bytes answer read as copies, because a stored value outlives
+  the call and module memory never backs it — a borrow in that position
+  read freed, reused bytes as data, a `[7, 8, 9]` array answering
+  `[0, 4124, 0]` after later calls re-tenanted its block), the composites
+  ride the element walk's own deep copy, and every iteration-law kind
+  arrives in the face JS's own protocols iterate (typed arrays, arrays,
+  strings, Maps, Sets — a JS consumer's `for...of` walks a rho array,
+  Bytes, string, Map or Set held past the crossing). Pinned:
+  `packages/cli/test/web-dynamic.test.mjs`'s three new legs (the stored
+  collections surviving a 200-round churn, the call argument, the export
+  faces), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+  copies intact across interleaved free-and-reuse), the codec suite's
+  copy-mode pin, and `packages/cli/test/web-closures.test.mjs`'s
+  Bytes-answer leg (the wrapper frees the result block as the answer
+  crosses — the held copy reads its own bytes after the churn). The
+  security review's dynamic section states the keepable-value law.
+
 - **The isolated npm-library consumer gate and the third-party library
   publish story** (item 136) — `tools/isolated-consumer.test.mjs`, the
   consumer proof with no repository resolution anywhere in it: the
@@ -1685,9 +1737,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   loop binds the iterator once, pulls one `{ value, done }` wrapper per
   step, ends on its done flag, and the loop variable is the yielded
   element held opaque — no index binding, no destructure, no zip form
-  beside it. The doors keep the leaf read closed still — a cast off a
-  dynamic refuses with the surface voice, the leaf conversion and rho
-  values exposed as JS iterables the remaining slices — and the checker
+  beside it. The leaf read is open now — the fallible cast `d as? T` to a
+  boundary leaf converts through the `dynamic.as.<T>` door (the next
+  bullet), and every other cast spelling refuses with the surface
+  voice — and the checker
   holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section

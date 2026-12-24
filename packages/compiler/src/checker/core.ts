@@ -329,6 +329,8 @@ export class Checker {
   readonly handleCalls = new Map<CallExpr, string>();
   /** An extern class getter read (`el.text`) resolved to its fn name. */
   readonly handlePropReads = new Map<FieldExpr, string>();
+  /** A dynamic leaf-conversion cast (`d as? T`) resolved to its door's fn name. */
+  readonly dynamicAsCasts = new Map<CastExpr, string>();
   /** An extern class setter write (`el.text = v`) resolved to its fn name. */
   readonly handlePropWrites = new Map<AssignStmt, string>();
   /**
@@ -1621,6 +1623,9 @@ export interface Checker {
   // The builtin dynamic surface, declared for the mixin composition.
   checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType;
   mintDynamicLoopDoors(span: Span): void;
+  // The leaf conversion's cast arm (`d as? T`), declared for the mixin composition.
+  dynamicAsLeaf(targetType: RhoType): RhoType | undefined;
+  checkDynamicAsDoor(expr: CastExpr, recvType: HandleType, targetType: RhoType): RhoType;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
   runComptimeEvals(): void;

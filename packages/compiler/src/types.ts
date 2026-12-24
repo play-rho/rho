@@ -1785,7 +1785,9 @@ export class TypeContext {
    * can tell apart without parsing anything else. A compiler-provided heap
    * struct materialized on first need (the TrapInfo law): the ordinary
    * layout, tag, disposal walk and Show machinery a user struct gets. Only
-   * a throws-marked extern's `Result` Err arm names it; nothing else can.
+   * a throws-marked extern's `Result` Err arm and the dynamic surface's
+   * leaf-conversion door name it — the two arms the boundary's catch law
+   * builds itself.
    */
   getOrCreateJsError(): StructType {
     const existing = this.named.get("JsError");

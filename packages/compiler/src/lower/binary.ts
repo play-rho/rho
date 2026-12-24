@@ -1035,6 +1035,28 @@ return class extends Base {
 
   /** `expr as T`: evaluate the operand, then convert it into `dst`. */
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void {
+    // The dynamic leaf conversion (`d as? T`): the checker resolved it to
+    // the `dynamic.as.<T>` door. The receiver borrows exactly like a
+    // method call's (the bridge only reads the shell's id word), the
+    // argument list is the receiver alone, and the Result[T, JsError]
+    // answer enters owned — the ordinary call's RC law drops the tree at
+    // the binding's scope end.
+    const asDoor = this.check.dynamicAsCasts.get(expr);
+    if (asDoor !== undefined) {
+      const recvArg = this.evalBorrowedReceiver(expr.expr);
+      let recv = recvArg;
+      if (recv === undefined) {
+        const recvTemp = this.newTemp(this.typeOf(expr.expr), "asRecv");
+        this.evalExpr(expr.expr, recvTemp);
+        recv = recvTemp.index;
+      }
+      if (dst !== undefined && dst.wasm !== "none") {
+        this.emit({ k: "call", dst: dst.index, func: asDoor, args: [recv], borrowArgs: true, span: expr.span });
+      } else {
+        this.emit({ k: "call", func: asDoor, args: [recv], borrowArgs: true, span: expr.span });
+      }
+      return;
+    }
     // A conversion the project provides (`impl From[S] for T` for `as`,
     // `impl TryFrom[S] for T` answering `Result[T, E]` for `as?`): the plain
     // call the impl's method is, the operand its one argument. The RC
