@@ -1291,12 +1291,7 @@ fn main() -> i32 {
     "0.10\n-12.500\n170141183460469231731687303715884105727\n",
     exDecimalToDecimalString(),
   );
-  check(
-    s,
-    "decimal.Dec.fmtParts",
-    "EUR -1,234,567.50\n[       42.00]\n",
-    exDecimalFmtParts(),
-  );
+  check(s, "decimal.Dec.fmtParts", "EUR -1,234,567.50\n[       42.00]\n", exDecimalFmtParts());
   check(s, "linalg.Vec2Dot", "25.0\n", exLinalgVec2Dot());
   check(s, "linalg.Vec2LengthSq", "25.0\n", exLinalgVec2LengthSq());
   check(s, "linalg.Vec2Length", "5.0\n", exLinalgVec2Length());
