@@ -22,6 +22,8 @@ import {
   reviveCheckResult,
   type CheckResult,
   type Diagnostic,
+  type ParsedModuleCache,
+  type ParsedModuleEntry,
   type ProjectCheck,
   type ProjectOptions,
   type ProjectScope,
@@ -82,6 +84,21 @@ export interface AnalysisIo {
    * text; `disk` carries the mtime the text was read at.
    */
   onServe: (path: string, serve: ServedEntry) => void;
+  /**
+   * The host's parsed-module supply (the compiler's `parsedModules` option):
+   * the per-session cache of imported units' parse results. The loader
+   * consults it before it parses and records its own fresh parses into it,
+   * so a unit whose text has not moved between analyses is re-checked but
+   * never re-lexed or re-parsed — the remaining per-keystroke cost after the
+   * CheckResult reuse below. The cache lives with the thread that runs the
+   * analyses (the worker's own, the inline server's own — never across the
+   * worker boundary, whose structured clone would flatten nothing the cache
+   * needs but whose objects the other thread could never reach); it is
+   * bounded (`createParsedModuleCache`'s capacity law) and the loader
+   * validates every entry against the served text, so a stale entry costs a
+   * fresh parse, never a wrong one. Absent: every unit parses fresh.
+   */
+  parsedModules?: ParsedModuleCache;
   /**
    * The cancellation checkpoint: the analysis abandons itself when this
    * throws (a superseding change landed, or the request that awaited this
@@ -166,6 +183,10 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
           ? { dependencyUnits: spec.dependencyUnits }
           : {}),
         ...(spec.target !== undefined ? { build: { target: spec.target } } : {}),
+        // The parsed-module supply: unchanged imports enter the check
+        // pre-parsed (validated against the served text by the loader), and
+        // the check's own fresh parses of moved units refill the cache.
+        ...(io.parsedModules !== undefined ? { parsedModules: io.parsedModules } : {}),
         // The open buffer is the lint target here too, matching the
         // single-file analysis below: the documentation and style lints
         // publish with the checker's own diagnostics.
@@ -268,6 +289,14 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       ...(spec.dependencyUnits !== undefined && spec.dependencyUnits.size > 0
         ? { dependencyUnits: spec.dependencyUnits }
         : {}),
+      // The supply rides the standalone call too: the reuse path below
+      // assembles from the project check and loads nothing, but a thrown
+      // check falls through to this call — its own load then feeds on the
+      // same cache the failed check filled, instead of re-parsing every
+      // unchanged import the project check had already parsed once.
+      ...(io.parsedModules !== undefined && !reuseProjectCheck
+        ? { parsedModules: io.parsedModules }
+        : {}),
       lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
       ...(reuseProjectCheck && projectCheck !== undefined ? { analysis: projectCheck.check } : {}),
     });
@@ -339,4 +368,49 @@ export function reviveAnalysisState(state: AnalysisDoc): AnalysisDoc {
     state.project.ctx = revived.ctx;
   }
   return state;
+}
+
+/**
+ * The parsed-module supply's capacity: the same bound every session cache
+ * here carries (the project file text cache, the directory listings, the
+ * analysis memo) — a big project's whole import closure fits many times
+ * over, and a hostile session evicts by insertion order instead of growing
+ * without one.
+ */
+export const PARSED_MODULE_CACHE_CAPACITY = 256;
+
+/**
+ * The bounded parsed-module cache the two analysis runners hold: one entry
+ * per display path (a re-parsed unit overwrites its own entry), insertion
+ * order evicting past the capacity — the same law the server's other caps
+ * spell. The entries are the loader's own objects, stored verbatim and
+ * never mutated (the loader hands a fresh parse over on exactly that law,
+ * and every consumed AST enters a run as a structural copy). `size` is the
+ * tests' and ops' observability over the bound; the compiler's
+ * `ParsedModuleCache` interface needs only the two verbs, so the extra
+ * member rides harmlessly.
+ */
+export function createParsedModuleCache(
+  capacity: number = PARSED_MODULE_CACHE_CAPACITY,
+): ParsedModuleCache & { readonly size: number } {
+  const entries = new Map<string, ParsedModuleEntry>();
+  return {
+    get(path: string): ParsedModuleEntry | undefined {
+      return entries.get(path);
+    },
+    put(path: string, entry: ParsedModuleEntry): void {
+      // Re-inserting moves the path to the end of the eviction order: the
+      // entry a keystroke just refreshed is the one still wanted.
+      entries.delete(path);
+      entries.set(path, entry);
+      while (entries.size > capacity) {
+        const oldest = entries.keys().next();
+        if (oldest.done) break;
+        entries.delete(oldest.value);
+      }
+    },
+    get size(): number {
+      return entries.size;
+    },
+  };
 }
