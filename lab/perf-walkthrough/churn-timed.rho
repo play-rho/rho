@@ -79,6 +79,6 @@ fn main() -> i32 {
     j += 1;
   }
   let t2 = clock.now();
-  println("slow half: ${clock.betweenMs(t0, t1)} ms, append half: ${clock.betweenMs(t1, t2)} ms");
+  println("slow half: ${t0.betweenMs(t1)} ms, append half: ${t1.betweenMs(t2)} ms");
   return 0;
 }

@@ -110,6 +110,55 @@ pub fn pow2(k: i32) -> f64 {
   out
 }
 
+/// 10^k as an exact f64 for 0 <= k <= 22 — every power in that window is a
+/// binary64 value (5^22 fits in the 53-bit significand), spelled as the
+/// literal table so a test can compare element for element. The float
+/// parsers' shared seam: fmt's, json's and parse's decimal fast paths all
+/// read this one table, the pow2 twin for the decimal base. Outside the
+/// exact window the answer walks in steps of ten, one rounding per step;
+/// exact integer powers of ten are a different domain (json's bignum digit
+/// packing keeps its own i64 helper) and this float table does not serve it.
+pub fn pow10(k: i32) -> f64 {
+  match k {
+    0 => 1.0,
+    1 => 10.0,
+    2 => 100.0,
+    3 => 1000.0,
+    4 => 10000.0,
+    5 => 100000.0,
+    6 => 1000000.0,
+    7 => 10000000.0,
+    8 => 100000000.0,
+    9 => 1000000000.0,
+    10 => 10000000000.0,
+    11 => 100000000000.0,
+    12 => 1000000000000.0,
+    13 => 10000000000000.0,
+    14 => 100000000000000.0,
+    15 => 1000000000000000.0,
+    16 => 10000000000000000.0,
+    17 => 100000000000000000.0,
+    18 => 1000000000000000000.0,
+    19 => 10000000000000000000.0,
+    20 => 100000000000000000000.0,
+    21 => 1000000000000000000000.0,
+    22 => 10000000000000000000000.0,
+    _ => {
+      let mut out = 1.0;
+      let mut left = k;
+      while left > 0 {
+        out = out * 10.0;
+        left -= 1;
+      }
+      while left < 0 {
+        out = out / 10.0;
+        left += 1;
+      }
+      out
+    },
+  }
+}
+
 /// The binary exponent of a POSITIVE finite `ax` (not NaN, not inf, not
 /// 0): the unique `e` with 2^e <= ax < 2^(e+1), exact by construction — a
 /// binary search over `[-1075, 1024]` against `pow2`'s exact table, so no

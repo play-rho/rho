@@ -236,134 +236,141 @@ pub fn ofDays(d: i64) -> Duration {
   mk(d * 86400i64, 0)
 }
 
-/// Whole pieces of size `unit` plus the remainder, floor semantics. Unit 0
-/// gives (0, d), never a trap.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/time";
-///
-/// fn main() -> i32 {
-///   // The canonical form keeps the sign in seconds alone: -1500 ms is
-///   // -2 s + 5e8 ns. divModBy splits with FLOOR semantics — the
-///   // remainder is always in [0, unit) — so -1.5 s is one 2 s piece
-///   // short, plus half a second.
-///   let d = time.ofMillis(0 - 1500);
-///   println("${d.seconds} ${d.nanos}");
-///   let parts = time.divModBy(d, 2);
-///   println("${parts.0} ${parts.1.seconds} ${parts.1.nanos}");
-///   0
-/// }
-/// ```
-///
-/// Prints `-2 500000000`, then `-1 0 500000000` — the sign lives in seconds alone.
-pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
-  if unit == 0 {
-    return (0, d);
+/// The duration's operations, methods on the value: the floor split
+/// (`divModBy`), the sign read (`isNegative`), the checked and saturating
+/// arithmetic pair (`addChecked`/`subChecked`/`addSat`), and the checked
+/// scalar multiply (`mulChecked`). Every method returns its argument's
+/// canonical form — 0 <= nanos < 1e9, the sign in seconds alone.
+impl Duration {
+  /// Whole pieces of size `unit` plus the remainder, floor semantics. Unit 0
+  /// gives (0, self), never a trap.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/time";
+  ///
+  /// fn main() -> i32 {
+  ///   // The canonical form keeps the sign in seconds alone: -1500 ms is
+  ///   // -2 s + 5e8 ns. divModBy splits with FLOOR semantics — the
+  ///   // remainder is always in [0, unit) — so -1.5 s is one 2 s piece
+  ///   // short, plus half a second.
+  ///   let d = time.ofMillis(0 - 1500);
+  ///   println("${d.seconds} ${d.nanos}");
+  ///   let parts = d.divModBy(2);
+  ///   println("${parts.0} ${parts.1.seconds} ${parts.1.nanos}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `-2 500000000`, then `-1 0 500000000` — the sign lives in seconds alone.
+  pub fn divModBy(self, unit: i64) -> (i64, Duration) {
+    if unit == 0 {
+      return (0, self);
+    }
+    let total = math.divFloor(self.seconds, unit);
+    (total, mk(self.seconds - total * unit, self.nanos))
   }
-  let total = math.divFloor(d.seconds, unit);
-  (total, mk(d.seconds - total * unit, d.nanos))
-}
 
-/// Is the duration negative (strictly before zero)? The canonical form
-/// keeps the sign in seconds alone — nanos are always 0..1e9-1 and never
-/// negative — so a zero-seconds duration with POSITIVE nanos (0s + 1ns,
-/// any sub-second positive span) is not negative, only one with negative
-/// seconds (or, for a non-canonical value a caller spelled by hand, zero
-/// seconds with negative nanos) is.
-pub fn isNegative(d: Duration) -> bool {
-  d.seconds < 0 || d.seconds == 0 && d.nanos < 0
-}
+  /// Is the duration negative (strictly before zero)? The canonical form
+  /// keeps the sign in seconds alone — nanos are always 0..1e9-1 and never
+  /// negative — so a zero-seconds duration with POSITIVE nanos (0s + 1ns,
+  /// any sub-second positive span) is not negative, only one with negative
+  /// seconds (or, for a non-canonical value a caller spelled by hand, zero
+  /// seconds with negative nanos) is.
+  pub fn isNegative(self) -> bool {
+    self.seconds < 0 || self.seconds == 0 && self.nanos < 0
+  }
 
-/// Addition; None exactly when the result leaves the i64 second range.
-pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
-  if b.seconds > 0 && a.seconds > 9223372036854775807i64 - b.seconds {
-    return Option.None;
-  }
-  if b.seconds < 0 && a.seconds < -9223372036854775807i64 - 1i64 - b.seconds {
-    return Option.None;
-  }
-  let mut s = a.seconds + b.seconds;
-  let mut nanos = a.nanos + b.nanos;
-  if nanos >= 1000000000 {
-    nanos -= 1000000000;
-    if s == 9223372036854775807i64 {
+  /// Addition; None exactly when the result leaves the i64 second range.
+  pub fn addChecked(self, other: Duration) -> Option[Duration] {
+    if other.seconds > 0 && self.seconds > 9223372036854775807i64 - other.seconds {
       return Option.None;
     }
-    s += 1;
-  }
-  let some: Option[Duration] = Option.Some(mk(s, nanos));
-  some
-}
-
-/// Subtraction, same checked law.
-pub fn subChecked(a: Duration, b: Duration) -> Option[Duration] {
-  if b.seconds < 0 && a.seconds > 9223372036854775807i64 + b.seconds {
-    return Option.None;
-  }
-  if b.seconds > 0 && a.seconds < -9223372036854775807i64 - 1i64 + b.seconds {
-    return Option.None;
-  }
-  let mut s = a.seconds - b.seconds;
-  let mut nanos = a.nanos - b.nanos;
-  if nanos < 0 {
-    nanos += 1000000000;
-    if s == -9223372036854775807i64 - 1i64 {
+    if other.seconds < 0 && self.seconds < -9223372036854775807i64 - 1i64 - other.seconds {
       return Option.None;
     }
-    s -= 1;
+    let mut s = self.seconds + other.seconds;
+    let mut nanos = self.nanos + other.nanos;
+    if nanos >= 1000000000 {
+      nanos -= 1000000000;
+      if s == 9223372036854775807i64 {
+        return Option.None;
+      }
+      s += 1;
+    }
+    let some: Option[Duration] = Option.Some(mk(s, nanos));
+    some
   }
-  let some: Option[Duration] = Option.Some(mk(s, nanos));
-  some
-}
 
-/// Saturating addition: pinned at the i64 second bounds instead of None.
-pub fn addSat(a: Duration, b: Duration) -> Duration {
-  match addChecked(a, b) {
-    Option.Some(d) => d,
-    Option.None => {
-      let bound = if b.seconds > 0 || b.seconds == 0 && b.nanos > 0 {
-        9223372036854775807i64
-      } else {
-        -9223372036854775807i64 - 1i64
-      };
-      mk(bound, 0)
-    },
+  /// Subtraction, same checked law.
+  pub fn subChecked(self, other: Duration) -> Option[Duration] {
+    if other.seconds < 0 && self.seconds > 9223372036854775807i64 + other.seconds {
+      return Option.None;
+    }
+    if other.seconds > 0 && self.seconds < -9223372036854775807i64 - 1i64 + other.seconds {
+      return Option.None;
+    }
+    let mut s = self.seconds - other.seconds;
+    let mut nanos = self.nanos - other.nanos;
+    if nanos < 0 {
+      nanos += 1000000000;
+      if s == -9223372036854775807i64 - 1i64 {
+        return Option.None;
+      }
+      s -= 1;
+    }
+    let some: Option[Duration] = Option.Some(mk(s, nanos));
+    some
   }
-}
 
-/// Multiply by a whole scalar; None when |k| > 1e9 (the documented bound)
-/// or the product leaves the i64 range.
-pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
-  let magK = if k < 0 {
-    -k
-  } else {
-    k
-  };
-  if magK > 1000000000 {
-    return Option.None;
+  /// Saturating addition: pinned at the i64 second bounds instead of None.
+  pub fn addSat(self, other: Duration) -> Duration {
+    match self.addChecked(other) {
+      Option.Some(d) => d,
+      Option.None => {
+        let bound = if other.seconds > 0 || other.seconds == 0 && other.nanos > 0 {
+          9223372036854775807i64
+        } else {
+          -9223372036854775807i64 - 1i64
+        };
+        mk(bound, 0)
+      },
+    }
   }
-  let magS = if d.seconds < 0 {
-    -d.seconds
-  } else {
-    d.seconds
-  };
-  if magS > 9223372036i64 {
-    return Option.None;
+
+  /// Multiply by a whole scalar; None when |k| > 1e9 (the documented bound)
+  /// or the product leaves the i64 range.
+  pub fn mulChecked(self, k: i64) -> Option[Duration] {
+    let magK = if k < 0 {
+      -k
+    } else {
+      k
+    };
+    if magK > 1000000000 {
+      return Option.None;
+    }
+    let magS = if self.seconds < 0 {
+      -self.seconds
+    } else {
+      self.seconds
+    };
+    if magS > 9223372036i64 {
+      return Option.None;
+    }
+    let secK = self.seconds * k;
+    let ns = self.nanos * k;
+    let carry = math.divFloor(ns, 1000000000);
+    let rest = (ns - carry * 1000000000) as i32;
+    if carry > 0 && secK > 9223372036854775807i64 - carry {
+      return Option.None;
+    }
+    if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
+      return Option.None;
+    }
+    let some: Option[Duration] = Option.Some(mk(secK + carry, rest));
+    some
   }
-  let secK = d.seconds * k;
-  let ns = d.nanos * k;
-  let carry = math.divFloor(ns, 1000000000);
-  let rest = (ns - carry * 1000000000) as i32;
-  if carry > 0 && secK > 9223372036854775807i64 - carry {
-    return Option.None;
-  }
-  if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
-    return Option.None;
-  }
-  let some: Option[Duration] = Option.Some(mk(secK + carry, rest));
-  some
 }
 
 // ------------------------------------------------------- civil spellings --

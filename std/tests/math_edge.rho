@@ -188,5 +188,32 @@ fn main() -> i32 {
   // positive zero on both signs.
   println(math.round(0.3));
   println(math.round(0 - 0.3));
+  // math.pow10 — the float parsers' shared exact table. Within the exact
+  // window every product 10^k * 10^m = 10^(k+m) is representable, so the
+  // multiply cannot round and the table must agree with itself element for
+  // element; the division law mirrors it; the entries equal their literal
+  // spellings and the small entries are the exact integers.
+  let mut powLaws = true;
+  for k in 0..23 {
+    for m in 0..23 - k {
+      if math.pow10(k) * math.pow10(m) != math.pow10(k + m) {
+        powLaws = false;
+      }
+    }
+  }
+  for k in 0..23 {
+    for m in 0..=k {
+      if math.pow10(k) / math.pow10(m) != math.pow10(k - m) {
+        powLaws = false;
+      }
+    }
+  }
+  let powLits = math.pow10(0) == 1.0 && math.pow10(1) == 10.0 && math.pow10(7) == 10000000.0 &&
+    math.pow10(15) == 1000000000000000.0 &&
+    math.pow10(22) == 10000000000000000000000.0;
+  println("${powLaws && powLits}");
+  println(
+    "${math.pow10(9) as i64 == 1000000000i64} ${math.pow10(18) as i64 == 1000000000000000000i64}",
+  );
   0
 }

@@ -71,8 +71,8 @@
 ///   /// exact both ways: readings in hand come from atMs, no clock call.
 ///   let a = clock.atMs(1000.0);
 ///   let b = clock.atMs(2500.0);
-///   println(clock.betweenMs(a, b));
-///   println(clock.betweenMs(b, a));
+///   println(a.betweenMs(b));
+///   println(b.betweenMs(a));
 ///   0
 /// }
 /// ```
@@ -90,7 +90,7 @@ extern "rho_clock" fn wallEpochMs() -> f64;
 
 /// A point on the host's monotonic clock, as an ordinary value. Build one
 /// with `now` (or `atMs` for a reading in hand); compare points only through
-/// the helpers — the raw milliseconds are the host's arbitrary origin.
+/// the methods — the raw milliseconds are the host's arbitrary origin.
 pub struct Instant {
   ms: f64,
 }
@@ -105,26 +105,32 @@ pub fn atMs(ms: f64) -> Instant {
   Instant { ms: ms }
 }
 
-/// The exact span `end - start`, in milliseconds. Reversed pairs negate
-/// exactly (the f64 difference), so `betweenMs(a, b) + betweenMs(b, a)` is 0.
-///
-/// # Example
-///
-/// Prints `1500`, then `-1500` — the difference is exact both ways.
-pub fn betweenMs(start: Instant, end: Instant) -> f64 {
-  end.ms - start.ms
-}
+/// The instant's span methods: the exact difference between two readings
+/// (`betweenMs`), the one-read elapsed span (`sinceMs`), and the elapsed
+/// span as a std/time `Duration` (`since`). The wall view never enters —
+/// these read only the monotonic milliseconds the struct carries.
+impl Instant {
+  /// The exact span `end - self`, in milliseconds. Reversed pairs negate
+  /// exactly (the f64 difference), so `a.betweenMs(b) + b.betweenMs(a)` is 0.
+  ///
+  /// # Example
+  ///
+  /// Prints `1500`, then `-1500` — the difference is exact both ways.
+  pub fn betweenMs(self, end: Instant) -> f64 {
+    end.ms - self.ms
+  }
 
-/// Milliseconds elapsed since `start`, read once. Non-negative whenever the
-/// host's monotonic law holds (`sinceMs(now())` included).
-pub fn sinceMs(start: Instant) -> f64 {
-  monotonicMs() - start.ms
-}
+  /// Milliseconds elapsed since `self`, read once. Non-negative whenever the
+  /// host's monotonic law holds (`now().sinceMs()` included).
+  pub fn sinceMs(self) -> f64 {
+    monotonicMs() - self.ms
+  }
 
-/// The span since `start` as a std/time `Duration`, truncated to whole
-/// milliseconds (the clocks resolve finer; the Duration keeps ms exact).
-pub fn since(start: Instant) -> time.Duration {
-  toDuration(sinceMs(start))
+  /// The span since `self` as a std/time `Duration`, truncated to whole
+  /// milliseconds (the clocks resolve finer; the Duration keeps ms exact).
+  pub fn since(self) -> time.Duration {
+    toDuration(self.sinceMs())
+  }
 }
 
 /// Milliseconds as a std/time `Duration`, truncated toward zero (`0.5` ms is
@@ -213,7 +219,7 @@ extern "wasi_snapshot_preview1" fn poll_oneoff(in_ptr: i32, out_ptr: i32, nsubsc
 ///   /// wait ran is at least the span the call named.
 ///   let start = clock.now();
 ///   let waited = clock.sleep(20);
-///   let ran = clock.sinceMs(start);
+///   let ran = start.sinceMs();
 ///   let answered = match waited {
 ///     Result.Ok(_) => true,
 ///     Result.Err(_) => false,
