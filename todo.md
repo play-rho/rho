@@ -214,40 +214,6 @@ bundle; a dry-run/local-registry publish followed by install in an empty
 project runs; the release workflow's lists equal the publish gate's public
 package list; the runbook is pinned by a test or a checked example.
 
-### 137. Multi-host artifact acceptance: browser, Node and wasmtime/component
-
-**Why.** The first stage is a great browser and Node JS library, with
-wasmtime and other hosts painless through their own artifacts. Those outputs
-exist in pieces (`--component`, WASI commands, the static/dynamic libraries)
-but no single acceptance scenario proves the same rho source delivers all of
-them cleanly, nor that bundlers consume the npm library shapes without
-manual asset plumbing.
-
-**Change.**
-- Pin one sample library/program built from the same source into: the npm
-  standalone package and shared package (JS glue for browser + Node), a
-  component (`rho build --component`) with synchronous exported functions and
-  a WIT world, and a WASI command when a `main` exists.
-- Make the bundler integrations consume both npm library shapes: standalone
-  as a plain ESM package whose sibling wasm resolves through the bundler's
-  asset pipeline, shared with the runtime core asset emitted and deduplicated
-  once per app; Vite, esbuild and webpack legs run in Node and the browser
-  contract leg. Keep the plugin's existing installed-package marker law and
-  document the `shared`/`both` shapes.
-- Exercise the component artifact under wasmtime (or the component host the
-  toolchain uses) with scalars, strings, records, variants/`Result`/tuples
-  where the ABI allows, checking zero leaks across calls. Other component
-  import interfaces are not part of this item. wasmtime does not load npm
-  JS glue; its path is the component
-  and WASI-command artifacts.
-
-**Acceptance.** `scripts`/tests build the sample once and assert all four
-artifact paths: strict-TS browser+Node import and call for both npm shapes,
-bundled browser run with a single core asset for shared libraries, wasmtime
-component calls round-trip bit-exactly and leak-free, and a WASI command
-returns its documented exit status. Docs list the host matrix and the exact
-commands.
-
 ## Standard library, release and cleanup
 
 ### 118. The engine matrix's first green composite run
