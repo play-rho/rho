@@ -10,10 +10,9 @@ import "std/test";
 import "std/time";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exClockBetween() -> string {
@@ -96,31 +95,31 @@ fn exTimeRfc3339() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "clock.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "clock.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
+  check(
     s,
     "clock.epochRfc3339",
     "1970-01-01T00:00:00Z\n2026-12-13T10:11:12Z\n2026-12-13T10:11:12.456Z\n",
     exClockStamp(),
   );
-  let s = check(s, "clock.sleep", "true true\n", exClockSleep());
-  let s = check(s, "time.civilUtc", "2026-12-13 10:11:12\n1797156672\n", exTimeCivil());
-  let s = check(s, "time.ofMillis", "-2 500000000\n-1 0 500000000\n", exTimeDuration());
-  let s = check(
+  check(s, "clock.sleep", "true true\n", exClockSleep());
+  check(s, "time.civilUtc", "2026-12-13 10:11:12\n1797156672\n", exTimeCivil());
+  check(s, "time.ofMillis", "-2 500000000\n-1 0 500000000\n", exTimeDuration());
+  check(
     s,
     "time.formatRfc3339",
     "2026-12-13T10:11:12Z\n2026-12-13T10:11:12.500Z\n1797156672 500\nerr at 8: bad day\n",
     exTimeRfc3339(),
   );
-  let s = check(
+  check(
     s,
     "time civil spellings",
     "2026-12-13\n10:11:12\n2026-12-13 10:11:12\n",
     exTimeCivilFormat(),
   );
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

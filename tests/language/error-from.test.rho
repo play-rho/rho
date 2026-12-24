@@ -78,7 +78,7 @@ fn app(s: string) -> Result[i32, AppErr] {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The success path: two `?` crossings flow through untouched.
   let ok = app("k");
@@ -89,7 +89,7 @@ fn main() -> i32 {
     },
     Result.Err(_) => {},
   }
-  let s = test.eqStr(s, "two ? crossings flow through untouched", "216", okText);
+  s.eqStr("two ? crossings flow through untouched", "216", okText);
 
   // The failure path, matched through both bridged layers: the inner
   // variant and its payload stay nameable at the outer type.
@@ -112,8 +112,8 @@ fn main() -> i32 {
       badShape = "other";
     },
   }
-  let s = test.eqI32(s, "the bridged payload survives both lifts", 63, badCode);
-  let s = test.eqStr(s, "the inner variant names itself at the outer type", "bad-start", badShape);
+  s.eqI32("the bridged payload survives both lifts", 63, badCode);
+  s.eqStr("the inner variant names itself at the outer type", "bad-start", badShape);
 
   // The early-return law: the parse refusal surfaces, never the later
   // Offline arm — the `?` returned before the body continued.
@@ -128,32 +128,25 @@ fn main() -> i32 {
       earlyShape = "ok";
     },
   }
-  let s = test.eqStr(s, "a failed ? returns before the body's later refusal", "bad", earlyShape);
+  s.eqStr("a failed ? returns before the body's later refusal", "bad", earlyShape);
 
   // The synthesized Show text: the variant's name and its payloads —
   // payloadless variants bare, strings quoted, pieces comma-spaced,
   // nested enums inlining their own — exactly what a Result main's
   // failure line prints after `error:`.
-  let s = test.eqStr(s, "a payloadless variant prints bare", "TooLong", "${ParseErr.TooLong}");
-  let s = test.eqStr(
-    s,
+  s.eqStr("a payloadless variant prints bare", "TooLong", "${ParseErr.TooLong}");
+  s.eqStr(
     "a string payload prints quoted",
     "Offline(\"cache down\")",
     "${NetErr.Offline("cache down")}",
   );
-  let s = test.eqStr(
-    s,
-    "two payloads print comma-spaced",
-    "Denied(3, \"x\")",
-    "${AppErr.Denied(3, "x")}",
-  );
-  let s = test.eqStr(
-    s,
+  s.eqStr("two payloads print comma-spaced", "Denied(3, \"x\")", "${AppErr.Denied(3, "x")}");
+  s.eqStr(
     "nested enums inline their own variants",
     "Net(Bad(BadStart(?)))",
     "${AppErr.Net(NetErr.Bad(ParseErr.BadStart('?')))}",
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

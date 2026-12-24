@@ -77,7 +77,7 @@ fn decodeErr[T: json.FromJson](text: string) -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The fixed point: serialize(decode(serialize(v))) == serialize(v), for
   // every shape the compiler writes an impl for.
@@ -89,14 +89,12 @@ fn main() -> i32 {
     active: true,
   };
   let sensorJson = json.serializeText(sensor.toJson());
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a struct writes its fields as keys in key order",
     "{\"active\":true,\"label\":\"attic\",\"ratio\":2.5,\"raw\":\"bytes!\",\"reading\":42}",
     sensorJson,
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a struct round trip is a fixed point",
     sensorJson,
     roundTrips[Sensor](sensorJson).unwrapOr("?"),
@@ -104,40 +102,34 @@ fn main() -> i32 {
 
   let chain = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };
   let chainJson = json.serializeText(chain.toJson());
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "Option is nullable and a recursive chain terminates",
     "{\"next\":{\"next\":null,\"val\":2},\"val\":1}",
     chainJson,
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the chain round trip is a fixed point",
     chainJson,
     roundTrips[Chain](chainJson).unwrapOr("?"),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a payload-less variant is the string of its name",
     "\"Boot\"",
     json.serializeText(Event.Boot.toJson()),
   );
   let moveJson = json.serializeText(Event.Move(3, 4).toJson());
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a payload variant is a tag plus its values",
     "{\"tag\":\"Move\",\"values\":[3,4]}",
     moveJson,
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the bare variant round trip is a fixed point",
     "\"Boot\"",
     roundTrips[Event]("\"Boot\"").unwrapOr("?"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the payload variant round trip is a fixed point",
     moveJson,
     roundTrips[Event](moveJson).unwrapOr("?"),
@@ -146,81 +138,54 @@ fn main() -> i32 {
   // dyn ToJson: the synthesized impl registers like a user impl, so the
   // upcast and the vtable dispatch carry it (Show's dyn law).
   let boxed: dyn json.ToJson = Event.Key("esc");
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "dyn ToJson dispatches the synthesized impl",
     "{\"tag\":\"Key\",\"values\":[\"esc\"]}",
     json.serializeText(boxed.toJson()),
   );
 
-  let s = test.eqStr(s, "None writes null", "null", json.serializeText(Option.None.toJson()));
-  let s = test.eqStr(
-    s,
-    "Some writes the payload's own form",
-    "7",
-    json.serializeText(Option.Some(7).toJson()),
-  );
-  let s = test.eqStr(
-    s,
-    "Ok writes the ok member",
-    "{\"ok\":1}",
-    json.serializeText(Result.Ok(1).toJson()),
-  );
-  let s = test.eqStr(
-    s,
+  s.eqStr("None writes null", "null", json.serializeText(Option.None.toJson()));
+  s.eqStr("Some writes the payload's own form", "7", json.serializeText(Option.Some(7).toJson()));
+  s.eqStr("Ok writes the ok member", "{\"ok\":1}", json.serializeText(Result.Ok(1).toJson()));
+  s.eqStr(
     "Err writes the err member",
     "{\"err\":\"bad\"}",
     json.serializeText(Result.Err("bad").toJson()),
   );
-  let s = test.eqStr(
-    s,
-    "a tuple writes an array",
-    "[1,\"two\"]",
-    json.serializeText((1, "two").toJson()),
-  );
-  let s = test.eqStr(s, "an array writes an array", "[2,3]", json.serializeText([2, 3].toJson()));
+  s.eqStr("a tuple writes an array", "[1,\"two\"]", json.serializeText((1, "two").toJson()));
+  s.eqStr("an array writes an array", "[2,3]", json.serializeText([2, 3].toJson()));
 
   // The user impl wins in both directions (the synthesized forms never run).
   let overridden = Overridden { n: 1 };
-  let s = test.eqStr(
-    s,
-    "a user toJson wins",
-    "\"custom\"",
-    json.serializeText(overridden.toJson()),
-  );
+  s.eqStr("a user toJson wins", "\"custom\"", json.serializeText(overridden.toJson()));
   let overriddenBack: Overridden = json.parseAs[Overridden]("\"custom\"".intoBytes()).mapErr(fn(e) => e.msg).unwrapOr(
     Overridden { n: 0 - 1 },
   );
-  let s = test.eqI32(s, "a user fromJson wins", 99, overriddenBack.n);
+  s.eqI32("a user fromJson wins", 99, overriddenBack.n);
 
   // Every decode failure names the member that failed, at the tree law's
   // pos -1; a syntax error keeps the parse's own document offset.
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a missing member is named",
     "field 'reading': missing @ -1",
     decodeErr[Sensor]("{\"label\":\"a\"}"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "an ill-shaped member is named",
     "field 'reading': expected an integer @ -1",
     decodeErr[Sensor]("{\"label\":\"a\",\"reading\":\"x\"}"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "an out-of-range i32 is refused, at the tree's own Int spelling",
     "field 'val': value out of range for i32 @ -1",
     decodeErr[Chain]("{\"val\":99999999999,\"next\":null}"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a non-object document is refused for a struct",
     "expected an object for 'Sensor' @ -1",
     decodeErr[Sensor]("[]"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a member the type does not name is ignored",
     "{\"active\":true,\"label\":\"a\",\"ratio\":1,\"raw\":\"\",\"reading\":9}",
     json.serializeText(
@@ -228,36 +193,32 @@ fn main() -> i32 {
       ),
     ),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "an unknown variant tag is refused",
     "unknown variant of 'Event' @ -1",
     decodeErr[Event]("\"Sleep\""),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a wrong-shape variant tree is refused",
     "expected a string or object for 'Event' @ -1",
     decodeErr[Event]("7"),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "a nested failure carries one path step per level",
     "field 'next': field 'val': missing @ -1",
     decodeErr[Chain]("{\"val\":1,\"next\":{\"next\":null}}"),
   );
   let syntax = json.parseAs[Sensor]("{\"label\" \"a\"}".intoBytes());
-  let s = test.isTrue(s, "a syntax error keeps the parse's own document offset", match syntax {
+  s.isTrue("a syntax error keeps the parse's own document offset", match syntax {
     Result.Err(e) => e.pos == 9,
     Result.Ok(_) => false,
   });
-  let s = test.isTrue(
-    s,
+  s.isTrue(
     "an integral field refuses the float spelling (the exactness law)",
     json.parseAs[Sensor]("{\"label\":\"a\",\"reading\":9.5,\"ratio\":1,\"raw\":\"\",\"active\":true}".intoBytes()).isErr(
     ),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

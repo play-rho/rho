@@ -28,7 +28,7 @@ fn constImage(w: i32, h: i32, v: i32) -> image.Image {
 }
 
 fn main() -> i32 {
-  let s = test.suite();
+  let mut s = test.suite();
 
   // --- resizeLanczos3: the exact corners ---
   let mut grad = image.newImage(3, 2);
@@ -40,10 +40,10 @@ fn main() -> i32 {
   }
   match image.resizeLanczos3(grad, 3, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "lanczos identity refused", false);
+      s.isTrue("lanczos identity refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "lanczos identity keeps the bytes", sumOf(grad.pixels), sumOf(out.pixels));
+      s.eqI64("lanczos identity keeps the bytes", sumOf(grad.pixels), sumOf(out.pixels));
       let mut same = true;
       let mut k = 0;
       while k < n {
@@ -52,23 +52,23 @@ fn main() -> i32 {
         }
         k += 1;
       }
-      test.isTrue(s, "lanczos identity is bit for bit", same);
+      s.isTrue("lanczos identity is bit for bit", same);
     },
   }
   match image.resizeLanczos3(constImage(5, 4, 90), 3, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "lanczos constant refused", false);
+      s.isTrue("lanczos constant refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "lanczos constant keeps the value", 3 * 2 * 3 * 90i64, sumOf(out.pixels));
+      s.eqI64("lanczos constant keeps the value", 3 * 2 * 3 * 90i64, sumOf(out.pixels));
     },
   }
   match image.resizeLanczos3(grad, 0, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "lanczos refuses a zero size", true);
+      s.isTrue("lanczos refuses a zero size", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "lanczos accepted a zero size", false);
+      s.isTrue("lanczos accepted a zero size", false);
     },
   }
   // A recorded vector: the 2x1 gradient to 4x1 — the upscaled ring the
@@ -82,25 +82,15 @@ fn main() -> i32 {
   pair.pixels[5] = 240;
   match image.resizeLanczos3(pair, 4, 1) {
     Result.Err(_) => {
-      test.isTrue(s, "lanczos upscale refused", false);
+      s.isTrue("lanczos upscale refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "lanczos upscale cell 0", 0, out.pixels[0]);
-      test.eqI32(s, "lanczos upscale cell 1", 65, out.pixels[3]);
-      test.eqI32(s, "lanczos upscale cell 2", 175, out.pixels[6]);
-      test.eqI32(s, "lanczos upscale cell 3", 255, out.pixels[9]);
-      test.eqI32(
-        s,
-        "lanczos upscale stays in range at 1",
-        1,
-        if out.pixels[3] <= 240 { 1 } else { 0 },
-      );
-      test.eqI32(
-        s,
-        "lanczos upscale stays in range at 2",
-        1,
-        if out.pixels[6] <= 240 { 1 } else { 0 },
-      );
+      s.eqI32("lanczos upscale cell 0", 0, out.pixels[0]);
+      s.eqI32("lanczos upscale cell 1", 65, out.pixels[3]);
+      s.eqI32("lanczos upscale cell 2", 175, out.pixels[6]);
+      s.eqI32("lanczos upscale cell 3", 255, out.pixels[9]);
+      s.eqI32("lanczos upscale stays in range at 1", 1, if out.pixels[3] <= 240 { 1 } else { 0 });
+      s.eqI32("lanczos upscale stays in range at 2", 1, if out.pixels[6] <= 240 { 1 } else { 0 });
     },
   }
 
@@ -114,28 +104,28 @@ fn main() -> i32 {
   }
   match image.resizeArea(block, 1, 1) {
     Result.Err(_) => {
-      test.isTrue(s, "area shrink refused", false);
+      s.isTrue("area shrink refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "area block average r", 55, out.pixels[0]);
-      test.eqI32(s, "area block average g", 65, out.pixels[1]);
-      test.eqI32(s, "area block average b", 75, out.pixels[2]);
+      s.eqI32("area block average r", 55, out.pixels[0]);
+      s.eqI32("area block average g", 65, out.pixels[1]);
+      s.eqI32("area block average b", 75, out.pixels[2]);
     },
   }
   match image.resizeArea(block, 2, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "area identity refused", false);
+      s.isTrue("area identity refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "area identity keeps the bytes", sumOf(block.pixels), sumOf(out.pixels));
+      s.eqI64("area identity keeps the bytes", sumOf(block.pixels), sumOf(out.pixels));
     },
   }
   match image.resizeArea(constImage(7, 5, 33), 3, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "area constant refused", false);
+      s.isTrue("area constant refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "area constant keeps the value", 3 * 2 * 3 * 33i64, sumOf(out.pixels));
+      s.eqI64("area constant keeps the value", 3 * 2 * 3 * 33i64, sumOf(out.pixels));
     },
   }
   // The uneven shrink: 3 wide to 2 — the middle source pixel splits its
@@ -156,25 +146,25 @@ fn main() -> i32 {
   three.pixels[8] = 10;
   match image.resizeArea(three, 2, 1) {
     Result.Err(_) => {
-      test.isTrue(s, "area uneven refused", false);
+      s.isTrue("area uneven refused", false);
     },
     Result.Ok(out) => {
-      test.eqI32(s, "area uneven left", 40, out.pixels[0]);
-      test.eqI32(s, "area uneven right", 80, out.pixels[3]);
+      s.eqI32("area uneven left", 40, out.pixels[0]);
+      s.eqI32("area uneven right", 80, out.pixels[3]);
     },
   }
   match image.resizeArea(block, 4, 2) {
     Result.Err(_) => {
-      test.isTrue(s, "area refuses an upscale", true);
+      s.isTrue("area refuses an upscale", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "area accepted an upscale", false);
+      s.isTrue("area accepted an upscale", false);
     },
   }
 
-  let code = test.exitCode(s);
+  let code = s.exitCode();
   if code != 0 {
-    println(test.report(s));
+    println(s.report());
   }
   code
 }

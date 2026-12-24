@@ -40,87 +40,87 @@ fn tailPeakOf(x: Array[f64], tail: i32) -> f64 {
 }
 
 fn main() -> i32 {
-  let s = test.suite();
+  let mut s = test.suite();
 
   // --- the RBJ cookbook's coefficients: the exact doubles the ---
   // --- published formulas answer at stated arguments (the JS ---
   // --- oracle mirrors the walks and answers the same bits) ---
   match dsp.bandPass(48000.0, 1000.0, 4.0) {
     Result.Err(_) => {
-      test.isTrue(s, "bandpass refused", false);
+      s.isTrue("bandpass refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "bandpass b0", 0.016053843150391624, f.b0, 64, 0.0);
-      test.approx(s, "bandpass b2", 0.0 - 0.016053843150391624, f.b2, 64, 0.0);
-      test.approx(s, "bandpass a1", 0.0 - 1.9510567221541071, f.a1, 64, 0.0);
-      test.approx(s, "bandpass a2", 0.9678923136992169, f.a2, 64, 0.0);
-      test.approx(s, "bandpass b1", 0.0, f.b1, 64, 0.0);
+      s.approx("bandpass b0", 0.016053843150391624, f.b0, 64, 0.0);
+      s.approx("bandpass b2", 0.0 - 0.016053843150391624, f.b2, 64, 0.0);
+      s.approx("bandpass a1", 0.0 - 1.9510567221541071, f.a1, 64, 0.0);
+      s.approx("bandpass a2", 0.9678923136992169, f.a2, 64, 0.0);
+      s.approx("bandpass b1", 0.0, f.b1, 64, 0.0);
     },
   }
   match dsp.bandPassSkirt(48000.0, 800.0, 5.0) {
     Result.Err(_) => {
-      test.isTrue(s, "skirt refused", false);
+      s.isTrue("skirt refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "skirt b0", 0.051723573073023214, f.b0, 64, 0.0);
-      test.approx(s, "skirt a1", 0.0 - 1.9684677003654258, f.a1, 64, 0.0);
-      test.approx(s, "skirt a2", 0.9793105707707909, f.a2, 64, 0.0);
+      s.approx("skirt b0", 0.051723573073023214, f.b0, 64, 0.0);
+      s.approx("skirt a1", 0.0 - 1.9684677003654258, f.a1, 64, 0.0);
+      s.approx("skirt a2", 0.9793105707707909, f.a2, 64, 0.0);
     },
   }
   match dsp.notch(48000.0, 500.0, 8.0) {
     Result.Err(_) => {
-      test.isTrue(s, "notch refused", false);
+      s.isTrue("notch refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "notch b0", 0.9959289456539595, f.b0, 64, 0.0);
-      test.approx(s, "notch b1", 0.0 - 1.9875931706648353, f.b1, 64, 0.0);
-      test.approx(s, "notch a2", 0.9918578913079191, f.a2, 64, 0.0);
+      s.approx("notch b0", 0.9959289456539595, f.b0, 64, 0.0);
+      s.approx("notch b1", 0.0 - 1.9875931706648353, f.b1, 64, 0.0);
+      s.approx("notch a2", 0.9918578913079191, f.a2, 64, 0.0);
     },
   }
   match dsp.allPass(44100.0, 2000.0, 2.0) {
     Result.Err(_) => {
-      test.isTrue(s, "allpass refused", false);
+      s.isTrue("allpass refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "allpass b0", 0.8686737597366923, f.b0, 64, 0.0);
-      test.approx(s, "allpass a1", 0.0 - 1.7933199151911876, f.a1, 64, 0.0);
+      s.approx("allpass b0", 0.8686737597366923, f.b0, 64, 0.0);
+      s.approx("allpass a1", 0.0 - 1.7933199151911876, f.a1, 64, 0.0);
       // The all-pass's tail numerator: b2 and a0 agree (both 1 + alpha),
       // so the normalized pair is exact ones.
-      test.approx(s, "allpass b2", 1.0, f.b2, 64, 0.0);
-      test.approx(s, "allpass a2", 0.8686737597366923, f.a2, 64, 0.0);
+      s.approx("allpass b2", 1.0, f.b2, 64, 0.0);
+      s.approx("allpass a2", 0.8686737597366923, f.a2, 64, 0.0);
     },
   }
   match dsp.peaking(44100.0, 2000.0, 1.0, 6.0) {
     Result.Err(_) => {
-      test.isTrue(s, "peaking refused", false);
+      s.isTrue("peaking refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "peaking b0", 1.090071643865333, f.b0, 64, 0.0);
-      test.approx(s, "peaking b1", 0.0 - 1.7456484587190051, f.b1, 64, 0.0);
-      test.approx(s, "peaking b2", 0.7289275435636622, f.b2, 64, 0.0);
-      test.approx(s, "peaking a2", 0.8189991874289954, f.a2, 64, 0.0);
+      s.approx("peaking b0", 1.090071643865333, f.b0, 64, 0.0);
+      s.approx("peaking b1", 0.0 - 1.7456484587190051, f.b1, 64, 0.0);
+      s.approx("peaking b2", 0.7289275435636622, f.b2, 64, 0.0);
+      s.approx("peaking a2", 0.8189991874289954, f.a2, 64, 0.0);
     },
   }
   match dsp.lowShelf(48000.0, 1000.0, 0.7, 3.0) {
     Result.Err(_) => {
-      test.isTrue(s, "lowshelf refused", false);
+      s.isTrue("lowshelf refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "lowshelf b0", 1.0162286841248756, f.b0, 64, 0.0);
-      test.approx(s, "lowshelf b1", 0.0 - 1.8263278630691406, f.b1, 64, 0.0);
-      test.approx(s, "lowshelf a1", 0.0 - 1.8290651735754624, f.a1, 64, 0.0);
-      test.approx(s, "lowshelf a2", 0.8423357742371546, f.a2, 64, 0.0);
+      s.approx("lowshelf b0", 1.0162286841248756, f.b0, 64, 0.0);
+      s.approx("lowshelf b1", 0.0 - 1.8263278630691406, f.b1, 64, 0.0);
+      s.approx("lowshelf a1", 0.0 - 1.8290651735754624, f.a1, 64, 0.0);
+      s.approx("lowshelf a2", 0.8423357742371546, f.a2, 64, 0.0);
     },
   }
   match dsp.highShelf(48000.0, 3000.0, 0.7, 0.0 - 6.0) {
     Result.Err(_) => {
-      test.isTrue(s, "highshelf refused", false);
+      s.isTrue("highshelf refused", false);
     },
     Result.Ok(f) => {
-      test.approx(s, "highshelf b0", 0.5512276027662262, f.b0, 64, 0.0);
-      test.approx(s, "highshelf b1", 0.0 - 0.7468642204594947, f.b1, 64, 0.0);
-      test.approx(s, "highshelf a1", 0.0 - 1.534192757795446, f.a1, 64, 0.0);
-      test.approx(s, "highshelf a2", 0.6226171332635009, f.a2, 64, 0.0);
+      s.approx("highshelf b0", 0.5512276027662262, f.b0, 64, 0.0);
+      s.approx("highshelf b1", 0.0 - 0.7468642204594947, f.b1, 64, 0.0);
+      s.approx("highshelf a1", 0.0 - 1.534192757795446, f.a1, 64, 0.0);
+      s.approx("highshelf a2", 0.6226171332635009, f.a2, 64, 0.0);
     },
   }
 
@@ -128,7 +128,7 @@ fn main() -> i32 {
   // --- the start-up walk named out of every measurement) ---
   match dsp.notch(48000.0, 1000.0, 8.0) {
     Result.Err(_) => {
-      test.isTrue(s, "notch probe refused", false);
+      s.isTrue("notch probe refused", false);
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
@@ -136,24 +136,24 @@ fn main() -> i32 {
       // A sine at the notch's center dies: the SETTLED tail's amplitude
       // sits far under the input's 0.5 (the -40 dB the Q=8 notch
       // answers there).
-      test.approx(s, "notch kills its center", 0.0, tailPeakOf(y, 480), 0, 0.01);
+      s.approx("notch kills its center", 0.0, tailPeakOf(y, 480), 0, 0.01);
     },
   }
   match dsp.allPass(48000.0, 1000.0, 2.0) {
     Result.Err(_) => {
-      test.isTrue(s, "allpass probe refused", false);
+      s.isTrue("allpass probe refused", false);
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
       let y = dsp.biquadApply(f, x);
       // The all-pass keeps every magnitude: the settled tail's amplitude
       // is the input's own (the phase moved, the level did not).
-      test.approx(s, "allpass keeps the level", 0.5, tailPeakOf(y, 480), 64, 0.0001);
+      s.approx("allpass keeps the level", 0.5, tailPeakOf(y, 480), 64, 0.0001);
     },
   }
   match dsp.peaking(48000.0, 1000.0, 1.0, 12.0) {
     Result.Err(_) => {
-      test.isTrue(s, "peaking probe refused", false);
+      s.isTrue("peaking probe refused", false);
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.25);
@@ -161,14 +161,7 @@ fn main() -> i32 {
       // A +12 dB peak at the center lifts the sine's tail amplitude by
       // 4x (the dB law 10^(12/20) ~= 3.98, the tail settled within the
       // 2% the start-up walk leaves).
-      test.approx(
-        s,
-        "peaking lifts its center",
-        0.25 * 3.9810717055349722,
-        tailPeakOf(y, 480),
-        0,
-        0.02,
-      );
+      s.approx("peaking lifts its center", 0.25 * 3.9810717055349722, tailPeakOf(y, 480), 0, 0.02);
     },
   }
   // The shelf shapes: a low shelf's boost holds the lows and the high
@@ -176,13 +169,12 @@ fn main() -> i32 {
   // within 2% of the dB law's own gain).
   match dsp.lowShelf(48000.0, 200.0, 0.7, 6.0) {
     Result.Err(_) => {
-      test.isTrue(s, "lowshelf probe refused", false);
+      s.isTrue("lowshelf probe refused", false);
     },
     Result.Ok(f) => {
       let x = sine(960, 50.0, 48000.0, 0.4);
       let y = dsp.biquadApply(f, x);
-      test.approx(
-        s,
+      s.approx(
         "lowshelf holds the low band",
         0.4 * 1.9952623149688795,
         tailPeakOf(y, 480),
@@ -193,13 +185,12 @@ fn main() -> i32 {
   }
   match dsp.highShelf(48000.0, 4000.0, 0.7, 0.0 - 12.0) {
     Result.Err(_) => {
-      test.isTrue(s, "highshelf probe refused", false);
+      s.isTrue("highshelf probe refused", false);
     },
     Result.Ok(f) => {
       let x = sine(960, 12000.0, 48000.0, 0.4);
       let y = dsp.biquadApply(f, x);
-      test.approx(
-        s,
+      s.approx(
         "highshelf holds the high band",
         0.4 * 0.25118864315095796,
         tailPeakOf(y, 480),
@@ -212,42 +203,42 @@ fn main() -> i32 {
   // --- the argument law: every refusal named ---
   match dsp.bandPass(0.0, 1000.0, 4.0) {
     Result.Err(_) => {
-      test.isTrue(s, "bandpass refuses rate 0", true);
+      s.isTrue("bandpass refuses rate 0", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "bandpass accepted rate 0", false);
+      s.isTrue("bandpass accepted rate 0", false);
     },
   }
   match dsp.bandPass(48000.0, 24000.0, 4.0) {
     Result.Err(_) => {
-      test.isTrue(s, "bandpass refuses nyquist", true);
+      s.isTrue("bandpass refuses nyquist", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "bandpass accepted nyquist", false);
+      s.isTrue("bandpass accepted nyquist", false);
     },
   }
   match dsp.notch(48000.0, 1000.0, 0.0) {
     Result.Err(_) => {
-      test.isTrue(s, "notch refuses q 0", true);
+      s.isTrue("notch refuses q 0", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "notch accepted q 0", false);
+      s.isTrue("notch accepted q 0", false);
     },
   }
   match dsp.peaking(48000.0, 1000.0, 1.0, 61.0) {
     Result.Err(_) => {
-      test.isTrue(s, "peaking refuses gain past 60", true);
+      s.isTrue("peaking refuses gain past 60", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "peaking accepted gain past 60", false);
+      s.isTrue("peaking accepted gain past 60", false);
     },
   }
   match dsp.lowShelf(48000.0, 1000.0, 0.7, 1.0e300) {
     Result.Err(_) => {
-      test.isTrue(s, "lowshelf refuses non-finite-scale gain", true);
+      s.isTrue("lowshelf refuses non-finite-scale gain", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "lowshelf accepted huge gain", false);
+      s.isTrue("lowshelf accepted huge gain", false);
     },
   }
 
@@ -269,11 +260,11 @@ fn main() -> i32 {
   let direct = dsp.convolve(a, b);
   match dsp.fftConvolve(a, b) {
     Result.Err(_) => {
-      test.isTrue(s, "fftconvolve refused", false);
+      s.isTrue("fftconvolve refused", false);
     },
     Result.Ok(fast) => {
-      test.eqI64(s, "convolve length law", 128 + 7 - 1, fast.len());
-      test.eqI64(s, "direct length agrees", fast.len(), direct.len());
+      s.eqI64("convolve length law", 128 + 7 - 1, fast.len());
+      s.eqI64("direct length agrees", fast.len(), direct.len());
       let mut worst = 0.0;
       for j in 0..fast.len() {
         let d = fast[j] - direct[j];
@@ -282,23 +273,23 @@ fn main() -> i32 {
           worst = ad;
         }
       }
-      test.approx(s, "fft route answers the direct walk", 0.0, worst, 0, 1e-09);
+      s.approx("fft route answers the direct walk", 0.0, worst, 0, 1e-09);
     },
   }
   match dsp.fftConvolve(Array.new(), b) {
     Result.Err(_) => {
-      test.isTrue(s, "fftconvolve empty refused", false);
+      s.isTrue("fftconvolve empty refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "fftconvolve empty answers empty", 0i64, out.len());
+      s.eqI64("fftconvolve empty answers empty", 0i64, out.len());
     },
   }
   match dsp.fftConvolve(a, Array.new()) {
     Result.Err(_) => {
-      test.isTrue(s, "fftconvolve empty b refused", false);
+      s.isTrue("fftconvolve empty b refused", false);
     },
     Result.Ok(out) => {
-      test.eqI64(s, "fftconvolve empty b answers empty", 0i64, out.len());
+      s.eqI64("fftconvolve empty b answers empty", 0i64, out.len());
     },
   }
 
@@ -317,14 +308,14 @@ fn main() -> i32 {
   }
   match dsp.stftForward(x, 32, 8) {
     Result.Err(_) => {
-      test.isTrue(s, "stft forward refused", false);
+      s.isTrue("stft forward refused", false);
     },
     Result.Ok(spec) => match dsp.stftInverse(spec, 32, 8, x.len()) {
       Result.Err(_) => {
-        test.isTrue(s, "stft inverse refused", false);
+        s.isTrue("stft inverse refused", false);
       },
       Result.Ok(back) => {
-        test.eqI64(s, "stft round trip length", x.len(), back.len());
+        s.eqI64("stft round trip length", x.len(), back.len());
         // The covered interior (frames 1..27's overlap, window energy
         // materially nonzero) reconstructs within the transforms' f64
         // rounding — the probe saw 1.1e-16 worst.
@@ -338,12 +329,12 @@ fn main() -> i32 {
           }
           j += 1;
         }
-        test.approx(s, "stft round trip interior", 0.0, worst, 0, 1e-09);
+        s.approx("stft round trip interior", 0.0, worst, 0, 1e-09);
         // The boundary law: where the only covering frame's window is
         // exactly zero — the first and last samples here — the answer
         // is 0.0 (the documented zero-energy rule).
-        test.eqF64(s, "stft boundary start is silent", 0.0, back[0]);
-        test.eqF64(s, "stft boundary end is silent", 0.0, back[255]);
+        s.eqF64("stft boundary start is silent", 0.0, back[0]);
+        s.eqF64("stft boundary end is silent", 0.0, back[255]);
       },
     },
   }
@@ -358,11 +349,11 @@ fn main() -> i32 {
   }
   match dsp.stftForward(stub, 32, 8) {
     Result.Err(_) => {
-      test.isTrue(s, "stft stub refused", false);
+      s.isTrue("stft stub refused", false);
     },
     Result.Ok(spec) => match dsp.stftInverse(spec, 32, 8, 31) {
       Result.Err(_) => {
-        test.isTrue(s, "stft stub inverse refused", false);
+        s.isTrue("stft stub inverse refused", false);
       },
       Result.Ok(back) => {
         let mut allZero = true;
@@ -371,8 +362,8 @@ fn main() -> i32 {
             allZero = false;
           }
         }
-        test.eqI64(s, "stft stub length", 31i64, back.len());
-        test.isTrue(s, "stft empty analysis answers zeros", allZero);
+        s.eqI64("stft stub length", 31i64, back.len());
+        s.isTrue("stft empty analysis answers zeros", allZero);
       },
     },
   }
@@ -380,55 +371,55 @@ fn main() -> i32 {
   // out length under 1, and the inverse's window mismatch.
   match dsp.stftForward(x, 24, 8) {
     Result.Err(_) => {
-      test.isTrue(s, "stft refuses a non-pow2 window", true);
+      s.isTrue("stft refuses a non-pow2 window", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "stft accepted a non-pow2 window", false);
+      s.isTrue("stft accepted a non-pow2 window", false);
     },
   }
   match dsp.stftForward(x, 32, 0) {
     Result.Err(_) => {
-      test.isTrue(s, "stft refuses hop 0", true);
+      s.isTrue("stft refuses hop 0", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "stft accepted hop 0", false);
+      s.isTrue("stft accepted hop 0", false);
     },
   }
   match dsp.stftForward(x, 32, 33) {
     Result.Err(_) => {
-      test.isTrue(s, "stft refuses hop past win", true);
+      s.isTrue("stft refuses hop past win", true);
     },
     Result.Ok(_) => {
-      test.isTrue(s, "stft accepted hop past win", false);
+      s.isTrue("stft accepted hop past win", false);
     },
   }
   match dsp.stftForward(x, 32, 8) {
     Result.Err(_) => {
-      test.isTrue(s, "stft ok refused", false);
+      s.isTrue("stft ok refused", false);
     },
     Result.Ok(spec) => {
       match dsp.stftInverse(spec, 16, 8, 256) {
         Result.Err(_) => {
-          test.isTrue(s, "stft inverse refuses a window mismatch", true);
+          s.isTrue("stft inverse refuses a window mismatch", true);
         },
         Result.Ok(_) => {
-          test.isTrue(s, "stft inverse accepted a window mismatch", false);
+          s.isTrue("stft inverse accepted a window mismatch", false);
         },
       }
       match dsp.stftInverse(spec, 32, 8, 0) {
         Result.Err(_) => {
-          test.isTrue(s, "stft inverse refuses outLen 0", true);
+          s.isTrue("stft inverse refuses outLen 0", true);
         },
         Result.Ok(_) => {
-          test.isTrue(s, "stft inverse accepted outLen 0", false);
+          s.isTrue("stft inverse accepted outLen 0", false);
         },
       }
     },
   }
 
-  let code = test.exitCode(s);
+  let code = s.exitCode();
   if code != 0 {
-    println(test.report(s));
+    println(s.report());
   }
   code
 }

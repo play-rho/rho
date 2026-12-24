@@ -16,24 +16,19 @@ fn shadowedCapture() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let x = 10;
   let x = x + 1;
-  let s = test.eqI32(s, "a shadowing redeclaration reads the old binding", 11, x);
+  s.eqI32("a shadowing redeclaration reads the old binding", 11, x);
 
   let mut total = 0;
   total = total + 5;
   total += 2;
-  let s = test.eqI32(s, "let mut takes plain and compound assignment", 7, total);
+  s.eqI32("let mut takes plain and compound assignment", 7, total);
 
-  let s = test.eqI32(
-    s,
-    "a closure in the initializer captures the shadowed value",
-    110,
-    shadowedCapture(),
-  );
+  s.eqI32("a closure in the initializer captures the shadowed value", 110, shadowedCapture());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

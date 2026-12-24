@@ -25,20 +25,15 @@ fn apply(f: (i32) -> Tag, v: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let c = Counter { n: 4 };
   let step = c.bumped;
-  let s = test.eqI32(s, "a method value is a closure over a copy of the receiver", 5, step().n);
-  let s = test.eqI32(s, "each call copies the same captured receiver afresh", 5, step().n);
+  s.eqI32("a method value is a closure over a copy of the receiver", 5, step().n);
+  s.eqI32("each call copies the same captured receiver afresh", 5, step().n);
 
-  let s = test.eqI32(
-    s,
-    "a single-payload variant is its enum's constructor value",
-    8,
-    apply(Tag.Id, 8),
-  );
+  s.eqI32("a single-payload variant is its enum's constructor value", 8, apply(Tag.Id, 8));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

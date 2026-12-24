@@ -353,7 +353,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     notes: [
       "Files run in parallel, one worker per file, verdict lines in discovery order; a failed test's own stdout — the failure report — prints under its verdict.",
       "Leaks fail the test by default: a run that leaves heap objects alive after a clean main() exits nonzero, the leak report — the type and the allocation site per object — printed under the failing verdict with the first site named on the verdict line itself; the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off; --wasmtime runs skip it (the external engine exposes no live counter).",
-      "Expectations live in code (std/test's Suite; main returns test.exitCode(s)), never in comment headers.",
+      "Expectations live in code (std/test's Suite; main returns s.exitCode()), never in comment headers.",
       "A directory argument compiles with the project the directory sits in — 'rho test examples/app' tests a project from anywhere; a file named directly honors the manifest found walking up from it (or runs standalone when there is none).",
       "test defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line).",
       "'rho help build' owns the [build] keys the override flags spell.",

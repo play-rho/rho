@@ -18,30 +18,25 @@ fn makeAdder(n: i32) -> (i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(
-    s,
-    "a closure is a value of a function type",
-    21,
-    twice(19, fn(x: i32) -> i32 {
-      x + 1
-    }),
-  );
+  s.eqI32("a closure is a value of a function type", 21, twice(19, fn(x: i32) -> i32 {
+    x + 1
+  }));
 
   let op = Op { name: "inc", apply: fn(x: i32) -> i32 {
     x + 1
   } };
-  let s = test.eqI32(s, "a fn-typed field is a closure", 21, op.apply(20));
+  s.eqI32("a fn-typed field is a closure", 21, op.apply(20));
 
   let captured = 10;
   let addCaptured = fn(x: i32) -> i32 {
     x + captured
   };
-  let s = test.eqI32(s, "captures are taken when the closure is built", 15, addCaptured(5));
+  s.eqI32("captures are taken when the closure is built", 15, addCaptured(5));
 
   let adder = makeAdder(100);
-  let s = test.eqI32(s, "a returned closure keeps its capture alive", 105, adder(5));
+  s.eqI32("a returned closure keeps its capture alive", 105, adder(5));
 
   let mut shared = 0;
   let write = fn() -> unit {
@@ -49,8 +44,8 @@ fn main() -> i32 {
   };
   write();
   write();
-  let s = test.eqI32(s, "a captured let mut is a shared cell both sides read and write", 2, shared);
+  s.eqI32("a captured let mut is a shared cell both sides read and write", 2, shared);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

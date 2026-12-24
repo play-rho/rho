@@ -60,40 +60,25 @@ fn outcomeText(r: Result[i32, OuterErr]) -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let outcome = work();
-  let s = test.eqBool(
-    s,
-    "the ? crossing converts the error through the impl",
-    true,
-    outcome.isErr(),
-  );
-  let s = test.eqStr(
-    s,
-    "the early return carries the converted value",
-    "Wrapped(shovel)",
-    outcomeText(outcome),
-  );
+  s.eqBool("the ? crossing converts the error through the impl", true, outcome.isErr());
+  s.eqStr("the early return carries the converted value", "Wrapped(shovel)", outcomeText(outcome));
 
   let direct = Ok(2);
-  let s = test.eqI32(s, "the ok path crosses with no conversion", 2, direct.unwrapOr(0));
+  s.eqI32("the ok path crosses with no conversion", 2, direct.unwrapOr(0));
 
   // `as` through the From impl where the cast table names no pair.
   let seeded = 7 as Seed;
-  let s = test.eqI32(s, "as converts through the From impl", 7, seeded.n);
+  s.eqI32("as converts through the From impl", 7, seeded.n);
 
   // `as?` answers the TryFrom impl's Result: the parse shape, both arms.
   let good = "41" as? Seed;
-  let s = test.eqI32(
-    s,
-    "as? converts through the TryFrom impl",
-    41,
-    good.unwrapOr(Seed { n: 0 }).n,
-  );
+  s.eqI32("as? converts through the TryFrom impl", 41, good.unwrapOr(Seed { n: 0 }).n);
   let bad = "9x" as? Seed;
-  let s = test.eqBool(s, "as? answers the Err arm on a non-number", true, bad.isErr());
+  s.eqBool("as? answers the Err arm on a non-number", true, bad.isErr());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

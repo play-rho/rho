@@ -23,9 +23,9 @@ fn main() -> i32 {
   println("host arm: ${hostName()}");
   println("compose(5) = ${xf.compose(5)}, scale ${xf.SCALE}");
 
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "the alias qualifies like an import", 11, xf.compose(5));
-  let s = test.eqI32(s, "the alias reads the module's consts", 2, xf.SCALE);
-  println(test.report(s));
-  test.exitCode(s)
+  let mut s = test.suite();
+  s.eqI32("the alias qualifies like an import", 11, xf.compose(5));
+  s.eqI32("the alias reads the module's consts", 2, xf.SCALE);
+  println(s.report());
+  s.exitCode()
 }

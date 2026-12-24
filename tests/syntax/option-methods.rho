@@ -10,19 +10,13 @@ fn errText(r: Result[i32, string]) -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let some: Option[i32] = Some(5);
   let none: Option[i32] = None;
-  let s = test.eqI32(
-    s,
-    "unwrapOr answers the payload on the carrying variant",
-    5,
-    some.unwrapOr(0),
-  );
-  let s = test.eqI32(s, "unwrapOr answers the fallback on the other", 0, none.unwrapOr(0));
-  let s = test.eqI32(
-    s,
+  s.eqI32("unwrapOr answers the payload on the carrying variant", 5, some.unwrapOr(0));
+  s.eqI32("unwrapOr answers the fallback on the other", 0, none.unwrapOr(0));
+  s.eqI32(
     "the receiver keeps its value, so it can be asked twice",
     10,
     some.unwrapOr(0) + some.unwrapOr(0),
@@ -31,40 +25,30 @@ fn main() -> i32 {
   let doubled = some.map(fn(v: i32) -> i32 {
     v * 2
   });
-  let s = test.eqI32(s, "map rebuilds the enum around the answer", 10, doubled.unwrapOr(0));
-  let s = test.eqI32(s, "map on the empty side stays empty", 7, none.map(fn(v: i32) -> i32 {
+  s.eqI32("map rebuilds the enum around the answer", 10, doubled.unwrapOr(0));
+  s.eqI32("map on the empty side stays empty", 7, none.map(fn(v: i32) -> i32 {
     v * 2
   }).unwrapOr(7));
 
   let ok: Result[i32, string] = Ok(4);
   let bad: Result[i32, string] = Err("nope");
-  let s = test.eqI32(s, "map on Result rebuilds the ok payload", 8, ok.map(fn(v: i32) -> i32 {
+  s.eqI32("map on Result rebuilds the ok payload", 8, ok.map(fn(v: i32) -> i32 {
     v * 2
   }).unwrapOr(0));
   let rendered = bad.mapErr(fn(e: string) -> string {
     e + "!"
   });
-  let s = test.eqStr(
-    s,
-    "mapErr re-renders the error and keeps the tag",
-    "nope!",
-    errText(rendered),
-  );
+  s.eqStr("mapErr re-renders the error and keeps the tag", "nope!", errText(rendered));
 
   let chained = some.andThen(fn(v: i32) -> Option[i32] {
     if v > 3 { Some(v + 1) } else { None }
   });
-  let s = test.eqI32(
-    s,
-    "andThen chains a function answering the same enum",
-    6,
-    chained.unwrapOr(0),
-  );
+  s.eqI32("andThen chains a function answering the same enum", 6, chained.unwrapOr(0));
   let stopped = none.andThen(fn(v: i32) -> Option[i32] {
     Some(v + 1)
   });
-  let s = test.eqI32(s, "the absent arm's payload propagates unchanged", -2, stopped.unwrapOr(-2));
+  s.eqI32("the absent arm's payload propagates unchanged", -2, stopped.unwrapOr(-2));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

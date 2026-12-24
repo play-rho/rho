@@ -57,26 +57,25 @@ fn dumpAll(lines: Array[string]) -> string {
 
 // Check one section's rendered tokens against the exact expected text and
 // print it.
-fn section(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn section(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // A. Keywords, identifiers, spans, byte columns.
-  let s = section(s, "A keywords and spans", "Let@1:1[let]\nMut@1:5[mut]\nIdent@1:9[n]\nEq@1:11[=]\nIntLit@1:13[0xFFbyte]\nSemi@1:21[;]\nEof@2:1[]\n", dumpAll(oneLine("let mut n = 0xFFbyte;")));
+  section(s, "A keywords and spans", "Let@1:1[let]\nMut@1:5[mut]\nIdent@1:9[n]\nEq@1:11[=]\nIntLit@1:13[0xFFbyte]\nSemi@1:21[;]\nEof@2:1[]\n", dumpAll(oneLine("let mut n = 0xFFbyte;")));
 
   // B. Numeric literal shapes: decimal with separators, hex, binary
   // with a suffix, float with exponent, suffixed floats, hex cut at a
   // suffix boundary, an i64 at the top of its range, and the unsigned
   // suffix family beside the narrow signed pair.
-  let s = section(s, "B numeric literal shapes", "IntLit@1:1[1_000]\nIntLit@1:7[0xABCdef]\nIntLit@1:16[0b10_11byte]\nFloatLit@1:28[1.5e3]\nEof@2:1[]\n", dumpAll(oneLine("1_000 0xABCdef 0b10_11byte 1.5e3")));
-  let s = section(s, "B suffixed floats and i64 max", "FloatLit@1:1[2.0f32]\nFloatLit@1:8[0xFFf32]\nIntLit@1:16[9_223_372_036_854_775_807i64]\nEof@2:1[]\n", dumpAll(oneLine("2.0f32 0xFFf32 9_223_372_036_854_775_807i64")));
-  let s = section(s, "B unsigned and narrow signed suffixes", "IntLit@1:1[0xEDB88320u32]\nIntLit@1:15[1u64]\nIntLit@1:20[5u16]\nIntLit@1:25[7i8]\nIntLit@1:29[9i16]\nEof@2:1[]\n", dumpAll(oneLine("0xEDB88320u32 1u64 5u16 7i8 9i16")));
-  let s = section(s, "B attribute marker", "Hash@1:1[#]\nLBracket@1:2[[]\nIdent@1:3[cfg]\nLParen@1:6[(]\nIdent@1:7[simd]\nRParen@1:11[)]\nRBracket@1:12[]]\nEof@2:1[]\n", dumpAll(oneLine("#[cfg(simd)]")));
+  section(s, "B numeric literal shapes", "IntLit@1:1[1_000]\nIntLit@1:7[0xABCdef]\nIntLit@1:16[0b10_11byte]\nFloatLit@1:28[1.5e3]\nEof@2:1[]\n", dumpAll(oneLine("1_000 0xABCdef 0b10_11byte 1.5e3")));
+  section(s, "B suffixed floats and i64 max", "FloatLit@1:1[2.0f32]\nFloatLit@1:8[0xFFf32]\nIntLit@1:16[9_223_372_036_854_775_807i64]\nEof@2:1[]\n", dumpAll(oneLine("2.0f32 0xFFf32 9_223_372_036_854_775_807i64")));
+  section(s, "B unsigned and narrow signed suffixes", "IntLit@1:1[0xEDB88320u32]\nIntLit@1:15[1u64]\nIntLit@1:20[5u16]\nIntLit@1:25[7i8]\nIntLit@1:29[9i16]\nEof@2:1[]\n", dumpAll(oneLine("0xEDB88320u32 1u64 5u16 7i8 9i16")));
+  section(s, "B attribute marker", "Hash@1:1[#]\nLBracket@1:2[[]\nIdent@1:3[cfg]\nLParen@1:6[(]\nIdent@1:7[simd]\nRParen@1:11[)]\nRBracket@1:12[]]\nEof@2:1[]\n", dumpAll(oneLine("#[cfg(simd)]")));
 
   // C. Strings and characters: an interpolation carrying a nested
   // string with braces, an escape, and a char literal. (`\$` keeps the
@@ -85,7 +84,7 @@ fn main() -> i32 {
   // spelled as a concatenation: one string literal carrying the escaped
   // dollar-brace form trips the formatter's comment placement (the
   // values here are byte-identical either way).
-  let s = section(
+  section(
     s,
     "C interpolation and escapes",
     "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"a" + "$" +
@@ -95,25 +94,25 @@ fn main() -> i32 {
 
   // D. Comments: a line comment, and a block comment spanning two
   // lines — the token after it must land on the right line and column.
-  let s = section(s, "D comments", "LineComment@1:1[// hi]\nBlockComment@2:1[/* start\\nmid */]\nFn@3:8[fn]\nIdent@3:11[f]\nLParen@3:12[(]\nRParen@3:13[)]\nLBrace@3:15[{]\nEof@4:1[]\n", dumpAll(threeLines("// hi", "/* start", "mid */ fn f() {")));
+  section(s, "D comments", "LineComment@1:1[// hi]\nBlockComment@2:1[/* start\\nmid */]\nFn@3:8[fn]\nIdent@3:11[f]\nLParen@3:12[(]\nRParen@3:13[)]\nLBrace@3:15[{]\nEof@4:1[]\n", dumpAll(threeLines("// hi", "/* start", "mid */ fn f() {")));
 
   // E. Recovery: an unterminated string, an unknown suffix, an unknown
   // byte, and an empty character literal. Each reports one diagnostic
   // and the scan continues.
-  let s = section(s, "E unterminated string", "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"abc]\nerr: unterminated string literal\nEof@2:1[]\n", dumpAll(oneLine("let s = \"abc")));
-  let s = section(
+  section(s, "E unterminated string", "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"abc]\nerr: unterminated string literal\nEof@2:1[]\n", dumpAll(oneLine("let s = \"abc")));
+  section(
     s,
     "E unknown suffix",
     "IntLit@1:1[1x]\nerr: unknown numeric literal suffix 'x'\nEof@2:1[]\n",
     dumpAll(oneLine("1x")),
   );
-  let s = section(
+  section(
     s,
     "E unknown byte",
     "Error@1:1[@]\nerr: unexpected character '@'\nEof@2:1[]\n",
     dumpAll(oneLine("@")),
   );
-  let s = section(s, "E empty character literal", "Let@1:1[let]\nIdent@1:5[c]\nEq@1:7[=]\nCharLit@1:9['']\nerr: empty character literal\nSemi@1:11[;]\nEof@2:1[]\n", dumpAll(oneLine("let c = '';")));
+  section(s, "E empty character literal", "Let@1:1[let]\nIdent@1:5[c]\nEq@1:7[=]\nCharLit@1:9['']\nerr: empty character literal\nSemi@1:11[;]\nEof@2:1[]\n", dumpAll(oneLine("let c = '';")));
 
   // H. The unicode escapes: `\u{...}` (the form `rho fmt` writes for a
   // control character, so formatter-canonical sources carry it) and
@@ -122,21 +121,21 @@ fn main() -> i32 {
   // continuing to Eof. (`\\` keeps the fixture's input literals from
   // being escapes themselves; the source text the fixtures build
   // really does contain `\u`.)
-  let s = section(s, "H brace form lexes clean", "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"a\\\\u{1}b\\\"]\nSemi@1:18[;]\nEof@2:1[]\n", dumpAll(oneLine("let s = \"a\\u{1}b\";")));
-  let s = section(
+  section(s, "H brace form lexes clean", "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"a\\\\u{1}b\\\"]\nSemi@1:18[;]\nEof@2:1[]\n", dumpAll(oneLine("let s = \"a\\u{1}b\";")));
+  section(
     s,
     "H four-digit form lexes clean",
     "Let@1:1[let]\nIdent@1:5[c]\nEq@1:7[=]\nCharLit@1:9['\\\\u00e9']\nSemi@1:17[;]\nEof@2:1[]\n",
     dumpAll(oneLine("let c = '\\u00e9';")),
   );
-  let s = section(s, "H no hex digits", "StringLit@1:1[\\\"a\\\\u{}b\\\"]\nerr: invalid unicode escape sequence in string literal: '\\u{}' has no hex digits\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{}b\"")));
-  let s = section(s, "H out of range", "StringLit@1:1[\\\"a\\\\u{110000}b\\\"]\nerr: unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{110000}b\"")));
-  let s = section(s, "H surrogate half", "StringLit@1:1[\\\"a\\\\u{d800}b\\\"]\nerr: unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{d800}b\"")));
-  let s = section(s, "H seven digits, out of range", "StringLit@1:1[\\\"a\\\\u{1234567}b\\\"]\nerr: unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{1234567}b\"")));
-  let s = section(s, "H unterminated brace form", "StringLit@1:1[\\\"a\\\\u{1234b\\\"]\nerr: unterminated '\\u{...}' escape in string literal\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{1234b\"")));
-  let s = section(s, "H three digits, not four", "StringLit@1:1[\\\"a\\\\u12b\\\"]\nerr: invalid unicode escape sequence in string literal: '\\u' needs exactly four hex digits\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u12b\"")));
-  let s = section(s, "H not a hex digit", "StringLit@1:1[\\\"a\\\\uzzb\\\"]\nerr: invalid unicode escape sequence in string literal: expected '\\uXXXX' or '\\u{...}'\nEof@2:1[]\n", dumpAll(oneLine("\"a\\uzzb\"")));
-  let s = section(s, "H character literal brace form", "CharLit@1:1['\\\\u{}']\nerr: invalid unicode escape sequence in character literal: '\\u{}' has no hex digits\nEof@2:1[]\n", dumpAll(oneLine("'\\u{}'")));
+  section(s, "H no hex digits", "StringLit@1:1[\\\"a\\\\u{}b\\\"]\nerr: invalid unicode escape sequence in string literal: '\\u{}' has no hex digits\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{}b\"")));
+  section(s, "H out of range", "StringLit@1:1[\\\"a\\\\u{110000}b\\\"]\nerr: unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{110000}b\"")));
+  section(s, "H surrogate half", "StringLit@1:1[\\\"a\\\\u{d800}b\\\"]\nerr: unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{d800}b\"")));
+  section(s, "H seven digits, out of range", "StringLit@1:1[\\\"a\\\\u{1234567}b\\\"]\nerr: unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{1234567}b\"")));
+  section(s, "H unterminated brace form", "StringLit@1:1[\\\"a\\\\u{1234b\\\"]\nerr: unterminated '\\u{...}' escape in string literal\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u{1234b\"")));
+  section(s, "H three digits, not four", "StringLit@1:1[\\\"a\\\\u12b\\\"]\nerr: invalid unicode escape sequence in string literal: '\\u' needs exactly four hex digits\nEof@2:1[]\n", dumpAll(oneLine("\"a\\u12b\"")));
+  section(s, "H not a hex digit", "StringLit@1:1[\\\"a\\\\uzzb\\\"]\nerr: invalid unicode escape sequence in string literal: expected '\\uXXXX' or '\\u{...}'\nEof@2:1[]\n", dumpAll(oneLine("\"a\\uzzb\"")));
+  section(s, "H character literal brace form", "CharLit@1:1['\\\\u{}']\nerr: invalid unicode escape sequence in character literal: '\\u{}' has no hex digits\nEof@2:1[]\n", dumpAll(oneLine("'\\u{}'")));
 
   // F. The escaper against the real JSON library: escaping is valid
   // JSON and parses back to the original string.
@@ -149,7 +148,7 @@ fn main() -> i32 {
     escOk = json.equal(v, want);
   }
   let fLine = "escape round-trip: ${escOk}";
-  let s = test.eqStr(s, "F escape round-trip", "escape round-trip: true", fLine);
+  s.eqStr("F escape round-trip", "escape round-trip: true", fLine);
   println(fLine);
 
   // G. The JSONL shape: exactly the line the tool prints for the
@@ -168,15 +167,15 @@ fn main() -> i32 {
     rtOk = json.bytesEqual(back, l1.intoBytes());
   }
   let gLine = "jsonl: ${l1}\njsonl reparses and round-trips: ${rtOk}\n";
-  let s = test.eqStr(s, "G jsonl", "jsonl: {\"col\":1,\"kind\":\"Ident\",\"lexeme\":\"n\",\"line\":1}\njsonl reparses and round-trips: true\n", gLine);
+  s.eqStr("G jsonl", "jsonl: {\"col\":1,\"kind\":\"Ident\",\"lexeme\":\"n\",\"line\":1}\njsonl reparses and round-trips: true\n", gLine);
   print(gLine);
 
   // The failure lines name the broken section and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }
 
 fn oneLine(s: string) -> Array[string] {

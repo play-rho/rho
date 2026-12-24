@@ -18,7 +18,7 @@ import "std/test";
 
 // Parse one INI source, check the exact line it must produce, and print
 // it: the JSON document or the positioned diagnostic.
-fn jsonCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+fn jsonCase(mut s: test.Suite, label: string, want: string, src: Bytes) {
   let r = ini.parse(src);
   let mut out = "";
   match r {
@@ -30,13 +30,12 @@ fn jsonCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suit
     },
   }
   let line = "${label}: ${out}";
-  let s = test.eqStr(s, label, want, line);
+  s.eqStr(label, want, line);
   println(line);
-  s
 }
 
 // Parse and render the normalized INI form, checked the same way.
-fn iniCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+fn iniCase(mut s: test.Suite, label: string, want: string, src: Bytes) {
   let r = ini.parse(src);
   let mut out = "";
   match r {
@@ -48,13 +47,12 @@ fn iniCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite
     },
   }
   let line = "${label}: ${out}";
-  let s = test.eqStr(s, label, want, line);
+  s.eqStr(label, want, line);
   println(line);
-  s
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // A. The document, through both outputs: sections, top-level keys,
   // quoting, escapes (known, and literal unknown), single quotes,
@@ -84,7 +82,7 @@ fn main() -> i32 {
     },
   }
   let parseLineA = "A parses: ${gotA}";
-  let s = test.eqStr(s, "A parses", "A parses: true", parseLineA);
+  s.eqStr("A parses", "A parses: true", parseLineA);
   println(parseLineA);
   let mut docA = "";
   if gotA {
@@ -94,36 +92,26 @@ fn main() -> i32 {
   }
   // The std writer's bytes are the document, trailing newline included;
   // the check pins them and print adds none.
-  let s = test.eqStr(s, "A document", "{\"\":{\"name\":\"rho\",\"port\":\"8080\"},\"server\":{\"host\":\"example.com\",\"paths\":\"C:\\\\Program Files\\rho;C:\\\\bin\",\"multi\":\"line1\\nline2\",\"plain\":\"no \\\\n escapes\"}}\n", docA);
+  s.eqStr("A document", "{\"\":{\"name\":\"rho\",\"port\":\"8080\"},\"server\":{\"host\":\"example.com\",\"paths\":\"C:\\\\Program Files\\rho;C:\\\\bin\",\"multi\":\"line1\\nline2\",\"plain\":\"no \\\\n escapes\"}}\n", docA);
   print(docA);
 
   // B. Errors, each with its position.
-  let s = jsonCase(
-    s,
-    "no equals",
-    "no equals: err 1:12: expected '='",
-    "just a line\n".intoBytes(),
-  );
-  let s = jsonCase(s, "empty key", "empty key: err 1:1: empty key", "= value\n".intoBytes());
-  let s = jsonCase(
-    s,
-    "empty section",
-    "empty section: err 1:2: empty section name",
-    "[]\n".intoBytes(),
-  );
-  let s = jsonCase(
+  jsonCase(s, "no equals", "no equals: err 1:12: expected '='", "just a line\n".intoBytes());
+  jsonCase(s, "empty key", "empty key: err 1:1: empty key", "= value\n".intoBytes());
+  jsonCase(s, "empty section", "empty section: err 1:2: empty section name", "[]\n".intoBytes());
+  jsonCase(
     s,
     "text after section",
     "text after section: err 1:5: unexpected text after section header",
     "[a] oops\n".intoBytes(),
   );
-  let s = jsonCase(
+  jsonCase(
     s,
     "unterminated quote",
     "unterminated quote: err 1:5: unterminated quoted value",
     "k = \"open\n".intoBytes(),
   );
-  let s = jsonCase(
+  jsonCase(
     s,
     "text after value",
     "text after value: err 1:9: unexpected text after value",
@@ -158,7 +146,7 @@ fn main() -> i32 {
     },
   }
   let parseLineC = "C parses: ${gotC}";
-  let s = test.eqStr(s, "C parses", "C parses: true", parseLineC);
+  s.eqStr("C parses", "C parses: true", parseLineC);
   println(parseLineC);
   let mut docC = "";
   let mut iniC = "";
@@ -170,14 +158,13 @@ fn main() -> i32 {
       iniC = doc;
     }
   }
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "C document",
     "{\"\":{\"k\":\"one\"},\"a\":{\"x\":\"3\",\"k\":\"two\"},\"b\":{\"y\":\"2\"}}\n",
     docC,
   );
   print(docC);
-  let s = test.eqStr(s, "C ini", "k = one\n[a]\nx = 3\nk = two\n[b]\ny = 2\n", iniC);
+  s.eqStr("C ini", "k = one\n[a]\nx = 3\nk = two\n[b]\ny = 2\n", iniC);
   print(iniC);
 
   // D. The output format, checked against the real JSON library: the
@@ -189,18 +176,13 @@ fn main() -> i32 {
     rtOk = json.bytesEqual(json.serialize(v), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
-  let s = test.eqStr(
-    s,
-    "format reparses and round-trips",
-    "format reparses and round-trips: true",
-    rtLine,
-  );
+  s.eqStr("format reparses and round-trips", "format reparses and round-trips: true", rtLine);
   println(rtLine);
 
   // The failure lines name the broken check and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

@@ -16,7 +16,7 @@ import "std/json";
 import "std/test";
 
 // Run one CSV source, check the exact line it must produce, and print it.
-fn runCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+fn runCase(mut s: test.Suite, label: string, want: string, src: Bytes) {
   let r = csv.parse(src);
   let mut out = "";
   match r {
@@ -28,13 +28,12 @@ fn runCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite
     },
   }
   let line = "${label}: ${out}";
-  let s = test.eqStr(s, label, want, line);
+  s.eqStr(label, want, line);
   println(line);
-  s
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // A. The document: quoted commas, escaped quotes, an embedded
   // newline, and empty fields. Built as lines so the printer's SrcText
@@ -58,7 +57,7 @@ fn main() -> i32 {
     },
   }
   let parseLine = "A parses: ${gotA}";
-  let s = test.eqStr(s, "A parses", "A parses: true", parseLine);
+  s.eqStr("A parses", "A parses: true", parseLine);
   println(parseLine);
   let mut docA = "";
   if gotA {
@@ -68,29 +67,24 @@ fn main() -> i32 {
   }
   // The std writer's bytes are the document, trailing newline included;
   // the check pins them and print adds none.
-  let s = test.eqStr(s, "A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
+  s.eqStr("A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
   print(docA);
 
   // B. Error shapes, each with its position.
-  let s = runCase(
-    s,
-    "ragged",
-    "ragged: err 2:1: row 2 has 1 fields, header has 2",
-    "a,b\n1\n".intoBytes(),
-  );
-  let s = runCase(
+  runCase(s, "ragged", "ragged: err 2:1: row 2 has 1 fields, header has 2", "a,b\n1\n".intoBytes());
+  runCase(
     s,
     "unterminated",
     "unterminated: err 2:1: unterminated quoted field",
     "a,b\n\"open, 9\n".intoBytes(),
   );
-  let s = runCase(
+  runCase(
     s,
     "text after quote",
     "text after quote: err 2:4: unexpected text after closing quote",
     "a,b\n\"x\"y\n".intoBytes(),
   );
-  let s = runCase(
+  runCase(
     s,
     "quote in unquoted",
     "quote in unquoted: err 2:2: unexpected '\"' in unquoted field",
@@ -100,9 +94,9 @@ fn main() -> i32 {
   // C. Shape laws: trailing comma is an empty field, a blank line is a
   // one-empty-field record, trailing newline adds nothing, empty
   // input is empty.
-  let s = runCase(s, "trailing comma", "trailing comma: ok", "a,b\n1,\n".intoBytes());
-  let s = runCase(s, "blank line record", "blank line record: ok", "a\n\n1\n".intoBytes());
-  let s = runCase(s, "no trailing newline", "no trailing newline: ok", "a,b\n1,2".intoBytes());
+  runCase(s, "trailing comma", "trailing comma: ok", "a,b\n1,\n".intoBytes());
+  runCase(s, "blank line record", "blank line record: ok", "a\n\n1\n".intoBytes());
+  runCase(s, "no trailing newline", "no trailing newline: ok", "a,b\n1,2".intoBytes());
 
   // D. A leading mark's mangled spelling — three U+FFFD characters
   // (EF BF BD x3), what the pre-fix decoder made of a raw BOM — skipped
@@ -114,7 +108,7 @@ fn main() -> i32 {
   for b in "a,b\n1,2\n".intoBytes() {
     d.push(b);
   }
-  let s = runCase(s, "mangled bom", "mangled bom: ok", d);
+  runCase(s, "mangled bom", "mangled bom: ok", d);
   let mut e = Bytes.new();
   for v in [0xEF, 0xBB, 0xBF] {
     e.push(v);
@@ -122,7 +116,7 @@ fn main() -> i32 {
   for b in "a,b\n".intoBytes() {
     e.push(b);
   }
-  let s = runCase(s, "raw bom", "raw bom: ok", e);
+  runCase(s, "raw bom", "raw bom: ok", e);
 
   // E. The output format, checked against the real JSON library: the
   // document the printer writes for a two-field header re-parses and
@@ -134,18 +128,13 @@ fn main() -> i32 {
     rtOk = json.bytesEqual(json.serialize(v), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
-  let s = test.eqStr(
-    s,
-    "format reparses and round-trips",
-    "format reparses and round-trips: true",
-    rtLine,
-  );
+  s.eqStr("format reparses and round-trips", "format reparses and round-trips: true", rtLine);
   println(rtLine);
 
   // The failure lines name the broken check and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

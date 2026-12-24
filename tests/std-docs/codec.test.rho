@@ -20,10 +20,9 @@ import "std/toml";
 import "web/serial";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 // The doc examples' Bytes display: the UTF-8 text, or "?" when the bytes
@@ -874,72 +873,72 @@ fn exTomlParseAs() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "base64.encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
-  let s = check(s, "base64.decode", "fo\nerr at 3: invalid base64 length\nerr at 1: invalid character\nerr at 1: non-canonical trailing bits\n", exBase64Decode());
-  let s = check(s, "bytesio.writeI16LE", "-1 65535 same true\n", exBytesioI16());
-  let s = check(s, "bytesio.repeat", "6 bytes, 128 128\n44 0\n", exBytesioRepeat());
-  let s = check(s, "bytesio.readU32LE", "16909060 at 4\nexhausted at 3\n", exBytesioU32());
-  let s = check(s, "codec.encoder", "08b90a\n", exCodecEncoder());
-  let s = check(s, "codec.varint", "13\n", exCodecVarint());
-  let s = check(s, "codec.uvarint", "all-ones true\ntruncated at 10\n", exCodecUvarint());
-  let s = check(s, "codec.svarint", "-1 -65 -9223372036854775808\n", exCodecSvarint());
-  let s = check(s, "codec.tag", "seq 7\nskipped 9\nskipped 2\n", exCodecTag());
-  let s = check(s, "codec.uvarintLen", "1 1 2 10\n", exCodecUvarintLen());
-  let s = check(s, "codec.cobsEncode", "02610262\n01\n", exCodecCobs());
-  let s = check(s, "codec.frameCrc32", "round trip true of 9 wire bytes\n", exCodecFrame());
-  let s = check(s, "codec header walk", "seq 1337\nlabel temp\nmv 3300\nend\n", exCodecHeader());
-  let s = check(s, "csv.fieldBytes", "2 records\nname=Ada lang=rho, \"wasm\"\n", exCsvFields());
-  let s = check(s, "csv.fieldBytes outside", "2 records\nrho, \"wasm\"\n0\n", exCsvOutside());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "base64.encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
+  check(s, "base64.decode", "fo\nerr at 3: invalid base64 length\nerr at 1: invalid character\nerr at 1: non-canonical trailing bits\n", exBase64Decode());
+  check(s, "bytesio.writeI16LE", "-1 65535 same true\n", exBytesioI16());
+  check(s, "bytesio.repeat", "6 bytes, 128 128\n44 0\n", exBytesioRepeat());
+  check(s, "bytesio.readU32LE", "16909060 at 4\nexhausted at 3\n", exBytesioU32());
+  check(s, "codec.encoder", "08b90a\n", exCodecEncoder());
+  check(s, "codec.varint", "13\n", exCodecVarint());
+  check(s, "codec.uvarint", "all-ones true\ntruncated at 10\n", exCodecUvarint());
+  check(s, "codec.svarint", "-1 -65 -9223372036854775808\n", exCodecSvarint());
+  check(s, "codec.tag", "seq 7\nskipped 9\nskipped 2\n", exCodecTag());
+  check(s, "codec.uvarintLen", "1 1 2 10\n", exCodecUvarintLen());
+  check(s, "codec.cobsEncode", "02610262\n01\n", exCodecCobs());
+  check(s, "codec.frameCrc32", "round trip true of 9 wire bytes\n", exCodecFrame());
+  check(s, "codec header walk", "seq 1337\nlabel temp\nmv 3300\nend\n", exCodecHeader());
+  check(s, "csv.fieldBytes", "2 records\nname=Ada lang=rho, \"wasm\"\n", exCsvFields());
+  check(s, "csv.fieldBytes outside", "2 records\nrho, \"wasm\"\n0\n", exCsvOutside());
+  check(
     s,
     "csv.writeJson",
     "{\"header\":[\"n\",\"lang\"],\"rows\":[[\"1\",\"rho\"]]}\n",
     exCsvWriteJson(),
   );
-  let s = check(s, "csv.writeCsv", "x,\"y,z\",\"q\"\"q\"\n", exCsvWriteCsv());
-  let s = check(s, "hash.fnv1a32", "811c9dc5\n4f9f2cab\n", exHashFnv());
-  let s = check(s, "hash.crc32", "cbf43926\n00000000\n", exHashCrc());
-  let s = check(s, "hash.xxh64", "ef46db3751d8e999\n", exHashXxh());
-  let s = check(s, "ini.parse", "2 sections\nC:\\temp\n", exIniSections());
-  let s = check(s, "ini.valueBytes", "x\none\ntwo\n", exIniValue());
-  let s = check(s, "ini.writeJson", "{\"a\":{\"x\":\"1\"}}\n", exIniJson());
-  let s = check(s, "ini.writeIni", "[a]\nx = 1\n[b]\ny = 2\n", exIniNormalize());
-  let s = check(s, "inflate.inflateGzip", "true\ntrailing data after stream\n", exInflateGzip());
-  let s = check(s, "io header walk", "pair 258\nbyte 127 left 0\n", exIoHeader());
-  let s = check(s, "io.overBytes", "258\ntruncated at 2\n", exIoOverBytes());
-  let s = check(s, "io.overArray", "9 2\n", exIoOverArray());
-  let s = check(s, "io.Reader.read", "got 2\nend\n", exIoRead());
-  let s = check(s, "io.readAll", "rest 0\n", exIoReadAll());
-  let s = check(s, "io.readUntil", "frame 2 at 2\ntruncated at 2\n", exIoReadUntil());
-  let s = check(s, "io.readByte", "171\ntruncated at 1\n", exIoReadByte());
-  let s = check(s, "io.readU32LE", "16909060\ntruncated at 1\n", exIoReadU32());
-  let s = check(s, "io.skip", "2 1\n", exIoSkip());
-  let s = check(s, "io.writer", "0201ff\n", exIoWriter());
-  let s = check(s, "io.intoBytes", "5 5\n", exIoIntoBytes());
-  let s = check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip());
-  let s = check(s, "serial.absent", "refused: no such device at 0\n", exSerialAbsent());
-  let s = check(s, "serial.settings", "9600 8 1\n", exSerialSettings());
-  let s = check(s, "serial.open", "open true bits 8\n", exSerialOpen());
-  let s = check(s, "json.serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
-  let s = check(s, "json.serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());
-  let s = check(s, "json.obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());
-  let s = check(s, "json.equal", "true\n", exJsonEqual());
-  let s = check(s, "json.get", "attic\nnone\n", exJsonGet());
-  let s = check(s, "json.getOr", "3\n-1\ndflt\n", exJsonGetOr());
-  let s = check(s, "json.atOr", "22\n-1\ntrue\n", exJsonAtOr());
-  let s = check(s, "json.asInt", "exact: true, nearest: false\n", exJsonAsInt());
-  let s = check(s, "json.andThen", "attic\ntrue true\n", exJsonAndThen());
-  let s = check(
+  check(s, "csv.writeCsv", "x,\"y,z\",\"q\"\"q\"\n", exCsvWriteCsv());
+  check(s, "hash.fnv1a32", "811c9dc5\n4f9f2cab\n", exHashFnv());
+  check(s, "hash.crc32", "cbf43926\n00000000\n", exHashCrc());
+  check(s, "hash.xxh64", "ef46db3751d8e999\n", exHashXxh());
+  check(s, "ini.parse", "2 sections\nC:\\temp\n", exIniSections());
+  check(s, "ini.valueBytes", "x\none\ntwo\n", exIniValue());
+  check(s, "ini.writeJson", "{\"a\":{\"x\":\"1\"}}\n", exIniJson());
+  check(s, "ini.writeIni", "[a]\nx = 1\n[b]\ny = 2\n", exIniNormalize());
+  check(s, "inflate.inflateGzip", "true\ntrailing data after stream\n", exInflateGzip());
+  check(s, "io header walk", "pair 258\nbyte 127 left 0\n", exIoHeader());
+  check(s, "io.overBytes", "258\ntruncated at 2\n", exIoOverBytes());
+  check(s, "io.overArray", "9 2\n", exIoOverArray());
+  check(s, "io.Reader.read", "got 2\nend\n", exIoRead());
+  check(s, "io.readAll", "rest 0\n", exIoReadAll());
+  check(s, "io.readUntil", "frame 2 at 2\ntruncated at 2\n", exIoReadUntil());
+  check(s, "io.readByte", "171\ntruncated at 1\n", exIoReadByte());
+  check(s, "io.readU32LE", "16909060\ntruncated at 1\n", exIoReadU32());
+  check(s, "io.skip", "2 1\n", exIoSkip());
+  check(s, "io.writer", "0201ff\n", exIoWriter());
+  check(s, "io.intoBytes", "5 5\n", exIoIntoBytes());
+  check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip());
+  check(s, "serial.absent", "refused: no such device at 0\n", exSerialAbsent());
+  check(s, "serial.settings", "9600 8 1\n", exSerialSettings());
+  check(s, "serial.open", "open true bits 8\n", exSerialOpen());
+  check(s, "json.serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
+  check(s, "json.serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());
+  check(s, "json.obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());
+  check(s, "json.equal", "true\n", exJsonEqual());
+  check(s, "json.get", "attic\nnone\n", exJsonGet());
+  check(s, "json.getOr", "3\n-1\ndflt\n", exJsonGetOr());
+  check(s, "json.atOr", "22\n-1\ntrue\n", exJsonAtOr());
+  check(s, "json.asInt", "exact: true, nearest: false\n", exJsonAsInt());
+  check(s, "json.andThen", "attic\ntrue true\n", exJsonAndThen());
+  check(
     s,
     "toml.manifest",
     "demo\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n",
     exTomlManifest(),
   );
-  let s = check(s, "toml.getPath", "true\ntrue\n", exTomlGetPath());
-  let s = check(s, "toml.parseAs", "^1.0\n", exTomlParseAs());
-  if test.failed(s) {
-    println(test.report(s));
+  check(s, "toml.getPath", "true\ntrue\n", exTomlGetPath());
+  check(s, "toml.parseAs", "^1.0\n", exTomlParseAs());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

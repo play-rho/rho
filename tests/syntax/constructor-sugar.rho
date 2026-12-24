@@ -11,67 +11,52 @@ fn sum(xs: Array[i32]) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let xs: Array[i32] = Array.new();
-  let s = test.eqI32(s, "the static spelling is the plain builtin", 0, xs.len());
+  s.eqI32("the static spelling is the plain builtin", 0, xs.len());
   let m: Map[string, i32] = Map.new();
-  let s = test.eqI32(s, "each collection type carries its own new", 0, m.len());
+  s.eqI32("each collection type carries its own new", 0, m.len());
   let st: Set[string] = Set.new();
-  let s = test.eqI32(s, "the empty set has no literal; write Set.new()", 0, st.len());
+  s.eqI32("the empty set has no literal; write Set.new()", 0, st.len());
   let b = Bytes.new();
-  let s = test.eqI32(s, "Bytes.new() is the empty buffer", 0, b.len());
+  s.eqI32("Bytes.new() is the empty buffer", 0, b.len());
 
   // The explicit type arguments are the constructor's own way to name the
   // element type where no annotation reaches: nothing defaults silently.
   let mut typed = Array.new[i32]();
-  let s = test.eqI32(s, "the type-argument spelling builds the typed array", 0, typed.len());
+  s.eqI32("the type-argument spelling builds the typed array", 0, typed.len());
   typed.push(9);
-  let s = test.eqI32(s, "the named element type drives the push", 9, typed.get(0));
+  s.eqI32("the named element type drives the push", 9, typed.get(0));
   let mut typedMap = Map.new[i32, string]();
   typedMap.set(1, "one");
-  let s = test.eqStr(
-    s,
-    "Map.new[K, V]() names both slots",
-    "one",
-    typedMap.get(1).unwrapOr("none"),
-  );
+  s.eqStr("Map.new[K, V]() names both slots", "one", typedMap.get(1).unwrapOr("none"));
   let mut typedSet = Set.new[i64]();
   typedSet.add(7i64);
-  let s = test.eqBool(s, "Set.new[T]() names the element", true, typedSet.has(7i64));
+  s.eqBool("Set.new[T]() names the element", true, typedSet.has(7i64));
   let mut concatd = Array.new[i32](4, 5);
   for v in Array.new[i32](1, 5) {
     concatd.push(v);
   }
-  let s = test.eqI32(
-    s,
-    "the fill and tabulate forms name their element type too",
-    25,
-    sum(concatd),
-  );
+  s.eqI32("the fill and tabulate forms name their element type too", 25, sum(concatd));
 
   let mut sized = Array.new[i32](64);
-  let s = test.eqI32(s, "Array.new(n) is empty: capacity, not length", 0, sized.len());
+  s.eqI32("Array.new(n) is empty: capacity, not length", 0, sized.len());
   sized.push(1);
   sized.push(2);
-  let s = test.eqI32(s, "the pre-sized buffer still grows by the same law", 2, sized.len());
+  s.eqI32("the pre-sized buffer still grows by the same law", 2, sized.len());
 
   let mut hinted: Map[i32, i32] = Map.new(256);
   hinted.set(1, 10);
-  let s = test.eqI32(
-    s,
-    "a Map capacity hint changes sizing, never behavior",
-    10,
-    hinted.get(1).unwrapOr(0),
-  );
+  s.eqI32("a Map capacity hint changes sizing, never behavior", 10, hinted.get(1).unwrapOr(0));
   let mut setHinted: Set[i32] = Set.new(64);
   setHinted.add(3);
-  let s = test.eqBool(s, "a Set hint answers the same membership", true, setHinted.has(3));
+  s.eqBool("a Set hint answers the same membership", true, setHinted.has(3));
 
   let mut bytes = Bytes.new(16);
   bytes.push(255);
-  let s = test.eqI32(s, "Bytes.new(n) preallocates for n appends", 255, bytes.get(0));
+  s.eqI32("Bytes.new(n) preallocates for n appends", 255, bytes.get(0));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

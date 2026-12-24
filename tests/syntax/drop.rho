@@ -85,12 +85,11 @@ fn breakAtTwo(log: Log) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut log = Log { lines: Array.new() };
   scoped(log);
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the hooks fire at scope end in reverse declaration order",
     "drop b=2;drop a=1",
     log.text(),
@@ -98,7 +97,7 @@ fn main() -> i32 {
 
   log.lines.clear();
   solo(log);
-  let s = test.eqStr(s, "one object's hook fires exactly once", "drop solo=7", log.text());
+  s.eqStr("one object's hook fires exactly once", "drop solo=7", log.text());
 
   log.lines.clear();
   let mut crossed = 0;
@@ -110,32 +109,25 @@ fn main() -> i32 {
       crossed = if e == "boom" { -1 } else { -2 };
     },
   }
-  let s = test.eqI32(s, "the `?` chain bubbles the failure out", -1, crossed);
-  let s = test.eqStr(
-    s,
+  s.eqI32("the `?` chain bubbles the failure out", -1, crossed);
+  s.eqStr(
     "an early return through `?` releases frame by frame, innermost first",
     "drop t=4;drop outer=3",
     log.text(),
   );
 
   log.lines.clear();
-  let s = test.eqI32(s, "the return answers the live value", 1, firstOdd(log));
-  let s = test.eqStr(
-    s,
-    "the return releases the live frame's hooks in order",
-    "drop s0=0;drop s1=1",
-    log.text(),
-  );
+  s.eqI32("the return answers the live value", 1, firstOdd(log));
+  s.eqStr("the return releases the live frame's hooks in order", "drop s0=0;drop s1=1", log.text());
 
   log.lines.clear();
-  let s = test.eqI32(s, "the break exits the loop", 0, breakAtTwo(log));
-  let s = test.eqStr(
-    s,
+  s.eqI32("the break exits the loop", 0, breakAtTwo(log));
+  s.eqStr(
     "break releases the dying iteration's hooks",
     "drop t0=0;drop t1=1;drop t2=2",
     log.text(),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

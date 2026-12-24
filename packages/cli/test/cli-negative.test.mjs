@@ -457,7 +457,7 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
           '  s.eqI32("fails and says so", 2, 1 + 2);',
-          "  return test.exitCode(s);",
+          "  return s.exitCode();",
           "}",
           "",
         ].join("\n"),

@@ -98,26 +98,16 @@ fn drive[T: Iter[Item = i32]](mut it: T) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(
-    s,
-    "the projection reads the impl's binding",
-    14,
-    squares[Counter](Counter { n: 0 }),
-  );
-  let s = test.eqI32(
-    s,
-    "the bound constraint holds at the instantiation",
-    14,
-    drive[Counter](Counter { n: 0 }),
-  );
+  s.eqI32("the projection reads the impl's binding", 14, squares[Counter](Counter { n: 0 }));
+  s.eqI32("the bound constraint holds at the instantiation", 14, drive[Counter](Counter { n: 0 }));
 
   // The associated const feeds the array length: Ring binds 4, Chip binds 8 —
   // the walk covers the whole array, so the sums tell the lengths apart.
-  let s = test.eqF64(s, "a length projection per impl (Ring)", 14.0, table[Ring](Ring { n: 6 }));
-  let s = test.eqF64(s, "a length projection per impl (Chip)", 24.0, table[Chip](Chip { m: 10 }));
+  s.eqF64("a length projection per impl (Ring)", 14.0, table[Ring](Ring { n: 6 }));
+  s.eqF64("a length projection per impl (Chip)", 24.0, table[Chip](Chip { m: 10 }));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

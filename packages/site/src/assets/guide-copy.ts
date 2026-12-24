@@ -155,7 +155,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "A file named <code>*.test.rho</code> is a test program. <code>rho test</code> discovers those files — under the current directory, or across the project a directory argument names, compiled with that project's <code>[build]</code> options and <code>[dependencies]</code> (a test file named directly stays single-file) — compiles and runs each one, and judges it by its run's exit status: 0 passes, anything nonzero fails, and a compile error or a trap is a failed test rather than a crashed runner; <code>rho test</code>'s own exit status is 0 only when every test passed. A test states its expectations in code, as checks — never in comment headers, which stay prose; the optional <code>// title:</code> comment only names the test, in the results and in <code>--filter</code>. When a test fails, the output it printed — its suite's failure report — is shown under the failing line.",
     "guide.testing.body2":
-      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>test.exitCode(s)</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
+      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>s.exitCode()</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
 
     "guide.together.title": "Putting it together",
     "guide.together.body":
@@ -382,7 +382,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "名为 <code>*.test.rho</code> 的文件是测试程序。<code>rho test</code> 会发现这些文件——当前目录之下，或目录参数点名的整个项目，并用该项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 编译（直接点名测试文件仍是单文件命令）——逐一编译并运行，以它运行的退出状态作裁决：0 通过，非零即失败，编译错误或陷阱是“测试失败”，而不是测试器崩溃；只有全部通过时 <code>rho test</code> 自己的退出状态才是 0。测试的期望写在代码里，以检查的形式存在——绝不写在注释头里，注释只是注释；可选的 <code>// title:</code> 注释只为测试命名，用在结果行与 <code>--filter</code> 里。测试失败时，它自己打印的输出——套件的失败报告——会显示在失败行之下。",
     "guide.testing.body2":
-      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>test.exitCode(s)</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
+      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>s.exitCode()</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
 
     "guide.together.title": "合在一起",
     "guide.together.body":

@@ -109,13 +109,13 @@ reason = "the counter is read after the loop: the streaming-vs-whole comparison 
 [keep.tests-color-space-corner-cube-i]
 code = "W0209"
 path = "tests/color_space_api.rho"
-line = 47
+line = 42
 reason = "the body touches the sequence by name: the corner cube's outer walk reads corners.len() per level beside corners[i] (the nested i/j/k spell one cube walk), so the for form's cached bound is not the same loop"
 
 [keep.tests-color-space-corner-cube-j]
 code = "W0209"
 path = "tests/color_space_api.rho"
-line = 49
+line = 44
 reason = "the body touches the sequence by name: the corner cube's middle walk reads corners.len() per level beside corners[j], so the for form's cached bound is not the same loop"
 
 [keep.tests-gfx-cpu-half-identity-walk]

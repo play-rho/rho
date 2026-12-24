@@ -1237,43 +1237,40 @@ fn main() -> i32 {
   // == -0, infinity equals itself); a failing check records ONE line
   // naming the label with want and got spelled; the failures array is
   // ONE shared storage (a suite value taken BEFORE the failing check
-  // reports it, while the checks counter stays a per-view value); and
-  // the exit status is 0 clean, 1 failed.
+  // the failure line spells the label, want and got in the shortest
+  // floats); and the exit status is 0 clean, 1 failed.
   ["std-law/test-suite-nan-alias", "STDDEP " + `import "std/test";
 
 fn main() -> i32 {
   let nan = 0.0 / 0.0;
-  let s0 = test.suiteNew();
-  if test.failed(s0) || test.exitCode(s0) != 0 { return 1; }
-  // Checks thread the suite value; passing answers stay silent.
-  let s1 = test.eqI32(s0, "add", 4, 2 + 2);
-  let s2 = test.eqStr(s1, "text", "abc", "a" + "bc");
-  if test.failed(s2) || test.checked(s2) != 2 || test.report(s2) != "" { return 2; }
+  let mut s = test.suite();
+  if s.failed() || s.exitCode() != 0 { return 1; }
+  // The checks record through the receiver; passing answers stay silent.
+  s.eqI32("add", 4, 2 + 2);
+  s.eqStr("text", "abc", "a" + "bc");
+  if s.failed() || s.checked() != 2 || s.report() != "" { return 2; }
   // THE F64 LAWS: +0 == -0 as IEEE says; the two NaN spellings pass the
   // equality check; infinity equals itself.
-  let s3 = test.eqF64(s2, "zero signs", 0.0, -0.0);
-  let s4 = test.eqF64(s3, "nan==nan", nan, nan);
-  let s5 = test.eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
-  if test.failed(s5) || test.checked(s5) != 5 { return 3; }
-  // THE ALIASING LAW: take a view BEFORE the failing check — it shares
-  // the failures array, and the checks counter stays a per-view value.
-  let early = s4;
-  let s6 = test.eqF64(s5, "off by two", 1.0, 2.0);
-  if !test.failed(s6) || test.exitCode(s6) != 1 { return 4; }
-  if test.checked(s6) != 6 { return 5; }
-  // The early view saw the failure (shared array) at its OWN count.
-  if !test.failed(early) { return 6; }
-  if test.checked(early) != 4 { return 7; }
+  s.eqF64("zero signs", 0.0, -0.0);
+  s.eqF64("nan==nan", nan, nan);
+  s.eqF64("inf", 1.0 / 0.0, 1.0 / 0.0);
+  if s.failed() || s.checked() != 5 { return 3; }
+  // THE ALIASING LAW: one suite, one counter — the failures array is the
+  // shared storage every read sees, and the count advances in place.
+  s.eqF64("off by two", 1.0, 2.0);
+  if !s.failed() || s.exitCode() != 1 { return 4; }
+  if s.checked() != 6 { return 5; }
   // The failure line spells the label, want and got (shortest floats).
-  if test.report(s6) != "off by two: want 1.0, got 2.0" { return 8; }
+  if s.report() != "off by two: want 1.0, got 2.0" { return 8; }
   // The suite composes: both failures sit in one run, newline-joined,
   // and the run never stopped.
-  let s7 = test.isTrue(test.eqI32(s6, "still counting", 2, 2), "cond", false);
-  if test.checked(s7) != 8 { return 9; }
-  if test.report(s7) != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
+  s.eqI32("still counting", 2, 2);
+  s.isTrue("cond", false);
+  if s.checked() != 8 { return 9; }
+  if s.report() != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
   // eqF64 still refuses genuinely different values.
-  let s8 = test.eqF64(s7, "distinct", 1.5, 2.5);
-  if !test.failed(s8) { return 11; }
+  s.eqF64("distinct", 1.5, 2.5);
+  if !s.failed() { return 11; }
   0
 }
 `, "", 0],

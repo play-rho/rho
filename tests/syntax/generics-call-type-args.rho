@@ -28,36 +28,21 @@ impl Either[T, E] {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "a written argument fixes the instantiation", 5, id[i32](5));
-  let s = test.eqStr(
-    s,
-    "the list maps positionally onto the callee's parameters",
-    "s",
-    id[string]("s"),
-  );
+  s.eqI32("a written argument fixes the instantiation", 5, id[i32](5));
+  s.eqStr("the list maps positionally onto the callee's parameters", "s", id[string]("s"));
 
   let half = Either.Good[i32, string](4);
-  let s = test.eqI32(
-    s,
-    "the list maps positionally onto the variant's parameters",
-    4,
-    half.goodSide(),
-  );
+  s.eqI32("the list maps positionally onto the variant's parameters", 4, half.goodSide());
 
   let mut xs = Array.new[i32]();
   xs.push(7);
-  let s = test.eqI32(s, "the builtin sugar carries the list for a zero-sample call", 7, xs.get(0));
+  s.eqI32("the builtin sugar carries the list for a zero-sample call", 7, xs.get(0));
 
   let err: Either[i32, string] = Either.Bad[i32, string]("gone");
-  let s = test.eqStr(
-    s,
-    "a constructor call spells its types where nothing infers",
-    "gone",
-    err.badText(),
-  );
+  s.eqStr("a constructor call spells its types where nothing infers", "gone", err.badText());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

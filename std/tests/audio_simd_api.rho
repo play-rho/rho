@@ -96,17 +96,17 @@ fn firstDiff(want: Array[f32], got: Array[f32]) -> i32 {
 
 // Pin resample against the reference on one recorded clip: the lengths,
 // the no-diff walk, and the rate/channel facts of the answer.
-fn pinClip(s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
+fn pinClip(mut s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
   let want = refResample(c, toRate);
   let got = match audio.resample(c, toRate) {
     Result.Ok(r) => r.samples,
     Result.Err(_) => {
-      test.isTrue(s, "${label} refused", false);
+      s.isTrue("${label} refused", false);
       Array.new[f32]()
     },
   };
-  test.eqI32(s, "${label} length", want.len(), got.len());
-  test.eqI32(s, "${label} bits", -1, firstDiff(want, got));
+  s.eqI32("${label} length", want.len(), got.len());
+  s.eqI32("${label} bits", -1, firstDiff(want, got));
 }
 
 // The positive-zero probe: v is +0.0 exactly (the reciprocal's sign
@@ -116,7 +116,7 @@ fn isPosZero(v: f32) -> bool {
 }
 
 fn main() -> i32 {
-  let s = test.suite();
+  let mut s = test.suite();
 
   // --- the 1:1 copy: every frame through the blend with frac 0 ---
   pinClip(s, "1:1 mono", seededClip(97, 1, 8000, 41), 8000);
@@ -153,28 +153,28 @@ fn main() -> i32 {
   };
   // The -0.0 input at frame 1 blends to +0.0 in the reference's own
   // arithmetic; pin the sign so the arms cannot drift to -0.0 together.
-  test.isTrue(s, "-0 blends to +0", isPosZero(extremeAnswer.samples[1]));
-  test.isTrue(s, "quiet tail stays +0", isPosZero(extremeAnswer.samples[7]));
+  s.isTrue("-0 blends to +0", isPosZero(extremeAnswer.samples[1]));
+  s.isTrue("quiet tail stays +0", isPosZero(extremeAnswer.samples[7]));
   // The clamp probes: a lone out-of-domain frame blends to itself (frac
   // 0) and the write clamps — 2.5 writes 1.0, -2.5 writes -1.0.
   let hotSamples: Array[f32] = [2.5];
   let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
   match audio.resample(hot, 8000) {
     Result.Ok(r) => {
-      test.eqF64(s, "clamp top", 1.0, r.samples[0]);
+      s.eqF64("clamp top", 1.0, r.samples[0]);
     },
     Result.Err(_) => {
-      test.isTrue(s, "clamp top refused", false);
+      s.isTrue("clamp top refused", false);
     },
   }
   let coldClip: Array[f32] = [0.0 - 2.5];
   let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
   match audio.resample(cold, 8000) {
     Result.Ok(r) => {
-      test.eqF64(s, "clamp bottom", 0.0 - 1.0, r.samples[0]);
+      s.eqF64("clamp bottom", 0.0 - 1.0, r.samples[0]);
     },
     Result.Err(_) => {
-      test.isTrue(s, "clamp bottom refused", false);
+      s.isTrue("clamp bottom refused", false);
     },
   }
 
@@ -192,24 +192,24 @@ fn main() -> i32 {
   let empty = audio.Clip { samples: Array.new(), rate: 8000, channels: 1 };
   match audio.resample(empty, 16000) {
     Result.Err(audio.AudioErr.EmptyBuffer) => {
-      test.isTrue(s, "empty refused", true);
+      s.isTrue("empty refused", true);
     },
     _ => {
-      test.isTrue(s, "empty refused", false);
+      s.isTrue("empty refused", false);
     },
   }
   match audio.resample(seededClip(4, 1, 8000, 51), 0) {
     Result.Err(audio.AudioErr.BadParams) => {
-      test.isTrue(s, "rate 0 refused", true);
+      s.isTrue("rate 0 refused", true);
     },
     _ => {
-      test.isTrue(s, "rate 0 refused", false);
+      s.isTrue("rate 0 refused", false);
     },
   }
 
-  let code = test.exitCode(s);
+  let code = s.exitCode();
   if code != 0 {
-    println(test.report(s));
+    println(s.report());
   }
   code
 }

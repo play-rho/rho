@@ -13,10 +13,9 @@ import "std/props";
 import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exPropsCheck() -> string {
@@ -81,15 +80,15 @@ fn exTestApprox() -> string {
 
 fn main() -> i32 {
   let mut s = test.suite();
-  let s = check(s, "props.check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
-  let s = check(s, "test.eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
-  let s = check(
+  check(s, "props.check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
+  check(s, "test.eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
+  check(
     s,
     "test.eq generic",
     "point bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }\n",
     exTestEq(),
   );
-  let s = check(
+  check(
     s,
     "test.approxF64 ulps",
     "true\nfalse\nnear: want 1.0, got 1.0000000000000002 (off by 1 ulp)\n",

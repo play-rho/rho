@@ -1039,7 +1039,7 @@ describe("rho CLI", () => {
       // result line, on stderr so the result lines stay one per test.
       writeFileSync(
         join(dir, "suite.test.rho"),
-        'import "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "greet", "world", "whirled");\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
+        'import "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqStr( "greet", "world", "whirled");\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);

@@ -8,9 +8,9 @@ use stage.linalg.transform as xf;
 use std.test;
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "compose(5) is 11 under the unit's own law", 11, xf.compose(5));
-  let s = test.eqI32(s, "the unit's scale is 2", 2, xf.SCALE);
-  println(test.report(s));
-  test.exitCode(s)
+  let mut s = test.suite();
+  s.eqI32("compose(5) is 11 under the unit's own law", 11, xf.compose(5));
+  s.eqI32("the unit's scale is 2", 2, xf.SCALE);
+  println(s.report());
+  s.exitCode()
 }
