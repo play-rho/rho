@@ -5,8 +5,8 @@
 // draws under it are pinned bit-exactly; the gaussian and exponential
 // draws ride std/math's sqrt and ln, so the twin compares them with an
 // ulp bound and the statistical laws carry the rest. One line per case.
-import "../math";
-import "../random";
+import "std/math";
+import "std/random";
 
 // The i64 bit pattern of an f64, printed as an unsigned decimal (the
 // twin's ulp comparisons need exact bits).

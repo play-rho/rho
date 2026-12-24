@@ -1,11 +1,17 @@
-# The @rho-libs/binary package: rho sources shipped at the package
-# root, so an import whose first path segment names the dependency key
-# ("binary/<module>") resolves under this directory - the npm law,
-# node_modules/<package>/<module>.rho. The version is the toolchain's:
-# every package of this repo releases at one version (spec/versions.md).
+# @rho-libs/binary — an ordinary rho source package.
+#
+# rho.toml is the authored authority: this table carries the package's
+# identity and its dependency routes, and the `package.json` a publication
+# carries is generated from it at pack time (`rho pack`) — never authored
+# beside it. The source root defaults to `src`, where the modules live:
+# `import "binary/<module>";` resolves under it, and each dependency route
+# below resolves through the declaring package's own Node tree.
+
 [package]
-name = "binary"
+name = "@rho-libs/binary"
 version = "0.1.0"
+description = "The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32), the session kit (the pending-request table and the resynchronizing stream reassembler) and the DEFLATE/GZIP inflate."
+license = "MIT"
 
 [dependencies]
-"@play-rho/std" = { npm = "^0.1.0" }
+std = { package = "@play-rho/std", version = "^0.1.0" }

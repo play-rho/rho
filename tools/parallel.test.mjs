@@ -50,8 +50,8 @@ describe("std/parallel: the cfg gate and the shape", () => {
     // offset every import line already carries — the same law the
     // std/atomic leg pins, and the reason the unit stays pure in the
     // capability matrix.
-    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
-    const withImport = compile(`import "std/parallel";\nfn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
+    const withImport = compile(`import "std/parallel";\nfn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
     assert.equal(plain.result.ok, true);
     assert.equal(withImport.result.ok, true, "a threads-off build imports std/parallel cleanly (the unit compiles to nothing)");
     assert.equal(withImport.result.wasm.length, plain.result.wasm.length, "the dropped unit costs zero bytes of module");
@@ -60,7 +60,7 @@ describe("std/parallel: the cfg gate and the shape", () => {
   it("a threads-off use of std/parallel refuses naming the #[cfg(threads)] variant", () => {
     const result = compile(
       `import "std/parallel";\nfn main() -> i32 {\n  0 + parallel.sliceLen(8, 2, 0)\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n");
@@ -70,7 +70,7 @@ describe("std/parallel: the cfg gate and the shape", () => {
   it("a threads build runs the same use", () => {
     const result = compile(
       `import "std/parallel";\nfn main() -> i32 {\n  parallel.sliceStart(10, 3, 2) + parallel.chunkLen(100, 64, 1)\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
       { features: ["threads"] },
     );
     assert.equal(result.result.ok, true, `compile failed: ${result.result.diagnostics.map((d) => d.message).join("; ")}`);

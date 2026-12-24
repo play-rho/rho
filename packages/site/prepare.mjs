@@ -127,7 +127,7 @@ const SITE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SRC = join(SITE, "src");
 const GENERATED = join(SITE, "app", "data", "generated");
-const STD = join(REPO, "std");
+const STD = join(REPO, "packages", "std", "src");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
@@ -281,7 +281,7 @@ function stdUnitFiles(unit) {
 
 /** The files of one @rho-libs module (its package root), entry first. */
 function libUnitFiles(pkg, mod) {
-  return unitFileNames(join(REPO, "packages", "rho-libs", pkg), mod);
+  return unitFileNames(join(REPO, "packages", "rho-libs", pkg, "src"), mod);
 }
 
 /** True when the unit is a directory module (more than the bare file). */
@@ -808,7 +808,7 @@ function checkStdCards(html, pageLabel) {
         else if (lib !== undefined) {
           queue.push({
             path: lib[1],
-            dir: join("packages", "rho-libs", lib[0]),
+            dir: join("packages", "rho-libs", lib[0], "src"),
           });
         } else queue.push({ path: imported, dir: nextDir });
       }
@@ -3494,7 +3494,7 @@ function libModuleDocs() {
   const started = performance.now();
   const docs = new Map();
   for (const [pkg, mods] of LIB_PKG) {
-    const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
+    const pkgRoot = join(REPO, "packages", "rho-libs", pkg, "src");
     for (const mod of mods) {
       const route = `${pkg}/${mod}`;
       const files = libUnitFiles(pkg, mod);
@@ -4668,7 +4668,7 @@ for (const [pkg, mods] of LIB_PKG) {
   // so a file name's dashes and a stem's characters never reach an
   // identifier.
   const entries = [];
-  const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
+  const pkgRoot = join(REPO, "packages", "rho-libs", pkg, "src");
   const emit = (file, route, source, header) => {
     if (entries.some((entry) => entry.file === file))
       throw new Error(

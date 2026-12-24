@@ -28,18 +28,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "nn/backward.rho",
-    "nn/conv.rho",
-    "nn/elementwise.rho",
-    "nn/losses.rho",
-    "nn/mod.rho",
-    "nn/optim.rho",
-    "nn/product.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

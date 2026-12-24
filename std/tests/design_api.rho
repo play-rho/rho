@@ -11,12 +11,12 @@
 // codepoints), and the mask/region shader paints — every number
 // recomputed on the JS side (tools/std-tests-gfx.test.mjs and
 // tools/claimcheck.mjs), one line per case. Zero live objects on exit.
-import "../base64";
 import "graphics/color";
 import "graphics/design";
 import "graphics/font";
 import "graphics/geom";
 import "graphics/image";
+import "std/base64";
 
 // The suite's built fixture font (tools/mkfont.mjs's exact output, the
 // same bytes the graphics/font driver embeds).

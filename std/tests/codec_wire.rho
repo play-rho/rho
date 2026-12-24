@@ -7,9 +7,9 @@
 // vectors (empty, zeros, a 254-byte run, a 255-byte run), and the CRC
 // frame round trip. JS asserts the exact lines and recomputes every
 // ladder with its own LEB128, COBS and CRC-32 oracles.
-import "../hex";
 import "binary/codec";
 import "binary/io";
+import "std/hex";
 
 fn main() -> i32 {
   // The unsigned ladder: every width boundary encoded, hex-printed.

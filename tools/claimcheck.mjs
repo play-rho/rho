@@ -3,7 +3,7 @@
 // Usage: node claimcheck.mjs [filter]
 import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { repoDependencyTable } from "./package-catalog.mjs";
+import { repoDependencyTable, STD_ROOT } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
 import { webglProbeTranscripts } from "./claims/std-webgl.mjs";
@@ -2990,7 +2990,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   ].join("\n");
   const pc = compileProject(src, {
     path: join(claimDir, "probe-math.rho"),
-    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
     resolve: diskResolver(),
   });
   const why = [];
@@ -5124,7 +5124,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   let report;
   const pc = compileProject(src, {
     path: join(claimDir, "probe-comptime.rho"),
-    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
     resolve: diskResolver(),
     build: { onReport: (rep) => { report = rep; } },
   });

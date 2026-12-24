@@ -4684,17 +4684,28 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * `random.Xo`s). Null outside such a tree — the builtin roots answer.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
-  const hasUnits = (dir: string): boolean => {
+  // A tree's units sit either directly under the directory (a vendored copy,
+  // the repo's std/ tree) or under its source root `src/` (a package
+  // carrying its own rho.toml) — whichever answers, that is the root the
+  // routes take.
+  const unitsRoot = (dir: string): string | null => {
     try {
-      return readdirSync(dir).some((name) => name.endsWith(".rho"));
+      if (readdirSync(dir).some((name) => name.endsWith(".rho"))) return dir;
     } catch {
-      return false;
+      return null;
     }
+    const src = join(dir, "src");
+    try {
+      if (readdirSync(src).some((name) => name.endsWith(".rho"))) return src;
+    } catch {
+      // Not a units root in either shape.
+    }
+    return null;
   };
   const hasPackages = (libsDir: string): boolean => {
     try {
       return readdirSync(libsDir, { withFileTypes: true }).some(
-        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && hasUnits(join(libsDir, entry.name)),
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && unitsRoot(join(libsDir, entry.name)) !== null,
       );
     } catch {
       return false;
@@ -4704,20 +4715,24 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
   // packages/rho-libs/ at the root, and a walk from inside packages/ must
   // not mistake the packaging copy (packages/std, the npm build output)
   // for the source tree — the repo-layout pass answers before the shipped
-  // one (std/ beside rho-libs/) can.
+  // one (std/ beside rho-libs/) can. The walk answers at the closest
+  // ancestor that carries both trees, so a driver living inside the repo's
+  // std/ tree routes its std at the tree its own relative imports climb
+  // into — one copy of every unit, never two.
   for (const layout of ["repo", "shipped"] as const) {
     let dir = dirname(absDisplay);
     for (;;) {
       const stdDir = join(dir, "std");
       const libsDir =
         layout === "repo" ? join(dir, "packages", "rho-libs") : join(dir, "rho-libs");
-      if (hasPackages(libsDir) && hasUnits(stdDir)) {
+      const stdRoot = unitsRoot(stdDir);
+      if (hasPackages(libsDir) && stdRoot !== null) {
         const libs = readdirSync(libsDir, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-          .map((entry) => join(libsDir, entry.name))
-          .filter(hasUnits)
+          .map((entry) => unitsRoot(join(libsDir, entry.name)))
+          .filter((root): root is string => root !== null)
           .sort();
-        return { std: stdDir, libs };
+        return { std: stdRoot, libs };
       }
       const parent = dirname(dir);
       if (parent === dir) break;
@@ -4759,14 +4774,25 @@ function scopesAtRepoLibrary(
 
 function expandLibraryRoots(base: string): string[] {
   if (basename(base) !== "std") return [base];
-  let units: string[];
-  try {
-    units = readdirSync(base).filter((name) => name.endsWith(".rho"));
-  } catch {
-    return [base];
-  }
-  if (units.length === 0) return [base];
-  const roots: string[] = [base];
+  // The std tree spells the whole library: its own units plus every
+  // @rho-libs package's. A tree's units sit either directly under the
+  // directory (the vendored-copy layout) or under its source root `src/`
+  // (a package carrying its own rho.toml) — whichever answers.
+  const unitsRoot = (dir: string): string | null => {
+    const src = join(dir, "src");
+    const hasUnits = (root: string): boolean => {
+      try {
+        return readdirSync(root).some((name) => name.endsWith(".rho"));
+      } catch {
+        return false;
+      }
+    };
+    if (hasUnits(src)) return src;
+    return hasUnits(dir) ? dir : null;
+  };
+  const own = unitsRoot(base);
+  if (own === null) return [base];
+  const roots: string[] = [own];
   for (const candidate of [join(base, "..", "packages", "rho-libs"), join(base, "..", "rho-libs")]) {
     let entries;
     try {
@@ -4776,12 +4802,8 @@ function expandLibraryRoots(base: string): string[] {
     }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const pkgDir = join(candidate, entry.name);
-      try {
-        if (readdirSync(pkgDir).some((name) => name.endsWith(".rho"))) roots.push(pkgDir);
-      } catch {
-        // Unreadable: contributes nothing.
-      }
+      const pkgRoot = unitsRoot(join(candidate, entry.name));
+      if (pkgRoot !== null) roots.push(pkgRoot);
     }
   }
   return roots;
@@ -8888,10 +8910,27 @@ async function runCommand(): Promise<void> {
     // The std trees the user is developing, as display-path roots: a lint
     // input that is a directory named `std` (the toolchain's own tree, a
     // vendored copy — the layout the std route already reserves), or a
-    // file whose parent directory is one. Files under such a root carry
-    // the std unit's doc lints (W0208 among them) wherever they compile;
-    // every other compile keeps the std tree out of its lint voice.
+    // file whose parent directory is one. The root names the UNITS: the
+    // directory itself when they sit directly under it, its `src/` when it
+    // is a package carrying its own rho.toml (the default source root).
+    // Files under such a root carry the std unit's doc lints (W0208 among
+    // them) wherever they compile; every other compile keeps the std tree
+    // out of its lint voice.
     const stdRoots: string[] = [];
+    const stdUnitsRoot = (dir: string): string => {
+      try {
+        if (readdirSync(dir).some((name) => name.endsWith(".rho"))) return dir;
+      } catch {
+        return dir;
+      }
+      const src = join(dir, "src");
+      try {
+        if (readdirSync(src).some((name) => name.endsWith(".rho"))) return src.split(sep).join("/");
+      } catch {
+        // No source root either: the directory spells the root as written.
+      }
+      return dir;
+    };
     for (const root of inputs.length > 0 ? inputs : []) {
       let resolved: string;
       let isDir = false;
@@ -8903,10 +8942,14 @@ async function runCommand(): Promise<void> {
       }
       const slashed = resolved.split(sep).join("/");
       if (isDir) {
-        if (slashed.split("/").pop() === "std" && !stdRoots.includes(slashed)) stdRoots.push(slashed);
+        if (slashed.split("/").pop() === "std" && !stdRoots.includes(slashed)) {
+          stdRoots.push(stdUnitsRoot(slashed));
+        }
       } else {
         const parent = slashed.slice(0, slashed.lastIndexOf("/"));
-        if (parent.split("/").pop() === "std" && !stdRoots.includes(parent)) stdRoots.push(parent);
+        if (parent.split("/").pop() === "std" && !stdRoots.includes(parent)) {
+          stdRoots.push(stdUnitsRoot(parent));
+        }
       }
     }
 

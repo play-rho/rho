@@ -28,12 +28,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "xml.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

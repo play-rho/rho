@@ -37,7 +37,7 @@ import { dirname as posixDirname, resolve } from "node:path";
 import { diskResolver } from "./import-resolver.mjs";
 import { fileURLToPath } from "node:url";
 
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url)).replace(/[/\\]+$/, "");
+const STD_DIR = fileURLToPath(new URL("../packages/std/src/", import.meta.url)).replace(/[/\\]+$/, "");
 /** The probe's label path: the tools directory, which carries no std/ child
  * of its own, so the std imports resolve to the dependency alone. */
 const PROBE_PATH = fileURLToPath(new URL("./text-json-probe.rho", import.meta.url));

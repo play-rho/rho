@@ -19,7 +19,7 @@ import { compile, compileProject } from "@play-rho/compiler";
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURES = join(SITE, "test", "fixtures", "media-in");
 const REPO = join(SITE, "..", "..");
-const STD = join(REPO, "std");
+const STD = join(REPO, "packages", "std", "src");
 const EXAMPLES = join(REPO, "examples");
 
 const { executeProgram } = await import("@play-rho/playground/core");

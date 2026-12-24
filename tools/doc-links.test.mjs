@@ -29,7 +29,7 @@ import { docInlineCodeSpans, docRefOf } from "../packages/compiler/dist/src/doc-
 import { buildDocLinkTable, resolveDocRefHref } from "../packages/site/src/assets/doc-links.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const STD = join(ROOT, "std");
+const STD = join(ROOT, "packages", "std", "src");
 const STD_UNITS = stdUnits();
 
 /** Every unit through the real generator, the API documents the site builds from. */

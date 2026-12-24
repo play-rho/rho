@@ -6,11 +6,11 @@
 // predictors and the b-before-c tie), round-trip laws through the encoder,
 // PPM parse/write laws, every operation's exact output, and the positioned
 // error class for each failure path. One line per case.
-import "../base64";
-import "../bytesio";
-import "../hash";
 import "binary/inflate";
 import "graphics/image";
+import "std/base64";
+import "std/bytesio";
+import "std/hash";
 
 // -- small helpers --------------------------------------------------------
 

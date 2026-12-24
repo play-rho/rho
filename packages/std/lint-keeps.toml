@@ -1,0 +1,70 @@
+# The @play-rho/std package's deliberate lint keeps (each @rho-libs package
+# carries its own, one lint-keeps.toml per package root): findings the sweep
+# judged and chose to leave, one [keep.<label>] table each. rho lint
+# suppresses exactly these findings and refuses a stale entry (one whose
+# finding moved or was fixed), so this list stays every keep's honest home:
+# the std lint gate exits 0 only while every entry names a real finding at
+# its recorded position.
+#
+# Every keep below is a manual-index loop the W0209 fixer refuses because the
+# `for i in 0..xs.len()` rewrite would change behavior or lose the walk's
+# spelling: the body steps the counter itself, reuses it after the loop,
+# reads the walked sequence beyond its indexed element (a member or bound
+# read the rewrite's once-evaluated bound cannot stand for), or aims a
+# `continue` at the loop (the while form's continue skips the step; the for
+# form's would advance it). Each reason quotes the diagnostic's own refusal
+# clause; the notes add what the loop is.
+
+[keep.fmt-bump-decimal-copy]
+code = "W0209"
+path = "src/fmt.rho"
+line = 772
+reason = "the counter is read after the loop: bumpDecimal copies head's chars with this walk and restarts the same counter at 1 below, where a for-bound counter would no longer exist"
+
+[keep.json-big-from-digits]
+code = "W0209"
+path = "src/json/bignum.rho"
+line = 61
+reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
+
+[keep.regex-exits-merge]
+code = "W0209"
+path = "src/regex/emit.rho"
+line = 269
+reason = "the counter is read after the loop: the epsilon-exits merge copies exits with this walk and reuses the same counter for the outs loop right after"
+
+[keep.regex-expand-replacement]
+code = "W0209"
+path = "src/regex/mod.rho"
+line = 428
+reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: expand's $-replacement walk steps by two for a literal $$"
+
+[keep.text-utf16-decode]
+code = "W0209"
+path = "src/text/utf16.rho"
+line = 66
+reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: utf16ToCodePoints consumes surrogate pairs two units at a time"
+
+[keep.unicode-compose-continue]
+code = "W0209"
+path = "src/unicode.rho"
+line = 16344
+reason = "the body writes the counter elsewhere and a continue targets the loop: compose steps past a composed pair mid-body, and the while form's continue skips the step where the for form's would advance it"
+
+[keep.unicode-gcb-starts]
+code = "W0209"
+path = "src/unicode.rho"
+line = 16557
+reason = "the counter is read after the loop: the grapheme-boundary class walk feeds cls, then the same counter restarts at 1 for the run walk below"
+
+[keep.unicode-graphemes-starts]
+code = "W0209"
+path = "src/unicode.rho"
+line = 16612
+reason = "the body touches the sequence by name: graphemes reads starts.len() and starts[k + 1] inside the walk, so the for form's once-evaluated bound would not be the same loop"
+
+[keep.future-no-module-example]
+code = "W0208"
+path = "src/future.rho"
+line = 1
+reason = "the unit's whole surface is the host-driven async delivery: sleep and withTimeout need the host's async sleepMs member and a recorded fetch, neither of which a plain rho run binds, so a header example would refuse at instantiate — the runnable legs are the recorded-host tests the async suites drive"

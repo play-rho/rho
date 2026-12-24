@@ -1,0 +1,16 @@
+# @play-rho/std — the rho standard library as an ordinary rho package.
+#
+# rho.toml is the authored authority: this table is the package's identity,
+# and the `package.json` a publication carries is generated from it at pack
+# time (`rho pack`) — never authored beside it. The source root defaults to
+# `src`, where the units live; every import the package serves
+# (`import "std/<unit>";`) resolves under that root. The package declares no
+# dependencies: the units' bare sibling imports (`import "text";` beside
+# json) resolve inside the source root, and the host groups the wrappers
+# call are supplied by the runtime at instantiation.
+
+[package]
+name = "@play-rho/std"
+version = "0.1.0"
+description = "The rho standard library: the units `import \"std/<unit>\"` resolves — collections, text, json, io, crypto, parsing, test and the rest — as plain .rho sources."
+license = "MIT"

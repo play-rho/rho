@@ -11,7 +11,7 @@
 // printed spellings a program's output actually carries. JS asserts the
 // exact lines and recomputes the integer conversions with its own
 // oracle.
-import "../math";
+import "std/math";
 
 fn main() -> i32 {
   // --- divRound: one inexact quotient, five directions ---

@@ -6,8 +6,8 @@
 // bin-centered sine keeps its peak law at 64x the api driver's size, and
 // the size laws still refuse before touching anything at scale. One line
 // per case.
-import "../math";
 import "audio/dsp";
+import "std/math";
 
 // One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).
 fn nextRand(seed: i32) -> (f64, i32) {

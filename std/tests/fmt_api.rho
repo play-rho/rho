@@ -4,7 +4,7 @@
 // truncation/alignment, nan/inf handling, and the 1e21 divergence; then
 // fixed, the emitter's fixed-decimal form with the -0 snap. JS asserts
 // every line; the seeded grids in the harness carry the exactness sweeps.
-import "../fmt";
+import "std/fmt";
 
 fn main() -> i32 {
   let mut s = fmt.spec();

@@ -8,8 +8,8 @@
 // own choice, the DECOMPRESSED bytes are the twin's law.
 // One line per size: "n=<n> c=<kind> z=<len> f=<len> d=<len> b=<len>
 // rt=true", then the named cross-check lines.
-import "../base64";
 import "binary/inflate";
+import "std/base64";
 
 // -- small helpers --------------------------------------------------------
 

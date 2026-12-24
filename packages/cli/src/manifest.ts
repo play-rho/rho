@@ -592,6 +592,13 @@ function disp(filePath: string): string {
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /**
+ * A scoped npm identity (`@scope/name`), legal beside the plain alphabet as
+ * a `[package]` name: the registry identity a publication projects under,
+ * never an import route (routes are unscoped path segments; the scoped
+ * spelling's route is the name's suffix).
+ */
+const SCOPED_NAME_PATTERN = /^@[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/**
  * A `[features]` name: identifier-shaped, hyphens allowed (the `#[cfg]`
  * attribute's own name reader folds `a-b` ident runs into one name, so a
  * hyphenated feature selects the same way a hyphenated tier does).
@@ -935,9 +942,9 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  if (!NAME_PATTERN.test(name)) {
+  if (!NAME_PATTERN.test(name) && !SCOPED_NAME_PATTERN.test(name)) {
     throw new ManifestError(
-      `${disp(filePath)}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+      `${disp(filePath)}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit; a scoped npm identity spells '@scope/name'`,
     );
   }
   if (!VERSION_PATTERN.test(version)) {

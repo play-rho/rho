@@ -2,16 +2,15 @@
  * The @play-rho/std package's own proofs, run by `pnpm --filter @play-rho/std
  * test` (and by the workspace's `pnpm test` after a build, through `test:fast`):
  *
- * 1. The copy is fresh: the package root carries exactly the repo's `std/`
- *    unit set — the flat file units, the directory units' whole trees (the
- *    module law's namespace: a directory unit's files ship together) and
- *    io's plain folder of file units — every file byte-identical. The
- *    repo's std/ directory is the source of truth; the package is what npm
- *    ships, and a stale copy would publish yesterday's library under a new
- *    version.
+ * 1. The package's source root carries exactly the unit set the repository's
+ *    `std/` tree holds — the flat file units, the directory units' whole
+ *    trees (the module law's namespace: a directory unit's files ship
+ *    together), every file byte-identical. The tree is what the tools bundle
+ *    and what npm ships; a stale copy would answer imports with yesterday's
+ *    library.
  * 2. `npm pack --dry-run` carries exactly the payload the files list
- *    declares: the units, the manifest, the README, the license — nothing
- *    else, no dev leftovers.
+ *    declares: the authored rho.toml, the source tree, the README, the
+ *    license — nothing else, no dev leftovers.
  */
 
 import { describe, it } from "node:test";
@@ -24,58 +23,46 @@ import { fileURLToPath } from "node:url";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
 const REPO_STD = fileURLToPath(new URL("../../../std/", import.meta.url));
-const PKG_STD = PKG; // the units ship at the package root (the npm layout law)
-
-/** The directories the manifest ships whole — the manifest's entries that name a directory of the repo's std tree. */
-const manifest = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
-const shippedDirs = manifest.files.filter((entry) => {
-  if (entry.includes("*") || entry.includes(".")) return false;
-  const dir = join(REPO_STD, entry);
-  return existsSync(dir) && statSync(dir).isDirectory();
-});
+const PKG_SRC = join(PKG, "src"); // the source root rho.toml declares (the default)
 
 /**
- * Every `.rho` file the package ships, repo-relative: the root's flat units
- * plus each shipped directory's tree, the `*.test.rho` drivers excluded
- * (they are roots `rho test` runs, never units an import merges).
+ * Every `.rho` file under `root`, root-relative and sorted: the flat units
+ * plus each unit directory's tree — the `*.test.rho` drivers excluded (they
+ * are roots `rho test` runs, never units an import merges), and the repo
+ * tree's own `tests/` and `target/` folders never counted (they hold the
+ * repo-side drivers and build output, not library units).
  */
 function shippedUnits(root) {
   const out = [];
-  for (const name of readdirSync(root).sort()) {
-    if (name.endsWith(".rho")) out.push(name);
-  }
   const walk = (dir, prefix) => {
     for (const name of readdirSync(dir).sort()) {
+      if (name === "tests" || name === "target") continue;
       const full = join(dir, name);
-      const key = `${prefix}/${name}`;
+      const key = `${prefix}${name}`;
       if (name.endsWith(".rho") && !name.endsWith(".test.rho")) {
         out.push(key);
-      } else if (!name.includes(".") && statSync(full).isDirectory()) {
-        walk(full, key);
+      } else if (statSync(full).isDirectory()) {
+        walk(full, `${key}/`);
       }
     }
   };
-  for (const dir of shippedDirs) {
-    if (existsSync(join(root, dir))) walk(join(root, dir), dir);
-  }
+  walk(root, "");
   return out.sort();
 }
 
-describe("the std package copy", () => {
+describe("the std package's source root", () => {
   it("carries exactly the repo's std units, byte-identical", () => {
     let packaged;
     try {
-      packaged = shippedUnits(PKG_STD);
+      packaged = shippedUnits(PKG_SRC);
     } catch {
-      throw new Error(
-        `packages/std carries no unit files — run \`pnpm build\` first (scripts/copy-std.mjs copies the units)`,
-      );
+      throw new Error("packages/std/src carries no unit files — the source root is missing");
     }
     const repo = shippedUnits(REPO_STD);
     assert.deepEqual(packaged, repo, "the packaged unit set must equal the repo's");
     for (const unit of repo) {
       assert.equal(
-        readFileSync(join(PKG_STD, unit), "utf8"),
+        readFileSync(join(PKG_SRC, unit), "utf8"),
         readFileSync(join(REPO_STD, unit), "utf8"),
         `std/${unit} drifted from the repo's copy`,
       );
@@ -84,7 +71,7 @@ describe("the std package copy", () => {
 });
 
 describe("npm pack --dry-run", () => {
-  it("ships exactly the units, the manifest, the README and the license", () => {
+  it("ships exactly the manifest, the source root, the README and the license", () => {
     // npm touches its cache even for a dry run, so the cache lives under a
     // scratch dir of this test's own: a hermetic run never needs a writable
     // ~/.npm, which a sandboxed or locked-down machine refuses.
@@ -98,13 +85,17 @@ describe("npm pack --dry-run", () => {
       assert.equal(packed.status, 0, `npm pack --dry-run failed: ${packed.stderr}`);
       const [tarball] = JSON.parse(packed.stdout);
       const paths = tarball.files.map((f) => f.path).sort();
-      const expected = [
+      // The payload: the fixed four files, then the source root's whole
+      // tree (the negation keeps a dev compile's .rho-cache out).
+      const expectedPaths = [
         "package.json",
         "README.md",
         "LICENSE",
-        ...shippedUnits(REPO_STD),
+        "rho.toml",
+        ...shippedUnits(PKG_SRC).map((unit) => `src/${unit}`),
       ].sort();
-      assert.deepEqual(paths, expected);
+      assert.deepEqual(paths, expectedPaths);
+      assert.ok(existsSync(join(PKG, "rho.toml")), "the authored manifest exists beside the sources");
       assert.equal(tarball.name, "@play-rho/std");
     } finally {
       rmSync(scratch, { recursive: true, force: true });

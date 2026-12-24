@@ -49,11 +49,14 @@ const resolveStd = diskResolver();
 // The whole repo table: the capability drivers compile against the real
 // units — image and nn live in their packages now, and the resolver pulls
 // only the modules a driver actually imports.
-const STD_SCOPES = [{ dir: root, dependencies: repoDependencyTable() }];
+// The scope dir is deliberately not the repository root: the root carries
+// the legacy std/ tree beside the std dependency's root, and a scope dir
+// holding a physical std/ would answer a routed import twice.
+const STD_SCOPES = [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }];
 
 function stdProject(source, build) {
   return compileProject(source, {
-    path: join(root, "caps-probe.rho"),
+    path: join(root, "tools", "caps-probe.rho"),
     resolve: resolveStd,
     scopes: STD_SCOPES,
     ...(build !== undefined ? { build } : {}),
@@ -163,11 +166,11 @@ fn main() -> i32 {
 
 describe("capabilities: the pilot's identical-results law (graphics/image copyRow16)", () => {
   it("the accelerated arm (default build) and the baseline arm (features: []) decode identically", async () => {
-    const accelerated = await run(DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
+    const accelerated = await run(DRIVER, { path: join(root, "tools", "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
     assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
     assert.equal(accelerated.exit, 0, `accelerated main exited ${accelerated.exit}`);
     const baseline = await run(DRIVER, {
-      path: join(root, "caps-probe.rho"),
+      path: join(root, "tools", "caps-probe.rho"),
       resolve: resolveStd,
       scopes: STD_SCOPES,
       build: { features: [] },
@@ -261,11 +264,11 @@ fn main() -> i32 {
 
 describe("capabilities: the pairs' identical-results law (graphics/image addPrevRow16)", () => {
   it("the Up-filter walk over all 65536 byte pairs decodes identically under both builds, against the oracle", async () => {
-    const accelerated = await run(UP_DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
+    const accelerated = await run(UP_DRIVER, { path: join(root, "tools", "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
     assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
     assert.equal(accelerated.exit, 0, `accelerated main exited ${accelerated.exit}`);
     const baseline = await run(UP_DRIVER, {
-      path: join(root, "caps-probe.rho"),
+      path: join(root, "tools", "caps-probe.rho"),
       resolve: resolveStd,
       scopes: STD_SCOPES,
       build: { features: [] },
@@ -314,9 +317,13 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
   for (const name of NN_DRIVERS) {
     it(`${name} runs identically under the default build and features: []`, async () => {
       const source = readFileSync(join(stdDir, "tests", name), "utf8");
+      // The driver sits in the repo's legacy std/ tree, but the compile's
+      // routed std resolves through the catalog: the probe spelling rides
+      // the tools dir so the physical climb never answers a routed import
+      // from the same-named legacy copy beside it.
       const compile = (build) =>
         compileProject(source, {
-          path: join(stdDir, "tests", name),
+          path: join(root, "tools", name),
           resolve: resolveStd,
           scopes: STD_SCOPES,
           ...(build !== undefined ? { build } : {}),
@@ -374,9 +381,13 @@ describe("capabilities: the pairs' identical-results law (the SIMD twins)", () =
   for (const name of SIMD_TWIN_DRIVERS) {
     it(`${name} runs identically under the default build and features: []`, async () => {
       const source = readFileSync(join(stdDir, "tests", name), "utf8");
+      // The driver sits in the repo's legacy std/ tree, but the compile's
+      // routed std resolves through the catalog: the probe spelling rides
+      // the tools dir so the physical climb never answers a routed import
+      // from the same-named legacy copy beside it.
       const compile = (build) =>
         compileProject(source, {
-          path: join(stdDir, "tests", name),
+          path: join(root, "tools", name),
           resolve: resolveStd,
           scopes: STD_SCOPES,
           ...(build !== undefined ? { build } : {}),
