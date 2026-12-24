@@ -176,6 +176,16 @@ type DevirtFact =
       kind: "struct";
       site: number;
       fields: ReadonlyMap<number, DevirtFact>;
+      /**
+       * The fact was read out of a closure object's capture map (or out of
+       * another shared struct's fields): the object is heap state every
+       * invocation of every capturing frame may write, and the kill law is
+       * frame-local, so the construction-time scalar words it carries answer
+       * nothing downstream. Identities ride (nested closure and dyn facts,
+       * the site tag itself); the mark rides the fact's own struct
+       * projections. See the loadField case in walkList.
+       */
+      shared?: true;
     }
   | {
       /** A known non-heap scalar (the constant words beside a struct's fn fields). */
@@ -233,12 +243,15 @@ function factKey(f: DevirtFact): string {
     case "dyn":
       return `dyn#${f.vtable}@${f.site}`;
     case "struct": {
-      if (f.fields.size === 0) return `st@${f.site}`;
+      // The shared mark is part of the evidence: a capture-crossed copy of a
+      // construction and the construction itself answer different questions
+      // (the mark refuses the scalar words), so they never share a clone.
+      if (f.fields.size === 0) return `st${f.shared === true ? "!" : ""}@${f.site}`;
       const fields = [...f.fields]
         .map(([off, cf]) => `${off}=${factKey(cf)}`)
         .sort()
         .join(",");
-      return `st@${f.site}{${fields}}`;
+      return `st${f.shared === true ? "!" : ""}@${f.site}{${fields}}`;
     }
     case "num":
       return `num:${f.wasm}:${f.value}`;
@@ -614,12 +627,34 @@ class Walker {
             //   reads, and the fold and the fact flow fire on it; a base
             //   the cycle rebinds answers nothing.
             const base = facts.get(instr.local);
-            const raw =
+            // The capture-boundary content discipline. A closure object's
+            // capture map is written once at creation — WHICH object each
+            // capture names — but the objects the captures name are heap
+            // state every invocation of every capturing frame may write: the
+            // mutable-capture cell is boxed by the language exactly so those
+            // writes are visible, and the kill law below is frame-local, so
+            // another frame's store through the same cell is invisible here.
+            // A struct fact read out of a capture map (or out of another
+            // shared struct's fields) is therefore marked shared: its
+            // construction-time scalar words answer no fact downstream (the
+            // fold, the condition fold and every num use lose their fuel),
+            // while the identities ride — nested closure and dyn facts, the
+            // site tag the kills key on. A scalar read straight out of the
+            // capture map stays a fact: that slot holds a private by-value
+            // copy written once at creation and never re-written, so the
+            // construction word IS the word every invocation reads.
+            const sharedBase = base?.kind === "struct" && base.shared === true;
+            let raw =
               base?.kind === "struct"
                 ? base.fields.get(instr.offset)
                 : base?.kind === "cl"
                   ? base.caps.get(instr.offset)
                   : undefined;
+            if (raw !== undefined && raw.kind === "struct" && (base?.kind === "cl" || sharedBase)) {
+              raw = { ...raw, shared: true };
+            } else if (raw !== undefined && raw.kind === "num" && sharedBase) {
+              raw = undefined;
+            }
             const provableBase = this.recs === null ? this.provable(facts, instr.local) : undefined;
             const ff = provableBase !== undefined ? raw : undefined;
             if (ff !== undefined) {
@@ -755,9 +790,11 @@ class Walker {
             // The dispatched-to body may write through a mutable
             // parameter: the arguments' objects lose their facts (the
             // same kill a direct call applies). The callee object itself
-            // keeps its fact — the fn slot and the captures a dispatch
-            // reads are written once at creation, so the dispatch's own
-            // dependency cannot be stale — and killing it here would
+            // keeps its fact — the fn slot is written once at creation,
+            // so the dispatch's own dependency cannot be stale, and the
+            // capture map rides identity facts only (the loadField
+            // discipline above strips the shared content the dispatched
+            // body may have just re-written) — and killing it here would
             // silence every later dispatch on the same value.
             for (const arg of instr.args) {
               this.killObjectFact(facts, arg);

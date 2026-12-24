@@ -599,6 +599,145 @@ describe("closures: mutable captures", () => {
   });
 });
 
+describe("closures: re-invoked fn values keep the shared cell", () => {
+  // The dispatch path (a fn value passed as an argument, invoked through the
+  // parameter) must observe the same shared-cell writes the direct-call path
+  // does: a decided guard delivers exactly once, no matter how many times the
+  // holder invokes it.
+  it("delivers a decided guard exactly once through a fn parameter", async () => {
+    const { value } = await runMain(`
+      fn deliver(guard: () -> unit) -> unit {
+        guard();
+        guard();
+      }
+      fn main() -> i32 {
+        let mut decided = 0;
+        let mut delivered = 0;
+        let consume = fn() -> unit {
+          delivered += 1;
+        };
+        let guard = fn() -> unit {
+          if decided == 0 {
+            decided = 1;
+            consume();
+          }
+        };
+        deliver(guard);
+        decided * 10 + delivered
+      }
+    `);
+    assert.equal(value, 11); // decided = 1 in the enclosing function's view; one delivery
+  });
+
+  it("delivers a decided guard exactly once when the caller is inlined at two calls", async () => {
+    const { value } = await runMain(`
+      fn deliver(guard: () -> unit) -> unit {
+        guard();
+        guard();
+      }
+      fn main() -> i32 {
+        let mut decided = 0;
+        let mut delivered = 0;
+        let consume = fn() -> unit {
+          delivered += 1;
+        };
+        let guard = fn() -> unit {
+          if decided == 0 {
+            decided = 1;
+            consume();
+          }
+        };
+        deliver(guard);
+        deliver(guard);
+        decided * 100 + delivered * 10 + decided
+      }
+    `);
+    assert.equal(value, 111); // two deliveries, both decided: exactly one consume per guard pair
+  });
+
+  it("lets a re-invoked fn parameter see its own earlier write", async () => {
+    const { value } = await runMain(`
+      fn twice(g: () -> i32) -> i32 {
+        g() + g()
+      }
+      fn main() -> i32 {
+        let mut seen = 0;
+        let bump = fn() -> i32 {
+          if seen == 0 {
+            seen = 7;
+            return 1;
+          }
+          return seen;
+        };
+        twice(bump) * 10 + seen
+      }
+    `);
+    assert.equal(value, 87); // second invocation reads 7 through the shared cell; main sees 7 too
+  });
+
+  it("shares one cell between a fn-parameter closure and the enclosing function", async () => {
+    const { value } = await runMain(`
+      fn run(g: () -> unit) -> unit {
+        g();
+        g();
+      }
+      fn main() -> i32 {
+        let mut hits = 0;
+        let bump = fn() -> unit {
+          hits += 5;
+        };
+        run(bump);
+        hits
+      }
+    `);
+    assert.equal(value, 10); // both invocations write one shared cell main reads
+  });
+
+  it("keeps the cell shared when a closure alias is re-invoked (leak-free)", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut decided = 0;
+        let mut delivered = 0;
+        let consume = fn() -> unit {
+          delivered += 1;
+        };
+        let guard = fn() -> unit {
+          if decided == 0 {
+            decided = 1;
+            consume();
+          }
+        };
+        let alias = guard;
+        alias();
+        alias();
+        decided * 10 + delivered
+      }
+    `);
+    assert.equal(value, 11);
+  });
+
+  it("shares a cell across a captured consumer chain delivered through a fn parameter", async () => {
+    const { value } = await runMain(`
+      fn run(outer: () -> unit) -> unit {
+        outer();
+        outer();
+      }
+      fn main() -> i32 {
+        let mut hits = 0;
+        let inner = fn() -> unit {
+          hits += 1;
+        };
+        let outer = fn() -> unit {
+          inner();
+        };
+        run(outer);
+        hits
+      }
+    `);
+    assert.equal(value, 2); // the inner cell accumulates across both outer invocations
+  });
+});
+
 describe("closures: function types in every type position", () => {
   it("stores closures in struct fields and overwrites them (leak-free)", async () => {
     const { value } = await runMain(`
