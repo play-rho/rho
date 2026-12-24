@@ -37,7 +37,12 @@
  * Nothing here is authoritative: the directory is disposable build
  * state (gitignore it), a truncated or corrupt entry is a miss, and a
  * write lands through a temp file renamed into place so two concurrent
- * builds of one project cannot tear an entry.
+ * builds of one project cannot tear an entry. The directory is bounded:
+ * every write prunes it (once per process per directory) back under the
+ * entry and byte budgets the prune law states at its site — the key
+ * hashes the root source's content, so every edit mints a new key and
+ * orphans the old pair, and without the prune a watch session accrues
+ * dead entries without end.
  */
 
 import { createHash } from "node:crypto";
@@ -664,6 +669,109 @@ function verifiedStatRecord(unitPath: string, sha: string): { m: number; s: numb
   return { m: st.mtimeMs, s: st.size, c: st.ctimeMs };
 }
 
+/**
+ * The prune's budget law: the directory holds the newest 128 entries — one
+ * entry is one key's file group, the `.json` record plus its `.wasm` and
+ * the optional `.map` — whose combined bytes stay within 256 MiB. The keep
+ * set is a prefix of the entries' newest-mtime order: the walk starts at
+ * the newest entry and stops at the first entry that would cross either
+ * budget, and that entry and every older one is unlinked. The entry a
+ * write just recorded is exempt (it is the very key the next lookup
+ * reads), whatever it does to the budgets. The prune rides the entry
+ * write and runs at most once per process per directory — the in-process
+ * marker below keeps a host that compiles many units under one manifest
+ * (the declaration pass) and a fleet of concurrent builds from thrashing
+ * the same files; each process prunes once, the mtimes agree on which
+ * entries are the old ones, and the failures are the safe kind. A prune
+ * that races another process's write can unlink an entry that process is
+ * about to read — the read misses, the compile reruns, no wrong answer is
+ * reachable (nothing prunes the key this process is writing, and every
+ * unlink error — ENOENT from a racing prune, EACCES from a read-only
+ * directory, a directory standing where a file should be — is swallowed
+ * per file). Version bumps and watch-session edit churn mint their
+ * orphans exactly here: a toolchain change invalidates the whole
+ * directory at once, and the writes of the new generation push the dead
+ * one off the prefix end.
+ */
+const PRUNE_MAX_ENTRIES = 128;
+const PRUNE_MAX_BYTES = 256 * 1024 * 1024;
+
+/** The directories this process has pruned: at most one pass per directory. */
+const prunedDirs = new Set<string>();
+
+/** One key's file group: every `<key>.{json,wasm,map}` spelling on disk. */
+interface PruneGroup {
+  newest: number;
+  bytes: number;
+  files: string[];
+}
+
+/**
+ * Prune `dir` back under the budgets, newest-first, exempting `liveKey`.
+ * Best effort throughout: a vanished or unreadable directory, a file
+ * unstatable or unlinkable — each is skipped or swallowed, and the loss
+ * is at worst a later miss. The `<key>.<pid>.*.tmp` files a crashed
+ * writer may leave do not match an entry spelling and are not the prune's
+ * subject.
+ */
+function pruneCacheDir(dir: string, liveKey: string): void {
+  if (prunedDirs.has(dir)) return;
+  prunedDirs.add(dir);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  const groups = new Map<string, PruneGroup>();
+  for (const name of names) {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0) continue;
+    const suffix = name.slice(dot + 1);
+    if (suffix !== "json" && suffix !== "wasm" && suffix !== "map") continue;
+    const st = statOrNull(path.join(dir, name));
+    if (st === null) continue;
+    const key = name.slice(0, dot);
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, { newest: st.mtimeMs, bytes: st.size, files: [name] });
+    } else {
+      if (st.mtimeMs > group.newest) group.newest = st.mtimeMs;
+      group.bytes += st.size;
+      group.files.push(name);
+    }
+  }
+  // Newest first; equal mtimes order by key, so the pass is deterministic.
+  const ordered = [...groups.entries()].sort((a, b) =>
+    b[1].newest !== a[1].newest ? b[1].newest - a[1].newest : a[0] < b[0] ? -1 : 1,
+  );
+  let keptEntries = 0;
+  let keptBytes = 0;
+  for (const [key, group] of ordered) {
+    if (key === liveKey) {
+      // The write's own entry is kept whatever the budgets read: it is
+      // the key this very lookup reads back, and its bytes count against
+      // the budget the older entries must fit.
+      keptEntries++;
+      keptBytes += group.bytes;
+      continue;
+    }
+    if (keptEntries < PRUNE_MAX_ENTRIES && keptBytes + group.bytes <= PRUNE_MAX_BYTES) {
+      keptEntries++;
+      keptBytes += group.bytes;
+      continue;
+    }
+    for (const file of group.files) {
+      try {
+        rmSync(path.join(dir, file));
+      } catch {
+        // A racing prune unlinked it first, or the file refuses to move;
+        // either way the next lookup for it is a miss, never a lie.
+      }
+    }
+  }
+}
+
 /** Write one entry (record + bytes + the build's map, when it asked for one). */
 function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Array, sourceMap?: string): void {
   try {
@@ -688,6 +796,11 @@ function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Arra
       writeFileSync(mapTmp, sourceMap);
       renameSync(mapTmp, path.join(dir, `${key}.map`));
     }
+    // The prune rides the successful write: the just-recorded entry is on
+    // disk and exempt, and the directory is bounded before the caller
+    // moves on. A failed write skips it — a read-only directory has no
+    // prune to answer for.
+    pruneCacheDir(dir, key);
   } catch {
     // A read-only or vanished cache directory is not a build failure:
     // the compile already answered, only the memoization is lost.
