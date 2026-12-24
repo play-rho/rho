@@ -1410,8 +1410,13 @@ export function tokenize(
         pushOp("RBracket", 1);
         break;
       default: {
-        const badChar = source[pos] ?? "";
-        pos++;
+        // One source character is one report: an astral character is a single
+        // code point, so it advances both UTF-16 units and the message names
+        // the whole character — the same law the character-literal scanner
+        // applies above.
+        const cp = source.codePointAt(pos)!;
+        const badChar = String.fromCodePoint(cp);
+        pos += cp > 0xffff ? 2 : 1;
         pushDiag(
           makeError(`unexpected character '${visibleText(badChar)}'`, makeSpan(start, pos), "E0009"),
         );
