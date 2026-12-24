@@ -139,27 +139,41 @@ async function compareCommands() {
     path.join(proj, "rho.toml"),
     '[package]\nname = "identity"\nversion = "0.1.0"\n',
   );
+  // The scratch library lives beside the entry: every imported item is used
+  // qualified, and a module defining `main` refuses to import (E0210 — main
+  // is only valid in the program's root file), so both entry and test import
+  // the library module, never each other.
   writeFileSync(
-    path.join(proj, "src/main.rho"),
-    "pub fn scale(x: i32, k: i32) -> i32 {\n  x * k\n}\n\npub fn main() -> i32 {\n  scale(21, 2)\n}\n",
+    path.join(proj, "src/math.rho"),
+    "pub fn scale(x: i32, k: i32) -> i32 {\n  x * k\n}\n",
   );
   writeFileSync(
+    path.join(proj, "src/main.rho"),
+    'import "math";\n\npub fn main() -> i32 {\n  math.scale(21, 2)\n}\n',
+  );
+  // The suite's conventional shape: every check answers through the suite's
+  // own methods, the report line is the whole transcript, and exitCode() is
+  // what main returns.
+  writeFileSync(
     path.join(proj, "src/main.test.rho"),
-    'import { test, expect } from "std/test";\nimport { scale } from "./main";\n\n'
-      + 'const s = test.suite("identity");\n\nexport fn main() -> i32 {\n'
-      + '  expect.equal(s, scale(21, 2), 42);\n  test.print(s);\n  return test.exitCode(s);\n}\n',
+    'import "math";\nimport "std/test";\n\nfn main() -> i32 {\n'
+      + '  let mut s = test.suite();\n'
+      + '  s.eqI32("math.scale(21, 2) is 42", 42, math.scale(21, 2));\n'
+      + '  println(s.report());\n  s.exitCode()\n}\n',
   );
   cases.push({ name: "check", args: ["check", "src/main.rho"], cwd: proj });
   cases.push({ name: "doc", args: ["doc", "src/main.rho"], cwd: proj });
   // dts rewrites in place and prints per-file wrote lines, so each side's
-  // run starts from the same state: the declaration and the project's cache
-  // entry are removed before each side runs.
+  // run starts from the same state: every declaration beside the sources
+  // and the project's cache entry are removed before each side runs.
   cases.push({
     name: "dts",
     args: ["dts", "src/main.rho"],
     cwd: proj,
     reset: () => {
-      rmSync(path.join(proj, "src/main.rho.d.ts"), { force: true });
+      for (const f of ["src/main.rho.d.ts", "src/main.test.rho.d.ts", "src/math.rho.d.ts"]) {
+        rmSync(path.join(proj, f), { force: true });
+      }
       rmSync(path.join(proj, ".rho-cache"), { recursive: true, force: true });
     },
   });
