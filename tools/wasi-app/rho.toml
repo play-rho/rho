@@ -4,7 +4,7 @@ version = "0.1.0"
 
 # The `math` library lives inside this project under vendor/math and carries
 # its own rho.toml. An import whose first path segment names a dependency
-# ("math/ops.rho") resolves the rest of the path under the dependency's root.
+# ("math/ops") resolves the rest of the path under the dependency's root.
 #
 # This project is the probe fixture of tools/wasi-interop.mjs: the probe
 # copies it to a scratch directory, builds it with the real CLI
