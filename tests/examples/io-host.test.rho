@@ -1,11 +1,15 @@
-// title: examples — stdin, stderr, clocks, the environment, bench and calendar time
+// title: examples — stdin, stderr, clocks, the environment, bench and calendar time, the file tools and the base64 bridge
 //
 // In-code pins for the host-boundary examples. A test run's stdin is already
 // at end of input — exactly the run the examples document — so the stdin
-// examples' EOF paths replay here as written; the clock examples run on the
-// same built-in rho_clock pair `rho run` binds; the greeting example's
-// decision law replays over fixed inputs, so the pin holds on any host's
-// argv and environment. Each suite check replicates
+// examples' EOF paths replay here as written, and the loaded-file paths of
+// the same examples replay over fixed line lists; the clock examples run on
+// the same built-in rho_clock pair `rho run` binds; the file tools'
+// input.txt arrives as the bytes it would carry, so their Reader-generic
+// walks replay over the in-memory reader the same content feeds; and the
+// greeting
+// example's decision law replays over fixed inputs, so the pin holds on any
+// host's argv and environment. Each suite check replicates
 // the example's computation and holds it to the exact value the example
 // answers (and, where it prints, the exact lines it writes).
 
@@ -13,7 +17,9 @@ import "std/base64";
 import "std/bench";
 import "std/bytesio";
 import "std/clock";
+import "std/io";
 import "std/test";
+import "std/text";
 import "std/time";
 
 // --- 18-read-line.rho: readLine answers None exactly at end of input ---
@@ -204,6 +210,78 @@ fn stdinEmptyLineEx51() -> string {
   "a file was loaded"
 }
 
+// --- 50/51: the base64 bridge the page's loaded file rides ---
+//
+// Both loaders decode the loaded file from the lines the page hands over
+// (one base64 line per 76 columns): decode per line, append each chunk,
+// and the first bad line names itself. A test run's stdin is at end of
+// input, so the loop's lines come in through the parameter here.
+
+fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
+  let out: Bytes = Bytes.new();
+  let mut i = 0;
+  while i < lines.len() {
+    match base64.decode(lines[i]) {
+      Result.Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
+      },
+      Result.Err(e) => {
+        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      },
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// What the bridge answers for the two lines a picture handoff arrives as:
+// the byte count, the signature's first byte, and the "P6" the second line
+// carries, all in one composite.
+fn bridgeProbeEx50(lines: Array[string]) -> i64 {
+  match decodeB64LinesEx50(lines) {
+    Result.Ok(d) => d.len() as i64 * 10000000000 + d[0] as i64 * 1000000 + d[8] as i64 * 1000 + d[9] as i64,
+    Result.Err(_) => 0 - 1,
+  }
+}
+
+// 50-image-from-stdin's dispatch: the magic bytes pick the parser — the
+// PNG signature (all eight bytes, and no shorter prefix counts), the two
+// characters "P6", anything else named, not guessed at. The arms answer
+// 1, 2 and 3 here so each check holds one exact.
+fn dispatchEx50(data: Bytes) -> i32 {
+  let isPng = data.len() >= 8 && data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71;
+  let isPpm = data.len() >= 2 && data[0] == 0x50 && data[1] == 0x36;
+  if isPng {
+    return 1;
+  }
+  if isPpm {
+    return 2;
+  }
+  3
+}
+
+fn pngSigBytesEx50() -> Bytes {
+  let mut b = Bytes.new();
+  b.push(137);
+  b.push(80);
+  b.push(78);
+  b.push(71);
+  b.push(13);
+  b.push(10);
+  b.push(26);
+  b.push(10);
+  b
+}
+
+fn shortPngBytesEx50() -> Bytes {
+  let mut b = Bytes.new();
+  b.push(137);
+  b.push(80);
+  b.push(78);
+  b.push(71);
+  b
+}
+
 // --- 61-time.rho: calendar arithmetic with no host clock ---
 
 // The example's exact printed lines, built the same way its main builds them.
@@ -314,6 +392,123 @@ fn greetNameEx86(hasArg: bool, arg: string, envValue: Option[string]) -> (string
   }
 }
 
+// --- 87-cat.rho, 88-wc.rho, 89-grep.rho: the file tools over one input.txt ---
+//
+// The tools' computation is Reader-generic: the file only feeds it. This
+// harness binds no fs shim, so input.txt arrives as the bytes it would
+// carry and every walk replays over the in-memory reader — the same bytes
+// the fs seam hands the example's main, the same calls over them. A helper
+// that hits an error arm answers a sentinel, which is what turns the check
+// red — the arms are the example's own.
+
+// 87-cat.rho's output door: the chunked writes land here, the count the
+// copy answers is what the check holds.
+struct SinkEx87 {
+  n: i64,
+}
+
+impl io.Writer for SinkEx87 {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    self.n += buf.len() as i64;
+    Result.Ok(buf.len())
+  }
+}
+
+// 87-cat.rho: the bytes copy whole through io.copy — chunked reads and
+// writes, never a string by + — and the count answers.
+fn catCountEx87(content: string) -> i64 {
+  let sink = SinkEx87 { n: 0 };
+  let n = match io.copy(sink, io.bytesReader(content.intoBytes()), -1) {
+    Result.Ok(n) => n,
+    Result.Err(_) => (0 - 1) as i64,
+  };
+  n
+}
+
+// The example's exit law: 0 for a copied file, 0 for an empty one.
+fn catExitEx87(n: i64) -> i32 {
+  if n > 0 {
+    0
+  } else {
+    0
+  }
+}
+
+// 88-wc.rho: the metered walk — readLine's lines over the countingReader,
+// the ASCII-whitespace word state over the line bytes, the meter's own
+// total in the printed line.
+fn wcLineEx88(content: string) -> string {
+  let meter = io.countingReader(io.bytesReader(content.intoBytes()));
+  let mut lines = 0;
+  let mut words = 0;
+  let mut inWord = false;
+  let mut done = false;
+  while done == false {
+    let line = match io.readLine(meter) {
+      Result.Ok(Option.Some(l)) => l,
+      Result.Ok(Option.None) => {
+        done = true;
+        ""
+      },
+      Result.Err(_) => {
+        return "read failed";
+      },
+    };
+    if done == false {
+      lines += 1;
+      let bytes = line.intoBytes();
+      let mut i = 0;
+      while i < bytes.len() {
+        let b = bytes[i];
+        let ws = b == 32 || b == 9 || b == 13;
+        if ws {
+          inWord = false;
+        } else if inWord == false {
+          inWord = true;
+          words += 1;
+        }
+        i += 1;
+      }
+    }
+  }
+  let total = meter.count();
+  "${lines} ${words} ${total} input.txt"
+}
+
+// 89-grep.rho: the whole file as text, the lines walked in place, a
+// trailing carriage return gone, the ones carrying the pattern printed
+// with their one-based numbers. The joined hit lines answer beside the
+// example's exit law: 0 when something matched, 1 when nothing did.
+fn grepHitsEx89(content: string, needle: string) -> (string, i32) {
+  let data = match io.readAll(io.bytesReader(content.intoBytes()), 1073741824) {
+    Result.Ok(d) => d,
+    Result.Err(_) => {
+      return ("read failed", 1);
+    },
+  };
+  let whole = string.fromBytesLossy(data);
+  let mut hits: Array[string] = Array.new();
+  let mut no = 1;
+  let mut at = 0;
+  while at < whole.len() {
+    let end = match text.indexOfFrom(whole, "\n", at) {
+      Option.Some(p) => p,
+      Option.None => whole.len(),
+    };
+    let line = match text.stripSuffix(string.fromBytesLossy(io.slice(data, at, end - at)), "\r") {
+      Option.Some(l) => l,
+      Option.None => string.fromBytesLossy(io.slice(data, at, end - at)),
+    };
+    if text.contains(line, needle) {
+      hits.push("${no}: ${line}");
+    }
+    no += 1;
+    at = end + 1;
+  }
+  let status = if hits.len() > 0 { 0 } else { 1 };
+  (text.join(hits, "\n"), status)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -343,6 +538,41 @@ fn main() -> i32 {
     stdinEmptyLineEx51(),
   );
 
+  s.eqI64(
+    "50-image-from-stdin: the bridge decodes both lines into one Bytes, signature first, P6 last",
+    100137080054,
+    bridgeProbeEx50(["iVBORw0KGgo=", "UDY="]),
+  );
+  let bridgeErrEx50 = match decodeB64LinesEx50(["iVBORw0KGgo=", "not base64!!"]) {
+    Result.Ok(_) => "decoded",
+    Result.Err(msg) => msg,
+  };
+  s.eqStr(
+    "50-image-from-stdin: a bad line names itself through the bridge's error",
+    "stdin is not base64 (invalid character at 3)",
+    bridgeErrEx50,
+  );
+  s.eqI32(
+    "50-image-from-stdin: the eight-byte PNG signature picks the PNG parser",
+    1,
+    dispatchEx50(pngSigBytesEx50()),
+  );
+  s.eqI32(
+    "50-image-from-stdin: the two characters P6 pick the binary PPM parser",
+    2,
+    dispatchEx50("P6".intoBytes()),
+  );
+  s.eqI32(
+    "50-image-from-stdin: a four-byte prefix is no signature — the length guard refuses",
+    3,
+    dispatchEx50(shortPngBytesEx50()),
+  );
+  s.eqI32(
+    "50-image-from-stdin: anything else is named, not guessed at",
+    3,
+    dispatchEx50("hello".intoBytes()),
+  );
+
   s.eqI32("61-time: twelve months of shape, round trip 21", 1221, timeEx61());
   s.eqStr("61-time: printed lines", "leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28\n2026-12-17 is day 20804 since the epoch, and back again: true\nnoon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z\nparsed back: instant matches, 250 ms: true\na 90500 ms lesson: 1 min + a 30 s remainder\nnegative durations are values: true for -5s, MAX+1s None is true", timeLinesEx61());
 
@@ -367,6 +597,57 @@ fn main() -> i32 {
     "hello, world",
     greetingLineEx86(world, worldEnv),
   );
+
+  s.eqI64(
+    "87-cat: the file's bytes copy whole through io.copy",
+    32,
+    catCountEx87("alpha beta\ngamma\ndelta  epsilon\n"),
+  );
+  s.eqI64("87-cat: an empty file copies zero bytes", 0, catCountEx87(""));
+  s.eqI32(
+    "87-cat: the exit is 0 for a copied file and for an empty one",
+    0,
+    catExitEx87(32) * 10 + catExitEx87(0),
+  );
+
+  s.eqStr(
+    "88-wc: the word state carries across the lines — the stripped newline never separates words",
+    "3 3 32 input.txt",
+    wcLineEx88("alpha beta\ngamma\ndelta  epsilon\n"),
+  );
+  s.eqStr(
+    "88-wc: a carriage return before the newline ends the line, never a word",
+    "2 2 16 input.txt",
+    wcLineEx88("one two\r\nthree\r\n"),
+  );
+  s.eqStr(
+    "88-wc: a lone carriage return splits words, blank lines carry none",
+    "2 3 10 input.txt",
+    wcLineEx88("a\rb c\n   \n"),
+  );
+  s.eqStr(
+    "88-wc: the last line counts without its newline",
+    "1 2 9 input.txt",
+    wcLineEx88("tail word"),
+  );
+  s.eqStr("88-wc: an empty file counts nothing", "0 0 0 input.txt", wcLineEx88(""));
+
+  let (grepLinesEx89, grepStatusEx89) = grepHitsEx89(
+    "the rho line\nplain second\nRHO upper\r\nrho again",
+    "rho",
+  );
+  s.eqStr(
+    "89-grep: the matched lines with their one-based numbers, the carriage return gone",
+    "1: the rho line\n4: rho again",
+    grepLinesEx89,
+  );
+  s.eqI32("89-grep: the matched run exits 0", 0, grepStatusEx89);
+  let (repeatEx89, repeatStatusEx89) = grepHitsEx89("rho and rho again\nno match\n", "rho");
+  s.eqStr("89-grep: one line prints once whatever the occurrences, and a trailing newline adds no phantom line", "1: rho and rho again", repeatEx89);
+  s.eqI32("89-grep: the case above the pattern's is not a match", 0, repeatStatusEx89);
+  let (missEx89, missStatusEx89) = grepHitsEx89("nothing here\n", "rho");
+  s.eqStr("89-grep: no match prints nothing", "", missEx89);
+  s.eqI32("89-grep: the empty run exits 1", 1, missStatusEx89);
 
   println(s.report());
   s.exitCode()

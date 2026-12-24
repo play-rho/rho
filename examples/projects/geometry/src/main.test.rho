@@ -3,7 +3,10 @@
 // The project's own suite: the checks replicate the entry program's
 // computation through the real modules (the geom dependency and the local
 // path module — the entry file itself cannot be imported, it owns `main`)
-// and hold them to the exact values the program answers and prints.
+// and hold them to the exact values the program answers and prints. The
+// shoelace walk's sharp edges get their own exact values: the sign states
+// the winding, the closing term wraps, and the translation moves the
+// caller's own array in place.
 
 import "geom/vec";
 import "path";
@@ -38,6 +41,79 @@ fn twiceAreaAfterTranslate() -> i32 {
   path.twiceArea(square)
 }
 
+// The same square walked the other way round: the sign states the winding,
+// so the clockwise order answers the exact negative.
+fn clockwiseSquareArea() -> i32 {
+  let square: Array[vec.Vec2] = [
+    vec.Vec2 { x: 0, y: 0 },
+    vec.Vec2 { x: 0, y: 4 },
+    vec.Vec2 { x: 4, y: 4 },
+    vec.Vec2 { x: 4, y: 0 },
+  ];
+  path.twiceArea(square)
+}
+
+// Three points on one line: every cross product is zero, the walk answers
+// zero, no area to double.
+fn collinearArea() -> i32 {
+  let line: Array[vec.Vec2] = [
+    vec.Vec2 { x: 0, y: 0 },
+    vec.Vec2 { x: 2, y: 2 },
+    vec.Vec2 { x: 4, y: 4 },
+  ];
+  path.twiceArea(line)
+}
+
+// One triangle, both windings: the clockwise order answers -10, the
+// reversed order +10 — the same edges, the sign the only difference.
+fn triangleClockwiseArea() -> i32 {
+  let tri: Array[vec.Vec2] = [
+    vec.Vec2 { x: 1, y: 1 },
+    vec.Vec2 { x: 3, y: 5 },
+    vec.Vec2 { x: 4, y: 2 },
+  ];
+  path.twiceArea(tri)
+}
+
+fn triangleCounterclockwiseArea() -> i32 {
+  let tri: Array[vec.Vec2] = [
+    vec.Vec2 { x: 4, y: 2 },
+    vec.Vec2 { x: 3, y: 5 },
+    vec.Vec2 { x: 1, y: 1 },
+  ];
+  path.twiceArea(tri)
+}
+
+// Two points: the closing term wraps back to the start and cancels the
+// opening one, so the walk answers zero whatever the pair.
+fn twoPointArea() -> i32 {
+  let seg: Array[vec.Vec2] = [vec.Vec2 { x: 1, y: 2 }, vec.Vec2 { x: 5, y: 3 }];
+  path.twiceArea(seg)
+}
+
+// One point: the wrap reads the point against itself, and a cross of a
+// vector with itself is zero.
+fn onePointArea() -> i32 {
+  let lone: Array[vec.Vec2] = [vec.Vec2 { x: 2, y: 3 }];
+  path.twiceArea(lone)
+}
+
+// The translation by a negative vector: the caller's own array moves in
+// place (the reads after the call see the new points), and the area is
+// preserved under the shift.
+fn translateNegativeInPlace() -> (i32, i32, i32) {
+  let square: Array[vec.Vec2] = [
+    vec.Vec2 { x: 0, y: 0 },
+    vec.Vec2 { x: 4, y: 0 },
+    vec.Vec2 { x: 4, y: 4 },
+    vec.Vec2 { x: 0, y: 4 },
+  ];
+  path.translate(square, vec.Vec2 { x: -1, y: -1 });
+  let first = square[0];
+  let last = square[3];
+  (first.x * 100 + first.y, last.x * 100 + last.y, path.twiceArea(square))
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -48,6 +124,30 @@ fn main() -> i32 {
   );
 
   s.eqI32("the translation preserves the area", 32, twiceAreaAfterTranslate());
+
+  s.eqI32(
+    "the clockwise square answers the exact negative — the sign states the winding",
+    -32,
+    clockwiseSquareArea(),
+  );
+
+  s.eqI32("three collinear points have no area to double", 0, collinearArea());
+
+  s.eqI32("the triangle walked clockwise answers -10", -10, triangleClockwiseArea());
+  s.eqI32("the same triangle walked the other way answers +10", 10, triangleCounterclockwiseArea());
+
+  s.eqI32("two points wrap and cancel to zero", 0, twoPointArea());
+
+  s.eqI32("one point crosses itself to zero", 0, onePointArea());
+
+  let (firstEx, lastEx, areaEx) = translateNegativeInPlace();
+  s.eqI32(
+    "the negative translation moves the first point to (-1, -1) in the caller's array",
+    -101,
+    firstEx,
+  );
+  s.eqI32("the last point moved with it, to (-1, 3)", -97, lastEx);
+  s.eqI32("the shift preserves the area", 32, areaEx);
 
   println(s.report());
   s.exitCode()
