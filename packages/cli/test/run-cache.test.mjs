@@ -19,7 +19,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -669,6 +669,135 @@ describe("the run's cache laws observed directly: the verbose hit line, the mani
       assert.equal(back.status, 0, back.stderr);
       assert.equal(back.stdout, "42\n");
       assert.match(back.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the recorded entry survived the report run and still answers");
+    });
+  });
+});
+
+describe("the hit path's stat fast path", { skip: loadSkip }, () => {
+  it("a metadata-only touch still hits the cache: the moved stat falls to the content hash, which revalidates", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      // Move the closure file's timestamps without touching its bytes: the
+      // recorded (mtimeMs, size, ctimeMs) no longer matches, so the fast
+      // path refuses — but the content hash the refusal falls to still
+      // validates, and the entry answers. A touched file costs a read and
+      // a hash, never a recompile.
+      const lib = join(project, "src", "lib.rho");
+      const before = statSync(lib);
+      const shifted = new Date(before.mtimeMs - 5000);
+      utimesSync(lib, shifted, shifted);
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the untouched content revalidated and the entry answered");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("a same-size edit under a restored mtime never serves stale: the ctime leg refuses the reproduced pair", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const lib = join(project, "src", "lib.rho");
+      // Quantize the file's timestamps to whole milliseconds BEFORE the
+      // priming run, so the entry's recorded mtimeMs is exactly
+      // reproducible through the ms-granularity restore APIs — the shape
+      // tar extraction, rsync -a and other mtime-preserving writers
+      // produce. This is the strongest form of the attack the ctime leg
+      // exists for: content changed, size equal, mtime restored exactly.
+      const quantized = new Date(Math.floor((Date.now() - 60000) / 5) * 5);
+      utimesSync(lib, quantized, quantized);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      // Rewrite the content at the same byte size and restore the recorded
+      // mtime exactly. mtime and size now both match the recorded pair;
+      // only the kernel-maintained ctime moved, and it is what the fast
+      // path must trip on into the content hash, which misses.
+      const before = statSync(lib);
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      utimesSync(lib, before.atime, before.mtime);
+      const after = statSync(lib);
+      assert.equal(after.mtimeMs, before.mtimeMs, "precondition: the mtime was restored exactly");
+      assert.equal(after.size, before.size, "precondition: the edit kept the byte size");
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "63\n", "the forged (mtime, size) pair did not serve the pre-edit bytes");
+    });
+  });
+
+  it("the fast-path identity is the full recorded tuple: a matching tuple serves with no content check, an incomplete one falls to the hash", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const first = rhoIn(project, "run");
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(first.stdout, "42\n");
+      const cacheFile = readdirSync(join(project, ".rho-cache")).find((f) => f.endsWith(".json"));
+      const entryPath = join(project, ".rho-cache", cacheFile);
+      const lib = join(project, "src", "lib.rho");
+      const forgedEntry = (statPatch) => {
+        const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+        for (const unit of entry.units) {
+          if (typeof unit.path === "string" && unit.path.endsWith("lib.rho")) unit.stat = statPatch;
+        }
+        writeFileSync(entryPath, JSON.stringify(entry));
+      };
+      // The boundary shape, pinned as readHit's law names it: a tuple that
+      // matches the file's fresh stat serves the entry with no content
+      // check — here the lib unit's content changed and the entry's
+      // recorded tuple was set to the file's new (mtimeMs, size, ctimeMs),
+      // so identity holds and the pre-edit bytes answer. This is the
+      // no-rehash pin: a lookup that hashed anyway would catch the edit
+      // and answer the edited program instead.
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      const st = statSync(lib);
+      forgedEntry({ m: st.mtimeMs, s: st.size, c: st.ctimeMs });
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the tuple identity held, so the entry answered without hashing");
+      // The same shape with the ctime leg missing is a record the fast
+      // path does not trust: the content hash decides, the edit is caught,
+      // and the edited program answers.
+      writeFileSync(lib, LIB.replace("n * 2", "n * 4"));
+      const st4 = statSync(lib);
+      forgedEntry({ m: st4.mtimeMs, s: st4.size });
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "84\n", "a tuple without its ctime leg fell to the content hash and missed");
+    });
+  });
+
+  it("a trap past a non-ASCII imported unit reports identically fresh and from the cache (the recorded lengths, not bytes)", async () => {
+    await inScratch(async (dir) => {
+      // The hit path derives the composite base offsets from the recorded
+      // character lengths; a wide unit before the trapping one is the
+      // discriminator — byte arithmetic would shift the offset and
+      // misrender (or lose) the position.
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        'import "wide" as w;\nimport "boomer" as b;\n\nfn main() -> i32 {\n  println(w.label());\n  b.boom()\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "wide.rho"),
+        'pub fn label() -> string {\n  "héllo → wasm → 世界 🌍 → more text here to pad the unit"\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "boomer.rho"),
+        "pub fn boom() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.get(7)\n}\n",
+      );
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 1);
+      assert.match(cold.stderr, /error: index 7 out of bounds \(length 1\) at src\/boomer\.rho:4:3\n/);
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 1);
+      assert.equal(warm.stderr, cold.stderr, "the fast path's recorded lengths lay the composite out identically");
     });
   });
 });
