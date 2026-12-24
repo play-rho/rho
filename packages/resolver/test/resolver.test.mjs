@@ -576,6 +576,40 @@ describe("the publication projection", () => {
       assert.deepEqual(fields.dependencies, { "geometry-kit": "file:vendor/kit", plain: "file:vendor/plain" });
     }));
 
+  it("a vendored target's quoted [package] header publishes under the name it spells, as the parser reads it", () =>
+    inScratch((dir) => {
+      // TOML allows a quoted key wherever a bare key stands, and the full
+      // manifest parser accepts this spelling — the narrow scan must read
+      // the header the same way, or the same manifest would answer two
+      // identities: the authored name where the build runs, the route where
+      // the publication is staged.
+      put(dir, "vendor/kit/rho.toml", '["package"]\nname = "geometry-kit"\nversion = "1.0.0"\n');
+      const { fields } = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "kit", route: "kit", kind: "path", spelling: "path", path: "vendor/kit", root: join(dir, "vendor", "kit") },
+        ],
+      });
+      assert.deepEqual(fields.dependencies, { "geometry-kit": "file:vendor/kit" });
+      // The literal-quoted header the parser refuses is broken TOML: the
+      // scan answers null there too, and the route stands in — one grammar,
+      // one acceptance boundary, no spelling that reads differently twice.
+      put(dir, "vendor/lit/rho.toml", "['package']\nname = \"literal-kit\"\nversion = \"1.0.0\"\n");
+      const refused = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "lit", route: "lit", kind: "path", spelling: "path", path: "vendor/lit", root: join(dir, "vendor", "lit") },
+        ],
+      });
+      assert.deepEqual(refused.fields.dependencies, { lit: "file:vendor/lit" });
+    }));
+
   it("refuses a path target outside the package, and names a vendored package by its rho.toml name", () =>
     inScratch((dir) => {
       put(dir, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\n');

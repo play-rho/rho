@@ -14,6 +14,12 @@
    from the served one, or a recorded cfg vocabulary that differs from the
  *   build's, costs a fresh parse (the loader's second net over the host's
  *   own invalidation);
+ * - the trust law's other face: an entry beside its exact text and this
+ *   build's vocabulary is served as-is, whatever the recorded AST carries —
+ *   spans past the file's end and diagnostics the served text never
+ *   produced replay shifted like a fresh parse's, never validated (the
+ *   host only records loader-produced pairs; nothing at the seam re-checks
+ *   them);
  * - a cached unit's parse diagnostics replay shifted like fresh ones, so a
  *   parse error on an unchanged import republishes on every reload;
  * - the recorded entries stay pristine: the merge's name rewrites land on
@@ -29,6 +35,7 @@ import assert from "node:assert/strict";
 import {
   checkProject,
   CORE_BUILTINS_ENTRY,
+  moduleAtOffset,
   type ParsedModuleCache,
   type ParsedModuleEntry,
   type ProjectOptions,
@@ -226,6 +233,52 @@ describe("the parsed-module supply", () => {
     });
     assert.equal(result.ok, true);
     assert.ok(cache.puts.slice(putsBefore).includes("util.rho"), "the poisoned unit parsed fresh");
+  });
+
+  it("an entry beside matching text is served as-is: poisoned spans replay shifted, never validated", () => {
+    const f = fixture("util.twice(21)");
+    const cache = countingCache();
+    checkProject(f.map["main.rho"]!, { path: "main.rho", resolve: f.resolve, parsedModules: cache });
+    // The trust law's other face: validation at the seam is text identity
+    // plus the cfg vocabulary, nothing more. An entry whose recorded source
+    // is EXACTLY the served text is served whatever its AST carries — here
+    // every span pushed past the file's end, plus a diagnostic the served
+    // text never produced. The host only records loader-produced pairs; a
+    // future defensive validation would change replay behavior, so the
+    // served-as-is law is pinned here, not improvised.
+    const recorded = cache.get("util.rho")!;
+    const past = recorded.source.length + 9000;
+    const poisonedAst = structuredClone(recorded.ast);
+    for (const item of poisonedAst.items) {
+      (item as { span: { start: number; end: number } }).span = { start: past, end: past + 10 };
+    }
+    cache.put("util.rho", {
+      ...recorded,
+      ast: poisonedAst,
+      diagnostics: [
+        { severity: "error", message: "poisoned span served unchecked", start: past, end: past + 10, file: "util.rho" },
+      ],
+    });
+    const putsBefore = cache.puts.length;
+    const result = checkProject(ROOT("util.twice(21)"), {
+      path: "main.rho",
+      resolve: f.resolve,
+      parsedModules: cache,
+    });
+    // Served, not re-parsed: no span validation sits at the seam.
+    assert.ok(!cache.puts.slice(putsBefore).includes("util.rho"), "the poisoned entry was served as-is");
+    const mod = result.modules.find((m) => m.path === "util.rho");
+    assert.ok(mod !== undefined, "util.rho loaded");
+    // The recorded spans shift by the module's base exactly as a fresh
+    // parse's do — the loader adds the base and nothing else.
+    assert.equal((mod.ast.items[0] as { span: { start: number } }).span.start, past + mod.base);
+    const replayed = result.diagnostics.find((d) => d.message === "poisoned span served unchecked");
+    assert.ok(replayed !== undefined, "the recorded diagnostic replayed");
+    assert.equal(replayed.start, past + mod.base);
+    assert.equal(replayed.end, past + 10 + mod.base);
+    // And the published file is the span's composite position, never the
+    // record's stamp — the same mapping a fresh diagnostic obeys.
+    assert.equal(replayed.file, moduleAtOffset(result.modules, replayed.start).path);
   });
 
   it("an entry recorded under another cfg vocabulary is refused", () => {

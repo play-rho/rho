@@ -253,7 +253,10 @@ function parsePathDependency(
   // strictly inside the declaring project. That containment is load-bearing
   // — the archive mirrors dependency sources at their project-relative
   // paths, and every dependency edge points strictly down the directory
-  // tree, so the path-dependency graph cannot cycle.
+  // tree as spelled. A symlink target may still lie back up the tree, so
+  // acyclicity is not a consequence of the spelling: the dependency walk
+  // guards every edge by canonical identity (the `circular dependency`
+  // error).
   return { key, route: routeName(key), kind: "path", spelling: "path", path: value, root };
 }
 
