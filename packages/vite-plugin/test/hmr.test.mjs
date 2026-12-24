@@ -74,10 +74,10 @@ describe("@play-rho/vite-plugin: handleHotUpdate", () => {
         );
         assert.deepEqual(
           sent.map((m) => m.type),
-          ["error", "custom"],
-          `the overlay clears and rho:hot announces: ${JSON.stringify(sent)}`,
+          ["custom"],
+          `rho:hot announces the swap (vite's own update message clears the refusal overlay): ${JSON.stringify(sent)}`,
         );
-        assert.equal(sent[1].event, "rho:hot");
+        assert.equal(sent[0].event, "rho:hot");
 
         // An imported unit's edit lands on its roots' glue modules, not on
         // the unit (which no served module is).
@@ -113,8 +113,8 @@ describe("@play-rho/vite-plugin: handleHotUpdate", () => {
         assert.ok(Array.isArray(restored) && restored.some((node) => node.id === appId), "the fix hands the module back");
         assert.deepEqual(
           sent.map((m) => m.type),
-          ["error", "custom"],
-          "the fix clears the overlay and announces the swap",
+          ["custom"],
+          "the fix announces the swap (the update clears the overlay)",
         );
       } finally {
         await server.close();
