@@ -30,6 +30,27 @@ re-implementing it inline, so a consumer gets:
 - **The import-boundary codec** (`makeImportCodec`) and the **composite
   descriptor walk** (`makeCompositeWalk` with the ABI tables) — the rich
   extern halves and the struct/enum/Option/Result check/build/read trio.
+- **The core instance** (`createCore` / `loadCore`) — the shared runtime a
+  dynamic library loads against. The package ships the toolchain's core
+  provider wasm as its `core.wasm` asset (this package's build compiles it
+  from the same compiler and verifies its identity pair against the
+  toolchain's constants); `createCore()` instantiates one core instance
+  over it with default WASI streams shims and injectable
+  `bytes`/`write`/`read`/`imports`/`memory`, reading and compiling the
+  bytes once per realm (`loadCoreModule()` hands back that compiled
+  module) and answering a fresh instance per call — independently
+  published libraries default to one core instance (one shared heap) per
+  library, all served by the same bytes. `coreVersionOf()` splits the
+  identity export's packed pair, and the `RHO_CORE_MAJOR`/`RHO_CORE_MINOR`
+  constants name the pair this package's shipped bytes answer. This is the
+  integration surface a host that owns the runtime uses: create one core,
+  hand it to every library loader's `options.core`, and the libraries
+  compose over one heap; the loaders of a `rho build --lib --shared`
+  package call `createCore` themselves when their `options.core` is
+  omitted, so a consumer needs no runtime import at all. A bundler build
+  must serve the package's `core.wasm` beside the bundle (the same
+  sibling-asset law every generated library glue keeps), or hand the core
+  bytes to `createCore({ bytes })` explicitly.
 - **Default bindings for std's system services** — `rho_clock`
   (`performance.now`, `Date.now`), `rho_securerandom`
   (`crypto.getRandomValues`, chunked past the one-call cap) and `rho_log`
