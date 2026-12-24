@@ -61,7 +61,7 @@ describe("the authoring grammar", () => {
   });
 
   it("keeps the package defaulting to the route, and the npm spelling naming both", () => {
-    const { dependencies } = parseDependenciesGrammar("rho.toml", "/proj", {
+    const dependencies = parseDependenciesGrammar("rho.toml", "/proj", {
       words: { version: "^4.0.0" },
       "@rho-libs/graphics": { npm: "^0.1.0" },
     });
