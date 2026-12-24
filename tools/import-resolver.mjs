@@ -36,7 +36,12 @@ export const root = fileURLToPath(new URL("../", import.meta.url));
 export { stdDir };
 
 /** The repo's dependency table, root scope first. */
-export function stdScopes(dir = root) {
+export function stdScopes(dir = join(root, "tools")) {
+  // The default scope dir is deliberately NOT the repository root: the root
+  // carries the legacy `std/` tree beside the std dependency's root, and a
+  // scope dir holding a physical `std/` would answer a routed import from
+  // both locations — the ambiguity error. The routes resolve through the
+  // table; the driver's own relative imports ride its own directory.
   return [{ dir, dependencies: repoDependencyTable() }];
 }
 

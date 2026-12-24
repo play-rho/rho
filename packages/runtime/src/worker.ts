@@ -44,7 +44,10 @@ export interface RhoGlueWorkerHandle {
    * module method answered (the structured clone — a result's buffers,
    * strings and composite objects arrive as fresh copies), or rejects with
    * the failure — a `RhoError` when the call trapped, the worker's own
-   * Error text otherwise. Calls serialize in call order.
+   * Error text otherwise. Calls serialize in call order. The worker's
+   * abnormal death and a `terminate()` alike reject every outstanding call
+   * by name; a call attempted on a worker that already died rejects the
+   * same way instead of reaching a worker that can no longer answer.
    */
   call(name: string, args: unknown[]): Promise<unknown>;
   /** Stop the worker now; outstanding calls reject naming the termination. */
@@ -212,6 +215,7 @@ export function spawnRhoGlueWorker(glueUrl: string, options: RhoGlueWorkerOption
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let seq = 0;
   let terminated = false;
+  let dead = false;
   let readyResolve: (() => void) | undefined;
   let readyReject: ((e: Error) => void) | undefined;
   const ready = new Promise<void>((resolve, reject) => {
@@ -237,8 +241,19 @@ export function spawnRhoGlueWorker(glueUrl: string, options: RhoGlueWorkerOption
   };
   worker.onerror = (event) => {
     event.preventDefault();
+    // One death response per worker: the first engine error rejects
+    // readiness when the death lands before it, and sweeps the pending map
+    // — every in-flight call rejects naming the death, the same law
+    // terminate()'s sweep keeps. A later error event finds the flag up and
+    // the map empty: one rejection per call, no double settle.
+    if (dead) return;
+    dead = true;
     readyReject?.(new Error("spawnRhoGlueWorker: the worker script itself errored"));
     readyReject = undefined;
+    for (const [, entry] of pending) {
+      entry.reject(new Error("spawnRhoGlueWorker: the worker died before this call finished"));
+    }
+    pending.clear();
   };
   // The boot message carries the glue URL, the load entry's name and the
   // compiled module — the worker script starts its import off it.
@@ -252,6 +267,10 @@ export function spawnRhoGlueWorker(glueUrl: string, options: RhoGlueWorkerOption
           new Promise<unknown>((resolve, reject) => {
             if (terminated) {
               reject(new Error("spawnRhoGlueWorker: the worker was terminated"));
+              return;
+            }
+            if (dead) {
+              reject(new Error("spawnRhoGlueWorker: the worker died"));
               return;
             }
             pending.set(id, { resolve, reject });

@@ -40,7 +40,11 @@ function runCli(args, opts = {}) {
   return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
-/** Compile one source with the repo's shared resolver and builtin std scopes. */
+/** Compile one source with the repo's shared resolver and builtin std
+ * scopes. The entry lives under tools/ (never the repository root): the
+ * root carries the legacy std/ tree beside the std dependency's root, and
+ * a root-anchored scope dir would answer a routed import from both — the
+ * ambiguity error. */
 function compile(source, entryPath, build) {
   return compileProject(source, {
     path: entryPath,
@@ -86,7 +90,7 @@ describe("threads tier: the build shapes", () => {
   const program = `fn main() -> i32 { 0 }`;
 
   it("the default build defines its memory and imports nothing — byte shape unchanged", () => {
-    const result = compile(program, join(rootDir, "prog.rho"));
+    const result = compile(program, join(rootDir, "tools", "prog.rho"));
     assert.equal(result.result.ok, true);
     const wasm = result.result.wasm;
     assert.equal(readSharedMemoryImport(wasm), undefined, "no shared memory import on the default build");
@@ -98,7 +102,7 @@ describe("threads tier: the build shapes", () => {
   });
 
   it("the threads build imports a shared memory, exports it, and records the tier", () => {
-    const result = compile(program, join(rootDir, "prog.rho"), { features: ["threads"] });
+    const result = compile(program, join(rootDir, "tools", "prog.rho"), { features: ["threads"] });
     assert.equal(result.result.ok, true);
     const wasm = result.result.wasm;
     const limits = readSharedMemoryImport(wasm);
@@ -116,8 +120,8 @@ describe("threads tier: the build shapes", () => {
     // no memory change — the module keeps the baseline shape (and size;
     // the only bytes that differ are main's staged source offset, the
     // composite-position law every import line already carries).
-    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
-    const withImport = compile(`import "std/atomic";\nfn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
+    const withImport = compile(`import "std/atomic";\nfn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
     assert.equal(plain.result.ok, true);
     assert.equal(withImport.result.ok, true, "a threads-off build imports std/atomic cleanly (the unit compiles to nothing)");
     assert.equal(withImport.result.wasm.length, plain.result.wasm.length, "the dropped unit costs zero bytes of module");
@@ -136,7 +140,7 @@ describe("threads tier: the build shapes", () => {
     // memory does), and a bad shape refuses naming the constraint.
     const heapStartOf = (build) => {
       let report;
-      const result = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), {
+      const result = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), {
         ...build,
         onReport: (r) => {
           report = r;
@@ -154,23 +158,23 @@ describe("threads tier: the build shapes", () => {
       "a smaller region moves the heap start down by the same delta",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { sharedRegionBytes: 8192 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { sharedRegionBytes: 8192 }),
       /sharedRegionBytes needs the threads feature/,
       "the knob without the tier refuses",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
       /8-aligned integer of at least 16/,
       "a sub-floor region refuses naming the constraint",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4100 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 4100 }),
       /8-aligned integer/,
       "a non-8-aligned region refuses",
     );
     // The default build's bytes are the unspelled shape's bytes.
-    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"] });
-    const same = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4096 });
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"] });
+    const same = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 4096 });
     assert.deepEqual([...same.result.wasm], [...plain.result.wasm], "spelling the default changes no byte");
   });
 });
@@ -245,7 +249,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a threads-off build refuses a std/atomic use with the pointed cfg diagnostic", () => {
     const result = compile(
       `import "std/atomic";\nfn main() -> i32 {\n  0 + atomic.loadI32(0)\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n");
@@ -255,7 +259,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a threads build runs the same use", () => {
     const result = compile(
       `import "std/atomic";\nfn main() -> i32 {\n  let h = atomic.atI32(0);\n  h.store(7);\n  h.add(3);\n  let hit = if h.cas(10, 1) == 10 { 0 } else { 1 };\n  h.load() - 10 + hit\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
       { features: ["threads"] },
     );
     assert.equal(result.result.ok, true, `compile failed: ${result.result.diagnostics.map((d) => d.message).join("; ")}`);
@@ -264,7 +268,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a stated #![requires(threads)] contract refuses on a threads-off build with E0213", () => {
     const result = compile(
       `#![requires(threads)]\nfn main() -> i32 { 0 }`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n");
@@ -319,7 +323,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
     ]) {
       const result = compile(
         `import "std/atomic";\nfn main() -> i32 {\n  atomic.${member}(${args});\n  0\n}\n`,
-        join(rootDir, "prog.rho"),
+        join(rootDir, "tools", "prog.rho"),
         { features: ["threads"] },
       );
       assert.equal(result.result.ok, false, `atomic.${member} must refuse`);

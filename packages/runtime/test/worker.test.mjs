@@ -243,7 +243,7 @@ describe("spawnRhoGlueWorker: the worker script's own failure and the post-ready
     }
   });
 
-  it("an abnormal death after ready never settles a pending call — terminate() is the only escape (a found gap, pinned as-is)", async () => {
+  it("an abnormal death after ready settles the pending call exactly once, naming the death — and a call on the dead worker refuses immediately", async () => {
     const env = installWorkerDouble({ provideSelf: true });
     try {
       const plain = compile("pub fn one() -> i32 { 1 }");
@@ -256,38 +256,35 @@ describe("spawnRhoGlueWorker: the worker script's own failure and the post-ready
       // A call whose answer never comes: the in-flight entry whose fate the
       // death must decide.
       const pending = handle.call("hang", []);
-      let settled = false;
-      pending.then(
-        () => {
-          settled = true;
-        },
-        () => {
-          settled = true;
-        },
-      );
+      const rejections = [];
+      pending.catch((err) => rejections.push(err));
       for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
       assert.ok(worker.inbound.some((m) => m.kind === "call" && m.name === "hang"), "the pending call reached the worker");
-      // The abnormal death, after ready: the pool's twin settles its
-      // worker's entry here, this runner's onerror only ever touches the
-      // readiness rejection. Pinned AS-FOUND (an unsettled Promise is a
-      // caller hang); if the runner ever grows a death sweep, this pin
-      // flips with it.
+      // The abnormal death, after ready: the death sweep answers the
+      // in-flight entry with the runner's own words for a death — the
+      // terminate sweep's family, not the termination's words.
       worker.crash(new Error("the worker thread died abnormally"));
-      const outcome = await Promise.race([
-        pending.then(() => "settled", () => "settled"),
-        new Promise((resolve) => setTimeout(() => resolve("still pending"), 150)),
-      ]);
-      assert.equal(outcome, "still pending", "the death alone leaves the in-flight call unsettled");
-      assert.equal(settled, false);
-      // terminate() is the only escape: its sweep rejects the entry, naming
-      // the termination — the death itself never did.
-      handle.terminate();
       await bounded(
-        assert.rejects(pending, /spawnRhoGlueWorker: the worker was terminated before this call finished/),
+        assert.rejects(pending, /spawnRhoGlueWorker: the worker died before this call finished/),
         2000,
-        "the termination rejection",
+        "the death rejection",
       );
-      assert.equal(settled, true, "the termination, not the death, settled the entry");
+      // A second engine error on the same worker must not re-settle
+      // anything; the entry holds exactly one rejection.
+      worker.crash(new Error("a second engine error"));
+      // And a call attempted on the dead worker refuses immediately,
+      // without reaching a worker that can no longer answer.
+      await bounded(
+        assert.rejects(handle.call("echo", ["late"]), /spawnRhoGlueWorker: the worker died/),
+        2000,
+        "the call-after-death refusal",
+      );
+      // terminate() after the death finds nothing left to settle: the
+      // in-flight entry's rejection count stays exactly one.
+      handle.terminate();
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(rejections.length, 1, "exactly one rejection for the in-flight call — the death, not the termination");
+      assert.equal(rejections[0].message, "spawnRhoGlueWorker: the worker died before this call finished");
     } finally {
       env.restore();
     }

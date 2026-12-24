@@ -474,7 +474,7 @@ gatedDescribe("std/bytesio", () => {
         stream.push(["i64", (BigInt(Math.floor(rnd() * 2 ** 31)) << 32n) | BigInt(Math.floor(rnd() * 2 ** 32) >>> 0), rnd() < 0.5]);
       }
     }
-    let src = 'import "../bytesio";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
+    let src = 'import "std/bytesio";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
     for (const [kind, v, le] of stream) {
       const fnName = { u8: "writeU8", i16: le ? "writeI16LE" : "writeI16BE", u16: le ? "writeU16LE" : "writeU16BE", i32: le ? "writeI32LE" : "writeI32BE", i64: le ? "writeI64LE" : "writeI64BE" }[kind];
       src += `  bytesio.${fnName}(b, ${v});\n`;
@@ -1530,7 +1530,7 @@ gatedDescribe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "../bits";\nimport "../bytesio";\n\nfn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
+      let src = 'import "std/bits";\nimport "std/bytesio";\n\nfn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
@@ -1568,7 +1568,7 @@ gatedDescribe("std/bits", () => {
         else v = (BigInt((rnd() * 2 ** 31) | 0) << 32n) | BigInt((rnd() * 2 ** 32) >>> 0);
         cases.push([n, v]);
       }
-      let src = `import "../bits";\nimport "../hex";\n\nfn main() -> i32 {\n  let mut w = bits.writer${order}();\n`;
+      let src = `import "std/bits";\nimport "std/hex";\n\nfn main() -> i32 {\n  let mut w = bits.writer${order}();\n`;
       // Emit puts in the same order the JS mirror consumes the cases: the
       // stream is order-sensitive, so no narrow/wide regrouping.
       for (const [n, v] of cases) {
@@ -1801,7 +1801,7 @@ gatedDescribe("std/base64 and std/hex", () => {
     }
     buffers.push(Array.from({ length: 300 }, (_, k) => (k * 7 + 3) % 256));
     buffers.push(Array.from({ length: 297 }, () => Math.floor(Math.random() * 256)));
-    let src = 'import "../base64";\nimport "../hex";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/base64";\nimport "std/hex";\n\nfn main() -> i32 {\n';
     for (const buf of buffers) {
       src += "  let mut b = Bytes.new();\n";
       for (const byte of buf) src += `  b.push(${byte});\n`;
@@ -1847,7 +1847,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       }
     }
     cases.push(["0", false], ["0g", false], ["", true], [" 0", false], ["fF", true]);
-    let src = 'import "../hex";\n\nfn showH(r: Result[Bytes, hex.HexErr]) -> string {\n  match r {\n    Result.Ok(b) => {\n      let out = "ok " + hex.encode(b, false);\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/hex";\n\nfn showH(r: Result[Bytes, hex.HexErr]) -> string {\n  match r {\n    Result.Ok(b) => {\n      let out = "ok " + hex.encode(b, false);\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [s, ok] of cases) {
       src += `  println(showH(hex.decode("${s}")));\n`;
@@ -1884,7 +1884,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       seed = (Math.imul(seed, 1103515245) + 12345) | 0;
       buf[i] = (seed >>> 24) & 0xFF;
     }
-    let src = 'import "../base64";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64.encode(b);\n  println("encLen=${enc.len()}");\n  match base64.decode(enc) {\n    Result.Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result.Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
+    let src = 'import "std/base64";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64.encode(b);\n  println("encLen=${enc.len()}");\n  match base64.decode(enc) {\n    Result.Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result.Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "codec_1mib_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     let sum = 0;

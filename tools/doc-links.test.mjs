@@ -29,7 +29,7 @@ import { docInlineCodeSpans, docRefOf } from "../packages/compiler/dist/src/doc-
 import { buildDocLinkTable, resolveDocRefHref } from "../packages/site/src/assets/doc-links.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const STD = join(ROOT, "std");
+const STD = join(ROOT, "packages", "std", "src");
 const STD_UNITS = stdUnits();
 
 /** Every unit through the real generator, the API documents the site builds from. */
@@ -77,6 +77,12 @@ describe("doc link integrity (every std unit)", () => {
       for (const span of docInlineCodeSpans(run)) {
         const ref = docRefOf(span);
         if (ref === undefined) continue;
+        // The compiler's reserved `core/raw` module has no page and no
+        // table entry — no unit ships it, the compiler answers the import
+        // itself (prepare.mjs's own walk skips the spelling for the same
+        // reason), so a `raw.<member>` span is the intrinsic vocabulary
+        // mentioned, not a cross-reference a page must ground.
+        if (ref.kind === "qualified" && ref.unit === "raw") continue;
         const href = resolveDocRefHref(ref, table, fromUnit, unitBaseFromUnitPage);
         if (href === undefined && ref.kind !== "bare") {
           // A unit path or a unit.item that grounds nowhere is a broken

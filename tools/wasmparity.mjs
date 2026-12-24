@@ -81,7 +81,7 @@ import { entryPath, loadDependencyScopes, loadManifest } from "../packages/cli/d
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const STD_DIR = join(ROOT, "std");
+const STD_DIR = join(ROOT, "packages", "std", "src");
 
 /**
  * The bytes an fs-tier program's `input.txt` carries — the same seed

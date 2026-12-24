@@ -170,7 +170,7 @@ function resolveFor(variant) {
       return variant === "before" ? before.case : readFileSync(join(ROOT, "std/case.rho"), "utf8");
     }
     if (path === "graphics/hyphen" || path === "graphics/hyphen.rho") {
-      return variant === "before" ? before.hyphen : readFileSync(join(ROOT, "packages/rho-libs/graphics/hyphen.rho"), "utf8");
+      return variant === "before" ? before.hyphen : readFileSync(join(ROOT, "packages/rho-libs/graphics/src/hyphen.rho"), "utf8");
     }
     // Everything else: the current tree (identical on both sides). Std
     // units import each other by bare name ("text"), so try the std dir

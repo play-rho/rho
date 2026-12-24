@@ -1,6 +1,6 @@
 // std/parse integer test driver: signs, bounds, overflow, radix 10/16,
 // the 0x prefix, whitespace rejection, and the error positions.
-import "../parse";
+import "std/parse";
 
 fn show32(r: Result[i32, parse.ParseErr]) -> string {
   match r {

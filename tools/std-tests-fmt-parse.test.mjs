@@ -159,7 +159,7 @@ gatedDescribe("std/bigint", () => {
     cases.push(["18446744073709551616", "18446744073709551615", 65536n, 30]);
     cases.push(["340282366920938463463374607431768211455", "123456789", 8589934592n, 64]);
     const big = toBig;
-    let src = 'import "../bigint";\n\nfn bigOf(s: string) -> Array[i64] {\n  match bigint.fromDecimalString(s) {\n    Some(a) => a,\n    None => bigint.fromI64(0),\n  }\n}\n\nfn showDM(dm: (Array[i64], i64)) -> string {\n  "${bigint.toDecimalString(dm.0)}:${dm.1}"\n}\n\nfn showSR(sr: (Array[i64], Array[i64])) -> string {\n  "${bigint.toDecimalString(sr.0)}:${bigint.toDecimalString(sr.1)}"\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/bigint";\n\nfn bigOf(s: string) -> Array[i64] {\n  match bigint.fromDecimalString(s) {\n    Some(a) => a,\n    None => bigint.fromI64(0),\n  }\n}\n\nfn showDM(dm: (Array[i64], i64)) -> string {\n  "${bigint.toDecimalString(dm.0)}:${dm.1}"\n}\n\nfn showSR(sr: (Array[i64], Array[i64])) -> string {\n  "${bigint.toDecimalString(sr.0)}:${bigint.toDecimalString(sr.1)}"\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     let n = 0;
     for (const [sa, sb, d, k] of cases) {
@@ -749,7 +749,7 @@ gatedDescribe("std/parse float", () => {
     cases.push("-0", "+0.5", ".25", "5.", "0.0");
 
     let src =
-      'import "../parse";\n\nfn showF(r: Result[f64, parse.ParseErr]) -> string {\n  match r {\n    Result.Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+      'import "std/parse";\n\nfn showF(r: Result[f64, parse.ParseErr]) -> string {\n  match r {\n    Result.Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
     for (const c of cases) src += `  println(showF(parse.parseF64("${c}")));\n`;
     src += "  0\n}";
 
@@ -930,7 +930,7 @@ gatedDescribe("std/math", () => {
       ["0.5", "0.5"],
     );
 
-    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/math";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const v of grid1) {
       src += `  println(math.sin(${v}));\n  println(math.cos(${v}));\n`;
@@ -1047,7 +1047,7 @@ gatedDescribe("std/math", () => {
     // its own exact decimal literal. Until now the only pins lived in
     // tools/claimcheck.mjs — a drifted literal would pass every suite.
     // The f32 narrowing of the pi double is the nearest f32 (0x40490FDB).
-    const src = `import "../math";
+    const src = `import "std/math";
 
 fn main() -> i32 {
   println(math.pi().toBits());
@@ -1460,7 +1460,7 @@ fn main() -> i32 {
     for (let i = 0; i < 200; i++) {
       grid.push([rnd() * 4 - 2, rnd() * 4 - 2, rnd() * 4 - 2]);
     }
-    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/math";\n\nfn main() -> i32 {\n';
     const expected = [];
     const all = [...corners, ...grid];
     for (const [a, b, c] of all) {
@@ -1493,7 +1493,7 @@ fn main() -> i32 {
     pairs.push([1e308, 1e-308], [-1e308, 1e-300], [5e-324, 2.0], [2e-323, 4.0], [4e-323, 2.0],
       [1.5e-323, 2.0], [3e-323, 2.0], [1e-323, 2.0], [5e-324, 2.2250738585072014e-308],
       [0.0, 5.0], [-0.0, 5.0], [5.0, 0.0], [5.0, -0.0], [0.0, 0.0], [1e308, 1e308], [-3.0, 2.0], [7.0, -3.0]);
-    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/math";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [a, b] of pairs) {
       for (let mi = 0; mi < 5; mi++) {
@@ -1525,7 +1525,7 @@ fn main() -> i32 {
       // the subnormal-operand frame discriminators: 5e-324's exact root
       // is 2^-537, 1e-320's root must land on Math.sqrt's own bits
       1e-320, 2e-323);
-    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/math";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const x of xs) {
       for (let mi = 0; mi < 5; mi++) {
@@ -1564,7 +1564,7 @@ fn main() -> i32 {
     }
     xs.push(2.5, -2.5, 3.5, -3.5, 0.5, -0.5, 2147483647.5, -2147483648.5, 4294967295.9,
       9223372036854774784.0, -9223372036854775808.0, 1e300, -1e300, NaN, Infinity, -Infinity, 0.9999999999, -0.9999999999);
-    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/math";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const x of xs) {
       src += `  println(math.toI64Round(${argOf(x)}, math.RoundMode.Zero));\n`;
@@ -1926,7 +1926,7 @@ gatedDescribe("std/fmt", () => {
       };
       cases.push([v, spec]);
     }
-    let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [v, s] of cases) {
       const lines = [
@@ -1955,7 +1955,7 @@ gatedDescribe("std/fmt", () => {
 
   it("matches Node toFixed bit-for-bit on a seeded grid including exact dyadic ties", async () => {
         const grid = buildToFixedGrid(makeRandom(20261218));
-    let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
       src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64(${argOf(x)}, s));\n`;
@@ -1977,7 +1977,7 @@ gatedDescribe("std/fmt", () => {
 
   it("fixed matches snapped toFixed on the same seeded grid (the -0 snap law)", async () => {
         const grid = buildToFixedGrid(makeRandom(20261218));
-    let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
       src += `  println(fmt.fixed(${argOf(x)}, ${p}));\n`;
@@ -2057,7 +2057,7 @@ gatedDescribe("std/fmt", () => {
     }
     assert.ok(ties >= 25, `expected plenty of exponent-form ties, got ${ties}`);
 
-    let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of cases) {
       src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64Exp(${argOf(x)}, s));\n`;

@@ -28,9 +28,14 @@ const EXAMPLES_DIR = join(REPO, "examples");
 const examples = new Map(listExamples(EXAMPLES_DIR).map((example) => [example.file, example]));
 
 /** The std scopes the cards compile with — the builtin std and the
- * @rho-libs packages, exactly what `rho run` registers. */
+ * @rho-libs packages, exactly what `rho run` registers. The scope dir is
+ * deliberately NOT the repository root: the root still carries the legacy
+ * `std/` tree beside the std dependency's root, and a scope dir holding a
+ * physical `std/` would answer a routed import from both locations — the
+ * ambiguity error. The routes resolve through the table; the cards' own
+ * relative imports ride their directory. */
 function stdScopes() {
-  return [{ dir: REPO, dependencies: [{ name: "std", root: join(REPO, "std") }] }];
+  return [{ dir: join(REPO, "packages", "site"), dependencies: [{ name: "std", root: join(REPO, "packages", "std", "src") }] }];
 }
 
 /** The host groups a run binds when the module declares them: the same
@@ -462,8 +467,8 @@ fn main() -> i32 {
       const mod = await WebAssembly.compile(compiled.wasm);
       return WebAssembly.Module.imports(mod).filter((imp) => imp.module === ns).length;
     };
-    const UNITS = join(REPO, "std");
-    const LIBS = join(REPO, "packages", "rho-libs", "web");
+    const UNITS = join(REPO, "packages", "std", "src");
+    const LIBS = join(REPO, "packages", "rho-libs", "web", "src");
     {
       const fact = want("modules.clockExterns");
       assert.equal(declCount(join(UNITS, "clock.rho"), "rho_clock"), fact.want, "std/clock's rho_clock surface drifted");
@@ -500,15 +505,20 @@ fn main() -> i32 {
       );
     }
     {
+      // The unit declares the poll and the registration; the exit handoff
+      // rides the compiler's reserved core/raw intrinsic module, so the
+      // reaching program's import section carries the namespace's third
+      // function from there — the two counts are the two facts.
       const fact = want("modules.processExterns");
       assert.equal(declCount(join(UNITS, "process.rho"), "rho_process"), fact.want, "std/process's rho_process surface drifted");
+      const reach = want("modules.processHostSurface");
       assert.equal(
         await importCount(
           "proc",
           `import "std/process";\nfn main() -> i32 { if process.cancelled() { process.exit(1); } process.onInterrupt(fn() => ()); 0 }`,
           "rho_process",
         ),
-        fact.want,
+        reach.want,
         "a program reaching std/process's whole host surface imports a different count",
       );
     }

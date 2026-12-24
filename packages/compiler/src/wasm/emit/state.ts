@@ -265,8 +265,8 @@ export let fnProcExitHost = -1;
 export let unwindBlockTypesEmit: Map<IrFunc, number> | undefined = undefined;
 
 /**
- * The fire function's registered name — the core route's rho source lives in
- * a module whose functions carry the loader's module prefix
+ * The fire function's registered name — the intrinsic module's rho source
+ * lives in a module whose functions carry the loader's module prefix
  * (`builtins.panicHookFire`; the `$N` suffix law can shift the head), so the
  * emitter resolves the variant trap body's call target through the name the
  * reach walk actually rooted. Empty when no registration exists.

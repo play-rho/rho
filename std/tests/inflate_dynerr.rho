@@ -17,8 +17,8 @@
 // complete canonical code decodes every bit path, so the walk only ever
 // returns -1 when the input ran out, which answers "unexpected end of
 // input" instead.
-import "../hex";
 import "binary/inflate";
+import "std/hex";
 
 // A little LSB-first bit writer: `cur` holds the pending bits of the byte
 // being packed, `n` how many of them are used.

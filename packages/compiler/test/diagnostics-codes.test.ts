@@ -59,7 +59,12 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
     ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
-  const lints = repro.lint === true ? { all: true } : undefined;
+  const lints =
+    repro.lint === true
+      ? repro.stdProfile === true
+        ? { all: true, stdProfile: [repro.path?.split("/").slice(0, -1).join("/") ?? "."] }
+        : { all: true }
+      : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {
       ...(repro.path !== undefined ? { path: repro.path } : {}),

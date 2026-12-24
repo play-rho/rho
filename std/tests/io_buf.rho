@@ -7,8 +7,8 @@
 // (the drain's Io(at) law, answered again on the next flush with the
 // staged bytes still held). JS asserts the exact lines and recomputes
 // the ramp bytes with its own oracle.
-import "../hex";
-import "../io";
+import "std/hex";
+import "std/io";
 
 // A sink that takes nothing: every write answers zero — the drain loop's
 // no-progress refusal lives for exactly this shape. The pad field is the

@@ -24,7 +24,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PRIVATE, PUBLIC } from "./public-packages.mjs";
+import { PRIVATE, PUBLIC, npmName } from "./public-packages.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WORKFLOW = join(ROOT, ".github", "workflows", "release.yml");
@@ -48,7 +48,7 @@ function stepFilters(verb) {
   const flat = workflowText().replaceAll("\\\n", " ");
   const match = new RegExp(`pnpm((?:\\s+--filter\\s+[@a-z0-9/-]+)+)\\s+${verb} `).exec(flat);
   assert.ok(match, `the workflow must carry a 'pnpm --filter ... ${verb}' step`);
-  return [...match[1].matchAll(/--filter (@play-rho\/[a-z0-9-]+)/g)].map((m) => m[1]);
+  return [...match[1].matchAll(/--filter (@[a-z0-9-]+\/[a-z0-9-]+)/g)].map((m) => m[1]);
 }
 
 describe("release workflow: the lists match the package catalogs", () => {
@@ -59,7 +59,7 @@ describe("release workflow: the lists match the package catalogs", () => {
   it("the publish list equals the public package list", () => {
     assert.deepEqual(
       stepFilters("publish"),
-      PUBLIC.map((pkg) => `@play-rho/${pkg}`),
+      PUBLIC.map(npmName),
       "the workflow's publish --filter list must be exactly tools/public-packages.mjs's PUBLIC, in order",
     );
   });
@@ -67,13 +67,13 @@ describe("release workflow: the lists match the package catalogs", () => {
   it("the pack list equals the public package list", () => {
     assert.deepEqual(
       stepFilters("pack"),
-      PUBLIC.map((pkg) => `@play-rho/${pkg}`),
+      PUBLIC.map(npmName),
       "the workflow's pack --filter list must be exactly tools/public-packages.mjs's PUBLIC, in order",
     );
   });
 
   it("no private package appears in a publish or pack list", () => {
-    const privateNames = PRIVATE.map((pkg) => `@play-rho/${pkg}`);
+    const privateNames = PRIVATE.map(npmName);
     for (const verb of ["publish", "pack"]) {
       for (const name of stepFilters(verb)) {
         assert.ok(!privateNames.includes(name), `${verb} list carries the private package ${name}`);
@@ -129,18 +129,19 @@ describe("release workflow: the lists match the package catalogs", () => {
   it("the GitHub Release notes name every published package", () => {
     const notes = /--notes "([^"]+)"/.exec(workflowText())?.[1] ?? "";
     for (const pkg of PUBLIC) {
-      assert.ok(notes.includes(`@play-rho/${pkg}`), `the release notes must name @play-rho/${pkg}`);
+      const name = npmName(pkg);
+      assert.ok(notes.includes(name), `the release notes must name ${name}`);
     }
   });
 
-  it("the workflow header's checklist names the same twelve packages", () => {
+  it("the workflow header's checklist names the same twenty-three packages", () => {
     const header = workflowText().slice(0, workflowText().indexOf("name: Release"));
     for (const pkg of PUBLIC) {
       assert.ok(
-        header.includes(`@play-rho/${pkg}`) || header.includes(`packages/${pkg}/`),
-        `the checklist header must name @play-rho/${pkg}`,
+        header.includes(npmName(pkg)) || header.includes(`packages/${pkg}/`),
+        `the checklist header must name ${npmName(pkg)}`,
       );
     }
-    assert.match(header, /twelve public npm/, "the header states the twelve-package publish");
+    assert.match(header, /twenty-three/, "the header states the twenty-three-package publish");
   });
 });

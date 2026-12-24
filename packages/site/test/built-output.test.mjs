@@ -292,10 +292,12 @@ describe("the generated reference pages carry every documented member", { skip: 
       const bare = route.slice("libs/".length);
       if (manifest.packages.includes(bare)) continue; // the package hub page documents the tree, not items
       const [pkg, mod, sub] = bare.split("/");
-      const holder = sub === undefined ? join(REPO, "packages", "rho-libs", pkg) : join(REPO, "packages", "rho-libs", pkg, mod);
+      // The source root the relocation gave every @rho-libs package: the
+      // modules live under the package's src/.
+      const holder = sub === undefined ? join(REPO, "packages", "rho-libs", pkg, "src") : join(REPO, "packages", "rho-libs", pkg, "src", mod);
       const name = sub === undefined ? mod : sub;
       const source = compositeOf(holder, name);
-      assert.ok(source !== undefined, `${route}: no module source answers under packages/rho-libs/${bare}`);
+      assert.ok(source !== undefined, `${route}: no module source answers under packages/rho-libs (the package src/ root): ${bare}`);
       await assertPageDocuments(route, source, name, route);
     }
   });

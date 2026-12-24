@@ -213,7 +213,7 @@ await build({
    against (a card's `data-needs` spells `std/<unit>` or
    `<pkg>/<module>`; both fetch under assets/std/). */
 if (STD_UNITS.length > 0) {
-  const STD = join(SITE, "..", "..", "std");
+  const STD = join(SITE, "..", "..", "packages", "std", "src");
   // A unit ships as ONE flat asset file carrying its composite — a file
   // module's own text, a directory module's files joined entry first the way
   // the compiler joins them (the fetch law keys assets by the unit name,
@@ -246,7 +246,7 @@ if (STD_UNITS.length > 0) {
   const LIBS = join(SITE, "..", "..", "packages", "rho-libs");
   for (const [pkg, mods] of LIB_PKG) {
     for (const mod of mods) {
-      const text = compositeOf(join(LIBS, pkg), mod);
+      const text = compositeOf(join(LIBS, pkg, "src"), mod);
       if (text === undefined) continue;
       mkdirSync(join(DIST, "assets", "std", pkg), { recursive: true });
       writeFileSync(join(DIST, "assets", "std", pkg, `${mod}.rho`), text);

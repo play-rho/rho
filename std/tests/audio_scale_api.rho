@@ -6,8 +6,8 @@
 // the last output frame), an ADSR over 100k frames with the segment
 // boundaries pinned, and the dsp spectrum at n = 2^16 through audio's
 // f32 lane. One line per case.
-import "../math";
 import "audio/audio";
+import "std/math";
 
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";

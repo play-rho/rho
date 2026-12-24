@@ -353,8 +353,9 @@ describe("module law edges: features x resolution", () => {
     );
     assert.deepEqual(asked, [], "a cfg'd-out import resolves nothing — not even probed");
     // The alias name is in no module list either: the unit is not part of
-    // this build.
-    assert.equal(project.modules.length, 2, "root + core builtins only");
+    // this build. (The two embedded modules ride every project compile:
+    // core.builtins eagerly, and the intrinsic module behind its import.)
+    assert.equal(project.modules.length, 3, "root + the two embedded modules only");
   });
 
   it("a use of a cfg'd-out import's name is the dropped-variant error naming the --features fix", () => {

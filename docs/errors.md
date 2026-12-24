@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0256` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's intrinsic-module-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0256` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -902,9 +902,9 @@ main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both 
 
 `E0213` · type checker · build feature gates
 
-a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store) under a list that omits "simd" (the old bare `simd = false` key is a deprecated alias), and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
+a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store) under a list that omits "simd" (the old bare `simd = false` key is a deprecated alias), the atomic builtin surface (every `atomic_*` operation over the shared region) under a list that omits "threads", and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
 
-**Cause.** the program uses a capability the build disabled: a SIMD builtin call under a features list omitting "simd", or an item whose `#[requires(...)]` contract names a tier the list omits — a stated contract pins a tier the body's own bytes may never show (a body can stay baseline under `#[requires(threads)]`), so the statement is what holds every build that reaches the use to it
+**Cause.** the program uses a capability the build disabled: a SIMD builtin call under a features list omitting "simd", an atomic builtin call under a features list omitting "threads", or an item whose `#[requires(...)]` contract names a tier the list omits — a stated contract pins a tier the body's own bytes may never show (a body can stay baseline under `#[requires(threads)]`), so the statement is what holds every build that reaches the use to it
 
 **Fix.** add the feature to the build's `features` list — in the manifest, the profile, or the host's EmitOptions — or drop the use (write the scalar path); an item that is one variant of its name can spell `#[cfg(tier)]` / `#[cfg(not(tier))]` instead, which compiles the other variant and turns the refusal into the ordinary undefined-name error naming the variant
 
@@ -1569,20 +1569,20 @@ main.rho:1:33: error[E0234]: float literal '1e999' rounds to infinity in f64 —
 
 <a id="E0235"></a>
 
-### E0235 — panic-hook-composite-only
+### E0235 — panic-hook-intrinsic-only
 
 `E0235` · type checker · the panic hook's registration surface
 
-a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch
+a `setPanicHook` registration in a compile that carries none of the compiler's `core/raw` intrinsic module — the bare single-file path, whose module set has no fire path for the trap body to dispatch
 
-**Cause.** the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the runtime's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the composite's core route (every project build; never the single-file path)
+**Cause.** the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the intrinsic module's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the compiler's reserved `core/raw` module (every project build, and a lone file that imports "core/raw"; never the bare single-file path)
 
-**Fix.** move the sources into a project (a `rho.toml` naming the files) — every project build carries the core route and the registration resolves — or drop the registration
+**Fix.** move the sources into a project (a `rho.toml` naming the files) — every project build carries the intrinsic module and the registration resolves —, import "core/raw" beside the registration, or drop the registration
 
 **Example message.**
 
 ```text
-`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
+`setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports "core/raw" does too; move the sources into a project (a rho.toml naming the files), import "core/raw", or drop the registration
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1595,7 +1595,7 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:3: error[E0235]: `setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
+main.rho:2:3: error[E0235]: `setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports "core/raw" does too; move the sources into a project (a rho.toml naming the files), import "core/raw", or drop the registration
 ```
 
 <a id="E0236"></a>
@@ -2467,16 +2467,16 @@ main.rho:1:8: warning[W0207]: 'area' carries no doc paragraph — every pub fn c
 
 `W0208` · documentation · module example coverage
 
-a std unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs
+a std-profile unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs
 
-**Cause.** the file's header doc-comment run (the `///` block opening the file, before the first item) holds no fenced code block in the `rho` language — or no header run at all. Only a unit under the std dependency root carries this lint; it rides `rho lint` and the std suite's gate, never a plain compile
+**Cause.** the file's header doc-comment run (the `///` block opening the file, before the first item) holds no fenced code block in the `rho` language — or no header run at all. The lint runs only under the lint command's explicit `--std-profile` flag (the roots whose units the run judges); no directory or route name selects it, and a plain compile never carries it
 
 **Fix.** add a '# Example' section with a ```rho fenced block to the unit's header run — a small driver that imports the unit and calls its surface; the block must compile and run clean, because tools/doc-examples.test.mjs runs every one
 
 **Example message.**
 
 ```text
-std unit 'hex' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
+std-profile unit 'hex' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -2490,7 +2490,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: warning[W0208]: std unit 'probe' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
+main.rho:1:1: warning[W0208]: std-profile unit 'probe' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
 ```
 
 <a id="W0209"></a>

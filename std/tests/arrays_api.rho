@@ -1,9 +1,9 @@
 // std/arrays test driver: every public function against values recomputed
 // by hand — the clamp laws, the range step law (including step 0), the
 // copy independence, and the std/text.join twin.
-import "../arrays";
-import "../sort";
-import "../text";
+import "std/arrays";
+import "std/sort";
+import "std/text";
 
 fn line(label: string, v: string) {
   println(label + "=" + v);

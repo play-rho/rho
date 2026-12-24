@@ -7,7 +7,7 @@
 // exit statuses, the glue and the group for the RhoExit and RhoRefused
 // laws.
 
-import "../process";
+import "std/process";
 
 fn main() -> i32 {
   // law1 — the poll: a host that never sets the flag answers false,

@@ -74,7 +74,7 @@ function realFontDriver(b64, cps, withKern) {
     : "";
   const kernCall = withKern ? '\n  println(kernLine(face));' : "";
   return (
-    'import "graphics/font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
+    'import "graphics/font";\nimport "std/base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
     "    Result.Err(e) => {\n" +
     '      println("b64 err ${e.msg}");\n      return 1;\n    },\n' +
@@ -1144,7 +1144,7 @@ function jsLayoutDoc(t, text, hyphenate, box) {
 
 // The committed pattern unit's literals, read back: the blob, the
 // bucket ends and DEK's exception tokens.
-const texPatSrc = readFileSync(join(root, "packages", "rho-libs", "graphics", "hyphen.rho"), "utf8");
+const texPatSrc = readFileSync(join(root, "packages", "rho-libs", "graphics", "src", "hyphen.rho"), "utf8");
 const texPatLiteral = (fnName) => {
   const at = texPatSrc.indexOf(`pub fn ${fnName}()`);
   const start = texPatSrc.indexOf('"', at) + 1;

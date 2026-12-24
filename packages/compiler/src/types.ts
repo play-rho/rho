@@ -2445,6 +2445,15 @@ export interface FnSignature {
     ordinal: number;
     optional?: boolean;
     /**
+     * The exit intrinsic's mark: the declaration is the compiler-owned
+     * intrinsic module's process-exit handoff, the one extern whose import
+     * the unwind build's exit landing re-finds. Keyed on the intrinsic
+     * mark the merge sets, never on the module/field pair a source
+     * spelling derives — a renamed wrapper module cannot move or lose the
+     * landing, and the ABI field stays pinned beside it.
+     */
+    exitHandoff?: boolean;
+    /**
      * Declared `throws` (`extern "ns" throws fn ...;`): the boundary catches
      * the group's host exceptions into the extern's own Result — the
      * return type IS already the wrapped `Result[T, JsError]` (the checker

@@ -1,5 +1,6 @@
 {
   "name": "@play-rho/core",
+  "private": true,
   "version": "0.1.0",
   "description": "The rho runtime as a package identity: the allocator, reference counting, object headers, container layouts, string encoding, template formatting, trap record and shadow stack the compiler emits into every module. What the compiler emits calls to is core; the environment provides nothing here.",
   "keywords": [

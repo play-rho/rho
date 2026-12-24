@@ -46,7 +46,7 @@ import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "packages", "site", "dist");
 const EXAMPLES = join(ROOT, "examples");
-const STD = join(ROOT, "std");
+const STD = join(ROOT, "packages", "std", "src");
 
 const examples = new Map(
   [
@@ -168,7 +168,9 @@ async function runSnippet(source, needs, externs) {
       const lib = libUnitOf(unit);
       const name = lib !== undefined ? lib[1] : stdUnitName(unit);
       const dir =
-        lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
+        lib !== undefined
+          ? join(ROOT, "packages", "rho-libs", lib[0], "src")
+          : STD;
       const sourceText = unitText(dir, name);
       // Every key is .rho-formed — the same law the site's runtime fetcher
       // implements (std-units.ts registerUnit): a bare `std/<name>` key
@@ -208,7 +210,7 @@ async function runSnippet(source, needs, externs) {
         const pair = /^([\w-]+)\/([\w-]+)\.rho$/.exec(target);
         const dir =
           pair !== null && pair[1] !== "std"
-            ? join(ROOT, "packages", "rho-libs", pair[1])
+            ? join(ROOT, "packages", "rho-libs", pair[1], "src")
             : STD;
         const name =
           pair !== null && pair[1] !== "std"

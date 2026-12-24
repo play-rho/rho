@@ -12,7 +12,7 @@
 // snapshot, asserts these lines, and pins the group's own out-of-range and
 // refusal laws from the host side.
 
-import "../env";
+import "std/env";
 
 // The argv snapshot as one line: the count, then every entry in brackets.
 fn showArgs() -> string {

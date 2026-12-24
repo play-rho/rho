@@ -2,9 +2,9 @@
  * core.no_core — the bootstrap core as rho source, embedded in the compiler.
  *
  * The placement law's third layer: the allocator itself spelled in rho, over
- * the core route's raw vocabulary (the address primitives, the trap
+ * the compiler's reserved intrinsic module (the address wrappers, the trap
  * vocabulary, and the RC layer's own entry points the checker resolves only
- * inside the core route). Where core.builtins rides every compile (the
+ * inside core.raw's own bodies). Where core.builtins rides every compile (the
  * method surface every program reaches), the bootstrap module is carried,
  * not loaded: it exists so a module can be BUILT on it — the self-hosting
  * path compiles this source as its first artifact, and a program whose world

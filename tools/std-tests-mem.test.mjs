@@ -136,13 +136,16 @@ describe("std/memory", () => {
     assert.equal(instance.exports["__rho_live_objects"](), 0);
   });
 
-  it("the raw primitives refuse outside std, naming the memory surface", () => {
-    const project = compileProject(`fn main() -> i32 { mem_stats_allocs() }`, {
+  it("the statistics' readers are public and resolve in any source", () => {
+    // The memory statistics are public core builtins: the raw names
+    // resolve everywhere, and std/memory's surface wraps the same names.
+    const project = compileProject(`fn main() -> i32 { mem_stats_allocs() as i32 }`, {
       path: join(testsDir, "mem_raw.rho"),
     });
-    assert.equal(project.result.ok, false);
-    const message = JSON.stringify(project.result.diagnostics);
-    assert.match(message, /mem_stats_allocs/);
-    assert.match(message, /memory\.allocations\(\)/);
+    assert.equal(
+      project.result.ok,
+      true,
+      JSON.stringify(project.result.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
   });
 });

@@ -12,17 +12,17 @@ const GENERATED_PATH = join(ROOT, "packages", "compiler", "src", "core-no-core-s
 
 /**
  * core.no_core — the bootstrap core (packages/core/no_core): the heap layer
- * itself spelled in rho, over the core route's raw vocabulary (the address
- * primitives, the trap vocabulary, and the RC layer's own entry points the
- * checker resolves only inside the core route). This leg holds the landing
- * to its laws:
+ * itself spelled in rho, over the compiler's `core/raw` intrinsic module (the
+ * address primitives, the trap vocabulary, and the RC layer's own entry
+ * points, resolved through the import the module spells like any other
+ * source). This leg holds the landing to its laws:
  *
  * 1. THE DRIFT PIN — `packages/compiler/src/core-no-core-src.ts` embeds
  *    exactly today's `packages/core/no_core/mod.rho` (the .rho file is the
  *    source of truth; the generator is tools/gen-core-builtins.mjs).
  * 2. THE PLACEMENT AND FORMAT LAWS — the module compiles standalone through
- *    the real pipeline with no std, no import and no manifest, and is in
- *    canonical format.
+ *    the real pipeline with no std and no manifest (its one import is the
+ *    compiler's own `core/raw`), and is in canonical format.
  * 3. THE ZERO-SUPPORT LEG — a module built on the bootstrap core (the
  *    module's source plus a driver, one compile) instantiates from plain
  *    JavaScript with NO import object and no rho package on the page, and
@@ -31,12 +31,13 @@ const GENERATED_PATH = join(ROOT, "packages", "compiler", "src", "core-no-core-s
  *    abandon for an unknown tag, the oversized bypass, and the live
  *    counter's balance. The module is carried, not loaded: a plain rider
  *    compile does not carry it in its loaded-module set.
- * 4. THE VOCABULARY LEGS — inside the core route the raw primitives drive
+ * 4. THE VOCABULARY LEGS — through the import, the raw vocabulary drives
  *    the emitted runtime's own bodies (rho_alloc/rho_dup/rho_drop leak-free
- *    through `__rho_live_objects`) and stage a trap record the JS side
- *    reads back at the fixed record address; outside the route (a plain
+ *    through `__rho_live_objects`) and stages a trap record the JS side
+ *    reads back at the fixed record address; without the import (a plain
  *    user file, a file under the std dependency root) every raw name is
- *    refused, while the route's own arity and type errors still report.
+ *    refused with the import named as the door, while an intrinsic site's
+ *    own arity and type errors still report.
  */
 
 /** The generator's transform in memory (see tools/gen-core-builtins.mjs). */
@@ -49,8 +50,8 @@ function hashPrefix(source) {
   return createHash("sha256").update(source).digest("hex").slice(0, 16);
 }
 
-/** Compile one source at a core-route path; returns the compile result. */
-function compileCoreRoute(source, path) {
+/** Compile one source standalone; returns the compile result. */
+function compileStandalone(source, path) {
   return compileProject(source, { path });
 }
 
@@ -67,9 +68,9 @@ const ZERO_SUPPORT_DRIVER = `
 /// strong<<16 | weak<<8 | tag, then the block released twice over).
 pub fn lawHeader() -> i32 {
   let p = alloc(32, 4);
-  let strong = raw_load32(p + 0);
-  let weak = raw_load32(p + 4);
-  let tag = raw_load32(p + 8) & 65535;
+  let strong = raw.load32(p + 0);
+  let weak = raw.load32(p + 4);
+  let tag = raw.load32(p + 8) & 65535;
   drop(p);
   drop(p);
   strong * 65536 + weak * 256 + tag
@@ -81,7 +82,7 @@ pub fn lawRetain() -> i32 {
   let p = alloc(32, 4);
   dup(p);
   drop(p);
-  let strong = raw_load32(p + 0);
+  let strong = raw.load32(p + 0);
   drop(p);
   strong
 }
@@ -109,7 +110,7 @@ pub fn lawRecycleString() -> i32 {
   let cap = 40;
   let flag = (0 - 1) << 31;
   let first = alloc(24 + cap, 0);
-  raw_store32(first + 16, cap | flag);
+  raw.store32(first + 16, cap | flag);
   drop(first);
   let second = alloc(24 + cap, 0);
   let mut same = 0;
@@ -167,17 +168,19 @@ pub fn lawChurn() -> i32 {
 `;
 
 const RUNTIME_DRIVER = `
+import "core/raw";
+
 /// The RC layer's own entry points, driven through the emitted runtime's
 /// bodies: one 24-byte object retained and released twice over, the raw
 /// buffer law exercised beside it. Answers the emitted runtime's own live
 /// counter, which the JS side holds to 0 (the raw block is left to the
 /// runtime's own walk; the object blocks balance).
 pub fn runtimeRoundTrip() -> i32 {
-  let p = rho_alloc(24, 3);
-  rho_dup(p);
-  rho_drop(p);
-  rho_drop(p);
-  rho_raw_alloc(64);
+  let p = raw.alloc(24, 3);
+  raw.dup(p);
+  raw.drop(p);
+  raw.drop(p);
+  raw.rawAlloc(64);
   0
 }
 
@@ -186,7 +189,7 @@ pub fn runtimeRoundTrip() -> i32 {
 /// at the fixed address: kind, index, length, offset, and the zero message
 /// words the four-operand form leaves.
 pub fn trapRecord() {
-  raw_trap(9, 7, 8, 12345);
+  raw.trap(9, 7, 8, 12345);
 }
 `;
 
@@ -205,8 +208,8 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     );
   });
 
-  it("the module compiles with no std, no import and no manifest (the placement law)", () => {
-    const compiled = compileCoreRoute(modSource, "packages/core/no_core/mod.rho");
+  it("the module compiles with no std and no manifest, over the compiler's own import (the placement law)", () => {
+    const compiled = compileStandalone(modSource, "packages/core/no_core/mod.rho");
     assert.equal(
       compiled.result.ok,
       true,
@@ -236,7 +239,7 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
 
   it("a module built on the bootstrap core instantiates in plain JavaScript with no core on the page", async () => {
     const source = `${modSource}\n${ZERO_SUPPORT_DRIVER}\n${ABANDON_DRIVER}`;
-    const compiled = compileCoreRoute(source, "packages/core/no_core/driver.rho");
+    const compiled = compileStandalone(source, "packages/core/no_core/driver.rho");
     assert.equal(
       compiled.result.ok,
       true,
@@ -260,8 +263,8 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     assert.equal(e.__rho_live_objects(), 0, "the emitted runtime's own counter stays 0 (nothing allocated through it)");
   });
 
-  it("inside the core route the RC layer's own entry points drive the emitted runtime, leak-free", async () => {
-    const compiled = compileCoreRoute(RUNTIME_DRIVER, "packages/core/driver.rho");
+  it("through the import the RC layer's own entry points drive the emitted runtime, leak-free", async () => {
+    const compiled = compileStandalone(RUNTIME_DRIVER, "packages/core/driver.rho");
     assert.equal(
       compiled.result.ok,
       true,
@@ -274,30 +277,33 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     assert.equal(instance.exports.__rho_live_objects(), 0, "the emitted runtime's counter must balance to 0");
     // The trap vocabulary: the record survives the trap for the host.
     const TRAP_RECORD = 3840;
-    assert.throws(() => instance.exports.trapRecord(), WebAssembly.RuntimeError, "raw_trap must trap");
+    assert.throws(() => instance.exports.trapRecord(), WebAssembly.RuntimeError, "the trap vocabulary must trap");
     const record = new Int32Array(instance.exports.memory.buffer, TRAP_RECORD, 6);
     assert.deepEqual([...record], [9, 7, 8, 12345, 0, 0], "the kind-9 record carries the driver's operands and zero message words");
   });
 
-  it("outside the core route every raw name is refused; inside it the ordinary errors still report", () => {
+  it("without the import every raw name is refused with the door named; at an intrinsic site the ordinary errors still report", () => {
     const user = compileProject("fn main() -> i32 { raw_load32(64) }", { path: "user.rho" });
     assert.equal(user.result.ok, false, "a plain user file must refuse raw_load32");
     assert.ok(
       user.result.diagnostics.some(
-        (d) => d.code === "E0205" && d.message.includes("the raw core intrinsics resolve only inside the core route"),
+        (d) =>
+          d.code === "E0205" &&
+          d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
       ),
-      "the refusal must name the core route",
+      "the refusal must name the intrinsic module as the only door",
     );
 
     const alloc = compileProject("fn main() -> i32 { rho_alloc(24, 3) }", { path: "user.rho" });
     assert.equal(alloc.result.ok, false, "a plain user file must refuse rho_alloc");
     assert.ok(
       alloc.result.diagnostics.some((d) => d.code === "E0205"),
-      "the allocator-entry names refuse outside the route like the rest",
+      "the allocator-entry names refuse without the import like the rest",
     );
 
-    // The routes are distinct: a file under the std dependency root keeps
-    // the std vocabulary and gains no core rights.
+    // No route grants anything: a file under the std dependency root keeps
+    // the builtin method surface and gains no raw rights beyond what its
+    // own imports spell.
     const stdSite = compileProject(
       [
         "fn probe() -> i32 {",
@@ -310,27 +316,29 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
       ].join("\n"),
       { path: "std/probe.rho", scopes: [{ dir: ".", dependencies: [{ name: "std", root: "std" }] }] },
     );
-    assert.equal(stdSite.result.ok, false, "a std site must gain no core rights");
+    assert.equal(stdSite.result.ok, false, "a std site must gain no raw rights");
     assert.ok(
       !stdSite.result.diagnostics.some(
         (d) => d.severity === "error" && (d.message.includes("array_new") || d.message.includes("array_push")),
       ),
-      "the std primitives must resolve at the std site (the positive control)",
+      "the builtin method surface must resolve at the std site (the positive control)",
     );
     assert.ok(
       stdSite.result.diagnostics.some(
-        (d) => d.code === "E0205" && d.message.includes("the raw core intrinsics resolve only inside the core route"),
+        (d) =>
+          d.code === "E0205" &&
+          d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
       ),
-      "raw_load32 must refuse at the std site with the core route named",
+      "raw_load32 must refuse at the std site with the intrinsic module named",
     );
 
-    // Inside the route the ordinary laws hold: arity and types.
-    const arity = compileCoreRoute("fn f() -> i32 { raw_load32(1, 2) }", "packages/core/probe.rho");
-    assert.equal(arity.result.ok, false, "arity errors still report inside the route");
+    // At an intrinsic site the ordinary laws hold: arity and types.
+    const arity = compileStandalone('import "core/raw";\nfn f() -> i32 { raw.load32(1, 2) }', "probe.rho");
+    assert.equal(arity.result.ok, false, "arity errors still report at an intrinsic site");
     assert.ok(arity.result.diagnostics.some((d) => d.code === "E0205" && d.message.includes("expects 1 argument")));
 
-    const types = compileCoreRoute('fn f() -> i32 { raw_load32("x") }', "packages/core/probe.rho");
-    assert.equal(types.result.ok, false, "type errors still report inside the route");
+    const types = compileStandalone('import "core/raw";\nfn f() -> i32 { raw.load32("x") }', "probe.rho");
+    assert.equal(types.result.ok, false, "type errors still report at an intrinsic site");
     assert.ok(types.result.diagnostics.some((d) => d.code === "E0200" && d.message.includes("expected 'i32'")));
   });
 });

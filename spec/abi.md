@@ -1931,9 +1931,10 @@ exists at the toolchain's version, the embedded runtime is its documented
 surface (`packages/core/SURFACE.md`, generated from the emitter's
 registry), the method surface's rho source rides every compile
 (`packages/core/builtins`), and the bootstrap core — the heap layer itself
-spelled in rho over the core route's raw vocabulary
-(`packages/core/no_core`: the address primitives, the trap vocabulary and
-the RC layer's own entry points, resolved only inside the core route) —
+spelled in rho over the compiler's `core/raw` intrinsic module
+(`packages/core/no_core`: the address wrappers, the trap vocabulary and
+the RC layer's own entry points, resolved through the reserved
+`import "core/raw"` spelling) —
 compiles into an artifact that instantiates from plain JavaScript with
 the empty import object, nothing rho-specific on the page
 (`tools/core-no-core.test.mjs`). A rho program's own view of the wasm

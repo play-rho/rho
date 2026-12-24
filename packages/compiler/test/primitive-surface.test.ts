@@ -4,34 +4,24 @@ import { check, compile, run } from "../src/index.js";
 import { RHO_BUILTIN_FUNCTIONS, RHO_PRIMITIVE_FUNCTIONS } from "../src/builtins-doc.js";
 
 /**
- * The std-only law and the camelCase surface (spec/style.md's naming law):
- * the snake_case runtime primitives resolve only inside the files the
- * project loader resolved under the `std` dependency — everywhere else the
- * name is undefined (E0205) with the camelCase twin named — and the
- * camelCase twins (`Weak.new(v)`, `w.upgrade()`, `f64.fromBits(b)`,
- * `f32.fromBits(b)`, `string.fromBytes(b)`, `string.fromBytesLossy(b)`)
- * compile and run everywhere. `Weak[T]` is the type's only spelling; the
- * lowercase form refuses with the pointed error. The visible builtin
- * functions are exactly the eight the builtins page lists; the primitives
- * live in the separate runtime registry.
+ * The raw vocabulary's law and the camelCase surface (spec/style.md's
+ * naming law): the snake_case runtime primitives resolve only through the
+ * compiler's reserved intrinsic module — `import "core/raw";` and the
+ * qualified call — everywhere else the name is undefined (E0205) with the
+ * camelCase twin named — and the camelCase twins (`Weak.new(v)`,
+ * `w.upgrade()`, `f64.fromBits(b)`, `f32.fromBits(b)`,
+ * `string.fromBytes(b)`, `string.fromBytesLossy(b)`) compile and run
+ * everywhere. `Weak[T]` is the type's only spelling; the lowercase form
+ * refuses with the pointed error. The visible builtin functions are the
+ * language's own I/O and checking vocabulary plus the public atomic and
+ * memory-statistics primitives; the gated primitives live in the separate
+ * runtime registry.
  */
-
-/** The std-rooted check: the one compile shape where primitives resolve. */
-const checkInStd = (source: string) =>
-  check(source, {
-    path: "/toolchain/std/unit.rho",
-    scopes: [
-      {
-        dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
-      },
-    ],
-  });
 
 const firstMessage = (r: { diagnostics: readonly { message: string }[] }): string =>
   r.diagnostics[0]?.message ?? "";
 
-describe("std-only law: the primitives refuse outside std, naming the twin", () => {
+describe("the raw vocabulary's law: the primitives refuse outside the intrinsic module, naming the twin", () => {
   const refusals: readonly [string, string, string][] = [
     ["weak_new", "Weak.new(v)", "struct S { x: i32 }\nfn main() -> i32 { let w = weak_new(S { x: 1 }); 0 }"],
     ["weak_upgrade", "w.upgrade()", "fn main() -> i32 { weak_upgrade(0) }"],
@@ -44,9 +34,9 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
   for (const [name, twin, source] of refusals) {
     it(`${name} refuses with '${twin}' in the message`, () => {
       const result = check(source);
-      assert.equal(result.ok, false, `${name} must refuse outside std`);
+      assert.equal(result.ok, false, `${name} must refuse outside the intrinsic module`);
       const message = firstMessage(result);
-      assert.match(message, /runtime primitives resolve only inside std/, message);
+      assert.match(message, /resolve only through the compiler's 'core\/raw' intrinsic module/, message);
       assert.ok(message.includes(`'${name}'`), message);
       assert.ok(message.includes(`write '${twin}'`), message);
       assert.equal(result.diagnostics[0]!.code, "E0205", message);
@@ -63,11 +53,29 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
     assert.ok(firstMessage(lossy).includes("write 'string.fromBytesLossy(b)'"), firstMessage(lossy));
   });
 
-  it("the primitives resolve inside a std-rooted compile and still compile the surface beside them", () => {
-    const result = checkInStd(
-      'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  array_push(a, 7);\n  let w = weak_new(a);\n  return match weak_upgrade(w) { Some(v) => v.len(), None => 0 };\n}',
+  it("the primitives resolve through the intrinsic module and the camelCase surface compiles beside them", () => {
+    const result = check(
+      'import "core/raw";\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  raw.arrayPush(a, 7);\n  let w = raw.weakNew(a);\n  return match raw.weakUpgrade(w) { Some(v) => v.len(), None => 0 };\n}',
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+  });
+
+  it("a std-routed compile gains nothing: the route names no primitive", () => {
+    const result = check("fn main() -> i32 { array_push(0, 1); 0 }", {
+      path: "/toolchain/std/unit.rho",
+      scopes: [
+        {
+          dir: "/toolchain",
+          dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        },
+      ],
+    });
+    assert.equal(result.ok, false, "a std route must grant nothing");
+    assert.match(
+      firstMessage(result),
+      /resolve only through the compiler's 'core\/raw' intrinsic module/,
+      firstMessage(result),
+    );
   });
 
   it("a user declaration shadowing a primitive keeps the name and never reaches the builtin", () => {
@@ -77,24 +85,19 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
   });
 
-  it("every primitive is registry-listed and every visible function is camelCase or a law word", () => {
+  it("every primitive is registry-listed and the visible table carries the public surface", () => {
     for (const fn of RHO_PRIMITIVE_FUNCTIONS) {
       assert.ok(fn.name.includes("_"), `${fn.name} belongs in the primitive registry`);
       assert.ok(!RHO_BUILTIN_FUNCTIONS.some((v) => v.name === fn.name), `${fn.name} leaked into the visible table`);
     }
+    // The public atomic and memory-statistics primitives are visible-table
+    // entries; the gated vocabulary never crosses.
     const visible = RHO_BUILTIN_FUNCTIONS.map((fn) => fn.name).sort();
-    assert.deepEqual(visible, [
-      "assert",
-      "debug_assert",
-      "eprint",
-      "eprintln",
-      "externBound",
-      "print",
-      "println",
-      "readLine",
-      "setPanicHook",
-      "unreachable",
-    ]);
+    assert.ok(visible.includes("atomic_add_i32"), "the atomics are public builtin entries");
+    assert.ok(visible.includes("mem_stats_live_objects"), "the statistics readers are public builtin entries");
+    for (const gated of ["array_push", "str_len", "raw_load32", "rho_alloc"]) {
+      assert.ok(!visible.includes(gated), `${gated} stays out of the visible table`);
+    }
   });
 });
 

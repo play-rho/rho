@@ -1851,7 +1851,7 @@ describe("engine matrix: the Chrome row of the feature grid", () => {
 // the flush making it real across a fresh walk of the same origin.
 // ---------------------------------------------------------------------
 
-const STD_ROOT_FOR_PAGES = fileURLToPath(new URL("../std", import.meta.url));
+const STD_ROOT_FOR_PAGES = fileURLToPath(new URL("../packages/std/src", import.meta.url));
 
 const resolveStdForPages = diskModuleResolver((rooted) =>
   rooted.startsWith(STD_ROOT_FOR_PAGES + "/"),

@@ -112,22 +112,22 @@ describe("never-fired refusal diagnostics", () => {
   });
 
   it("array_pop refuses a non-array argument", () => {
-    // The bare primitive's receiver contract, pinned under the std-rooted
-    // compile (the surface's voice for a wrong receiver is the no-method
-    // error, pinned in the surface tests).
-    expectDiagInStd("fn main() -> i32 { array_pop(1) }", {
-      message: "array_pop expects Array[T], found 'i32'",
+    // The gated vocabulary's free-call law: the bare primitive refuses with
+    // the twin named (the surface's voice for a wrong receiver is the
+    // no-method error, pinned in the surface tests).
+    expectDiag("fn main() -> i32 { array_pop(1) }", {
+      message: "unknown function 'array_pop' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'a.pop()'",
       code: "E0205",
-      start: 29,
-      end: 30,
+      start: 19,
+      end: 28,
     });
   });
 
-  it("bytes_set refuses the wrong argument count", () => {
-    // The bare primitive's arity contract, under the std-rooted compile;
-    // the surface voice for `b.set(0)` is the plain no-method error.
+  it("bytes_set refuses the wrong argument count under the std route too", () => {
+    // The route grants nothing: the refusal is the same at a std-routed
+    // path (the surface voice for `b.set(0)` is the plain no-method error).
     expectDiagInStd("fn main() -> i32 { let b: Bytes = Bytes.new(); bytes_set(b, 0); return 0; }", {
-      message: "bytes_set expects 3 arguments, found 2",
+      message: "unknown function 'bytes_set' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'b.set(i, v)'",
       code: "E0205",
     });
   });

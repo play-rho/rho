@@ -41,7 +41,11 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const demoDir = fileURLToPath(new URL("../demo/", import.meta.url));
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const stdDir = join(rootDir, "std");
+// The canonical std tree: the drivers compile as members of the std
+// package, whose root resolves the units' own sibling imports
+// (`import "bigint";` from inside json/ — the package-root location the
+// candidate law searches).
+const stdDir = join(rootDir, "packages", "std", "src");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 
 // The json module's files: the unit list's directory shape, entry first.

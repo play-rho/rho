@@ -34,7 +34,7 @@ import { fnSignature } from "../packages/cli/dist/doc.js";
 import { formatFnSignature, lineColAt } from "../packages/lsp/dist/src/analysis/index.js";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const STD = join(ROOT, "std");
+const STD = join(ROOT, "packages", "std", "src");
 
 /** Every std unit parsed clean: source text plus its top-level FnDecls. */
 function stdCorpus() {
@@ -43,7 +43,7 @@ function stdCorpus() {
   // the same set rho doc documents and the LSP serves.
   const trees = [{ dir: STD, label: (n) => n }];
   for (const lib of LIBRARIES) {
-    const dir = join(ROOT, "packages", "rho-libs", lib.pkg);
+    const dir = join(ROOT, "packages", "rho-libs", lib.pkg, "src");
     trees.push({ dir, label: (n) => n });
   }
   for (const tree of trees) {
