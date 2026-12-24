@@ -18,7 +18,18 @@
 // - BUDGET. One evaluation spends at most `maxSteps` evaluator steps and
 //   `maxDepth` call frames (defaults stated below, overridable per build
 //   through `EmitOptions.comptime` / `[build.comptime]`); exceeding either
-//   refuses, naming the budget.
+//   refuses, naming the budget. The depth default is the honest ceiling,
+//   measured, not a nominal one: one rho call frame costs about ten host
+//   frames to evaluate (callFrame, runBody, and the body's statement and
+//   expression walk), and a default Node/V8 stack dies around 220 such
+//   frames in a cold process — 128 refuses with margin, so the budget
+//   refusal names its number instead of the host dying first. Where a
+//   program multiplies the costs the budgets bound separately (deep
+//   recursion whose frames carry deep expression nesting: the live cost is
+//   depth x nesting, and no pair of independent budgets bounds a product),
+//   the host stack can still run out first; the queue drain converts that
+//   RangeError into the same E0240 refusal, so the crash never escapes the
+//   compiler.
 // - DETERMINISM. Integer arithmetic wraps at the type's width (the same
 //   law const-fold follows, shared helper), float arithmetic runs in IEEE
 //   doubles (f32 rounds after every op — the wasm semantics), and every
@@ -112,8 +123,19 @@ export const COMPTIME_DEFAULT_MAX_STEPS = 4_000_000;
  * build. Recursion is legal in a comptime callee; the bound keeps a
  * non-terminating recursion a fast refusal instead of a host stack
  * overflow.
+ *
+ * The number is the honest ceiling, not a nominal one. One rho call frame
+ * costs about ten host frames to evaluate (callFrame, runBody, and the
+ * body's statement and expression walk — measured with a stack snapshot
+ * mid-recursion: 515 live host frames at rho depth 50 over a 25-frame
+ * baseline, ten per frame), and a default Node/V8 stack dies between 226
+ * and 230 such frames in a cold process. The once-nominal 256 let
+ * `comptime count(230)` die with an uncaught RangeError before any budget
+ * fired. 128 keeps a ~1.7x margin under the measured crash point for the
+ * leaner dispatch shapes too (generic and method calls measured no
+ * heavier), so the walk a budget allows is a walk the host carries.
  */
-export const COMPTIME_DEFAULT_MAX_DEPTH = 256;
+export const COMPTIME_DEFAULT_MAX_DEPTH = 128;
 
 /**
  * The evaluator's value domain: the ConstValue shapes the aggregate-constant
@@ -209,6 +231,19 @@ return class extends Base {
           this.error(
             `comptime evaluation of '${entry.name}' ${e.reason} (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
             e.span,
+            COMPTIME_CODE,
+          );
+        } else if (e instanceof RangeError) {
+          // The host's evaluation stack ran out before any configured budget
+          // fired. Reachable only where the source multiplies the costs the
+          // budgets bound separately — deep recursion whose frames carry
+          // deep expression nesting, or an operator-raised depth budget past
+          // what the host carries. The crash becomes the standard refusal:
+          // the same program on the same host always lands here, and the
+          // compile fails by name instead of escaping as an internal crash.
+          this.error(
+            `comptime evaluation of '${entry.name}' exceeded the comptime evaluation depth budget — the evaluation's call frames and nested expressions outgrew the host's evaluation stack before a configured budget fired (lower [build.comptime] max-depth, or make the computation iterative) (E0240); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
+            entry.call.span,
             COMPTIME_CODE,
           );
         } else {

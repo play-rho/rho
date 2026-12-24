@@ -585,7 +585,7 @@ export interface EmitOptions {
    * `maxDepth` over its call frames. The checker enforces them where the
    * evaluation runs; exceeding either refuses with E0239 naming the budget
    * and the raise. Absent: the defaults the checker states (4,000,000
-   * steps, 256 frames) — the std range tables build well inside them.
+   * steps, 128 frames) — the std range tables build well inside them.
    */
   comptime?: { maxSteps?: number; maxDepth?: number };
   /**
