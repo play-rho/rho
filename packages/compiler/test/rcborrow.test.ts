@@ -287,7 +287,7 @@ describe("borrow-sandwich elision: the run law", () => {
 
   it("weak modules observe the same strong count through elided windows", async () => {
     // The elision moves no count to 0 and never mints the copy, so
-    // `weak_upgrade` answers exactly as before: the object stays alive on
+    // `weak_upgrade` answers the plain way: the object stays alive on
     // its owner's reference while the field reads borrow it.
     const { ret, liveObjects } = await runMain(`
       struct S { n: i32 }
@@ -635,9 +635,9 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     const onLoop = loopCounts(on.ir!, "main");
     // The whole-value move shapes the transfer: give's
     // inlined parameter binds from p by a move between promoted locals —
-    // per-field slot copies with no dup anywhere, on and off. The old law
-    // (the escaping use keeps its dup pair) lives on for shapes the move
-    // cannot take; for this one the correctness story is the slot copies
+    // per-field slot copies with no dup anywhere, on and off. The escaping
+    // use's law (its dup pair stays) lives on for shapes the move cannot
+    // take; for this one the correctness story is the slot copies
     // themselves plus rc's field-copy discipline, and the run law pins the
     // values below.
     assert.equal(offLoop.dup ?? 0, 0);

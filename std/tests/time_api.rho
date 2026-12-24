@@ -101,9 +101,9 @@ fn main() -> i32 {
   println("mulBound=${showAdd(time.mulChecked(time.ofSeconds(5), 1000000001))}");
   // The sign law: negative strictly before zero, the canonical sign living
   // in seconds alone. The middle case is the one that matters — 0s + 1ns is
-  // a POSITIVE sub-second duration, never negative (this used to answer
-  // true and made std/clock's since(t2) look negative whenever the measured
-  // span landed in [1ms, 1s), the loaded-machine flake); 999ms is the same
+  // a POSITIVE sub-second duration, never negative (a negative answer
+  // would make std/clock's since(t2) read negative whenever the measured
+  // span falls in [1ms, 1s)); 999ms is the same
   // corner in its millisecond form, -1ms the canonical negative edge.
   println("neg=${time.isNegative(time.ofSeconds(-1))}${time.isNegative(time.Duration { seconds: 0, nanos: 1 })}${time.isNegative(time.zero())}${time.isNegative(time.ofMillis(999))}${time.isNegative(time.ofMillis(0 - 1))}");
   // RFC 3339 format vectors.

@@ -18,21 +18,19 @@
  * That split keeps the compiler browser-safe — no filesystem anywhere in
  * this path — and keeps the rho readable as rho in the repo tree.
  *
- * TODAY's shape (the honest slice): the module holds the
- * rho-expressible method families (Option/Result combinators, the Array
- * search/end/mutator family) as generic REFERENCE implementations, checked
- * into every compile but called by nothing — every function is generic,
- * nothing monomorphizes, and the reachability walk tree-shakes the module
- * whole, so a build's emitted bytes are unchanged. The hand-written runtime
- * bodies stay the compiled implementation of every method, and the method
- * dispatch (the calls the type checker synthesizes, the inline expansions
- * the lowerer emits) is untouched. spec/internals/core-builtins.md carries
- * the census — which methods rho can spell, which need the raw
- * intrinsics (header reads, raw memory, one-instruction wasm) — and the
- * dispatch-flip plan this module's wiring anticipates: the builtins ride
- * LAST in the composite so every existing file keeps its offset, and the
- * load is keyed on a display path no resolver can answer, so a future flip
- * can address the module's functions without touching the import law.
+ * The module holds the rho-expressible method families (Option/Result
+ * combinators, the Array search/end/mutator family) as generic REFERENCE
+ * implementations, checked into every compile but called by nothing — every
+ * function is generic, nothing monomorphizes, and the reachability walk
+ * tree-shakes the module whole, so a build's emitted bytes are unchanged.
+ * The hand-written runtime bodies stay the compiled implementation of every
+ * method, and the method dispatch (the calls the type checker synthesizes,
+ * the inline expansions the lowerer emits) lowers to them. spec/internals/
+ * core-builtins.md carries the census — which methods rho can spell, which
+ * need the raw intrinsics (header reads, raw memory, one-instruction wasm).
+ * The wiring keeps the builtins LAST in the composite so every existing
+ * file keeps its offset, and keys the load on a display path no resolver
+ * can answer, so no project file deduplicates against it.
  */
 
 import { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";

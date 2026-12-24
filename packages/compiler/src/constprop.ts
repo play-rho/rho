@@ -1721,7 +1721,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
           if (elseTable.get(local) !== vnum) {
             if (thenTable.fresh !== null && thenTable.fresh.has(local)) {
               // The then-arm minted/rebound a local the parent never held:
-              // today's unconditional delete was a no-op on the parent.
+              // the delete is a no-op on the parent table.
               // Pin that proof so later arms' bind classifications stay
               // O(1) down a long match chain.
               pt.pinUnbound(local);

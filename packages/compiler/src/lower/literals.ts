@@ -1,4 +1,4 @@
-// The lowering pass, struct/tuple/array/map/set literals and composite hash keys — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, struct/tuple/array/map/set literals and composite hash keys.
 
 import {
   ArrayLitExpr,

@@ -1,4 +1,4 @@
-// The object-level runtime bodies (raw alloc, the weak family, builtin sizes, str/bytes equality and ordering), moved verbatim from wasm/emit.ts.
+// The object-level runtime bodies (raw alloc, the weak family, builtin sizes, str/bytes equality and ordering).
 
 import { ARRAY_BYTE_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_NE, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_RETURN } from "./ops.js";

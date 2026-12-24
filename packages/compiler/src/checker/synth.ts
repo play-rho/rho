@@ -1,4 +1,4 @@
-// AST factories for the synthesized Show printers and the ToJson/FromJson impl bodies — moved verbatim from checker.ts.
+// AST factories for the synthesized Show printers and the ToJson/FromJson impl bodies.
 
 import {
   ArrayLitExpr,

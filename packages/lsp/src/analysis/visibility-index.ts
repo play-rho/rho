@@ -630,7 +630,7 @@ function buildModuleIndex(module: Module): ModuleIndex {
       case "ArrayLitExpr":
         // The repeat spelling's associated-const count (`[0.0; T.CAP]`): the
         // count's member segment answers like a projection. The elements
-        // keep today's answers (the walk never descended into literals).
+        // keep the literal answers (the walk never descended into literals).
         if (expr.repeat?.countProj !== undefined) {
           record([expr.repeat.countProj.memberSpan], {
             kind: "assocProjection",

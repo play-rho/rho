@@ -56,8 +56,7 @@
 /// canonicalizes it (ignored parameters drop, absent and explicit C420
 /// both become C420mpeg2).
 ///
-/// THE SIMD REFUSAL (re-examined after the coalescing pass and the
-/// scalar-append lever landed). meanLuma's sum is exact integer arithmetic
+/// THE SIMD REFUSAL. meanLuma's sum is exact integer arithmetic
 /// — every partial total is a f64-exact integer, so ANY summation order
 /// lands the same bits and the reduction law does NOT block a vector walk.
 /// What blocks it is the op surface: the plane is bytes, and the V128

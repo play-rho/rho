@@ -33,11 +33,10 @@
 /// changes per butterfly anyway (t = k2 * stride). Magnitude stays scalar
 /// for the same gather reason; the biquad is additionally a dependency
 /// chain one sample deep — a lane split would need four independent
-/// signals to be a different function. (First examined when the surface
-/// carried f32x4/i32x4 only, re-examined after f64x2 and the coalescing
-/// pass landed: the coalescer removes v128 temp locals and adds no lane
-/// types; an f32 FFT would be a DIFFERENT numeric contract — its own
-/// bins, its own oracle — and this module documents no such function.)
+/// signals to be a different function. (The coalescer removes v128 temp
+/// locals and adds no lane types; an f32 FFT would be a DIFFERENT numeric
+/// contract — its own bins, its own oracle — and this module documents no
+/// such function.)
 ///
 /// THE COEFFICIENT FORM (biquads). One `Biquad` holds the five normalized
 /// coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -

@@ -1,4 +1,4 @@
-// The composite-key hash-table operations (ordinals 62+), moved verbatim from wasm/emit.ts.
+// The composite-key hash-table operations (ordinals 62+).
 
 import { BLOCK_VOID, OP_CALL, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_RETURN, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";

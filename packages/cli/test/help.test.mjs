@@ -89,6 +89,7 @@ const FLAGS = [
   "--component",
   "--lib",
   "--out",
+  "--shared",
   "--ns",
   "--report",
   "--compare",

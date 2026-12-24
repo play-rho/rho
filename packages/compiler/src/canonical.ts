@@ -39,11 +39,11 @@
 // record keeps for shared runtime helpers.
 //
 // The body keeps its rho name and its heap signature (internal callers
-// keep calling it exactly as before); the thunk takes the export flag,
+// keep calling it by name); the thunk takes the export flag,
 // the `exportName` and a `exportOf` back-reference naming the body — the
 // export surface points the wasm entry at the thunk and reads the
-// boundary SHAPES off the body, so the section keeps describing the same
-// heap-form records it always did (the `canonical-flat` policy row is
+// boundary SHAPES off the body, so the section keeps describing the
+// heap-form records (the `canonical-flat` policy row is
 // what says the wire is the flat expansion of those shapes).
 //
 // `canonical = "off"` (the default) synthesizes nothing and moves no
@@ -232,7 +232,7 @@ function keepWithSpan(t: RhoType): ShapePlan {
 /**
  * Synthesize the canonical-flat thunk doors over `ir`, mutating it: each
  * flat export's body loses the export flag (internal callers keep calling
- * it by name, on the heap signature it always had), and the thunk takes
+ * it by name, on the heap signature), and the thunk takes
  * the export flag, the `exportName` and an `exportOf` back-reference
  * naming the body. `declOffsets` names each synthesized thunk's boundary
  * site for the kind-13 record's offset word (absent reads 0). Returns the

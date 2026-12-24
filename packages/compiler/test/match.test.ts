@@ -2180,7 +2180,7 @@ describe("match: pattern diagnostic messages are pinned", () => {
       "match guard must be a bool expression, found 'i32'",
     );
     // Array[T] joined the matchable scrutinees with the slice patterns; the
-    // refusal's negative now names a type that stayed out, Bytes.
+    // refusal's negative names a type that stayed out, Bytes.
     expectPatternError(
       "fn main() { match Bytes.new() { _ => () } }",
       "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Bytes'",

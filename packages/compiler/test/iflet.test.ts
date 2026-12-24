@@ -201,7 +201,7 @@ describe("if let: scoping and typing", () => {
     // fires on the array value itself.
     assert.ok(errs.length >= 1, errs.join("; "));
     // Array[T] joined the matchable scrutinees with the slice patterns, so
-    // the gate's wording now names a type that stayed out, Bytes.
+    // the gate's wording names a type that stayed out, Bytes.
     const gate = errorsOf(`fn main() -> i32 {
       let b = Bytes.new();
       if let Some(x) = b {

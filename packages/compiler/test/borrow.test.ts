@@ -120,8 +120,7 @@ describe("borrow: IR shape of the selection", () => {
     // Under the one mutability law a call-result receiver is refused
     // outright (the write would die with the temp), so the owned-receiver
     // shape rides the element read: `grid[0]` hands the push a fresh owned
-    // reference the callee drops, exactly the temp case the old spelling
-    // pinned.
+    // reference the callee drops — the temp case.
     const source = `fn mkA() -> Array[i32] {
         let mut a: Array[i32] = Array.new();
         a.push(7);

@@ -1,4 +1,4 @@
-// The lowering pass, returns, the Result-main epilogue and the print/text helpers — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, returns, the Result-main epilogue and the print/text helpers.
 
 import { Expr, ReturnStmt } from "../ast.js";
 import { offsetToLineCol } from "../span.js";

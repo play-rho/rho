@@ -9,7 +9,7 @@
  *   let mut i = 0;
  *   while i < len { buf.push(0); i += 1 }
  *
- * — which today pays one push call per element (growth checks, counter, the
+ * — which otherwise pays one push call per element (growth checks, counter, the
  * works) for every slot. The rewrite replaces the WHOLE region with a call to
  * `__rho_array_fill_new*(tag, value, n)` (or `__rho_bytes_fill_new(value, n)`),
  * whose body mirrors `rho_array_new`'s allocation and then paints the data

@@ -1,4 +1,4 @@
-// Generic monomorphization helpers: AST cloning and type-parameter walks — moved verbatim from checker.ts.
+// Generic monomorphization helpers: AST cloning and type-parameter walks.
 
 import { CallExpr, CastExpr, LetStmt, StructLitExpr, TypeExpr } from "../ast.js";
 

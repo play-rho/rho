@@ -1,4 +1,4 @@
-// The type checker, the Item collection pass: type-item contracts, type names, declaration diagnostics, type-expr validation, bounds, type resolution, placement refusals and type bodies — Checker members moved verbatim from checker.ts.
+// The type checker, the Item collection pass: type-item contracts, type names, declaration diagnostics, type-expr validation, bounds, type resolution, placement refusals and type bodies.
 
 import {
   Attribute,
@@ -534,7 +534,7 @@ return class extends Base {
     if (te.kind === "ArrayTypeExpr") {
       // A constant-expression length validates the names it reads (const
       // items and const parameters in scope); the element keeps the
-      // declaration-time law it always had.
+      // declaration-time law.
       if (te.lengthExpr !== undefined) {
         this.validateConstArgExpr(te.lengthExpr, params, where);
       }
@@ -1135,7 +1135,7 @@ return class extends Base {
       // (`[f64; SIZE * 2]`, `[f64; N]` — folded under the const-argument
       // law). Every spelling lands the value in `length` (the resolved
       // fields the downstream passes read), so the lowering sees the fixed
-      // array it always did. `[T; 0]` is refused here (an inline group of
+      // array. `[T; 0]` is refused here (an inline group of
       // zero elements has no layout to name). The element law is the
       // value-struct eligibility law extended: non-heap T only, checked at
       // EVERY resolution site — declarations, annotations, parameters, and
@@ -1724,7 +1724,7 @@ return class extends Base {
    * host ABI). The slice's allowed placements (locals, `let mut` field
    * writes, inline fields of containing objects, rho function parameters,
    * method receivers) never call this — and the slice's REFUSED placements
-   * still include the function return (E0216, the phase-2 lifetime law),
+   * still include the function return (E0216, the slice-return lifetime law),
    * which routes through `refuseSliceReturnType` at the paired call sites.
    * Public because the export/extern boundary diagnostics are module-level
    * functions that receive the checker.
@@ -1912,7 +1912,7 @@ return class extends Base {
    * placements — locals (including deferred and `let mut` bindings), rho
    * function parameters (the caller's owner outlives the call by
    * construction), re-slices, element access and `for v in s` — never call
-   * this. The function RETURN is legal under the phase-2 law (a view
+   * this. The function RETURN is legal under the slice-return law (a view
    * returned over one of the returning function's parameters, enforced at
    * the body's `return` statements and tail by `enforceSliceReturnLaw`),
    * so the signature positions that still refuse here are the ones with no
@@ -1959,7 +1959,7 @@ return class extends Base {
    * The signature positions that keep the slice-return refusal (E0216): the
    * spellings with no parameter discipline — fn values, closures, trait
    * requirements and their impl methods, the From/FromJson contract
-   * methods. The phase-2 law opened the ordinary fn and inherent-method
+   * methods. The law covers the ordinary fn and inherent-method
    * signatures (their bodies enforce the parameter law at every `return`
    * and the body tail); these positions never run that law, so they refuse
    * at the signature. A `traitName` names the trait-method surface, whose
@@ -1974,7 +1974,7 @@ return class extends Base {
 
   /**
    * The owner information of a slice-valued expression — the resolver the
-   * whole phase-2 law shares. A slice expr reads its recorded root (direct
+   * whole slice-return law shares. A slice expr reads its recorded root (direct
    * and field-path views set it; re-slices inherit), a slice-typed binding
    * reads its own inherited pair, a slice-valued call result reads the
    * call's recorded scope, and an `if` value resolves BOTH arms (the roots
@@ -2026,7 +2026,7 @@ return class extends Base {
   }
 
   /**
-   * The phase-2 slice-return law, at one return site (`return e;` or the
+   * The slice-return law, at one return site (`return e;` or the
    * function body's tail): the slice value leaving the function must root
    * at one of the returning function's PARAMETERS. The view chain's root
    * owner (resolved through `sliceViewInfo` — direct views, field-path
@@ -2073,7 +2073,7 @@ return class extends Base {
   }
 
   /**
-   * The caller's half of the phase-2 slice-return law, at one call whose
+   * The caller's half of the slice-return law, at one call whose
    * result is a slice value. The returned view roots at the callee's
    * owner parameters (`sig.sliceReturnOwnerParams`; a body still unchecked
    * — an impl body calling a free function the body pass has not reached, or

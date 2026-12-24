@@ -440,9 +440,8 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
 /// (`value & 0xFF`, the writers' own masking law — writeU8(buf, v) is the
 /// one-byte twin of repeat(v, 1)). THE WHY: plane fills and record paddings
 /// — the `n` bytes of chroma 128 a Y4M frame carries, the blank field a
-/// format reserves — kept re-spelling the same push loop by hand (the
-/// survey that landed this counted private copies in the video showcase,
-/// the media examples and the unit's own driver). `count` of zero or less
+/// format reserves — kept re-spelling the same push loop by hand across
+/// the tree's video, media and driver code. `count` of zero or less
 /// answers the empty buffer (the clamp law arrays.repeat states; the
 /// capacity hint still rides `Bytes.new(count)`'s own floor). The value is
 /// masked once, here, so repeat(300, 2) is 44 44 and repeat(-1, 2) is

@@ -1,4 +1,4 @@
-// Export and extern signature diagnostics plus the value-struct carrier types — moved verbatim from checker.ts.
+// Export and extern signature diagnostics plus the value-struct carrier types.
 
 import {
   ARRAY_ELEMENT_KINDS,
@@ -447,7 +447,7 @@ export function exportSignatureDiagnostics(
     if (param.type.kind === "error") continue;
     // An fn value at an EXPORT position refuses (E0249): the closure-out
     // door — the registration table and `rho_invoke` — serves the extern
-    // (import) side only today; an export's surface has no fn-value door.
+    // (import) side only; an export's surface has no fn-value door.
     if (param.type.kind === "fn") {
       checker.error(
         exportRestriction(

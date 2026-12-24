@@ -16,9 +16,8 @@ import {
 /**
  * The integer bit intrinsics (INT_BIT_METHODS in checker.ts pins the law
  * each name carries): `rotl`/`rotr`, `clz`/`ctz`/`popcount`, `byteswap` on
- * i32 and i64 receivers — plus the unsigned word law their retirement
- * landed: the u-methods are gone, and the unsigned reading of
- * `/ % >> < <= > >=` lives on `u32` and `u64`. Every case runs the REAL
+ * i32 and i64 receivers — plus the unsigned word law: the unsigned
+ * reading of `/ % >> < <= > >=` lives on `u32` and `u64`. Every case runs the REAL
  * pipeline (compile + instantiate + call) and pins the exact wasm-level
  * answer; the opcode section pins the emitted BYTES, not just the values.
  *
@@ -559,9 +558,9 @@ describe("bit intrinsics: checker rejections", () => {
     rejects(`fn probe() -> u64 { return 1u64.rotl(1u32); }`, "int method 'rotl' argument: expected 'u64', found 'u32'", "E0200");
   });
 
-  it("the retired unsigned family is a pointed error naming the unsigned word", () => {
+  it("the u-method spelling is a pointed error naming the unsigned word", () => {
     // x.ult(y) and every member of the u-family: the refusal names the
-    // unsigned word type the operator now lives on, never a bare no-method.
+    // unsigned word type the operator lives on, never a bare no-method.
     rejects(`fn probe() -> bool { return (0 - 1).ult(0); }`, "the unsigned order is '<' on u32");
     rejects(`fn probe() -> bool { return (0 - 1).ugt(0); }`, "the unsigned order is '>' on u32");
     rejects(`fn probe() -> bool { return (0 - 1).ule(0); }`, "the unsigned order is '<=' on u32");

@@ -1,4 +1,4 @@
-// The lowering pass, the evalExpr dispatcher, closure/method-value/enum allocation, value blocks and if — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, the evalExpr dispatcher, closure/method-value/enum allocation, value blocks and if.
 
 import {
   ArrayLitExpr,

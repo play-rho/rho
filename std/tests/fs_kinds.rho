@@ -91,8 +91,7 @@ fn listLine(dir: string) -> string {
       let mut first = "";
       let mut last = "";
       let mut digest: i64 = -3750763034362895579;
-      let mut i = 0;
-      while i < sorted.len() {
+      for i in 0..sorted.len() {
         let e = sorted[i];
         if i == 0 {
           first = e.name;
@@ -118,12 +117,9 @@ fn listLine(dir: string) -> string {
           }
         }
         let nb = string.intoBytes(e.name);
-        let mut j = 0;
-        while j < nb.len() {
-          digest = fnvByte(digest, nb[j] as i32);
-          j += 1;
+        for j in 0..nb.len() {
+          digest = fnvByte(digest, nb[j]);
         }
-        i += 1;
       }
       "list ${dir} n=${sorted.len()} first=${first} last=${last} File=${nFile} Directory=${nDir} Symlink=${nLink} Unknown=${nUnknown} Other=${nOther} d=${digest}"
     },
@@ -146,10 +142,8 @@ fn main() -> i32 {
     "sock",
     "missing",
   ];
-  let mut i = 0;
-  while i < subjects.len() {
+  for i in 0..subjects.len() {
     println(statLine(subjects[i]));
-    i += 1;
   }
   // The sizes the seed fixes: the file's byte count, the links' target
   // name lengths. Directory sizes are the host's business — never printed.

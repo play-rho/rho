@@ -282,7 +282,7 @@ import "a";
     // `rho fmt` silently rewrote the gated program — a dropped `#[cfg]`
     // compiles the method out of the simd build, a dropped `#[requires]`
     // loosens the contract, and no comment was reported lost. The printer
-    // now spells them like a top-level item's: one per line at the method's
+    // spells them like a top-level item's: one per line at the method's
     // own indent, below any lead comments.
     const src = "impl Wide {\n  #[cfg(simd)] #[requires(simd)] pub fn n(self: Wide) -> i32 { self.n }\n}\n";
     const out = formatResult(src);

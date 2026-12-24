@@ -44,8 +44,7 @@ export interface IrLocal {
    * the slot to its borrowed state instead of "owned" (no frame-end drop,
    * balanced alive at exit per the verifier's borrowed rule), and the
    * tail-recursion pass bails on the function (its re-binding would overwrite
-   * the caller's slot). Exactly the design's open question answered: the
-   * borrowed parameter rides a flag on `IrLocal`.
+   * the caller's slot).
    */
   borrowedRecv?: boolean;
 }
@@ -300,8 +299,7 @@ export type IrUnOp =
    * convert pairs (the converting op names both sides — the source family
    * and the destination family), the demote/promote pair, i8x16.popcnt and
    * the i16x8 extends. The plain `sqrt`/`abs`/`neg` names with wasm "v128"
-   * remain the f32x4 readings (the pre-family spellings the emitter keeps
-   * as aliases).
+   * remain the f32x4 readings (the surface's alias spellings).
    */
   | SimdUnOp;
 
@@ -417,7 +415,7 @@ export type IrInstr =
    * `pieceKinds` marks scalar pieces: their value rides the piece slot and is
    * formatted straight into the result buffer (no intermediate heap string,
    * nothing to consume). Absent `pieceKinds` means every piece is a string —
-   * the shape every pre-fast-path lowering produces.
+   * the shape every lowering that tracks no piece kinds produces.
    */
   | {
       k: "concatN";
@@ -507,7 +505,7 @@ export type IrInstr =
       vtableSlot: number;
       /** Number of consecutive slots the vtable occupies. */
       vtableCount: number;
-      /** Byte offset of the payload slot (always +16 today). */
+      /** Byte offset of the payload slot. */
       payloadOffset: number;
       payload: number;
       payloadWasm: WasmVal;
@@ -588,7 +586,7 @@ export type IrInstr =
    * emitter follows the operation with `i32.const 255; i32.and`.
    *
    * `span` carries the expression's source span when the lowering had one.
-   * Today only the integer division/remainder sites (`/`, `%` and their
+   * Only the integer division/remainder sites (`/`, `%` and their
    * compound spellings on i32/i64/byte operands that the constant-divisor
    * strength reduction did NOT reduce away) set it: the emitter writes the
    * span's start into the trap record's offset when the plain div/rem
@@ -710,7 +708,7 @@ export type IrInstr =
    * Direct call. Every argument transfers to the callee — except when
    * `borrowRecv` is set, which marks a borrowed-receiver call: args[0] is
    * only read, the callee neither takes nor drops the reference, and the
-   * caller keeps the receiver local's ownership unchanged. Set today by two
+   * caller keeps the receiver local's ownership unchanged. Set by two
    * producers: rc-insert's scan-proven rewrite to the `_b` collection
    * variants, and the lowering of a mut call (`c.bump()` — the user method's
    * `mut self` receiver, unconditional by the method's declaration).
@@ -796,7 +794,7 @@ export type IrInstr =
   borrowResult?: boolean;
       /**
        * The argument indices whose region the call's returned SLICE VIEW
-       * borrows (the phase-2 slice-return law's caller half). The view
+       * borrows (the slice-return law's caller half). The view
        * escapes the call with the callee's frame, so the argument's object
        * must outlive the callee: the RC pass's last-use move must refuse
        * these argument positions (letting the move through would hand the
@@ -821,7 +819,7 @@ export type IrInstr =
       dst2?: number;
       /**
        * Source span of the call expression, when the lowering carried one.
-       * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
+       * Set on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
        * start offset into the trap record's path when a bounds check fails, so
        * a host can report the failing access as file:line:col. Absent on calls
@@ -900,7 +898,7 @@ export type IrInstr =
    * used again). The static signature (env first) selects the type index.
    *
    * `retWasm` is the single-result view (`"none"` for unit): set for every
-   * call, it keeps the scalar shape every pre-multi-value site produces. A
+   * call, it keeps the scalar shape every single-result site produces. A
    * VALUE-STRUCT result adds `retWasmList` — the flattened member widths
    * (`flattenWasmResults` order), the type index's actual result list, which
    * the emitter collects into the destination group's consecutive locals.
@@ -1036,8 +1034,8 @@ export interface IrFunc {
    * the heap-signature body whose surface this thunk carries. The export
    * section points its wasm entry at the thunk (the flat wire form), while
    * the `rho_abi` section reads the boundary SHAPES off the body — the
-   * section keeps describing the same heap-form records it always did, the
-   * `canonical-flat` policy row saying the wire is their flat expansion.
+   * section keeps describing the heap-form records, the `canonical-flat`
+   * policy row saying the wire is their flat expansion.
    * Absent on every function but a synthesized thunk.
    */
   exportOf?: string;
@@ -1211,8 +1209,8 @@ export interface IrFunc {
   declSpan?: Span;
   /**
    * The unwind build's landing-pad facts, carried per function.
-   * All three stay undefined in an abort build (the default) — the bytes
-   * are today's — and in an unwind build for every function without
+   * All three stay undefined in an abort build (the default) — the abort
+   * build's bytes — and in an unwind build for every function without
    * cleanup.
    *
    * `unwindFrames` — rc-insert's ownership frames, in creation order
@@ -1731,8 +1729,8 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
  * A `for` loop over a `Map` or a `Set` found its table changed underneath it:
  * a `set` / `add` / `remove` (or a growth-triggering insert) on the SAME table
  * bumped its modification counter past the generation the loop recorded at
- * entry. The fail-fast Java rule replaces the old snapshot semantics — the
- * loop walks the live table and refuses to guess. The record's `index` carries
+ * entry. The fail-fast rule: the loop walks the live table and refuses to
+ * guess. The record's `index` carries
  * the generation the loop recorded, `length` the counter the check read, and
  * `offset` the LOOP's own site — the iteration check that discovered the
  * change, the same "where the check ran" law every other record kind follows
@@ -1777,9 +1775,7 @@ export const TRAP_KIND_EXTERN_BOUND = 12;
  * export's declaration), and `msgPtr`/`msgLen` stay 0. The JavaScript
  * path reports the same refusal as a thrown error naming the numbers
  * (the glue's span law, @play-rho/runtime's `checkSpan`) — the two spell
- * one law over the two hosts. No emitter writes the kind yet.
- * The canonical form's flat thunks are
- * the first wasm-side code that validates a host-handed span.
+ * one law over the two hosts.
  */
 export const TRAP_KIND_BOUNDARY_SPAN = 13;
 /**
@@ -1791,7 +1787,7 @@ export const TRAP_KIND_BOUNDARY_SPAN = 13;
 export const TRAP_SOURCE_NAME = 3904;
 export const TRAP_SOURCE_NAME_CAPACITY = 188;
 /**
- * The trap law's entry word (the layout's former reserved slot, 3888): the
+ * The trap law's entry word (slot 3888 of the runtime layout): the
  * live-object count the most recent crossing of an export entry recorded.
  * `main` and every `pub fn` export store `g_live_objects` here in their
  * prologues — the same instance-entry set that resets the stack budget and
@@ -1905,11 +1901,7 @@ export const TRACE_STACK_INIT_CAP = 64;
  * the rehash growth, the tombstone-on-free — lives in wasm/emit.ts.
  *
  * The block sits in the scratch window (2112, beside the panic hook's
- * cells), not beside the trap record where it began: its tombstone word
- * overlapped the source name's byte count at 3904, so every alloc-log
- * build — `rho run`'s leak-checked default included — clobbered the name
- * the moment its table init wrote the block. The name is run-time state
- * now (the panic hook's `file` field reads it), so the two live apart.
+ * cells), below the source-name region at 3904.
  */
 export const ALLOC_LOG_STATE_ADDR = 2112;
 /** One side-table entry, in bytes: pointer, type tag, allocation site. */

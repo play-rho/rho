@@ -229,7 +229,7 @@ export interface BuildConfig {
    * pool's law — so the creation is one `i32.const`: no allocation, no
    * free-list traffic, no per-instance drop work, and the value is the
    * function's own identity. Capturing closures and trait objects keep
-   * today's heap objects (their captures are real state), and identity is
+   * the heap (their captures are real state), and identity is
    * unobservable either way (the checker refuses fn equality, hashing, show
    * and serialization). false (the compiler's default) emits no pool —
    * byte-identical to the plain shape. Absent: the compiler's default
@@ -419,6 +419,18 @@ export interface Manifest {
   name: string;
   /** The package version (explicit, or `0.1.0`). */
   version: string;
+  /**
+   * The `[package] description` key: the package's own one-line description,
+   * the library artifact set's package.json carrying it verbatim. Absent:
+   * the artifact set spells a generated line naming the package.
+   */
+  description?: string;
+  /**
+   * The `[package] license` key: the SPDX license expression the library
+   * artifact set's package.json carries verbatim. Absent: the artifact set
+   * spells npm's `UNLICENSED` — the toolchain never invents a legal grant.
+   */
+  license?: string;
   /**
    * The `[package] namespace` key: the WIT namespace the component face's
    * package id spells (`acme:pkg@1.0.0`). Absent: `"rho"`, the toolchain's
@@ -619,20 +631,24 @@ export function loadManifest(filePath: string): Manifest {
   let version = "0.1.0";
   let entry = "src/main.rho";
   let namespace: string | undefined;
+  let description: string | undefined;
+  let license: string | undefined;
   let build: BuildConfig = { oom: "trap", fixedMemory: false };
   for (const key of Object.keys(pkg)) {
     const value = pkg[key];
-    if (key === "name" || key === "version" || key === "entry" || key === "namespace") {
+    if (key === "name" || key === "version" || key === "entry" || key === "namespace" || key === "description" || key === "license") {
       if (typeof value !== "string") {
         throw new ManifestError(`${disp(filePath)}: '${key}' must be a quoted string, found ${typeName(value)}`);
       }
       if (key === "name") name = value;
       else if (key === "version") version = value;
       else if (key === "namespace") namespace = value;
+      else if (key === "description") description = value;
+      else if (key === "license") license = value;
       else entry = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry, namespace`,
+        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry, namespace, description, license`,
       );
     }
   }
@@ -646,7 +662,7 @@ export function loadManifest(filePath: string): Manifest {
   }
 
   // The `[abi]` table: the boundary's own knobs (the build keys shape the
-  // module's code; these shape its WIRE). Today one key: `canonical`, the
+  // module's code; these shape its WIRE). One key: `canonical`, the
   // composite crossings' form — "off" (the default, the heap form) or
   // "flat" (the multi-value wire with the wasm-side thunk door validating
   // tags, ranges and spans; the module records the `canonical-flat`
@@ -720,7 +736,7 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[lib]` table: the library build's own knobs — today one sub-table,
+  // The `[lib]` table: the library build's own knobs — one sub-table,
   // `[lib.instantiate]`, whose KEYS are the generic instantiations the
   // package offers over the link (`dup[i32]`): each listed instantiation is
   // compiled into the module and owns a `$name` door in the section's link
@@ -757,7 +773,7 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[link]` table: the application build's link shape — today one key,
+  // The `[link]` table: the application build's link shape — one key,
   // `separate`, the list of dependencies (or own-project units) compiled as
   // separate modules linked through the doors instead of merged into the
   // program's module.
@@ -900,6 +916,8 @@ export function loadManifest(filePath: string): Manifest {
     filePath,
     name,
     version,
+    ...(description !== undefined ? { description } : {}),
+    ...(license !== undefined ? { license } : {}),
     entry,
     ...(namespace !== undefined ? { namespace } : {}),
     build,
@@ -1207,7 +1225,7 @@ function parseBuildTable(
       }
       // The deprecated alias for the features list, kept one release: the
       // value maps onto the same gate (`false` is the baseline build, `true`
-      // is today's default), with the pointed deprecation warning printed at
+      // is the default), with the pointed deprecation warning printed at
       // the end of the table so a conflict below silences it.
       simdAlias = value;
     } else if (key === "debug") {

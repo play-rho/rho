@@ -1,4 +1,4 @@
-// The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout — moved verbatim from wasm/emit.ts.
+// The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout.
 
 import { ALLOC_LOG_STATE_ADDR, STATS_BASE_ADDR, TRAP_ENTRY_LIVE } from "../../ir.js";
 
@@ -80,8 +80,8 @@ export const FREE_LIST_CLASSES = 32;
  *
  * The emitter exposes the base through the `rho_atomic_region_base` inline
  * (an `i32.const` of the reserved address); std/atomic's `regionBase()`
- * wraps it. 4 KiB is the phase-1 size — an address space the deterministic
- * proofs and the follow-up lanes' coordination cells fit in with room to
+ * wraps it. 4 KiB is the default — an address space the deterministic
+ * proofs and the coordination cells fit in with room to
  * spare — and the DEFAULT: a build whose chunks or cells outgrow it spells
  * `EmitOptions.sharedRegionBytes` (the manifest's `shared-region-bytes`)
  * and this constant answers nothing but the unspelled shape.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
 
 /**
- * The two re-landed emit-plan transforms: the accumulator-chain fusion and
+ * The two emit-plan transforms: the accumulator-chain fusion and
  * the while-condition inversion.
  *
  * Accumulator-chain fusion (emit plan `skipStore` + producer-less `skipGet`
@@ -310,9 +310,9 @@ describe("accumulator-chain fusion: the fused shape", () => {
     const wasm = compileOk(FUSED_CHAIN);
     const ops = mainOps(wasm);
     // The acc local's slot is fixed for this exact program (the 9th wasm
-    // local): today's emission holds local.get 9 twice (the chain's head and
+    // local): the emission holds local.get 9 twice (the chain's head and
     // the return's read) and local.set 9 twice (the initializer and the
-    // chain's tail). The pre-fusion spelling adds one get+set pair per
+    // chain's tail). The unfused spelling adds one get+set pair per
     // intermediate member, so 4/4 here means the fusion stopped firing.
     assert.equal(countOps(ops, get(9)), 2, "local.get acc count");
     assert.equal(countOps(ops, set(9)), 2, "local.set acc count");

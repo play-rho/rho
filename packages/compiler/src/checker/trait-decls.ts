@@ -1,4 +1,4 @@
-// Synthesized trait declarations and operator tables the checker registers on demand — moved verbatim from checker.ts.
+// Synthesized trait declarations and operator tables the checker registers on demand.
 
 import {
   AssignOp,

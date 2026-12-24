@@ -35,7 +35,7 @@ import {
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..");
 
 /**
- * The toolchain's own std units: the sugar works over TODAY's std. A
+ * The toolchain's own std units: the sugar works over the shipped std. A
  * directory unit reads as its composite — the entry first, then its sibling
  * units sorted, the `*.test.rho` drivers excluded — the one text carrying
  * the module's whole merged namespace.

@@ -116,7 +116,7 @@
  * (`/@rho/asset/<module>-<content-hash>.wasm`, served from memory with
  * `application/wasm`), the SSR environment reads the cache's on-disk
  * copy by `file://` URL — no base64 anywhere. In a build it rides the
- * emitted asset exactly as before.
+ * emitted asset.
  *
  * Escapes that need no plugin support: `import src from "./app.rho?raw"`
  * (vite core serves the source text), and plain-Node hosting through
@@ -313,7 +313,7 @@ export interface RhoPluginOptions {
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm
    * linking the application build grows into). Validated here, carried for
-   * that linking; a `[link]` section today has nothing to override.
+   * that linking; a `[link]` section has nothing for it to override.
    */
   link?: { separate?: string[] };
   /**
@@ -1601,7 +1601,7 @@ interface LoadContext {
         // No browserslist: the manifest's own [build] features applies when
         // a manifest is in play (the per-file context maps it); without a
         // manifest the compiler's default (the SIMD tier on) applies, and
-        // the gate rides explicitly to keep today's spelling.
+        // the gate rides explicitly to keep the default spelling.
         featureDecision = rootManifest === undefined ? ["simd"] : undefined;
         return;
       }

@@ -1,4 +1,4 @@
-// The gc build's shape table builder and the module weak-slot/drop-hook scans, moved verbatim from wasm/emit.ts.
+// The gc build's shape table builder and the module weak-slot/drop-hook scans.
 
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG } from "../../types.js";
 import { GC_KIND_BUILTIN, GC_KIND_ENUM, GC_KIND_PLAIN } from "./layout.js";

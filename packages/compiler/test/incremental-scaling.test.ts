@@ -155,9 +155,9 @@ function wallGate(t: TestContext): WallGate {
   return { skipped: false, probeMinMs: reading.min };
 }
 
-// The ceilings: today's loaded-machine observations at this size are cold
-// ~5s and warm ~4s (2026-12-23, load average 154-167, seven agents); a quiet
-// machine of the anchor's class reads several times under that. 30s bites a
+// The ceilings: a loaded machine at this size reads cold ~5s and warm
+// ~4s; a quiet machine of the anchor's class reads several times under
+// that. 30s bites a
 // fingerprint walk gone quadratic and a replay that stopped reusing, and
 // carries the house headroom over uniform load inflation.
 const COLD_CEILING_MS = 30_000;

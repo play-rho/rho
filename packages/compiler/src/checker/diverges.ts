@@ -1,4 +1,4 @@
-// Static divergence and return containment walks over bodies — moved verbatim from checker.ts.
+// Static divergence and return containment walks over bodies.
 
 import {
   BinaryExpr,

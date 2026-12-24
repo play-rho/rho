@@ -1,4 +1,4 @@
-// The lowering pass, the instrumented builds' step-hook and coverage sites — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, the instrumented builds' step-hook and coverage sites.
 
 import { Stmt } from "../ast.js";
 import { DebugFrameInfo, DebugStepLocal } from "../ir.js";

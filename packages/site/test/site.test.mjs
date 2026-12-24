@@ -409,9 +409,8 @@ describe("built website", () => {
     // `# Panics` body that parses as a field list renders as a definition
     // list on the item entry (the doc-examples law pins the examples; this
     // pins the contract rows). The units here are the convention's carriers:
-    // io carried one through hostFill until the io90 split removed the
-    // function (its page ships no field list today), and omap — the
-    // convention's densest page since its landing — carries the set now.
+    // io's page ships no field list, and omap — the convention's densest
+    // page — carries the set.
     for (const [unit, fields] of [
       ["log", 1],
       ["omap", 1],
@@ -1995,7 +1994,7 @@ describe("built website", () => {
     // Run results arrive asynchronously, so the output strips must
     // live-announce them. The build guarantees the aria-live attribute on
     // every .run-output it ships, wherever the markup was authored
-    // (fragments today, generated pages tomorrow).
+    // (fragments and generated pages alike).
     const walk = (dir) => {
       const found = [];
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -2778,7 +2777,7 @@ describe("built website", () => {
     assert.equal(compiler.VERSION, VERSION);
 
     // The React port's chunks. The compiler is its own esbuild bundle and
-    // stays out of every page script, exactly as before; everything else is
+    // stays out of every page script; everything else is
     // vite's per-route chunks: one shared runtime (React, react-dom, the
     // router and the site chrome) loaded by every page, and one chunk per
     // route carrying that page's engine and its build-time data (the
@@ -3165,7 +3164,7 @@ describe("built website", () => {
     // included), so nothing dead loads by URL. The bundle carries the
     // whole compiler, so a host group's replay engine or a language
     // service joining moves it — that is the drift class this tripwire
-    // guards. The bundle's surface today: the host groups' replay engines
+    // guards. The bundle's surface: the host groups' replay engines
     // (webcodecs, webgl, the webgpu binding), the checker's folder and the
     // pool's lowering and emit passes, the allow-leaks capability record,
     // the memory statistics' runtime bodies and getters, the process and
@@ -3678,12 +3677,8 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards. The 35-card recording covered 35 shipped
-      // units with the hand list one behind (memory rode the page while
-      // the list lacked it); the panichook65 landing added std/error, the
-      // io90 split added stream and fs, the omap106 landing added omap,
-      // and browseseam90 added net — 40 units ship today (this leg rides
-      // the Chrome-needing file and went unrun on that landing).
+      // taglines on the cards. 40 units ship; this leg is the pin that
+      // keeps the cards from drifting behind the shipped set.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
@@ -3843,12 +3838,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The 36-section recording covered 35 units, with the
-      // shipped set one ahead of the hand list already (std/memory rode
-      // the page while the list lacked it); the panichook65 landing added
-      // std/error, the io90 split added stream and fs, the omap106
-      // landing added omap, and browseseam90 added net — 40 units
-      // today, so 41 sections render with builtins.
+      // tables. 40 units ship, so 41 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
         41,
@@ -4955,7 +4945,7 @@ describe("website in a real browser", () => {
       // through the project path.
       assert.deepEqual(report.std.tabs, ["main.rho"], `no std unit is a tab: ${report.std.tabs}`);
       // The reached units are the import's closure, tracked unit by unit.
-      // std/hex stands alone today — its string flavor rides the
+      // std/hex stands alone — its string flavor rides the
       // language's own intoBytes, so the std/text sibling import is gone;
       // the pin moves again when a unit's own imports close over another
       // unit.
@@ -5128,12 +5118,11 @@ describe("website in a real browser", () => {
         }
       }
       // The host-refused units the marking gates, as the unionheal gate
-      // measures them: io came out PURE with the io90 split (its streams
-      // and file surfaces moved one layer down), so its gate row died with
-      // the split and the fd seam's two units gate now — std/stream under
+      // measures them: io is PURE (its streams and file surfaces live one
+      // layer down), so the fd seam's two units gate — std/stream under
       // the wasi-streams tier and std/fs under the wasi-fs tier — beside
-      // the two the marking landed with (log's console, securerandom's
-      // crypto). The per-unit loop above answers to the index; this pin
+      // log's console and securerandom's crypto. The per-unit loop above
+      // answers to the index; this pin
       // keeps these instances from quietly slipping out of a regenerated
       // index.
       for (const [unit, groups] of [

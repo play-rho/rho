@@ -1,4 +1,4 @@
-// The type checker, index and slice expressions, frozen field paths and their call results — Checker members moved verbatim from checker.ts.
+// The type checker, index and slice expressions, frozen field paths and their call results.
 
 import {
   AssignStmt,
@@ -628,7 +628,7 @@ return class extends Base {
       // source chain, so the law compares against the ROOT owner. A chained
       // source (`xs[a..b][c..d]`) reads the inner slice's recorded owner —
       // both spellings of one view chain answer the outlives law alike,
-      // against the root's scope, not the re-slice's own. The phase-2 law
+      // against the root's scope, not the re-slice's own. The law
       // rides the same inheritance: the root OWNER binding carries through
       // the chain, so a returned re-slice answers the parameter law against
       // the chain's true root.
@@ -754,7 +754,7 @@ return class extends Base {
       this.sliceMoveHolds.set(binding.id, { scope: createdScope, undo });
     }
     this.sliceOwnerScopes.set(expr, binding.scopeIndex);
-    // The root owner is the moved binding itself — the phase-2 return law
+    // The root owner is the moved binding itself — the slice-return law
     // reads it (a view rooted at a parameter is returnable; a local is not).
     this.sliceRootOwners.set(expr, binding);
     return objectType.kind === "array" ? this.ctx.sliceType(objectType.elem) : this.ctx.sliceType(this.ctx.byte);
@@ -978,7 +978,7 @@ return class extends Base {
     // comparison (see this method's doc).
     this.freezeFieldPath(path.root, path.key);
     this.sliceOwnerScopes.set(expr, this.scope.length - 1);
-    // The root owner is the path's ROOT binding — the phase-2 return law
+    // The root owner is the path's ROOT binding — the slice-return law
     // reads it (a field-path view rooted at a parameter is returnable).
     this.sliceRootOwners.set(expr, path.root);
     return regionType.kind === "array" ? this.ctx.sliceType(regionType.elem) : this.ctx.sliceType(this.ctx.byte);

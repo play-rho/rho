@@ -99,11 +99,11 @@ fn walk(dir: string, mut st: WalkSt) -> WalkSt {
             }
             if took {
               st.files += 1;
-              st.bytes += data.len() as i64;
+              st.bytes += data.len();
               let m = data.len();
               let mut j = 0;
               while j < m {
-                st.digest = fnvByte(st.digest, data[j] as i32);
+                st.digest = fnvByte(st.digest, data[j]);
                 j += 1;
               }
             }
@@ -128,21 +128,17 @@ fn main() -> i32 {
       return 1;
     },
   };
-  let mut i = 0;
-  while i < es.len() {
+  for i in 0..es.len() {
     println("e ${kindName(es[i].kind)} ${es[i].name}");
-    i += 1;
   }
   // The stat table: each subject's filestat kind, then a missing path's
   // refusal — the same errno mapped to the same message on every host.
   let subjects: Array[string] = ["notes.txt", "sub", "sub/link.txt"];
-  let mut k = 0;
-  while k < subjects.len() {
+  for k in 0..subjects.len() {
     match fs.stat(subjects[k]) {
       Result.Ok(s) => println("s ${kindName(s.kind)} ${subjects[k]}"),
       Result.Err(e) => println("s Err ${subjects[k]} ${io.errMsg(e)}"),
     }
-    k += 1;
   }
   match fs.stat("missing.txt") {
     Result.Err(e) => println("s Err missing.txt ${io.errMsg(e)}"),

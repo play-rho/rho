@@ -1452,7 +1452,7 @@ describe("rho CLI", () => {
   it("run: the fd_write shim hands raw bytes over undecoded, invalid UTF-8 included", async () => {
     // The CLI's own byte-mode shim, driven by a module that writes bytes no
     // rho string can carry (0xFF 0xFE 0x00 'A'). This is the plumbing a
-    // raw-output builtin lands on; today's `print` only emits valid UTF-8.
+    // raw-output builtin would build on; `print` emits only valid UTF-8.
     const { wasiByteImports } = await import("../dist/wasi.js");
     const chunks = [];
     const host = wasiByteImports(

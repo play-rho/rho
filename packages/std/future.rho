@@ -47,10 +47,7 @@ extern "rho_clock" async fn sleepMs(ms: f64) -> bool;
 /// the host's bool, `false` on a refused delivery.
 pub async fn sleep(ms: f64) -> bool {
   let r = await sleepMs(ms);
-  match r {
-    Result.Ok(v) => v,
-    Result.Err(_) => false,
-  }
+  return r.unwrapOr(false);
 }
 
 /// The race's outcome: the operation's Ok value, or the clock's span.

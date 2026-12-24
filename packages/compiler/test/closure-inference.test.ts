@@ -1,5 +1,5 @@
 /**
- * Light closures at call sites whose fn type the checker can now name: the
+ * Light closures at call sites whose fn type the checker names: the
  * builtin enum methods (`map`/`mapErr`/`andThen` — the parameter comes from
  * the payload or error type, the return from the body) and generic call sites
  * (the declared fn parameter's scheme with the call's bindings substituted —

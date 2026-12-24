@@ -1491,7 +1491,7 @@ describe("abi conformance: the dynamic library (rho build --lib)", () => {
       '[package]\nname = "pairlib"\nversion = "0.1.0"\n',
     );
     writeFileSync(join(project, "src", "main.rho"), LIB_FIXTURE);
-    const built = rhoIn(project, "build", "--lib", "--out", "dist");
+    const built = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
     assert.equal(built.status, 0, `rho build --lib failed:\n${built.stderr}`);
     return join(project, "dist");
   }

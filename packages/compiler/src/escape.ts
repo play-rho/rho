@@ -16,7 +16,7 @@
  * value arrives from an `allocStruct`, or — the enum widening — a boxed
  * enum binding whose value arrives from an `allocEnum`), clause by clause.
  * A false refusal
- * only leaves today's heap path in place; any false admission would hand a
+ * only leaves the heap path in place; any false admission would hand a
  * dangling slot a read, so every clause refuses:
  *
  * 1. **Every write of the local is a constructor pairing.** The lowerer
@@ -1192,7 +1192,7 @@ function promoteFunc(fn: IrFunc): void {
   // Then every field access: the base reads and writes move to the field
   // slots at the same offsets, keyed by the base they rode — the promoted
   // local itself or one of its proven read temps. The read temps'
-  // `loadLocal` instructions delete (their bases now read the slots). The
+  // `loadLocal` instructions delete (their bases read the slots). The
   // moves' bindings expand into per-slot copies at the same positions.
   const slotOf = new Map<number, FieldSlots>();
   for (const p of live) {

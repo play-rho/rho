@@ -38,7 +38,7 @@
  * literal) and marks its export uncallable the same way.
  *
  * The reader never throws and keeps the `undefined` contract every caller
- * has today: a module without the section, with a truncated or otherwise
+ * sees: a module without the section, with a truncated or otherwise
  * malformed one, or naming an `abiMajor` this reader does not implement
  * comes back as undefined. The refusal REASON — the spec's refusals name
  * their numbers and their fix — is reported through the optional
@@ -91,8 +91,8 @@ export const RHO_ABI_MINOR = 9;
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
  * identity law). A kind's bit 7 is the must-understand bit; every kind the
- * emitter writes today carries it set. 9 (link) and 10 (core) write with
- * `--lib` builds since the link landing (abi 1.3); 8 (layouts) stays an
+ * emitter writes carries it set. 9 (link) and 10 (core) write with
+ * `--lib` builds; 8 (layouts) stays an
  * assigned number whose writer lands with the layout slices — the grammar
  * reserved the number so that landing rides a minor, never a renumber.
  * 11 (the panic hook's flag) is the one kind written with a CLEAR
@@ -705,9 +705,9 @@ export interface RhoAbiExport {
    * naming the boundary value kind and its feature name. An uncallable
    * export's signature rows read empty (no params, no result) — the module
    * loads and every other export stays callable; the caller that would call
-   * this one refuses with this string. Today's producer never writes it
-   * (every kind it writes is known here); it fires for a future minor's
-   * unknown pool kinds and for cyclic handle shapes.
+   * this one refuses with this string. No current producer writes it
+   * (every kind this emitter writes is known here); the branch answers an
+   * unknown pool kind and a cyclic handle shape.
    */
   uncallable?: string;
   /**

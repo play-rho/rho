@@ -76,7 +76,7 @@ describe("wasmtime engine gaps", { skip: hasWasmtime ? false : "wasmtime is not 
 });
 
 describe("rho build --lib: the artifact set and its config refusal", () => {
-  it("a clean project writes the wasm, glue, declarations and package skeleton (hole: skeleton write; class a)", () =>
+  it("a clean project writes the wasm, glue, declarations and package document (hole: package write; class a)", () =>
     inScratch((dir) => {
       mkdirSync(join(dir, "src"));
       writeFileSync(join(dir, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
@@ -84,11 +84,11 @@ describe("rho build --lib: the artifact set and its config refusal", () => {
       const result = rhoIn(dir, "build", "--lib", "--out", "out");
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /wrote out[/\\]probe\.wasm/);
-      assert.match(result.stdout, /glue \+ package loader, 1 export/);
-      assert.ok(existsSync(join(dir, "out", "package.json")), "the publishable skeleton exists");
-      const skeleton = JSON.parse(readFileSync(join(dir, "out", "package.json"), "utf8"));
-      assert.equal(skeleton.name, "probe");
-      assert.ok(skeleton.exports !== undefined, "the skeleton carries the exports map");
+      assert.match(result.stdout, /standalone glue, 1 export/);
+      assert.ok(existsSync(join(dir, "out", "package.json")), "the publishable package document exists");
+      const manifest = JSON.parse(readFileSync(join(dir, "out", "package.json"), "utf8"));
+      assert.equal(manifest.name, "probe");
+      assert.ok(manifest.exports !== undefined, "the package document carries the exports map");
     }));
 
   it("a [web.views] key naming no export refuses before anything is written (hole: GlueConfigError; class b)", () =>

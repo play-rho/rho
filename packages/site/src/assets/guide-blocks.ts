@@ -16,7 +16,7 @@
  *   `QUIZ_ANSWERS` from this module.
  *
  * The prose rides the guide's copy layer (`guide-copy.ts`) by key, English
- * and Chinese, exactly as before — the model references keys, the renderer
+ * and Chinese — the model references keys, the renderer
  * emits the English fallback, the i18n switch swaps the rest. The build
  * (prepare.mjs) renders this model into the page body; the site's browser
  * leg runs every card's `?selftest` against the same expectations.

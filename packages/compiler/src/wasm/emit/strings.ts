@@ -1,4 +1,4 @@
-// The string runtime: allocation, the concat family, the scalar formatters and the UTF-8 decode step, moved verbatim from wasm/emit.ts.
+// The string runtime: allocation, the concat family, the scalar formatters and the UTF-8 decode step.
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_DIV_U, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_NE, OP_I32_OR, OP_I32_REM_U, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_DIV_U, OP_I64_EQZ, OP_I64_LT_S, OP_I64_REM_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
@@ -279,10 +279,11 @@ export function allocString(w: ByteWriter, len: number, ptr: number, ascii: { al
  * fresh block's capacity.
  *
  * Above the fine band the classes are powers of two (256 B .. 32 MiB), and a
- * DOUBLED cap (`2 * cap`, the old law) straddles a class boundary most steps:
+ * DOUBLED cap (`2 * cap`) straddles a class boundary most steps:
  * `rho_alloc(STR_DATA + cap)` then reserves the next power of two — up to a
  * block twice the size the string's bytes need, every growth step past
- * 224 B (probe 16's final block was 256 KiB for 64 KiB of bytes). So when the
+ * 224 B (a growth chain's final block of 256 KiB for 64 KiB of bytes was
+ * observed). So when the
  * request's class is one of the table's power-of-two classes, the capacity
  * rounds UP to fill that class exactly (`classSize(idx) - STR_DATA`): the
  * allocation request lands on the class boundary it would have been rounded

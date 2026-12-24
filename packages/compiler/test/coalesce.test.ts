@@ -336,7 +336,7 @@ describe("coalesce: the operand copies fold", () => {
   });
 
   it("a v128 copy past a rewrite of its source keeps the copy (the veto law)", () => {
-    // The lowerer never spells this shape today (a temp's reader sits
+    // The lowerer never spells this shape (a temp's reader sits
     // adjacent to its writer, and rho has no statement forms inside
     // expressions), so the law is pinned at the IR level, the way the pass
     // consumes it: a temp copy `t = v`, then a write to `v`, then a SIMD

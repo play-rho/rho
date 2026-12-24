@@ -26,8 +26,7 @@ import { compile, instantiateRho } from "../src/index.js";
  *   nothing for the next reset;
  * - both exports are absent from a build with neither flag, and that build
  *   compiles byte-identical to the default and to the explicit-false shape
- *   (the off-build law; the master twin was compared byte-for-byte when the
- *   flags landed);
+ *   (the off-build law);
  * - a gc build runs the program with the plain build's semantics (same
  *   output, same result).
  */

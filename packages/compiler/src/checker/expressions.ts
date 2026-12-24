@@ -1,4 +1,4 @@
-// The type checker, the expression dispatcher: identifiers, paths, try, casts, interpolated strings and enum ctors — Checker members moved verbatim from checker.ts.
+// The type checker, the expression dispatcher: identifiers, paths, try, casts, interpolated strings and enum ctors.
 
 import {
   ArrayLitExpr,
