@@ -361,6 +361,103 @@ describe("rho build --lib --both", () => {
       assert.equal(auto.liveObjects(), 0);
     });
   });
+
+  it("tsc --strict accepts a consumer importing both flavors' declarations through the exports map", async () => {
+    await inScratch(async (dir) => {
+      const dist = buildLib(dir, "greeter", GREETER, "--both");
+      const app = join(dir, "app");
+      mkdirSync(app, { recursive: true });
+      writeFileSync(
+        join(app, "package.json"),
+        JSON.stringify(
+          {
+            name: "both-consumer",
+            private: true,
+            type: "module",
+            dependencies: {
+              greeter: `file:${dist}`,
+              "@play-rho/runtime": `file:${fileURLToPath(new URL("../node_modules/@play-rho/runtime", import.meta.url))}`,
+            },
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+      const installed = spawnSync(
+        "npm",
+        ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error"],
+        { encoding: "utf8", env: npmEnv(dir) },
+      );
+      assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
+      // The zero-configuration reading: both entry points type their own
+      // law — "." core optional, "./core" core required — and one strict
+      // source imports both spellings side by side.
+      writeFileSync(
+        join(app, "app.ts"),
+        [
+          `import loadGreeter, { type GreeterRhoModule } from "greeter";`,
+          `import loadGreeterCore from "greeter/core";`,
+          ``,
+          `const auto: GreeterRhoModule = await loadGreeter();`,
+          `const core = await (await import("@play-rho/runtime")).createCore();`,
+          `const managed: GreeterRhoModule = await loadGreeter({ core });`,
+          `const explicit: GreeterRhoModule = await loadGreeterCore({ core });`,
+          ``,
+          `console.log(auto.twice(3), managed.twice(4), explicit.twice(5));`,
+          ``,
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(app, "tsconfig.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              strict: true,
+              noEmit: true,
+              types: ["node"],
+            },
+            include: ["*.ts"],
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+      const tsc = spawnSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", "."], {
+        cwd: app,
+        encoding: "utf8",
+      });
+      assert.equal(
+        tsc.status,
+        0,
+        `tsc rejected the both-flavors app:\n${tsc.stdout}\n${tsc.stderr}`,
+      );
+      // And the mis-typed twin: an options object without the REQUIRED core
+      // is a type error on the explicit flavor (the optional-core flavor is
+      // the one that loads bare).
+      writeFileSync(
+        join(app, "mistyped.ts"),
+        [
+          `import loadGreeterCore from "greeter/core";`,
+          `const bare = await loadGreeterCore({});`,
+          `void bare;`,
+          ``,
+        ].join("\n"),
+      );
+      try {
+        const refused = spawnSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", "."], {
+          cwd: app,
+          encoding: "utf8",
+        });
+        assert.equal(refused.status, 2, "tsc must refuse the core-less call on the explicit flavor");
+        assert.match(`${refused.stdout}\n${refused.stderr}`, /'core' is missing/, "the refusal names the missing core");
+      } finally {
+        rmSync(join(app, "mistyped.ts"));
+      }
+    });
+  });
 });
 
 describe("the packed shared library in a fresh os.tmpdir() consumer", () => {

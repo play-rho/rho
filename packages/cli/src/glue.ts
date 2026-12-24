@@ -2195,6 +2195,7 @@ export function generateGlueDeclarations(
         lines.push(
           "   * core (one heap shared across libraries) rides this option instead.",
         );
+        lines.push("   */");
       } else {
         lines.push(
           "  /** The core instance's exports this dynamic library loads against (see " +
@@ -2278,6 +2279,7 @@ export function generateGlueDeclarations(
         lines.push(
           "   * core (one heap shared across libraries) rides this option instead.",
         );
+        lines.push("   */");
       } else {
         lines.push(
           "  /** The core instance's exports this dynamic library loads against (see " +
