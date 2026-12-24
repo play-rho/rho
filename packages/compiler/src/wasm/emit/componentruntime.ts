@@ -258,12 +258,23 @@ function emitArrayFromRawBody(slotSize: number, tag: number): Uint8Array {
   // data = rho_raw_alloc(cap * slotSize); *(obj + 20) = data;
   // *(obj + 16) = cap — the capacity the buffer rode in with, the field the
   // disposal walk's buffer push reads back (a zero cap would state size 0
-  // and abandon the buffer below the minimum class).
+  // and abandon the buffer below the minimum class). The store's operands
+  // run address-then-value: the object pointer pushes first and the buffer
+  // pointer rides the scratch local, because every later reader — the
+  // element copy below, the lift side's layout writer, and the disposal
+  // walk's buffer push — reads *(obj + 20). A pointer stored anywhere else
+  // (the inverted stack order lands it in the buffer's own payload) leaves
+  // obj + 20 at its zeroed bump bytes, so the copy routes through low
+  // memory, the walk's immortal guard skips the buffer push, and the block
+  // the bump reserved never reaches the exact-class free list — the strand
+  // the boundary churn pins hold at zero.
   w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_I32_CONST).s32(slotSize);
   w.byte(OP_I32_MUL);
   w.byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC));
+  w.byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(4);
   w.byte(OP_I32_STORE).u32(2).u32(20);
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_LOCAL_GET).u32(3);

@@ -1,0 +1,73 @@
+{
+ "probe": "the component boundary's lowered-collection buffer recycle (comprecycle 2026-12-24)",
+ "channel": "page-delta (deterministic, load-independent; no wall numbers)",
+ "law": "the shared from-raw builder stores the collection buffer's pointer through the object header (*(obj + 20) = data); the store's operand stack runs address-then-value — the object pointer pushes first, the buffer pointer rides the builder's scratch local — because every reader reads the field back: the element copy, the lift side's canonical layout writer, and the disposal walk's buffer push, which states the block at cap * stride so the exact-class free list (no split) serves the next call's build; an inverted operand order landed the pointer in the buffer's own payload, left *(obj + 20) at its zeroed bump bytes, and the churn stranded the block the bump reserved per call — the copy routed through low memory (values still read correctly, so every functional test passed) while the walk's immortal guard skipped the buffer push",
+ "site": "packages/compiler/src/wasm/emit/componentruntime.ts (emitArrayFromRawBody's data-pointer store)",
+ "control": "the module-side churn pin (churn(n), the drop walk's own stride law) was already flat on this branch — the strand was the boundary builders' body, not the walk",
+ "before": {
+  "wide": {
+   "case": "wide",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 96,
+   "pagesBefore": 1,
+   "pagesAfter": 159,
+   "pagesGrown": 158,
+   "liveObjects": 0
+  },
+  "word": {
+   "case": "word",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 192,
+   "pagesBefore": 1,
+   "pagesAfter": 105,
+   "pagesGrown": 104,
+   "liveObjects": 0
+  },
+  "echo": {
+   "case": "echo",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 64,
+   "pagesBefore": 1,
+   "pagesAfter": 159,
+   "pagesGrown": 158,
+   "liveObjects": 0
+  }
+ },
+ "after": {
+  "wide": {
+   "case": "wide",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 96,
+   "pagesBefore": 1,
+   "pagesAfter": 1,
+   "pagesGrown": 0,
+   "liveObjects": 0
+  },
+  "word": {
+   "case": "word",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 192,
+   "pagesBefore": 1,
+   "pagesAfter": 1,
+   "pagesGrown": 0,
+   "liveObjects": 0
+  },
+  "echo": {
+   "case": "echo",
+   "iterations": 20000,
+   "elemsPerArray": 64,
+   "answer": 64,
+   "pagesBefore": 1,
+   "pagesAfter": 1,
+   "pagesGrown": 0,
+   "liveObjects": 0
+  }
+ },
+ "verdict": "CURE CONFIRMED: the lowered-collection churn holds the page counter flat on the cured tree (wide 0 pages, word 0 pages, echo 0 pages grown) beside the reverted tree's strand (wide 158, word 104, echo 158); live_objects 0 everywhere — the strand was a lost buffer pointer, not an RC leak",
+ "note": "main-side warm call first so the growth reallocs' one-time recycle effects cannot mask the churn shape; each case compiles and runs as its own instance; the before phase ran with the store's operand order reverted (rebuilt), the after phase on the cured tree"
+}

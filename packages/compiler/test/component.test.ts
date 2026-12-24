@@ -302,6 +302,76 @@ describe("component face: bytes and the typed arrays", () => {
     assert.equal(d.live(), 0);
   });
 
+  it("churns lowered collections flat: the boundary builders' buffers recycle at their class", async () => {
+    const d = await drive(
+      compileComponent(
+        [
+          "pub fn takef(v: Array[f64]) -> f64 {",
+          "  let mut t: f64 = 0.0;",
+          "  for x in v { t += x; }",
+          "  t",
+          "}",
+          "pub fn takew(v: Array[i32]) -> i32 {",
+          "  let mut t = 0;",
+          "  for x in v { t += x; }",
+          "  t",
+          "}",
+        ].join("\n"),
+      ),
+    );
+    const floats = new Float64Array(64).fill(1.5);
+    const fptr = d.alloc(8, floats.length * 8);
+    new Float64Array(d.memory.buffer, fptr, floats.length).set(floats);
+    const words = new Int32Array(64).fill(3);
+    const wptr = d.alloc(4, words.length * 4);
+    new Int32Array(d.memory.buffer, wptr, words.length).set(words);
+    assert.equal(d.call(core("takef"), fptr, floats.length), 96);
+    assert.equal(d.call(core("takew"), wptr, words.length), 192);
+    const before = d.memory.buffer.byteLength;
+    for (let i = 0; i < 4000; i++) {
+      d.call(core("takef"), fptr, floats.length);
+      d.call(core("takew"), wptr, words.length);
+    }
+    // The from-raw builder's buffer pointer must ride the object header
+    // (*(obj + 20) = data): the disposal walk's buffer push reads it back and
+    // states the block at cap * stride, so the exact-class free list serves
+    // the next call's build and the bump never advances. A pointer stored
+    // into the buffer's own payload strands one block per call one class
+    // below the walk's immortal guard, and the growth is linear.
+    assert.equal(d.memory.buffer.byteLength - before, 0, "the lowered collections' churn holds the page counter flat");
+    assert.equal(d.live(), 0, "every lowered array dropped");
+    d.free(fptr, floats.length * 8);
+    d.free(wptr, words.length * 4);
+    assert.equal(d.live(), 0);
+  });
+
+  it("churns the lifted result flat: an exported collection echoes back page-flat", async () => {
+    const d = await drive(compileComponent("pub fn echo(v: Array[f64]) -> Array[f64] { v }"));
+    const floats = new Float64Array(64).fill(1.5);
+    const ptr = d.alloc(8, floats.length * 8);
+    new Float64Array(d.memory.buffer, ptr, floats.length).set(floats);
+    const area = d.call(core("echo"), ptr, floats.length) as number;
+    const outPtr = d.view.getInt32(area, true);
+    const outLen = d.view.getInt32(area + 4, true);
+    assert.equal(outLen, 64);
+    assert.deepEqual(Array.from(new Float64Array(d.memory.buffer, outPtr, 3)), [1.5, 1.5, 1.5]);
+    d.call("cabi_post_return_echo", area);
+    const before = d.memory.buffer.byteLength;
+    for (let i = 0; i < 4000; i++) {
+      const next = d.call(core("echo"), ptr, floats.length) as number;
+      d.call("cabi_post_return_echo", next);
+    }
+    // The echo crosses both ways per call: the lowering builds the rho array
+    // through the from-raw builder, the lift copies the byte run into a
+    // canonical buffer, and the post-return frees the lift side's own copy.
+    // Every buffer rides the class its bump reservation used, so the repeated
+    // lift/lower pair holds the page counter flat.
+    assert.equal(d.memory.buffer.byteLength - before, 0, "the echoed collections' churn holds the page counter flat");
+    assert.equal(d.live(), 0, "every crossing dropped");
+    d.free(ptr, floats.length * 8);
+    assert.equal(d.live(), 0);
+  });
+
   it("round-trips Array[string] element-wise, leak-free", async () => {
     const d = await drive(
       compileComponent(
