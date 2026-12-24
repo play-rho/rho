@@ -34,7 +34,7 @@ for (const n of [100, 500, 2000]) {
 function resolveFor(variant) {
   return (path, importingFile) => {
     if (path === "graphics/hyphen" || path === "graphics/hyphen.rho") {
-      return variant === "before" ? BEFORE : readFileSync(join(ROOT, "packages/rho-libs/graphics/hyphen.rho"), "utf8");
+      return variant === "before" ? BEFORE : readFileSync(join(ROOT, "packages/rho-libs/graphics/src/hyphen.rho"), "utf8");
     }
     const p = path.endsWith(".rho") ? path : `${path}.rho`;
     for (const base of [join(ROOT, "std"), join(ROOT, "packages/rho-libs")]) {

@@ -913,7 +913,7 @@ async function main() {
   // available. The verdict feeds the tier decision in lab/notes/relaxsimd.md.
   record.std_gain = {
     census: {
-      v128_users_in_std: ["packages/std/simd.rho (the surface itself; every wrapper is #[cfg(simd)])"],
+      v128_users_in_std: ["packages/std/src/simd.rho (the surface itself; every wrapper is #[cfg(simd)])"],
       v128_users_outside_std: [
         "examples/53-simd.rho",
         "tests/std-docs/numeric.test.rho",
