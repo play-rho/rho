@@ -1,0 +1,114 @@
+// The scratch-reuse probe behind lab/results/regex-scratch.json: the
+// per-document find loop the optsurvey's finding 5 names, measured on
+// std/memory's allocator counters. One compiled pattern, 200 distinct
+// documents, one find per document; the printed deltas are the whole
+// channel — heap-object allocation counts around each loop, never walls,
+// because the lanes share the machine and a wall here would measure the
+// neighbors. The same file compiles unchanged against the per-call tree
+// (a fresh Scratch built inside isMatch/find/findAll/replaceFirst) and
+// the carried tree (one Scratch on the Regex, built once by compile);
+// the record keeps both sides' lines verbatim and asserts every line
+// except the allocs numbers byte-equal across them.
+import "std/memory";
+import "std/regex";
+
+fn main() -> i32 {
+  let re = match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      println("compile refused: ${e.msg}");
+      return -1;
+    },
+  };
+  // The documents and their expected group-2 answers build before any
+  // counter opens: the counted loops pay the regex calls alone. Group 2
+  // of document i must be i itself, so a stale capture riding over from
+  // the previous document's scan fails the checksum.
+  let mut docs: Array[string] = Array.new();
+  let mut second: Array[string] = Array.new();
+  let mut i = 0;
+  while i < 200 {
+    docs.push("id=${i} user=kim path=/tmp/notes status=ok");
+    second.push("${i}");
+    i += 1;
+  }
+  let mut hay = "";
+  i = 0;
+  while i < 200 {
+    hay += "k0=v0 k1=v1 k2=v2 k3=v3 ";
+    i += 1;
+  }
+
+  // The finding's shape: one find per document over 200 documents.
+  let live0 = memory.liveObjects();
+  let f0 = memory.allocations();
+  let mut hits = 0;
+  i = 0;
+  while i < 200 {
+    if regex.find(re, docs[i]).isSome() {
+      hits += 1;
+    }
+    i += 1;
+  }
+  let f1 = memory.allocations();
+  // The exactness walk stays OUTSIDE the counted region (group() slices
+  // allocate): every document answers its own number through the same
+  // reused scratch.
+  let mut chk = 0;
+  i = 0;
+  while i < 200 {
+    if let Option.Some(m) = regex.find(re, docs[i]) {
+      if regex.group(m, 1).unwrapOr("?") == "id" && regex.group(m, 2).unwrapOr("?") == second[i] {
+        chk += i;
+      }
+    }
+    i += 1;
+  }
+  println("find docs=200 allocs=${f1 - f0} hits=${hits} chk=${chk}");
+  println("find liveFlat=${memory.liveObjects() == live0}");
+
+  // isMatch, 20 calls over the first documents.
+  let i0 = memory.allocations();
+  let mut im = 0;
+  i = 0;
+  while i < 20 {
+    if regex.isMatch(re, docs[i]) {
+      im += 1;
+    }
+    i += 1;
+  }
+  let i1 = memory.allocations();
+  println("isMatch calls=20 allocs=${i1 - i0} hits=${im}");
+
+  // findAll, 10 scans over one 4800-character document (800 matches per
+  // scan) — the reuse across scans findAll already had before the carry.
+  let a0 = memory.allocations();
+  let mut matches = 0;
+  i = 0;
+  while i < 10 {
+    matches += regex.findAll(re, hay).len();
+    i += 1;
+  }
+  let a1 = memory.allocations();
+  println("findAll scans=10 allocs=${a1 - a0} matches=${matches}");
+
+  // replaceFirst with no match, 20 calls: the cheapest public call and
+  // the clearest per-call floor.
+  let r0 = memory.allocations();
+  let mut same = 0;
+  i = 0;
+  while i < 20 {
+    match regex.replaceFirst(re, "no pairs here", "<$0>") {
+      Result.Ok(s) => {
+        if s == "no pairs here" {
+          same += 1;
+        }
+      },
+      Result.Err(_) => {},
+    }
+    i += 1;
+  }
+  let r1 = memory.allocations();
+  println("repFirstNone calls=20 allocs=${r1 - r0} same=${same}");
+  0
+}

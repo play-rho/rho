@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-24",
+  "lever": "optsurvey-2026-12-24 finding 5: std/regex carried one fresh Scratch per public call (isMatch/find/findAll/replaceFirst each built prog-x-nslots caps plus five more arrays and zero-filled them); the Scratch now rides the Regex — compile builds it once at the unit's single construction site and every public call reuses it, the generation stamps making the dense arrays reusable with no clearing",
+  "base": "the per-call tree at 0ac261f01^ (newScratch(re) at mod.rho:238,247,264,371), built at /tmp/regex-before",
+  "post": "the carried tree (Regex.sc; vm.rho's header spells the soundness argument), built at /Users/ning/Developer/play-rho/worktrees/regexscratch",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "Parallel agent lanes share this machine. The channel is allocation counts, so load cannot move a number: the counters are exact heap-object tallies from the runtime's allocator, identical on a quiet machine and a loaded one. No wall clocks are recorded.",
+    "loadavg": [
+      1.98,
+      6.01,
+      6.77
+    ]
+  },
+  "method": "One rho probe (lab/regex-scratch.rho, byte-identical source in both trees, run through each tree's own built CLI so bare std imports route to that tree's std) around std/memory's allocator counters: allocation-count deltas over four loops — find over 200 distinct documents (one call each), isMatch over 20 calls, findAll 10 scans over one 4800-character document, replaceFirst 20 no-match calls — plus a liveObjects flatness row across the find loop. Validity: every line except the allocs number is byte-equal across the sides (hits, match counts, checksums, liveFlat), so the sides differ only in the churn being counted. The scratch build is 8 objects (struct + seven arrays; caps alone prog x nslots i32): the base side pays exactly 8 more than the post side on every loop (find 11 vs 3 per document, isMatch 9 vs 1 per call, the no-match replaceFirst 10 vs 2 per call, a findAll scan 1610 vs 1602), the build moved from every call to once per compile. std/tests/regex_api.rho's scratch-reuse pin holds the same shapes on its own call spellings (find 4 there, the Some binding its callers keep).",
+  "probe_lines": {
+    "base": [
+      "find docs=200 allocs=2200 hits=200 chk=19900",
+      "find liveFlat=true",
+      "isMatch calls=20 allocs=180 hits=20",
+      "findAll scans=10 allocs=16100 matches=8000",
+      "repFirstNone calls=20 allocs=200 same=20"
+    ],
+    "post": [
+      "find docs=200 allocs=600 hits=200 chk=19900",
+      "find liveFlat=true",
+      "isMatch calls=20 allocs=20 hits=20",
+      "findAll scans=10 allocs=16020 matches=8000",
+      "repFirstNone calls=20 allocs=40 same=20"
+    ]
+  },
+  "results": {
+    "find_per_document_loop": {
+      "docs": 200,
+      "allocs": {
+        "base": 2200,
+        "post": 600
+      },
+      "per_call": {
+        "base": 11,
+        "post": 3
+      }
+    },
+    "isMatch_20_calls": {
+      "allocs": {
+        "base": 180,
+        "post": 20
+      },
+      "per_call": {
+        "base": 9,
+        "post": 1
+      }
+    },
+    "findall_10_scans": {
+      "allocs": {
+        "base": 16100,
+        "post": 16020
+      },
+      "per_scan": {
+        "base": 1610,
+        "post": 1602
+      }
+    },
+    "replaceFirst_none_20_calls": {
+      "allocs": {
+        "base": 200,
+        "post": 40
+      },
+      "per_call": {
+        "base": 10,
+        "post": 2
+      }
+    }
+  },
+  "validity": {
+    "non_allocs_lines_byte_equal": true,
+    "live_flat": "find liveFlat=true"
+  }
+}
