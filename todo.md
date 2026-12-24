@@ -283,30 +283,6 @@ component calls round-trip bit-exactly and leak-free, and a WASI command
 returns its documented exit status. Docs list the host matrix and the exact
 commands.
 
-### 138. Library experience budgets: size, cold start, boundary overhead, throughput
-
-**Why.** "Browser-first, excellent experience" and "performance matters" are
-promises until measured for library consumers. Existing records cover four
-compute kernels and browser-specific platform scenarios; nothing states the
-cost a JS/TS user pays to load and call a rho npm library, or how image/file
-conversion throughput compares across Node and Chrome.
-
-**Change.** Add a library-experience measurement (lab script + committed
-record under `lab/results/` with machine/load notes) using the sample library:
-package size (wasm/JS/vendored runtime for standalone; shared lib + runtime),
-browser cold load/compile/instantiate time, first-call and steady-state call
-overhead for scalars/strings/Bytes/typed arrays, and a realistic conversion
-kernel's throughput in Chrome and Node. Set soft budgets/regression gates
-following the existing wall-pin/load-gate law; record the A/B for each
-optimization lever (for example collocation/bundling, wasm-opt, shared core).
-Do not assert wall-clock against a loaded machine.
-
-**Acceptance.** The record exists and is consumed by the lab/site with
-machine and load notes; a regression gate fails on a real budget breach
-under quiet calibrated conditions and skips with a named reason on a
-saturated machine; the sample library's measured numbers are quoted from the
-record in its README, not hand-written.
-
 ## Standard library, release and cleanup
 
 ### 118. The engine matrix's first green composite run
