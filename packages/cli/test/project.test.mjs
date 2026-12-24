@@ -424,7 +424,7 @@ describe("rho projects", () => {
       // Manifest-level faults: every project command refuses to work.
       const cases = [
         ['[package]\nname "x"\n', /rho\.toml:2:6: expected '=' after key 'name'/],
-        ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, entry/],
+        ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, source, entry/],
         ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[lib\]', '\[link\]', '\[web\]', '\[dependencies\]', '\[features\]' and '\[profiles\.<name>\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],

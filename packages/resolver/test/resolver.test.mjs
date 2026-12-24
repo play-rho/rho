@@ -1,0 +1,451 @@
+/**
+ * The shared resolver's contract, as unit tests over its own API: the
+ * authoring grammar's spellings and refusals, the route resolution (hoisted
+ * and nested installs, physical origin, configured source roots, readonly
+ * status) against fabricated trees, and the publication projection's shape,
+ * conflicts and drift law.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  loadAuthoringManifest,
+  ManifestError,
+  normalizePackageSource,
+  parseDependenciesGrammar,
+  publicationProjection,
+  resolveDependency,
+  syncState,
+} from "../dist/index.js";
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-resolver-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Write a file, creating parent directories. */
+function put(dir, relPath, text) {
+  const full = join(dir, relPath);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, text);
+  return full;
+}
+
+function dirname(p) {
+  return p.slice(0, Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) || p.length);
+}
+
+describe("the authoring grammar", () => {
+  it("parses the three dependency spellings", () => {
+    const { dependencies, stdDisabled } = parseDependenciesGrammar("rho.toml", "/proj", {
+      std: { package: "@play-rho/std", version: "^0.1.0" },
+      words: { version: "^4.0.0" },
+      geom: "vendor/geom",
+    });
+    assert.deepEqual(
+      dependencies.map((d) => [d.route, d.kind, d.packageName, d.version, d.path]),
+      [
+        ["std", "registry", "@play-rho/std", "^0.1.0", undefined],
+        ["words", "registry", "words", "^4.0.0", undefined],
+        ["geom", "path", undefined, undefined, "vendor/geom"],
+      ],
+    );
+    assert.equal(stdDisabled, false);
+  });
+
+  it("keeps the package defaulting to the route, and the npm spelling naming both", () => {
+    const { dependencies } = parseDependenciesGrammar("rho.toml", "/proj", {
+      words: { version: "^4.0.0" },
+      "@rho-libs/graphics": { npm: "^0.1.0" },
+    });
+    assert.equal(dependencies[0].packageName, "words");
+    assert.equal(dependencies[0].route, "words");
+    assert.equal(dependencies[1].packageName, "@rho-libs/graphics");
+    assert.equal(dependencies[1].route, "graphics");
+  });
+
+  it("records the std removal apart from the table", () => {
+    const { stdDisabled, dependencies } = parseDependenciesGrammar("rho.toml", "/proj", {
+      std: false,
+      geom: "vendor/geom",
+    });
+    assert.equal(stdDisabled, true);
+    assert.deepEqual(dependencies.map((d) => d.route), ["geom"]);
+  });
+
+  it("refuses a scoped key in the route grammar with the package fix", () => {
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { "@scope/pkg": { version: "^1.0.0" } }),
+      (err) => err instanceof ManifestError && /spell 'pkg = \{ package = "@scope\/pkg", version = "..." \}'/.test(err.message),
+    );
+  });
+
+  it("refuses a table spelling its keys without a range, or with a bad package name", () => {
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { words: { package: "words" } }),
+      (err) => err instanceof ManifestError && /must spell a version range/.test(err.message),
+    );
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { words: { package: "words", version: "" } }),
+      (err) => err instanceof ManifestError && /'version' must be a non-empty quoted version range/.test(err.message),
+    );
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { words: { version: "^1.0.0", extra: "x" } }),
+      (err) => err instanceof ManifestError && /accepts only the 'package' and 'version' keys/.test(err.message),
+    );
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { words: { package: "@incomplete", version: "^1.0.0" } }),
+      (err) => err instanceof ManifestError && /invalid npm package name '@incomplete'/.test(err.message),
+    );
+    assert.throws(
+      () => parseDependenciesGrammar("rho.toml", "/proj", { words: { npm: "^1.0.0", version: "^2.0.0" } }),
+      (err) => err instanceof ManifestError && /mixes the two table spellings/.test(err.message),
+    );
+  });
+
+  it("keeps the path spelling's lexical laws", () => {
+    for (const value of ["", "path:x", "file:x", "/abs", "../up"]) {
+      assert.throws(
+        () => parseDependenciesGrammar("rho.toml", "/proj", { geom: value }),
+        (err) => err instanceof ManifestError,
+        `the value '${value}' must refuse`,
+      );
+    }
+  });
+
+  it("normalizes the source root and refuses absolute or climbing spellings", () => {
+    assert.equal(normalizePackageSource("rho.toml", "rho"), "rho");
+    assert.equal(normalizePackageSource("rho.toml", "./src/"), "src");
+    assert.equal(normalizePackageSource("rho.toml", "."), ".");
+    assert.throws(
+      () => normalizePackageSource("rho.toml", "/abs"),
+      (err) => err instanceof ManifestError && /the source root is a directory inside the package/.test(err.message),
+    );
+    assert.throws(
+      () => normalizePackageSource("rho.toml", "../out"),
+      (err) => err instanceof ManifestError && /must not climb out of the package/.test(err.message),
+    );
+    assert.throws(
+      () => normalizePackageSource("rho.toml", 5),
+      (err) => err instanceof ManifestError && /must be a quoted relative directory/.test(err.message),
+    );
+  });
+
+  it("reads the authoring entries off a manifest, leaving other tables unjudged", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.2.0"',
+          'source = "rho"',
+          'entry = "rho/main.rho"',
+          "",
+          "[dependencies]",
+          'geom = "vendor/geom"',
+          "",
+          "[build]",
+          'oom = "hook"',
+          "",
+        ].join("\n"),
+      );
+      const manifest = loadAuthoringManifest(join(dir, "rho.toml"));
+      assert.equal(manifest.pkg.name, "app");
+      assert.equal(manifest.pkg.version, "0.2.0");
+      assert.equal(manifest.pkg.source, "rho");
+      assert.equal(manifest.pkg.entry, "rho/main.rho");
+      assert.deepEqual(manifest.dependencies.map((d) => d.route), ["geom"]);
+      assert.equal(manifest.stdDisabled, false);
+    }));
+});
+
+describe("route resolution", () => {
+  it("resolves a registry dependency hoisted above the project, reading its source root", () =>
+    inScratch((dir) => {
+      put(dir, "node_modules/@alice/rho-std/rho.toml", '[package]\nname = "@alice/rho-std"\nversion = "1.0.0"\n');
+      put(dir, "node_modules/@alice/rho-std/src/units.rho", "pub fn one() -> i32 { 1 }\n");
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "std",
+        route: "std",
+        kind: "registry",
+        spelling: "package",
+        packageName: "@alice/rho-std",
+        version: "^1.0.0",
+      });
+      assert.equal(resolved.packageName, "@alice/rho-std");
+      assert.equal(resolved.origin, "registry");
+      assert.equal(resolved.root, `${dir.split("\\").join("/")}/node_modules/@alice/rho-std`);
+      assert.equal(resolved.source, "src");
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/node_modules/@alice/rho-std/src`);
+      assert.equal(resolved.readonly, true);
+    }));
+
+  it("a nested install shadows a hoisted one, and a symlinked install is workspace material", () =>
+    inScratch((dir) => {
+      // The authored tree a workspace link points at.
+      const authored = join(dir, "packages", "lib");
+      put(authored, "rho.toml", '[package]\nname = "lib"\nversion = "1.0.0"\nsource = "lib-src"\n');
+      put(authored, "lib-src/unit.rho", "pub fn two() -> i32 { 2 }\n");
+      // A hoisted decoy: the nested install must win.
+      put(dir, "node_modules/lib/rho.toml", '[package]\nname = "lib"\nversion = "0.0.1"\n');
+      put(dir, "app/node_modules/lib/rho.toml", '[package]\nname = "lib"\nversion = "1.0.0"\nsource = "lib-src"\n');
+      // The nested copy links into the authored tree: workspace origin.
+      rmSync(join(dir, "app", "node_modules", "lib"), { recursive: true, force: true });
+      symlinkSync(authored, join(dir, "app", "node_modules", "lib"), "dir");
+
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "lib",
+        route: "lib",
+        kind: "registry",
+        spelling: "package",
+        packageName: "lib",
+        version: "^1.0.0",
+      });
+      // The canonical spelling goes through the filesystem, so the expected
+      // authored path resolves the same way the resolver's does.
+      const authoredReal = realpathSync(authored).split("\\").join("/");
+      assert.equal(resolved.root, `${dir.split("\\").join("/")}/app/node_modules/lib`);
+      assert.equal(resolved.canonicalRoot, authoredReal);
+      assert.equal(resolved.origin, "workspace");
+      assert.equal(resolved.source, "lib-src");
+      // The source root hangs off `root` — the spelling the consuming host
+      // passes to the compiler — while the canonical root is the identity.
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/node_modules/lib/lib-src`);
+      assert.equal(resolved.readonly, true);
+    }));
+
+  it("a path dependency resolves in place as file origin, authored and writable", () =>
+    inScratch((dir) => {
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      put(dir, "app/vendor/geom/vec.rho", "pub fn three() -> i32 { 3 }\n");
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "geom",
+        route: "geom",
+        kind: "path",
+        spelling: "path",
+        path: "vendor/geom",
+        root: join(dir, "app", "vendor", "geom"),
+      });
+      assert.equal(resolved.origin, "file");
+      assert.equal(resolved.packageName, "");
+      assert.equal(resolved.readonly, false);
+      // No rho.toml: the files are their own declaration, the root is the
+      // source root.
+      assert.equal(resolved.source, ".");
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/vendor/geom`);
+    }));
+
+  it("a manifest-less npm package keeps the root as its source root", () =>
+    inScratch((dir) => {
+      put(dir, "node_modules/words/case.rho", "pub fn shout(s: string) -> string { s }\n");
+      const resolved = resolveDependency(dir, {
+        key: "words",
+        route: "words",
+        kind: "registry",
+        spelling: "npm",
+        packageName: "words",
+        version: "^1.0.0",
+      });
+      assert.equal(resolved.source, ".");
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/node_modules/words`);
+    }));
+
+  it("a missing install is the error, naming the install step in the spelling declared", () =>
+    inScratch((dir) => {
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "words",
+            route: "words",
+            kind: "registry",
+            spelling: "package",
+            packageName: "words",
+            version: "^4.0.0",
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'words' ({ version = \"^4.0.0\" }) is not installed") &&
+          err.message.includes("npm install words"),
+      );
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "std",
+            route: "std",
+            kind: "registry",
+            spelling: "package",
+            packageName: "@alice/rho-std",
+            version: "^1.0.0",
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'std' ({ package = \"@alice/rho-std\", version = \"^1.0.0\" }) is not installed") &&
+          err.message.includes("npm install @alice/rho-std"),
+      );
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "words",
+            route: "words",
+            kind: "registry",
+            spelling: "npm",
+            packageName: "words",
+            version: "^4.0.0",
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'words' ({ npm = \"^4.0.0\" }) is not installed"),
+      );
+    }));
+});
+
+describe("the publication projection", () => {
+  const DEPS = [
+    { key: "std", route: "std", kind: "registry", spelling: "package", packageName: "@play-rho/std", version: "^0.1.0" },
+    { key: "words", route: "words", kind: "registry", spelling: "package", packageName: "words", version: "^4.0.0" },
+    { key: "geom", route: "geom", kind: "path", spelling: "path", path: "vendor/geom", root: "/proj/vendor/geom" },
+  ];
+
+  it("projects identity, actual npm names with the author's ranges, and the files list", () => {
+    const { json, fields } = publicationProjection({
+      name: "app",
+      version: "0.2.0",
+      source: "src",
+      manifestDir: "/proj",
+      dependencies: DEPS,
+    });
+    const doc = JSON.parse(json);
+    assert.equal(doc.name, "app");
+    assert.equal(doc.version, "0.2.0");
+    assert.equal(doc.description, "rho package app");
+    assert.equal(doc.license, "UNLICENSED");
+    assert.deepEqual(doc.dependencies, {
+      "@play-rho/std": "^0.1.0",
+      words: "^4.0.0",
+      geom: "file:vendor/geom",
+    });
+    assert.ok(fields.files.includes("rho.toml"));
+    assert.ok(fields.files.includes("src"));
+    assert.ok(fields.files.includes("vendor/geom"));
+    assert.ok(!("exports" in doc));
+    assert.ok(!("rho" in doc));
+    assert.ok(json.endsWith("\n"));
+  });
+
+  it("spells the authored description and license, and lists README and LICENSE when they exist", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      put(dir, "LICENSE", "MIT\n");
+      const { fields } = publicationProjection({
+        name: "app",
+        version: "0.2.0",
+        description: "an ordinary rho package",
+        license: "MIT",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [],
+      });
+      assert.equal(fields.description, "an ordinary rho package");
+      assert.equal(fields.license, "MIT");
+      assert.deepEqual(fields.files, ["rho.toml", "src", "README.md", "LICENSE"]);
+    }));
+
+  it("a source root at the package root lists the source entries, not the whole root", () =>
+    inScratch((dir) => {
+      put(dir, "unit.rho", "pub fn one() -> i32 { 1 }\n");
+      put(dir, "sub/inner.rho", "pub fn two() -> i32 { 2 }\n");
+      put(dir, "target/app.wasm", "not a source\n");
+      put(dir, "notes.txt", "not a source\n");
+      const { fields } = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: ".",
+        manifestDir: dir,
+        dependencies: [],
+      });
+      assert.deepEqual(fields.files, ["rho.toml", "sub", "unit.rho"]);
+    }));
+
+  it("refuses conflicting ranges for one package mapped by several routes", () => {
+    assert.throws(
+      () =>
+        publicationProjection({
+          name: "app",
+          version: "0.1.0",
+          source: "src",
+          manifestDir: "/proj",
+          dependencies: [
+            { key: "std", route: "std", kind: "registry", spelling: "package", packageName: "@play-rho/std", version: "^0.1.0" },
+            { key: "core", route: "core", kind: "registry", spelling: "package", packageName: "@play-rho/std", version: "^0.2.0" },
+          ],
+        }),
+      (err) =>
+        err instanceof ManifestError &&
+        err.message.includes("routes 'std' and 'core' all map to the package '@play-rho/std'") &&
+        err.message.includes("'^0.1.0' and '^0.2.0'"),
+    );
+  });
+
+  it("agrees several routes onto one package when the ranges match", () => {
+    const { fields } = publicationProjection({
+      name: "app",
+      version: "0.1.0",
+      source: "src",
+      manifestDir: "/proj",
+      dependencies: [
+        { key: "std", route: "std", kind: "registry", spelling: "package", packageName: "@play-rho/std", version: "^0.1.0" },
+        { key: "core", route: "core", kind: "registry", spelling: "package", packageName: "@play-rho/std", version: "^0.1.0" },
+      ],
+    });
+    assert.deepEqual(fields.dependencies, { "@play-rho/std": "^0.1.0" });
+  });
+
+  it("refuses a path target outside the package, and names a vendored package by its rho.toml name", () =>
+    inScratch((dir) => {
+      put(dir, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\n');
+      const inside = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "geom", route: "geom", kind: "path", spelling: "path", path: "vendor/geom", root: join(dir, "vendor", "geom") },
+        ],
+      });
+      assert.deepEqual(inside.fields.dependencies, { geom: "file:vendor/geom" });
+      assert.throws(
+        () =>
+          publicationProjection({
+            name: "app",
+            version: "0.1.0",
+            source: "src",
+            manifestDir: dir,
+            dependencies: [
+              { key: "geom", route: "geom", kind: "path", spelling: "path", path: "../geom", root: join(dir, "..", "geom") },
+            ],
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'geom' path '../geom' lies outside the package"),
+      );
+    }));
+
+  it("the sync law: missing, synced, drifted", () => {
+    const projected = "{}\n";
+    assert.equal(syncState(projected, null), "missing");
+    assert.equal(syncState(projected, "{}\n"), "synced");
+    assert.equal(syncState(projected, "{}"), "drift");
+  });
+});

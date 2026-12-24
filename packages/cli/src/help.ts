@@ -598,6 +598,48 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 the archive written; 1 the manifest's shape refuses (a source outside the project among them), or a write failed; 2 a usage refusal — an argument that is not a project directory or a rho.toml, a project with no rho.toml at or above it.",
   },
   {
+    name: "pack",
+    usage: "pack [<dir>] [--out <dir>]",
+    summary: "Stage the npm publication from rho.toml",
+    options: [
+      { flag: "[<dir>]", text: "the enclosing project, or the one a directory (or rho.toml) names" },
+      { flag: "--out <dir>", text: "the staging directory (default target/pack/)" },
+    ],
+    notes: [
+      "Regenerates package.json from rho.toml into staging — the one-way publication projection: identity and version, dependencies keyed by the actual npm package names with the author's ranges (path dependencies ride as file:<path>), files carrying rho.toml, the configured source tree, the vendored path targets, README and LICENSE.",
+      "The projection carries no .rho export wildcard and no toolchain marker: a pure rho package serves rho imports through its files and rho.toml.",
+      "Any package.json beside rho.toml is not read: packing regenerates from rho.toml alone.",
+      "Several routes mapping to one package need their ranges to agree, or the projection refuses; a path dependency target outside the package refuses.",
+      "'npm pack' inside the staging directory builds the tarball.",
+    ],
+    examples: [
+      { line: "rho pack", comment: "stage the enclosing project's npm publication" },
+      { line: "rho pack examples/app --out dist/npm", comment: "stage another project elsewhere" },
+    ],
+    exit: "Exit status: 0 the staging written; 1 the projection refuses (conflicting ranges, an escaping path target, a missing source root) or a write failed; 2 a usage refusal — an argument that is not a project directory or a rho.toml, a project with no rho.toml at or above it.",
+  },
+  {
+    name: "sync",
+    usage: "sync [<dir>] [--check] [--force]",
+    summary: "Materialize rho.toml's publication projection as package.json",
+    options: [
+      { flag: "[<dir>]", text: "the enclosing project, or the one a directory (or rho.toml) names" },
+      { flag: "--check", text: "verify instead of write: exit 1 when the materialized copy is missing or has drifted" },
+      { flag: "--force", text: "rewrite an existing package.json that does not match the projection (a stale materialized copy)" },
+    ],
+    notes: [
+      "Writes the same projection 'rho pack' stages as package.json beside rho.toml — the generated cache a local package manager or workspace tool insists on.",
+      "The file is generated, never authored: edit rho.toml and rerun 'rho sync'; rho never reads it to decide identity, routes or dependencies.",
+      "A package.json rho did not generate is an authored JS surface — 'rho sync' refuses to overwrite it without --force.",
+      "Strict CI runs 'rho sync --check': drift or a missing copy fails with the rerun cure.",
+    ],
+    examples: [
+      { line: "rho sync", comment: "materialize the publication projection beside rho.toml" },
+      { line: "rho sync --check", comment: "fail when the materialized copy has drifted" },
+    ],
+    exit: "Exit status: 0 synced (or written); 1 drift, a missing copy under --check, an authored package.json without --force, or a write failed; 2 a usage refusal — an argument that is not a project directory or a rho.toml, a project with no rho.toml at or above it.",
+  },
+  {
     name: "help",
     usage: "help [<command>]",
     summary: "Print the command list, or one command's manual",

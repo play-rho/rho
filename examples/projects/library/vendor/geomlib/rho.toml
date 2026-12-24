@@ -4,4 +4,7 @@
 [package]
 name = "geomlib"
 version = "0.1.0"
+# The module and the entry ship at the package root, so the source root is
+# the package itself rather than the src/ default.
+source = "."
 entry = "shape.rho"

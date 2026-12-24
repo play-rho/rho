@@ -9,6 +9,7 @@
  */
 
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -165,6 +166,8 @@ import {
   loadManifest,
   ManifestError,
   packageArchivePath,
+  packStagingPath,
+  publicationProjectionFor,
   scaffoldFiles,
   scaffoldLibFiles,
   scaffoldName,
@@ -172,6 +175,7 @@ import {
   Manifest,
   WebConfig,
 } from "./manifest.js";
+import { syncState } from "@play-rho/resolver";
 import {
   builtinStdRoot,
   builtinLibRoots,
@@ -9461,6 +9465,174 @@ async function runCommand(): Promise<void> {
     // shipped module runs as it stands — no wasm path to manage anywhere.
     console.log(
       `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
+    );
+    process.exit(0);
+  }
+
+  if (cmd === "pack") {
+    // `rho pack` — stage the npm publication from rho.toml alone. The
+    // staging package.json is the one-way publication projection, generated
+    // fresh every run: an on-disk package.json beside rho.toml (a
+    // materialized install manifest) is never read here, so packing cannot
+    // drift toward a stale cache.
+    const { input, values } = parseArgs(
+      "pack",
+      args.slice(1),
+      ["--out"],
+      "accepted flags: --out <dir>",
+      ["--out"],
+      false,
+      true,
+    );
+    if (input !== "" && !isProjectInput(input)) {
+      console.error(
+        `error: '${input}' is not a project directory or a rho.toml — 'rho pack' stages a rho project (the enclosing one when no argument is given)`,
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
+    const projection = withManifestErrors(() => publicationProjectionFor(manifest));
+    const staging = resolve(values.get("--out") ?? packStagingPath(manifest));
+    const skipEntry = (name: string): boolean =>
+      name === "node_modules" || name === "target" || name.startsWith(".");
+    const copyTree = (from: string, to: string, relative: string): void => {
+      try {
+        cpSync(from, to, {
+          recursive: true,
+          filter: (source) => {
+            if (source === from) return true;
+            return !skipEntry(basename(source));
+          },
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to copy '${relative}' into '${displayPath(staging)}': ${msg}`);
+        process.exit(1);
+      }
+    };
+    try {
+      mkdirSync(staging, { recursive: true });
+      writeFileSync(join(staging, "package.json"), projection.json, "utf8");
+      writeFileSync(join(staging, "rho.toml"), new Uint8Array(readFileSync(manifest.filePath)));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write the publication staging into '${displayPath(staging)}': ${msg}`);
+      process.exit(1);
+    }
+    console.log(`wrote ${displayPath(join(staging, "package.json"))} (the npm publication projection of rho.toml)`);
+    console.log(`wrote ${displayPath(join(staging, "rho.toml"))}`);
+    // The source tree, under its configured root.
+    const sourceDir = join(manifest.dir, manifest.source);
+    if (manifest.source === ".") {
+      for (const name of projection.fields.files) {
+        if (name === "rho.toml" || name === "README.md" || name === "LICENSE") continue;
+        if (manifest.dependencies.some((d) => d.kind === "path" && d.path === name)) continue;
+        const full = join(manifest.dir, name);
+        if (!existsSync(full)) continue;
+        if (statSync(full).isDirectory()) copyTree(full, join(staging, name), name);
+        else writeFileSync(join(staging, name), new Uint8Array(readFileSync(full)));
+      }
+    } else if (existsSync(sourceDir)) {
+      copyTree(sourceDir, join(staging, manifest.source), manifest.source);
+    } else {
+      console.error(
+        `error: source root '${manifest.source}' does not exist under ${displayPath(manifest.dir)} — '[package] source' names the directory the sources live in`,
+      );
+      process.exit(1);
+    }
+    // The vendored path targets, at their declared paths, each carrying its
+    // own rho.toml so a consumer's install routes its imports transitively.
+    for (const dep of manifest.dependencies) {
+      if (dep.kind !== "path") continue;
+      copyTree(dep.root, join(staging, dep.path), dep.path);
+    }
+    // README and LICENSE, when the package carries them.
+    for (const name of ["README.md", "LICENSE"]) {
+      const full = join(manifest.dir, name);
+      if (existsSync(full)) {
+        writeFileSync(join(staging, name), new Uint8Array(readFileSync(full)));
+        console.log(`wrote ${displayPath(join(staging, name))}`);
+      }
+    }
+    const count = readdirSync(staging).length;
+    console.log(
+      `staged ${displayPath(staging)} (${count} top-level entries) — 'npm pack' inside it builds the tarball`,
+    );
+    const materialized = join(manifest.dir, "package.json");
+    if (existsSync(materialized)) {
+      console.log(
+        `note: the package.json beside rho.toml was not read — packing regenerates the projection from rho.toml`,
+      );
+    }
+    process.exit(0);
+  }
+
+  if (cmd === "sync") {
+    // `rho sync` — materialize the publication projection as package.json
+    // beside rho.toml, the generated cache a local package manager or
+    // workspace tool insists on. It is written from rho.toml alone and rho
+    // never reads it back as authority; --check reports drift.
+    const { input, flags } = parseArgs(
+      "sync",
+      args.slice(1),
+      ["--check", "--force"],
+      "accepted flags: --check, --force",
+      [],
+      false,
+      true,
+    );
+    if (input !== "" && !isProjectInput(input)) {
+      console.error(
+        `error: '${input}' is not a project directory or a rho.toml — 'rho sync' materializes a rho project's publication projection (the enclosing project when no argument is given)`,
+      );
+      process.exit(USAGE_EXIT);
+    }
+    const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
+    const projection = withManifestErrors(() => publicationProjectionFor(manifest));
+    const target = join(manifest.dir, "package.json");
+    let onDisk: string | null = null;
+    try {
+      onDisk = readFileSync(target, "utf8");
+    } catch {
+      onDisk = null;
+    }
+    const state = syncState(projection.json, onDisk);
+    if (flags.has("--check")) {
+      if (state === "synced") {
+        console.log(`${displayPath(target)} is in sync with rho.toml's publication projection`);
+        process.exit(0);
+      }
+      if (state === "missing") {
+        console.error(
+          `error: no package.json beside ${displayPath(manifest.filePath)} — run 'rho sync' to materialize the publication projection`,
+        );
+        process.exit(1);
+      }
+      console.error(
+        `error: ${displayPath(target)} has drifted from rho.toml's publication projection — rerun 'rho sync' to rewrite it from rho.toml (the projection is generated, never authored)`,
+      );
+      process.exit(1);
+    }
+    if (state === "synced") {
+      console.log(`${displayPath(target)} is already in sync with rho.toml`);
+      process.exit(0);
+    }
+    if (state === "drift" && !flags.has("--force")) {
+      console.error(
+        `error: ${displayPath(target)} exists and does not match rho.toml's projection — a package.json rho did not generate is an authored JS surface, and 'rho sync' never overwrites one: delete or move it first, or pass --force to treat it as a stale materialized copy and rewrite it from rho.toml`,
+      );
+      process.exit(1);
+    }
+    try {
+      writeFileSync(target, projection.json, "utf8");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write '${displayPath(target)}': ${msg}`);
+      process.exit(1);
+    }
+    console.log(`wrote ${displayPath(target)} (the npm publication projection of rho.toml)`);
+    console.log(
+      `it is a generated cache — edit rho.toml and rerun 'rho sync'; rho never reads it as authority`,
     );
     process.exit(0);
   }

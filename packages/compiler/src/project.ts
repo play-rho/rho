@@ -1390,11 +1390,12 @@ function loadModuleFile(
 
     if (distinct.length > 1) {
       // Two answers read as the classic pair; more name every candidate that
-      // answered, in law order.
+      // answered, in law order. The list is the DISTINCT modules — one file
+      // answering under two candidate spellings is one module, named once.
       const named =
-        answers.length === 2
-          ? `both '${answers[0]!.display}' and '${answers[1]!.display}'`
-          : answers.map((a) => `'${a.display}'`).join(", ");
+        distinct.length === 2
+          ? `both '${distinct[0]!.display}' and '${distinct[1]!.display}'`
+          : distinct.map((a) => `'${a.display}'`).join(", ");
       errorAt(
         state.diagnostics,
         `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}' is ambiguous: it resolves to ${named}; a module binding must resolve to exactly one module`,
@@ -1423,14 +1424,17 @@ function loadModuleFile(
       // path's first segment is worth mentioning by name — a missing module
       // under a declared dependency root is a common manifest-shaped
       // mistake. When no dependency answers to the leading segment at all,
-      // the hint names the declaration law: `name/module` imports route only
-      // through [dependencies], a path inside the project or an installed
-      // npm package — the compiler never fetches one on its own.
+      // the hint is the missing-dependency cure: the route must be declared
+      // in rho.toml's [dependencies] — the table spelling naming an npm
+      // package (the install step named beside it; the compiler never
+      // fetches), the string spelling a local path — and nothing resolves
+      // until both steps happened.
+      const head = decl.path.includes("/") ? decl.path.slice(0, decl.path.indexOf("/")) : "";
       const where =
         dep !== undefined
           ? `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`
-          : decl.path.includes("/")
-            ? `imports resolve against the importing file's directory; '${decl.path.slice(0, decl.path.indexOf("/"))}/...' routes only through [dependencies] — declare '${decl.path.slice(0, decl.path.indexOf("/"))}' with a path inside the project, or { npm = "..." } for an npm-installed package`
+          : head !== ""
+            ? `imports resolve against the importing file's directory; '${head}/...' routes only through [dependencies] — add '${head} = { version = "..." }' (an npm package, then run 'npm install ${head}') or '${head} = "vendor/${head}"' (a local path) to rho.toml's [dependencies]`
             : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,

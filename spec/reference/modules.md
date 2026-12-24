@@ -272,17 +272,29 @@ inside its declaring project — no absolute paths, no
 `..`, not the project directory itself — which points every dependency edge strictly
 down the directory tree and makes the dependency graph acyclic by construction.
 
+A package's rho sources live under one **source root**, `src/` by default; the
+manifest may move it with `[package].source` to another relative directory inside the
+package (`source = "rho"`), and absolute paths or `..` climbs refuse with the pointed
+law. The resolved source root replaces the package root in the import law: the
+project's own bare-name imports answer under it, the executable entry defaults to
+`<source>/main.rho` (`[package].entry` names another file when the layout wants one,
+still manifest-relative), and every route import resolves under the route's
+dependency's source root the same way — so the physical prefix never appears in an
+import path. A layout that keeps its sources at the package root says so
+(`source = "."`); a dependency that carries no `rho.toml` is not a rho package and its
+files are their own declaration — its route imports answer at its root.
+
 The law:
 
 - An import names the dependency explicitly as its **first path segment**:
-  `import "geom/vec";` resolves `vec.rho` under the dependency's root, and the
+  `import "geom/vec";` resolves `vec.rho` under the dependency's source root, and the
   file's stem (`vec`) is the module name as always. A bare `import "vec";` never
   reaches into a dependency.
 - The candidates are, in law order: the importing file's directory first (then the
-  enclosing package's root, when one is in play), then the root of the package the
-  importing file itself lives in (the dependency whose root prefixes its path — a
-  package's own nested files reach their siblings by bare name), then the named
-  dependency's root; at
+  enclosing package's source root, when one is in play), then the source root of the
+  package the importing file itself lives in (the dependency whose root prefixes its
+  path — a package's own nested files reach their siblings by bare name), then the
+  named dependency's source root; at
   each location the file module `x.rho` answers before the directory module
   `x/mod.rho`. An import **more than one** candidate could answer is a compile error
   naming them all — a module binding must resolve to exactly one module.
@@ -306,35 +318,69 @@ The law:
 
 ### npm dependencies
 
-A dependency declared with the inline-table spelling is an npm package the project
-installed:
+A dependency declared with an inline table names the npm package its route imports
+resolve through. The route and the npm identity are one under the `{ npm = "..." }`
+spelling, and decoupled under the route/package grammar:
 
 ```toml
 [dependencies]
-words = { npm = "^4.0.0" }
+std = { package = "@play-rho/std", version = "^0.1.0" }
+graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
+words = { version = "^4.0.0" }   # the package defaults to the route
+geom = "vendor/geom"             # a local path, the previous section
 ```
 
-Installing is npm's job — `npm install words` lays the package's `.rho` sources under
-`node_modules`, and the compiler never fetches. A project whose declared npm
-dependency is not installed fails with a manifest error naming that command, and the
-range string is the author's note: npm's package.json pins the truth, so the compiler
-accepts any non-empty range and resolves none of their grammar.
+`package` decouples the route from the npm identity, so a custom std is
+`std = { package = "@alice/rho-std", version = "^1.0.0" }` with no alias tricks; a
+route is a plain name, and a scoped key with the route/package grammar refuses with
+the `package =` fix. `version` is the npm range the author writes, carried verbatim —
+rho never resolves or satisfies semver. Installing is npm's job — `npm install <the
+package>` lays the package's sources under `node_modules` — and a project whose
+declared npm dependency is not installed fails with a manifest error naming that
+command. The resolver locates the installed package by its actual name through the
+declaring project's Node tree — the nearest `node_modules/<name>` walking up,
+hoisted or nested, a nested install shadowing a hoisted one.
+
+One real package has one canonical identity: when several routes map to one package,
+their ranges must agree, or the publication projection refuses naming the routes,
+the package and the disagreeing ranges.
 
 The convention a rho npm package follows is the simplest one that mirrors how
-JavaScript imports resolve: **the package ships `.rho` files under its package
-root**. `import "words/case";` resolves `node_modules/words/case.rho`, and
-subdirectories give qualified sub-imports — `import "pkg/sub/mod";` finds
-`node_modules/pkg/sub/mod.rho`. No manifest key declares anything: the files are the
-declaration. (A compiled rho package — the `rho build --lib` artifact set, its
-package.json carrying a `rho` field that names the module — is the other kind of npm
-rho package: it serves JavaScript consumers through its glue, not rho sources through
-the compiler.)
+JavaScript imports resolve. A package that carries **rho.toml** is a rho package: its
+identity, its source root and its own `[dependencies]` live there, and its route
+imports answer under the source root the same way the previous section states. A
+directory that carries no `rho.toml` keeps the one-law-for-all npm shape: **the
+package ships `.rho` files under its package root**, `import "words/case";` resolves
+`node_modules/words/case.rho`, and subdirectories give qualified sub-imports —
+`import "pkg/sub/mod";` finds `node_modules/pkg/sub/mod.rho`. No manifest key
+declares anything: the files are the declaration. (A compiled rho package — the
+`rho build --lib` artifact set, its package.json carrying a `rho` field that names
+the module — is the other kind of npm rho package: it serves JavaScript consumers
+through its glue, not rho sources through the compiler.)
+
+**rho.toml is the authoring manifest; `package.json` is its npm publication
+projection.** For a pure rho package the projection is generated, never authored:
+`rho pack` regenerates `package.json` from `rho.toml` into the staging directory —
+identity and version, `dependencies` keyed by the actual npm package names with the
+author's ranges (a vendored path target inside the package rides as `file:<path>`,
+and a target outside the package refuses), `files` carrying `rho.toml`, the
+configured source tree, the vendored targets, README and LICENSE — with no `.rho`
+export wildcard and no toolchain marker. npm and pnpm read that generated artifact;
+rho's compiler, resolver and commands never read a `package.json` to decide rho
+identity, routes or dependencies. When a local package manager or workspace tool
+insists on a manifest on disk, `rho sync` materializes the same projection as a
+generated cache beside `rho.toml` — overwritten from `rho.toml` on request,
+`rho sync --check` reporting drift — and packing ignores any materialized copy and
+regenerates from `rho.toml`, so the projection is never a second place to author or
+resolve dependencies: bump `rho.toml`, regenerate.
 
 The resolution law is the walk Node itself uses: the nearest
 `node_modules/<name>` walking up from the declaring project's directory answers, so a
 project shadows anything a parent workspace installed, and a nested install shadows a
-flat one. An npm dependency may carry its own `rho.toml`; its table — path and npm
-entries alike — routes its own files' imports, transitively. Where a path dependency
+flat one. An npm dependency may carry its own `rho.toml`; its table — path, npm and
+route/package entries alike — routes its own files' imports, transitively, each
+package seeing only its own table (a transitive package cannot see the root's
+routes). Where a path dependency
 must stay strictly inside its declaring project, an npm dependency legitimately
 escapes it — npm decides where node_modules sits, inside the project or in a parent —
 but npm's tree still points strictly down, so the dependency graph stays acyclic, and

@@ -1,6 +1,9 @@
 [package]
 name = "binlib"
 version = "0.1.0"
+# The modules sit at the package root (the vendored layout this pair keeps),
+# so the source root is the package itself rather than the src/ default.
+source = "."
 
 # The library of the binstore pair: a fixed-width record store over one
 # `Bytes` buffer. Its `pub fn`s are the exports a `rho build --lib` would

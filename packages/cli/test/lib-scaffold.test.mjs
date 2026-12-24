@@ -277,7 +277,7 @@ describe("the library scaffold's files", () => {
       // under vendor/, the dependency named, the fence saved and run.
       assert.equal(
         rhoFences[2],
-        ['import "sample/src/sample";', "", "fn main() -> i32 {", '  println(sample.greet("rho"));', "  0", "}"].join("\n"),
+        ['import "sample/sample";', "", "fn main() -> i32 {", '  println(sample.greet("rho"));', "  0", "}"].join("\n"),
       );
       const vendored = join(dir, "rhoconsumer");
       mkdirSync(join(vendored, "vendor", "sample"), { recursive: true });

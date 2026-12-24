@@ -43,7 +43,7 @@
 
 import { readFileSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import {
   compileProject,
   FunctionReuseCache,
@@ -121,15 +121,23 @@ function displayPath(cwd: string, path: string): string {
 
 /**
  * The disk resolver the watch compiles with: an import path as written,
- * resolved against the importing file's directory; returns the file's source
- * or null when it cannot be read. (The same resolver `rho run` compiles
- * with.)
+ * resolved against the importing file's directory; a rooted spelling (a
+ * scope or dependency root's joined display, absolute or `./`-prefixed)
+ * reads as-is. The answer is LOCATED — the display is the resolved path the
+ * host read, so one file answering under two candidate spellings (the
+ * as-written climb and the scope root's join) is the one module it is. (The
+ * same resolver `rho run` compiles with.)
  */
 function diskResolver(cwd: string): NonNullable<ProjectOptions["resolve"]> {
   return (path, importingFile) => {
     const baseDir = dirname(resolve(importingFile === "<root>" ? cwd : importingFile));
+    const rooted = isAbsolute(path) || path.startsWith("./");
+    const candidate = rooted ? path : resolve(baseDir, path);
     try {
-      return readFileSync(resolve(baseDir, path), "utf8");
+      return {
+        source: readFileSync(candidate, "utf8"),
+        display: candidate.split(sep).join("/"),
+      };
     } catch {
       return null;
     }

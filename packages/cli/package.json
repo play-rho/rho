@@ -74,6 +74,7 @@
   ],
   "dependencies": {
     "@play-rho/compiler": "workspace:^",
+    "@play-rho/resolver": "workspace:^",
     "@play-rho/runtime": "workspace:^",
     "typescript": "^5.8.0"
   },

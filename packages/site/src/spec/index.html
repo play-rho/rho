@@ -70,6 +70,7 @@
             <ol>
               <li><a href="#imports">Imports and multi-file programs</a></li>
               <li><a href="#dependencies">Path dependencies</a></li>
+              <li><a href="#npm-dependencies">npm dependencies and the npm projection</a></li>
               <li><a href="#tests">Tests</a></li>
               <li><a href="#doc">Documentation</a></li>
             </ol>
@@ -2454,13 +2455,27 @@ geom = "vendor/geom"</code></pre>
             which points every dependency edge strictly down the directory tree and makes the
             dependency graph acyclic by construction.
           </p>
+          <p>
+            A package's rho sources live under one <strong>source root</strong>, <code>src/</code> by
+            default; the manifest may move it with <code>[package].source</code> to another relative
+            directory inside the package, and absolute paths or <code>..</code> climbs refuse with the
+            pointed law. The resolved source root replaces the package root in the import law: the
+            project's own bare-name imports answer under it, the executable entry defaults to
+            <code>&lt;source&gt;/main.rho</code> (<code>[package].entry</code> names another file when
+            the layout wants one, still manifest-relative), and every route import resolves under
+            the route's dependency's source root the same way — the physical prefix never appears
+            in an import path. A layout that keeps its sources at the package root says so
+            (<code>source = "."</code>); a dependency that carries no <code>rho.toml</code> is not a
+            rho package and its files are their own declaration — its route imports answer at its
+            root.
+          </p>
           <p>The law:</p>
           <ul class="spec-list">
             <li>
               An import names the dependency explicitly as its <strong>first path
               segment</strong>: <code>import "geom/vec";</code> resolves <code>vec.rho</code>
-              under the dependency's root, and the file's stem (<code>vec</code>) is the module
-              name as always. A bare <code>import "vec";</code> never reaches into a
+              under the dependency's source root, and the file's stem (<code>vec</code>) is the
+              module name as always. A bare <code>import "vec";</code> never reaches into a
               dependency.
             </li>
             <li>
@@ -2496,6 +2511,59 @@ geom = "vendor/geom"</code></pre>
               resolution and no lockfile, and no version keys to pin.
             </li>
           </ul>
+          <h3 id="npm-dependencies">npm dependencies and the npm projection</h3>
+          <p>
+            A dependency declared with an inline table names the npm package its route imports
+            resolve through. The route and the npm identity are one under the
+            <code>{ npm = "..." }</code> spelling, and decoupled under the route/package grammar:
+          </p>
+          <figure class="code-card" data-static="a manifest is project config, not a rho program">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho.toml</span>
+            </figcaption>
+            <pre class="code"><code>[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
+words = { version = "^4.0.0" }   # the package defaults to the route
+geom = "vendor/geom"             # a local path</code></pre>
+          </figure>
+          <p>
+            <code>package</code> decouples the route from the npm identity, so a custom std is
+            <code>std = { package = "@alice/rho-std", version = "^1.0.0" }</code> with no alias
+            tricks; a route is a plain name, and a scoped key with the route/package grammar
+            refuses with the <code>package =</code> fix. <code>version</code> is the npm range the
+            author writes, carried verbatim — rho never resolves or satisfies semver. Installing
+            is npm's job — <code>npm install &lt;the package&gt;</code> lays the package's sources
+            under <code>node_modules</code> — and a declared-but-uninstalled dependency fails with
+            a manifest error naming that command. The resolver locates the installed package by
+            its actual name through the declaring project's Node tree — the nearest
+            <code>node_modules/&lt;name&gt;</code> walking up, hoisted or nested, a nested install
+            shadowing a hoisted one. One real package has one canonical identity: when several
+            routes map to one package, their ranges must agree, or the publication projection
+            refuses naming the routes, the package and the disagreeing ranges.
+          </p>
+          <p>
+            A package that carries <code>rho.toml</code> is a rho package: its identity, its
+            source root and its own <code>[dependencies]</code> live there. A directory without
+            one keeps the npm shape the files spell — <code>import "words/case";</code> resolves
+            <code>node_modules/words/case.rho</code>, subdirectories give qualified sub-imports.
+            For a pure rho package, <strong><code>package.json</code> is the npm publication
+            projection of <code>rho.toml</code>, generated and never authored</strong>:
+            <code>rho pack</code> regenerates it from <code>rho.toml</code> into staging — identity
+            and version, <code>dependencies</code> keyed by the actual npm package names with the
+            author's ranges (a vendored path target inside the package rides as
+            <code>file:&lt;path&gt;</code>, and a target outside the package refuses),
+            <code>files</code> carrying <code>rho.toml</code>, the source tree, the vendored
+            targets, README and LICENSE — with no <code>.rho</code> export wildcard and no
+            toolchain marker. rho's compiler, resolver and commands never read a
+            <code>package.json</code> to decide rho identity, routes or dependencies. When a local
+            package manager insists on a manifest on disk, <code>rho sync</code> materializes the
+            same projection as a generated cache beside <code>rho.toml</code> — overwritten from
+            <code>rho.toml</code> on request, <code>rho sync --check</code> reporting drift — and
+            packing ignores any materialized copy and regenerates from <code>rho.toml</code>: the
+            projection is never a second place to author or resolve dependencies.
+          </p>
           <p>
             Runtime failures have fixed shapes. A division or modulo by zero traps at run time, a
             source-level <code>+</code>, <code>-</code> or <code>*</code> on <code>i32</code>/
