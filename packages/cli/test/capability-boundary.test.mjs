@@ -34,6 +34,9 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const REPO_STD = fileURLToPath(new URL("../../../std/", import.meta.url));
+// The copied units' keep home: the canonical package's lint-keeps.toml (the
+// root std tree's own file holds only the test drivers' keeps).
+const REPO_STD_KEEPS = fileURLToPath(new URL("../../../packages/std/lint-keeps.toml", import.meta.url));
 
 /** Run the CLI from inside `dir`, so manifest discovery and search see that tree. */
 function rhoIn(dir, ...args) {
@@ -82,22 +85,21 @@ function vendorStd(projectDir, route) {
     if (statSync(src).isDirectory()) {
       if (entry === "tests") continue;
       cpSync(src, join(out, entry), { recursive: true });
-    } else if (entry === "lint-keeps.toml") {
-      // The keep file rides the tree: the keeps are the copied units' own
-      // deliberate findings, so the copied tree answers the same gate. The
-      // tests' entries stay behind with the tests themselves (the repo-side
-      // drivers are not library units — the same law copy-std keeps).
-      const blocks = readFileSync(src, "utf8").split("\n[keep.");
-      const head = blocks.shift() ?? "";
-      const kept = blocks.filter(
-        (block) => !block.includes('\npath = "tests/'),
-      );
-      const keeps = [head, ...kept.map((block) => `[keep.${block}`)].join("\n");
-      writeFileSync(join(out, entry), keeps);
     } else if (entry.endsWith(".rho")) {
       cpSync(src, join(out, entry));
     }
   }
+  // The keep file rides the tree: the keeps are the copied units' own
+  // deliberate findings, so the copied tree answers the same gate. The
+  // units' keeps live in the canonical package's keep home (its paths
+  // spell the source root); the vendored tree is flat, so the src/
+  // prefix comes off each path. The drivers' keeps stay behind with the
+  // tests themselves (the repo-side drivers are not library units — the
+  // same law copy-std keeps).
+  writeFileSync(
+    join(out, "lint-keeps.toml"),
+    readFileSync(REPO_STD_KEEPS, "utf8").replaceAll('path = "src/', 'path = "'),
+  );
   const rewrite = (file) => {
     const text = readFileSync(file, "utf8");
     // The package-internal spellings become the manifest-less dependency's
