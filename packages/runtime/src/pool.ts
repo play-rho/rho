@@ -270,8 +270,8 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           // A function import: one type-index LEB.
           if (u32() === undefined) return undefined;
         } else if (kind === 0x01) {
-          // A table import: element-type byte, limits, and an init LEB
-          // when the limits carry a maximum.
+          // A table import: the element-type byte, then the limits (the
+          // initial page count, and the maximum when the limits carry it).
           const tflags = wasm[p++];
           if (tflags === undefined) return undefined;
           if (u32() === undefined) return undefined;

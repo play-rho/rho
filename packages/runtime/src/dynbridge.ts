@@ -10,7 +10,7 @@
  *   `dynamic.json()` door stores. The law is JSON.stringify's own face,
  *   with two pinned edges: a value stringify DECLINES (a function, a
  *   symbol, `undefined` at the top — it answers `undefined` instead of a
- *   string) spells as its typeof in parentheses — `"((function))"`-shaped,
+ *   string) spells as its typeof in parentheses — `"(function)"`-shaped,
  *   bounded, no source text and no host detail beyond the word — and a
  *   value stringify REFUSES (a cycle, a BigInt) raises the host's own
  *   TypeError uncaptured: the door has no Err arm to build and the module
