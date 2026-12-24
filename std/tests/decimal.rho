@@ -87,7 +87,7 @@ fn main() -> i32 {
   let a = decimal.fromString("0.1").0;
   let b = decimal.fromString("0.2").0;
   let c = decimal.fromString("0.3").0;
-  println("law01=" + decimal.toDecimalString(a + b));
+  println("law01=" + (a + b).toDecimalString());
   println("law02=" + "${a + b == c}");
   // The round trip is a fixed point: spelling in, spelling out, scale kept.
   let mut rtAll = true;
@@ -102,283 +102,177 @@ fn main() -> i32 {
   spellings.push("12345678901234567890.123456789");
   for si in 0..spellings.len() {
     let d = decimal.fromString(spellings[si]).0;
-    let back = decimal.fromString(decimal.toDecimalString(d)).0;
+    let back = decimal.fromString(d.toDecimalString()).0;
     if !(back == d) {
       rtAll = false;
     }
-    if decimal.toDecimalString(back) != spellings[si] {
+    if back.toDecimalString() != spellings[si] {
       rtAll = false;
     }
   }
   println("law03=" + "${rtAll}");
-  println("law04=" + decimal.toDecimalString(decimal.fromString("0.10").0));
+  println("law04=" + decimal.fromString("0.10").0.toDecimalString());
 
   // -------------------------------------------------------- constructors
-  println("ctor01=" + decimal.toDecimalString(decimal.fromI64(0)));
-  println("ctor02=" + decimal.toDecimalString(decimal.fromI64(-9223372036854775807i64 - 1)));
-  println("ctor03=" + decimal.toDecimalString(decimal.fromI64(9223372036854775807i64)));
-  println("ctor04=" + decimal.toDecimalString(decimal.fromI64Scaled(12345, 2)));
-  println("ctor05=" + decimal.toDecimalString(decimal.fromI64Scaled(-1, 18)));
-  println("ctor06=" + decimal.toDecimalString(decimal.fromI64Scaled(5, 25)));
-  println("ctor07=" + decimal.toDecimalString(decimal.fromI64Scaled(9223372036854775807i64, 18)));
+  println("ctor01=" + decimal.fromI64(0).toDecimalString());
+  println("ctor02=" + decimal.fromI64(-9223372036854775807i64 - 1).toDecimalString());
+  println("ctor03=" + decimal.fromI64(9223372036854775807i64).toDecimalString());
+  println("ctor04=" + decimal.fromI64Scaled(12345, 2).toDecimalString());
+  println("ctor05=" + decimal.fromI64Scaled(-1, 18).toDecimalString());
+  println("ctor06=" + decimal.fromI64Scaled(5, 25).toDecimalString());
+  println("ctor07=" + decimal.fromI64Scaled(9223372036854775807i64, 18).toDecimalString());
 
   // ------------------------------------------------- mixed-scale arithmetic
   println(
-    "op01=" +
-      decimal.toDecimalString(
-        decimal.add(decimal.fromString("1.10").0, decimal.fromString("0.3").0),
-      ),
+    "op01=" + decimal.fromString("1.10").0.add(decimal.fromString("0.3").0).toDecimalString(),
   );
   println(
-    "op02=" +
-      decimal.toDecimalString(
-        decimal.sub(decimal.fromString("1.10").0, decimal.fromString("0.3").0),
-      ),
+    "op02=" + decimal.fromString("1.10").0.sub(decimal.fromString("0.3").0).toDecimalString(),
   );
   println(
-    "op03=" +
-      decimal.toDecimalString(
-        decimal.sub(decimal.fromString("0.3").0, decimal.fromString("1.10").0),
-      ),
+    "op03=" + decimal.fromString("0.3").0.sub(decimal.fromString("1.10").0).toDecimalString(),
   );
   println(
-    "op04=" +
-      decimal.toDecimalString(
-        decimal.add(decimal.fromString("1.5").0, decimal.fromString("-1.5").0),
-      ),
+    "op04=" + decimal.fromString("1.5").0.add(decimal.fromString("-1.5").0).toDecimalString(),
   );
   println(
-    "op05=" +
-      decimal.toDecimalString(
-        decimal.mul(decimal.fromString("19.99").0, decimal.fromString("1.0825").0),
-      ),
+    "op05=" + decimal.fromString("19.99").0.mul(decimal.fromString("1.0825").0).toDecimalString(),
   );
+  println("op06=" + decimal.fromString("-2.50").0.mul(decimal.fromString("4").0).toDecimalString());
   println(
-    "op06=" +
-      decimal.toDecimalString(
-        decimal.mul(decimal.fromString("-2.50").0, decimal.fromString("4").0),
-      ),
+    "op07=" + decimal.fromString("-2.50").0.mul(decimal.fromString("-4").0).toDecimalString(),
   );
-  println(
-    "op07=" +
-      decimal.toDecimalString(
-        decimal.mul(decimal.fromString("-2.50").0, decimal.fromString("-4").0),
-      ),
-  );
-  println(
-    "op08=" +
-      decimal.toDecimalString(decimal.mul(decimal.fromI64Scaled(105, 2), decimal.fromI64(3))),
-  );
+  println("op08=" + decimal.fromI64Scaled(105, 2).mul(decimal.fromI64(3)).toDecimalString());
   println(
     "op09=" +
-      decimal.toDecimalString(
-        decimal.add(
-          decimal.fromString("0.000000000000000001").0,
-          decimal.fromString("99999999999999999999999999999999999999").0,
-        ),
+      decimal.fromString("0.000000000000000001").0.add(decimal.fromString("99999999999999999999999999999999999999").0).toDecimalString(
       ),
   );
   println(
     "op10=" +
-      decimal.toDecimalString(
-        decimal.sub(
-          decimal.fromString("170141183460469231731687303715884105727").0,
-          decimal.fromString("0.5").0,
-        ),
+      decimal.fromString("170141183460469231731687303715884105727").0.sub(decimal.fromString("0.5").0).toDecimalString(
       ),
   );
 
   // --------------------------------------------- the two modes at the ties
   println(
     "tie01=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(10), decimal.fromI64(4), 0, decimal.Round.HalfAway),
-      ),
+      decimal.fromI64(10).div(decimal.fromI64(4), 0, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
     "tie02=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(10), decimal.fromI64(4), 0, decimal.Round.Banker),
-      ),
+      decimal.fromI64(10).div(decimal.fromI64(4), 0, decimal.Round.Banker).toDecimalString(),
   );
   println(
     "tie03=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.HalfAway),
-      ),
+      decimal.fromI64(1).div(decimal.fromI64(8), 2, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
     "tie04=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.Banker),
-      ),
+      decimal.fromI64(1).div(decimal.fromI64(8), 2, decimal.Round.Banker).toDecimalString(),
   );
   println(
     "tie05=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(1), decimal.fromI64(4), 1, decimal.Round.HalfAway),
-      ),
+      decimal.fromI64(1).div(decimal.fromI64(4), 1, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
     "tie06=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(1), decimal.fromI64(4), 1, decimal.Round.Banker),
-      ),
+      decimal.fromI64(1).div(decimal.fromI64(4), 1, decimal.Round.Banker).toDecimalString(),
   );
   println(
     "tie07=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromString("-1.5").0, decimal.fromI64(1), 0, decimal.Round.HalfAway),
+      decimal.fromString("-1.5").0.div(decimal.fromI64(1), 0, decimal.Round.HalfAway).toDecimalString(
       ),
   );
   println(
     "tie08=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromString("-1.5").0, decimal.fromI64(1), 0, decimal.Round.Banker),
+      decimal.fromString("-1.5").0.div(decimal.fromI64(1), 0, decimal.Round.Banker).toDecimalString(
       ),
   );
   println(
     "tie09=" +
-      decimal.toDecimalString(
-        decimal.div(
-          decimal.fromString("1.005").0,
-          decimal.fromString("1000").0,
-          6,
-          decimal.Round.HalfAway,
-        ),
+      decimal.fromString("1.005").0.div(decimal.fromString("1000").0, 6, decimal.Round.HalfAway).toDecimalString(
       ),
   );
   println(
-    "tie10=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("2.5").0, 0, decimal.Round.Banker),
-      ),
+    "tie10=" + decimal.fromString("2.5").0.quantize(0, decimal.Round.Banker).toDecimalString(),
   );
   println(
-    "tie11=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("3.5").0, 0, decimal.Round.Banker),
-      ),
+    "tie11=" + decimal.fromString("3.5").0.quantize(0, decimal.Round.Banker).toDecimalString(),
   );
   println(
-    "tie12=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("-2.5").0, 0, decimal.Round.Banker),
-      ),
+    "tie12=" + decimal.fromString("-2.5").0.quantize(0, decimal.Round.Banker).toDecimalString(),
   );
   println(
-    "tie13=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("0.0005").0, 3, decimal.Round.Banker),
-      ),
+    "tie13=" + decimal.fromString("0.0005").0.quantize(3, decimal.Round.Banker).toDecimalString(),
   );
   println(
-    "tie14=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("0.0015").0, 3, decimal.Round.Banker),
-      ),
+    "tie14=" + decimal.fromString("0.0015").0.quantize(3, decimal.Round.Banker).toDecimalString(),
   );
 
   // -------------------------------------------- quantize, trunc and round
+  println("qt01=" + decimal.fromI64(3).quantize(2, decimal.Round.HalfAway).toDecimalString());
   println(
-    "qt01=" +
-      decimal.toDecimalString(decimal.quantize(decimal.fromI64(3), 2, decimal.Round.HalfAway)),
+    "qt02=" + decimal.fromString("1.23456").0.quantize(2, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
-    "qt02=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("1.23456").0, 2, decimal.Round.HalfAway),
-      ),
-  );
-  println(
-    "qt03=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("1.235").0, 2, decimal.Round.Banker),
-      ),
+    "qt03=" + decimal.fromString("1.235").0.quantize(2, decimal.Round.Banker).toDecimalString(),
   );
   println(
     "qt04=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("-1.23456").0, 2, decimal.Round.HalfAway),
-      ),
+      decimal.fromString("-1.23456").0.quantize(2, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
     "qt05=" +
-      decimal.toDecimalString(
-        decimal.quantize(decimal.fromString("12.345678901234567890").0, 18, decimal.Round.HalfAway),
+      decimal.fromString("12.345678901234567890").0.quantize(18, decimal.Round.HalfAway).toDecimalString(
       ),
   );
-  println("tr01=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("-1.9").0)));
-  println("tr02=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("1.9").0)));
-  println("tr03=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("0.99").0)));
-  println("tr04=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("-0.99").0)));
-  println("tr05=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("12").0)));
-  println(
-    "rd01=" +
-      decimal.toDecimalString(decimal.round(decimal.fromString("0.5").0, decimal.Round.HalfAway)),
-  );
-  println(
-    "rd02=" +
-      decimal.toDecimalString(decimal.round(decimal.fromString("0.5").0, decimal.Round.Banker)),
-  );
-  println(
-    "rd03=" +
-      decimal.toDecimalString(decimal.round(decimal.fromString("1.5").0, decimal.Round.Banker)),
-  );
-  println(
-    "rd04=" +
-      decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, decimal.Round.HalfAway)),
-  );
-  println(
-    "rd05=" +
-      decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, decimal.Round.Banker)),
-  );
+  println("tr01=" + decimal.fromString("-1.9").0.trunc().toDecimalString());
+  println("tr02=" + decimal.fromString("1.9").0.trunc().toDecimalString());
+  println("tr03=" + decimal.fromString("0.99").0.trunc().toDecimalString());
+  println("tr04=" + decimal.fromString("-0.99").0.trunc().toDecimalString());
+  println("tr05=" + decimal.fromString("12").0.trunc().toDecimalString());
+  println("rd01=" + decimal.fromString("0.5").0.round(decimal.Round.HalfAway).toDecimalString());
+  println("rd02=" + decimal.fromString("0.5").0.round(decimal.Round.Banker).toDecimalString());
+  println("rd03=" + decimal.fromString("1.5").0.round(decimal.Round.Banker).toDecimalString());
+  println("rd04=" + decimal.fromString("-0.5").0.round(decimal.Round.HalfAway).toDecimalString());
+  println("rd05=" + decimal.fromString("-0.5").0.round(decimal.Round.Banker).toDecimalString());
 
   // ------------------------------------------------------------- compare
-  println(
-    "cmp01=" + "${decimal.compare(decimal.fromString("0.10").0, decimal.fromString("0.1").0)}",
-  );
-  println(
-    "cmp02=" + "${decimal.compare(decimal.fromString("0.1").0, decimal.fromString("0.2").0)}",
-  );
-  println(
-    "cmp03=" + "${decimal.compare(decimal.fromString("-0.2").0, decimal.fromString("0.1").0)}",
-  );
-  println("cmp04=" + "${decimal.compare(decimal.fromString("-2").0, decimal.fromString("-1").0)}");
+  println("cmp01=" + "${decimal.fromString("0.10").0.compare(decimal.fromString("0.1").0)}");
+  println("cmp02=" + "${decimal.fromString("0.1").0.compare(decimal.fromString("0.2").0)}");
+  println("cmp03=" + "${decimal.fromString("-0.2").0.compare(decimal.fromString("0.1").0)}");
+  println("cmp04=" + "${decimal.fromString("-2").0.compare(decimal.fromString("-1").0)}");
   println(
     "cmp05=" +
-      "${decimal.compare(decimal.fromString("1").0, decimal.fromString("0.999999999999999999999999999999999999999").0)}",
+      "${decimal.fromString("1").0.compare(decimal.fromString("0.999999999999999999999999999999999999999").0)}",
   );
-  println(
-    "cmp06=" + "${decimal.compare(decimal.fromString("0").0, decimal.fromString("-0.00").0)}",
-  );
+  println("cmp06=" + "${decimal.fromString("0").0.compare(decimal.fromString("-0.00").0)}");
   println(
     "cmp07=" +
-      "${decimal.compare(decimal.fromString("2").0, decimal.fromString("1.999999999999999999999999999999999999999").0)}",
+      "${decimal.fromString("2").0.compare(decimal.fromString("1.999999999999999999999999999999999999999").0)}",
   );
   println("cmp08=" + "${decimal.fromString("1.0").0 == decimal.fromString("1.00").0}");
 
   // -------------------------------------------------- fmtParts and toF64
-  let p1 = decimal.fmtParts(decimal.fromString("-1234567.50").0, true);
+  let p1 = decimal.fromString("-1234567.50").0.fmtParts(true);
   println("fp01=${p1.0}|${p1.1}|${p1.2}");
-  let p2 = decimal.fmtParts(decimal.fromString("42.00").0, true);
+  let p2 = decimal.fromString("42.00").0.fmtParts(true);
   println("fp02=${p2.0}|${p2.1}|${p2.2}");
-  let p3 = decimal.fmtParts(decimal.fromString("1234567.5").0, false);
+  let p3 = decimal.fromString("1234567.5").0.fmtParts(false);
   println("fp03=${p3.0}|${p3.1}|${p3.2}");
-  let p4 = decimal.fmtParts(decimal.fromString("0.00").0, true);
+  let p4 = decimal.fromString("0.00").0.fmtParts(true);
   println("fp04=${p4.0}|${p4.1}|${p4.2}");
-  let p5 = decimal.fmtParts(decimal.fromString("-5").0, true);
+  let p5 = decimal.fromString("-5").0.fmtParts(true);
   println("fp05=${p5.0}|${p5.1}|${p5.2}");
-  println("f6401=" + "${decimal.toF64(decimal.fromString("0.1").0)}");
-  println("f6402=" + "${decimal.toF64(decimal.fromString("0.2").0)}");
-  println("f6403=" + "${decimal.toF64(decimal.fromString("-12.75").0)}");
-  println("f6404=" + "${decimal.toF64(decimal.fromString("1000000000000000000000000000000").0)}");
-  println("f6405=" + "${decimal.toF64(decimal.fromString("0.000000000000000001").0)}");
-  println(
-    "f6406=" + "${decimal.toF64(decimal.fromString("170141183460469231731687303715884105727").0)}",
-  );
-  println("f6407=" + "${decimal.toF64(decimal.fromString("1.5").0) == 1.5}");
-  println("f6408=" + "${decimal.toF64(decimal.fromString("0.3").0) == 0.1 + 0.2}");
+  println("f6401=" + "${decimal.fromString("0.1").0.toF64()}");
+  println("f6402=" + "${decimal.fromString("0.2").0.toF64()}");
+  println("f6403=" + "${decimal.fromString("-12.75").0.toF64()}");
+  println("f6404=" + "${decimal.fromString("1000000000000000000000000000000").0.toF64()}");
+  println("f6405=" + "${decimal.fromString("0.000000000000000001").0.toF64()}");
+  println("f6406=" + "${decimal.fromString("170141183460469231731687303715884105727").0.toF64()}");
+  println("f6407=" + "${decimal.fromString("1.5").0.toF64() == 1.5}");
+  println("f6408=" + "${decimal.fromString("0.3").0.toF64() == 0.1 + 0.2}");
 
   // ---------------------------------------------------------- the refusals
   let r1 = decimal.fromString("");
@@ -409,60 +303,42 @@ fn main() -> i32 {
   let e12 = decimal.fromString("0.200000000000000000000000000000000000000009").1.unwrap();
   println("err12=${e12.msg}@${e12.pos}");
   // Accepts the strict grammar spelled every legal way.
-  println("ok01=" + decimal.toDecimalString(decimal.fromString("+7.25").0));
-  println("ok02=" + decimal.toDecimalString(decimal.fromString("007").0));
-  println("ok03=" + decimal.toDecimalString(decimal.fromString("-0.030").0));
-  println("ok04=" + decimal.toDecimalString(decimal.fromString("0.000000000000000000").0));
+  println("ok01=" + decimal.fromString("+7.25").0.toDecimalString());
+  println("ok02=" + decimal.fromString("007").0.toDecimalString());
+  println("ok03=" + decimal.fromString("-0.030").0.toDecimalString());
+  println("ok04=" + decimal.fromString("0.000000000000000000").0.toDecimalString());
   println(
-    "ok05=" +
-      decimal.toDecimalString(decimal.fromString("100000000000000000000000000000000000009").0),
+    "ok05=" + decimal.fromString("100000000000000000000000000000000000009").0.toDecimalString(),
   );
 
   // -------------------------------------------------- the overflow corners
   let mx = decimal.fromString("170141183460469231731687303715884105727").0;
   let one = decimal.fromI64(1);
-  println("sat01=" + decimal.toDecimalString(decimal.add(mx, one)));
-  println("sat02=" + decimal.toDecimalString(decimal.sub(one, mx)));
-  println(
-    "sat03=" + decimal.toDecimalString(decimal.add(decimal.sub(decimal.fromI64(0), mx), one)),
-  );
-  println(
-    "sat04=" +
-      decimal.toDecimalString(decimal.div(mx, decimal.fromI64(0), 2, decimal.Round.HalfAway)),
-  );
+  println("sat01=" + mx.add(one).toDecimalString());
+  println("sat02=" + one.sub(mx).toDecimalString());
+  println("sat03=" + decimal.fromI64(0).sub(mx).add(one).toDecimalString());
+  println("sat04=" + mx.div(decimal.fromI64(0), 2, decimal.Round.HalfAway).toDecimalString());
   println(
     "sat05=" +
-      decimal.toDecimalString(
-        decimal.div(decimal.fromI64(0), decimal.fromI64(0), 2, decimal.Round.HalfAway),
-      ),
+      decimal.fromI64(0).div(decimal.fromI64(0), 2, decimal.Round.HalfAway).toDecimalString(),
   );
   println(
     "sat06=" +
-      decimal.toDecimalString(
-        decimal.div(
-          decimal.sub(decimal.fromI64(0), mx),
-          decimal.fromI64(0),
-          0,
-          decimal.Round.HalfAway,
-        ),
+      decimal.fromI64(0).sub(mx).div(decimal.fromI64(0), 0, decimal.Round.HalfAway).toDecimalString(
       ),
   );
   // Trailing zeros pay the fare: the scale drops, the value stays exact.
   let wide = decimal.fromString("860000000000000000000000000000000000.00").0;
-  println("sat07=" + decimal.toDecimalString(decimal.add(wide, wide)));
+  println("sat07=" + wide.add(wide).toDecimalString());
   // mul's scale composition past 18 truncates the sub-resolution digits.
   let na = decimal.fromString("1.000000000000000001").0;
   let nb = decimal.fromString("3.000000000000000002").0;
-  println("sat08=" + decimal.toDecimalString(decimal.mul(na, nb)));
+  println("sat08=" + na.mul(nb).toDecimalString());
   let x = decimal.fromString("99999999999999999999.999999999999999999").0;
-  println("sat09=" + decimal.toDecimalString(decimal.mul(x, x)));
+  println("sat09=" + x.mul(x).toDecimalString());
   println(
     "sat10=" +
-      decimal.toDecimalString(
-        decimal.mul(
-          decimal.fromString("0.999999999999999999").0,
-          decimal.fromString("0.999999999999999999").0,
-        ),
+      decimal.fromString("0.999999999999999999").0.mul(decimal.fromString("0.999999999999999999").0).toDecimalString(
       ),
   );
 
@@ -476,30 +352,26 @@ fn main() -> i32 {
     let rb = randDec(seed);
     seed = rb.0;
     let bv = rb.1;
-    println("g${at}a=" + decimal.toDecimalString(decimal.add(av, bv)));
-    println("g${at}s=" + decimal.toDecimalString(decimal.sub(av, bv)));
-    println("g${at}m=" + decimal.toDecimalString(decimal.mul(av, bv)));
-    println("g${at}c=" + "${decimal.compare(av, bv)}");
+    println("g${at}a=" + av.add(bv).toDecimalString());
+    println("g${at}s=" + av.sub(bv).toDecimalString());
+    println("g${at}m=" + av.mul(bv).toDecimalString());
+    println("g${at}c=" + "${av.compare(bv)}");
     let d1 = lcg(seed);
     seed = d1;
     let dk = pick(d1, 7);
-    println("g${at}dh=" + decimal.toDecimalString(decimal.div(av, bv, dk, decimal.Round.HalfAway)));
-    println("g${at}db=" + decimal.toDecimalString(decimal.div(av, bv, dk, decimal.Round.Banker)));
+    println("g${at}dh=" + av.div(bv, dk, decimal.Round.HalfAway).toDecimalString());
+    println("g${at}db=" + av.div(bv, dk, decimal.Round.Banker).toDecimalString());
     let d2 = lcg(seed);
     seed = d2;
     let qk = pick(d2, 19);
-    println(
-      "g${at}qh=" + decimal.toDecimalString(decimal.quantize(av, qk, decimal.Round.HalfAway)),
-    );
-    println("g${at}qb=" + decimal.toDecimalString(decimal.quantize(av, qk, decimal.Round.Banker)));
-    println("g${at}t=" + decimal.toDecimalString(decimal.trunc(av)));
+    println("g${at}qh=" + av.quantize(qk, decimal.Round.HalfAway).toDecimalString());
+    println("g${at}qb=" + av.quantize(qk, decimal.Round.Banker).toDecimalString());
+    println("g${at}t=" + av.trunc().toDecimalString());
     let d3 = lcg(seed);
     seed = d3;
-    println("g${at}r=" + decimal.toDecimalString(decimal.round(bv, modeOf(pick(d3, 2)))));
-    let back = decimal.fromString(decimal.toDecimalString(av)).0;
-    println(
-      "g${at}rt=" + "${back == av && decimal.toDecimalString(back) == decimal.toDecimalString(av)}",
-    );
+    println("g${at}r=" + bv.round(modeOf(pick(d3, 2))).toDecimalString());
+    let back = decimal.fromString(av.toDecimalString()).0;
+    println("g${at}rt=" + "${back == av && back.toDecimalString() == av.toDecimalString()}");
     at += 1;
   }
   println("done");

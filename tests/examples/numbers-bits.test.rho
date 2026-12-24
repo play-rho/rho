@@ -331,16 +331,16 @@ fn decimalMoneyEx94() -> (i32, string) {
   let mug = decimal.fromString("4.25").0;
   let beans = decimal.fromString("3.30").0;
   let subtotal = coffee + mug + beans;
-  out += "\nsubtotal ${decimal.toDecimalString(subtotal)}";
+  out += "\nsubtotal ${subtotal.toDecimalString()}";
   let rate = decimal.fromI64Scaled(15, 2);
-  let discount = decimal.quantize(subtotal * rate, 2, decimal.Round.HalfAway);
+  let discount = (subtotal * rate).quantize(2, decimal.Round.HalfAway);
   let total = subtotal - discount;
-  out += "\n15% off: ${decimal.toDecimalString(discount)}, total ${decimal.toDecimalString(total)}";
+  out += "\n15% off: ${discount.toDecimalString()}, total ${total.toDecimalString()}";
   let tie = decimal.fromString("2.725").0;
-  out += "\n2.725 to cents \u2014 HalfAway ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.HalfAway))}, Banker ${decimal.toDecimalString(decimal.quantize(tie, 2, decimal.Round.Banker))}";
+  out += "\n2.725 to cents \u2014 HalfAway ${tie.quantize(2, decimal.Round.HalfAway).toDecimalString()}, Banker ${tie.quantize(2, decimal.Round.Banker).toDecimalString()}";
   let fifty = decimal.fromString("5.50").0;
-  out += "\n\"5.50\" prints ${decimal.toDecimalString(fifty)} and reparses equal: ${decimal.fromString(decimal.toDecimalString(fifty)).0 == fifty}";
-  let parts = decimal.fmtParts(decimal.fromString("1234567.50").0, true);
+  out += "\n\"5.50\" prints ${fifty.toDecimalString()} and reparses equal: ${decimal.fromString(fifty.toDecimalString()).0 == fifty}";
+  let parts = decimal.fromString("1234567.50").0.fmtParts(true);
   out += "\nbudget EUR ${parts.0}${parts.1}.${parts.2}";
   match decimal.fromString("12.3.4").1 {
     Option.Some(e) => {
@@ -348,8 +348,8 @@ fn decimalMoneyEx94() -> (i32, string) {
     },
     Option.None => return (0 - 1, "garbage parsed?!"),
   }
-  let cents = decimal.quantize(total * decimal.fromI64(100), 0, decimal.Round.HalfAway);
-  (decimal.toF64(cents) as i32, out)
+  let cents = (total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway);
+  (cents.toF64() as i32, out)
 }
 
 // --- 98-primitive-methods.rho: the scalars' method seam ---

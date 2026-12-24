@@ -460,8 +460,8 @@ fn exSimdExtLoads() -> string {
 
 fn exDecimalFromI64() -> string {
   let mut out = "";
-  out += decimal.toDecimalString(decimal.fromI64(-9223372036854775807i64 - 1)) + "\n";
-  out += decimal.toDecimalString(decimal.fromI64(0)) + "\n";
+  out += decimal.fromI64(-9223372036854775807i64 - 1).toDecimalString() + "\n";
+  out += decimal.fromI64(0).toDecimalString() + "\n";
   out
 }
 
@@ -471,7 +471,7 @@ fn exDecimalAdd() -> string {
   let b = decimal.fromString("0.2").0;
   let c = decimal.fromString("0.3").0;
   out += "${a + b == c}\n";
-  out += decimal.toDecimalString(a + b) + "\n";
+  out += a.add(b).toDecimalString() + "\n";
   out
 }
 
@@ -479,8 +479,8 @@ fn exDecimalSub() -> string {
   let mut out = "";
   let sa = decimal.fromString("1.10").0;
   let sb = decimal.fromString("0.3").0;
-  out += decimal.toDecimalString(sa - sb) + "\n";
-  out += decimal.toDecimalString(decimal.fromI64(5) - decimal.fromI64(7)) + "\n";
+  out += (sa - sb).toDecimalString() + "\n";
+  out += (decimal.fromI64(5) - decimal.fromI64(7)).toDecimalString() + "\n";
   out
 }
 
@@ -488,8 +488,8 @@ fn exDecimalMul() -> string {
   let mut out = "";
   let price = decimal.fromString("19.99").0;
   let rate = decimal.fromString("1.0825").0;
-  out += decimal.toDecimalString(price * rate) + "\n";
-  out += decimal.toDecimalString(decimal.fromI64Scaled(105, 2) * decimal.fromI64(3)) + "\n";
+  out += (price * rate).toDecimalString() + "\n";
+  out += (decimal.fromI64Scaled(105, 2) * decimal.fromI64(3)).toDecimalString() + "\n";
   out
 }
 
@@ -497,21 +497,20 @@ fn exDecimalDiv() -> string {
   let mut out = "";
   let da = decimal.fromI64(10);
   let db = decimal.fromI64(4);
-  out += decimal.toDecimalString(decimal.div(da, db, 0, decimal.Round.HalfAway)) + "\n";
-  out += decimal.toDecimalString(decimal.div(da, db, 2, decimal.Round.HalfAway)) + "\n";
-  let h = decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.HalfAway);
-  let e = decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.Banker);
-  out += decimal.toDecimalString(h) + " " + decimal.toDecimalString(e) + "\n";
+  out += da.div(db, 0, decimal.Round.HalfAway).toDecimalString() + "\n";
+  out += da.div(db, 2, decimal.Round.HalfAway).toDecimalString() + "\n";
+  let h = decimal.fromI64(1).div(decimal.fromI64(8), 2, decimal.Round.HalfAway);
+  let e = decimal.fromI64(1).div(decimal.fromI64(8), 2, decimal.Round.Banker);
+  out += h.toDecimalString() + " " + e.toDecimalString() + "\n";
   out
 }
 
 fn exDecimalQuantize() -> string {
   let mut out = "";
   let t = decimal.fromString("1.005").0;
-  out += decimal.toDecimalString(decimal.quantize(t, 2, decimal.Round.HalfAway)) + "\n";
-  out += decimal.toDecimalString(decimal.quantize(t, 2, decimal.Round.Banker)) + "\n";
-  out += decimal.toDecimalString(decimal.quantize(decimal.fromI64(3), 2, decimal.Round.HalfAway)) +
-    "\n";
+  out += t.quantize(2, decimal.Round.HalfAway).toDecimalString() + "\n";
+  out += t.quantize(2, decimal.Round.Banker).toDecimalString() + "\n";
+  out += decimal.fromI64(3).quantize(2, decimal.Round.HalfAway).toDecimalString() + "\n";
   out
 }
 
@@ -525,7 +524,7 @@ fn exDecimalFromString() -> string {
       out += "err ${er.msg}@${er.pos}\n";
     },
   }
-  out += decimal.toDecimalString(decimal.fromString("-12.75").0) + "\n";
+  out += decimal.fromString("-12.75").0.toDecimalString() + "\n";
   match decimal.fromString("12x3").1 {
     Option.None => {
       out += "ok\n";
@@ -547,18 +546,17 @@ fn exDecimalFromString() -> string {
 
 fn exDecimalToDecimalString() -> string {
   let mut out = "";
-  out += decimal.toDecimalString(decimal.fromString("0.10").0) + "\n";
-  out += decimal.toDecimalString(decimal.fromString("-0012.500").0) + "\n";
-  out += decimal.toDecimalString(decimal.fromString("170141183460469231731687303715884105727").0) +
-    "\n";
+  out += decimal.fromString("0.10").0.toDecimalString() + "\n";
+  out += decimal.fromString("-0012.500").0.toDecimalString() + "\n";
+  out += decimal.fromString("170141183460469231731687303715884105727").0.toDecimalString() + "\n";
   out
 }
 
 fn exDecimalFmtParts() -> string {
   let mut out = "";
-  let p = decimal.fmtParts(decimal.fromString("-1234567.50").0, true);
+  let p = decimal.fromString("-1234567.50").0.fmtParts(true);
   out += "EUR ${p.0}${p.1}.${p.2}\n";
-  let q = decimal.fmtParts(decimal.fromString("42.00").0, true);
+  let q = decimal.fromString("42.00").0.fmtParts(true);
   out += "[${fmt.text("${q.1}.${q.2}", fmt.Spec { width: 12, ..fmt.spec() })}]\n";
   out
 }
@@ -1215,11 +1213,11 @@ fn main() -> i32 {
   let s = check(s, "simd.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
   let s = check(s, "simd.load8x8S", "120\n", exSimdExtLoads());
   let s = check(s, "decimal.fromI64", "-9223372036854775808\n0\n", exDecimalFromI64());
-  let s = check(s, "decimal.add", "true\n0.3\n", exDecimalAdd());
-  let s = check(s, "decimal.sub", "0.80\n-2\n", exDecimalSub());
-  let s = check(s, "decimal.mul", "21.639175\n3.15\n", exDecimalMul());
-  let s = check(s, "decimal.div", "3\n2.50\n0.13 0.12\n", exDecimalDiv());
-  let s = check(s, "decimal.quantize", "1.01\n1.00\n3.00\n", exDecimalQuantize());
+  let s = check(s, "decimal.Dec.add", "true\n0.3\n", exDecimalAdd());
+  let s = check(s, "decimal.Dec.sub", "0.80\n-2\n", exDecimalSub());
+  let s = check(s, "decimal.Dec.mul", "21.639175\n3.15\n", exDecimalMul());
+  let s = check(s, "decimal.Dec.div", "3\n2.50\n0.13 0.12\n", exDecimalDiv());
+  let s = check(s, "decimal.Dec.quantize", "1.01\n1.00\n3.00\n", exDecimalQuantize());
   let s = check(
     s,
     "decimal.fromString",
@@ -1228,11 +1226,16 @@ fn main() -> i32 {
   );
   let s = check(
     s,
-    "decimal.toDecimalString",
+    "decimal.Dec.toDecimalString",
     "0.10\n-12.500\n170141183460469231731687303715884105727\n",
     exDecimalToDecimalString(),
   );
-  let s = check(s, "decimal.fmtParts", "EUR -1,234,567.50\n[       42.00]\n", exDecimalFmtParts());
+  let s = check(
+    s,
+    "decimal.Dec.fmtParts",
+    "EUR -1,234,567.50\n[       42.00]\n",
+    exDecimalFmtParts(),
+  );
   let s = check(s, "linalg.Vec2Dot", "25.0\n", exLinalgVec2Dot());
   let s = check(s, "linalg.Vec2LengthSq", "25.0\n", exLinalgVec2LengthSq());
   let s = check(s, "linalg.Vec2Length", "5.0\n", exLinalgVec2Length());
