@@ -45,11 +45,23 @@ pub fn endsWith(s: string, suffix: string) -> bool {
 /// The rest keeps the module's character-index law: prefix.charsCount()
 /// characters off the front, nothing else touched.
 pub fn stripPrefix(s: string, prefix: string) -> Option[string] {
-  if startsWith(s, prefix) {
-    Option.Some(substring(s, prefix.charsCount(), s.charsCount()))
-  } else {
-    Option.None
+  // One snapshot for the whole answer: the prefix match and the rest's
+  // build ride the held array (the old spelling — startsWith then
+  // substring — took a full snapshot per question).
+  let cs = s.chars();
+  let cp = prefix.chars();
+  let pn = cp.len();
+  if pn > cs.len() {
+    return Option.None;
   }
+  let mut j = 0;
+  while j < pn {
+    if cs[j] != cp[j] {
+      return Option.None;
+    }
+    j += 1;
+  }
+  Option.Some(charsSlice(cs, pn, cs.len()))
 }
 
 /// `s` without its trailing `suffix`, as an Option — stripPrefix's twin
@@ -57,11 +69,22 @@ pub fn stripPrefix(s: string, prefix: string) -> Option[string] {
 /// (extension and line-ending cuts), None otherwise. An empty suffix
 /// strips to `s` itself.
 pub fn stripSuffix(s: string, suffix: string) -> Option[string] {
-  if endsWith(s, suffix) {
-    Option.Some(substring(s, 0, s.charsCount() - suffix.charsCount()))
-  } else {
-    Option.None
+  // stripPrefix's one-snapshot law, run from the end.
+  let cs = s.chars();
+  let cf = suffix.chars();
+  let sn = cs.len();
+  let qn = cf.len();
+  if qn > sn {
+    return Option.None;
   }
+  let mut j = 0;
+  while j < qn {
+    if cs[sn - qn + j] != cf[j] {
+      return Option.None;
+    }
+    j += 1;
+  }
+  Option.Some(charsSlice(cs, 0, sn - qn))
 }
 
 /// First position where `needle` occurs in `s`, as a character index, or

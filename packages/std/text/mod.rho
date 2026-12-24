@@ -510,9 +510,11 @@ pub fn splitN(s: string, sep: string, n: i32) -> Array[string] {
     }
   }
   // The budget is spent (or the string ended): whatever remains rides
-  // whole as the final piece — one substring, not a re-walk.
+  // whole as the final piece, built from the ONE snapshot this cut already
+  // holds (a substring call here would re-snapshot the whole string after
+  // the walk — charsSlice from the held array keeps the whole cut O(n)).
   if i < nC {
-    piece += substring(s, i, nC);
+    piece += charsSlice(cs, i, nC);
   }
   out.push(piece);
   out
@@ -558,10 +560,23 @@ pub fn splitOnce(s: string, sep: string) -> Option[(string, string)] {
     // The search family's law: an empty needle occurs at position 0.
     return Option.Some(("", s));
   }
-  match indexOf(s, sep) {
-    Option.Some(at) => Option.Some((substring(s, 0, at), substring(s, at + pn, s.charsCount()))),
-    Option.None => Option.None,
+  // One snapshot for the whole answer: the scan is indexOf's walk over the
+  // held array (matchesAt, no per-position re-decode), and both halves cut
+  // from that same array — the old spelling answered indexOf's position
+  // and then re-snapshotted the whole string for EACH half (three full
+  // snapshots per call; on a large document with an early separator the
+  // halves were the cost).
+  let cs = s.chars();
+  let cp = sep.chars();
+  let n = cs.len();
+  let mut start = 0;
+  while start + pn <= n {
+    if matchesAt(cs, start, cp, pn) {
+      return Option.Some((charsSlice(cs, 0, start), charsSlice(cs, start + pn, n)));
+    }
+    start += 1;
   }
+  Option.None
 }
 
 /// The whitespace-separated tokens of `s`, empty pieces dropped: runs of
@@ -694,7 +709,9 @@ pub fn trimStart(s: string) -> string {
   while i < n && isAsciiWs(cs[i]) {
     i += 1;
   }
-  substring(s, i, n)
+  // The piece builds from the ONE snapshot the scan took (a substring
+  // call would re-snapshot the whole string after the walk).
+  charsSlice(cs, i, n)
 }
 
 /// `s` without its trailing ASCII whitespace characters.
@@ -704,7 +721,8 @@ pub fn trimEnd(s: string) -> string {
   while end > 0 && isAsciiWs(cs[end - 1]) {
     end -= 1;
   }
-  substring(s, 0, end)
+  // The piece builds from the ONE snapshot the scan took.
+  charsSlice(cs, 0, end)
 }
 
 /// `s` with leading and trailing ASCII whitespace removed.
@@ -773,8 +791,19 @@ pub fn replaceFirst(s: string, from: string, to: string) -> string {
     // find, nothing to splice.
     return s;
   }
-  match indexOf(s, from) {
-    Option.Some(at) => substring(s, 0, at) + to + substring(s, at + fromLen, s.charsCount()),
-    Option.None => s,
+  // One snapshot for the whole answer — splitOnce's law at the splice: the
+  // scan runs over the held array and the head and tail cut from it, where
+  // the old spelling re-snapshotted the whole string for each side of the
+  // splice (three full snapshots per call).
+  let cs = s.chars();
+  let cf = from.chars();
+  let n = cs.len();
+  let mut start = 0;
+  while start + fromLen <= n {
+    if matchesAt(cs, start, cf, fromLen) {
+      return charsSlice(cs, 0, start) + to + charsSlice(cs, start + fromLen, n);
+    }
+    start += 1;
   }
+  s
 }
