@@ -517,35 +517,45 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "init",
-    usage: "init [<dir>] [--force]",
-    summary: "Scaffold a hello-world project",
+    usage: "init [<dir>] [--force] | init --lib [<dir>]",
+    summary: "Scaffold a hello-world project, or a library with --lib",
     options: [
       { flag: "[<dir>]", text: "where to scaffold (default .)" },
       {
         flag: "--force",
         text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
       },
+      {
+        flag: "--lib",
+        text: "scaffold a library project: rho.toml with the library entry (no main — the pub fns are the wasm exports), src/<name>.rho, its std/test suite, a README, .gitignore and the npm dev scripts; 'rho build --lib' writes the publishable artifact set",
+      },
     ],
     notes: [
-      "Writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
+      "The program scaffold writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
+      "The --lib scaffold writes the library-entry manifest, src/<name>.rho, the std/test suite beside it, the npm dev scripts (test, build, pack), a README and .gitignore; the authoring guide is docs/libraries.md in the toolchain checkout.",
       "A non-empty directory refuses without --force. 'rho new' is an alias.",
-      "'rho run' inside the directory builds and runs the program.",
+      "'rho run' inside the program directory builds and runs the program; in a --lib directory 'rho test' runs the suite.",
     ],
     examples: [
       { line: "rho init hello", comment: "scaffold into ./hello" },
+      { line: "rho init --lib sample", comment: "scaffold a library into ./sample" },
       { line: "rho init --force", comment: "fill in the missing files of a non-empty directory" },
     ],
     exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",
   },
   {
     name: "new",
-    usage: "new [<dir>] [--force]",
+    usage: "new [<dir>] [--force] | new --lib [<dir>]",
     summary: "Alias for rho init",
     options: [
       { flag: "[<dir>]", text: "where to scaffold (default .)" },
       {
         flag: "--force",
         text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
+      },
+      {
+        flag: "--lib",
+        text: "scaffold a library project (no main — the pub fns are the wasm exports); see 'rho help init'",
       },
     ],
     notes: [
@@ -554,6 +564,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     examples: [
       { line: "rho new hello", comment: "scaffold into ./hello" },
+      { line: "rho new --lib sample", comment: "scaffold a library into ./sample" },
       { line: "rho new --force", comment: "fill in the missing files of a non-empty directory" },
     ],
     exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",

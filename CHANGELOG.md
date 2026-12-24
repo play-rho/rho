@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho init --lib` / `rho new --lib`, the library-author scaffold, and
+  `docs/libraries.md`** (item 135) — `rho init --lib <dir>` writes the
+  library project whole: a rho.toml naming the library entry (no `main` —
+  the module's `pub fn`s are the wasm exports), `src/<name>.rho` with a
+  small public API, its `std/test` suite, the npm dev harness
+  (`npm test`, `npm run build` = `rho build --lib --out dist`,
+  `npm run pack` = build and pack the tarball into `dist/`), a README
+  carrying the rho-side and JS/TS try-it sections, and a `.gitignore` for
+  `target/`, `dist/` and the npm droppings. The scaffold pins the
+  workflow: the fresh project is green under `rho test` and
+  formatter-clean, the artifact set builds, every harness script runs as
+  it stands, and the packed tarball installs into a fresh consumer that
+  calls the library from strict TypeScript and Node (the CLI suite pins
+  the emitted bytes, the README's rho fence runs beside the module, and
+  docs/libraries.md's rho fences are held byte-for-byte to the scaffold's
+  own sources — the guide walks the two library shapes, versioning,
+  publishing, and the consumer call).
+
 - **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
   walked path** — the two questions every rho programmer asks, each
   answered with the CLI's own tools against real programs whose sources
