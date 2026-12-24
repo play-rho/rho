@@ -61,12 +61,12 @@ const task = workerData as RunWorkerTask;
  * trap-record reset out (the CLI's `trapRecordReset: false` shape): every
  * instance here instantiates against the SAME shared memory, so the
  * record's cells are global, and a sibling instance's entry-start clear —
- * a plain kind-0 store whose landing point the scheduler picks — used to
- * be able to erase this worker's fill in the window between its trap and
- * this read, answering the bare engine text ("unreachable") for a checked
- * failure. With the reset out, the record's only writers within the run
- * are the fills themselves, so the read answers this worker's own record
- * or nothing (a genuinely unchecked trap) — never a torn answer.
+ * a plain kind-0 store whose landing point the scheduler picks — would
+ * erase this worker's fill in the window between its trap and this read,
+ * answering the bare engine text ("unreachable") for a checked failure.
+ * With the reset out, the record's only writers within the run are the
+ * fills themselves, so the read answers this worker's own record or
+ * nothing (a genuinely unchecked trap) — never a torn answer.
  */
 function readOwnTrapRecord(instance: WebAssembly.Instance): { kind: number; index: number; length: number; offset: number } | undefined {
   const memory = instance.exports["memory"];
