@@ -188,7 +188,8 @@ for (let round = 1; round <= ROUNDS; round++) {
   const a = benchLeg(first, round);
   const b = benchLeg(second, round);
   const last = samples[KERNELS[0]][second].best.length - 1;
-  const ratio = samples[KERNELS[0]][second].best[last] / Math.max(samples[KERNELS[0]][first].best[last], 1e-9);
+  const ratio =
+    samples[KERNELS[0]].lane.best[last] / Math.max(samples[KERNELS[0]].base.best[last], 1e-9);
   console.log(
     `  round ${String(round).padStart(2)}: ${first} first (load ${a.load.toFixed(0)} → ${b.load.toFixed(0)}, ` +
       `${(a.wallS + b.wallS).toFixed(1)}s) — protocol-session lane/base ${ratio.toFixed(3)}`,

@@ -153,7 +153,10 @@ pub struct Recovery {
 
 /// The tokenizer state: the source string itself (held, never copied),
 /// its byte length, the byte cursor the reads ride, the character cursor
-/// the position law answers, the end flag and the recoveries so far.
+/// the position law answers, the byte offset of the most recent damaged
+/// scalar the consuming reads stepped over (the slice law's clean-window
+/// test reads it — the cursor never moves backward, so a window starting
+/// past it holds no damage), the end flag and the recoveries so far.
 /// Build one with `overStr`; the `impl` methods are the whole surface —
 /// treat the fields as private otherwise. A copied tokenizer is another
 /// view of the SAME cursor.
@@ -162,6 +165,7 @@ pub struct Tokenizer {
   n: i32,
   b: i32,
   pos: i32,
+  dmg: i32,
   done: bool,
   recs: Array[Recovery],
 }
@@ -204,7 +208,7 @@ pub struct Tokenizer {
 /// Prints `eof`, then `2` (the Open and the Eof), then `true` — the
 /// stream ends once.
 pub fn overStr(s: string) -> Tokenizer {
-  Tokenizer { src: s, n: s.byteLen(), b: 0, pos: 0, done: false, recs: Array.new() }
+  Tokenizer { src: s, n: s.byteLen(), b: 0, pos: 0, dmg: 0 - 1, done: false, recs: Array.new() }
 }
 
 /// The tokenizer's pull surface: `next` advances the cursor (a `let mut`
@@ -385,8 +389,16 @@ impl Tokenizer {
             self.step();
             let vs = self.pos;
             let bvs = self.b;
-            while self.b < self.n && self.peek() != q {
-              self.step();
+            while self.b < self.n {
+              let d = decodeAt(self.src, self.n, self.b);
+              let w = d as i32;
+              let cp = (d >> 32) as i32;
+              if cp == q {
+                break;
+              }
+              self.noteDecode(self.b, cp, w);
+              self.b += w;
+              self.pos += 1;
             }
             value = self.sliceB(bvs, self.b);
             quoted = true;
@@ -398,11 +410,13 @@ impl Tokenizer {
           } else {
             let bvs = self.b;
             while self.b < self.n {
-              let cp = decodeCpAt(self.src, self.n, self.b);
-              let w = decodeWAt(self.src, self.n, self.b);
+              let d = decodeAt(self.src, self.n, self.b);
+              let w = d as i32;
+              let cp = (d >> 32) as i32;
               if isWsCp(cp) || cp == '>' as i32 {
                 break;
               }
+              self.noteDecode(self.b, cp, w);
               self.b += w;
               self.pos += 1;
             }
@@ -500,8 +514,10 @@ impl Tokenizer {
     self.pos = start + 2;
     let mut depth = 0;
     while self.b < self.n {
-      let cp = decodeCpAt(self.src, self.n, self.b);
-      let w = decodeWAt(self.src, self.n, self.b);
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
+      self.noteDecode(self.b, cp, w);
       if cp == '[' as i32 {
         depth += 1;
       } else {
@@ -561,8 +577,10 @@ impl Tokenizer {
       if self.b >= self.n {
         break;
       }
-      let cp = decodeCpAt(self.src, self.n, self.b);
-      let w = decodeWAt(self.src, self.n, self.b);
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
+      self.noteDecode(self.b, cp, w);
       if cp == '<' as i32 {
         if self.b + 1 < self.n {
           let c2 = self.peekAt(self.b + 1);
@@ -615,6 +633,17 @@ impl Tokenizer {
     self.recs.push(Recovery { msg: msg, pos: pos });
   }
 
+  // Note a damaged scalar the consuming read just stepped over: the
+  // width-1 U+FFFD is the decode law's damaged-byte shape, and the byte
+  // offset lands in `dmg` — the slice law's clean-window test reads it.
+  // The cursor never moves backward, so the latest offset is the only
+  // one the test needs.
+  fn noteDecode(mut self, at: i32, cp: i32, w: i32) {
+    if self.dmg < at && w == 1 && cp == 0xFFFD {
+      self.dmg = at;
+    }
+  }
+
   // The scalar at the cursor: its code point per the decode law (a
   // damaged byte's U+FFFD included), the cursor unmoved. The scan's
   // comparisons are ASCII-membership tests, so only the code point is
@@ -635,35 +664,31 @@ impl Tokenizer {
   // scalar's width, the character cursor by the one position the position
   // law counts.
   fn step(mut self) {
-    self.b += decodeWAt(self.src, self.n, self.b);
+    let d = decodeAt(self.src, self.n, self.b);
+    let w = d as i32;
+    self.noteDecode(self.b, (d >> 32) as i32, w);
+    self.b += w;
     self.pos += 1;
   }
 
   // The characters in the byte window [a, b) as a NEW string — both ends
   // are the cursor's own boundaries, so the window is a union of whole
   // scalars and the window-local decode is the whole-input decode
-  // restricted to them. A clean window (every document's common case) is
-  // the source's own byte slice; a window carrying a damaged byte
-  // rebuilds through the decode law, one U+FFFD per byte that cannot join
-  // a well-formed sequence — the exact characters the snapshot decode
-  // spells. The rebuilt bytes are well-formed by construction, so the
-  // decode of the builder's buffer cannot refuse.
+  // restricted to them. Every byte a window spans was consumed through a
+  // decode that noted damage (`noteDecode`), and the cursor never moves
+  // backward, so a window starting past the last damaged byte is clean
+  // (every document's common case) and answers the source's own byte
+  // slice; a window carrying a damaged byte rebuilds through the decode
+  // law, one U+FFFD per byte that cannot join a well-formed sequence —
+  // the exact characters the snapshot decode spells. The rebuilt bytes
+  // are well-formed by construction, so the decode of the builder's
+  // buffer cannot refuse.
   fn sliceB(self, a: i32, b: i32) -> string {
-    let mut i = a;
-    let mut clean = true;
-    while i < b {
-      let cp = decodeCpAt(self.src, self.n, i);
-      let w = decodeWAt(self.src, self.n, i);
-      if w == 1 && cp == 0xFFFD {
-        clean = false;
-      }
-      i += w;
-    }
-    if clean {
+    if self.dmg < a {
       return self.src.sliceBytes(a, b);
     }
     let mut out = Bytes.new(b - a);
-    i = a;
+    let mut i = a;
     while i < b {
       let w = decodeWAt(self.src, self.n, i);
       if w == 1 {
@@ -737,11 +762,13 @@ impl Tokenizer {
     if self.b < self.n && isNameStartCp(self.peek()) {
       self.step();
       while self.b < self.n {
-        let cp = decodeCpAt(self.src, self.n, self.b);
-        let w = decodeWAt(self.src, self.n, self.b);
+        let d = decodeAt(self.src, self.n, self.b);
+        let w = d as i32;
+        let cp = (d >> 32) as i32;
         if !isNameCharCp(cp) {
           break;
         }
+        self.noteDecode(self.b, cp, w);
         self.b += w;
         self.pos += 1;
       }
@@ -753,11 +780,13 @@ impl Tokenizer {
   // XML's four; the tokenizer treats no other character as structure).
   fn skipWs(mut self) {
     while self.b < self.n {
-      let cp = decodeCpAt(self.src, self.n, self.b);
-      let w = decodeWAt(self.src, self.n, self.b);
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
       if !isWsCp(cp) {
         break;
       }
+      self.noteDecode(self.b, cp, w);
       self.b += w;
       self.pos += 1;
     }
