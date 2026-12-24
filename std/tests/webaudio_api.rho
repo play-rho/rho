@@ -16,7 +16,7 @@
 // refused-render law (a short buffer changes nothing), and the drop law
 // — every context the program opened is closed on the host side by the
 // time main returns, which the JS leg counts through its own engines.
-import "../math";
+import "std/math";
 import "web/webaudio";
 
 // A context and two nodes created in a frame that then ends: the drops

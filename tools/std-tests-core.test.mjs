@@ -160,7 +160,7 @@ gatedDescribe("std/sort", () => {
   it("sortBy is exact on a seeded random grid vs Array.prototype.sort", async () => {
     const rnd = makeRandom(4711);
     const cases = [];
-    let src = 'import "../sort";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/sort";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n';
     for (let c = 0; c < 8; c++) {
       const n = 1 + Math.floor(rnd() * 40);
       const vals = [];
@@ -793,7 +793,7 @@ gatedDescribe("std/test", () => {
       const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
       pairs.push([a, b, maxUlps, absTol]);
     }
-    let src = 'import "../test";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/test";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     // A rho float literal for any double the grid can hold, spelling the
     // IEEE specials the way rho spells them.
@@ -1034,7 +1034,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     ["decimal/decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
-    path: join(root, "main.rho"),
+    path: join(root, "tools", "main.rho"),
     resolve: () => null,
   });
   assert.equal(helloOnly.result.ok, true);
@@ -1049,8 +1049,8 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     it(`${name}: import-without-call adds nothing, calling pulls it in`, () => {
       const imp = name.includes("/") ? name : `std/${name}`;
       const unused = compileProject(`import "${imp}";\n\nfn main() -> i32 {\n  0\n}\n`, {
-        path: join(root, "main.rho"),
-        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
         resolve: readStd,
       });
       assert.equal(unused.result.ok, true, "unused-import program compiles");
@@ -1060,8 +1060,8 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
         `${name}: unused import grew wasm by ${unusedDelta} (documented bound ${maxUnused})`,
       );
       const used = compileProject(`import "${name.includes("/") ? name : `std/${name}`}";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
-        path: join(root, "main.rho"),
-        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
         resolve: readStd,
       });
       assert.equal(used.result.ok, true, "calling program compiles");
@@ -1408,7 +1408,7 @@ gatedDescribe("std/log", () => {
 
   it("serves the host sink through the rho_log extern: lines arrive at the host, gated writes never do", async () => {
     const lines = [];
-    const src = `import "../log";
+    const src = `import "std/log";
 
 fn main() -> i32 {
   let mut lg = log.newHostLogger();

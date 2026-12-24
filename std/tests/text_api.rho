@@ -1,7 +1,7 @@
 // std/text test driver: every public function with its documented edge
 // cases - empty inputs, empty separators, boundary indices, multibyte
 // UTF-8 content passing through untouched, ASCII-only whitespace/case.
-import "../text";
+import "std/text";
 
 fn showArr(a: Array[string]) -> string {
   let mut out = "[";

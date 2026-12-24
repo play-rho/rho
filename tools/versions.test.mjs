@@ -38,7 +38,35 @@ function compilerVersion() {
 }
 
 /** Every manifest locked to the compiler's VERSION — the set the release workflow's verify step re-checks against the tag. */
-const PACKAGES = ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", "site", "realhw"];
+const PACKAGES = [
+  "compiler",
+  "runtime",
+  "resolver",
+  "core",
+  "cli",
+  "lsp",
+  "playground",
+  "prettier-plugin-rho",
+  "vite-plugin",
+  "register",
+  "esbuild-plugin",
+  "webpack-plugin",
+  "std",
+  "rho-libs/collections",
+  "rho-libs/binary",
+  "rho-libs/crypto",
+  "rho-libs/decimal",
+  "rho-libs/csv",
+  "rho-libs/ini",
+  "rho-libs/xml",
+  "rho-libs/graphics",
+  "rho-libs/audio",
+  "rho-libs/web",
+  "rho-libs/nn",
+  "vscode",
+  "site",
+  "realhw",
+];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
@@ -70,10 +98,15 @@ describe("release metadata", () => {
       // whole dist ships — and the CLI carries the std units its builtin
       // `std` dependency resolves to.
       const expectedDist =
-        pkg.startsWith("rho-libs/")
-          ? // A library package ships its sources at the package root; the
-            // exact set is the catalog test's row above.
-            manifest_.files
+        pkg === "std" || pkg.startsWith("rho-libs/")
+          ? // A source package ships its manifest (rho.toml — the authored
+            // authority the publication projects), its source root (src,
+            // the tree the manifest declares), the README and the license.
+            // The exact module set under src/ is the catalog test's law;
+            // the compile cache never ships: a local compile of a directory
+            // unit writes .rho-cache beside its mod.rho, and the whole-dir
+            // entry would carry it into every tarball without the negation.
+            ["rho.toml", "src", "README.md", "LICENSE", "!**/.rho-cache"]
           : pkg === "cli"
           ? // The CLI carries the std units and the @rho-libs packages its
             // builtin dependencies resolve to, beside the compiled dist —
@@ -84,18 +117,8 @@ describe("release metadata", () => {
             ["dist", "std", "rho-libs", "README.md", "LICENSE", "!**/.rho-cache"]
           : // The bundler/loader integrations build src only, like the CLI;
             // the runtime package builds its flat src the same way.
-            pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
+            pkg === "runtime" || pkg === "resolver" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? ["dist", "README.md", "LICENSE"]
-              : pkg === "std"
-                ? // The std package ships sources at the package root (the npm
-                  // layout law), not a build: the flat file units by glob, the
-                  // directory units (json, iter, regex, text, toml) by name,
-                  // the README and the license beside them — and the compile
-                  // cache never ships: a local compile of a directory unit
-                  // writes `.rho-cache` beside its mod.rho, and the whole-dir
-                  // entries would carry it into every tarball without the
-                  // negation.
-                  ["*.rho", "json", "iter", "toml", "regex", "text", "README.md", "LICENSE", "!**/.rho-cache"]
               : pkg === "core"
                 ? // The core package ships its generated surface record — the
                   // runtime registry the compiler embeds — beside the docs;
@@ -119,6 +142,7 @@ describe("release metadata", () => {
   });
 
   it("non-publishable packages are marked private", () => {
+    assert.equal(manifest("core").private, true, "packages/core: private");
     assert.equal(manifest("vscode").private, true, "packages/vscode: private");
     assert.equal(manifest("site").private, true, "packages/site: private");
     assert.equal(manifest("vscode").name, "rho", "packages/vscode: the extension is a VSIX, not an npm package");
@@ -272,7 +296,7 @@ describe("release metadata", () => {
  */
 describe("the package sources carry no version lines", () => {
   it("no .rho source under any package spells a // version: line", () => {
-    const dirs = [join(ROOT, "std"), join(ROOT, "packages", "rho-libs")];
+    const dirs = [join(ROOT, "std"), join(ROOT, "packages", "std", "src"), join(ROOT, "packages", "rho-libs")];
     const sources = [];
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -290,35 +314,19 @@ describe("the package sources carry no version lines", () => {
     }
   });
 
-  it("every library package's manifest files list matches its catalog modules", () => {
-    // A file module lays down as `<mod>.rho`; a directory module lays
-    // down its whole folder — every .rho under `<mod>/`, the files an
-    // install really ships (web/midi's smf sibling rides beside
-    // midi/mod.rho exactly as the imports resolve it).
-    const walkRho = (dir, prefix = "") => {
-      const found = [];
-      for (const item of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (item.isDirectory()) found.push(...walkRho(join(dir, item.name), `${prefix}${item.name}/`));
-        else if (item.name.endsWith(".rho")) found.push(`${prefix}${item.name}`);
-      }
-      return found;
-    };
+  it("every source package's files list is the manifest, the source root, the README and the license", () => {
+    // The publication law: a rho source package ships rho.toml (the authored
+    // authority), its source root, the README and the license — nothing
+    // else. The module set under src/ is the catalog test's law, not this
+    // one; the negation keeps a dev compile's .rho-cache out of the
+    // tarballs.
     for (const lib of LIBRARIES) {
       const pkgDir = join(ROOT, "packages", "rho-libs", lib.pkg);
       const manifest_ = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
-      const expected = [
-        ...lib.modules.flatMap((m) =>
-          readdirSync(pkgDir, { withFileTypes: true }).some((e) => e.name === `${m}.rho`)
-            ? [`${m}.rho`]
-            : walkRho(join(pkgDir, m)).map((file) => `${m}/${file}`),
-        ),
-        "README.md",
-        "LICENSE",
-      ].sort();
       assert.deepEqual(
         [...manifest_.files].sort(),
-        expected,
-        `@rho-libs/${lib.pkg}: the files list must be the catalog's module set`,
+        ["!**/.rho-cache", "LICENSE", "README.md", "rho.toml", "src"],
+        `@rho-libs/${lib.pkg}: the files list must be the publication set`,
       );
     }
   });

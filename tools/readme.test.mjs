@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { listExamples } from "./examples.mjs";
@@ -54,7 +55,7 @@ function readmeResolve(path, importingFile) {
 async function run(code, host) {
   const project = compileProject(code, {
     resolve: readmeResolve,
-    scopes: [{ dir: REPO_ROOT, dependencies: repoDependencyTable() }],
+    scopes: [{ dir: join(REPO_ROOT, "tools"), dependencies: repoDependencyTable() }],
   });
   const compiled = project.result;
   assert.equal(

@@ -12,9 +12,9 @@
 // transcript's end refuses at the cursor). JS asserts the exact lines
 // and, host-side, that every frame, pool and encoder the run built the
 // drop hooks released.
-import "../hex";
 import "binary/codec";
 import "binary/io";
+import "std/hex";
 import "web/webcodecs";
 
 // The chunk the fixtures record for (seq, key) at the baseline canvas:

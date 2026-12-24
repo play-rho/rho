@@ -3866,7 +3866,7 @@ function genExternProgram(r) {
 // failure with the failing stream in the dump.
 const INFLATE_MSGS = new Set(
   [
-    ...unitComposite(join(repo, "packages", "rho-libs", "binary"), "inflate").matchAll(
+    ...unitComposite(join(repo, "packages", "rho-libs", "binary", "src"), "inflate").matchAll(
       /"([a-z][a-z0-9 ,/-]{3,60})"/g,
     ),
   ].map((m) => m[1]),
@@ -5008,7 +5008,7 @@ const STD_GEN_UNITS = ["math", "arrays", "iter", "text", "sort"];
 let stdGenCache;
 function stdResolver() {
   if (stdGenCache === undefined) {
-    const stdDir = join(repo, "std");
+    const stdDir = join(repo, "packages", "std", "src");
     stdGenCache = new Map(
       STD_GEN_UNITS.flatMap((u) => {
         const file = join(stdDir, `${u}.rho`);
@@ -5340,16 +5340,16 @@ async function fuzzSeed(r, seed, mode, label) {
           gen.stdUnits.flatMap((u) => {
             // The module law's two shapes: a file module keyed by its name,
             // a directory module keyed by its entry probe, answered whole.
-            const unitFile = join(repo, "std", `${u}.rho`);
+            const unitFile = join(repo, "packages", "std", "src", `${u}.rho`);
             if (existsSync(unitFile)) return [[`${u}.rho`, readFileSync(unitFile, "utf8")]];
-            const unitDir = join(repo, "std", u);
+            const unitDir = join(repo, "packages", "std", "src", u);
             const files = [
               join(unitDir, "mod.rho"),
               ...readdirSync(unitDir)
                 .filter((n) => n.endsWith(".rho") && n !== "mod.rho" && !n.endsWith(".test.rho"))
                 .sort()
                 .map((n) => join(unitDir, n)),
-            ].map((f) => ({ path: f.slice(join(repo, "std").length + 1), source: readFileSync(f, "utf8") }));
+            ].map((f) => ({ path: f.slice(join(repo, "packages", "std", "src").length + 1), source: readFileSync(f, "utf8") }));
             return [[`${u}/mod.rho`, { entry: `${u}/mod.rho`, files }]];
           }),
         )
@@ -5470,8 +5470,8 @@ async function fuzzSeed(r, seed, mode, label) {
     const units = new Map();
     for (const u of ["inflate", "bytesio", "hash", "base64", "hex", "text"]) {
       const text = u === "inflate"
-        ? unitComposite(join(repo, "packages", "rho-libs", "binary"), u)
-        : unitComposite(join(repo, "std"), u);
+        ? unitComposite(join(repo, "packages", "rho-libs", "binary", "src"), u)
+        : unitComposite(join(repo, "packages", "std", "src"), u);
       units.set(`${u}.rho`, text);
       units.set(u, text);
     }

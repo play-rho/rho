@@ -4,7 +4,7 @@
 // surrogate pairs; the number law (exact doubles, Int edges, overflow
 // to Float, infinities); the positioned errors; structural equality;
 // depth; and the whole access API. JS asserts the exact lines.
-import "../json";
+import "std/json";
 
 // Render Bytes on one line: printable ASCII as-is, the two usual
 // whitespace bytes as their escapes, everything else as \xXX (so no

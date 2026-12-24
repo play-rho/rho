@@ -8,10 +8,10 @@
 // -> fill chain onto a graphics/image canvas, and the pointed errors. One
 // line per case; every number recomputed on the JS side
 // (tools/std-tests-tex.test.mjs). Zero live objects on exit.
-import "../base64";
 import "graphics/font";
 import "graphics/geom";
 import "graphics/image";
+import "std/base64";
 
 // The three fixture builds: the default (short loca, format 4 cmap, a
 // kern table), the long-loca build, and the format-12-cmap build.

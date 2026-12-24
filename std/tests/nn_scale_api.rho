@@ -5,8 +5,8 @@
 // pinned cell for cell by the JS side (the same quarter-step grid,
 // f32-rounded the same way). The alias law of ofShape, the sigmoid
 // infinities, and the shape accessor close the line. One line per case.
-import "../math";
 import "nn/nn";
+import "std/math";
 
 // The comma-joined f32 of a matrix's storage or a vector.
 fn joinF32(v: Array[f32]) -> string {

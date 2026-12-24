@@ -14,8 +14,8 @@
 // uniform*f spellings). JS asserts the exact lines and, host-side, that
 // every context the run created the drop hooks closed and every resource
 // the pool held released with it.
-import "../bytesio";
-import "../hex";
+import "std/bytesio";
+import "std/hex";
 import "web/webgl";
 
 // The recorded triangle session's vertex store: the unit's own encoder is

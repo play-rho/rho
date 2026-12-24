@@ -60,7 +60,7 @@ const { compile, compileProject, instantiateRho, VERSION } = compiler;
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
-const STD_DIR = join(ROOT, "std");
+const STD_DIR = join(ROOT, "packages", "std", "src");
 
 /** packages/<pkg>/README.md as text, for the public packages + vscode. */
 function readme(pkg) {
@@ -232,9 +232,9 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
    * command resolves the inter-package `^0.1.0` ranges against the sibling
    * tarballs.
    */
-  const HERMETIC = ["compiler", "runtime", "cli", "lsp", "std"];
+  const HERMETIC = ["compiler", "runtime", "resolver", "cli", "lsp", "std"];
 
-  it("spells the whole recipe: nine pnpm packs, nine tarballs, one npm install", () => {
+  it("spells the whole recipe: eleven pnpm packs, eleven tarballs, one npm install", () => {
     const block = fencedBlocks(markdown).find((b) => b.code.includes("pack-destination"));
     assert.ok(block, "no tarball recipe block");
     assert.ok(block.code.includes("pnpm --filter"), "the pack command is a pnpm --filter pack");
@@ -250,7 +250,7 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
     );
   });
 
-  it("the reduced recipe runs: one npm command installs the four registry-free tarballs, the inter-package ^0.1.0 ranges resolve against them, and the installed compiler answers", () => {
+  it("the reduced recipe runs: one npm command installs the registry-free tarballs, the inter-package ^0.1.0 ranges resolve against them, and the installed compiler answers", () => {
     const version = sourceVersion();
     const packDir = join(s.dir, "packs");
     const consumer = join(s.dir, "consumer");
@@ -273,9 +273,9 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
       );
     }
     assert.ok(
-      // The npm layout law: the units ship at the package root, where the
-      // `std/<unit>` imports resolve.
-      existsSync(join(consumer, "node_modules/@play-rho/std/hex.rho")),
+      // The publication law: the units ship under the source root the
+      // installed package's rho.toml declares.
+      existsSync(join(consumer, "node_modules/@play-rho/std/src/hex.rho")),
       "the std tarball's units are where imports resolve",
     );
     // pnpm pack rewrote the workspace:^ ranges: the installed cli's
@@ -288,6 +288,7 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
     );
     assert.deepEqual(cli.dependencies, {
       "@play-rho/compiler": "^0.1.0",
+      "@play-rho/resolver": "^0.1.0",
       "@play-rho/runtime": "^0.1.0",
       typescript: "^5.8.0",
     });
@@ -583,7 +584,7 @@ describe("@play-rho/std README", () => {
       // modules.
       resolve: (path, importingFile) =>
         path.startsWith(STD_DIR) ? resolveCandidate(path, importingFile) : null,
-      scopes: [{ dir: ROOT, dependencies: [{ name: "std", root: STD_DIR }] }],
+      scopes: [{ dir: join(ROOT, "tools"), dependencies: [{ name: "std", root: STD_DIR }] }],
     });
     const compiled = project.result;
     assert.equal(
@@ -617,7 +618,7 @@ describe("@play-rho/std README", () => {
         .replaceAll("/tmp/std-consumer", consumer)
         .replaceAll("<version>", version);
       assert.ok(
-        recipeBlock.includes("rho run main.rho"),
+        /\nrho run( |\n)/.test(`\n${recipeBlock}`),
         "the recipe block does not end in the documented run — rewrite the check",
       );
       const run = spawnSync("sh", ["-c", recipeBlock], {
@@ -635,8 +636,12 @@ describe("@play-rho/std README", () => {
       assert.equal(run.status, 0, `the documented recipe failed:\n${run.stderr || run.stdout}`);
       assert.match(run.stdout, /4e6f/, "the run must print the documented hex");
       assert.ok(
-        existsSync(join(consumer, "node_modules/@play-rho/std/hex.rho")),
-        "the tarball install landed in the consumer's node_modules",
+        existsSync(join(consumer, "node_modules/@play-rho/std/src/hex.rho")),
+        "the tarball install landed the source root in the consumer's node_modules",
+      );
+      assert.ok(
+        existsSync(join(consumer, "node_modules/@play-rho/std/rho.toml")),
+        "the installed package carries its authored manifest",
       );
       // The tarball name the README's comment promises.
       assert.ok(
@@ -645,42 +650,50 @@ describe("@play-rho/std README", () => {
       );
     });
 
-    it("the tarball's payload is the units at the package root — as many as the README states", () => {
-      const stated = Number(/(\d+) units/.exec(markdown)[1]);
+    it("the tarball's payload is the source root under the manifest — as many units as the package holds", () => {
       const packDir = join(s.dir, "std-pack");
       const tarball = join(packDir, `play-rho-std-${sourceVersion()}.tgz`);
       const list = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
       assert.equal(list.status, 0);
       const entries = list.stdout.trim().split("\n");
-      // The npm layout law: the units sit at the package root, beside the
-      // manifest, README and license — nothing else ships. A unit ships in
-      // either module shape: the flat `package/<stem>.rho` file or the
-      // `package/<name>/` directory whose entry `mod.rho` the archive
+      // The publication law: the units sit under `package/src/` (the source
+      // root the authored rho.toml declares), beside the manifest, README
+      // and license — nothing else ships. A unit ships in either module
+      // shape: the flat `package/src/<stem>.rho` file or the
+      // `package/src/<name>/` directory whose entry `mod.rho` the archive
       // carries (its sibling files ride beside it).
-      const unitEntries = entries.filter((f) => /^package\/.+\.rho$/.test(f));
+      const unitEntries = entries.filter((f) => /^package\/src\/.+\.rho$/.test(f));
       const unitNames2 = new Set();
       for (const entry of unitEntries) {
-        const rel = entry.slice("package/".length);
+        const rel = entry.slice("package/src/".length);
         if (!rel.includes("/")) {
           // A flat file unit.
           unitNames2.add(rel.slice(0, -".rho".length));
         } else if (rel.endsWith("mod.rho")) {
-          // A directory module: its entry names the unit (a plain folder —
-          // io/ under the io unit — contributes files, never a unit name).
+          // A directory module: its entry names the unit.
           unitNames2.add(rel.slice(0, rel.indexOf("/")));
         }
       }
-      assert.equal(unitNames2.size, stated, "the README's stated unit count drifted");
-      const payload = new Set([...unitEntries, "package/LICENSE", "package/README.md", "package/package.json"]);
+      // The tarball's units are the source root's units, all of them — one
+      // set, one count.
+      assert.equal(unitNames2.size, unitNames(STD_DIR).length, "the tarball's unit count");
+      assert.equal(
+        unitNames2.size,
+        unitNames(join(ROOT, "packages", "std", "src")).length,
+        "packages/std/src",
+      );
+      const payload = new Set([
+        ...unitEntries,
+        "package/LICENSE",
+        "package/README.md",
+        "package/package.json",
+        "package/rho.toml",
+      ]);
       assert.equal(
         entries.filter((f) => !payload.has(f)).sort().join(","),
         "",
         "the tarball's only other payload is the manifest, README and license",
       );
-      // The packaged units are the repo's units, all of them — one set, one
-      // count (packages/std carries the copies the build laid down).
-      assert.equal(unitNames(STD_DIR).length, stated, STD_DIR);
-      assert.equal(unitNames(join(ROOT, "packages/std")).length, stated, "packages/std");
     });
   });
 

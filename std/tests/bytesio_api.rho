@@ -2,7 +2,7 @@
 // from JS (which recomputes each line from the same constants). Errors print
 // as "err <msg>@<pos>"; successes as "ok <value>@<nextPos>" (or the shown
 // bytes).
-import "../bytesio";
+import "std/bytesio";
 
 fn showI(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   match r {

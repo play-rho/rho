@@ -6,9 +6,11 @@
  * `npm install @rho-libs/graphics` pulls std and binary and nothing else),
  * and the layout laws hold where a program can see them:
  *
- * 1. the std package's directory resolves a unit's bare sibling imports
- *    (`import "text";` beside std/json.rho) — the packaged spelling of
- *    every module directory the package carries;
+ * 1. @play-rho/std's source root resolves a unit's bare sibling imports
+ *    (`import "text";` beside src/json.rho) — the packaged spelling of
+ *    every module directory the package carries — and the CLI's shipped
+ *    copies carry the same trees the catalog pins (the copy script's
+ *    freshness);
  * 2. a manifest project that depends on nothing but std compiles and runs
  *    arrays, a map, clock and log — the default, implicit set;
  * 3. @rho-libs/graphics' dependency metadata names std and binary alone —
@@ -23,7 +25,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compileProject,
@@ -31,7 +33,7 @@ import {
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver, resolveCandidate } from "./import-resolver.mjs";
-import { LIBRARIES, STD_ROOT, libRoot, repoDependencyTable, unitNames } from "./package-catalog.mjs";
+import { LIBRARIES, STD_ROOT, libPackageDir, libRoot, repoDependencyTable, unitNames } from "./package-catalog.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_PKG = join(ROOT, "packages", "std");
@@ -51,14 +53,15 @@ function walkRho(dir) {
 
 describe("the packages law: every unit in exactly one package", () => {
   it("the disk answers the catalog, set-equal both ways", () => {
-    // The std tree: every unit stem the catalog's std side must carry. The
-    // catalog spells the std set as the repo's std/ tree (the toolchain
-    // bundles it), so this leg pins the tree's own shape: units at the top
-    // level, the drivers under tests/ never counted.
+    // The std source root: every unit stem the catalog's std side carries.
+    // The catalog spells the std set as @play-rho/std's src/ (the tree the
+    // toolchain bundles and npm ships), so this leg pins the root's own
+    // shape: units at the top level, the drivers under the repo's std/tests
+    // never counted.
     const onDisk = unitNames(STD_ROOT);
     assert.ok(onDisk.length >= 29, `expected the std tree's units, found ${onDisk.length}`);
-    // A unit moved out of std must not leave a copy behind: every .rho
-    // under packages/rho-libs lives in exactly one package directory, and
+    // A unit moved out of a package must not leave a copy behind: every
+    // .rho under a @rho-libs source root lives in exactly one package, and
     // no package's module set repeats another's.
     const seen = new Map();
     for (const lib of LIBRARIES) {
@@ -74,11 +77,34 @@ describe("the packages law: every unit in exactly one package", () => {
         seen.set(`${lib.pkg}/${mod}`, lib.pkg);
       }
     }
-    // The std package's npm copy carries exactly the repo's units (the
-    // build's freshness is pack.test's law; here the count is the law the
-    // README states).
-    const packaged = unitNames(STD_PKG);
-    assert.deepEqual(packaged, onDisk, "packages/std must carry the repo's unit set");
+    // The copies the CLI ships answer the same catalog: the build's copy
+    // step (packages/cli/scripts/copy-std.mjs) feeds them from these source
+    // roots, and a stale bundle would answer an import beside its
+    // replacement. Both module shapes count, exactly as a resolution sees
+    // them.
+    const cliStd = join(ROOT, "packages", "cli", "std");
+    const cliUnits = unitNames(cliStd);
+    assert.deepEqual(cliUnits, onDisk, "the CLI's shipped std must carry the source root's unit set");
+    for (const unit of onDisk) {
+      const file = join(cliStd, `${unit}.rho`);
+      const source = existsSync(file) ? file : join(cliStd, unit, "mod.rho");
+      const origin = existsSync(join(STD_ROOT, `${unit}.rho`))
+        ? join(STD_ROOT, `${unit}.rho`)
+        : join(STD_ROOT, unit, "mod.rho");
+      assert.equal(
+        readFileSync(source, "utf8"),
+        readFileSync(origin, "utf8"),
+        `std/${unit}: the CLI's shipped copy drifted from the source root`,
+      );
+    }
+    for (const lib of LIBRARIES) {
+      const cliDir = join(ROOT, "packages", "cli", "rho-libs", lib.pkg);
+      assert.deepEqual(
+        unitNames(cliDir),
+        unitNames(libRoot(lib.pkg)),
+        `@rho-libs/${lib.pkg}: the CLI's shipped copy drifted from the source root`,
+      );
+    }
   });
 
   it("the split units' files stay under the ~800-line reading bound", () => {
@@ -94,10 +120,6 @@ describe("the packages law: every unit in exactly one package", () => {
       join(STD_ROOT, "text"),
       join(STD_ROOT, "regex"),
       join(STD_ROOT, "iter"),
-      join(STD_PKG, "json"),
-      join(STD_PKG, "text"),
-      join(STD_PKG, "regex"),
-      join(STD_PKG, "iter"),
       libRoot("binary") + "/inflate",
       libRoot("graphics") + "/geom",
       libRoot("graphics") + "/image",
@@ -127,12 +149,16 @@ describe("the packages law: every unit in exactly one package", () => {
 
   it("every package's rho.toml routes exactly its catalog dependencies", () => {
     for (const lib of LIBRARIES) {
-      const manifest = readFileSync(join(libRoot(lib.pkg), "rho.toml"), "utf8");
-      // The std dependency every package names, npm-spelled; graphics adds
-      // binary (inflate). No other dependency may appear — the catalog is
-      // the whole graph.
-      const expected = ['"@play-rho/std" = { npm = "^0.1.0" }'];
-      if (lib.pkg === "graphics") expected.push('"@rho-libs/binary" = { npm = "^0.1.0" }');
+      const manifest = readFileSync(join(libPackageDir(lib.pkg), "rho.toml"), "utf8");
+      // The route/package grammar: the std dependency every package names,
+      // its npm identity spelled out; graphics adds binary (inflate). No
+      // other dependency may appear — the catalog is the whole graph.
+      const expected = [
+        'std = { package = "@play-rho/std", version = "^0.1.0" }',
+      ];
+      if (lib.pkg === "graphics") {
+        expected.push('binary = { package = "@rho-libs/binary", version = "^0.1.0" }');
+      }
       const depsBlock = /\[dependencies\]\n([\s\S]*)$/.exec(manifest)?.[1] ?? "";
       const lines = depsBlock.split("\n").filter((l) => l.trim() !== "");
       assert.deepEqual(
@@ -149,7 +175,7 @@ describe("the packages law: every unit in exactly one package", () => {
     // exactly @play-rho/std and @rho-libs/binary for graphics, exactly
     // @play-rho/std for every other package.
     for (const lib of LIBRARIES) {
-      const manifest = JSON.parse(readFileSync(join(libRoot(lib.pkg), "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync(join(libPackageDir(lib.pkg), "package.json"), "utf8"));
       const expected = { "@play-rho/std": "workspace:^" };
       if (lib.pkg === "graphics") expected["@rho-libs/binary"] = "workspace:^";
       assert.deepEqual(
@@ -161,27 +187,28 @@ describe("the packages law: every unit in exactly one package", () => {
   });
 });
 
-describe("the packaged std layout resolves a unit's bare siblings", () => {
-  it("import \"text\" resolves from the package's module directory", () => {
-    // Every std unit compiles as the module it ships as, from the PACKAGED
-    // tree: the synthetic root imports the unit, the unit's own bare
-    // sibling imports (`import "text";` beside std/json.rho) resolve under
-    // the package root — the npm layout law, one module directory per
-    // package (the units sit flat), every unit's closure inside it.
-    const units = unitNames(STD_PKG);
-    assert.ok(units.length >= 29, "the packaged units must be present (run the build)");
+describe("the packaged std layout resolves its units", () => {
+  it("import \"std/text\" resolves into the source root, and a unit's bare siblings resolve beside it", () => {
+    // Every std unit compiles as the module it ships as, from the packaged
+    // source root: the probe imports the unit ROUTED (`import "std/<unit>";`
+    // — the spelling a consumer's dependency answers), and the unit's own
+    // bare sibling imports (`import "text";` beside src/json.rho) resolve
+    // under the source root — one module directory per package, every
+    // unit's closure inside it.
+    const units = unitNames(STD_ROOT);
+    assert.ok(units.length >= 29, "the source root's units must be present");
     for (const unit of units) {
       const stem = unit.replace(/\.rho$/, "");
-      const root = { path: join(STD_PKG, ".rho-probe.rho"), source: `import "${stem}";` };
+      const root = { path: join(STD_PKG, ".rho-probe.rho"), source: `import "std/${stem}";` };
       const project = compileProject(root.source, {
         path: root.path,
-        scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_PKG, builtin: true }] }],
+        scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_ROOT, builtin: true }] }],
         // The module law's answer, nothing else: a located source for a file
         // module, the whole directory module for an entry probe. The probe
         // root sits inside the package, so every location's probes (the
-        // package root's included) arrive rooted and resolveCandidate reads
+        // source root's included) arrive rooted and resolveCandidate reads
         // exactly the probed path — a fallback that answered a relative
-        // spelling out of the package root would hand the compiler a
+        // spelling out of the source root would hand the compiler a
         // different file than the one it asked for, and the import would
         // read as two modules.
         resolve: resolveCandidate,
@@ -199,12 +226,12 @@ describe("the packaged std layout resolves a unit's bare siblings", () => {
 
 describe("the acceptance projects", () => {
   it("a project depending on nothing but std runs arrays, a map, the ordered map, clock and log", async () => {
-    // The manifest names the std dependency alone (npm-spelled — the
-    // scoped spelling); the program touches the five surfaces the
-    // acceptance names: arrays (construction and mapping), the builtin
-    // Map (a key walk), the ordered map (std/omap — the std-only project
-    // imports it with no extra dependency), the clock (the host group)
-    // and log (the sink).
+    // The manifest names the std dependency alone (the route/package
+    // grammar — the route the imports spell, the npm identity spelled
+    // out); the program touches the five surfaces the acceptance names:
+    // arrays (construction and mapping), the builtin Map (a key walk), the
+    // ordered map (std/omap — the std-only project imports it with no
+    // extra dependency), the clock (the host group) and log (the sink).
     const scratch = mkdtempSync(join(tmpdir(), "rho-pkg-std-only-"));
     try {
       writeFileSync(
@@ -215,7 +242,7 @@ describe("the acceptance projects", () => {
           'version = "0.1.0"',
           "",
           "[dependencies]",
-          '"@play-rho/std" = { npm = "^0.1.0" }',
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
           "",
         ].join("\n"),
       );
@@ -314,18 +341,17 @@ describe("the acceptance projects", () => {
     }
   });
 
-  it("the web package's manifest names its units, and a web program loads web and std alone", async () => {
-    // The manifest law (the acceptance's): the web package's
-    // package.json files list names every unit the catalog gives it — the
-    // three host bindings (webgl, webcodecs, webgpu) beside canvas,
-    // webaudio and serial — so an install lays down exactly the modules
-    // the imports spell. The compile leg mirrors the graphics one: a
-    // program importing web/webgl rides the web scope, and the dependency
-    // set the compile walks is std + web, nothing else — the moved
-    // bindings compile from their own package, not from a std tree that no
-    // longer carries them.
+  it("the web package's source root holds its units, and a web program loads web and std alone", async () => {
+    // The source-root law (the acceptance's): the web package's src/ holds
+    // every unit the catalog gives it — the three host bindings (webgl,
+    // webcodecs, webgpu) beside canvas, webaudio and serial — so an
+    // install lays down exactly the modules the imports spell (the files
+    // list riding them is the publication test's law). The compile leg
+    // mirrors the graphics one: a program importing web/webgl rides the
+    // web scope, and the dependency set the compile walks is std + web,
+    // nothing else — the moved bindings compile from their own package,
+    // not from a std tree that no longer carries them.
     const webRoot = libRoot("web");
-    const manifest = JSON.parse(readFileSync(join(webRoot, "package.json"), "utf8"));
     const catalog = LIBRARIES.find((lib) => lib.pkg === "web").modules;
     // A file module lays down as `<mod>.rho`; a directory module lays
     // down its whole folder — every .rho under `<mod>/`, the module
@@ -338,11 +364,11 @@ describe("the acceptance projects", () => {
         return walkRho(join(webRoot, mod)).map((file) => `${mod}/${file}`);
       })
       .sort();
-    const files = manifest.files.filter((name) => name.endsWith(".rho")).sort();
+    const onDisk = walkRho(webRoot).sort();
     assert.deepEqual(
-      files,
+      onDisk,
       expected,
-      "@rho-libs/web's files list must name exactly the catalog's modules",
+      "@rho-libs/web's source root must hold exactly the catalog's modules",
     );
     const source = [
       'import "web/webgl";',
@@ -359,7 +385,7 @@ describe("the acceptance projects", () => {
     try {
       const project = compileProject(source, {
         path: entry,
-        scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
+        scopes: [{ dir: webRoot, dependencies: repoDependencyTable() }],
         resolve: diskResolver(),
       });
       assert.equal(
@@ -395,7 +421,7 @@ describe("the acceptance projects", () => {
     const entry = join(ROOT, "showcase", "imgkit", "tests", "golden_png.rho");
     const project = compileProject(source, {
       path: entry,
-      scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
+      scopes: [{ dir: dirname(entry), dependencies: repoDependencyTable() }],
       resolve: diskResolver(),
     });
     assert.equal(

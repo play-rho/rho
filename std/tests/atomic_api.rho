@@ -13,7 +13,7 @@
 // tools/threads.test.mjs under the tier's declaration); a default build
 // — which drops the unit whole — compiles the fallback arm, so this file
 // lints and formats under every build like the rest of the tree.
-import "../atomic";
+import "std/atomic";
 
 #[cfg(not(threads))]
 fn main() -> i32 {

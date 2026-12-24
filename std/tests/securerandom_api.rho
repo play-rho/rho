@@ -9,7 +9,7 @@
 // uncorrelated-draw sanity (two 32-byte draws differ, and eight 16-byte
 // draws are pairwise distinct — equality would take a broken CSPRNG, not
 // bad luck). The values themselves are never pinned: entropy is the point.
-import "../securerandom";
+import "std/securerandom";
 
 fn main() -> i32 {
   // The clamp law: no host call for n <= 0 (the JS side counts calls),

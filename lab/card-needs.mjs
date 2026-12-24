@@ -7,7 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
-const STD = join(REPO, "std");
+const STD = join(REPO, "packages", "std", "src");
 
 const STD_UNITS = new Set([
   "arrays", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",

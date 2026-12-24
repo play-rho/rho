@@ -29,47 +29,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "color.rho",
-    "design.rho",
-    "font.rho",
-    "geom/clip.rho",
-    "geom/curves.rho",
-    "geom/fill.rho",
-    "geom/mod.rho",
-    "geom/stroke.rho",
-    "hyphen.rho",
-    "image/histogram/mod.rho",
-    "image/mask.rho",
-    "image/mod.rho",
-    "image/png/encode.rho",
-    "image/png/mod.rho",
-    "image/png/ppm.rho",
-    "image/resample/blur.rho",
-    "image/resample/mod.rho",
-    "image/resample/morph.rho",
-    "image/rgba.rho",
-    "image/tone.rho",
-    "image/yuv/mod.rho",
-    "linalg/mat/mat4.rho",
-    "linalg/mat/mod.rho",
-    "linalg/mod.rho",
-    "linalg/quat/mod.rho",
-    "linalg/transform/frustum.rho",
-    "linalg/transform/half.rho",
-    "linalg/transform/intersect.rho",
-    "linalg/transform/mod.rho",
-    "linalg/vec/mod.rho",
-    "mesh.rho",
-    "pdf.rho",
-    "svg/mod.rho",
-    "svg/path.rho",
-    "svg/walk.rho",
-    "tex.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

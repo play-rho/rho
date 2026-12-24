@@ -2,18 +2,19 @@
  * The package catalog — the one table the repo's harnesses read when they
  * play the host: which package each unit belongs to, where the packages
  * live on disk, and the dependency table every compile of a repo-side
- * driver registers (the builtin `std` over the repo's std/ tree, plus the
- * @rho-libs packages over their own roots, keyed by the dependency name
- * their imports spell — `collections/deque`, `binary/inflate`,
- * `graphics/image`).
+ * driver registers (the builtin `std` over @play-rho/std's source root,
+ * plus the @rho-libs packages over their own source roots, keyed by the
+ * dependency name their imports spell — `collections/deque`,
+ * `binary/inflate`, `graphics/image`).
  *
  * The catalog is the packages law in data form: every unit lives in exactly
  * one package of this table (tools/packages.test.mjs pins the disk against
  * it, set-equal both ways), std's set is what the toolchain bundles, and a
- * @rho-libs package's modules sit at its package root (the npm layout law)
- * under packages/rho-libs/<name>. The manifests carry the same shape in
- * rho.toml form; this module is what the JavaScript harnesses read so a
- * package cut cannot drift from the suites that compile it.
+ * @rho-libs package's modules sit under its source root (`src/`, the tree
+ * its rho.toml declares) at packages/rho-libs/<name>. The manifests carry
+ * the same shape in rho.toml form; this module is what the JavaScript
+ * harnesses read so a package cut cannot drift from the suites that compile
+ * it.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -21,19 +22,28 @@ import { join } from "node:path";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 
-/** The repo's std tree: @play-rho/std's source of truth. */
-export const STD_ROOT = join(REPO, "std");
+/** @play-rho/std's source root: the units `import "std/<unit>";` resolves. */
+export const STD_ROOT = join(REPO, "packages", "std", "src");
 
-/** The directory a @rho-libs package lives in. */
-export function libRoot(pkg) {
+/** The std package's root: rho.toml, package.json, README, LICENSE. */
+export const STD_PKG = join(REPO, "packages", "std");
+
+/** The directory a @rho-libs package lives in (its manifest and metadata). */
+export function libPackageDir(pkg) {
   return join(REPO, "packages", "rho-libs", pkg);
+}
+
+/** A @rho-libs package's source root: the units its imports resolve. */
+export function libRoot(pkg) {
+  return join(libPackageDir(pkg), "src");
 }
 
 /**
  * The @rho-libs catalog, in dependency order: each entry names the package
  * (the dependency key its consumers' imports spell — also the npm scope
  * suffix), the modules it ships, and the sibling packages it depends on.
- * Everything depends on std implicitly; graphics alone adds binary.
+ * Everything depends on std (the manifests declare it); graphics alone adds
+ * binary.
  */
 export const LIBRARIES = [
   { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
@@ -67,12 +77,12 @@ export function unitNames(dir) {
   return names.sort();
 }
 
-/** The std units, as the repo's std/ tree spells them, sorted. */
+/** The std units, as @play-rho/std's source root spells them, sorted. */
 export function stdUnits() {
   return unitNames(STD_ROOT);
 }
 
-/** A @rho-libs package's units, as its package root spells them, sorted. */
+/** A @rho-libs package's units, as its source root spells them, sorted. */
 export function libUnits(pkg) {
   return unitNames(libRoot(pkg));
 }
@@ -122,7 +132,7 @@ export function unitComposite(dir, unit) {
     .join("\n");
 }
 
-/** The builtin `std` dependency over the repo's std tree, exactly as every host registers it. */
+/** The builtin `std` dependency over @play-rho/std's source root, exactly as every host registers it. */
 export function stdDependency() {
   return { name: "std", root: STD_ROOT };
 }

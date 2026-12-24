@@ -439,13 +439,14 @@ the `^0.1.0` ranges resolve against the sibling tarballs named together in
 that command:
 
 ```sh
-pnpm --filter @play-rho/compiler --filter @play-rho/cli --filter @play-rho/vite-plugin \
+pnpm --filter @play-rho/compiler --filter @play-rho/resolver --filter @play-rho/cli --filter @play-rho/vite-plugin \
     --filter @play-rho/register --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
     --filter @play-rho/lsp --filter @play-rho/playground --filter @play-rho/std \
     --filter @play-rho/prettier-plugin-rho \
     pack --pack-destination /tmp/rho-packs
 mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
 npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
+            /tmp/rho-packs/play-rho-resolver-<version>.tgz \
             /tmp/rho-packs/play-rho-cli-<version>.tgz \
             /tmp/rho-packs/play-rho-vite-plugin-<version>.tgz \
             /tmp/rho-packs/play-rho-register-<version>.tgz \
@@ -457,15 +458,16 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-prettier-plugin-rho-<version>.tgz
 ```
 
-Every workspace package declares the compiler's `VERSION`, so the ten
+Every workspace package declares the compiler's `VERSION`, so the eleven
 tarballs share one `<version>` (`rho version` prints it). What each package
 is: `compiler`, `cli` (the `rho` command), `std`, `lsp` (the language
 server), `playground`, the three bundler plugins (`vite-plugin`,
 `esbuild-plugin`, `webpack-plugin` — import `.rho` files directly at build
 time), the prettier plugin (`prettier-plugin-rho` — `.rho` formatting
-through prettier, answering the same canonical bytes `rho fmt` writes) and
+through prettier, answering the same canonical bytes `rho fmt` writes),
 `register` (`node --import @play-rho/register app.mjs` runs `.rho`
-files from Node) are the ten the recipe packs; `packages/vscode` (the `rho`
+files from Node) and `resolver` (the shared manifest reader the CLI
+resolves projects through) are the eleven the recipe packs; `packages/vscode` (the `rho`
 extension, not on the Marketplace yet) and `packages/site` (the website) are
 workspace-only. The third-party dependencies — vite, esbuild, webpack, the
 CodeMirror packages — come from the registry as usual.

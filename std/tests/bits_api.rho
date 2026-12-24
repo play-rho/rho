@@ -2,9 +2,9 @@
 // cases — width edges (1, 31, 32, 63, 64), offsets straddling bytes,
 // alignment, remaining/tell/spill accounting, flush padding, and the
 // exhausted-to-error rule. JS asserts the exact lines.
-import "../bits";
-import "../bytesio";
-import "../hex";
+import "std/bits";
+import "std/bytesio";
+import "std/hex";
 
 fn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   match r {

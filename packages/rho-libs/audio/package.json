@@ -28,16 +28,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "audio.rho",
-    "blocks.rho",
-    "dsp.rho",
-    "video.rho",
-    "wav.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

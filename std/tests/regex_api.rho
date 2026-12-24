@@ -6,9 +6,9 @@
 // scratch-reuse allocation pin (one Scratch per Regex, no per-call
 // churn). JS asserts the exact lines and recomputes the vector table
 // against the host RegExp with the same leftmost-first advance law.
-import "../memory";
-import "../regex";
-import "../text";
+import "std/memory";
+import "std/regex";
+import "std/text";
 
 // Compile or report: a refused pattern in the positive tables is a
 // battery bug, so the error line names it and the rows still come back
