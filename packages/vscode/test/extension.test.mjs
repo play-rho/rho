@@ -613,8 +613,12 @@ function fakeVscode() {
       onDidChangeWorkspaceFolders: () => disposable(),
       onWillSaveTextDocument: (listener) => events.willsave.on(listener),
       onDidChangeConfiguration: (listener) => events.configChange.on(listener),
-      createFileSystemWatcher: () => {
+      createFileSystemWatcher: (glob) => {
         const watcher = {
+          // The glob is recorded: what the extension watches is part of its
+          // promise (disk changes to rho sources reach the server and the
+          // Testing panel).
+          glob,
           onDidChange: events.watcherChange.on,
           onDidCreate: events.watcherCreate.on,
           onDidDelete: events.watcherDelete.on,
@@ -861,6 +865,10 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
     assert.equal(fake.watchers.length, 2, "the .rho file watcher is created (the server's watched files and the Testing panel's discovery)");
+    assert.ok(
+      fake.watchers.some((watcher) => /\*\.rho/.test(watcher.glob)),
+      `a registered watcher follows .rho sources on disk (got: ${fake.watchers.map((watcher) => watcher.glob).join(", ")})`,
+    );
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
@@ -1610,6 +1618,20 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(() => initialized() === before + 1, "the server to start again");
     assert.equal(fake.progressCalls.length, 1, "the restart runs under withProgress");
     assert.match(fake.progressCalls[0].title, /rho language server/);
+  });
+
+  it("answers the debug adapter command with the checkout's built rho-dap", async () => {
+    // The `rho` debug launch resolves its adapter through this command (the
+    // debuggers contribution's adapterExecutableCommand): the answer is the
+    // executable shape VS Code spawns, and with untouched settings in a
+    // workspace checkout it is the sibling build under the host's Node.
+    const handler = fake.commands.get("rho.rhoDapCommand");
+    assert.ok(handler, "the adapter command is registered on activation");
+    const launch = handler();
+    assert.deepEqual(Object.keys(launch).sort(), ["args", "command"], "the DebugAdapterExecutable shape");
+    assert.equal(launch.command, process.execPath, "the sibling build runs under the host's Node");
+    assert.match(launch.args[0], /lsp[/\\]dist[/\\]src[/\\]debug[/\\]main\.js$/, "the sibling adapter build");
+    assert.ok(existsSync(launch.args[0]), "the adapter exists: run `pnpm build` first");
   });
 
   it("applies a changed rho.lsp.changeDebounceMs on restart, without a reload", async () => {
