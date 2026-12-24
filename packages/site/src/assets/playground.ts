@@ -388,8 +388,8 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
    * is). The debuggee parks in `Atomics.wait`, which browsers only offer a
    * cross-origin-isolated page (COOP/COEP response headers): without
    * `SharedArrayBuffer` the toggle refuses honestly and the page runs
-   * exactly as before. The toggle gates the instrumented build — off, Run
-   * compiles today's plain module, byte for byte.
+   * the plain build. The toggle gates the instrumented build — off, Run
+   * compiles the plain module, byte for byte.
    */
   const debugPanel = byId("debug-panel");
   const debugToggle = byId<HTMLInputElement>("debug-toggle");
@@ -1984,7 +1984,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     }
   }
 
-  /** The plain run — byte-identical to today's path while the debugger is
+  /** The plain run — byte-identical to the plain-build path while the debugger is
    * off and the threads toggle is off; the threads variant compiles the
    * threads build and runs main against the runtime package's worker
    * pool's shared memory (the pool spawns first, the --workers law). */

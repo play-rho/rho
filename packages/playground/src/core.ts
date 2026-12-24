@@ -482,7 +482,7 @@ export async function executeProgram(
     // re-entrancy law): give the queued resolves and the clock's timer
     // their turns before the run reads its output — the poll ends at the
     // settled state (a program with no pending async face reads it on the
-    // first turn and answers exactly as before).
+    // first turn and answers directly).
     const live = instance.exports["__rho_live_objects"] as (() => number) | undefined;
     for (let turn = 0; turn < 50; turn++) {
       await new Promise((r) => setTimeout(r, 5));
@@ -535,7 +535,7 @@ interface JspiWebAssembly {
 /**
  * Whether this engine can suspend a running module at `fd_read` through the
  * WebAssembly JSPI pair: the detection every page runs before offering the
- * interactive stdin flavor. Absent — most engines today — the page falls
+ * interactive stdin flavor. Absent (the engines' common case) — the page falls
  * back to the pre-filled stdin form, and the same lesson runs both ways.
  */
 export function jspiAvailable(): boolean {
