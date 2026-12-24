@@ -1407,7 +1407,7 @@ describe("built website", () => {
     // lists canonical pages only, so a query never returns the same
     // section twice).
     for (const [route, label] of [
-      ["/", "Home"],
+      ["", "Home"],
       ["playground/", "Playground"],
       ["docs/", "Docs"],
       ["docs/guide/", "Guide"],
