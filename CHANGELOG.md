@@ -8,6 +8,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho build --lib` emits a standalone, self-contained npm package by
+  default** (item 133) — the first step of the library story, write a
+  library, publish it, call it without knowing rho exists, now possible
+  with the default shape. The artifact set into `--out <dir>`: the static
+  `<name>.wasm` (the ordinary `library: true` build, no `rho.core` import,
+  the name section stripped unless `--names`); `<name>.js`, the ES-module
+  glue that carries its typed runtime machinery in the file (one frozen
+  bundle the CLI build emits from `@play-rho/runtime` — no undeclared
+  import, no network or registry dependency), initializes the sibling wasm
+  once at import (Node fs or fetch, the same reader `load<Name>()` uses),
+  exposes one direct named export per exported function/member — the exact
+  validated bindings the module object carries, typed in the declarations
+  as `<Module>["name"]` — and keeps the module object as the default export
+  beside the retained `load<Name>(source?, options?)` / `compile<Name>`
+  entries; `<name>.d.ts` with the direct named declarations over the
+  existing module/loader surface; `abi.json` (the static identity and
+  boundary) as before; and a complete `package.json` generated from the
+  `[package]` table — name, version, description and license ride the
+  author's words (two new optional string keys; the description generated
+  and npm's `UNLICENSED` spelled when the author names neither, never an
+  invented grant), `type: "module"`, `exports`, `types`, `files`,
+  `engines`, `sideEffects: false`, and the `rho` marker naming the wasm and
+  the `standalone` shape — no hand-filled placeholder, nothing awaiting an
+  edit. The dynamic-core shape stays, under `--lib --shared`: the module
+  imports the shared `rho.core` surface and the loader instantiates against
+  a provided core instance (`load<Name>({ core })`), unchanged for the
+  hosts that own one. Proofs: the CLI suite's standalone block consumes the
+  artifact set from Node (structs, strings, i64, views, the exported type's
+  class, clean heaps), and `node --test tools/libstandalone.test.mjs`
+  installs one packed tarball alone and offline into a bare system-temp
+  prefix — `tsc --strict` accepting the bare-specifier import and refusing
+  a mis-typed call, Node running the same program leak-free, and an esbuild
+  bundle answering in a headless-Chrome page and worker. The generated
+  glue's browser sibling reader also emits its fetch now: the reader
+  returned an undefined binding on every non-Node host.
+
 - **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
   walked path** — the two questions every rho programmer asks, each
   answered with the CLI's own tools against real programs whose sources
