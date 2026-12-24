@@ -11,21 +11,22 @@
  *
  * A cache entry stores the compiled wasm plus the compile's input list —
  * every module file the project loaded, in load order, each with its
- * content hash and, for the files, the (mtimeMs, size) stat the entry was
- * written under. A lookup hashes the cheap identity inputs into a key,
- * reads that key's entry, and validates every recorded input — by stat
- * where the recorded stat still matches the file, by content everywhere
- * else: any edit anywhere in the closure (the root, an imported unit, a
- * std unit, a path dependency) misses, and so does an added or removed
- * import (the root's hash moves). What a hit returns is therefore what the
- * same compile would have answered — byte-identical by construction,
- * and pinned by a test that compares a cold build against a warm one.
+ * content hash and, for the files, the (mtimeMs, size, ctimeMs) stat the
+ * entry was written under. A lookup hashes the cheap identity inputs into
+ * a key, reads that key's entry, and validates every recorded input — by
+ * stat where the recorded stat still matches the file, by content
+ * everywhere else: any edit anywhere in the closure (the root, an imported
+ * unit, a std unit, a path dependency) misses, and so does an added or
+ * removed import (the root's hash moves). What a hit returns is therefore
+ * what the same compile would have answered — byte-identical by
+ * construction, and pinned by a test that compares a cold build against a
+ * warm one.
  *
  * The unit list also feeds the hosts' watch graphs and the debug glue's
- * source table on the hit path, where no compile ran: a hit re-reads the
- * recorded files (it just hashed them) and re-derives each file's
- * composite offset the way the project loader laid them out — the root
- * first, then each imported file after a newline.
+ * source table on the hit path, where no compile ran: a hit re-validates
+ * the recorded files and re-derives each file's composite offset the way
+ * the project loader laid them out — the root first, then each imported
+ * file after a newline.
  *
  * The declarations each host writes beside the sources are compiled
  * through the same cache: an imported unit's standalone compile runs
@@ -97,12 +98,18 @@ function stableStringify(value: unknown): string {
  * against the stored text, not a file.
  *
  * `stat` is the side-record the lookup's fast path reads: the file's
- * (mtimeMs, size) observed at entry-write time, recorded only after the
- * file's current bytes were re-read and hashed equal to `sha` — so a
- * recorded stat attests "the hashed content was on disk under this stat".
- * A lookup whose fresh stat equals the recorded one trusts the content
- * without re-reading or re-hashing it; every other shape (no stat
- * recorded, a stat field, a stat error) falls to the content hash.
+ * (mtimeMs, size, ctimeMs) observed at entry-write time, recorded only
+ * after the file's current bytes were re-read and hashed equal to `sha` —
+ * so a recorded stat attests "the hashed content was on disk under this
+ * stat". A lookup whose fresh stat equals the recorded one trusts the
+ * content without re-reading or re-hashing it; every other shape (no stat
+ * recorded, a stat field, a stat error) falls to the content hash. The
+ * ctime leg is what makes mtime+size equality safe to trust: mtime and
+ * size are both userland-settable (utimes, tar extraction, rsync -a), so
+ * a same-size edit under a restored mtime would forge the pair — but the
+ * kernel moves ctime on every inode data or metadata change and no userland
+ * call sets it, so the forged shape trips the ctime comparison into the
+ * content hash, which misses.
  *
  * `n` is the unit's character length, recorded beside the stat: the hit
  * path derives every unit's composite base offset from the predecessors'
@@ -114,7 +121,7 @@ interface CacheUnit {
   path: string;
   sha: string;
   source?: string;
-  stat?: { m: number; s: number };
+  stat?: { m: number; s: number; c: number };
   n?: number;
 }
 
@@ -536,34 +543,41 @@ interface HitUnit {
 
 /**
  * The hit path: read the entry, validate every recorded input — by the
- * recorded stat's (mtimeMs, size) equality where it still matches the
- * file, by content everywhere else — and answer the stored wasm with the
- * unit list. Null on any mismatch — a changed, missing or unreadable
+ * recorded stat's (mtimeMs, size, ctimeMs) equality where it still matches
+ * the file, by content everywhere else — and answer the stored wasm with
+ * the unit list. Null on any mismatch — a changed, missing or unreadable
  * file, or a corrupt record.
  *
- * The invalidation law, stated at the site: mtime+size equality is the
- * fast-path identity, and content hashing is the miss law and the drift
- * check's backbone. The root source and the manifest text never ride the
- * fast path at all — their hashes are the key itself, checked before any
- * disk work. A recorded stat is trusted only because the entry write
+ * The invalidation law, stated at the site: the three-field stat equality
+ * is the fast-path identity, and content hashing is the miss law and the
+ * drift check's backbone. The root source and the manifest text never ride
+ * the fast path at all — their hashes are the key itself, checked before
+ * any disk work. A recorded stat is trusted only because the entry write
  * verified it against the content (stat observed, then bytes read and
  * hashed equal to the compile's own unit hash), so "stat matches" means
  * "the hashed content was on disk under this stat at write time". Any
- * stat difference — either field, or the file gone, or no stat recorded
- * (old entries, a mid-compile edit at write time) — falls to the full
- * content hash, the exact law this file always answered by: an edit that
- * moves mtime or size is caught exactly as before, and a moved or deleted
- * file stat-errors into the content path, whose failed read misses.
- * Residual risk, named: on a filesystem whose mtime granularity is
- * coarser than an edit's completion time (1-second mtime filesystems), a
- * same-size edit completing within the recorded second slips the fast
- * path until some other invalidation moves — sub-millisecond-granularity
- * filesystems (APFS, ext4) cannot produce it, because an edit completing
- * after the write-time verification carries a strictly later mtime. The
- * LSP's mtime-keyed read cache carries the same law (handlers.ts'
- * readProjectFile), with size joined here and the key-hashed root and
- * manifest — the two inputs whose staleness would actually change the
- * program — kept exact.
+ * stat difference — any of the three fields, the file gone, or no stat
+ * recorded (old entries, a mid-compile edit at write time) — falls to the
+ * full content hash, the exact law this file always answered by: an edit
+ * that moves mtime, size or ctime is caught exactly as before, and a moved
+ * or deleted file stat-errors into the content path, whose failed read
+ * misses.
+ *
+ * Why the tuple cannot be forged into serving stale output: mtime and size
+ * are userland-settable (utimes, tar extraction, rsync -a), so a same-size
+ * edit under a restored mtime would reproduce the pair — the shape a plain
+ * mtime+size key serves stale on. The ctime leg closes it: the kernel
+ * moves ctime on every inode data or metadata change (writes, chmod,
+ * utimes itself) and no userland call sets it, so the edited file's ctime
+ * sits strictly past the recorded one and the comparison refuses into the
+ * content hash, which misses. The tuple therefore holds on every POSIX
+ * filesystem regardless of timestamp granularity; the named residual is a
+ * platform whose stat ctime is the birth time rather than the inode
+ * change time (Windows), where the ctime leg never moves and the law
+ * degrades to mtime+size. The LSP's mtime-keyed read cache carries a
+ * cousin law (handlers.ts' readProjectFile), with size and the unforgable
+ * ctime joined here and the key-hashed root and manifest — the two inputs
+ * whose staleness would actually change the program — kept exact.
  */
 function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }> | null {
   const raw = readOrNull(path.join(dir, `${key}.json`));
@@ -584,20 +598,24 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
       units.push({ path: unit.path, text: unit.source });
       continue;
     }
-    // The stat fast path: the recorded (mtimeMs, size) still observed on
-    // the file is the entry's own write-time attestation that the hashed
-    // content sits there — trust it and defer the read. A fast-path unit
-    // always rides its recorded length (the same write put both there); a
-    // stat-matching unit without one is a shape this law does not trust,
-    // and it falls to the content hash below.
+    // The stat fast path: the recorded (mtimeMs, size, ctimeMs) still
+    // observed on the file is the entry's own write-time attestation that
+    // the hashed content sits there — trust it and defer the read. The
+    // ctime leg is the unforgable one (kernel-maintained, no userland
+    // setter), so a restored-mtime same-size edit cannot reproduce the
+    // tuple. A fast-path unit always rides its recorded length (the same
+    // write put both there); a stat-shaped unit without one is a shape
+    // this law does not trust, and it falls to the content hash below.
     const recorded = unit.stat;
     const fresh = recorded !== undefined && typeof unit.n === "number" ? statOrNull(unit.path) : null;
     if (
       fresh !== null &&
       typeof recorded?.m === "number" &&
       typeof recorded.s === "number" &&
+      typeof recorded.c === "number" &&
       fresh.mtimeMs === recorded.m &&
-      fresh.size === recorded.s
+      fresh.size === recorded.s &&
+      fresh.ctimeMs === recorded.c
     ) {
       const n = unit.n;
       units.push({ path: unit.path, read: fileTextReader(unit.path), ...(typeof n === "number" ? { n } : {}) });
@@ -634,16 +652,16 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
  * hashed content was on disk under this stat at write time". The order is
  * the law: an edit landing between the stat and the read moves the content
  * (hash mismatch — no stat recorded, the content law governs the unit), and
- * an edit landing after the read moves the mtime past the recorded one
- * (the lookup's fast path refuses, the content hash answers). A unit whose
- * file is unreadable at write time records no stat.
+ * an edit landing after the read moves mtime and ctime past the recorded
+ * ones (the lookup's fast path refuses, the content hash answers). A unit
+ * whose file is unreadable at write time records no stat.
  */
-function verifiedStatRecord(unitPath: string, sha: string): { m: number; s: number } | undefined {
+function verifiedStatRecord(unitPath: string, sha: string): { m: number; s: number; c: number } | undefined {
   const st = statOrNull(unitPath);
   if (st === null) return undefined;
   const bytes = readOrNull(unitPath);
   if (bytes === null || sha256(bytes.toString("utf8")) !== sha) return undefined;
-  return { m: st.mtimeMs, s: st.size };
+  return { m: st.mtimeMs, s: st.size, c: st.ctimeMs };
 }
 
 /** Write one entry (record + bytes + the build's map, when it asked for one). */

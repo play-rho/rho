@@ -12,13 +12,18 @@
  * walked file on a warm session.
  *
  * After: the entry records, beside each file unit's content hash, the
- * (mtimeMs, size) stat the entry write verified against the content (stat
- * observed, then bytes read and hashed equal to the compile's own hash), so
- * a lookup whose fresh stat still matches trusts the unit without reading
- * or hashing it; the served unit texts materialize lazily, on first access
- * (the trap reports' composite, a debug build's source table). Any stat
- * difference — either field, the file gone, or no stat recorded — falls to
- * the full content hash, the exact law the cache always answered by.
+ * (mtimeMs, size, ctimeMs) stat the entry write verified against the
+ * content (stat observed, then bytes read and hashed equal to the
+ * compile's own hash), so a lookup whose fresh stat still matches trusts
+ * the unit without reading or hashing it; the served unit texts
+ * materialize lazily, on first access (the trap reports' composite, a
+ * debug build's source table). The ctime leg is the unforgable one: mtime
+ * and size are userland-settable, so a same-size edit under a restored
+ * mtime would forge the pair — the kernel-maintained ctime moves on any
+ * write or metadata change and no userland call sets it, so the forged
+ * shape refuses into the content hash. Any stat difference — any field,
+ * the file gone, or no stat recorded — falls to the full content hash,
+ * the exact law the cache always answered by.
  *
  * Three legs, the sides alternating inside every round (uniform load
  * cancels between the legs of a pair; only the ratio is the verdict):
@@ -35,7 +40,7 @@
  *         driver's shape, era CLI against the tree's CLI), stdout identical
  *         and exit 0 per pair.
  *
- * The OLD side is the pristine build of master 806e49a24 snapshotted at
+ * The OLD side is the pristine build of master 6f5ba5b1c snapshotted at
  * lab/.cachestat-old-dist (untracked, gitignored): the lane's only source
  * changes are cache.ts and cli.ts, so the era cli dist rides the current
  * tree's compiler/runtime dist unchanged. To rebuild the snapshot: check
@@ -43,9 +48,11 @@
  * --ignore-scripts`, `pnpm --filter @play-rho/cli... run build`, and copy
  * the cli package's dist/, std/ and rho-libs/ over the snapshot, with
  * node_modules symlinked to packages/cli/node_modules so the bare imports
- * resolve. The driver asserts the sides agree on every observable (wasm
- * bytes, unit paths/bases, materialized sources, .d.ts bytes, run stdout)
- * before any timing counts, so a stale snapshot fails loudly.
+ * resolve. The driver asserts the laws before any timing counts — each
+ * side's hits answer that side's own priming bytes exactly, the unit
+ * layouts agree, the materialized sources equal the disk texts, the
+ * declaration walks write identical bytes, the runs print identical
+ * stdout — so a stale snapshot fails loudly.
  *
  * Usage:  node lab/cache-hit-ab.mjs [--hit-rounds N] [--dts-rounds N]
  *         [--run-rounds N] [--json out]
@@ -67,7 +74,7 @@ const OUT = join(ROOT, "lab/results/cache-hit-stat.json");
 
 const args = process.argv.slice(2);
 let HIT_ROUNDS = 60;
-let DTS_ROUNDS = 12;
+let DTS_ROUNDS = 20;
 let RUN_ROUNDS = 12;
 let jsonOut = OUT;
 for (let i = 0; i < args.length; i++) {
@@ -85,7 +92,7 @@ const median = (xs) => {
 };
 
 if (!existsSync(join(OLD_CLI, "dist/cache.js"))) {
-  console.error(`the era snapshot is missing at ${OLD_CLI} — rebuild it per the header recipe (master 806e49a24's cli dist, std and rho-libs)`);
+  console.error(`the era snapshot is missing at ${OLD_CLI} — rebuild it per the header recipe (master 6f5ba5b1c's cli dist, std and rho-libs)`);
   process.exit(1);
 }
 
@@ -139,9 +146,11 @@ const hitCompileOptions = (project) => ({
   scopes: [{ dir: project, dependencies: [{ name: "std", root: STD_ROOT }] }],
 });
 
-// One warm lookup per side: the hit answers the stored bytes and the
-// stat-validated (before: re-read and re-hashed) unit list.
-function hitLookup(side) {
+// One lookup per side. The priming call expects the miss (the cold cache
+// compiles exactly once and records); every timed call demands the hit —
+// the stored bytes and the stat-validated (before: re-read and re-hashed)
+// unit list.
+function cacheLookup(side, expectHit) {
   const project = hitProjects[side];
   const file = join(project, "src", "main.rho");
   const source = readFileSync(file, "utf8");
@@ -157,9 +166,13 @@ function hitLookup(side) {
       return { ok: true, wasm: fresh.result.wasm, modules: fresh.modules };
     },
   });
-  if (!outcome.ok || outcome.hit !== true) throw new Error(`the ${side} leg's lookup missed (a warm session must hit)`);
+  if (!outcome.ok) throw new Error(`the ${side} leg's lookup failed`);
+  if (expectHit && outcome.hit !== true) throw new Error(`the ${side} leg's lookup missed (a warm session must hit)`);
+  if (!expectHit && outcome.hit !== false) throw new Error(`the ${side} leg's priming lookup answered a hit (the cache must start cold)`);
   return outcome;
 }
+
+const hitLookup = (side) => cacheLookup(side, true);
 
 const hitPriming = {};
 const primingWasm = {};
@@ -168,13 +181,10 @@ const primingWasm = {};
   for (const side of ["old", "new"]) {
     const beforeCompiles = stats[side].compiles;
     const t0 = performance.now();
-    const first = hitLookup(side);
+    const first = cacheLookup(side, false);
     hitPriming[side] = Math.round(performance.now() - t0);
     if (stats[side].compiles - beforeCompiles !== 1) throw new Error("the priming lookup must compile exactly once");
     primingWasm[side] = sha(Buffer.from(first.wasm));
-    if (primingWasm.old !== undefined && primingWasm.new !== undefined && primingWasm.old !== primingWasm.new) {
-      throw new Error("the sides' priming compiles answered different bytes");
-    }
   }
 }
 
@@ -198,24 +208,36 @@ const hitPairRatios = [];
     // The pair ratio is always after/before, whichever ran first.
     hitPairRatios.push(first === "old" ? (t2 - t1) / (t1 - t0) : (t1 - t0) / (t2 - t1));
     // The deterministic gates, every round: the hit counters move exactly
-    // once per side, and the served bytes are the priming bytes.
+    // once per side, and each side's served bytes are that side's own
+    // priming bytes (the fixtures sit at different temp paths and the
+    // emitter spells the module identity path into the name section, so
+    // the cross-side byte compare is meaningless — per-side identity is
+    // the load-bearing law).
     const stats = { old: hitCache.old.rhoCacheStats, new: hitCache.new.rhoCacheStats };
     if (stats[first].hits < round + 1 || stats[second].hits < round + 1) throw new Error("the hit counters must move once per side per round");
-    if (sha(Buffer.from(a.wasm)) !== primingWasm.old || sha(Buffer.from(b.wasm)) !== primingWasm.new) {
+    if (sha(Buffer.from(a.wasm)) !== primingWasm[first] || sha(Buffer.from(b.wasm)) !== primingWasm[second]) {
       throw new Error("a hit answered bytes other than the priming compile's");
     }
     noteLoad();
   }
 }
-// The served unit lists must agree on paths and bases (the composite layout)
-// and the lazy sources must materialize to the disk texts.
+// The served unit lists must agree on layouts — paths relativized against
+// each side's own fixture dir (the abs paths differ by construction) — and
+// the lazy sources must materialize to the disk texts.
 {
   const a = hitLookup("old");
   const b = hitLookup("new");
-  const layoutOf = (outcome) => outcome.units.map((u) => [u.path, u.base, u.isRoot]);
-  if (JSON.stringify(layoutOf(a)) !== JSON.stringify(layoutOf(b))) throw new Error("the sides' unit layouts disagree");
+  const layoutOf = (outcome, project) =>
+    outcome.units.map((u) => [u.path.slice(project.length), u.base, u.isRoot]);
+  if (JSON.stringify(layoutOf(a, hitProjects.old)) !== JSON.stringify(layoutOf(b, hitProjects.new))) {
+    throw new Error("the sides' unit layouts disagree");
+  }
   for (const outcome of [a, b]) {
     for (const unit of outcome.units) {
+      // The synthetic runtime modules (core.builtins, the core-raw
+      // intrinsic) answer display paths no file backs — their served text
+      // is the stored source, nothing to read from disk.
+      if (!existsSync(unit.path)) continue;
       if (unit.source !== readFileSync(unit.path, "utf8")) throw new Error(`a served source differs from its disk file: ${unit.path}`);
     }
   }
@@ -246,8 +268,7 @@ function writeDtsProject(project) {
     writeFileSync(
       join(project, "src", `unit${i}.rho`),
       [
-        `import "std/json";`,
-        `import "std/fmt";`,
+        STD_IMPORTS,
         `import "util" as u;`,
         "",
         `pub fn thing${i}(n: i32) -> i32 {`,
@@ -276,20 +297,23 @@ const dtsOpts = (project) => ({
 
 // One declaration-pass walk: every file compiles standalone through the
 // cache and its .d.ts lands beside it (written only when the text changes).
-function dtsWalk(side) {
+// Awaited file by file — the build-start pass runs its compiles
+// sequentially, and an un-awaited walk would time promise-firing only.
+async function dtsWalk(side) {
   const project = dtsProjects[side];
   for (const file of dtsFilesOf(project)) {
-    dtsEmbed[side].writeStandaloneDeclarations(file, dtsOpts(project));
+    await dtsEmbed[side].writeStandaloneDeclarations(file, dtsOpts(project));
   }
 }
 
 // Prime: one full walk per side (compiles + records + writes). Every walked
 // file must answer a .d.ts — a file that refuses silently would hollow the
-// leg out.
+// leg out. The walks await: an un-awaited walk would both race the priming
+// check and time promise-firing only.
 const dtsPriming = {};
 for (const side of ["old", "new"]) {
   const t0 = performance.now();
-  dtsWalk(side);
+  await dtsWalk(side);
   dtsPriming[side] = Math.round(performance.now() - t0);
   for (const file of dtsFilesOf(dtsProjects[side])) {
     if (!existsSync(`${file}.d.ts`)) throw new Error(`the ${side} side's priming walk wrote no declarations for ${file}`);
@@ -299,22 +323,22 @@ for (const side of ["old", "new"]) {
 const dtsWalls = { old: [], new: [] };
 const dtsPairRatios = [];
 for (let i = 0; i < 2; i++) {
-  dtsWalk("old");
-  dtsWalk("new");
+  await dtsWalk("old");
+  await dtsWalk("new");
 }
-  for (let round = 0; round < DTS_ROUNDS; round++) {
-    const first = round % 2 === 0 ? "old" : "new";
-    const second = first === "old" ? "new" : "old";
-    const t0 = performance.now();
-    dtsWalk(first);
-    const t1 = performance.now();
-    dtsWalk(second);
-    const t2 = performance.now();
-    dtsWalls[first].push(t1 - t0);
-    dtsWalls[second].push(t2 - t1);
-    dtsPairRatios.push(first === "old" ? (t2 - t1) / (t1 - t0) : (t1 - t0) / (t2 - t1));
-    noteLoad();
-  }
+for (let round = 0; round < DTS_ROUNDS; round++) {
+  const first = round % 2 === 0 ? "old" : "new";
+  const second = first === "old" ? "new" : "old";
+  const t0 = performance.now();
+  await dtsWalk(first);
+  const t1 = performance.now();
+  await dtsWalk(second);
+  const t2 = performance.now();
+  dtsWalls[first].push(t1 - t0);
+  dtsWalls[second].push(t2 - t1);
+  dtsPairRatios.push(first === "old" ? (t2 - t1) / (t1 - t0) : (t1 - t0) / (t2 - t1));
+  noteLoad();
+}
 // The walks must have written identical declarations.
 {
   for (const file of dtsFilesOf(dtsProjects.old)) {
@@ -385,9 +409,11 @@ console.log(
 // The record.
 // ---------------------------------------------------------------------------
 
-// The fixture's recorded closure shape, off the priming entry.
+// The fixture's recorded closure shape, off the priming entry. The hit
+// lookups run file-mode (no manifest), so the cache sits beside the
+// source file, not beside the project root.
 const shapeOf = (project) => {
-  const cache = join(project, ".rho-cache");
+  const cache = join(project, "src", ".rho-cache");
   const entryFile = readdirSync(cache).find((f) => f.endsWith(".json"));
   const entry = JSON.parse(readFileSync(join(cache, entryFile), "utf8"));
   let fileUnits = 0;
@@ -409,8 +435,17 @@ const shapeOf = (project) => {
   return { units: entry.units.length, fileUnits, totalChars: chars, withStat: stats, withLength: lengths };
 };
 const shapes = { old: shapeOf(hitProjects.old), new: shapeOf(hitProjects.new) };
-if (shapes.old.fileUnits !== shapes.new.fileUnits || shapes.old.totalChars !== shapes.new.totalChars) {
+// The closure the sides recorded must be the same shape: same unit count,
+// same file-unit count. The char total is not cross-side comparable — the
+// era entries record no lengths, so the old side's total counts only the
+// synthetic sources' text. The new side's completeness gate (every file
+// unit rides a verified stat and a recorded length) asserts the fixture
+// exercises the fast path on all 57 closure files.
+if (shapes.old.units !== shapes.new.units || shapes.old.fileUnits !== shapes.new.fileUnits) {
   throw new Error(`the sides' recorded closures differ: ${JSON.stringify(shapes)}`);
+}
+if (shapes.new.withStat !== shapes.new.fileUnits || shapes.new.withLength !== shapes.new.fileUnits) {
+  throw new Error(`the new side's recorded closure is missing stat side-records: ${JSON.stringify(shapes.new)}`);
 }
 
 const loads = () => ({
@@ -435,9 +470,9 @@ const wallBlock = (walls, ratios, rounds) => ({
 const record = {
   date: new Date().toISOString().slice(0, 10),
   lever:
-    "optimization-audit finding 5 (MEDIUM-LOW): the compile-cache hit path re-read and re-hashed the whole import closure per lookup — readHit did per recorded unit readFileSync + UTF-8 decode + sha256 on every lookup, amplified by the declaration pass whose per-unit standalone compiles each re-validated their overlapping std closure. The cure records, beside each file unit's content hash, the (mtimeMs, size) stat the entry write verified against the content; a lookup whose fresh stat still matches trusts the unit without reading or hashing it and serves its text lazily, and every other shape falls to the full content hash, the exact law the cache always answered by",
-  base: "the content-hash-only lookup law, measured as the pristine cli build of master 806e49a24 (the lane base; the lane's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
-  post: "the stat fast path at the lane tree: verified-stat side-records + lazily-materialized served sources",
+    "the compile-cache hit path re-read and re-hashed the whole import closure per lookup — readHit did per recorded unit readFileSync + UTF-8 decode + sha256 on every lookup, amplified by the declaration pass whose per-unit standalone compiles each re-validated their overlapping std closure. The cure records, beside each file unit's content hash, the (mtimeMs, size, ctimeMs) stat the entry write verified against the content; a lookup whose fresh stat still matches trusts the unit without reading or hashing it and serves its text lazily, and every other shape falls to the full content hash, the exact law the cache always answered by. The ctime leg keeps the identity unforgable: mtime and size are userland-settable, so a same-size edit under a restored mtime would reproduce the pair a plain mtime+size key serves stale on — the kernel moves ctime on every write or metadata change and no userland call sets it",
+  base: "the content-hash-only lookup law, measured as the pristine cli build of master 6f5ba5b1c (the merged master this lane rides; the lane's only source changes are cache.ts and cli.ts) at lab/.cachestat-old-dist, ridden in this same process beside the tree's build",
+  post: "the stat fast path at the lane tree: verified (mtimeMs, size, ctimeMs) side-records + lazily-materialized served sources",
   machine: {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,
@@ -448,8 +483,9 @@ const record = {
   },
   method: `Interleaved pairs, the sides alternating which runs first per round, all same-process except the run leg's spawns: hit = warm rhoCachedProjectCompile lookups over the std-importing fixture (${HIT_ROUNDS} pairs, each side's own rhoCacheStats naming exactly one hit per round and the served wasm held to the priming compile's bytes); dts = full writeStandaloneDeclarations walks over 13 std-closure-pulling files (${DTS_ROUNDS} pairs, the .d.ts bytes held identical across the sides); run = warm \`rho run\` spawns of the two CLIs (${RUN_ROUNDS} pairs, stdout identical and exit 0 per pair). The 1-minute load average is sampled between rounds. Priming walls recorded as context only.`,
   fixture: {
-    description: "one std-importing project per leg and side (imports of 31 std units pulling the recorded closure below), src/main.rho + rho.toml; the dts fixture adds src/util.rho + 12 unit files each standalone-compiled through the cache",
-    recorded_closure: shapes.old,
+    description: "one std-importing project per leg and side (31 std imports pulling the recorded closure below), src/main.rho + rho.toml; the dts fixture adds src/util.rho + 12 unit files each spelling the same 31 imports and standalone-compiled through the cache (the audit's amplification shape: per-unit lookups over one shared closure)",
+    recorded_closure: shapes.new,
+    recorded_closure_old_side: { units: shapes.old.units, fileUnits: shapes.old.fileUnits, note: "the era entries record no lengths or stats, so only the counts are comparable" },
   },
   priming_ms: { hit: hitPriming, dts: dtsPriming, run: runPriming },
   hit_wall: wallBlock(hitWalls, hitPairRatios, HIT_ROUNDS),
@@ -457,8 +493,8 @@ const record = {
   run_wall: wallBlock(runWalls, runPairRatios, RUN_ROUNDS),
   evidence: {
     hit_counter_law: "each side's own rhoCacheStats moved exactly once per priming compile and once per warm lookup (asserted per round)",
-    byte_identity: "the served wasm equaled the priming compile's bytes on every hit round; the served unit layouts (path, base, isRoot) agreed across the sides and every served source materialized to its disk text; the declaration walks wrote identical .d.ts bytes; the run legs printed identical stdout",
-    sides: "old = lab/.cachestat-old-dist (master 806e49a24's cli dist + std + rho-libs, node_modules linked to the tree's per-package links), new = packages/cli at the lane tree",
+    byte_identity: "each side's served wasm equaled that side's own priming compile's bytes on every hit round; the served unit layouts (path relativized to the fixture, base, isRoot) agreed across the sides and every served source materialized to its disk text; the declaration walks wrote identical .d.ts bytes; the run legs printed identical stdout",
+    sides: "old = lab/.cachestat-old-dist (master 6f5ba5b1c's cli dist + std + rho-libs, node_modules linked to the tree's per-package links), new = packages/cli at the lane tree",
   },
   validity:
     "Only the within-record interleaved pair ratios are claims; the sides ran in one process (one load window per pair) with the first leg alternating per round. The hit leg isolates readHit; the dts leg measures the audit's amplification shape; the run leg reads through spawn noise (node boot + CLI start dominate) and is the conservative bound. Every wall is a loaded-machine floor.",

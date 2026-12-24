@@ -19,7 +19,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -674,78 +674,100 @@ describe("the run's cache laws observed directly: the verbose hit line, the mani
 });
 
 describe("the hit path's stat fast path", { skip: loadSkip }, () => {
-  it("a stat-matching closure file is trusted without being read: a warm run serves with the file unreadable", async () => {
-    if (typeof process.getuid === "function" && process.getuid() === 0) {
-      return; // root reads through any permission bit — the probe needs the denial
-    }
+  it("a metadata-only touch still hits the cache: the moved stat falls to the content hash, which revalidates", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, MAIN, LIB);
       const cold = rhoIn(project, "run");
       assert.equal(cold.status, 0, cold.stderr);
       assert.equal(cold.stdout, "42\n");
-      // The entry records the closure file's stat, verified against the
-      // content at write time. Strip the file's read permission: the stat
-      // still answers (permission bits are not stat fields), so the hit
-      // path must trust the record and serve — the content-validated law
-      // this replaces would have tried to read and missed into a failing
-      // recompile.
+      // Move the closure file's timestamps without touching its bytes: the
+      // recorded (mtimeMs, size, ctimeMs) no longer matches, so the fast
+      // path refuses — but the content hash the refusal falls to still
+      // validates, and the entry answers. A touched file costs a read and
+      // a hash, never a recompile.
       const lib = join(project, "src", "lib.rho");
-      chmodSync(lib, 0o000);
-      try {
-        const warm = rhoIn(project, "run", "--verbose");
-        assert.equal(warm.status, 0, warm.stderr);
-        assert.equal(warm.stdout, "42\n", "the stat-validated hit served without reading the file");
-        assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
-      } finally {
-        chmodSync(lib, 0o644);
-      }
-      // The restored file answers as itself again.
-      const back = rhoIn(project, "run");
-      assert.equal(back.status, 0, back.stderr);
-      assert.equal(back.stdout, "42\n");
+      const before = statSync(lib);
+      const shifted = new Date(before.mtimeMs - 5000);
+      utimesSync(lib, shifted, shifted);
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the untouched content revalidated and the entry answered");
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
     });
   });
 
-  it("the fast-path identity is the recorded stat: a stat-matching unit is served with no content check", async () => {
+  it("a same-size edit under a restored mtime never serves stale: the ctime leg refuses the reproduced pair", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const lib = join(project, "src", "lib.rho");
+      // Quantize the file's timestamps to whole milliseconds BEFORE the
+      // priming run, so the entry's recorded mtimeMs is exactly
+      // reproducible through the ms-granularity restore APIs — the shape
+      // tar extraction, rsync -a and other mtime-preserving writers
+      // produce. This is the strongest form of the attack the ctime leg
+      // exists for: content changed, size equal, mtime restored exactly.
+      const quantized = new Date(Math.floor((Date.now() - 60000) / 5) * 5);
+      utimesSync(lib, quantized, quantized);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n");
+      // Rewrite the content at the same byte size and restore the recorded
+      // mtime exactly. mtime and size now both match the recorded pair;
+      // only the kernel-maintained ctime moved, and it is what the fast
+      // path must trip on into the content hash, which misses.
+      const before = statSync(lib);
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      utimesSync(lib, before.atime, before.mtime);
+      const after = statSync(lib);
+      assert.equal(after.mtimeMs, before.mtimeMs, "precondition: the mtime was restored exactly");
+      assert.equal(after.size, before.size, "precondition: the edit kept the byte size");
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "63\n", "the forged (mtime, size) pair did not serve the pre-edit bytes");
+    });
+  });
+
+  it("the fast-path identity is the full recorded tuple: a matching tuple serves with no content check, an incomplete one falls to the hash", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, MAIN, LIB);
       const first = rhoIn(project, "run");
       assert.equal(first.status, 0, first.stderr);
       assert.equal(first.stdout, "42\n");
-      // The boundary shape, pinned as the site law names it: the lookup
-      // trusts (mtimeMs, size) equality and never re-hashes a matching
-      // unit — here the lib unit's content changed while the entry's
-      // recorded stat was updated to the file's new stat, so identity
-      // holds and the pre-edit bytes answer. In natural operation this
-      // shape needs a filesystem whose mtime granularity hides an edit
-      // (the entry write verified stat against content, and every natural
-      // edit moves the mtime) — the residual risk is real only there, and
-      // the root source and the manifest stay content-exact through the
-      // key on every filesystem.
       const cacheFile = readdirSync(join(project, ".rho-cache")).find((f) => f.endsWith(".json"));
       const entryPath = join(project, ".rho-cache", cacheFile);
-      const entry = JSON.parse(readFileSync(entryPath, "utf8"));
       const lib = join(project, "src", "lib.rho");
+      const forgedEntry = (statPatch) => {
+        const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+        for (const unit of entry.units) {
+          if (typeof unit.path === "string" && unit.path.endsWith("lib.rho")) unit.stat = statPatch;
+        }
+        writeFileSync(entryPath, JSON.stringify(entry));
+      };
+      // The boundary shape, pinned as readHit's law names it: a tuple that
+      // matches the file's fresh stat serves the entry with no content
+      // check — here the lib unit's content changed and the entry's
+      // recorded tuple was set to the file's new (mtimeMs, size, ctimeMs),
+      // so identity holds and the pre-edit bytes answer. This is the
+      // no-rehash pin: a lookup that hashed anyway would catch the edit
+      // and answer the edited program instead.
       writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
-      const fresh = (() => {
-        // A minimal stat read for the forged record: the same two fields
-        // the fast path compares.
-        const st = statSync(lib);
-        return { m: st.mtimeMs, s: st.size };
-      })();
-      for (const unit of entry.units) {
-        if (typeof unit.path === "string" && unit.path.endsWith("lib.rho")) unit.stat = fresh;
-      }
-      writeFileSync(entryPath, JSON.stringify(entry));
+      const st = statSync(lib);
+      forgedEntry({ m: st.mtimeMs, s: st.size, c: st.ctimeMs });
       const warm = rhoIn(project, "run");
       assert.equal(warm.status, 0, warm.stderr);
-      assert.equal(warm.stdout, "42\n", "the stat identity held, so the entry answered");
-      // Breaking the identity — a natural edit that moves the mtime —
-      // refuses the entry and answers the edited program.
+      assert.equal(warm.stdout, "42\n", "the tuple identity held, so the entry answered without hashing");
+      // The same shape with the ctime leg missing is a record the fast
+      // path does not trust: the content hash decides, the edit is caught,
+      // and the edited program answers.
       writeFileSync(lib, LIB.replace("n * 2", "n * 4"));
+      const st4 = statSync(lib);
+      forgedEntry({ m: st4.mtimeMs, s: st4.size });
       const edited = rhoIn(project, "run");
       assert.equal(edited.status, 0, edited.stderr);
-      assert.equal(edited.stdout, "84\n", "a moved mtime misses into the recompile");
+      assert.equal(edited.stdout, "84\n", "a tuple without its ctime leg fell to the content hash and missed");
     });
   });
 
