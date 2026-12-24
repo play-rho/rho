@@ -1,9 +1,12 @@
 /**
- * The std library's lint gate: `rho lint --std-profile packages/std` walks
- * @play-rho/std's source root and every @rho-libs package's under the
- * module-example profile, and `rho lint std/tests` walks the std test
- * drivers where they live. Every style finding the lints raise is either
- * rewritten by the tool (the 2026-12 sweep's hand-verified rewrites, the
+ * The std library's lint gate: `rho lint --std-profile packages/std/src`
+ * walks @play-rho/std's source root under the module-example profile (the
+ * profile root names the tree whose own units the law judges — the
+ * canonical package's source root), and `rho lint packages/std` — the
+ * unprofiled walk that expands to every @rho-libs package's source root
+ * beside it — plus `rho lint std/tests` for the std test drivers where
+ * they live. Every style finding the lints raise is either rewritten by
+ * the tool (the 2026-12 sweep's hand-verified rewrites, the
  * redundant-cast singles, the unwrap-or matches W0212 rewrote) or recorded
  * as a deliberate keep — the units' keeps in `packages/std/lint-keeps.toml`,
  * each @rho-libs package's in its own `lint-keeps.toml` at the package
@@ -13,8 +16,8 @@
  * exit status is the whole-library verdict.
  *
  * The profile is the capability boundary's explicit selection: the run is
- * `rho lint --std-profile packages/std` from the repository root, and no
- * directory, route or package name grants compiler behavior — the same
+ * `rho lint --std-profile packages/std/src` from the repository root, and
+ * no directory, route or package name grants compiler behavior — the same
  * tree under a plain `rho lint packages/std` runs the general lints and no
  * W0208, which this suite pins beside the gate. The profiled files lint as
  * the modules they ship as, so the W0208 law applies to the units. This
@@ -43,7 +46,7 @@ function rhoLint(...args) {
 }
 
 describe("the std library's lint gate", () => {
-  const run = rhoLint("--std-profile", "packages/std");
+  const run = rhoLint("--std-profile", "packages/std/src");
   const unprofiled = rhoLint("packages/std");
   const drivers = rhoLint("std/tests");
 
@@ -51,7 +54,7 @@ describe("the std library's lint gate", () => {
     assert.equal(
       run.status,
       0,
-      `rho lint --std-profile packages/std must pass:\n${run.stdout}\n${run.stderr}`,
+      `rho lint --std-profile packages/std/src must pass:\n${run.stdout}\n${run.stderr}`,
     );
     assert.match(
       run.stdout,
