@@ -928,7 +928,7 @@ describe("the transitive walk's route isolation", () => {
 describe("the std npm leg", () => {
   it("a single-file compile resolves std/x from an installed @play-rho/std", () =>
     inScratch((dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { return 6; }\n");
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { return 6; }\n");
       put(
         dir,
         "main.rho",
