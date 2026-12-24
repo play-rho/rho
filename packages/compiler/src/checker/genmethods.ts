@@ -46,6 +46,17 @@ return class extends Base {
    * match, so the order is total over the matching set's ranks.
    */
   matchingGenericImpls(base: string, args: RhoType[], constArgs?: (ConstArgValue | undefined)[]): GenericImplEntry[] {
+    // One filter+sort per distinct (base, arguments): the impl tables freeze
+    // after collection, before any body check, and the key spells the same
+    // canonical answers the instantiation interned the instance under —
+    // `typeName` per type position (equal spellings imply `typesEqual`),
+    // `constArgText` per const position — so every call site and instance
+    // materialization over the same arguments shares the one match list.
+    const cacheKey = `${base}\u0000${args.map(typeName).join(",")}\u0000${
+      constArgs?.map((c) => (c === undefined ? "" : constArgText(c))).join(",") ?? ""
+    }`;
+    const cached = this.genericImplMatchCache.get(cacheKey);
+    if (cached !== undefined) return cached;
     const matches = (this.genericImpls.get(base) ?? []).filter((entry: GenericImplEntry) =>
       entry.free.every((f: boolean, i: number) => {
         if (f) return true;
@@ -60,12 +71,14 @@ return class extends Base {
     // Stable most-specific-first order: rank by fixed-position count, then
     // the fixed masks (a superset ranks before the subset it contains).
     const maskOf = (entry: GenericImplEntry): string => entry.free.map((f: boolean) => (f ? "0" : "1")).join("");
-    return matches.sort((a, b) => {
+    const sorted = matches.sort((a, b) => {
       const fa = a.free.filter((f: boolean) => !f).length;
       const fb = b.free.filter((f: boolean) => !f).length;
       if (fa !== fb) return fb - fa; // more fixed positions first
       return maskOf(b).localeCompare(maskOf(a)); // superset masks first
     });
+    this.genericImplMatchCache.set(cacheKey, sorted);
+    return sorted;
   }
 
   /**
@@ -130,15 +143,36 @@ return class extends Base {
   }
 
   /**
-   * The generic method template for `methodName` on `instance` (or on a
-   * concrete type — the concreteGenericMethods table), when the resolved
-   * declaration carries type parameters of its own. The inherent impls
-   * answer first (most specific declaring entry), the ext blocks after
-   * (unique by the collection's law). Two equally specific inherent impls
-   * declaring it refuse here the way the eager path refuses theirs (E0200,
-   * naming both).
+   * The generic method template for `methodName` on `instance`, when the
+   * resolved declaration carries type parameters of its own. The resolution
+   * is a pure function of the frozen impl/ext tables and the interned
+   * instance, so one run per (instance, method) answers every call site
+   * through `methodTemplateCache`; an answer that emitted a diagnostic (the
+   * equally-specific ambiguity) never stores, and every site re-runs and
+   * re-reports it. The eager `methods` table cannot front-run this probe:
+   * it caches the LAST materialization of a method name, and a second call
+   * binding different own type arguments must resolve a fresh template.
    */
   findMethodTemplate(
+    instance: StructType | EnumType,
+    methodName: string,
+    span: Span,
+  ): MethodTemplate | undefined {
+    const cacheKey = `${instance.def.name}\u0000${methodName}`;
+    const cached = this.methodTemplateCache.get(cacheKey);
+    if (cached !== undefined) return cached ?? undefined;
+    const before = this.diagnostics.length;
+    const template = this.resolveMethodTemplate(instance, methodName, span);
+    // The length check is the store law; `truncated` keeps it honest past
+    // the diagnostic cap, where a dropped error leaves the length frozen.
+    if (this.diagnostics.length === before && !this.truncated) {
+      this.methodTemplateCache.set(cacheKey, template ?? null);
+    }
+    return template;
+  }
+
+  /** The uncached template resolution `findMethodTemplate` memoizes. */
+  resolveMethodTemplate(
     instance: StructType | EnumType,
     methodName: string,
     span: Span,
