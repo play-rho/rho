@@ -227,14 +227,15 @@ describe("rho run on a compiled module", () => {
 
   it("refuses a dynamic library module, naming the shape and the loader cure", async () => {
     await inScratch((dir) => {
-      // A library artifact set: --lib's module is the DYNAMIC shape — its
-      // import section names rho.core, and no engine of this CLI provides a
-      // core instance. The gate refuses it before any main question arises;
-      // the cure is the package loader the artifact set shipped.
+      // A library artifact set: the --shared build's module is the DYNAMIC
+      // shape — its import section names rho.core, and no engine of this
+      // CLI provides a core instance. The gate refuses it before any main
+      // question arises; the cure is the package loader the artifact set
+      // shipped.
       const file = join(dir, "libmod.rho");
       writeFileSync(file, "pub fn twice(x: i32) -> i32 {\n  x * 2\n}\n");
       const out = join(dir, "dist");
-      const proc = rho("build", file, "--lib", "--out", out);
+      const proc = rho("build", file, "--lib", "--shared", "--out", out);
       assert.equal(proc.status, 0, proc.stderr || proc.stdout);
       const run = rho("run", join(out, "libmod.wasm"));
       assert.equal(run.status, 1);

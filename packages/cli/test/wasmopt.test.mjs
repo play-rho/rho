@@ -448,9 +448,9 @@ describe(
         writeFileSync(file, LIBRARY);
         const plainOut = join(dir, "dist-plain");
         const optOut = join(dir, "dist-opt");
-        const a = rho("build", file, "--lib", "--out", plainOut);
+        const a = rho("build", file, "--lib", "--shared", "--out", plainOut);
         assert.equal(a.status, 0, a.stderr);
-        const b = rho("build", file, "--lib", "--out", optOut, "--wasm-opt");
+        const b = rho("build", file, "--lib", "--shared", "--out", optOut, "--wasm-opt");
         assert.equal(b.status, 0, b.stderr);
         assert.match(b.stderr, /wasm-opt: -O2 pass applied/);
         // A --lib module is the dynamic shape: both loads answer ONE core

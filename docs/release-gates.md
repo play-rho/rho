@@ -46,7 +46,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome), the Electron desktop-demo smoke (`pnpm test:electron`, which skips cleanly without an Electron binary) and the compile-scaling soak pins (`pnpm test:soak`). |
 | `pack` | gate | `node --test tools/publish.test.mjs` | Each of the eleven public packages (`@play-rho/compiler`, `runtime`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
-| `isolated-consumer` | gate | `node --test tools/isolated-consumer.test.mjs` | The truly isolated consumer proof: a packed rho library installs into a consumer created under the OS temp dir — never under the repository, so Node's upward resolution walk cannot reach any workspace `node_modules` — with an empty `NODE_PATH`, a fresh npm cache and offline installs. The tarball alone installs and typechecks strict; the shared variant (the author-filled package with the packed `@play-rho/runtime` tarball installed alongside) runs under Node with pinned values, bundles with esbuild and runs the bundle, and its module graph carries zero undeclared imports. The single-tarball run legs activate when `--lib` emits a package whose glue imports nothing outside its own tarball — the gate names today's state in its own skip message. |
+| `isolated-consumer` | gate | `node --test tools/isolated-consumer.test.mjs` | The truly isolated consumer proof: a packed rho library installs into a consumer created under the OS temp dir — never under the repository, so Node's upward resolution walk cannot reach any workspace `node_modules` — with an empty `NODE_PATH`, a fresh npm cache and offline installs. The tarball alone installs, typechecks strict, runs under Node with pinned values, bundles with esbuild and runs the bundle (the standalone default's glue imports nothing outside its own tarball — the gate's self-containment probe reads the installed package's imports, so a shape that regresses skips those legs by name); the shared variant (the `--shared` package with the packed `@play-rho/runtime` tarball installed alongside) runs the same story through the declared runtime. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
 | `freeze` | gate | `node tools/freeze-check.mjs` | The legacy release-calm check the runner still executes: the changelog's `[Unreleased]` section free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). Its third leg is `node tools/release-gate.mjs` green. This 14-day rule predates the current open release scope: it is not a committed 0.1.0 or 1.0 freeze policy, and the gate should be reviewed with the first real release decision rather than treated as a settled version law. |
@@ -195,20 +195,32 @@ project zip `rho package` writes, and the flow is:
 
 A *binary* distribution (a compiled `*.wasm` and its `rho_abi` section — no
 intermediate form ships) is the library artifact set's runbook:
-`rho build --lib` writes the module, the declarations, the `abi.json` and
-the generated glue; the artifact set's proof is the `consumer` gate
-(`node --test tools/libpack.test.mjs`) — two sets packed and installed
-together, accepted by `tsc --strict`, run by Node with values crossing both
-boundaries. Today `--lib` is the dynamic-core shape: its loader requires
-`options.core` (the consumer provisions a core instance), and its glue
-imports `@play-rho/runtime` — a dependency the author must declare when
-filling the manifest in (Runbook 4's rule; the `isolated-consumer` gate
-exists because a repo-roofed scratch hides an undeclared import). The
-publish path a third-party library takes is Runbook 4; the self-contained
-default package (one tarball carrying everything) and the shared/dynamic
-build split remain open library-packaging work — the `isolated-consumer`
-gate's tarball-alone legs name that state in their skip message and
-activate when the shape lands.
+`rho build --lib` writes the module, the declarations, the `abi.json`, the
+generated glue and the package manifest as an npm package. The default
+shape is the standalone, self-contained package: the static module, a glue
+that carries its runtime machinery in the file and initializes the sibling
+wasm once at import, direct named exports over the module object default,
+and a complete package.json from the `[package]` table — one tarball
+carrying everything. `--shared` keeps the dynamic-core shape: the module
+imports the shared `rho.core` surface, the loader's `options.core` stays
+the override law, and a load without one creates the default core through
+the `@play-rho/runtime` package the skeleton declares (`--both` adds the
+explicit-core loader beside it at `./core`). The artifact sets' proofs are
+the consumer gates: `node --test tools/libstandalone.test.mjs` installs
+one standalone tarball into a bare system-temp prefix (no repo, no
+`NODE_PATH`, nothing above it) and runs the strict-TypeScript, Node,
+esbuild-browser and esbuild-worker legs; `node --test
+tools/isolated-consumer.test.mjs` runs the same isolation against the
+release surfaces' sample library — the tarball-alone variant runs whole
+under the standalone default (its self-containment probe reads the
+installed package's own imports), the shared variant installs the packed
+`@play-rho/runtime` tarball alongside; `node --test
+tools/library-publish.test.mjs` is the publish proof — `npm publish`
+against a local registry fixture, `npm install` FROM that registry, the
+declared runtime resolving, the program running; and `node --test
+tools/libpack.test.mjs` packs and installs two `--shared` sets together,
+accepted by `tsc --strict`, run by Node with values crossing both
+boundaries. The publish path a third-party library takes is Runbook 4.
 
 The *component* distribution is the third artifact set: `rho build
 --component` (or `[build] component = true`) writes the component pair —
@@ -321,31 +333,34 @@ The steps:
    `main` is needed (`--lib` roots the build at the `pub` exports).
 2. **Build.** From the project root: `rho build --lib --out dist` writes
    the five-file artifact set — `<name>.wasm`, `<name>.js`, `<name>.d.ts`,
-   `<name>.abi.json`, `package.json` (a skeleton asking to be filled in).
-   Today's default is the dynamic-core shape: the loader takes a core
-   instance the consumer provides, and the glue imports `@play-rho/runtime`.
-   The self-contained default (one tarball carrying everything, no
-   consumer-side core) is open library-packaging work; the
-   `isolated-consumer` gate's tarball-alone legs name that state and
-   activate when it lands.
-3. **Fill the manifest in — this is where the package's honesty is
-   decided.** Real name, real version, real description, and **declare the
-   runtime dependency**: `"dependencies": { "@play-rho/runtime":
-   "^<toolchain version>" }` — the generated glue imports it, and an
-   undeclared import is the exact hole the `isolated-consumer` gate exists
-   to catch (a consumer under a repo roof can silently satisfy it; a real
-   one cannot). Version rules: the library versions INDEPENDENTLY of the
-   toolchain — its own semver, its own cadence — while the runtime range
-   anchors at `^` of the toolchain version the glue was generated by; the
-   glue's ABI pair refuses a foreign runtime at load, so a toolchain
-   upgrade means regenerating the glue and re-releasing.
+   `<name>.abi.json`, `package.json`. The default shape is the
+   standalone, self-contained package: one tarball carrying everything, a
+   glue whose runtime machinery rides in the file, no consumer-side core,
+   and a manifest whose name/version/description/license come from the
+   `[package]` table. `--shared` keeps the dynamic-core shape (the loader
+   takes `options.core`, a load without one creates the default core
+   through `@play-rho/runtime`); its skeleton manifest asks to be filled
+   in.
+3. **Fill the manifest in — the shared shape's honesty step.** The
+   standalone default's manifest is complete as written; the `--shared`
+   skeleton carries the placeholder name/version and the author fills
+   them — and **declares the runtime dependency** the glue imports:
+   `"dependencies": { "@play-rho/runtime": "^<toolchain version>" }` —
+   an undeclared import is the exact hole the `isolated-consumer` gate
+   exists to catch (a consumer under a repo roof can silently satisfy it;
+   a real one cannot). Version rules: the library versions INDEPENDENTLY
+   of the toolchain — its own semver, its own cadence — while the runtime
+   range anchors at `^` of the toolchain version the glue was generated
+   by; the glue's ABI pair refuses a foreign runtime at load, so a
+   toolchain upgrade means regenerating the glue and re-releasing.
 4. **Verify the install locally (no network).** `npm pack` from the
    artifact directory, then in an EMPTY consumer outside any repository:
    `npm install <tarball>`, `tsc --strict` on a bare-specifier import, and
-   run it. This is variant A of the `isolated-consumer` gate — today it
-   typechecks from the tarball alone and names the missing
-   self-containment in its skip message; the shared variant (B) is the
-   gate's full run story: the filled tarball plus the packed
+   run it. This is variant A of the `isolated-consumer` gate, and under
+   the standalone default it runs whole from the tarball alone (its
+   self-containment probe reads the installed package's imports — a shape
+   that regresses skips those legs by name); the shared variant (B) is the
+   gate's shared-shape story: the `--shared` tarball plus the packed
    `@play-rho/runtime` tarball installed alongside, which is what a real
    consumer's `npm install` does once the runtime is on the registry.
 5. **Verify the publish locally (no network).** `npm publish --dry-run`

@@ -13,11 +13,13 @@
  *    bare specifier into a consumer app, `tsc --strict` accepts the app
  *    and refuses a mis-typed call, and Node runs the exact program tsc
  *    accepted with every value pinned and `liveObjects() === 0`. The
- *    shape the lib build ships TODAY is the dynamic-core one — the
- *    loader's options carry a core instance (the core provider the app
- *    instantiates); the legs tighten onto the standalone shape (direct
- *    named exports, no options.core, the sibling wasm through each
- *    bundler's asset pipeline) when that landing merges.
+ *    shape the lib build ships is the standalone default: one
+ *    self-contained package, no core anywhere. Each app spells the
+ *    surface the artifact it consumes ships: the npm leg through the
+ *    CLI glue's named `load<Name>` loader (the default export is the
+ *    module object, initialized once at import); the bundler legs
+ *    through the plugin glue's default loader (one validated instance
+ *    per call — the shakeable-epilogue law the plugin owns).
  * 2. The bundlers: vite (through its installed-package path — the
  *    `rho` marker law, the package's prebuilt wasm emitted as the build's
  *    own asset), esbuild and webpack (the package consumed as a plain ESM
@@ -100,12 +102,6 @@ const componentSkip =
       ? `RHO_WASM_TOOLS is set but unusable: ${wasmTools.why}`
       : "no wasm-tools binary found (the component embed needs it to wrap the world; install it or set RHO_WASM_TOOLS)";
 
-// The compiler, for the core provider the consumer apps instantiate (the
-// provider-mode build `rho run` itself makes transiently).
-const compiler = await import(
-  pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href
-);
-
 // The bundlers resolve inside the packages that own them (their peer and
 // dev dependency trees), not at the repo root.
 const esbuild = createRequire(join(ROOT, "package.json"))("esbuild");
@@ -146,57 +142,6 @@ function makeSampleProject(work) {
   return project;
 }
 
-/** The core provider's bytes: the compiler's provider-mode build, once. */
-let CORE_PROVIDER_BYTES;
-function coreProviderBytes() {
-  if (CORE_PROVIDER_BYTES === undefined) {
-    const provider = compiler.compile("pub fn anchor() -> i32 {\n  7\n}\n", {
-      build: { coreProvider: true, library: true },
-    });
-    assert.equal(provider.ok, true, "the core provider compile failed");
-    CORE_PROVIDER_BYTES = Buffer.from(provider.wasm);
-  }
-  return CORE_PROVIDER_BYTES;
-}
-
-/**
- * The consumer's core module: the provider's bytes embedded, `loadCore()`
- * answering a fresh core instance per call. The base64 decode spells both
- * hosts (Buffer on Node, atob in the browser), so the same module rides
- * every bundle.
- */
-function writeCoreModule(app) {
-  writeFileSync(
-    join(app, "core.mjs"),
-    [
-      `const B64 = "${coreProviderBytes().toString("base64")}";`,
-      "function bytes() {",
-      '  if (typeof Buffer !== "undefined") return Buffer.from(B64, "base64");',
-      "  const bin = atob(B64);",
-      "  const out = new Uint8Array(bin.length);",
-      "  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);",
-      "  return out;",
-      "}",
-      "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
-      "export function loadCore() {",
-      "  return WebAssembly.instantiate(bytes(), wasi).then(({ instance }) => instance.exports);",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  // The declaration the strict app imports the loader's core option
-  // through: the package's own core-exports interface (the same spell the
-  // generated .d.ts ships for hosts that manage the core themselves).
-  writeFileSync(
-    join(app, "core.d.mts"),
-    [
-      'import type { MultihostCoreExports } from "multihost";',
-      "export function loadCore(): Promise<MultihostCoreExports>;",
-      "",
-    ].join("\n"),
-  );
-}
-
 /**
  * The call plan every leg runs: every export once, the Err arm caught and
  * named, the live count read last. The lines array spells the values; the
@@ -205,11 +150,11 @@ function writeCoreModule(app) {
  * the browser leg reads.
  */
 const APP_BODY = [
-  'import loadMultihost, { MultihostRhoError } from "multihost";',
-  'import { loadCore } from "./core.mjs";',
+  "// The named loader is the surface every shape and every bundler's",
+  "// generated glue agrees on; the standalone default needs no options.",
+  'import { loadMultihost, MultihostRhoError } from "multihost";',
   "",
-  "const m = await loadMultihost({ core: await loadCore() });",
-  "const lines = [];",
+  "const m = await loadMultihost();","const lines = [];",
   "lines.push(`add=${m.add(2, 3)}`);",
   "lines.push(`both=${m.both(true, false)}`);",
   "lines.push(`widen=${m.widen(1229782938247303441n)}`);",
@@ -269,14 +214,34 @@ const APP_TS = [
   ...APP_BODY.filter((line) => !line.startsWith("globalThis.__")),
 ].join("\n");
 
-/** The same call plan, plain ESM, for the bundler apps. */
-const APP_MJS = APP_BODY.join("\n");
+/** The bundler apps' bodies. esbuild and webpack consume the package as a
+ * plain ESM dependency — the package's own glue, whose default export is
+ * the module object (initialized once at import). The vite leg's app
+ * spells the plugin's virtual-glue law instead: its default export is
+ * the loader (one validated instance per call). The call plan below each
+ * head is identical. */
+const APP_MJS = [
+  "// The package's own glue: the module object rides the default import,",
+  "// initialized once at import — no core, no options.",
+  'import m, { MultihostRhoError } from "multihost";',
+  "",
+  ...APP_BODY.slice(APP_BODY.indexOf("const lines = [];")),
+].join("\n");
+
+const APP_VITE_MJS = [
+  "// The plugin glue's default export is the loader; the standalone",
+  "// default needs no options, no core.",
+  'import loadMultihost, { MultihostRhoError } from "multihost";',
+  "",
+  "const m = await loadMultihost();",
+  "",
+  ...APP_BODY.slice(APP_BODY.indexOf("const lines = [];")),
+].join("\n");
 
 /** The mis-typed probe the strict check refuses. */
 const MISTYPED_TS = [
-  'import loadMultihost from "multihost";',
-  'import { loadCore } from "./core.mjs";',
-  "const m = await loadMultihost({ core: await loadCore() });",
+  'import { loadMultihost } from "multihost";',
+  "const m = await loadMultihost();",
   '// The probe spells a call the declarations refuse: a string result',
   "// assigned to a number.",
   'const misTyped: number = m.greet("x");',
@@ -305,7 +270,9 @@ const APP_TSCONFIG = JSON.stringify(
   2,
 );
 
-/** Pack the built dist into a tarball, the npm law the fast suite rides. */
+/** Pack the built dist into a tarball, the npm law the fast suite rides.
+ * The tarball's name follows the generated manifest — the standalone
+ * default's version is the sample manifest's own, not a placeholder. */
 function packDist(work, dist) {
   mkdirSync(join(work, "tarballs"), { recursive: true });
   const packed = spawnSync("npm", ["pack", "--pack-destination", join(work, "tarballs")], {
@@ -314,7 +281,8 @@ function packDist(work, dist) {
     env: npmEnv(work),
   });
   assert.equal(packed.status, 0, `npm pack failed:\n${packed.stderr}`);
-  return join(work, "tarballs", "multihost-0.0.0.tgz");
+  const manifest = JSON.parse(readFileSync(join(dist, "package.json"), "utf8"));
+  return join(work, "tarballs", `${manifest.name}-${manifest.version}.tgz`);
 }
 
 /** Install the tarball into an app dir by bare-specifier consumption. */
@@ -409,7 +377,6 @@ describe("multi-host acceptance: one sample, every artifact path", { skip: loadS
       app = join(work, "ts-app");
       mkdirSync(app, { recursive: true });
       writeFileSync(join(app, "package.json"), APP_PACKAGE_JSON);
-      writeCoreModule(app);
       writeFileSync(join(app, "app.ts"), APP_TS);
       writeFileSync(join(app, "tsconfig.json"), APP_TSCONFIG);
       npmInstall(work, app, tgz);
@@ -453,8 +420,8 @@ describe("multi-host acceptance: one sample, every artifact path", { skip: loadS
       app = join(bundlerDir, "app");
       mkdirSync(app, { recursive: true });
       writeFileSync(join(app, "package.json"), APP_PACKAGE_JSON);
-      writeCoreModule(app);
       writeFileSync(join(app, "app.mjs"), APP_MJS);
+      writeFileSync(join(app, "app-vite.mjs"), APP_VITE_MJS);
       npmInstall(work, app, tgz);
     });
 
@@ -468,7 +435,7 @@ describe("multi-host acceptance: one sample, every artifact path", { skip: loadS
           outDir: out,
           emptyOutDir: true,
           target: "es2022",
-          rollupOptions: { input: join(app, "app.mjs") },
+          rollupOptions: { input: join(app, "app-vite.mjs") },
         },
       });
     }

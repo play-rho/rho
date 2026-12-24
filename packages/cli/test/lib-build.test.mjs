@@ -1,20 +1,27 @@
 /**
- * Black-box tests of `rho build --lib` — the dynamic library shape: the
- * artifact set (module + glue loader + declarations + abi.json + package.json
- * skeleton) into one directory, the module compiled to import the shared
- * `rho.core` surface instead of embedding it, the loader instantiating
- * against a PROVIDED core instance, and the ABI version the set carries (the
- * constant a consumer pins against, so a stale pin cannot hide behind the
- * symbol).
+ * Black-box tests of `rho build --lib` — the two library shapes and their
+ * artifact sets (module + glue + declarations + abi.json + package.json)
+ * into one directory.
+ *
+ * The DEFAULT shape is the standalone package: a static module (no
+ * `rho.core` import), a glue that embeds the runtime machinery, initializes
+ * the sibling wasm once at import and re-exports every exported
+ * function/member directly, the module object as the default export, and a
+ * complete package.json. The dynamic shape (`--shared`) keeps the
+ * core-instance contract: the module imports the shared `rho.core`
+ * surface, the loader's `options.core` stays the override law (a provided
+ * core is the instance, a foreign one refused by name), and a load
+ * without one creates the default core through the runtime package the
+ * skeleton declares.
  *
  * Each run starts the built CLI as a new process, exactly the way a user
- * does, and consumes the artifact set the way a user's Node app does: an
- * import of the generated glue's default loader and real calls across the
- * boundary — against a core instance built by the compiler's provider mode
- * (the static build of a trivial core-provider program; the spec's
- * conformance legs (b) and (c) ride tools/abi-conformance.test.mjs). The
- * example project `examples/projects/library` builds here too — its
- * vendored library is the documented miniature of the whole story.
+ * does, and consumes the artifact set the way a user's app does: an import
+ * of the generated glue and real calls across the boundary — the dynamic
+ * tests against a core instance built by the compiler's provider mode (the
+ * static build of a trivial core-provider program; the spec's conformance
+ * legs (b) and (c) ride tools/abi-conformance.test.mjs). The example
+ * project `examples/projects/library` builds here too — its vendored
+ * library is the documented miniature of the whole story.
  */
 
 import { describe, it } from "node:test";
@@ -121,7 +128,7 @@ describe("rho build --lib", () => {
   it("writes the four-file artifact set with a wired package.json skeleton", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, `--lib build failed:\n${run.stderr}`);
       for (const file of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json", "package.json"]) {
         assert.ok(
@@ -139,16 +146,30 @@ describe("rho build --lib", () => {
       assert.equal(manifest.types, "./geomlib.d.ts");
       assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
       assert.equal(manifest.sideEffects, false);
+      // The shared shape's runtime dependency is DECLARED: the loader's
+      // bare "@play-rho/runtime" import resolves in a fresh consumer's
+      // install because the skeleton names the package (the caret range is
+      // the shared gate's pin — packages/cli/test/lib-shared.test.mjs).
+      assert.ok(
+        (manifest.dependencies?.["@play-rho/runtime"] ?? "").startsWith("^"),
+        "the shared shape declares the runtime dependency",
+      );
       // The tooling marker: the module the package ships, the ABI pair it
       // was built against (the build-time gate reads it — a bundler build
-      // refuses a package whose pair leaves its runtime's), and the core
-      // version pair the section records.
+      // refuses a package whose pair leaves its runtime's), the core
+      // version pair the section records, and the shared flavor's marker.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       assert.deepEqual(manifest.rho, {
         abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
         module: "./geomlib.wasm",
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
+        shared: true,
       });
+      // The auto-core leg rides the loader: the import carries createCore,
+      // and the load body acquires a default core when the call omits one.
+      const loader = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
+      assert.match(loader, /import \{[^}]*createCore[^}]*\} from "@play-rho\/runtime";/);
+      assert.match(loader, /CORE = await createCore\(\{ write, read \}\);/);
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
       assert.equal(RHO_ABI_MINOR, 9, "abiMinor 9: the dynamic kind (code 24, JavaScript values held opaque, riding the extern-handle shell law) rides beside 1.8's async face's records (the async-exports and async-imports ordinals) beside 1.7's docs and worker-exports records (declaration polish) and the extern-handle kind (code 23, the extern \"ns\" type/class declarations' opaque host-object references), 1.6's array-packed kind (edge 22, the packed-element array crossing OUT through), 1.5's handle kind (code 21, the handle face's method exports, the exported-type rows' face bytes and the rho_release door), 1.4's fn value kind (code 20, the closures-out slice), 1.3's link and core records, 1.2's tuple and element-walking collection kinds and 1.1's panic-hook and variadic-exports records");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
@@ -158,7 +179,7 @@ describe("rho build --lib", () => {
   it("roots the module on the pub exports: main and dead code are gone, no WASI imports", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       const mod = new WebAssembly.Module(wasm);
@@ -252,7 +273,7 @@ describe("rho build --lib", () => {
   it("generates module-prefixed names: two libraries' sets cannot collide", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const dts = readFileSync(join(project, "dist", "geomlib.d.ts"), "utf8");
       assert.match(dts, /export interface GeomlibRhoModule \{/);
@@ -270,7 +291,7 @@ describe("rho build --lib", () => {
   it("consumes from Node through the package shape: the default loader instantiates against a provided core instance", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
       assert.equal(typeof mod.default, "function", "the default export is the loader");
@@ -346,7 +367,7 @@ describe("rho build --lib", () => {
   it("a second load against one core raises the shared bump heap only — the pointer never rewinds over live allocations", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
-      assert.equal(rhoIn(project, "build", "--lib", "--out", "dist").status, 0);
+      assert.equal(rhoIn(project, "build", "--lib", "--shared", "--out", "dist").status, 0);
       const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
       const core = await makeCore();
       // The first load allocates: the string concat moves the shared bump
@@ -407,7 +428,7 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       // The d.ts law: every exported type's class surface on the module
       // object — the struct a constructor plus instance interface, the enum
@@ -487,7 +508,7 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
-      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      const run = rhoIn(project, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const dts = readFileSync(join(project, "dist", "kernellib.d.ts"), "utf8");
       assert.match(dts, /ramp\(n: number\): Int32Array;/, "the exact class, view or copy");
@@ -526,7 +547,7 @@ describe("rho build --lib", () => {
       assert.equal(
         WebAssembly.Module.customSections(plain, "name").length,
         0,
-        "a dynamic library ships no name section by default",
+        "a library package ships no name section by default",
       );
       const kept = rhoIn(project, "build", "--lib", "--out", "dist-names", "--names");
       assert.equal(kept.status, 0, kept.stderr);
@@ -569,7 +590,7 @@ describe("rho build --lib", () => {
       const vendor = join(ROOT, "examples", "projects", "library", "vendor", "geomlib");
       const copy = join(dir, "geomlib");
       spawnSync("cp", ["-R", vendor, copy], { encoding: "utf8" });
-      const run = rhoIn(copy, "build", "--lib", "--out", "dist");
+      const run = rhoIn(copy, "build", "--lib", "--shared", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const mod = await import(pathToFileURL(join(copy, "dist", "geomlib.js")).href);
       const lib = await mod.default({ core: await makeCore() });
@@ -645,12 +666,12 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
-      const gpioBuild = rhoIn(dir, "build", "--lib", "gpio.rho", "--out", "gpio-dist");
+      const gpioBuild = rhoIn(dir, "build", "--lib", "--shared", "gpio.rho", "--out", "gpio-dist");
       assert.equal(gpioBuild.status, 0, gpioBuild.stderr);
       // `--out` is relative to the command's working directory, so the
       // artifact sets land side by side, exactly two installed packages'
       // shape.
-      const packBuild = rhoIn(project, "build", "--lib", "--out", "../sensorpack-dist");
+      const packBuild = rhoIn(project, "build", "--lib", "--shared", "--out", "../sensorpack-dist");
       assert.equal(packBuild.status, 0, packBuild.stderr);
       // The naming law visible in the artifacts: each set names ITS module —
       // the stem for the single file, the package name for the project —
@@ -795,7 +816,7 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
-      const build = rhoIn(dir, "build", "--lib", "wide.rho", "--out", "wide-dist");
+      const build = rhoIn(dir, "build", "--lib", "--shared", "wide.rho", "--out", "wide-dist");
       assert.equal(build.status, 0, build.stderr);
       // The core instance: one provider, instantiated in the app itself.
       
@@ -970,6 +991,282 @@ describe("rho build --lib", () => {
         "the numeric string is refused by the union:\n" + tscOut,
       );
       assert.match(tscOut, /TS2322.*number.*not assignable.*bigint/, "the extern host object is checked the same way");
+    });
+  });
+});
+
+describe("rho build --lib: the standalone default shape", () => {
+  /**
+   * The default shape's consumption miniatures. `STANDALONE_LIB` carries
+   * every argument/return kind the boundary maps — a plain pub struct
+   * inside fn signatures, strings, f64, i64 scalars and arrays, and a
+   * view-mode export — plus the [package] metadata the package.json spells
+   * verbatim. `SHAPE_LIB` carries the exported-type class surface (the
+   * module's export marking is one law per module: a module with any
+   * #[export] item exports exactly its #[export] surface, so the two laws
+   * live in two libraries here, the way two packages would ship).
+   */
+  const STANDALONE_LIB = [
+    "pub struct Vec2 {",
+    "  x: f64,",
+    "  y: f64,",
+    "}",
+    "",
+    "pub fn dot(a: Vec2, b: Vec2) -> f64 {",
+    "  a.x * b.x + a.y * b.y",
+    "}",
+    "",
+    "pub fn scale(v: Vec2, k: f64) -> Vec2 {",
+    "  Vec2 { x: v.x * k, y: v.y * k }",
+    "}",
+    "",
+    "pub fn pad(s: string, w: i32) -> string {",
+    "  let n = w - s.len() as i32;",
+    "  if n <= 0 {",
+    "    return s;",
+    "  }",
+    '  let mut out = "";',
+    "  let mut i = 0;",
+    "  while i < n {",
+    '    out += " ";',
+    "    i += 1;",
+    "  }",
+    "  out + s",
+    "}",
+    "",
+    "pub fn pulse(width: i64) -> i64 {",
+    "  width * 2",
+    "}",
+    "",
+    "pub fn evens(xs: Array[i64]) -> Array[i64] {",
+    "  let mut out: Array[i64] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    let v = xs.get(i);",
+    "    if v % 2 == 0 {",
+    "      out.push(v);",
+    "    }",
+    "    i += 1;",
+    "  }",
+    "  out",
+    "}",
+    "",
+    "pub fn ramp(n: i32) -> Array[i32] {",
+    "  let mut a: Array[i32] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    a.push(i);",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "",
+  ].join("\n");
+
+  const SHAPE_LIB = [
+    "#[export]",
+    "pub struct Rect {",
+    "  w: i32,",
+    "  h: i32,",
+    "}",
+    "",
+    "#[export]",
+    "pub fn area(r: Rect) -> i32 {",
+    "  r.w * r.h",
+    "}",
+    "",
+  ].join("\n");
+
+  function makeStandaloneProject(dir, manifestBody) {
+    const project = join(dir, "geomlib");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "rho.toml"), manifestBody);
+    writeFileSync(join(project, "src", "main.rho"), STANDALONE_LIB);
+    return project;
+  }
+
+  function makeShapeProject(dir) {
+    const project = join(dir, "shapeslib");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "rho.toml"), '[package]\nname = "shapeslib"\nversion = "1.0.0"\n');
+    writeFileSync(join(project, "src", "main.rho"), SHAPE_LIB);
+    return project;
+  }
+
+  it("writes the artifact set with a complete package.json spelled from the [package] table", async () => {
+    await inScratch(async (dir) => {
+      const project = makeStandaloneProject(
+        dir,
+        [
+          "[package]",
+          'name = "geomlib"',
+          'version = "2.3.1"',
+          'description = "The geometry miniature of the standalone shape"',
+          'license = "MIT"',
+          "",
+          "[web.views]",
+          "ramp = true",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      for (const file of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json", "package.json"]) {
+        assert.ok(readFileSync(join(project, "dist", file)).length > 0, `dist/${file} must exist and be non-empty`);
+      }
+      const manifest = JSON.parse(readFileSync(join(project, "dist", "package.json"), "utf8"));
+      // Every field is final: the [package] table's words ride verbatim, the
+      // structure is the publishable ES-module shape, and nothing awaits a
+      // hand edit.
+      assert.equal(manifest.name, "geomlib");
+      assert.equal(manifest.version, "2.3.1", "the [package] version, not a placeholder");
+      assert.equal(manifest.description, "The geometry miniature of the standalone shape");
+      assert.equal(manifest.type, "module");
+      assert.deepEqual(manifest.exports, {
+        ".": { types: "./geomlib.d.ts", default: "./geomlib.js" },
+        "./package.json": "./package.json",
+      });
+      assert.equal(manifest.types, "./geomlib.d.ts");
+      assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
+      assert.ok(manifest.engines.node.length > 0, "the engines floor is spelled");
+      assert.equal(manifest.sideEffects, false);
+      assert.equal(manifest.license, "MIT", "the [package] license, not an invented grant");
+      // No runtime dependency: the glue carries its machinery. And the
+      // tooling marker names the wasm and the standalone shape.
+      assert.equal(manifest.dependencies, undefined, "no undeclared runtime import rides the manifest");
+      assert.deepEqual(manifest.rho, {
+        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
+        module: "./geomlib.wasm",
+        shape: "standalone",
+      });
+    });
+  });
+
+  it("defaults the package fields when the [package] table spells none", async () => {
+    await inScratch(async (dir) => {
+      const project = makeStandaloneProject(dir, '[package]\nname = "geomlib"\nversion = "0.1.0"\n');
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      const manifest = JSON.parse(readFileSync(join(project, "dist", "package.json"), "utf8"));
+      // The generated lines state facts, never instructions: the
+      // description names the library, and the license is npm's own
+      // spelling for a grant the author has not made.
+      assert.equal(manifest.description, "rho library geomlib");
+      assert.equal(manifest.license, "UNLICENSED");
+    });
+  });
+
+  it("builds a static module: no rho.core import, the abi.json records the static link", async () => {
+    await inScratch(async (dir) => {
+      const project = makeStandaloneProject(
+        dir,
+        '[package]\nname = "geomlib"\nversion = "0.1.0"\n\n[web.views]\nramp = true\n',
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
+      const mod = new WebAssembly.Module(wasm);
+      // The static shape: no shared-core import — the module carries its own
+      // runtime and memory. A non-printing, extern-free library names no
+      // WASI import either.
+      for (const imp of WebAssembly.Module.imports(mod)) {
+        assert.ok(imp.module !== "rho.core", "no rho.core import on the standalone shape");
+      }
+      const abiJson = JSON.parse(readFileSync(join(project, "dist", "geomlib.abi.json"), "utf8"));
+      assert.equal(abiJson.link, "static");
+      assert.equal(abiJson.memory, undefined, "the static shape carries no relocation law");
+      // The generated glue imports nothing: the runtime machinery is frozen
+      // into the file.
+      const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
+      assert.ok(!js.includes('@play-rho/runtime'), "no bare-specifier runtime import in the standalone glue");
+      assert.match(js, /const \{ /, "the machinery binds off the frozen bundle");
+    });
+  });
+
+  it("generates the direct named exports and the module-object default", async () => {
+    await inScratch(async (dir) => {
+      const project = makeStandaloneProject(
+        dir,
+        '[package]\nname = "geomlib"\nversion = "0.1.0"\n\n[web.views]\nramp = true\n',
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
+      assert.match(js, /const GeomlibPackage = await loadGeomlib\(\);/, "the module initializes once, at import");
+      assert.match(js, /export const dot = GeomlibPackage\.dot;/, "one direct named export per exported function/member");
+      assert.match(js, /export const liveObjects = GeomlibPackage\.liveObjects;/, "the module-object members ride too");
+      assert.match(js, /export default GeomlibPackage;/, "the module object is the default export");
+      assert.match(js, /export async function loadGeomlib\(/, "the load entry stays for hosts managing bytes themselves");
+      assert.match(js, /export function compileGeomlib\(source\)/, "the compile entry stays");
+      const dts = readFileSync(join(project, "dist", "geomlib.d.ts"), "utf8");
+      assert.match(dts, /export declare const dot: GeomlibRhoModule\["dot"\];/, "each named export types off the module interface");
+      assert.match(dts, /declare const GeomlibPackage: GeomlibRhoModule;/, "the default export is the module object");
+      assert.match(dts, /export default GeomlibPackage;/);
+      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| WebAssembly\.Module \| GeomlibLoadOptions \| null/);
+      assert.match(dts, /export declare function compileGeomlib\(source: BufferSource\): WebAssembly\.Module;/);
+      assert.match(dts, /export interface GeomlibRhoModule \{/);
+    });
+  });
+
+  it("consumes from Node with no core: the named exports and the default module object answer", async () => {
+    await inScratch(async (dir) => {
+      const project = makeStandaloneProject(
+        dir,
+        '[package]\nname = "geomlib"\nversion = "0.1.0"\n\n[web.views]\nramp = true\n',
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      // The class-surface law rides its own library (the export marking is
+      // one law per module): a second standalone package beside the first.
+      const shapesRun = rhoIn(makeShapeProject(dir), "build", "--lib", "--out", "dist");
+      assert.equal(shapesRun.status, 0, shapesRun.stderr);
+      const shapes = await import(pathToFileURL(join(dir, "shapeslib", "dist", "shapeslib.js")).href);
+      // The standalone glue imports nothing, so the import works from
+      // anywhere — no node_modules walk can matter.
+      const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
+      // The direct named exports answer with the boundary's exact laws: the
+      // plain struct shape crosses as an object both directions, the string
+      // pads, the i64 scalars stay bigint, the Array[i64] result is the
+      // BigInt64Array class, and the exported type constructs through its
+      // class and frees clean.
+      assert.equal(mod.dot({ x: 2, y: 3 }, { x: 4, y: 5 }), 23);
+      const scaled = mod.scale({ x: 3, y: 4 }, 2);
+      assert.deepEqual({ x: scaled.x, y: scaled.y }, { x: 6, y: 8 });
+      assert.equal(mod.pad("x", 4), "   x");
+      assert.equal(mod.pulse(21n), 42n, "the i64 result stays bigint");
+      const picked = mod.evens(new BigInt64Array([1n, 2n, 3n, 4n]));
+      assert.ok(picked instanceof BigInt64Array, "the Array[i64] result is the exact class");
+      assert.deepEqual([...picked], [2n, 4n]);
+      // The view law: the view-mode result rides module memory, release()
+      // hands it back, and the leak counter sees the whole story.
+      const v = mod.ramp(4);
+      assert.ok(v instanceof Int32Array);
+      assert.deepEqual([...v], [0, 1, 2, 3]);
+      assert.equal(mod.liveObjects(), 1, "the view's object stays host-owned");
+      mod.release(v);
+      assert.equal(mod.liveObjects(), 0);
+      // The exported type's class, through the second package's named
+      // surface: construction, the pointer crossing (a call CONSUMES the
+      // instance), free() for a value the host kept.
+      const r = shapes.Rect.new({ w: 5, h: 6 });
+      assert.equal(shapes.liveObjects(), 1, "a constructed instance is the host's");
+      assert.equal(shapes.area(r), 30, "the class instance crosses by pointer");
+      assert.equal(shapes.liveObjects(), 0, "the call consumed the instance");
+      const kept = shapes.Rect.new({ w: 2, h: 3 });
+      assert.equal(shapes.liveObjects(), 1, "a kept instance stays live");
+      kept.free();
+      assert.equal(shapes.liveObjects(), 0, "free() releases it");
+      // The default module object carries the same validated methods, plus
+      // the members the named surface does not spell (the raw memory).
+      assert.equal(mod.default.dot({ x: 1, y: 1 }, { x: 1, y: 1 }), 2);
+      assert.equal(mod.default.liveObjects(), 0);
+      assert.ok(mod.default.memory instanceof WebAssembly.Memory);
+      assert.equal(mod.memory, undefined, "the raw memory has no named export — the declarations give it no row");
+      assert.equal(mod.buildId, "", "the build identity is a named value export");
+      assert.equal(typeof mod.loadGeomlib, "function", "load<Name> stays a named export");
+      assert.equal(typeof mod.compileGeomlib, "function", "compile<Name> stays a named export");
+      assert.equal(typeof mod.default.trapState, "function");
+      assert.deepEqual(mod.default.trapState(), { kind: 0, leaked: 0 });
     });
   });
 });

@@ -228,17 +228,21 @@ describe("the library scaffold's files", () => {
       for (const file of ["sample.wasm", "sample.js", "sample.d.ts", "sample.abi.json", "package.json"]) {
         assert.ok(readFileSync(join(project, "dist", file)).length > 0, `dist/${file} must exist and be non-empty`);
       }
-      // The package metadata the build generates: the skeleton the author
-      // publishes from — name from the manifest, the skeleton version, the
-      // ES-module surface, the `rho` marker tooling resolves.
+      // The package metadata the build generates: the standalone default is
+      // the COMPLETE document — the scaffold's own manifest words (name,
+      // version 0.1.0) ride verbatim, no hand edit awaits the author.
       const pkg = JSON.parse(readFileSync(join(project, "dist", "package.json"), "utf8"));
       assert.equal(pkg.name, "sample");
-      assert.equal(pkg.version, "0.0.0");
+      assert.equal(pkg.version, "0.1.0", "the scaffold manifest's own version, not a placeholder");
       assert.equal(pkg.type, "module");
-      assert.deepEqual(pkg.exports, { ".": { types: "./sample.d.ts", default: "./sample.js" } });
+      assert.deepEqual(pkg.exports, {
+        ".": { types: "./sample.d.ts", default: "./sample.js" },
+        "./package.json": "./package.json",
+      });
       assert.deepEqual(pkg.files, ["sample.wasm", "sample.js", "sample.d.ts", "sample.abi.json"]);
       assert.equal(pkg.sideEffects, false);
       assert.equal(pkg.rho.module, "./sample.wasm");
+      assert.equal(pkg.rho.shape, "standalone");
       const dts = readFileSync(join(project, "dist", "sample.d.ts"), "utf8");
       assert.match(dts, /export declare function loadSample\(/);
       assert.match(dts, /export interface SampleRhoModule \{/);

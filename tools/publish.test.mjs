@@ -208,9 +208,14 @@ describe("publish gate", () => {
           // The lsp artifact's recorded compiler identity (the startup
           // self-check's record, written into dist/src by
           // packages/lsp/tools/record-compiler-identity.mjs after tsc —
-          // the LSP degrade laws' landing): deliberate payload, the one
-          // non-.js file a tarball carries.
+          // the LSP degrade laws' landing): deliberate payload, a non-.js
+          // file a tarball carries.
           if (pkg === "lsp" && file === "package/dist/src/compiler-identity.json") continue;
+          // The runtime's core.wasm is the same deliberate payload: the
+          // shared library shape's auto-core leg reads it from the
+          // installed runtime package (`new URL("./core.wasm",
+          // import.meta.url)`), so the module ships in the tarball.
+          if (pkg === "runtime" && file === "package/dist/core.wasm") continue;
           assert.match(
             file,
             /(\.js|\.d\.ts|\.js\.map|\.d\.ts\.map)$/,

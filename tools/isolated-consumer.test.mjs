@@ -19,17 +19,18 @@
  *   set packs and installs alone, and its declarations typecheck a strict
  *   program alone. Whether the program also RUNS alone is decided by a
  *   self-containment probe — the installed package's own JavaScript must
- *   import nothing outside its own tarball. Today the probe answers no (the
- *   glue imports `@play-rho/runtime`), so the run legs skip and the gate
- *   names that state in the skip message; when `--lib` emits a
- *   self-contained package, the same legs run and pin Node and the bundler
- *   from the tarball alone, with no code change here.
- * - B. The shared story: the author-filled package (real name and version,
+ *   import nothing outside its own tarball. The standalone default's glue
+ *   carries its machinery in the file, so the probe answers yes and the
+ *   legs run whole, pinning Node and the bundler from the tarball alone;
+ *   a shape whose glue reaches outside its own tarball answers no, and
+ *   the run legs skip naming that state — the probe, not a shape name,
+ *   decides.
+ * - B. The shared story: the `--shared` package (the auto-core loader,
  *   the runtime declared as a real dependency — the runbook's rules) with
  *   the packed `@play-rho/runtime` tarball installed alongside. The whole
- *   story is pinned today: install, `tsc --strict` (accept and refuse),
- *   Node with pinned values, an esbuild bundle that builds and runs, and
- *   zero undeclared imports in the consumer's module graph.
+ *   story is pinned: install, `tsc --strict` (accept and refuse), Node
+ *   with pinned values, an esbuild bundle that builds and runs, and zero
+ *   undeclared imports in the consumer's module graph.
  *
  * Zero undeclared imports is asserted twice, by two honest signals: the
  * run itself — Node answers `ERR_MODULE_NOT_FOUND` and a nonzero exit for
@@ -51,7 +52,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadGateSkip } from "./load-gate.mjs";
@@ -127,8 +128,12 @@ async function bundleAndRun(consumer, expected) {
   });
   // The module's .wasm rides beside the bundle: the glue reads it through
   // import.meta.url, and no bundler copies an asset it cannot see
-  // statically. Copying it is the author step this gate pins.
+  // statically. Copying it is the author step this gate pins. The shared
+  // shape's auto-core leg reads the runtime's own core.wasm the same way —
+  // the same author step, when the package declares the runtime.
   copyFileSync(join(consumer, "node_modules", LIB_NAME, `${LIB_NAME}.wasm`), join(consumer, `${LIB_NAME}.wasm`));
+  const runtimeCoreWasm = join(consumer, "node_modules", "@play-rho", "runtime", "dist", "core.wasm");
+  if (existsSync(runtimeCoreWasm)) copyFileSync(runtimeCoreWasm, join(consumer, "core.wasm"));
   runConsumerProgram(consumer, "bundle.mjs", expected);
 }
 

@@ -78,7 +78,7 @@
     "typescript": "^5.8.0"
   },
   "scripts": {
-    "build": "tsc -b && node scripts/copy-std.mjs",
+    "build": "tsc -b && node scripts/copy-std.mjs && node scripts/bundle-lib-runtime.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
