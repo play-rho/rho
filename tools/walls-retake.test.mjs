@@ -11,6 +11,7 @@ import {
   classifyRecordJson,
   coverageReport,
   loadLedger,
+  runRow,
   writeSidecarAtomic,
   resolveHeadline,
 } from "../lab/walls-retake.mjs";
@@ -134,6 +135,111 @@ describe("the walls ledger coverage law", () => {
       const timedProblems = report.badRows.filter((r) => r.record === "timed.json").map((r) => r.problems).flat();
       assert.ok(timedProblems.some((p) => p.includes("tools/also-nope.mjs does not exist")), "missing harness refused");
       assert.ok(timedProblems.some((p) => p.includes("census row on a timing record")), "misfiled census refused");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the harness path past the node flags the row carries", () => {
+    // the spawn law's validation side: a row carries node flags where the
+    // operator writes them, between `node` and the script path, so the
+    // harness path the existence check names is the first non-option token
+    // after `node` — never the flag itself (the strength row's
+    // --expose-gc is the real ledger's exercise of this shape)
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-ledger-"));
+    try {
+      writeFileSync(join(dir, "timed.json"), JSON.stringify({ wall: { min_ms: 5 } }));
+      const report = coverageReport(dir, [
+        { record: "timed.json", kind: "absolute", note: "n", retake: { command: ["node", "--expose-gc", "tools/nope.mjs"], out: "results/walls-retake/timed.json" } },
+        { record: "timed.json", kind: "absolute", note: "n", retake: { command: ["node", "--expose-gc", "tools/load-gate.mjs"], out: "results/walls-retake/timed.json" } },
+      ]);
+      const problems = report.badRows.map((r) => r.problems).flat();
+      assert.ok(problems.some((p) => p.includes("tools/nope.mjs does not exist")), "the missing script is named, not the flag");
+      assert.ok(problems.every((p) => !p.includes("--expose-gc")), "a carried node flag never reads as the harness path");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// The spawn pins: the law at runRow's spawn site, proven by real execution.
+// A retake command is the operator's command line verbatim with `node` as
+// its literal first token; the harness replaces that token with its own
+// process.execPath and replays the rest unchanged, so a node flag the row
+// carries (the strength row's --expose-gc) rides the node invocation
+// exactly where the operator wrote it — node parses its own options up to
+// the first non-option argument, the entry script. The runner script below
+// writes what the child actually saw (whether gc() was exposed, what its
+// own argv carried past the script path), so the pins assert the spawn's
+// effect, not its command shape. The pins point runRow's labDir seam at a
+// temp tree — a synthetic row never writes beside the committed records —
+// and share the file's load-gate skip with the real-gate leg above: they
+// spawn real node children.
+const SENTINEL_RUNNER = [
+  'import { writeFileSync } from "node:fs";',
+  "const [, , out] = process.argv;",
+  'writeFileSync(out, JSON.stringify({ gc: typeof globalThis.gc === "function", argv: process.argv.slice(3) }));',
+].join("\n");
+
+describe("the retake spawn", { skip: loadSkip }, () => {
+  const pinGate = { calibration: healthy, loadavg1m: 0.8 };
+
+  const sentinelRow = (command) => ({
+    record: "spawn-pin.json",
+    kind: "absolute",
+    note: "the spawn pin's synthetic row",
+    retake: { command, out: "sentinel.json" },
+  });
+
+  it("executes the row's script: a node-led command runs its entry script for real", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-spawn-"));
+    try {
+      const script = join(dir, "sentinel-runner.mjs");
+      writeFileSync(script, SENTINEL_RUNNER);
+      const command = ["node", script, join(dir, "sentinel.json")];
+      const result = await runRow(sentinelRow(command), pinGate, new Map(), { labDir: dir });
+      assert.equal(result.ok, true, "the synthetic row ran clean");
+      const seen = JSON.parse(readFileSync(join(dir, "sentinel.json"), "utf8"));
+      assert.deepEqual(seen, { gc: false, argv: [] }, "the child ran and saw no node flags");
+      assert.deepEqual(
+        readdirSync(dir).sort(),
+        ["sentinel-runner.mjs", "sentinel.json", "sentinel.quiet.json"],
+        "the refreshed record and its sidecar landed beside the sentinel",
+      );
+      const sidecar = JSON.parse(readFileSync(join(dir, "sentinel.quiet.json"), "utf8"));
+      assert.equal(sidecar.exitStatus, 0, "the harness judged the run clean");
+      assert.deepEqual(sidecar.command, command, "the sidecar records the command line verbatim");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("lets a node flag ride the node invocation: --expose-gc reaches the child as node's option, never its argv", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-spawn-"));
+    try {
+      const script = join(dir, "sentinel-runner.mjs");
+      writeFileSync(script, SENTINEL_RUNNER);
+      const command = ["node", "--expose-gc", script, join(dir, "sentinel.json")];
+      const result = await runRow(sentinelRow(command), pinGate, new Map(), { labDir: dir });
+      assert.equal(result.ok, true, "the flagged row ran clean");
+      const seen = JSON.parse(readFileSync(join(dir, "sentinel.json"), "utf8"));
+      assert.equal(seen.gc, true, "gc() was exposed — the flag rode the node invocation");
+      assert.deepEqual(seen.argv, [], "node consumed the flag; the script's argv carries only what follows the script path");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the old shape for a first token that is not the literal node", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-spawn-"));
+    try {
+      const script = join(dir, "sentinel-runner.mjs");
+      writeFileSync(script, SENTINEL_RUNNER);
+      const command = [script, join(dir, "sentinel.json")];
+      const result = await runRow(sentinelRow(command), pinGate, new Map(), { labDir: dir });
+      assert.equal(result.ok, true, "the legacy-shaped row ran clean");
+      const seen = JSON.parse(readFileSync(join(dir, "sentinel.json"), "utf8"));
+      assert.deepEqual(seen, { gc: false, argv: [] }, "the whole command rode as node arguments, the first token the entry script");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
