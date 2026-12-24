@@ -1,26 +1,29 @@
 /**
  * Tests for the installed-package path: an app imports TWO `rho build
  * --lib` packages packed from real artifact sets and installed with npm —
- * one standalone (`geomlib`, the lib build's default shape) through the
- * plugin's own package route, one shared (`strlib --shared`) by bare
- * specifier — and the served surface computes identically in a real
- * `vite build` and through the dev server. No compile step touches the
- * packages: the wasm they ship is the wasm the app runs.
+ * one standalone (`geomlib`, the lib build's default shape) and one shared
+ * (`strlib --shared`) — both by bare specifier, and the served surface
+ * computes identically in a real `vite build` and through the dev server.
+ * No compile step touches the packages: the wasm they ship is the wasm the
+ * app runs.
  *
  * The TypeScript side is covered by tools/libpack.test.mjs (the packages'
  * own .d.ts under `tsc --strict`); this file proves the bundler story.
- * A final block covers the flavor contrast: the plugin serves the
- * auto-core glue for a package whose marker carries `"shared": true`, and
- * a package without the marker is the standalone shape — the plugin's
- * route serves it with no core machinery at all, and a dev session's bare
- * import rides the shipped loader (the module object the standalone shape
- * exports, its named `load<Name>` re-loading with no core anywhere).
+ *
+ * The shape law, per flavor: a STANDALONE package is served as the module
+ * object its shipped entry answers — the object at the default export, one
+ * direct named export per module member, the named `load<Name>` beside
+ * them — and a SHARED package is served as its callable loader. Dev
+ * answers the shipped entry itself (the dependency optimizer in the
+ * client, SSR externalization in Node), so the pins hold the build's
+ * served shape to exactly what dev already answered: the same shapes
+ * table asserted through a dev session and through a build.
  */
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
@@ -86,12 +89,12 @@ function packRuntime(dir) {
 
 /**
  * The scratch app: the tarballs installed, an entry importing each package
- * the way its shipped shape is consumed. The standalone package rides the
- * plugin's own route (the wasm file import — the same glue machinery, dev
- * and build); the shared package rides the bare specifier with the core
- * the app supplies (a dev session serves the shipped auto-core loader, the
- * build serves the plugin's auto-core glue — both callable, the explicit
- * core the override the flavor names).
+ * by bare specifier, and the dynamic shape's core provider inlined as
+ * bytes (the suite's before embeds them). The STANDALONE package's
+ * consumed surface is its shipped shape — the module object at the
+ * default export, `scale` a direct named export, the named
+ * `loadGeomlib` re-loading a fresh instance — and the SHARED package's is
+ * its callable loader with the explicit core override.
  */
 function makeApp(dir, tarballs, entrySource) {
   const app = join(dir, "app");
@@ -170,25 +173,29 @@ const STRLIB = [
 /** The dynamic shape's core provider: the compiler's provider mode, compiled once in the suite's before. */
 let CORE_PROVIDER_WASM;
 
-/** Suite 1's entry: the standalone package through the plugin's route, the
- * shared package by bare specifier with the core the app supplies. */
+/** Suite 1's entry: both packages by bare specifier, each consumed the way
+ * its shipped shape is consumed — the standalone one as the module object
+ * (its members direct named exports, its named loader re-loading), the
+ * shared one through its callable loader with the explicit core. */
 const SUITE1_ENTRY = [
-  'import loadGeomlib from "../node_modules/geomlib/geomlib.wasm";',
+  'import geomlib, { scale, loadGeomlib } from "geomlib";',
   'import loadStrlib from "strlib";',
   'import { loadCore } from "./core.mjs";',
   "",
-  "const geom = await loadGeomlib();",
   "const strlib = await loadStrlib({ core: await loadCore() });",
   "const v = { x: 5, y: 12 };",
-  "const scaled = geom.scale(v, 2);",
-  'console.log(strlib.pad(`dot=${geom.dot(scaled, v)}`, 20).trim());',
+  "const scaled = geomlib.scale(v, 2);",
+  'console.log(strlib.pad(`dot=${geomlib.dot(scaled, v)}`, 20).trim());',
   'console.log(strlib.shout("vite two modules"));',
-  "console.log(`live=${geom.liveObjects() + strlib.liveObjects()}`);",
+  "console.log(`live=${geomlib.liveObjects() + strlib.liveObjects()}`);",
+  "console.log(`geom=${typeof geomlib}:${typeof scale}:${typeof geomlib.len2}`);",
+  "const fresh = await loadGeomlib();",
+  "console.log(`reload=${fresh.len2({ x: 3, y: 4 })}`);",
   "",
 ].join("\n");
 
 describe("@play-rho/vite-plugin: installed rho packages", () => {
-  const EXPECTED = "dot=338\nvite two modules!\nlive=0\n";
+  const EXPECTED = "dot=338\nvite two modules!\nlive=0\ngeom=object:function:function\nreload=25\n";
   let fixtureDir;
   let app;
 
@@ -400,76 +407,138 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
 });
 
 /**
- * The shared flavor (`rho build --lib --shared`, the package marker's
- * `"rho": { …, "shared": true }`): the plugin must serve the AUTO-CORE
- * glue for such packages — the loader's `core` option optional, the
- * default core acquired through @play-rho/runtime's `createCore` when a
- * call omits one. A package WITHOUT the marker is the standalone shape
- * (the lib build's default): no core machinery at all — the plugin's
- * route serves its wasm with the plain callable loader (no acquisition,
- * no refusal), and outside vite plain node consumes the shipped loader
- * module (the module object at import, the members as direct named
- * exports, also with no core anywhere). The pin installs one app
- * carrying both flavors side by side (plus the runtime the shared
- * skeleton declares) and serves it three ways: the dev server's imports
- * (the default dev experience), the plugin's dev glue over the package
- * wasm paths (the route that reads the marker), and a vite build — the
- * marked one bare-loads and computes everywhere through the auto-core
- * leg, the unmarked one computes standalone, and the served surfaces
- * show exactly one auto-core leg.
+ * The served-shape law, both flavors on every route a bare import
+ * actually answers. The pin installs one app carrying a standalone
+ * package (`plainlib`, the lib build's default) and a shared one
+ * (`sharedlib`, the `--shared` marker) side by side (plus the runtime the
+ * shared skeleton declares), and drives the same shapes table through
+ * three routes:
+ *
+ * 1. The dev server's bare imports — SSR externalization answers the
+ *    packages' SHIPPED entries: the standalone one as the module object
+ *    with direct named exports, the shared one as the callable loader.
+ *    (The client environment rides the same shipped entries through the
+ *    dependency optimizer — pinned by the rewritten import URL — and the
+ *    shipped entries' own surface is pinned by the CLI's suite and by the
+ *    plain-Node leg below.)
+ * 2. A `vite build` — the plugin's own package route: the served module
+ *    must answer, per flavor, exactly what dev answered.
+ * 3. The plugin's dev glue over the package wasm files — the route where
+ *    the plugin's served TEXT is inspectable in dev — carrying the
+ *    per-flavor headers and the per-flavor exports the suite pins.
+ *
+ * An auto-core leg (a bare shared load with no core anywhere in the app)
+ * rides the dev route, where the shipped loader acquires the default core
+ * through the installed runtime; the Node-run build legs pass explicit
+ * cores (the acquisition's core.wasm is a sibling read the runtime
+ * answers beside its own installed package — a disk-run bundle cannot).
  */
-describe("@play-rho/vite-plugin: the installed shared package's served shape", () => {
+describe("@play-rho/vite-plugin: the installed packages' served shapes, per flavor and per route", () => {
   let fixtureDir;
   let app;
+  /** The shapes table both routes must answer: per flavor, what the shipped entry answers. */
+  const EXPECTED_SHAPES = {
+    plainDefault: "object",
+    plainDot: "function",
+    plainScale: "function",
+    plainLoad: "function",
+    plainComputed: 50,
+    freshComputed: 25,
+    sharedDefault: "function",
+    sharedComputed: 338,
+    live: 0,
+  };
 
   before(async () => {
+    const { compile } = await import(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href);
+    const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+    assert.equal(provider.ok, true, "the core provider compile failed");
+    CORE_PROVIDER_WASM = Buffer.from(provider.wasm);
     fixtureDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-shared-"));
     const sharedTgz = makeLib(fixtureDir, "sharedlib", GEOMLIB, "--shared");
     const plainTgz = makeLib(fixtureDir, "plainlib", GEOMLIB);
     const runtimeTgz = packRuntime(fixtureDir);
     app = join(fixtureDir, "app");
     mkdirSync(join(app, "src"), { recursive: true });
-    // No core anywhere in this app: the marked package's bare load can only
-    // succeed through the auto-core leg, and the unmarked one computes
-    // standalone — through the plugin's route both packages are the plugin's
-    // callable loader (one validated instance per call, no core machinery on
-    // the standalone side).
+    // The core provider, inlined as bytes: the explicit-core override the
+    // Node-run legs load through.
+    writeFileSync(
+      join(app, "src", "core.mjs"),
+      [
+        `const BYTES = Buffer.from(${JSON.stringify(CORE_PROVIDER_WASM.toString("base64"))}, "base64");`,
+        "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
+        "export async function loadCore() {",
+        "  const { instance } = await WebAssembly.instantiate(BYTES, wasi);",
+        "  return instance.exports;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    // The bare-specifier entry: the routes a real app writes. The shared
+    // load passes the explicit core so the Node-run build leg exercises
+    // the loader's own path end to end.
     writeFileSync(
       join(app, "src", "index.ts"),
       [
-        'import loadShared from "sharedlib";',
-        'import loadPlain from "../node_modules/plainlib/plainlib.wasm";',
+        'import plainlib, { scale, loadPlainlib } from "plainlib";',
+        'import loadSharedlib from "sharedlib";',
+        'import { loadCore } from "./core.mjs";',
         "",
-        "const lib = await loadShared();",
-        "const plain = await loadPlain();",
-        "const v = { x: 5, y: 12 };",
-        'console.log(`dot=${lib.dot(lib.scale(v, 2), v)}`);',
-        "console.log(`live=${lib.liveObjects() + plain.liveObjects()}`);",
+        "export async function shapes() {",
+        "  const fresh = await loadPlainlib();",
+        "  const shared = await loadSharedlib({ core: await loadCore() });",
+        "  const v = { x: 3, y: 4 };",
+        "  return {",
+        '    plainDefault: typeof plainlib,',
+        '    plainDot: typeof plainlib.dot,',
+        '    plainScale: typeof scale,',
+        '    plainLoad: typeof loadPlainlib,',
+        '    plainComputed: plainlib.dot(scale(v, 2), v),',
+        '    freshComputed: fresh.dot(v, v),',
+        '    sharedDefault: typeof loadSharedlib,',
+        '    sharedComputed: shared.dot(shared.scale({ x: 5, y: 12 }, 2), { x: 5, y: 12 }),',
+        '    live: (await plainlib.liveObjects()) + (await shared.liveObjects()),',
+        "  };",
+        "}",
         "",
-        "export async function plainBare() {",
-        "  return loadPlain();",
+      ].join("\n"),
+    );
+    // The auto-core leg: a bare shared load with NO core anywhere in this
+    // module's imports — the acquisition is the shipped loader's own.
+    writeFileSync(
+      join(app, "src", "auto-core.ts"),
+      [
+        'import loadSharedlib from "sharedlib";',
+        "",
+        "export async function autoCoreShapes() {",
+        "  const shared = await loadSharedlib();",
+        "  return {",
+        '    sharedDefault: typeof loadSharedlib,',
+        '    sharedComputed: shared.dot(shared.scale({ x: 5, y: 12 }, 2), { x: 5, y: 12 }),',
+        "  };",
         "}",
         "",
       ].join("\n"),
     );
     // The second entry imports the package wasm FILES: the route where the
-    // plugin's own dev glue serves (a bare specifier in dev rides the
-    // dependency optimizer to the package's shipped loader — its shape is
-    // the shared build's own and is pinned by the CLI's suite; the plugin's
-    // marker law lives on this route and in the build).
+    // plugin's own dev glue serves and its served TEXT is inspectable.
     writeFileSync(
       join(app, "src", "glue-check.ts"),
       [
-        'import loadShared from "../node_modules/sharedlib/sharedlib.wasm";',
-        'import loadPlain from "../node_modules/plainlib/plainlib.wasm";',
+        'import plainlib, { loadPlainlib } from "../node_modules/plainlib/plainlib.wasm";',
+        'import loadSharedlib from "../node_modules/sharedlib/sharedlib.wasm";',
+        'import { loadCore } from "./core.mjs";',
         "",
-        "const lib = await loadShared();",
-        "const v = { x: 5, y: 12 };",
-        'console.log(`dot=${lib.dot(lib.scale(v, 2), v)}`);',
-        "console.log(`live=${lib.liveObjects()}`);",
-        "",
-        "export async function plainGlueBare() {",
-        "  return loadPlain();",
+        "export async function glueShapes() {",
+        "  const fresh = await loadPlainlib();",
+        "  const shared = await loadSharedlib({ core: await loadCore() });",
+        "  return {",
+        '    plainDefault: typeof plainlib,',
+        '    plainLoad: typeof loadPlainlib,',
+        '    freshComputed: fresh.dot({ x: 3, y: 4 }, { x: 1, y: 1 }),',
+        '    sharedDefault: typeof loadSharedlib,',
+        '    sharedComputed: shared.dot(shared.scale({ x: 5, y: 12 }, 2), { x: 5, y: 12 }),',
+        "  };",
         "}",
         "",
       ].join("\n"),
@@ -504,29 +573,67 @@ describe("@play-rho/vite-plugin: the installed shared package's served shape", (
     return { printed, mod };
   }
 
-  it("the dev server serves the marked package bare-loaded and computing; the unmarked one computes standalone", async () => {
+  /** Wait until the dep optimizer wrote the named deps (the client route's answer). */
+  async function waitForOptimizedDeps(server, names, timeoutMs = 20000) {
+    const depsDir = join(server.config.root, "node_modules", ".vite", "deps");
+    const start = Date.now();
+    for (;;) {
+      if (names.every((n) => existsSync(join(depsDir, `${n}.js`)))) return;
+      if (Date.now() - start > timeoutMs) {
+        throw new Error(`the dep optimizer never wrote ${names.join(", ")} under ${depsDir}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  it("the dev server's bare imports answer the shipped shapes: the standalone module object, the shared callable loader", async () => {
     const server = await createServer({
       root: app,
       logLevel: "silent",
       server: { middlewareMode: true },
       plugins: [rhoPlugin()],
     });
-    let plainBare;
+    let shapes;
     try {
-      const { printed, mod } = await loadAndCapture(server, "/src/index.ts");
-      plainBare = mod.plainBare;
-      // The bare load ran inside the served module: the auto-core leg
-      // acquired the core (nothing in the app supplies one) and the values
-      // computed through whatever the dev session serves — both flavors on
-      // the plugin's callable-loader surface.
-      assert.equal(printed.join("\n") + "\n", "dot=338\nlive=0\n", "the bare load computes");
+      const { mod } = await loadAndCapture(server, "/src/index.ts");
+      shapes = await mod.shapes();
+      // The externalized spelling: the ssr-transformed entry's deps are the
+      // bare specifiers themselves — the dev environment loads the
+      // packages' shipped entries (the plugin's virtual module would spell
+      // a `\0rho-pkg:` id here) — so dev answers what a plain Node import
+      // answers.
+      const entry = server.moduleGraph.getModuleById(join(app, "src", "index.ts"));
+      const deps = entry?.ssrTransformResult?.deps ?? [];
+      assert.ok(
+        deps.includes("plainlib") && deps.includes("sharedlib"),
+        `the bare specifiers ride externalized, got ${JSON.stringify(deps)}`,
+      );
+      assert.equal(deps.some((d) => d.startsWith("\0rho-pkg:")), false, "the plugin's virtual module does not serve the bare import in dev");
     } finally {
       await server.close();
     }
-    // The unmarked flavor's loader re-loads standalone — no core anywhere.
-    const reloaded = await plainBare();
-    assert.equal(typeof reloaded.dot, "function", "the re-loader answers the module");
-    assert.equal(reloaded.dot({ x: 3, y: 4 }, { x: 1, y: 1 }), 7, "the re-loader computes");
+    assert.deepEqual(shapes, EXPECTED_SHAPES, "dev's bare imports answer the shipped shapes exactly");
+  });
+
+  it("the auto-core leg: a bare shared load with no core anywhere acquires the default core in dev", async () => {
+    const server = await createServer({
+      root: app,
+      logLevel: "silent",
+      server: { middlewareMode: true },
+      plugins: [rhoPlugin()],
+    });
+    let shapes;
+    try {
+      const { mod } = await loadAndCapture(server, "/src/auto-core.ts");
+      shapes = await mod.autoCoreShapes();
+    } finally {
+      await server.close();
+    }
+    assert.deepEqual(
+      shapes,
+      { sharedDefault: "function", sharedComputed: 338 },
+      "the bare load computed through the auto-core leg: the callable loader answered",
+    );
   });
 
   it("outside vite, plain node consumes the standalone package as it ships: the module object at import, the members and the named loader as direct named exports", () => {
@@ -534,7 +641,7 @@ describe("@play-rho/vite-plugin: the installed shared package's served shape", (
     // flavor): import the package main — the default export is the module
     // object, its members ready at import, every exported member and the
     // named `load<Name>` also direct named exports — and no core anywhere
-    // in the consumer.
+    // in the consumer. This is the surface the plugin's route must answer.
     const script = [
       'import plainlib, { scale, len2, loadPlainlib } from "./node_modules/plainlib/plainlib.js";',
       "const v = { x: 3, y: 4 };",
@@ -560,19 +667,44 @@ describe("@play-rho/vite-plugin: the installed shared package's served shape", (
     assert.equal(run.stdout, "dot=50\nnamed=25\nreload=25\nlive=0\n", "the shipped standalone surface computes");
   });
 
-  it("the plugin's dev glue serves the auto-core shape for the marked wasm and the required-core shape for the unmarked one", async () => {
+  it("the client environment rides the dependency optimizer: the bare import rewrites to the shipped entry's optimized dep", async () => {
     const server = await createServer({
       root: app,
       logLevel: "silent",
       server: { middlewareMode: true },
       plugins: [rhoPlugin()],
     });
-    let plainGlueBare;
+    try {
+      const client = await server.transformRequest("/src/index.ts");
+      const importLines = client.code.split("\n").filter((line) => line.startsWith("import "));
+      assert.match(
+        importLines.join("\n"),
+        /\/node_modules\/\.vite\/deps\/plainlib\.js\?v=[0-9a-f]+/,
+        `the standalone bare import rides the optimized dep, got:\n${importLines.join("\n")}`,
+      );
+      assert.match(
+        importLines.join("\n"),
+        /\/node_modules\/\.vite\/deps\/sharedlib\.js\?v=[0-9a-f]+/,
+        `the shared bare import rides the optimized dep, got:\n${importLines.join("\n")}`,
+      );
+      await waitForOptimizedDeps(server, ["plainlib", "sharedlib"]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("the plugin's dev glue serves the module-object shape for the standalone wasm and the callable loader for the shared one", async () => {
+    const server = await createServer({
+      root: app,
+      logLevel: "silent",
+      server: { middlewareMode: true },
+      plugins: [rhoPlugin()],
+    });
     try {
       const glueEntryId = (await server.pluginContainer.resolveId("/src/glue-check.ts", undefined)).id;
-      for (const [wasmImport, marked] of [
-        ["../node_modules/sharedlib/sharedlib.wasm", true],
-        ["../node_modules/plainlib/plainlib.wasm", false],
+      for (const [wasmImport, flavor] of [
+        ["../node_modules/plainlib/plainlib.wasm", "standalone"],
+        ["../node_modules/sharedlib/sharedlib.wasm", "shared"],
       ]) {
         const resolvedId = (await server.pluginContainer.resolveId(wasmImport, glueEntryId))?.id;
         assert.ok(
@@ -582,38 +714,55 @@ describe("@play-rho/vite-plugin: the installed shared package's served shape", (
         const loaded = await server.pluginContainer.load(resolvedId, { ssr: true });
         const served = typeof loaded === "string" ? loaded : loaded?.code;
         assert.ok(typeof served === "string" && served.length > 0, "the plugin's glue is the served source");
-        if (marked) {
-          // The auto-core surface: the runtime import (with createCore — the
-          // acquisition leg) and no required-core refusal anywhere.
+        if (flavor === "standalone") {
+          // The module-object flavor: the header states the promise, the
+          // members ride as direct named exports off the once-per-import
+          // object, the named loader and compile ride beside them, and no
+          // core machinery exists anywhere in the text.
+          assert.match(served, /the package's module object, instantiated once at/, "the header states the module-object promise");
+          assert.match(served, /the standalone shape the/, "the header names the standalone flavor");
+          assert.match(served, /^export const dot = __rhoPackageObject\.dot;$/m, "dot rides as a direct named export");
+          assert.match(served, /^export const scale = __rhoPackageObject\.scale;$/m, "scale rides as a direct named export");
+          assert.match(served, /^export \{ compilePlainlib \};$/m, "the named compile rides");
+          assert.match(served, /^export async function loadPlainlib\(source, options = \{\}\) \{$/m, "the named re-loader rides");
+          assert.match(served, /^export default __rhoPackageObject;$/m, "the module object is the default export");
+          assert.doesNotMatch(served, /export default async function/, "no callable-loader default rides");
+          assert.doesNotMatch(served, /createCore/, "the standalone glue acquires no core");
+          assert.doesNotMatch(served, /options\.core is required/, "the standalone glue carries no required-core refusal");
+        } else {
+          // The callable-loader flavor: the auto-core surface — the runtime
+          // import (with createCore — the acquisition leg), no required-core
+          // refusal, and the loader as the default export.
+          assert.match(served, /the package's callable loader/, "the header states the callable-loader promise");
           assert.match(
             served,
             /import\s*\{[^}]*createCore[^}]*\}\s*from\s*"@play-rho\/runtime"/,
-            "the marked glue imports createCore from the runtime package",
+            "the shared glue imports createCore from the runtime package",
           );
-          assert.doesNotMatch(served, /options\.core is required/, "the marked glue's core option is not required");
-          assert.match(served, /await createCore\(/, "the marked glue acquires the default core on an omitted one");
-        } else {
-          // The standalone surface: the plain loader — no core acquisition,
-          // no required-core refusal anywhere (the shape needs no core).
-          assert.doesNotMatch(served, /createCore/, "the unmarked glue does not acquire a core itself");
-          assert.doesNotMatch(served, /options\.core is required/, "the unmarked glue carries no required-core refusal");
-          assert.match(served, /export default async function/, "the unmarked glue keeps the plugin's loader shape");
+          assert.doesNotMatch(served, /options\.core is required/, "the shared glue's core option is not required");
+          assert.match(served, /await createCore\(/, "the shared glue acquires the default core on an omitted one");
+          assert.match(served, /^export default async function loadSharedlibFromUrl\(options\) \{$/m, "the loader is the default export");
+          assert.doesNotMatch(served, /__rhoPackageObject/, "the loader flavor carries no module-object shape");
         }
       }
-      const { printed, mod } = await loadAndCapture(server, "/src/glue-check.ts");
-      plainGlueBare = mod.plainGlueBare;
-      assert.equal(printed.join("\n") + "\n", "dot=338\nlive=0\n", "the bare load computes through the plugin's dev glue");
+      const { mod } = await loadAndCapture(server, "/src/glue-check.ts");
+      assert.deepEqual(
+        await mod.glueShapes(),
+        {
+          plainDefault: "object",
+          plainLoad: "function",
+          freshComputed: 7,
+          sharedDefault: "function",
+          sharedComputed: 338,
+        },
+        "the plugin's dev glue answers the per-flavor shapes and computes",
+      );
     } finally {
       await server.close();
     }
-    // The unmarked package's loader through the plugin's route loads
-    // standalone — no core, one validated instance per call.
-    const reloaded = await plainGlueBare();
-    assert.equal(typeof reloaded.dot, "function", "the plugin route's loader answers the module");
-    assert.equal(reloaded.dot({ x: 3, y: 4 }, { x: 1, y: 1 }), 7, "the plugin route's loader computes");
   });
 
-  it("a vite build carries the auto-core shape for the marked package and the plain standalone shape for the unmarked one", async () => {
+  it("a vite build answers the same shapes table: the standalone module object, the shared callable loader", async () => {
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-shared-out-"));
     try {
       await build({
@@ -624,28 +773,28 @@ describe("@play-rho/vite-plugin: the installed shared package's served shape", (
           outDir,
           emptyOutDir: true,
           target: "es2022",
-          rollupOptions: { input: join(app, "src", "index.ts") },
+          rollupOptions: {
+            input: join(app, "src", "index.ts"),
+            output: { entryFileNames: "[name].js" },
+            preserveEntrySignatures: "strict",
+          },
         },
       });
-      // The two flavors' discriminating phrases: the shared glue's
-      // override-guard ("when given") exists only in the auto-core shape;
-      // no package in this app ships the required-core refusal. The
-      // runtime is bundled into the chunk, so the phrases ride inlined.
-      const chunk = readdirSync(join(outDir, "assets")).find((f) => f.endsWith(".js"));
-      const bundled = readFileSync(join(outDir, "assets", chunk), "utf8");
+      // The namespace-level pin: the built entry answers the SAME shapes
+      // table the dev route answered — per flavor, one surface everywhere.
+      const built = await import(pathToFileURL(join(outDir, "index.js")).href);
+      assert.deepEqual(await built.shapes(), EXPECTED_SHAPES, "the build's bare imports answer the shipped shapes exactly");
+      // The auto-core machinery rides the build (the shared flavor's
+      // acquisition leg): the override-guard phrase and the createCore
+      // call, bundled — and no required-core refusal anywhere.
+      const bundled = readFileSync(join(outDir, "index.js"), "utf8");
       assert.match(
         bundled,
         /options\.core, when given, must be the core instance/,
-        "the marked package's auto-core shape rides the build",
+        "the shared package's auto-core shape rides the build",
       );
-      assert.doesNotMatch(
-        bundled,
-        /options\.core is required/,
-        "no package here ships the required-core refusal",
-      );
-      // The bundled createCore call (the runtime is inlined): the auto-core
-      // leg acquires a default core on an omitted option.
       assert.match(bundled, /createCore\(/, "the auto-core acquisition rides the build");
+      assert.doesNotMatch(bundled, /options\.core is required/, "no package here ships the required-core refusal");
       // The packages' prebuilt wasm rides as build assets (identical-content
       // assets may dedup into one file — at least one library wasm is here
       // beside the runtime's own core.wasm).
