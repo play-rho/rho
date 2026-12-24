@@ -116,4 +116,8 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "95-device-session.rho": { en: "A device session — replies matched, timeouts named, streams mended", zh: "设备会话 —— 按序号匹配应答、点名超时、修复字节流" },
   "96-midi-scale.rho": { en: "MIDI — the message law and a Standard MIDI File", zh: "MIDI —— 消息法则与标准 MIDI 文件" },
   "97-packed-frames.rho": { en: "Packed structs — layout as a promise, zero-copy views over bytes", zh: "packed 结构体 —— 布局即承诺，字节上的零拷贝视图" },
+  "93-async-timeout.rho": { en: "Async — the recorded fetch raced against the clock", zh: "异步 —— 录制的网络请求与时钟的赛跑" },
+  "98-primitive-methods.rho": { en: "Method sugar on the primitives", zh: "原始类型上的方法调用" },
+  "99-slice-walks.rho": { en: "Slice walks: sectors over one owner", zh: "切片遍历 —— 单一属主上的扇区" },
+  "100-atomic-ledger.rho": { en: "The CAS lock — a guarded balance over the shared region", zh: "CAS 账本 —— 共享区域上受保护的余额" },
 };

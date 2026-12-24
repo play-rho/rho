@@ -58,7 +58,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.threads": "Threads and the shared region",
     "examples.group.threads.lede":
-      "The threads tier's two shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, and a bounded ring pipelines readings between main and the pool with backpressure parking on both sides. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.",
+      "The threads tier's three shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, a bounded ring pipelines readings between main and the pool with backpressure parking on both sides, and a CAS lock guards one balance under 400 racing postings with the ticket-order replay proving every update landed. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.",
 
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
@@ -116,7 +116,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.threads": "线程与共享区域",
     "examples.group.threads.lede":
-      "线程层的两种真实形状：工作线程池在共享区域上映射一帧盒式滤波、按固定次序归约各条的偏和；一条有界环形队列在主线程与线程池之间流水输送读数，两侧都因背压泊车。每个文件都是线程层的双臂形状——在任何构建下都能编译、运行——声明了线程层的构建用 <code>rho run --workers N</code> 跑池，打出与串行臂相同的字节。",
+      "线程层的三种真实形状：工作线程池在共享区域上映射一帧盒式滤波、按固定次序归约各条的偏和；一条有界环形队列在主线程与线程池之间流水输送读数，两侧都因背压泊车；一把 CAS 锁在 400 笔并发过账下守住同一余额，按票据次序的重放证明每一笔都落了账。每个文件都是线程层的双臂形状——在任何构建下都能编译、运行——声明了线程层的构建用 <code>rho run --workers N</code> 跑池，打出与串行臂相同的字节。",
 
     "examples.group.capstone": "压轴之作",
     "examples.group.capstone.lede":

@@ -510,6 +510,111 @@ fn packedFramesEx97() -> (i32, string) {
   (firstGain + rereadGain, out)
 }
 
+// --- 99-slice-walks.rho: sectors over one owner ---
+
+// The example's walkers: the borrowed-parameter sum and hot-byte scan.
+fn sectorSumEx99(win: Slice[byte]) -> i32 {
+  let mut sum = 0;
+  for b in win {
+    sum += b as i32;
+  }
+  sum
+}
+
+fn sectorHotEx99(win: Slice[byte]) -> i32 {
+  let mut hot = 0;
+  for b in win {
+    let v = b as i32;
+    if v > hot {
+      hot = v;
+    }
+  }
+  hot
+}
+
+// The example's exact computation and printed lines, built the same way:
+// the LCG tape, the scan's re-sliced windows, the repaint through fresh
+// root views, the owner's own reads after each view's scope, and the
+// third root view over the grown region.
+fn sliceWalksEx99() -> (i32, string) {
+  let n = 96;
+  let sector = 16;
+  let sectors = n / sector;
+  let limit = 2100;
+  let quiet = 7;
+  let mut buf = Bytes.new();
+  let mut state = 42;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    buf.push(state >> 16 & 255);
+    i += 1;
+  }
+
+  let mut sums: Array[i32] = Array.new();
+  let mut hots: Array[i32] = Array.new();
+  {
+    let tape = buf[0..n];
+    let mut k = 0;
+    while k < sectors {
+      let win = tape[k * sector..(k + 1) * sector];
+      sums.push(sectorSumEx99(win));
+      hots.push(sectorHotEx99(win));
+      k += 1;
+    }
+  }
+
+  let mut repainted = 0;
+  {
+    let tape = buf[0..n];
+    let mut k = 0;
+    while k < sectors {
+      if sums.get(k) > limit {
+        let mut win = tape[k * sector..(k + 1) * sector];
+        let mut p = 0;
+        while p < win.len() {
+          win[p] = quiet;
+          p += 1;
+        }
+        repainted += 1;
+      }
+      k += 1;
+    }
+  }
+
+  let mut check = 0;
+  let mut k = 0;
+  while k < sectors {
+    if sums.get(k) > limit {
+      let mut p = k * sector;
+      while p < (k + 1) * sector {
+        check += buf[p] as i32 - quiet;
+        p += 1;
+      }
+    }
+    k += 1;
+  }
+  buf.push(quiet);
+  let mut tailSum = 0;
+  {
+    let grown = buf[0..buf.len()];
+    let mut p = n - 4;
+    while p < grown.len() {
+      tailSum += grown[p] as i32;
+      p += 1;
+    }
+  }
+
+  let mut hotsLine = "";
+  let mut k = 0;
+  while k < sectors {
+    hotsLine = "${hotsLine} ${hots.get(k)}";
+    k += 1;
+  }
+  let lines = "sectors: ${sectors} repainted: ${repainted} check: ${check}\nhots:${hotsLine}\ntail: ${tailSum} len: ${buf.len()}";
+  (0, lines)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -557,6 +662,14 @@ fn main() -> i32 {
   let (packedValue, packedLines) = packedFramesEx97();
   s.eqI32("97-packed-frames: the gains read before and after the write", 232, packedValue);
   s.eqStr("97-packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336", packedLines);
+
+  let (sliceValue, sliceLines) = sliceWalksEx99();
+  s.eqI32("99-slice-walks: main()", 0, sliceValue);
+  s.eqStr(
+    "99-slice-walks: printed lines",
+    "sectors: 6 repainted: 3 check: 0\nhots: 249 238 254 253 232 231\ntail: 508 len: 97",
+    sliceLines,
+  );
   println(s.report());
   s.exitCode()
 }
