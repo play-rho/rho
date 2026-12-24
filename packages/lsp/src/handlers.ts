@@ -1324,6 +1324,17 @@ export interface LspServerOptions {
 }
 
 export class LspServer {
+  /**
+   * The open documents' analyzed states, one graph per document. A graph is
+   * per ROOT by construction — the checker's merged program is the root
+   * file's own items plus its resolved import closure, and every query
+   * answers from that program — so two documents of one project hold two
+   * genuinely different graphs and cannot share one; the sharing this
+   * session does soundly is at the layers below the graph: the parsed
+   * modules' parse results (the per-thread supply) and, in worker mode, the
+   * served sources' text (see `servedSources`), each state otherwise cut to
+   * the query surface (`slimCheckResultForQueries`).
+   */
   private readonly documents = new Map<string, DocumentState>();
   /** Per-document analysis claim counter; see `analyzeAndPublish`. */
   private readonly analysisGenerations = new Map<string, number>();
@@ -1399,6 +1410,17 @@ export class LspServer {
    * resets whenever the thread does: a fresh worker holds nothing.
    */
   private readonly workerUniverse = new Map<string, UniverseFile>();
+  /**
+   * Worker mode: the served-source intern table, keyed by path. Every
+   * document state arrives over the thread boundary carrying its own clone
+   * of every served file's text, so K open documents of one project hold K
+   * equal copies of the whole closure's sources. Revival routes each
+   * module's source through this table, so a path's text is retained once
+   * per session and a revival's private copy drops with it. Bounded like
+   * every session cache here (eviction by insertion order); an evicted
+   * path simply interns again on its next arrival.
+   */
+  private readonly servedSources = new Map<string, string>();
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
@@ -2731,6 +2753,7 @@ export class LspServer {
           return;
         }
         const state = reviveAnalysisState(msg.state as AnalysisDoc);
+        this.internServedSources(okJob.uri, state);
         const importedPublished = (msg.importedGroups as ImportedGroup[]).map(groupPublish);
         if (msg.projectCheckThrew !== true) {
           // The memo records where every served file's text came from, per
@@ -2835,6 +2858,35 @@ export class LspServer {
   private scopesKeyFor(rootPath: string): string {
     const scopes = projectScopesFor(rootPath);
     return scopes.length > 0 ? JSON.stringify(scopes) : "";
+  }
+
+  /**
+   * Route a revived state's served texts through the session intern table
+   * (see `servedSources`): the document's own text reuses the live layer's
+   * string, each project module's source reuses the table's entry for its
+   * path. Value equality decides — a moved file's fresh clone misses and
+   * re-interns. The memo and the document store share this same state
+   * object, so one pass interns for both.
+   */
+  private internServedSources(uri: string, state: AnalysisDoc): void {
+    const live = this.liveDocuments.get(uri);
+    if (live !== undefined && live.text === state.text) {
+      state.text = live.text;
+    }
+    if (state.project === undefined) return;
+    for (const module of state.project.modules) {
+      const interned = this.servedSources.get(module.path);
+      if (interned !== undefined && interned === module.source) {
+        module.source = interned;
+        continue;
+      }
+      this.servedSources.set(module.path, module.source);
+    }
+    while (this.servedSources.size > WORKER_UNIVERSE_CAPACITY) {
+      const oldest = this.servedSources.keys().next();
+      if (oldest.done) break;
+      this.servedSources.delete(oldest.value);
+    }
   }
 
   /** Cancel a job through the shared cells: a running run dies at its next
