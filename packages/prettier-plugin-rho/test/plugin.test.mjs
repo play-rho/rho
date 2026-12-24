@@ -16,7 +16,28 @@
  *   compiler formatter's canonical text (import sorting included);
  * - prettier's presentation options get no vote over the canonical form;
  * - a leading BOM rides through (prettier strips it before the parse and
- *   re-attaches it to the answer).
+ *   re-attaches it to the answer);
+ * - the node prettier's offset plumbing sees: the span is the input's, and
+ *   a refusal's answer is the input itself, so span and answer agree there;
+ * - range formatting never mangles: a strict sub-range (the format-on-save
+ *   offsets) comes back untouched, the whole-document range formats;
+ * - the cursor offset rides prettier's mapping while the bytes stay
+ *   canonical, over astral characters and over a refusal alike;
+ * - the pragma options meet no pragma vocabulary: the plugin declares no
+ *   `hasPragma`, so `requirePragma` gates nothing and `insertPragma`
+ *   inserts nothing — the canonical bytes either way;
+ * - `endOfLine` rides prettier's presentation layer over the untouched
+ *   answer too: a refused CRLF file keeps its content under the default
+ *   `lf` (prettier normalizes the input before the parser runs) and comes
+ *   back byte for byte under `auto` and `crlf`;
+ * - files with nothing or only noise to lay out: empty, whitespace-only,
+ *   comment-only, tab-indented, multi-statement lines, trailing whitespace;
+ * - comments at odd offsets through the plugin entry: at EOF without a
+ *   trailing newline, before the first import, at column 0 inside a block,
+ *   stacked, between items — parity, fixpoint, survival every time;
+ * - the extern host surfaces: the extern class's member kinds (the
+ *   constructor, a static, the methods, the accessor pair) and the bare
+ *   extern type, plus the refusal a comment inside a class body meets.
  */
 
 import { describe, it } from "node:test";
@@ -28,6 +49,11 @@ import { formatResult } from "@play-rho/compiler";
 /** The plugin through the real prettier front end: one format call. */
 function format(source, extra = {}) {
   return prettier.format(source, { parser: "rho", plugins: [rhoPlugin], ...extra });
+}
+
+/** The same front end with a cursor to map. */
+function formatWithCursor(source, cursorOffset, extra = {}) {
+  return prettier.formatWithCursor(source, { parser: "rho", plugins: [rhoPlugin], cursorOffset, ...extra });
 }
 
 const canonical = "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n";
@@ -117,5 +143,201 @@ describe("the canonical form is the whole truth", () => {
     const formatted = await format("\uFEFF" + messy);
     assert.ok(formatted.startsWith("\uFEFF"), "the BOM survives");
     assert.equal(formatted.slice(1), canonical);
+  });
+});
+
+describe("the node prettier's offset plumbing sees", () => {
+  it("spans the input, while the attached text is the canonical answer", () => {
+    const node = rhoPlugin.parsers.rho.parse(messy);
+    assert.equal(node.type, "rho-document");
+    assert.equal(rhoPlugin.parsers.rho.locStart(node), 0);
+    assert.equal(rhoPlugin.parsers.rho.locEnd(node), messy.length);
+    assert.equal(node.text, canonical, "the answer is the canonical text");
+    assert.notEqual(canonical.length, messy.length, "the canonical text's length differs from the span");
+  });
+
+  it("carries the input itself when the formatter refuses, so span and answer agree", () => {
+    const broken = "fn f( { return 1; }\n";
+    const node = rhoPlugin.parsers.rho.parse(broken);
+    assert.equal(node.text, broken, "the refusal's answer is exactly the input");
+    assert.equal(rhoPlugin.parsers.rho.locEnd(node), broken.length);
+  });
+});
+
+describe("range formatting never mangles", () => {
+  it("hands a strict sub-range back untouched — never a partial splice", async () => {
+    const source = "let a = 1;\n" + messy + "let b = 2;\n";
+    assert.equal(await format(source, { rangeStart: 15, rangeEnd: 40 }), source);
+    assert.equal(await format(messy, { rangeStart: 10, rangeEnd: 30 }), messy);
+  });
+
+  it("the whole document as the range formats to canonical", async () => {
+    assert.equal(await format(messy, { rangeStart: 0, rangeEnd: messy.length }), canonical);
+  });
+
+  it("a degenerate range comes back untouched", async () => {
+    assert.equal(await format(messy, { rangeStart: 10, rangeEnd: 10 }), messy);
+  });
+});
+
+describe("the cursor offset rides prettier's mapping, never the bytes", () => {
+  it("bytes stay canonical for cursors at the edges and the middle", async () => {
+    for (const cursorOffset of [0, 10, messy.length]) {
+      const { formatted, cursorOffset: mapped } = await formatWithCursor(messy, cursorOffset);
+      assert.equal(formatted, canonical, `cursor ${cursorOffset}`);
+      assert.equal(typeof mapped, "number", `cursor ${cursorOffset} maps to a number`);
+      assert.ok(mapped === -1 || (mapped >= 0 && mapped <= formatted.length), `cursor ${cursorOffset} -> ${mapped} lands in the answer`);
+    }
+  });
+
+  it("the cursor stays in bounds across astral characters the formatter respaces", async () => {
+    const astral = 'fn main() -> i32 {\n  let s="🦀✨";\n  let y=2;\n  y\n}\n';
+    const answer = formatResult(astral).text;
+    for (const cursorOffset of [5, 28, 30, 32, astral.length]) {
+      const { formatted, cursorOffset: mapped } = await formatWithCursor(astral, cursorOffset);
+      assert.equal(formatted, answer, `cursor ${cursorOffset}`);
+      assert.ok(mapped >= 0 && mapped <= formatted.length, `cursor ${cursorOffset} -> ${mapped} lands in the answer`);
+    }
+  });
+
+  it("a refused file keeps its bytes and the cursor it was asked about", async () => {
+    const broken = "fn f( {\n";
+    const { formatted, cursorOffset } = await formatWithCursor(broken, 5);
+    assert.equal(formatted, broken);
+    assert.equal(cursorOffset, 5);
+  });
+});
+
+describe("the pragma options meet no pragma vocabulary", () => {
+  it("requirePragma gates nothing — the parser declares no hasPragma", async () => {
+    assert.equal(await format(messy, { requirePragma: true }), canonical);
+  });
+
+  it("insertPragma inserts nothing", async () => {
+    assert.equal(await format(messy, { insertPragma: true }), canonical);
+  });
+});
+
+describe("endOfLine over the untouched answer, not just the formatted one", () => {
+  const crlfMessy = messy.replace(/\n/g, "\r\n");
+  const crlfBroken = "fn f( {\r\n  return 1;\r\n}\r\n";
+  const crlfUnplaceable = "fn main() -> i32 {\r\n  let x /* mid */ = 1;\r\n  x\r\n}\r\n";
+
+  it("auto answers the canonical text in the input's own endings", async () => {
+    assert.equal(await format(crlfMessy, { endOfLine: "auto" }), canonical.replace(/\n/g, "\r\n"));
+    assert.equal(await format(messy, { endOfLine: "auto" }), canonical);
+  });
+
+  it("a refused CRLF file keeps its content under the default lf, endings normalized", async () => {
+    const answer = await format(crlfBroken);
+    assert.equal(answer, crlfBroken.replace(/\r\n/g, "\n"), "the content is untouched");
+    assert.notEqual(answer, crlfBroken, "prettier normalizes the input before the parser runs");
+  });
+
+  it("auto and crlf hand a refused file back byte for byte", async () => {
+    assert.equal(await format(crlfBroken, { endOfLine: "auto" }), crlfBroken);
+    assert.equal(await format(crlfBroken, { endOfLine: "crlf" }), crlfBroken);
+  });
+
+  it("an unplaceable comment survives a CRLF file byte for byte under auto", async () => {
+    assert.equal(await format(crlfUnplaceable, { endOfLine: "auto" }), crlfUnplaceable);
+  });
+
+  it("a BOM rides over a refused file too", async () => {
+    const bomBroken = "\uFEFF" + "fn f( {\n  return 1;\n}\n";
+    assert.equal(await format(bomBroken), bomBroken);
+  });
+});
+
+describe("files with nothing or only noise to lay out", () => {
+  it("the empty file answers the empty file", async () => {
+    assert.equal(await format(""), "");
+  });
+
+  it("whitespace-only collapses to nothing, like the formatter's own answer", async () => {
+    const source = "   \n\n";
+    assert.equal(formatResult(source).text, "");
+    assert.equal(await format(source), "");
+  });
+
+  it("a comment-only file keeps its comment and is its own fixpoint", async () => {
+    const source = "// just a note\n";
+    assert.equal(await format(source), source);
+  });
+
+  it("tab-indented input lands on the canonical spaces", async () => {
+    const tabbed = "fn main() -> i32 {\n\tlet total=1;\n\t\ttotal+0\n}\n";
+    assert.equal(await format(tabbed), canonical);
+  });
+
+  it("several statements on one line split onto their own lines", async () => {
+    const packed = "fn main() -> i32 {\n  let a=1; let b=2; a+b\n}\n";
+    assert.equal(
+      await format(packed),
+      "fn main() -> i32 {\n  let a = 1;\n  let b = 2;\n  a + b\n}\n",
+    );
+  });
+
+  it("trailing whitespace on every line changes nothing in the answer", async () => {
+    const trailing = "fn main() -> i32 {\n  let total=1;   \n  total+0   \n}   \n";
+    assert.equal(await format(trailing), canonical);
+  });
+});
+
+describe("comments at odd offsets through the plugin entry", () => {
+  const shapes = {
+    "on the last line, without a trailing newline": "fn main() -> i32 {\n  0\n}\n// tail",
+    "before the first import": "// header\nimport \"std/io\";\nfn main() -> i32 {\n  print(\"x\");\n  0\n}\n",
+    "at column 0 inside a block": "fn main() -> i32 {\n// odd\n  0\n}\n",
+    "stacked above and beside a statement": "fn main() -> i32 {\n  // a\n  // b\n  let x=1; // c\n  x\n}\n",
+    "in a block comment after the closing brace": "fn main() -> i32 {\n  0\n}\n/* last */",
+    "between two items": "fn a() -> i32 {\n  1\n}\n// between\nfn b() -> i32 {\n  2\n}\n",
+    "in a doc comment on a function": "/// docs on f\nfn f() -> i32 {\n  1\n}\n",
+  };
+  for (const [name, source] of Object.entries(shapes)) {
+    it(`keeps a comment ${name} — parity, fixpoint, survival`, async () => {
+      const once = await format(source);
+      assert.equal(once, formatResult(source).text, "parity with the formatter's canonical text");
+      const comments = source.match(/(?:\/\/|\/\*)[^\n]*/g) ?? [];
+      assert.ok(comments.length > 0, "the fixture carries a comment");
+      for (const comment of comments) {
+        assert.ok(once.includes(comment), `${comment} survives`);
+      }
+      assert.equal(await format(once), once, "fmt∘fmt is fmt");
+    });
+  }
+});
+
+describe("the extern host surfaces through the plugin", () => {
+  const externMessy = [
+    'extern "rho_demo" type Handle;',
+    "",
+    'extern "rho_demo" class Window {',
+    "  new(width: i32);",
+    "  static fn open(title: string) -> Window;",
+    "    fn resize(self, w: i32, h: i32);",
+    "}",
+    "",
+  ].join("\n");
+
+  it("the class's member kinds and the bare type land on the canonical text", async () => {
+    const externCanonical = formatResult(externMessy).text;
+    assert.equal(await format(externMessy), externCanonical);
+    assert.equal(await format(externCanonical), externCanonical, "the canonical form is its own fixpoint");
+  });
+
+  it("a comment inside an extern class body is refused — the input rides back", async () => {
+    const commented = [
+      'extern "rho_demo" class Window {',
+      "  // the constructor",
+      "  new(width: i32);",
+      "}",
+      "",
+    ].join("\n");
+    const result = formatResult(commented);
+    assert.equal(result.diagnostics.length, 0, "the program parses");
+    assert.ok(result.unplacedComments > 0, "the formatter cannot place a comment between the members");
+    assert.equal(result.text, commented, "the formatter answers the source untouched");
+    assert.equal(await format(commented), commented, "the plugin answers the same bytes");
   });
 });

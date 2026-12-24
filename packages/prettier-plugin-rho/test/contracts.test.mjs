@@ -63,6 +63,14 @@ const CORPUS = [
       join(REPO, "tests", "syntax", "generic-methods.rho"),
     ],
   },
+  // The host-object declarations: the extern class's member kinds (the
+  // constructor, a static, the methods, the accessor pair) and the bare
+  // extern type. No walked tree spells either, so the package carries its
+  // own formattable fixture.
+  {
+    tree: "extern host surfaces",
+    files: [fileURLToPath(new URL("./fixtures/extern-host.rho", import.meta.url))],
+  },
 ];
 
 describe("the formattable corpus", () => {

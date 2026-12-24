@@ -77,4 +77,6 @@ From the repository root: `pnpm build` compiles the plugin (and its
 compiler dependency) into `dist/`, `pnpm --filter @play-rho/prettier-plugin-rho
 test` runs the suite — the fixpoint and parity contracts over every
 `examples/` and `std/` `.rho` file through real prettier invocations, the
-`rho fmt` CLI parity leg, and the refusal-law fixtures.
+`rho fmt` CLI parity leg, the refusal-law fixtures, the boundary shapes
+prettier's front end adds (range offsets, cursor mapping, `endOfLine` over a
+refused file, the pragma options), and the markdown embedding surface.
