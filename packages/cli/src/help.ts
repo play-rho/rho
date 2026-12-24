@@ -54,8 +54,7 @@ const BUILD_OVERRIDES: HelpOption[] = [
   { flag: "--features <a,b>", text: "add project features to this build (a [features] name; additive over the table's defaults — the names #[cfg(...)] selects beside the wasm tiers)" },
   { flag: "--initial-pages <N>, --max-pages <N>", text: "override [build] initial-pages (wasm pages) / max-pages" },
   { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },
-  { flag: "--fixed-memory", text: "override [build] fixed-memory (memory never grows)" },
-  { flag: "--oom-hook", text: "override [build] oom hook (in-process engines only)" },
+  { flag: "--fixed-memory, --oom-hook", text: "override [build] fixed-memory (memory never grows) / oom hook (in-process engines only)" },
 ];
 
 /**
@@ -81,12 +80,8 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "build the publishable library set into --out <dir> (default dist/): <name>.wasm, the glue, .d.ts, a package.json skeleton; refuses -o, --web, --dts, --report, --compare",
       },
       {
-        flag: "--shared",
-        text: "with --lib: the auto-core shared flavor — the loader's options.core turns optional and a load without one creates the default core through the @play-rho/runtime package; the skeleton declares that dependency and names shared: true in its rho marker",
-      },
-      {
-        flag: "--both",
-        text: "with --lib: the shared flavor at exports '.' AND the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
+        flag: "--shared, --both",
+        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, named shared: true in its rho marker); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },

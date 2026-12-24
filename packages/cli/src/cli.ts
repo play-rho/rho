@@ -1955,13 +1955,15 @@ function writeLibPackage(
   for (const flavor of ordered) {
     const one = generated.get(flavor)!;
     const plural = one.exports === 1 ? "" : "s";
+    // The established line keeps its shape (`glue + package loader, N
+    // export(s)` — the pin other tools read); the flavor rides behind it.
     const kind =
       flavor === "shared"
         ? explicitWanted
-          ? "glue + package loader, the auto-core flavor (options.core optional)"
-          : "glue + package loader, the auto-core flavor (a load without options.core creates the default core)"
-        : "glue + package loader, the explicit-core flavor (options.core required)";
-    console.log(`wrote ${displayPath(join(outDir, jsNameOf(flavor)))} (${kind}, ${one.exports} export${plural})`);
+          ? "the auto-core flavor (options.core optional)"
+          : "the auto-core flavor (a load without options.core creates the default core)"
+        : "the explicit-core flavor (options.core required)";
+    console.log(`wrote ${displayPath(join(outDir, jsNameOf(flavor)))} (glue + package loader, ${one.exports} export${plural}, ${kind})`);
     console.log(`wrote ${displayPath(join(outDir, dtsNameOf(flavor)))} (glue declarations)`);
   }
   console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
