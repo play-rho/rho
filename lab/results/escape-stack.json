@@ -1,8 +1,8 @@
 {
   "date": "2026-12-21",
-  "lever": "item 20's Allocation and RC row — the stack-allocation half: escape promotion dissolves non-escaping struct constructors into frame slots (packages/compiler/src/escape.ts)",
+  "lever": "the stack-allocation half: escape promotion dissolves non-escaping struct constructors into frame slots (packages/compiler/src/escape.ts)",
   "base": "master 9de5d4ad (no pass), built at /tmp/escape-base",
-  "post": "this lane (lane-escape20), the escape-promotion pass wired before rc-insert",
+  "post": "the escape-promotion pass wired before rc-insert",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",

@@ -1,7 +1,7 @@
 {
  "record": "vec-widened A/B: the auto-vectorizer's widened ops (todo 96's vectorizer remainder) — the shifts and the rounding family the pass maps onto the lane instructions",
  "lever": "the shifts (i32 `<<`/`>>` and i64 `>>` with const or write-once-local counts — the lane instruction's scalar i32 count operand, the i64 slot wrapping to it), the rounding family (nearest/floor/ceil/trunc per lane), and the scanned-stretch pair law (an earlier Array[f64] candidate keeps a later Array[i32] one firing)",
- "provenance": "era-free: both sides of every row compile through the current tree's compiler in one process (the len-bound spelling fires, the const-bound spelling refuses), so a quiet re-take re-runs both arms; taken on lane-simd96",
+ "provenance": "era-free: both sides of every row compile through the current tree's compiler in one process (the len-bound spelling fires, the const-bound spelling refuses), so a quiet re-take re-runs both arms",
  "machine": {
   "node": "v26.15.0",
   "platform": "darwin arm64",

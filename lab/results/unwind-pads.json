@@ -19,5 +19,5 @@
   "heavy_delta": "the per-function pads on top: each cleanup-carrying function's wrapper (the block/try_table shells, the catch clauses, the normal-path tail), its pad body (one flag-guarded replay per registered defer — the flag local is one extra i32 per registration — plus the recorded frame-end drop walk), and nothing else; an exit-bearing build's call site further SHRINKS by the swap (arg + throw replaces arg + call)",
   "behavior": "the fixture's unwind run traps below the defers and prints the exact reverse order (defer b, defer a, drop 1, drop 0), the record names kind 1, and the exit check reads zero live objects; under abort the same run prints nothing and the leak counter names the three heap locals — the sizes were measured, the behavior verified, in the same session"
  },
- "law": "no pass or test asserts on any number in this file; the record exists so the pads' cost is stated once (todo.md item 129) and re-measured only if the lowering's shape changes"
+ "law": "no pass or test asserts on any number in this file; the record exists so the pads' cost is stated once and re-measured only if the lowering's shape changes"
 }

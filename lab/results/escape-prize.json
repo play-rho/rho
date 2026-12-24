@@ -1,6 +1,6 @@
 {
   "date": "2026-12-21",
-  "lever": "item 20's Allocation and RC row — the stack-allocation half: the prize probe (allocation traffic in the hot-loop struct/enum shapes), measured BEFORE any compiler change through the real pipeline's counters instrumentation (EmitOptions.counters, `rho run --report`)",
+  "lever": "the stack-allocation half: the prize probe (allocation traffic in the hot-loop struct/enum shapes), measured BEFORE any compiler change through the real pipeline's counters instrumentation (EmitOptions.counters, `rho run --report`)",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro (darwin arm64)",

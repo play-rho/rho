@@ -1,7 +1,6 @@
 {
  "takenAt": "2026-12-23T22:06:57.085Z",
- "lane": "lane-selfhost",
- "purpose": "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
+ "purpose": "the 0.2.x self-hosting readiness gaps re-measured",
  "recordLaw": "no number without its counting basis and its load context",
  "machine": {
   "node": "v26.15.0",

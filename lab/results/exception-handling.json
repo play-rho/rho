@@ -10,8 +10,8 @@
   "chrome": { "exception-handling": true },
   "wasmtime": { "exception-handling": false }
  },
- "firefox": "not installed on this machine — unmeasured here (item 118's CI leg measures it)",
- "safari": "no driver on this machine — unmeasured here (item 118's CI leg measures it)",
+ "firefox": "not installed on this machine — unmeasured here; the CI leg measures it",
+ "safari": "no driver on this machine — unmeasured here; the CI leg measures it",
  "decision": "abort everywhere",
  "decision_reason": "the panic mode's default is unwind only where every target engine carries the exception-handling proposal; wasmtime 40.0.0 — a target engine on this machine — refuses the probe's bytes (exception-handling: NO), so an unwind module would not even instantiate under `rho run --wasmtime`. One failing engine is enough: the default stays abort until wasmtime ships the proposal and the matrix answers yes for every engine, engines this record does not measure included",
  "consequence": "[build] panic = \"unwind\" stays an explicit opt-in; default and unset builds are abort and byte-identical to the pre-item emitter; an unwind build records the exception-handling tier in its rho_abi section so every host probes before instantiate and refuses by name",

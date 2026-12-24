@@ -61,7 +61,7 @@
     "stderr_first_line": ""
    }
   },
-  "flags_note": "flag_unknown: true means the V8 flag no longer exists — the proposal is shipped, no opt-in exists or is needed"
+  "flags_note": "flag_unknown: true means the V8 flag does not exist — the proposal is shipped, no opt-in exists or is needed"
  },
  "wasmtime": {
   "bin": "/opt/homebrew/bin/wasmtime",

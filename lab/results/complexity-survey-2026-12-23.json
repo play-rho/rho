@@ -1,7 +1,7 @@
 {
   "survey": "toolchain memory-footprint and algorithmic-complexity audit",
   "date": "2026-12-23",
-  "tree": "lane-memsurvey @ 5135deaa (master 32a47101 merged: rtatomic103, simd103b, widen99, cliergo116, jsexception82)",
+  "tree": "5135deaa — master 32a47101 with the realtime-atomic, simd-b, widen, cliergo and js-exception work merged",
   "method": "complexity by inspection over the recent landings' hot passes; every candidate proven by one back-to-back N=200 / N=2000 stress pair through the real compiled pass functions (direct drive) or the real pipeline (compile); machine heavily loaded (9 agents) so NO wall-clock absolutes stand — only the time RATIO of the same work under the same load, a quadratic site showing >= 5x per 10x input, plus peak heap (process.memoryUsage, gc before each measurement). Ratios ~1-3x per 10x acquit the site as linear-band.",
   "loadNote": "9 concurrent agents; ratios only, never absolutes; each pair ran back-to-back in one process.",
   "sites": [
@@ -103,7 +103,7 @@
     },
     {
       "site": "checker real_time proof + thread patterns",
-      "complexity": "not on this tree — the #[real_time] checker (checker/realtime.ts) and the std/parallel thread work live on lane-rtatomic103, unmerged into master 930c9825; nothing to audit here",
+      "complexity": "not on this tree — the #[real_time] checker (checker/realtime.ts) and the std/parallel thread work were not merged here; nothing to audit here",
       "stress": "n/a"
     }
   ],
@@ -214,10 +214,10 @@
     }
   },
   "verification": {
-    "note": "the FIRST pass's record, on lane-memsurvey @ 930c9825 before the merge; the merged tree's verification lives in postMerge.verification",
+    "note": "the record taken before the merge (tree 930c9825); the merged tree's verification lives in postMerge.verification",
     "build": "pnpm build green (compiler rebuild clean, 0 type errors)",
     "scopedTests": "strpool-reach, const-pool-segment, link, emit-demand, emit-report, emit-fallback-matrix, diagnostics-codes: all green (76/76 on the touched-pass set)",
-    "preExistingReds": "master 930c9825 itself is red in 6 subtests, verified by stash-rebuild-run on the clean tree: array-new 'the count must be a plain integer literal'; const-generics x3 ('a plain type parameter at a const slot…', 'a method cannot declare its own const parameter (E0244)', 'the [f64; N] length folds…'); diagnostics-law 'each open block's documented next code…: W0214 for warnings, E0244 for the checker'; gaps-negative 'a splat of the wrong lane family…'. The fixed tree shows exactly this set (166-test scoped batch: 160 pass / 6 fail, all six in the pre-existing files) — the E0244 drift reads as the unmerged lane-rtatomic103's codes meeting master's table",
+    "preExistingReds": "master 930c9825 itself is red in 6 subtests, verified by stash-rebuild-run on the clean tree: array-new 'the count must be a plain integer literal'; const-generics x3 ('a plain type parameter at a const slot…', 'a method cannot declare its own const parameter (E0244)', 'the [f64; N] length folds…'); diagnostics-law 'each open block's documented next code…: W0214 for warnings, E0244 for the checker'; gaps-negative 'a splat of the wrong lane family…'. The fixed tree shows exactly this set (166-test scoped batch: 160 pass / 6 fail, all six in the pre-existing files) — the E0244 drift reads as the unmerged realtime-atomic codes meeting master's table",
     "scalingPins": "scaling.test.js run alone on the fixed tree: 9 tests — 8 pass, 1 skipped (a wall pin's clean load skip), 0 fail",
     "byteIdentity": "pipeline control compiles byte-identical (13024 / 94028 / 170035 wasm bytes before and after the fixes)"
   }
