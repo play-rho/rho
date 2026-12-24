@@ -759,7 +759,11 @@ describe("@play-rho/vite-plugin README", () => {
   });
 
   it("the installed-package marker parses and its abi is the compiler's ABI version", () => {
-    const match = /\{ "abi": "([^"]+)", "module": "(\.[^"]*\.wasm)", "core": \{ "major": \d+, "minor": \d+ \} \}/.exec(markdown);
+    // The README states the marker abbreviated (the ellipsis stands for the
+    // flavor's own tail: a standalone package's `shape`, a dynamic-core
+    // package's `core` pair) — the abi pair and the package-relative module
+    // path are the parts that must track the compiler.
+    const match = /\{ "abi": "([^"]+)", "module": "(\.[^"]*\.wasm)", … \}/.exec(markdown);
     assert.ok(match, "the README does not show the marker shape — rewrite the check");
     assert.equal(match[1], abi, "the marker's abi field must track the ABI version pair");
     assert.ok(match[2].startsWith("./"), "the module path is package-relative");

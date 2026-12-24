@@ -18,8 +18,10 @@
  *    surface the artifact it consumes ships: the npm leg through the
  *    CLI glue's named `load<Name>` loader (the default export is the
  *    module object, initialized once at import); the bundler legs
- *    through the plugin glue's default loader (one validated instance
- *    per call — the shakeable-epilogue law the plugin owns).
+ *    through the plugin's served module — for the standalone flavor
+ *    the module object the package ships, the exact surface a plain
+ *    Node import answers (the object at the default export, the
+ *    members and the named re-loader as direct named exports).
  * 2. The bundlers: vite (through its installed-package path — the
  *    `rho` marker law, the package's prebuilt wasm emitted as the build's
  *    own asset), esbuild and webpack (the package consumed as a plain ESM
@@ -217,9 +219,10 @@ const APP_TS = [
 /** The bundler apps' bodies. esbuild and webpack consume the package as a
  * plain ESM dependency — the package's own glue, whose default export is
  * the module object (initialized once at import). The vite leg's app
- * spells the plugin's virtual-glue law instead: its default export is
- * the loader (one validated instance per call). The call plan below each
- * head is identical. */
+ * spells the plugin's served shape for the standalone flavor, the same
+ * surface a plain Node import answers: the module object at the default
+ * export, the members at import. The call plan below each head is
+ * identical. */
 const APP_MJS = [
   "// The package's own glue: the module object rides the default import,",
   "// initialized once at import — no core, no options.",
@@ -229,11 +232,10 @@ const APP_MJS = [
 ].join("\n");
 
 const APP_VITE_MJS = [
-  "// The plugin glue's default export is the loader; the standalone",
-  "// default needs no options, no core.",
-  'import loadMultihost, { MultihostRhoError } from "multihost";',
-  "",
-  "const m = await loadMultihost();",
+  "// The plugin serves the standalone package as the module object it",
+  "// ships: the object at the default export, the members at import —",
+  "// the same surface a plain Node import answers. No options, no core.",
+  'import m, { MultihostRhoError } from "multihost";',
   "",
   ...APP_BODY.slice(APP_BODY.indexOf("const lines = [];")),
 ].join("\n");
