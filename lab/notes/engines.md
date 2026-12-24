@@ -1,6 +1,6 @@
 # The engines note: the wasm start-up split and the per-commit regression flags
 
-Todo 20's Measurement row, measurement-only lane (no compiler change rides
+The Measurement row's probe, measurement-only (no compiler change rides
 it). Two deliverables: the per-engine start-up split
 (`tools/engine-startup.mjs`, committed record
 `lab/results/engine-startup.json`) and the per-commit regression-flag gate

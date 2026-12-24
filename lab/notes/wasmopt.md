@@ -1,8 +1,8 @@
-# The optional offline wasm-opt pass: landed, and honestly not a speed win here
+# The optional offline wasm-opt pass: build-side tooling, and honestly not a speed win here
 
-Todo 20's Codegen row. The lever the roadmap's stage-3 list frames as
+The Codegen row's lever — the roadmap's stage-3 list frames it as
 "optional `wasm-opt` post-processing when installed locally — never
-required, never in the browser compiler" is landed as build-side tooling:
+required, never in the browser compiler" — is build-side tooling:
 `rho build --wasm-opt[=1|2|3]` and the `[build] wasm-opt = true` manifest
 key (the selected profile layers it, `rho package` honors it; run and test
 are dev loops and build plain). The implementation

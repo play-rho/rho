@@ -1,6 +1,6 @@
 # Map[string] probing and the slot hash — design note
 
-Todo 20's Layout row landed two runtime changes in `emit.ts`'s hash-table
+The Layout row's two runtime changes in `emit.ts`'s hash-table
 section: the slot hash and the probe. This note records the shapes and the
 laws the tests pin, plus what the measurement said.
 

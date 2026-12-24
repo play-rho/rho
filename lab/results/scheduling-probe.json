@@ -1,7 +1,7 @@
 {
   "date": "2026-12-22",
   "machine": "Darwin arm64 (12 cores)",
-  "item": "todo 97 — instruction scheduling: the mandated hand-scheduled fir probe",
+  "probe": "instruction scheduling: the mandated hand-scheduled fir probe",
   "method": "The tap stream (32 fully-unrolled groups) of fir's sample loop is reordered at depth D in {2, 4, 8, 16, 31}: each tap's two element loads move D groups ahead of their mul/add consumers. 3 interleaved warm-up rounds, then 12 timed rounds; every round rotates the module order and reads the calibration kernel, and each module's round sample is the MIN of 5 runs (load only inflates a reading; the min is the house estimator under churn). The claim is the MEDIAN paired round ratio (variant-min/base-min inside one round), with the floor ratio (floor-of-round-mins against base's floor) as the best-case bound and the round-ratio spread naming the window's churn. The fill-share isolate (taps=1) attributes the non-tap share of the wall.",
   "verdict_rule": "GO when the best variant's median paired round ratio <= 0.97 AND its floor ratio <= 0.97 (a sustained >= 3% kernel win on both estimators); else NO-GO and the question closes on this record.",
   "verdict": "NO-GO",

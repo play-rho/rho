@@ -13,7 +13,7 @@
   "method": "each kernel compiled through the same compiler in one process; every module's code section decoded op-by-op (the scanner's immediate discipline: LEB consts and memargs, lane immediates, br_table label vectors, v128.const's sixteen raw payload bytes, i8x16.shuffle's sixteen lane bytes, the 0xFE atomic space) and the family's sub-opcodes counted; every family row's twins run through instantiateRho and answer the same stdout byte-for-byte (each pair is bit-identical by std/simd's per-lane laws: the integer families wrap/clamp like the scalar ops of the lane width, the f64 row keeps the IEEE op order, the dot row's values stay in the range where the pair sums fit i32); the emit/run pins live in packages/compiler/test/instruction-coverage.test.ts and the wrappers' flatten/leak pins in simd.test.ts",
   "kernels": {
     "dispatch-six-arm": {
-      "what": "a six-arm payload-free enum match (the item's own probe shape) driven 200 times through an inlined apply() \u2014 the match dispatch's family",
+      "what": "a six-arm payload-free enum match (the probe's own shape) driven 200 times through an inlined apply() \u2014 the match dispatch's family",
       "before": {
         "bytes": 6269,
         "if": 111,
@@ -28,10 +28,10 @@
         "local.get": 585,
         "br_table": 1
       },
-      "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the item's six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree \u2014 the after tree's dispatch is the one br_table and the arms' own bodies)"
+      "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree \u2014 the after tree's dispatch is the one br_table and the arms' own bodies)"
     },
     "fir-tap-narrow": {
-      "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) \u2014 the narrowing family's kernel, the item's named shape",
+      "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) \u2014 the narrowing family's kernel, the probe's named shape",
       "before": {
         "bytes": 6027,
         "extend8_s": 0,
