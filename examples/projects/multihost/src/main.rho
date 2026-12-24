@@ -1,0 +1,104 @@
+// title: The multi-host sample — one source, every host
+
+// The one source the four artifact paths build from. Every `pub fn` is an
+// export on all three faces: the npm glue wraps it, the component face
+// lifts it onto the WIT world, the WASI command carries it beside `main`.
+// The kinds here are exactly the crossings the component ABI accepts —
+// scalars, bool, string, a record, a variant, an option, a result, a
+// tuple and the allocator's live count, which is the leak probe every
+// host leg reads after each call.
+
+import "std/memory";
+
+pub struct Vec2 {
+  x: f64,
+  y: f64,
+}
+
+pub enum Shape {
+  Dot,
+  Named(string),
+}
+
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn both(a: bool, b: bool) -> bool {
+  a && b
+}
+
+pub fn widen(v: i64) -> i64 {
+  v * 3
+}
+
+pub fn shrink(v: f64) -> f64 {
+  v * 3.0
+}
+
+pub fn greet(name: string) -> string {
+  "hello, " + name
+}
+
+pub fn dot(a: Vec2, b: Vec2) -> f64 {
+  a.x * b.x + a.y * b.y
+}
+
+pub fn label(s: Shape) -> string {
+  match s {
+    Shape.Dot => "dot",
+    Shape.Named(n) => n,
+  }
+}
+
+pub fn maybe(v: i32) -> Option[string] {
+  if v > 0 {
+    Option.Some("positive")
+  } else {
+    Option.None
+  }
+}
+
+pub fn divide(a: i32, b: i32) -> Result[i32, string] {
+  if b == 0 {
+    Result.Err("division by zero")
+  } else {
+    Result.Ok(a / b)
+  }
+}
+
+pub fn minmax(a: i32, b: i32) -> (i32, i32) {
+  if a < b {
+    (a, b)
+  } else {
+    (b, a)
+  }
+}
+
+// The leak probe every host leg reads: the allocator's live-object count
+// through the component surface itself, so a host without a module-level
+// probe (wasmtime among them) still answers it after every call.
+pub fn liveCount() -> i32 {
+  memory.liveObjects()
+}
+
+// The command body: no I/O, because the component face refuses a module
+// that imports WASI — the same main must build on every path. The status
+// is the WASI command's documented exit: 0 when every probe holds, 1
+// otherwise.
+fn main() -> i32 {
+  let ok = add(2, 3) == 5 && both(true, false) == false &&
+    widen(1229782938247303441) == 3689348814741910323 &&
+    shrink(0.1) == 0.30000000000000004 &&
+    dot(Vec2 { x: 3.0, y: 4.0 }, Vec2 { x: 1.0, y: 1.0 }) == 7.0 &&
+    label(Shape.Named("n")) == "n" &&
+    maybe(1) == Option.Some("positive") &&
+    divide(8, 2) == Result.Ok(4) &&
+    minmax(9, 2) == (2, 9) &&
+    liveCount() == 0;
+  if ok {
+    0
+  } else {
+    1
+  }
+}
