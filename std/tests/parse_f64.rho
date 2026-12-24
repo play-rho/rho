@@ -84,5 +84,20 @@ fn main() -> i32 {
   p("123456789012345678901234567890.1234567890123456789e-50");
   p("3.141592653589793238462643383279502884197169399375105820974944592307816406286");
   p("100000e5");
+  // The exponent's case and explicit-sign spellings; the lone-dot forms
+  // with a zero fraction ride the all-zeros law, sign included.
+  p("1E5");
+  p("-1.5E-3");
+  p("1e+5");
+  p("0E0");
+  p(".0");
+  p("-.0");
+  // The huge-exponent clamp: an exponent past a million saturates, so
+  // these answer the same infinities and zeros their true values would,
+  // without ever overflowing the exponent's accumulator.
+  p("1e12345678");
+  p("-1e12345678");
+  p("1e-12345678");
+  p("1e-999999999");
   0
 }

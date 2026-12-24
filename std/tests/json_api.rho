@@ -6,6 +6,12 @@
 // depth; and the whole access API. JS asserts the exact lines.
 import "../json";
 
+// The pair the parseAs decode reads through its synthesized FromJson impl.
+struct Pt {
+  x: i64,
+  y: i64,
+}
+
 // Render Bytes on one line: printable ASCII as-is, the two usual
 // whitespace bytes as their escapes, everything else as \xXX (so no
 // case ever hides behind an unprintable byte).
@@ -516,5 +522,111 @@ fn main() -> i32 {
       println("ms6=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
+
+  // --- raw UTF-8 pass-through and escape normalization ---
+  // Bytes >= 0x20 ride the document unvalidated (the scan's own law: the
+  // document is expected to be valid UTF-8 already) — BMP and astral
+  // scalars alike — and DEL 0x7F passes with them. Every other control
+  // byte comes back re-escaped as \u00xx with lower-case hex digits, and
+  // \/ decodes to a raw '/' the serializer emits unescaped.
+  println("u1=${canon("\"é😀\"")}");
+  println("u2=${canon("\"\\u007f\"")}");
+  println("u3=${canon("\"\\u0001\\u000b\\u001f\"")}");
+  println("u4=${canon("\"\\/\"")}");
+
+  // --- number grammar edges: exponent case and sign, rejected starts ---
+  println("n27=${canon("1E2")}");
+  println("n28=${canon("2.5E-3")}");
+  println("n29=${canon("1e+2")}");
+  // A leading '+' is nowhere in the grammar, at the top level or behind a
+  // member value; "5." stops inside the fraction it never got.
+  println("n30=${canon("+1")}");
+  println("n31=${canon("5.")}");
+  println("n32=${canon("{\"a\":+1}")}");
+  // Whole non-JSON literal words read as invalid literal at their first
+  // character, like the truncations e3-e5 pin.
+  println("n33=${canon("NaN")}");
+  println("n34=${canon("Infinity")}");
+  // "-0.0" is the float spelling of negative zero: no significant digits,
+  // the sign riding; serialized back as "-0", the fixed point.
+  println("n35=${canon("-0.0")}");
+  // The exponent saturates past a million: still infinity (zero on the
+  // negative side), never an error.
+  println("n36=${canon("1e99999999")}");
+  println("n37=${canon("1e-99999999")}");
+
+  // --- equality edges: signed zeros and exact i64 magnitudes ---
+  println("q6=${json.equal(json.Json.Float(-0.0), json.Json.Int(0))}");
+  println("q7=${json.equal(json.Json.Float(-0.0), json.Json.Float(0.0))}");
+  println("q8=${json.equal(json.Json.Int(9007199254740993), json.Json.Int(9007199254740992))}");
+
+  // --- keys sort by BYTES: uppercase before lowercase before multibyte ---
+  println("ks1=${canon("{\"é\":1,\"Z\":2,\"a\":3}")}");
+
+  // --- objects nest deep without the call stack too ---
+  let mut objDoc = Bytes.new(60001);
+  let mut oi = 0;
+  while oi < 10000 {
+    objDoc.push(0x7B);
+    objDoc.push(0x22);
+    objDoc.push(0x61);
+    objDoc.push(0x22);
+    objDoc.push(0x3A);
+    oi += 1;
+  }
+  objDoc.push(0x30);
+  oi = 0;
+  while oi < 10000 {
+    objDoc.push(0x7D);
+    oi += 1;
+  }
+  match json.parse(objDoc) {
+    Result.Ok(v) => {
+      println("deepObj1=${json.depth(v)}");
+      println("deepObj2=${json.bytesEqual(json.serialize(v), objDoc)}");
+    },
+    Result.Err(e) => {
+      println("deepObj=ERR ${json.errMsg(e)}@${json.errPos(e)}");
+    },
+  }
+
+  // --- the builder: obj sorts, obj never merges; serializeText ---
+  println(
+    "b1=${json.serializeText(json.obj([json.member("z", json.Json.Int(1)), json.member("a", json.Json.Str("w".intoBytes())), json.member("m", json.Json.Float(2.5))]))}",
+  );
+  // Duplicate keys survive the builder with their array order (obj never
+  // merges — last-value-wins is the parser's law, not the builder's).
+  println(
+    "b2=${json.serializeText(json.obj([json.member("k", json.Json.Int(1)), json.member("k", json.Json.Int(2))]))}",
+  );
+  // asText's None law covers hand-built trees whose Str bytes are not
+  // valid UTF-8: the bytes ride serialize untouched (serializeText's
+  // empty answer is that decode guard) and the text read answers None.
+  let mut rawBytes = Bytes.new(2);
+  rawBytes.push(0xFF);
+  rawBytes.push(0xFE);
+  let rawStr = json.Json.Str(rawBytes);
+  match json.asText(rawStr) {
+    Option.Some(s) => println("b3=some ${s}"),
+    Option.None => println("b3=none"),
+  }
+  println("b4=${json.serializeText(rawStr)}");
+  println("b5=${show(json.serialize(rawStr))}");
+
+  // --- parseAs: parse and the synthesized decode in one call ---
+  match json.parseAs[Pt]("{\"x\":3,\"y\":4}".intoBytes()) {
+    Result.Ok(p) => println("pa1=${p.x * 10 + p.y}"),
+    Result.Err(e) => println("pa1=ERR ${e.msg}@${e.pos}"),
+  }
+  // A decode miss names the member; the tree carries no document offsets,
+  // so the error's pos is -1 there.
+  match json.parseAs[Pt]("{\"x\":3}".intoBytes()) {
+    Result.Ok(p) => println("pa2=ok ${p.x}"),
+    Result.Err(e) => println("pa2=${e.msg}@${e.pos}"),
+  }
+
+  // --- container tails: a comma with no value behind it ---
+  println("e15=${canon("{\"a\":}")}");
+  println("e16=${canon("[1,]")}");
   0
 }

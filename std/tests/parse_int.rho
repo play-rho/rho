@@ -71,5 +71,18 @@ fn main() -> i32 {
   println(show64(parse.parseI64("99999999999999999999"))); // @18: the 19th nine crossed
   println(show64(parse.parseI64("99999999999999999999x"))); // @18: range error before the 'x'
   println(show32(parse.parseI32("21474836480"))); // @9: the trailing 0 is never scanned
+  // The radix-16 prefix rides a sign; radix 10 never takes a prefix (the
+  // 'x' is an invalid digit there).
+  println(show32(parse.parseI32In("+0xff", 16)));
+  println(show32(parse.parseI32In("-0x10", 16)));
+  println(show64(parse.parseI64In("-0x", 16)));
+  println(show32(parse.parseI32In("0x10", 10)));
+  // One past each hex boundary through the sign: the error names the
+  // digit whose consumption left no representable value, and the digits
+  // after it are never examined.
+  println(show64(parse.parseI64In("+8000000000000000", 16)));
+  println(show64(parse.parseI64In("+8000000000000001", 16)));
+  println(show64(parse.parseI64In("-8000000000000001", 16)));
+  println(show32(parse.parseI32In("+7fffffff", 16)));
   0
 }
