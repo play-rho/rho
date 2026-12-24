@@ -1808,6 +1808,9 @@ function writeLibPackage(
   // explicit-core loader rides the `./core` subpath — one wasm, one
   // abi.json, two loaders each holding one law.
   const primary: "explicit" | "shared" = sharedWanted ? "shared" : "explicit";
+  // The artifact list walks the primary flavor first, whatever order the
+  // caller spelled, so the package's files read main-entry-first.
+  const ordered = [primary, ...flavors.filter((flavor) => flavor !== primary)];
   const jsNameOf = (flavor: "explicit" | "shared"): string =>
     flavor === primary ? `${name}.js` : `${name}.core.js`;
   const dtsNameOf = (flavor: "explicit" | "shared"): string =>
@@ -1902,7 +1905,7 @@ function writeLibPackage(
     exportsMap["./core"] = { types: `./${dtsNameOf("explicit")}`, default: `./${jsNameOf("explicit")}` };
   }
   const files: string[] = [wasmName];
-  for (const flavor of flavors) files.push(jsNameOf(flavor), dtsNameOf(flavor));
+  for (const flavor of ordered) files.push(jsNameOf(flavor), dtsNameOf(flavor));
   files.push(abiJsonName);
   const packageJson = JSON.stringify(
     {
@@ -1937,7 +1940,7 @@ function writeLibPackage(
   try {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(wasmPath, wasm);
-    for (const flavor of flavors) {
+    for (const flavor of ordered) {
       writeFileSync(join(outDir, jsNameOf(flavor)), jsOf(flavor), "utf8");
       writeFileSync(join(outDir, dtsNameOf(flavor)), dtsOf(flavor), "utf8");
     }
@@ -1949,7 +1952,7 @@ function writeLibPackage(
     process.exit(1);
   }
   console.log(`wrote ${displayPath(wasmPath)} (${wasm.length} bytes)`);
-  for (const flavor of flavors) {
+  for (const flavor of ordered) {
     const one = generated.get(flavor)!;
     const plural = one.exports === 1 ? "" : "s";
     const kind =
