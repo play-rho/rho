@@ -412,9 +412,9 @@ leg rides x0.120 of the churn leg's off wall (0.136 / 1.136) — under the
 bump-model ceiling the arena probe measured for the same shape (x0.150 of
 its churn leg) — the read residual the probe left on the table is gone.
 
-## The instruction-scheduling probe (todo 97, closed no-go)
+## The instruction-scheduling probe (closed no-go)
 
-`lab/sched/run.mjs` is item 97's mandated probe: it compiles the fir
+`lab/sched/run.mjs` is the instruction-scheduling probe: it compiles the fir
 kernel, finds the tap stream (the 32 fully-unrolled tap groups inside the
 sample loop's while body — the emitted instruction list after the whole
 pipeline), and hand-schedules it the way the pass would have — each tap's
