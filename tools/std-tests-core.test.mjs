@@ -1043,12 +1043,12 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // clamp all drop), and even the calling row's draw is the clamp arm
     // (n = 0), which never names the import in a live program path.
     ["securerandom", "securerandom.secureBytes(0).len()", 100, 1000],
-    // decimal's unused edge carries fmt's retained literals (decimal
-    // imports fmt for toF64, and fmt itself imports text) plus the unit's
-    // own parse-refusal messages — measured 924. A calling program pulls
-    // the digit-array engine and the decimal spellings (measured 11939
-    // for this row's one toDecimalString call).
-    ["decimal/decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
+    // decimal's unused edge carries nothing retained (measured 0: the
+    // tree-shake keeps an unmentioned decimal import free of fmt's
+    // literals). A calling program pulls the digit-array engine and the
+    // decimal spellings (measured 12549 for this row's one
+    // toDecimalString call).
+    ["decimal/decimal", "decimal.fromI64(1).toDecimalString().len()", 1200, 10000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "tools", "main.rho"),

@@ -27,15 +27,15 @@ fn main() -> i32 {
   let b = decimal.fromString("0.2").0;
   let c = decimal.fromString("0.3").0;
   if a + b != c { return 1; }
-  println(decimal.toDecimalString(a + b));
+  println((a + b).toDecimalString());
   let d = decimal.fromString("-17014118346046923173168730371588410.5727").0;
-  let back = decimal.fromString(decimal.toDecimalString(d)).0;
+  let back = decimal.fromString(d.toDecimalString()).0;
   if back != d { return 2; }
-  println(decimal.toDecimalString(d));
+  println(d.toDecimalString());
   if decimal.fromString("1.0").0 != decimal.fromString("1.00").0 { return 3; }
-  println(decimal.compare(decimal.fromString("1.0").0, decimal.fromString("1.00").0));
-  if decimal.toF64(decimal.fromString("0.1").0) != 0.1 { return 4; }
-  println(decimal.toF64(decimal.fromString("-12.75").0));
+  println(decimal.fromString("1.0").0.compare(decimal.fromString("1.00").0));
+  if decimal.fromString("0.1").0.toF64() != 0.1 { return 4; }
+  println(decimal.fromString("-12.75").0.toF64());
   0
 }
 `, "0.3\n-17014118346046923173168730371588410.5727\n0\n-12.75\n", 0],
@@ -44,12 +44,12 @@ fn main() -> i32 {
 fn main() -> i32 {
   let mx = decimal.fromString("170141183460469231731687303715884105727").0;
   let one = decimal.fromI64(1);
-  println(decimal.toDecimalString(decimal.add(mx, one)));
-  println(decimal.toDecimalString(decimal.sub(one, mx)));
-  println(decimal.toDecimalString(decimal.add(decimal.fromString("860000000000000000000000000000000000.00").0, decimal.fromString("860000000000000000000000000000000000.00").0)));
-  println(decimal.toDecimalString(decimal.div(mx, decimal.fromI64(0), 2, decimal.Round.HalfAway)));
-  println(decimal.toDecimalString(decimal.div(decimal.fromI64(0), decimal.fromI64(0), 2, decimal.Round.HalfAway)));
-  println(decimal.toDecimalString(decimal.mul(decimal.fromString("1.000000000000000001").0, decimal.fromString("3.000000000000000002").0)));
+  println(mx.add(one).toDecimalString());
+  println(one.sub(mx).toDecimalString());
+  println(decimal.fromString("860000000000000000000000000000000000.00").0.add(decimal.fromString("860000000000000000000000000000000000.00").0).toDecimalString());
+  println(mx.div(decimal.fromI64(0), 2, decimal.Round.HalfAway).toDecimalString());
+  println(decimal.fromI64(0).div(decimal.fromI64(0), 2, decimal.Round.HalfAway).toDecimalString());
+  println(decimal.fromString("1.000000000000000001").0.mul(decimal.fromString("3.000000000000000002").0).toDecimalString());
   0
 }
 `, "170141183460469231731687303715884105727\n-170141183460469231731687303715884105726\n1720000000000000000000000000000000000.0\n170141183460469231731687303715884105727\n0.00\n3.000000000000000005\n", 0],
@@ -58,13 +58,13 @@ fn main() -> i32 {
 fn main() -> i32 {
   let h = decimal.Round.HalfAway;
   let e = decimal.Round.Banker;
-  println(decimal.toDecimalString(decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, h)));
-  println(decimal.toDecimalString(decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, e)));
-  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("2.5").0, 0, e)));
-  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("3.5").0, 0, e)));
-  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("1.005").0, 2, h)));
-  println(decimal.toDecimalString(decimal.trunc(decimal.fromString("-1.9").0)));
-  println(decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, h)));
+  println(decimal.fromI64(1).div(decimal.fromI64(8), 2, h).toDecimalString());
+  println(decimal.fromI64(1).div(decimal.fromI64(8), 2, e).toDecimalString());
+  println(decimal.fromString("2.5").0.quantize(0, e).toDecimalString());
+  println(decimal.fromString("3.5").0.quantize(0, e).toDecimalString());
+  println(decimal.fromString("1.005").0.quantize(2, h).toDecimalString());
+  println(decimal.fromString("-1.9").0.trunc().toDecimalString());
+  println(decimal.fromString("-0.5").0.round(h).toDecimalString());
   0
 }
 `, "0.13\n0.12\n2\n4\n1.01\n-1\n-1\n", 0],
@@ -79,7 +79,7 @@ fn main() -> i32 {
   println("\${e3.msg}@\${e3.pos}");
   let e4 = decimal.fromString("-.5").1.unwrap();
   println("\${e4.msg}@\${e4.pos}");
-  println(decimal.toDecimalString(decimal.fromString("+007.250").0));
+  println(decimal.fromString("+007.250").0.toDecimalString());
   0
 }
 `, "unexpected character@2\ntoo many fraction digits@20\nvalue out of range@38\nexpected a digit@1\n7.250\n", 0],
