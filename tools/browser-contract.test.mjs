@@ -59,6 +59,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
 import {
   compileProject,
   instantiateRho,
@@ -66,13 +67,15 @@ import {
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { diskModuleResolver } from "../packages/compiler/dist/test/disk-module-resolver.js";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   opfsFileRootImports,
   wasiFileRootImports,
 } from "../packages/runtime/dist/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 
 // The runtime package, bundled once for the page: the generated glue's
 // bare "@play-rho/runtime" import cannot resolve inside a blob module, so
@@ -81,6 +84,9 @@ import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 // corpus, beside the runners that consume it.
 import { build as esbuildBuild } from "esbuild";
 import { fileURLToPath } from "node:url";
+
+/** The built CLI: the shared-library leg builds its packages through it. */
+const CLI = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
 import { launchSafari } from "./safari-driver.mjs";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 import {
@@ -1142,6 +1148,149 @@ describe("browser contract: the worker export's glue in Chrome", () => {
       } finally {
         await page.close();
         await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
+});
+
+describe("browser contract: the shared library's auto-core in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined
+      ? "no Chrome or Chromium found (set RHO_BROWSER)"
+      : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it(
+    "a shared library loads with no core in the page and in a module worker: the loader creates the default core through the runtime bundle and every call answers",
+    { skip },
+    async () => {
+      // Two shared libraries, built by the real CLI: the page imports both
+      // by module URL and calls default() with NO options — the glue's
+      // auto-core leg runs in the page (createCore out of the runtime
+      // bundle, the shipped core.wasm fetched beside it), then the worker
+      // leg imports the same glue from a real same-origin module worker
+      // (its own realm, its own compile, its own core).
+      const work = mkdtempSync(join(SCRATCH_ROOT, "rho-browser-shared-"));
+      try {
+        const buildShared = (name, source) => {
+          const project = join(work, name);
+          mkdirSync(join(project, "src"), { recursive: true });
+          writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);
+          writeFileSync(join(project, "src", "main.rho"), source);
+          const run = spawnSync(
+            process.execPath,
+            [CLI, "build", "--lib", "--shared", "--out", "dist"],
+            { cwd: project, encoding: "utf8" },
+          );
+          assert.equal(run.status, 0, `the --lib --shared build of ${name} failed:\n${run.stderr}`);
+          const dist = join(project, "dist");
+          return {
+            js: readFileSync(join(dist, `${name}.js`), "utf8"),
+            wasm: readFileSync(join(dist, `${name}.wasm`)),
+          };
+        };
+        const greeter = buildShared("greeter", [
+          "pub fn greet(name: string) -> string {",
+          "  \"hi \" + name",
+          "}",
+          "",
+          "pub fn twice(x: i32) -> i32 {",
+          "  x * 2",
+          "}",
+          "",
+        ].join("\n"));
+        const counter = buildShared("counter", [
+          "pub fn bump(x: i32) -> i32 {",
+          "  x + 1",
+          "}",
+          "",
+        ].join("\n"));
+        // The runtime bundle is SERVED at a real URL (not a data: module):
+        // the auto-core path reads its core.wasm asset relative to the
+        // runtime module's own URL, exactly what a bundler serves.
+        const runtimeText = await bundleRuntimeForPage();
+        const coreWasm = readFileSync(
+          fileURLToPath(new URL("../packages/runtime/dist/core.wasm", import.meta.url)),
+        );
+        // The worker imports the served glue by relative URL and answers
+        // through postMessage; a module worker keeps the glue's imports
+        // real same-origin URLs.
+        const workerText = [
+          `import loadGreeter from "./greeter.js";`,
+          `const lib = await loadGreeter();`,
+          `postMessage({ greet: lib.greet("worker"), twice: lib.twice(20), live: lib.liveObjects() });`,
+          "",
+        ].join("\n");
+        const rewrite = (text) => text.replaceAll('"@play-rho/runtime"', '"/runtime.js"');
+        const server = createServer((request, response) => {
+          const serve = (body, type) => {
+            response.writeHead(200, { "content-type": type });
+            response.end(body);
+          };
+          switch (request.url) {
+            case "/runtime.js": return serve(runtimeText, "text/javascript");
+            case "/core.wasm": return serve(coreWasm, "application/wasm");
+            case "/greeter.js": return serve(rewrite(greeter.js), "text/javascript");
+            case "/greeter.wasm": return serve(greeter.wasm, "application/wasm");
+            case "/counter.js": return serve(rewrite(counter.js), "text/javascript");
+            case "/counter.wasm": return serve(counter.wasm, "application/wasm");
+            case "/worker.mjs": return serve(workerText, "text/javascript");
+            default: return serve("<!doctype html><title>rho shared library</title>", "text/html");
+          }
+        });
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const page = await browser.open({
+          url: `http://127.0.0.1:${server.address().port}/`,
+        });
+        try {
+          const base = `http://127.0.0.1:${server.address().port}`;
+          const report = await page.evaluate(`(async (base) => {
+            const greeter = (await import(base + "/greeter.js")).default;
+            const counter = (await import(base + "/counter.js")).default;
+            const g = await greeter();
+            const c = await counter();
+            const out = {
+              greet: g.greet("page"),
+              twice: g.twice(21),
+              bump: c.bump(41),
+              live: g.liveObjects() + c.liveObjects(),
+            };
+            const workerAnswer = await new Promise((resolve, reject) => {
+              const worker = new Worker(base + "/worker.mjs", { type: "module" });
+              worker.onmessage = (event) => resolve(event.data);
+              worker.onerror = (event) => reject(new Error("the worker failed: " + event.message));
+            });
+            out.worker = workerAnswer;
+            return out;
+          })(${JSON.stringify(base)})`);
+          assert.deepEqual(
+            report,
+            {
+              greet: "hi page",
+              twice: 42,
+              bump: 42,
+              live: 0,
+              worker: { greet: "hi worker", twice: 40, live: 0 },
+            },
+            "both libraries answer in the page and in the worker, each on its own auto-created core",
+          );
+          assert.deepEqual(page.problems, []);
+        } finally {
+          await page.close();
+          await new Promise((resolve) => server.close(resolve));
+        }
+      } finally {
+        rmSync(work, { recursive: true, force: true });
       }
     },
   );
