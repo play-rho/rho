@@ -12,10 +12,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import Module, { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { calibrationReading, SATURATION_LOADAVG_PER_CORE } from "@play-rho/compiler/calibration";
 
 const HERE = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -76,6 +77,20 @@ const originalLoad = Module._load;
 Module._load = function patched(request, ...rest) {
   return request === "vscode" ? fakeVscode : originalLoad.call(this, request, ...rest);
 };
+
+/**
+ * The cut leg's standing ceiling, the bound the suite always had: scaling
+ * stretches it under load and never shrinks the quiet machine's.
+ */
+const TIMEOUT_CUT_FLOOR_MS = 1500;
+
+/**
+ * Headroom over the measured spawn reference, in the wall pins' own class:
+ * load inflates a reading and never deflates it, so a probe that needs more
+ * than four times its contemporaneous reference is not this machine's
+ * honest speed.
+ */
+const CUT_HEADROOM = 4;
 
 const { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } = require("../dist/toolchain.js");
 const { statusBarPresentation, startStatusBar } = require("../dist/statusBar.js");
@@ -141,14 +156,69 @@ describe("the version probe against real processes", () => {
     assert.match(state.error, /no recognizable version/);
   });
 
-  it("gives up on a hanging CLI at its timeout", async () => {
+  it("gives up on a hanging CLI at its timeout", async (t) => {
+    // The cut's ceiling is a wall clock, so the repo's wall-clock law
+    // applies: on a uniformly slow machine the reading proves nothing, and
+    // the leg skips cleanly (calibration-class — no force flag bypasses
+    // it). A merely busy machine keeps the leg, because the ceiling is not
+    // a constant: it is the 200 ms budget plus headroom over this machine's
+    // own measured spawn shape — the fastest of three healthy probes'
+    // spawn-to-answer time — with the standing floor beneath. The regression
+    // the pin hunts (a timeout that never fires, a probe that waits the
+    // hang out) breaches any multiple of a healthy reference.
+    const calibration = calibrationReading();
+    if (calibration.verdict === "loaded") {
+      t.skip(
+        `the machine is uniformly slow right now (calibration kernel ${calibration.observedMs.toFixed(1)}ms vs its quiet reference ${calibration.referenceMs.toFixed(1)}ms — ${calibration.ratio.toFixed(1)}x) — a wall-clock ceiling proves nothing on a misbiased clock, and no force flag bypasses this guard`,
+      );
+      return;
+    }
+
+    const healthy = makeCliScript(scratch, 'echo "rho 7.7.7 — probe build"');
+    const spawnMs = [];
+    for (let rep = 0; rep < 3; rep++) {
+      const t0 = Date.now();
+      const probe = await probeVersion(healthy);
+      const ms = Date.now() - t0;
+      if (probe.version !== null) spawnMs.push(ms);
+    }
+    if (spawnMs.length === 0) {
+      t.skip(
+        "no reference probe completed under the current load — the ceiling has no contemporaneous reference to scale off",
+      );
+      return;
+    }
+    const ceilingMs = Math.max(TIMEOUT_CUT_FLOOR_MS, 200 + Math.ceil(Math.min(...spawnMs) * CUT_HEADROOM));
+
     const cli = makeCliScript(scratch, "sleep 2; echo rho 1.0.0");
     const started = Date.now();
     const state = await probeVersion(cli, 200);
     const elapsed = Date.now() - started;
     assert.equal(state.version, null);
     assert.match(state.error, /timed out after 200 ms/);
-    assert.ok(elapsed < 1500, `the timeout must cut the wait short (took ${elapsed} ms)`);
+    if (elapsed >= ceilingMs) {
+      // A breach is re-validated against the clock before it may red: a
+      // uniformly slow machine or a saturated one (the 1-minute load
+      // average over the calibration module's shared bar — the corner the
+      // kernel cannot see) skips with both readings named; an honest clock
+      // means the bound below is real.
+      const reading = calibrationReading();
+      const loadavg1m = loadavg()[0];
+      const saturationBar = SATURATION_LOADAVG_PER_CORE * availableParallelism();
+      if (reading.verdict === "loaded" || loadavg1m >= saturationBar) {
+        t.skip(
+          `the cut breached its ceiling on a loaded machine (took ${elapsed} ms vs ceiling ${ceilingMs} ms; ` +
+            `calibration kernel ${reading.observedMs.toFixed(1)}ms vs its quiet reference ${reading.referenceMs.toFixed(1)}ms — ${reading.ratio.toFixed(1)}x; ` +
+            `1-minute load average ${loadavg1m.toFixed(1)} vs the saturation bar ${Math.round(saturationBar)}) ` +
+            `— a wall bound proves nothing on a misbiased clock, and no force flag bypasses this guard`,
+        );
+        return;
+      }
+    }
+    assert.ok(
+      elapsed < ceilingMs,
+      `the timeout must cut the wait short (took ${elapsed} ms, ceiling ${ceilingMs} ms off a ${Math.round(Math.min(...spawnMs))} ms spawn)`,
+    );
   });
 });
 

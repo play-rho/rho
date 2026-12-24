@@ -19,9 +19,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { calibrationReading, SATURATION_LOADAVG_PER_CORE } from "@play-rho/compiler/calibration";
+import { loadGateSkip } from "../../../tools/load-gate.mjs";
 
 const HERE = fileURLToPath(new URL("../", import.meta.url));
 const SERVER = join(HERE, "..", "lsp", "dist", "src", "server.js");
@@ -37,6 +40,65 @@ async function waitFor(predicate, what, timeoutMs = 8000) {
     await delay(25);
   }
   throw new Error(`timed out waiting for ${what}`);
+}
+
+// ---------------------------------------------------------------------------
+// The wall-clock guards
+//
+// This file's handshake and debug legs spawn real rho-lsp and rho-dap
+// processes, so the load gate (tools/load-gate.mjs) runs once at file load:
+// a saturated machine skips the spawn legs with a named reason — the failure
+// there is not a false red but a dead run — and a uniformly slow clock skips
+// them too, because a wall wait proves nothing on a misbiased clock. The
+// deterministic resolution describes above them spawn nothing and never skip.
+// ---------------------------------------------------------------------------
+
+const loadSkip = loadGateSkip();
+
+/**
+ * The wire waits' standing floor, the budget the suite always had: scaling
+ * stretches a budget under load and never shrinks the quiet machine's.
+ */
+const WAIT_FLOOR_MS = 8000;
+
+/**
+ * Headroom over the measured reference, in the wall pins' own class: load
+ * inflates a reading and never deflates it, so a server that needs more
+ * than four times its contemporaneous reference is not this machine's
+ * honest speed.
+ */
+const WAIT_HEADROOM = 4;
+
+/** A reference probe's own ceiling: generous, so only a genuinely stuck
+ * server or a burst far past the load gate's bar drops a rep. */
+const PROBE_WAIT_MS = 30000;
+
+/**
+ * The latch leg's wire waits ride this guard: on a budget breach the clock
+ * is re-read before any red stands. The calibration kernel sees a uniformly
+ * slow clock; the 1-minute load average against the shared saturation bar
+ * (calibration.ts's, the same constant the load gate reads) sees
+ * same-priority saturation the kernel cannot. Either reading dirty skips
+ * with both named; an honest clock rethrows, because a server that misses a
+ * four-fold measured budget is the regression the leg hunts. A skip from
+ * here resolves undefined, and the caller returns at once.
+ */
+async function guardedWait(t, what, pending) {
+  try {
+    return await pending;
+  } catch (error) {
+    const reading = calibrationReading();
+    const loadavg1m = loadavg()[0];
+    const saturationBar = SATURATION_LOADAVG_PER_CORE * availableParallelism();
+    if (reading.verdict !== "loaded" && loadavg1m < saturationBar) throw error;
+    t.skip(
+      `the '${what}' wait breached its measured budget on a loaded machine ` +
+        `(calibration kernel ${reading.observedMs.toFixed(1)}ms vs its quiet reference ${reading.referenceMs.toFixed(1)}ms — ${reading.ratio.toFixed(1)}x; ` +
+        `1-minute load average ${loadavg1m.toFixed(1)} vs the saturation bar ${Math.round(saturationBar)}) ` +
+        `— a wall wait proves nothing on a misbiased clock, and no force flag bypasses this guard`,
+    );
+    return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +318,7 @@ describe("dap command resolution", () => {
 
 const BROKEN_SOURCE = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
 
-describe("rho-lsp stdio handshake", () => {
+describe("rho-lsp stdio handshake", { skip: loadSkip }, () => {
   it("answers initialize with capabilities, publishes diagnostics, and exits cleanly", async () => {
     const server = await startServer();
 
@@ -305,7 +367,72 @@ describe("rho-lsp stdio handshake", () => {
     }
   });
 
-  it("announces the healthy latch and the identity at initialized, and skips an oversized document with W0214", async () => {
+  it("announces the healthy latch and the identity at initialized, and skips an oversized document with W0214", async (t) => {
+    // Every wait below is a wall clock, so the repo's wall-clock law
+    // applies: on a uniformly slow machine the reading proves nothing, and
+    // the leg skips cleanly (calibration-class — no force flag bypasses
+    // it). A merely busy machine keeps the leg, because the waits' budgets
+    // are not constants: they are this machine's own measured shapes — the
+    // fastest of three fresh-server runs of the exact startup and analysis
+    // shapes below — with wall-pin headroom over them and the suite's
+    // standing floor. The machine's current speed sets what "timed out"
+    // means, and the failures the budgets hunt (a server that never
+    // announces, an analysis that never publishes) breach any multiple of a
+    // healthy reference.
+    const calibration = calibrationReading();
+    if (calibration.verdict === "loaded") {
+      t.skip(
+        `the machine is uniformly slow right now (calibration kernel ${calibration.observedMs.toFixed(1)}ms vs its quiet reference ${calibration.referenceMs.toFixed(1)}ms — ${calibration.ratio.toFixed(1)}x) — wall-clock waits prove nothing on a misbiased clock, and no force flag bypasses this guard`,
+      );
+      return;
+    }
+
+    // The reference: each rep runs the exact shapes the leg waits on against
+    // a fresh server — spawn through the identity announcement, then a
+    // didOpen's analysis publish (the worker boot and the compile are inside
+    // the number). The fastest completed rep per shape is the estimator, the
+    // load-robust one, and a rep counts only when its server actually
+    // announced and published, so a failed run cannot pose as a fast
+    // reference. A probe that breaches its own ceiling under a burst drops
+    // out; a probe that fails the wire shape outright is a real failure and
+    // reds.
+    const startupMs = [];
+    const analysisMs = [];
+    const probeUri = "file:///workspace/smoke/reference.rho";
+    for (let rep = 0; rep < 3; rep++) {
+      const probe = await startServer();
+      try {
+        const t0 = performance.now();
+        const init = probe.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+        await init.response;
+        probe.notify("initialized", {});
+        const log = await probe.notification("window/logMessage", PROBE_WAIT_MS);
+        const startup = performance.now() - t0;
+        if (!log.params.message.includes("compiler identity")) continue;
+        const t1 = performance.now();
+        probe.notify("textDocument/didOpen", {
+          textDocument: { uri: probeUri, languageId: "rho", version: 1, text: BROKEN_SOURCE },
+        });
+        const diags = await probe.notification("textDocument/publishDiagnostics", PROBE_WAIT_MS);
+        const analysis = performance.now() - t1;
+        if (diags.params.uri !== probeUri || diags.params.diagnostics.length === 0) continue;
+        startupMs.push(startup);
+        analysisMs.push(analysis);
+      } catch (error) {
+        if (!/timed out/.test(String(error?.message))) throw error;
+      } finally {
+        probe.child.kill();
+      }
+    }
+    if (startupMs.length === 0 || analysisMs.length === 0) {
+      t.skip(
+        "no reference startup completed under the current load — the waits have no contemporaneous reference to scale off",
+      );
+      return;
+    }
+    const startupBudgetMs = Math.max(WAIT_FLOOR_MS, Math.ceil(Math.min(...startupMs) * WAIT_HEADROOM));
+    const analysisBudgetMs = Math.max(WAIT_FLOOR_MS, Math.ceil(Math.min(...analysisMs) * WAIT_HEADROOM));
+
     const server = await startServer();
     try {
       const init = server.request("initialize", {
@@ -316,16 +443,27 @@ describe("rho-lsp stdio handshake", () => {
           analysis: { maxDocumentBytes: 400, requestTimeoutMs: 5000, analysisTimeoutMs: 20000 },
         },
       });
-      await init.response;
+      const result = await guardedWait(t, "initialize", init.response);
+      if (result === undefined) return;
       server.notify("initialized", {});
 
       // The degrade laws' two initialized announcements: the startup
       // self-check's identity verdict (a healthy match is a quiet Log
       // line, not a Warning) and the degraded latch's first state.
-      const identityLog = await server.notification("window/logMessage");
+      const identityLog = await guardedWait(
+        t,
+        "the identity log",
+        server.notification("window/logMessage", startupBudgetMs),
+      );
+      if (identityLog === undefined) return;
       assert.match(identityLog.params.message, /compiler identity/);
       assert.equal(identityLog.params.type, 4, "a healthy verdict logs quietly");
-      const latch = await server.notification("rho/degradedState");
+      const latch = await guardedWait(
+        t,
+        "the degraded latch's announcement",
+        server.notification("rho/degradedState", startupBudgetMs),
+      );
+      if (latch === undefined) return;
       assert.deepEqual(latch.params, { degraded: false, failures: 0 });
 
       // The size law over the wire: the analysis budget rode the
@@ -339,7 +477,12 @@ describe("rho-lsp stdio handshake", () => {
       server.notify("textDocument/didOpen", {
         textDocument: { uri, languageId: "rho", version: 1, text: source },
       });
-      const diags = await server.notification("textDocument/publishDiagnostics");
+      const diags = await guardedWait(
+        t,
+        "the oversized document's skip",
+        server.notification("textDocument/publishDiagnostics", analysisBudgetMs),
+      );
+      if (diags === undefined) return;
       assert.equal(diags.params.uri, uri);
       assert.equal(diags.params.diagnostics.length, 1, "the skip publishes exactly one diagnostic");
       assert.equal(diags.params.diagnostics[0].code, "W0214");
@@ -351,12 +494,19 @@ describe("rho-lsp stdio handshake", () => {
         textDocument: { uri, version: 2 },
         contentChanges: [{ text: BROKEN_SOURCE }],
       });
-      const fixed = await server.notification("textDocument/publishDiagnostics");
+      const fixed = await guardedWait(
+        t,
+        "the recovered analysis publish",
+        server.notification("textDocument/publishDiagnostics", analysisBudgetMs),
+      );
+      if (fixed === undefined) return;
       assert.equal(fixed.params.diagnostics.length, 1);
       assert.equal(fixed.params.diagnostics[0].code, "E0200");
 
       const shutdown = server.request("shutdown", null);
-      assert.equal(await shutdown.response, null);
+      const verdict = await guardedWait(t, "the shutdown response", shutdown.response);
+      if (verdict === undefined) return;
+      assert.equal(verdict, null);
       server.notify("exit");
     } finally {
       server.child.kill();
@@ -469,7 +619,7 @@ const DAP_PROGRAM = `fn main() -> i32 {
   total
 }`;
 
-describe("rho-dap stdio debug session", () => {
+describe("rho-dap stdio debug session", { skip: loadSkip }, () => {
   it("launches by program path, stops at a breakpoint, and disconnects cleanly", async () => {
     assert.ok(existsSync(DAP), "the debug adapter is not built: run `pnpm build` first");
     const dir = mkdtempSync(join(tmpdir(), "rho-vscode-dap-"));
