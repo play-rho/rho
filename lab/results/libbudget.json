@@ -1,0 +1,779 @@
+{
+  "date": "2026-12-24",
+  "library": {
+    "name": "convertlib",
+    "source": "lab/libbudget/convertlib (src/main.rho)",
+    "build": "rho build --lib — the dynamic shape's four-file artifact set plus the package.json skeleton; the runtime core here is the compiler's core provider build, provisioned the way any host provisions it. A standalone packaging shape is not in this tree yet; the record measures the artifact set that exists.",
+    "exports": [
+      "add",
+      "mix",
+      "shout",
+      "count",
+      "echoBytes",
+      "echoF32",
+      "frameStats",
+      "toGray",
+      "sumBytes"
+    ],
+    "kernel": "toGray: RGBA8 1920x1080 frame in, grayscale out, luma = (r*299 + g*587 + b*114) / 1000 (the lab luma kernel's weights); checksum = the gray bytes' sum, exact"
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64 25.2.0",
+    "cores": 12,
+    "browser": "Mozilla/5.0 (HeadlessChrome) rho-site-test"
+  },
+  "method": "Builds: `rho build --lib` twice (base and --wasm-opt) from lab/libbudget/convertlib, the core provider compiled in-process from the built @play-rho/compiler, the embedded bundle derived from the base glue. Cold start: one fresh Node process (driver in a temp work dir) or one fresh headless-Chrome page per round (each round's URLs uniquely cache-busted, the loopback server sends no-store); phase mins across rounds; process boot is the host's and stays out of the phases. Boundary: first call = the first call into each of 3 fresh loads (min); steady = 2 warm-up rounds, min of 7 rounds of fixed call counts (scalars 20000, the rest 5000), 3 churn re-check rounds within 1.5x of the batch min — the verdict recorded. Kernel: sides (library, JavaScript twin) interleaved per round, 3 warm-ups, min of 9, 3 churn rounds per side; input from the lab's LCG; the checksum (gray bytes' sum) must agree between library and twin in every host and the wasm-opt variant, and every instance must answer liveObjects() === 0 — the load-immune assertions. All wall numbers are recorded, never asserted, in the measure run; the budget gate (`--gate`) is the only asserter and demands the quiet bar. Chrome drives through the site tests' browser harness (packages/site/test/browser.mjs; RHO_BROWSER names the browser when findBrowser() cannot). The Chrome pages load from the served origin under cross-origin isolation (COOP/COEP): without it the page clock answers 100us quanta; with it Chrome answers ~5us — the first-call columns ride that quantum, and the Node column is the fine-grained view.",
+  "load_note": "LOADED-MACHINE NUMBERS — the quiet gate refused (calibration 0.99x, load 3.69 >= 1.5); the run proceeded under the lab's loaded-era recipe (mins across interleaved rounds under the churn guard) and these walls are provisional floors; the walls-ledger row re-takes this record on a quiet machine",
+  "gate": {
+    "verdict": "proceeded",
+    "calibration": {
+      "observed_ms": 7.93,
+      "reference_ms": 8,
+      "ratio": 0.99,
+      "verdict": "healthy"
+    },
+    "load_1m": 3.69,
+    "quiet_bar": 1.5,
+    "quiet_bar_met": false
+  },
+  "loads": [
+    {
+      "label": "start",
+      "load_1m": 3.4,
+      "at": "00:02:25"
+    },
+    {
+      "label": "after node cold legs",
+      "load_1m": 3.4,
+      "at": "00:02:26"
+    },
+    {
+      "label": "after node boundary leg",
+      "load_1m": 3.4,
+      "at": "00:02:26"
+    },
+    {
+      "label": "after node kernel leg",
+      "load_1m": 3.4,
+      "at": "00:02:26"
+    },
+    {
+      "label": "after wasmopt node leg",
+      "load_1m": 3.69,
+      "at": "00:02:26"
+    },
+    {
+      "label": "after chrome cold legs",
+      "load_1m": 3.69,
+      "at": "00:02:28"
+    },
+    {
+      "label": "after wasmopt chrome leg",
+      "load_1m": 3.69,
+      "at": "00:02:29"
+    },
+    {
+      "label": "after chrome warm legs",
+      "load_1m": 3.69,
+      "at": "00:02:29"
+    }
+  ],
+  "sizes": {
+    "note": "measured facts, not targets — no lever in this lane aims at a byte column",
+    "lib_wasm_bytes": 7821,
+    "lib_glue_js_bytes": 29411,
+    "lib_dts_bytes": 4413,
+    "lib_abi_json_bytes": 10889,
+    "core_wasm_bytes": 104241,
+    "core_consumer_js_bytes": 139698,
+    "embedded_bundle_js_bytes": 39751,
+    "wasmopt_lib_wasm_bytes": 6559,
+    "wasmopt_lib_glue_js_bytes": 29179
+  },
+  "cold_start": {
+    "note": "one fresh process (Node) or fresh page (Chrome) per round; phase mins across rounds; the total is the phases' sum, not a separately-timed wall",
+    "node": {
+      "single": {
+        "total_min_ms": 9.36,
+        "phase_min_ms": {
+          "import_glue_ms": 3.2,
+          "import_core_ms": 4.72,
+          "core_compile_ms": 0.25,
+          "core_instantiate_ms": 0.13,
+          "lib_read_ms": 0.22,
+          "lib_compile_ms": 0.06,
+          "lib_instantiate_ms": 0.72,
+          "first_call_ms": 0.03,
+          "total_ms": 9.36,
+          "default_export_load_ms": 9.69,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          10.05,
+          9.92,
+          10.26,
+          9.36,
+          9.47
+        ],
+        "rounds": 5
+      },
+      "embedded": {
+        "total_min_ms": 9.07,
+        "phase_min_ms": {
+          "import_core_ms": 4.76,
+          "core_compile_ms": 0.26,
+          "core_instantiate_ms": 0.12,
+          "import_bundle_ms": 2.65,
+          "decode_ms": 0.32,
+          "compile_ms": 0.17,
+          "instantiate_ms": 0.75,
+          "first_call_ms": 0.03,
+          "total_ms": 9.07,
+          "default_export_load_ms": 9.71,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          9.58,
+          9.07,
+          9.95
+        ],
+        "rounds": 3
+      },
+      "two_shared_core": {
+        "total_min_ms": 7.01,
+        "phase_min_ms": {
+          "import_core_ms": 4.97,
+          "core_compile_ms": 0.27,
+          "core_instantiate_ms": 0.12,
+          "second_core_ms": 0,
+          "second_load_ms": 0.18,
+          "total_ms": 7.01,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          7.01,
+          7.01,
+          14.09
+        ],
+        "rounds": 3
+      },
+      "two_separate_cores": {
+        "total_min_ms": 7.53,
+        "phase_min_ms": {
+          "import_core_ms": 4.84,
+          "core_compile_ms": 0.26,
+          "core_instantiate_ms": 0.11,
+          "second_core_ms": 0.3,
+          "second_load_ms": 0.51,
+          "total_ms": 7.53,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          7.69,
+          7.53,
+          7.54
+        ],
+        "rounds": 3
+      }
+    },
+    "chrome": {
+      "single": {
+        "total_min_ms": 14.44,
+        "phase_min_ms": {
+          "import_glue_ms": 7.69,
+          "import_core_ms": 4.5,
+          "core_compile_ms": 0.34,
+          "core_instantiate_ms": 0.13,
+          "lib_read_ms": 0.79,
+          "lib_compile_ms": 0.11,
+          "lib_instantiate_ms": 0.81,
+          "first_call_ms": 0.03,
+          "total_ms": 14.44,
+          "default_export_load_ms": 1.03,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          19.55,
+          16.23,
+          14.44,
+          15.11,
+          15.04
+        ],
+        "rounds": 5
+      },
+      "embedded": {
+        "total_min_ms": 13.79,
+        "phase_min_ms": {
+          "import_core_ms": 5.11,
+          "core_compile_ms": 0.32,
+          "core_instantiate_ms": 0.13,
+          "import_bundle_ms": 6.61,
+          "decode_ms": 0.3,
+          "compile_ms": 0.19,
+          "instantiate_ms": 0.82,
+          "first_call_ms": 0.03,
+          "total_ms": 13.79,
+          "default_export_load_ms": 0.52,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          13.79,
+          13.91,
+          14.47
+        ],
+        "rounds": 3
+      },
+      "two_shared_core": {
+        "total_min_ms": 8.56,
+        "phase_min_ms": {
+          "import_core_ms": 5.04,
+          "core_compile_ms": 0.36,
+          "core_instantiate_ms": 0.13,
+          "second_core_ms": 0,
+          "second_load_ms": 0.65,
+          "total_ms": 8.56,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          13.68,
+          8.65,
+          8.56
+        ],
+        "rounds": 3
+      },
+      "two_separate_cores": {
+        "total_min_ms": 9.87,
+        "phase_min_ms": {
+          "import_core_ms": 5.1,
+          "core_compile_ms": 0.35,
+          "core_instantiate_ms": 0.13,
+          "second_core_ms": 0.33,
+          "second_load_ms": 1.1,
+          "total_ms": 9.87,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          9.87,
+          10.21,
+          12.7
+        ],
+        "rounds": 3
+      }
+    }
+  },
+  "boundary": {
+    "node": {
+      "shapes": {
+        "js_baseline": {
+          "desc": "plain JS (a,b)=>a+b",
+          "first_call_ns": 457.99999998052954,
+          "per_call_ns": 1.5146,
+          "rounds_ns": [
+            1.5521,
+            1.5437,
+            1.5208,
+            1.5167,
+            1.5187,
+            1.5166,
+            1.5146
+          ],
+          "churn_ok": true
+        },
+        "i32_i32": {
+          "desc": "add(i32,i32)->i32",
+          "first_call_ns": 2791.9999999994616,
+          "per_call_ns": 6.6688,
+          "rounds_ns": [
+            7.9166,
+            6.7542,
+            7.0208,
+            6.6688,
+            7.0896,
+            6.677,
+            6.7563
+          ],
+          "churn_ok": true
+        },
+        "f64_f64": {
+          "desc": "mix(f64,f64)->f64",
+          "first_call_ns": 584.0000001171575,
+          "per_call_ns": 6.2542,
+          "rounds_ns": [
+            8.85,
+            6.275,
+            6.2542,
+            6.2605,
+            6.2729,
+            6.275,
+            6.2646
+          ],
+          "churn_ok": true
+        },
+        "string_in": {
+          "desc": "count(string)->i32",
+          "first_call_ns": 9707.99999981864,
+          "per_call_ns": 118.2668,
+          "rounds_ns": [
+            168.225,
+            135.425,
+            135.1416,
+            133.9,
+            131.6166,
+            124.0584,
+            118.2668
+          ],
+          "churn_ok": true
+        },
+        "string_in_out": {
+          "desc": "shout(string)->string",
+          "first_call_ns": 7583.000000067841,
+          "per_call_ns": 213.9168,
+          "rounds_ns": [
+            261.15,
+            264.2416,
+            255.1082,
+            244.8916,
+            219.3,
+            233.625,
+            213.9168
+          ],
+          "churn_ok": true
+        },
+        "bytes_echo": {
+          "desc": "echoBytes(Bytes[256])->Bytes",
+          "first_call_ns": 5458.999999973457,
+          "per_call_ns": 693.9166,
+          "rounds_ns": [
+            743.55,
+            786.6584,
+            713.3584,
+            763.175,
+            702.5,
+            693.9166,
+            709.0416
+          ],
+          "churn_ok": true
+        },
+        "f32_echo": {
+          "desc": "echoF32(f32[256])->f32[]",
+          "first_call_ns": 6167.000000004919,
+          "per_call_ns": 856.525,
+          "rounds_ns": [
+            1822.9832,
+            856.525,
+            896.875,
+            861.65,
+            862.7584,
+            877.7166,
+            898.7168
+          ],
+          "churn_ok": true
+        },
+        "composite_out": {
+          "desc": "frameStats(Bytes,w,h)->struct",
+          "first_call_ns": 6125.000000110958,
+          "per_call_ns": 272.5918,
+          "rounds_ns": [
+            293.4168,
+            308.075,
+            331.4334,
+            304.4084,
+            308.25,
+            272.5918,
+            280.1416
+          ],
+          "churn_ok": true
+        }
+      }
+    },
+    "chrome": {
+      "shapes": {
+        "js_baseline": {
+          "desc": "plain JS (a,b)=>a+b",
+          "first_call_ns": 4999.995231628418,
+          "per_call_ns": 4.750001430511475,
+          "churn_ok": true
+        },
+        "i32_i32": {
+          "desc": "add(i32,i32)->i32",
+          "first_call_ns": 64999.99761581421,
+          "per_call_ns": 6.749999523162842,
+          "churn_ok": true
+        },
+        "f64_f64": {
+          "desc": "mix(f64,f64)->f64",
+          "first_call_ns": 45000.01668930054,
+          "per_call_ns": 5.500000715255737,
+          "churn_ok": true
+        },
+        "string_in": {
+          "desc": "count(string)->i32",
+          "first_call_ns": 230000.01907348633,
+          "per_call_ns": 570.9999918937683,
+          "churn_ok": true
+        },
+        "string_in_out": {
+          "desc": "shout(string)->string",
+          "first_call_ns": 194999.99284744263,
+          "per_call_ns": 790.0000095367432,
+          "churn_ok": true
+        },
+        "bytes_echo": {
+          "desc": "echoBytes(Bytes[256])->Bytes",
+          "first_call_ns": 189999.9976158142,
+          "per_call_ns": 799.0000009536743,
+          "churn_ok": true
+        },
+        "f32_echo": {
+          "desc": "echoF32(f32[256])->f32[]",
+          "first_call_ns": 170000.01668930054,
+          "per_call_ns": 952.0000100135803,
+          "churn_ok": true
+        },
+        "composite_out": {
+          "desc": "frameStats(Bytes,w,h)->struct",
+          "first_call_ns": 284999.9666213989,
+          "per_call_ns": 245.9999918937683,
+          "churn_ok": true
+        }
+      }
+    }
+  },
+  "kernel": {
+    "node": {
+      "w": 1920,
+      "h": 1080,
+      "input_bytes": 8294400,
+      "rho_min_ms": 4.447084000000132,
+      "js_min_ms": 2.4724999999998545,
+      "rho_rounds_ms": [
+        4.45,
+        4.58,
+        4.59,
+        4.57,
+        4.52,
+        4.61,
+        4.67,
+        4.57,
+        4.62
+      ],
+      "js_rounds_ms": [
+        2.47,
+        2.61,
+        2.53,
+        2.59,
+        2.5,
+        2.51,
+        2.56,
+        2.57,
+        2.52
+      ],
+      "rho_churn_ok": true,
+      "js_churn_ok": true,
+      "rho_mib_s": 1778.7287692338994,
+      "js_mib_s": 3199.2542972701576,
+      "ratio": 1.7986184024268528,
+      "checksum": 263376715
+    },
+    "chrome": {
+      "w": 1920,
+      "h": 1080,
+      "input_bytes": 8294400,
+      "rho_min_ms": 5.099999964237213,
+      "js_min_ms": 2.665000021457672,
+      "rho_rounds_ms": [
+        5.27,
+        5.13,
+        5.23,
+        11.31,
+        5.19,
+        5.29,
+        5.1,
+        5.1,
+        5.48
+      ],
+      "js_rounds_ms": [
+        2.77,
+        2.68,
+        2.79,
+        2.79,
+        2.74,
+        2.8,
+        2.67,
+        2.71,
+        2.8
+      ],
+      "rho_churn_ok": true,
+      "js_churn_ok": true,
+      "rho_mib_s": 1551.0110402879366,
+      "js_mib_s": 2968.1636721613945,
+      "ratio": 1.9136960312096627,
+      "checksum_rho": 263376715,
+      "checksum_js": 263376715,
+      "checksums_equal": true,
+      "live": 0
+    }
+  },
+  "levers": {
+    "bundling": {
+      "lever": "bundling shape — the shipped sibling-wasm loader pair against a single-file embedded-base64 bundle (what an inlining bundler produces); cold start is the target, sizes are facts",
+      "node": {
+        "sibling_total_ms": 9.36,
+        "embedded_total_ms": 9.07,
+        "ratio": 0.969
+      },
+      "chrome": {
+        "sibling_total_ms": 14.44,
+        "embedded_total_ms": 13.79,
+        "ratio": 0.955
+      },
+      "sizes_fact": {
+        "sibling_pair_bytes": 37232,
+        "embedded_bundle_js_bytes": 39751,
+        "note": "facts only — the base64 payload inflates the file by a third; no lever here aims at it"
+      }
+    },
+    "wasmopt": {
+      "node": {
+        "base_ms": 4.481625000000122,
+        "opt_ms": 4.5302909999998064,
+        "ratio": 1.0109,
+        "checksum": 263376715,
+        "base_rounds_ms": [
+          4.55,
+          4.48,
+          4.76,
+          4.48,
+          4.57
+        ],
+        "opt_rounds_ms": [
+          4.65,
+          4.7,
+          4.63,
+          4.64,
+          4.53
+        ]
+      },
+      "chrome_cold": {
+        "total_min_ms": 14.28,
+        "phase_min_ms": {
+          "import_glue_ms": 7.71,
+          "import_core_ms": 4.4,
+          "core_compile_ms": 0.31,
+          "core_instantiate_ms": 0.13,
+          "lib_read_ms": 0.73,
+          "lib_compile_ms": 0.08,
+          "lib_instantiate_ms": 0.78,
+          "first_call_ms": 0.02,
+          "total_ms": 14.28,
+          "default_export_load_ms": 0.84,
+          "live": 0
+        },
+        "rounds_total_ms": [
+          14.28,
+          15.15,
+          14.28
+        ],
+        "rounds": 3
+      },
+      "summary": "the optimized module answers 1.0109x the base module's Node kernel wall (4.53 vs 4.48 ms) and 14.28 vs 14.44 ms cold start in Chrome — the lever's honest target is the wall, and the wall is what the gate guards; the byte columns in sizes are facts"
+    },
+    "shared_core": {
+      "lever": "shared core — two library loads against ONE runtime-core instance (the dynamic shape's shared-window law) against two loads each with its own core; cold start is the target",
+      "node": {
+        "two_shared_core_ms": 7.01,
+        "two_separate_cores_ms": 7.53,
+        "ratio": 0.9309
+      },
+      "chrome": {
+        "two_shared_core_ms": 8.56,
+        "two_separate_cores_ms": 9.87,
+        "ratio": 0.8673
+      }
+    }
+  },
+  "budgets": {
+    "derived_from": "the record's own measured floors x named multipliers — provisional until the walls-ledger re-take lands quiet numbers; a quiet machine can only answer faster, so a loaded floor with headroom is a valid upper budget, and the gate re-derives nothing: it checks these",
+    "multipliers": {
+      "wall": 3,
+      "perCallNs": 5,
+      "throughputDivisor": 2,
+      "ratio": 2
+    },
+    "first_call_note": "first-call walls are one-shot samples and carry no budget — the record keeps them as facts",
+    "checks": [
+      {
+        "name": "chrome_cold_total_ms",
+        "kind": "max",
+        "value": 44,
+        "unit": "ms",
+        "note": "cold start total, Chrome: measured floor x wall multiplier"
+      },
+      {
+        "name": "node_cold_total_ms",
+        "kind": "max",
+        "value": 29,
+        "unit": "ms",
+        "note": "cold start total, Node: measured floor x wall multiplier"
+      },
+      {
+        "name": "chrome_kernel_rho_ms",
+        "kind": "max",
+        "value": 16,
+        "unit": "ms",
+        "note": "kernel wall, Chrome: measured floor x wall multiplier"
+      },
+      {
+        "name": "node_kernel_rho_ms",
+        "kind": "max",
+        "value": 14,
+        "unit": "ms",
+        "note": "kernel wall, Node: measured floor x wall multiplier"
+      },
+      {
+        "name": "chrome_kernel_ratio",
+        "kind": "max",
+        "value": 3.8274,
+        "unit": "x",
+        "note": "kernel rho/js ratio, Chrome: measured ratio x ratio multiplier"
+      },
+      {
+        "name": "node_kernel_ratio",
+        "kind": "max",
+        "value": 3.5972,
+        "unit": "x",
+        "note": "kernel rho/js ratio, Node: measured ratio x ratio multiplier"
+      },
+      {
+        "name": "chrome_kernel_throughput_mib_s",
+        "kind": "min",
+        "value": 775,
+        "unit": "MiB/s",
+        "note": "kernel throughput floor, Chrome: measured / throughput divisor"
+      },
+      {
+        "name": "node_kernel_throughput_mib_s",
+        "kind": "min",
+        "value": 889,
+        "unit": "MiB/s",
+        "note": "kernel throughput floor, Node: measured / throughput divisor"
+      },
+      {
+        "name": "node_js_baseline_per_call_ns",
+        "kind": "max",
+        "value": 8,
+        "unit": "ns",
+        "note": "steady per-call cost, node js_baseline: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_i32_i32_per_call_ns",
+        "kind": "max",
+        "value": 34,
+        "unit": "ns",
+        "note": "steady per-call cost, node i32_i32: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_f64_f64_per_call_ns",
+        "kind": "max",
+        "value": 32,
+        "unit": "ns",
+        "note": "steady per-call cost, node f64_f64: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_string_in_per_call_ns",
+        "kind": "max",
+        "value": 592,
+        "unit": "ns",
+        "note": "steady per-call cost, node string_in: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_string_in_out_per_call_ns",
+        "kind": "max",
+        "value": 1070,
+        "unit": "ns",
+        "note": "steady per-call cost, node string_in_out: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_bytes_echo_per_call_ns",
+        "kind": "max",
+        "value": 3470,
+        "unit": "ns",
+        "note": "steady per-call cost, node bytes_echo: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_f32_echo_per_call_ns",
+        "kind": "max",
+        "value": 4283,
+        "unit": "ns",
+        "note": "steady per-call cost, node f32_echo: measured floor x per-call multiplier"
+      },
+      {
+        "name": "node_composite_out_per_call_ns",
+        "kind": "max",
+        "value": 1363,
+        "unit": "ns",
+        "note": "steady per-call cost, node composite_out: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_js_baseline_per_call_ns",
+        "kind": "max",
+        "value": 24,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome js_baseline: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_i32_i32_per_call_ns",
+        "kind": "max",
+        "value": 34,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome i32_i32: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_f64_f64_per_call_ns",
+        "kind": "max",
+        "value": 28,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome f64_f64: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_string_in_per_call_ns",
+        "kind": "max",
+        "value": 2855,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome string_in: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_string_in_out_per_call_ns",
+        "kind": "max",
+        "value": 3951,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome string_in_out: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_bytes_echo_per_call_ns",
+        "kind": "max",
+        "value": 3996,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome bytes_echo: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_f32_echo_per_call_ns",
+        "kind": "max",
+        "value": 4761,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome f32_echo: measured floor x per-call multiplier"
+      },
+      {
+        "name": "chrome_composite_out_per_call_ns",
+        "kind": "max",
+        "value": 1230,
+        "unit": "ns",
+        "note": "steady per-call cost, chrome composite_out: measured floor x per-call multiplier"
+      }
+    ]
+  },
+  "site_state": "the website renders lab/results/baseline.json only — no lab-records page exists — so this record is consumed by the lab: the budget gate (node lab/libbudget.mjs --gate), the walls-ledger row that re-takes it on a quiet machine, and the sample library README's generated numbers (node lab/libbudget.mjs --readme); this note is the site branch of the record's consumption law"
+}

@@ -1503,6 +1503,29 @@
     ]
    },
    "note": "the self-hosting readiness re-measurement (the 12-12 session-report numbers are stale against today's tree): the lexer shape gate is the FNV digest over every token's (kind, start, end) with 336,086 tokens byte-gated before any wall; the deterministic channels carry the verdicts (the two-host FileKind divergence with the raw wat-probe filetype bytes; the engine-identical stack-budget depths; the census gates' identical digests), the interleaved ratios are the context and the machine's load is named beside every wall"
+  },
+  {
+   "record": "libbudget.json",
+   "kind": "absolute",
+   "harness": "lab/libbudget.mjs",
+   "engines": "rho on V8 (Node), rho in headless Chrome (the site harness's browser), JavaScript twin on both",
+   "retake": {
+    "command": [
+     "node",
+     "lab/libbudget.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/libbudget.json",
+    "headlines": [
+     "kernel.node.rho_min_ms",
+     "kernel.chrome.rho_min_ms",
+     "cold_start.node.single.total_min_ms",
+     "cold_start.chrome.single.total_min_ms"
+    ]
+   },
+   "note": "the library-experience record: cold start, boundary overhead and the conversion kernel's throughput in Node and Chrome, over the sample library lab/libbudget/convertlib; the committed numbers are LOADED-MACHINE floors (the record's load_note says so) \u2014 the budget gate (lab/libbudget.mjs --gate) is the regression lane's asserter and demands the quiet bar, skipping by name anywhere else"
   }
  ]
 }

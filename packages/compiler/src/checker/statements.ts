@@ -1437,18 +1437,24 @@ return class extends Base {
       return iterType.def.slice.elem;
     }
     if (iterType.kind === "handle" && iterType.def.dynamic === true) {
-      // `for v in d` over a dynamic (item 132): the streaming walk is the
-      // one surface piece not yet landed — the loop's iterator shape must
-      // clear the disposal walk (the loop-carried dynamic slots are the
-      // shape the RC pass has not proven) before the language admits it.
-      // The refusal names the working spelling: pull the steps through the
-      // surface directly (has + get + an index counter).
-      this.error(
-        "cannot iterate a value of type 'dynamic' yet — the streaming walk is not landed; read the elements through the surface instead ('d.has(\"0\")', 'd.get(\"0\")', 'd.get(\"length\")') or take the host's array as a boundary Array[T] parameter",
-        expr.span,
-        "E0204",
-      );
-      return { kind: "error" };
+      // `for v in d` over a dynamic (item 132): the streaming walk. The
+      // loop binds the bridge's iterator once (`dynamic.iter`), then per
+      // iteration pulls one step (`dynamic.next` — the { value, done }
+      // wrapper as a fresh dynamic), ends on `dynamic.doneOf`, and binds
+      // the loop variable from `dynamic.get(n, "value")` — the JS iterator
+      // protocol through the same doors a written call takes. The ELEMENT
+      // stays opaque: the loop variable is a `dynamic` naming the yielded
+      // JS value, read through the surface's own doors (`v.get(...)`,
+      // `v.index(i)`, `v.call(...)`) when the body wants at its shape.
+      if (zipSide !== 0) {
+        this.error(
+          "the zip form rides the index loop: a dynamic's 'for' streams a host iterator with no index — iterate it alone ('for v in d')",
+          expr.span,
+          "E0200",
+        );
+        return { kind: "error" };
+      }
+      return iterType;
     }
     if (iterType.kind === "bytes") {
       return this.ctx.byte;
@@ -1503,6 +1509,12 @@ return class extends Base {
       }
     } else {
       varType = this.collectionElemType(stmt.iterable.expr, zipping ? 1 : 0);
+      // The streaming walk's doors mint at the check (item 132): the
+      // lowerer's loop shape calls them directly, and no written call site
+      // records them — the import rows must exist by lowering time.
+      if (varType.kind === "handle" && varType.def.dynamic === true && stmt.second === undefined) {
+        this.mintDynamicLoopDoors(stmt.iterable.expr.span);
+      }
     }
 
     let secondType: RhoType | undefined;
@@ -1555,6 +1567,27 @@ return class extends Base {
    * items`), which is an immutable i32 over collection iterables only.
    */
   declareForBindings(stmt: ForStmt, varType: RhoType): void {
+    // The dynamic stream binds the element alone (item 132): the yielded
+    // JS value crosses as one opaque `dynamic`, with no index the walk
+    // counts and no pair shape a pattern could split — an entry pair is
+    // the HOST's own two-element array, read through `v.index(0)` /
+    // `v.index(1)`, not a rho tuple.
+    if (varType.kind === "handle" && varType.def.dynamic === true) {
+      if (stmt.indexName !== undefined) {
+        this.error(
+          "a dynamic 'for' binds the element alone: a host iterator streams values with no index — count your own iterations in the body, or take the host's array as a boundary Array[T] parameter",
+          stmt.indexNameSpan ?? stmt.span,
+          "E0204",
+        );
+      }
+      if (stmt.destructure !== undefined) {
+        this.error(
+          "cannot destructure a dynamic 'for' binding: the element is the yielded JS value held opaque — read its shape through the surface ('v.index(0)', 'v.index(1)', 'v.get(\"key\")')",
+          stmt.destructure.span,
+          "E0204",
+        );
+      }
+    }
     if (stmt.second !== undefined) {
       // The zip form binds exactly two plain element names, one per sequence
       // (the parser refuses every other header shape). Both ride `for mut`
