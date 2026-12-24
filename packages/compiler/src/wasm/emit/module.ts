@@ -1993,7 +1993,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // frame size folds that with the frame slots and the fixed overhead, and the
   // prologue/epilogue placeholders are patched in place. The runtime helpers
   // carry no check of their own (they are leaf calls — the budget counts the
-  // user frames, exactly what the old call counter counted).
+  // user frames).
   // The source map's per-body sites, keyed by function: each emitter
   // collected its own body-relative marks while emitting (statement
   // boundaries, span-carrying instructions, the entry, the hand-emitted
@@ -2139,11 +2139,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // block — while any slot the region holds still answers its id there,
     // at the wall included. Ids
     // mint from the count, never from a slot, so the first-registration
-    // order is untouched — only the lookup cost moved: the old append-order
-    // scan paid entries/2 checks per registration (~2M entry checks to fill
-    // the wall), the probe pays its run length, one to a few slots at every
-    // real fill. Locals: 1 the probe slot, 2 the count, 3 the entry's base
-    // address, 4 the probe steps taken.
+    // order is untouched by the lookup's cost. Locals: 1 the probe slot,
+    // 2 the count, 3 the entry's base address, 4 the probe steps taken.
     const registryBytes = new ByteWriter();
     registryBytes.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
     const w = registryBytes;
@@ -2347,9 +2344,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // (`EmitOptions.debug === "full"`, present only when the lowering
   // recorded step sites) and the coverage build's statement map, in one
   // BINARY payload (version 2 — the encoding law the DAP adapter, the
-  // playground debugger and `rho test --coverage` read; it replaced the
-  // v1 JSON that repeated every step's full locals list, 137 frames for 23
-  // kept bodies on the text-and-json probe of 2026-12-20):
+  // playground debugger and `rho test --coverage` read):
   //
   //   u32  version = 2
   //   u32  stringCount; per string: u32 byteLen, UTF-8 bytes — the ONE

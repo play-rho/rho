@@ -211,9 +211,9 @@ const LIB_PKG = new Map([
   ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);
-// Item 108's deferred list: the host APIs and codec shapes the first
-// release did not take, recorded on the library pages with the reason —
-// each returns as its own item when a program asks for it. The slugs
+// The deferred list: the host APIs and codec shapes the first release
+// did not take, recorded on the library pages with the reason — a deferred
+// shape comes back as its own change when a program asks for it. The slugs
 // name the LIBS_COPY reason keys (`libs.deferred.reason.<slug>`, en and
 // zh); the names are API names and stay literal.
 const LIBS_DEFERRED = [
