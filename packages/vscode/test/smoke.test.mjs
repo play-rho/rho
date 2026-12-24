@@ -17,6 +17,10 @@
  * shapes (hover naming `Slice[i32]`, the slice surface after a dot), the
  * E0216 slice-return refusal under its own code, and the bare `rho test`
  * task running a passing exit-status suite in the manifest-less workspace.
+ * A second leg opens a `rho.toml` project workspace — the other half of the
+ * activation promise — and proves activation, a server request over a
+ * project file, the project build/test task discovery and the status bar
+ * through the real host (`project-runner.cjs`).
  *
  * The run is opt-in so the regular `pnpm test` loop stays short:
  *
@@ -278,64 +282,90 @@ async function networkReachable() {
   }
 }
 
+/**
+ * The real host for a smoke leg: `@vscode/test-electron` and a VS Code
+ * executable, resolved exactly once per leg (the machine's own editor when
+ * there is one, else the cached or freshly downloaded one), or a skip with
+ * the reason. Returns the library and the executable path for `runTests`.
+ */
+async function realHost(t) {
+  let testElectron;
+  try {
+    testElectron = await import("@vscode/test-electron");
+  } catch {
+    t.skip(
+      "skipped: @vscode/test-electron is not installed. " +
+        "Run `pnpm install` in packages/vscode to get the real-host harness.",
+    );
+    return { testElectron: undefined, executablePath: "" };
+  }
+
+  if (!smokeRequested) {
+    t.skip(
+      "skipped: the real-host smoke is opt-in (it downloads and launches VS Code). " +
+        "Run `pnpm --filter rho smoke`.",
+    );
+    return { testElectron, executablePath: "" };
+  }
+
+  let executablePath = "";
+  if (skipDownload) {
+    executablePath = cachedExecutable() || installedVsCode();
+    if (executablePath === "" || !existsSync(executablePath)) {
+      t.skip(
+        "skipped: RHO_VSCODE_SKIP_DOWNLOAD=1 but no cached VS Code exists. " +
+          "Run the smoke once without the variable to download it.",
+      );
+      return { testElectron, executablePath: "" };
+    }
+  } else if (installedVsCode() !== "") {
+    // The machine's own editor: no download, no network, and the closest
+    // thing to the environment the user sees.
+    mkdirSync(CACHE_DIR, { recursive: true });
+    executablePath = installedVsCode();
+  } else {
+    if (!(await networkReachable())) {
+      t.skip("skipped: offline — update.code.visualstudio.com is unreachable, cannot download VS Code.");
+      return { testElectron, executablePath: "" };
+    }
+    try {
+      mkdirSync(CACHE_DIR, { recursive: true });
+      executablePath = await testElectron.downloadAndUnzipVSCode({
+        version: "stable",
+        cachePath: CACHE_DIR,
+        reporter: new testElectron.SilentReporter(),
+      });
+      writeFileSync(EXECUTABLE_RECORD, executablePath, "utf8");
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      t.skip(
+        `skipped: downloading VS Code failed, so the real host could not be checked ` +
+          `(${reason}). The harness stays in place; CI with network access runs it.`,
+      );
+      return { testElectron, executablePath: "" };
+    }
+  }
+  return { testElectron, executablePath };
+}
+
+/** The launch arguments every smoke leg shares: the scratch workspace and an
+ * isolated profile kept out of the repository. */
+function hostLaunchArgs(workspace) {
+  return [
+    workspace,
+    "--disable-extensions",
+    "--log-tasks",
+    // Keep the editor profile out of the repository: the library's own
+    // defaults would drop `.vscode-test` into the working directory.
+    `--extensions-dir=${join(CACHE_DIR, "extensions")}`,
+    `--user-data-dir=${join(CACHE_DIR, "user-data")}`,
+  ];
+}
+
 describe("real-host smoke (downloads and launches VS Code)", () => {
   it("publishes server diagnostics and completion in a real VS Code", { timeout: 600_000 }, async (t) => {
-    let testElectron;
-    try {
-      testElectron = await import("@vscode/test-electron");
-    } catch {
-      t.skip(
-        "skipped: @vscode/test-electron is not installed. " +
-          "Run `pnpm install` in packages/vscode to get the real-host harness.",
-      );
-      return;
-    }
-
-    if (!smokeRequested) {
-      t.skip(
-        "skipped: the real-host smoke is opt-in (it downloads and launches VS Code). " +
-          "Run `pnpm --filter rho smoke`.",
-      );
-      return;
-    }
-
-    let executablePath = "";
-    if (skipDownload) {
-      executablePath = cachedExecutable() || installedVsCode();
-      if (executablePath === "" || !existsSync(executablePath)) {
-        t.skip(
-          "skipped: RHO_VSCODE_SKIP_DOWNLOAD=1 but no cached VS Code exists. " +
-            "Run the smoke once without the variable to download it.",
-        );
-        return;
-      }
-    } else if (installedVsCode() !== "") {
-      // The machine's own editor: no download, no network, and the closest
-      // thing to the environment the user sees.
-      mkdirSync(CACHE_DIR, { recursive: true });
-      executablePath = installedVsCode();
-    } else {
-      if (!(await networkReachable())) {
-        t.skip("skipped: offline — update.code.visualstudio.com is unreachable, cannot download VS Code.");
-        return;
-      }
-      try {
-        mkdirSync(CACHE_DIR, { recursive: true });
-        executablePath = await testElectron.downloadAndUnzipVSCode({
-          version: "stable",
-          cachePath: CACHE_DIR,
-          reporter: new testElectron.SilentReporter(),
-        });
-        writeFileSync(EXECUTABLE_RECORD, executablePath, "utf8");
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        t.skip(
-          `skipped: downloading VS Code failed, so the real host could not be checked ` +
-            `(${reason}). The harness stays in place; CI with network access runs it.`,
-        );
-        return;
-      }
-    }
+    const { testElectron, executablePath } = await realHost(t);
+    if (executablePath === "") return;
 
     // A scratch workspace outside the repository holding the broken program,
     // a messy file for format-on-save, a second broken file no editor ever
@@ -475,15 +505,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
         vscodeExecutablePath: executablePath,
         extensionDevelopmentPath: HERE,
         extensionTestsPath: join(HERE, "test", "smoke-runner.cjs"),
-        launchArgs: [
-          workspace,
-          "--disable-extensions",
-          "--log-tasks",
-          // Keep the editor profile out of the repository: the library's own
-          // defaults would drop `.vscode-test` into the working directory.
-          `--extensions-dir=${join(CACHE_DIR, "extensions")}`,
-          `--user-data-dir=${join(CACHE_DIR, "user-data")}`,
-        ],
+        launchArgs: hostLaunchArgs(workspace),
         extensionTestsEnv: {
           RHO_SMOKE_FILE: brokenFile,
           RHO_SMOKE_MESSY: messyFile,
@@ -509,6 +531,57 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           // The server's legend lives in the checkout's built lsp package;
           // the runner decodes the editor's token grid against it.
           RHO_SMOKE_LSP: join(HERE, "..", "lsp", "dist", "src", "handlers.js"),
+        },
+      });
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("activates in a rho.toml project workspace in a real VS Code", { timeout: 600_000 }, async (t) => {
+    const { testElectron, executablePath } = await realHost(t);
+    if (executablePath === "") return;
+
+    // A manifest project: the other half of the activation promise (the leg
+    // above runs a manifest-less folder of standalone files). The checks live
+    // in `project-runner.cjs`: activation succeeds, the language server
+    // answers over a project file, the task list offers the project's build
+    // and test tasks (not per-file builds), and the status bar names the
+    // configured CLI's version.
+    const workspace = mkdtempSync(join(tmpdir(), "rho-vscode-smoke-proj-"));
+    const mainFile = join(workspace, "main.rho");
+    writeFileSync(join(workspace, "rho.toml"), '[package]\nname = "smoke-project"\nversion = "0.1.0"\n', "utf8");
+    writeFileSync(mainFile, SMOKE_SOURCE, "utf8");
+    const cliEntry = join(HERE, "..", "cli", "dist", "cli.js");
+    const cliWrapper = join(workspace, "rho-cli-wrapper.sh");
+    writeFileSync(cliWrapper, `#!/bin/sh\nexec node ${JSON.stringify(cliEntry)} "$@"\n`, { mode: 0o755 });
+    const settingsDir = join(workspace, ".vscode");
+    mkdirSync(settingsDir, { recursive: true });
+    writeFileSync(
+      join(settingsDir, "settings.json"),
+      JSON.stringify(
+        {
+          "rho.cli.path": cliWrapper,
+          // The same AI-surface disabling the manifest-less leg carries: the
+          // 1.151 host spawns an agent-host chat session input that competes
+          // for the window, and the leg needs a plain editor session.
+          "chat.disableAIFeatures": true,
+          "chat.viewSessions.enabled": false,
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    try {
+      await testElectron.runTests({
+        vscodeExecutablePath: executablePath,
+        extensionDevelopmentPath: HERE,
+        extensionTestsPath: join(HERE, "test", "project-runner.cjs"),
+        launchArgs: hostLaunchArgs(workspace),
+        extensionTestsEnv: {
+          RHO_PROJECT_MAIN: mainFile,
         },
       });
     } finally {

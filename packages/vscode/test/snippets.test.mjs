@@ -99,6 +99,18 @@ describe("editor snippets against the real compiler", () => {
     assert.ok(Object.keys(snippets).length >= 10, "the snippet set should stay useful");
   });
 
+  it("prefix each snippet uniquely, so typing one is unambiguous", () => {
+    const owner = new Map();
+    for (const [name, snippet] of Object.entries(snippets)) {
+      const first = owner.get(snippet.prefix);
+      assert.ok(
+        first === undefined,
+        `'${snippet.prefix}' is the prefix of both '${first}' and '${name}' — the editor would offer an ambiguous pair`,
+      );
+      owner.set(snippet.prefix, name);
+    }
+  });
+
   for (const [name, snippet] of Object.entries(snippets)) {
     it(`expands '${name}' (prefix ${snippet.prefix}) into compiling, formatted rho`, () => {
       assert.ok(snippet.prefix, `${name}: a snippet needs a prefix`);
