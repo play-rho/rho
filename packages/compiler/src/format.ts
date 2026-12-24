@@ -1159,6 +1159,11 @@ function fmtW(
   }
   const mark = ctx.next;
   const flat = formatExpr(ctx, expr, level, parentPrec);
+  // The cursor the flat text stands on: every comment its render placed is
+  // accounted for exactly there. The overflow path rewinds and re-renders,
+  // but the no-break-point forms reuse this very text — their placements
+  // must stand (see the default case below).
+  const flatNext = ctx.next;
   // The header line of the form plus whatever follows it on the line (`;`,
   // `,`, the ` {` of a block-bodied header) must stay inside the width.
   const nl = flat.indexOf("\n");
@@ -1258,7 +1263,14 @@ function fmtW(
       out = formatMatch(ctx, expr, level, col);
       break;
     default:
+      // No break point: the form keeps the flat text rendered above. That
+      // text carries the placements its render made, so the cursor stands
+      // where the render left it, not at the rewind mark — reusing the text
+      // with the rewound cursor would report a comment the text visibly
+      // keeps (a long closure header whose body holds a comment, a block
+      // value deep past the width) and leave the whole file untouched.
       out = flat;
+      ctx.next = flatNext;
   }
   ctx.fmtMemo.set(memoKey, { text: out, next: ctx.next });
   return out;
