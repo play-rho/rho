@@ -1,0 +1,10 @@
+# The multi-host sample: one rho source that builds into every artifact
+# path the toolchain ships — the npm library package (`rho build --lib`),
+# the component model face (`rho build --component`, a WIT world the
+# non-JS hosts bind), and the WASI command (`rho build`). The hosts
+# matrix and the exact commands live in docs/hosts.md; the harness that
+# builds and drives every path is tools/multihost.test.mjs.
+[package]
+name = "multihost"
+version = "0.1.0"
+namespace = "play-rho"

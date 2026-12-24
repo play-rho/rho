@@ -8,6 +8,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The multi-host acceptance: one sample source, every artifact path, one
+  set of values** (item 137) — `examples/projects/multihost` is one
+  `rho.toml` project whose single entry module exports every boundary kind
+  the component ABI carries (scalars, bool, string, a record, a variant,
+  an option, a result, a tuple) plus the allocator's live count, and one
+  harness (`tools/multihost.test.mjs`) builds it ONCE into the three
+  artifact sets the CLI writes and drives each on its own host: the npm
+  library package packed, installed by bare specifier, accepted by
+  `tsc --strict` (and refused on a mis-typed call), and run by Node with
+  every value pinned and `liveObjects() === 0`; the same package consumed
+  by vite (through the plugin's installed-package path — the `rho` marker,
+  the build-time ABI gate, the shipped wasm emitted as the build's own
+  asset), esbuild and webpack, each bundle run in Node AND in headless
+  Chrome off one static server (skipped by name when no Chrome answers,
+  `RHO_BROWSER`); the component artifact (`rho build --component`) driven
+  by wasmtime through the WAVE syntax — scalars, bool, string, record by
+  value, the variant's payload, the option's and result's canonical arms,
+  the tuple, and the i64/f64 crossings bit-exact past 2^53 — with the leak
+  probe riding the api face itself (`live-count()` after calls, the
+  command door's run calling the exports and reading the probe before it
+  answers Ok), skipped by name when no wasmtime answers (`RHO_WASMTIME`,
+  the engine legs' shared discovery) or when the wasm-tools embed resolves
+  nothing; and the WASI command's documented exit status read both under
+  wasmtime and through the Node shim over the built bytes. The spawn-heavy
+  file rides the load gate like the other CLI-spawning legs. The doc side
+  is `docs/hosts.md` — the host matrix and the exact commands, the sample
+  named beside each claim. The sample pins itself the corpus's own way:
+  `src/multihost.test.rho`, a `std/test` suite the examples law compiles
+  and runs.
+
+- **`docs/hosts.md` — the host matrix** — which artifact path answers to
+  which host (npm library: Node, browser, the three bundlers; component:
+  wasmtime and the component hosts; WASI command: wasmtime and the WASI
+  engines, the Node shim), the exact commands for each, the ABI laws the
+  paths keep (the package marker, the build-time ABI gate, the canonical
+  option disc, the leak probe on the api face), and the multihost sample
+  named beside every claim.
+
 - **The dynamic surface's leaf conversion** (item 132's last slice) —
   the fallible cast `d as? T` to a boundary leaf (the scalars i32, i64,
   f32, f64, byte, bool, char, plus string and Bytes) answers
@@ -1755,6 +1793,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   export-result shell drop fixed).
 
 ### Fixed
+
+- **The component face dropped every camelCase-named export from the WIT
+  world, and wrote the option discriminant in rho's own numbering where
+  the canonical ABI spells none=0/some=1 — the two breaks the multi-host
+  acceptance's wasmtime leg exposed** (item 137). The first: the world
+  walk unwraps each lifted export's component core name
+  (`pkg/api#read-line` → `read-line`) and re-spells it through the kebab
+  mapper, whose loop answered "" for a `-` — so `pub fn liveCount` lifted
+  onto the core module and vanished from the world (the embed then never
+  lifted it, and a host's call named no such export). The mapper now
+  carries its own documented contract: a `-` rides through, runs collapse,
+  edges trim — a rho identifier never carries one, so no source-named item
+  spells differently, and the component face's already-kebab names are
+  fixed points. The second: the option is the one variant family whose
+  rho numbering (Some=0/None=1) disagrees with the canonical ABI's
+  (none=0/some=1) — an enum's declaration order and Result's ok/err pair
+  match on both sides, which is why every variant and Result crossing was
+  correct while `Option[string]` answered swapped arms (`maybe(3)` read
+  `none`, `maybe(0)` read `some("")`). The adapter now spells the mapping
+  in exactly one helper (`canonicalCase`) applied at the three crossings —
+  the result area's disc store, the parameter's arm chain and the
+  post-return's freeing walk — so the canonical boundary reads and writes
+  canonical numbers and the rho arm chains keep their own. Pinned at both
+  layers: the compiler's component suite drives the canonical wire's
+  areas (the disc law named), and the multi-host harness's wasmtime leg
+  calls the real component — `maybe(3)` reads `some("positive")`,
+  `maybe(0)` reads `none`, `live-count()` is a world export again. The
+  compile cache's key bumps to v6: the emitted adapter and world bytes
+  changed under the standing ABI pair, so a pre-fix component build must
+  not answer a fixed one.
 
 - **`std/fs`'s `FileKind` answered a different kind per host — the same
   file was `File` under `rho run` and `Other` under wasmtime — and a

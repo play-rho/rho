@@ -373,6 +373,22 @@ export class ComponentThunkSynth {
   }
 
   /**
+   * The canonical ABI's case index for the rho variant index `vi`: the
+   * canonical option spells none=0/some=1 while the rho Option object
+   * numbers Some=0/None=1 — the one variant family whose orders disagree
+   * (an enum's declaration order and Result's ok/err pair match the
+   * canonical order on both sides). Every discriminant that crosses the
+   * canonical boundary reads and writes the canonical number; the rho arm
+   * chains keep their own. The bijection is its own inverse.
+   */
+  private canonicalCase(
+    shape: Extract<RhoAbiValueType, { kind: "enum" | "option" | "result" }>,
+    vi: number,
+  ): number {
+    return shape.kind === "option" ? 1 - vi : vi;
+  }
+
+  /**
    * The joined width one variant slot position carries: the widest word
    * every case's slot j reinterprets into (differing numeric widths join
    * to i64 — the flatten law's rule, computed once per position).
@@ -946,10 +962,12 @@ export class ComponentThunkSynth {
       return instrs;
     };
     // The arm chain: the tag check above refused every value past the last
-    // arm, so the final arm is the else.
+    // arm, so the final arm is the else. The chain compares the CANONICAL
+    // disc against the canonical index of each rho arm (the option orders
+    // disagree; canonicalCase names the law).
     let chain: IrInstr[] = build(def.variants.length - 1);
     for (let vi = def.variants.length - 2; vi >= 0; vi--) {
-      const eq = this.op(out, "eq", "i32", disc, this.c32(out, vi));
+      const eq = this.op(out, "eq", "i32", disc, this.c32(out, this.canonicalCase(shape, vi)));
       chain = [{ k: "if", cond: eq, then: build(vi), else: chain }];
     }
     out.push(...chain);
@@ -1197,8 +1215,16 @@ export class ComponentThunkSynth {
     const layout = variantLayout(shape)!;
     const tag = this.fresh("i32", false);
     out.push({ k: "enumTag", dst: tag, local: obj });
+    // The disc stores the CANONICAL case number (the option orders
+    // disagree; canonicalCase names the law), the arms below branch on the
+    // rho tag they read. An enum or Result stores the tag as it stands.
     const discAddr = this.addrOf(out, area, offset);
-    this.storeRaw(out, layout.discrSize === 1 ? 8 : layout.discrSize === 2 ? 16 : 32, discAddr, tag, "i32");
+    let disc = tag;
+    if (shape.kind === "option") {
+      disc = this.fresh("i32", false);
+      out.push({ k: "binop", dst: disc, op: "sub", wasm: "i32", lhs: this.c32(out, 1), rhs: tag });
+    }
+    this.storeRaw(out, layout.discrSize === 1 ? 8 : layout.discrSize === 2 ? 16 : 32, discAddr, disc, "i32");
     const def = this.variantDefs.get(shape)!;
     const payloadShapes = this.variantPayloads(shape);
     const build = (vi: number): IrInstr[] => {
@@ -1356,9 +1382,11 @@ export class ComponentThunkSynth {
           }
           return instrs;
         };
+        // The area's disc is canonical (the option orders disagree;
+        // canonicalCase names the law), the arms free the rho case payloads.
         let chain: IrInstr[] = build(layout.cases.length - 1);
         for (let vi = layout.cases.length - 2; vi >= 0; vi--) {
-          const eq = this.op(out, "eq", "i32", tag, this.c32(out, vi));
+          const eq = this.op(out, "eq", "i32", tag, this.c32(out, this.canonicalCase(shape, vi)));
           chain = [{ k: "if", cond: eq, then: build(vi), else: chain }];
         }
         out.push(...chain);
