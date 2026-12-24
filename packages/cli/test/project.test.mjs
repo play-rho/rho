@@ -427,6 +427,11 @@ describe("rho projects", () => {
         ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, source, entry/],
         ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[host\]', '\[lib\]', '\[link\]', '\[web\]', '\[dependencies\]', '\[features\]' and '\[profiles\.<name>\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
+        ["[package]\nname = \"x\"\nentry = 5\n", /'entry' must be a quoted string, found integer/],
+        ["[package]\nname = \"x\"\nnamespace = true\n", /'namespace' must be a quoted string, found boolean/],
+        // `source` is its own arm — the source root's normalization — not the
+        // shared quoted-string throw the other [package] keys ride.
+        ["[package]\nname = \"x\"\nsource = 3\n", /'\[package\] source' must be a quoted relative directory, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],
         ["[package]\nname = \"bad name!\"\n", /invalid package name 'bad name!'/],
         ['[package]\nname = "x"\nentry = "../outside.rho"\n', /invalid entry '\.\.\/outside\.rho'/],
