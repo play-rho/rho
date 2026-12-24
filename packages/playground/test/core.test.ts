@@ -166,7 +166,7 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   // std units: a bound group's unit runs through the page's own execute
   // path, an unbound group's unit refuses at instantiate naming the group —
   // exactly the failure the badge warns about before the click.
-  const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
+  const stdDir = fileURLToPath(new URL("../../../../packages/std/src/", import.meta.url));
   const stdScopes = [
     {
       dir: dirname(stdDir),

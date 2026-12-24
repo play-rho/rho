@@ -32,7 +32,7 @@ import { formatResult } from "@play-rho/compiler";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 const CLI = join(REPO, "packages", "cli", "dist", "cli.js");
 
-/** Every `.rho` file under a repo tree, sorted (examples/, std/). */
+/** Every `.rho` file under a repo tree, sorted (examples/, packages/std/src). */
 function rhoFiles(tree) {
   const out = [];
   const walk = (dir) => {
@@ -53,7 +53,7 @@ async function formatThroughPrettier(source) {
 
 const CORPUS = [
   { tree: "examples", files: rhoFiles("examples") },
-  { tree: "std", files: rhoFiles("std") },
+  { tree: "std", files: rhoFiles(join("packages", "std", "src")) },
   // The new-construct fixtures: the extension blocks and the generic
   // methods ride the plugin exactly as rho fmt spells them.
   {
@@ -128,7 +128,7 @@ describe("the parity contract: the plugin's output is rho fmt's", () => {
       // leg covers both directions of the command's work.
       const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
       const copies = new Map([["messy.rho", messy]]);
-      for (const [i, file] of [...rhoFiles("examples").slice(0, 6), ...rhoFiles("std").slice(0, 6)].entries()) {
+      for (const [i, file] of [...rhoFiles("examples").slice(0, 6), ...rhoFiles(join("packages", "std", "src")).slice(0, 6)].entries()) {
         copies.set(`s${i}.rho`, readFileSync(file, "utf8"));
       }
       for (const [name, bytes] of copies) writeFileSync(join(scratch, name), bytes, "utf8");

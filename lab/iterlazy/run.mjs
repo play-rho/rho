@@ -56,7 +56,7 @@ for (const p of PROGRAMS) {
     // the toolchain's std directory, the routed unit's own relative imports
     // ride its directory.
     resolve: diskResolver(),
-    scopes: [{ dir: DIR, dependencies: [{ name: "std", root: join(ROOT, "std") }] }],
+    scopes: [{ dir: DIR, dependencies: [{ name: "std", root: join(ROOT, "packages", "std", "src") }] }],
   });
   if (!pc.result.ok) {
     console.log(`COMPILE FAILED for ${p.name}:`);

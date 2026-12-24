@@ -572,7 +572,7 @@ function stdCompositeFiles(minBytes) {
       else if (e.name.endsWith(".rho")) paths.push(p);
     }
   };
-  walk(join(ROOT, "std"));
+  walk(join(ROOT, "packages", "std", "src"));
   paths.sort();
   const files = [];
   let base = 0;

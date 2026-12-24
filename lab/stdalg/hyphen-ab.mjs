@@ -37,7 +37,7 @@ function resolveFor(variant) {
       return variant === "before" ? BEFORE : readFileSync(join(ROOT, "packages/rho-libs/graphics/src/hyphen.rho"), "utf8");
     }
     const p = path.endsWith(".rho") ? path : `${path}.rho`;
-    for (const base of [join(ROOT, "std"), join(ROOT, "packages/rho-libs")]) {
+    for (const base of [join(ROOT, "packages", "std", "src"), join(ROOT, "packages", "rho-libs")]) {
       try {
         return readFileSync(join(base, p), "utf8");
       } catch {}

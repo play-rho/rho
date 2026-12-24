@@ -176,7 +176,7 @@ function resolveFor(variant) {
     // units import each other by bare name ("text"), so try the std dir
     // first, then graphics/binary under the libs root, then sibling.
     const p = path.endsWith(".rho") ? path : `${path}.rho`;
-    for (const base of [join(ROOT, "std"), join(ROOT, "packages/rho-libs")]) {
+    for (const base of [join(ROOT, "packages", "std", "src"), join(ROOT, "packages", "rho-libs")]) {
       try {
         return readFileSync(join(base, p), "utf8");
       } catch {

@@ -284,7 +284,7 @@ function resolveDisk(path, importingFile) {
   }
 }
 
-const stdScopes = (dir) => [{ dir, dependencies: [{ name: "std", root: join(REPO, "std") }] }];
+const stdScopes = (dir) => [{ dir, dependencies: [{ name: "std", root: join(REPO, "packages", "std", "src") }] }];
 
 function compileUnit(text, path, opts = {}) {
   return compile(text, { path, resolve: resolveDisk, scopes: stdScopes(dirname(path)), ...opts });
@@ -350,7 +350,7 @@ function collectUnits() {
       for (const path of listRho(dir)) units.push({ kind: rel, path });
     }
   }
-  for (const path of listRho(join(REPO, "std"))) units.push({ kind: "std", path });
+  for (const path of listRho(join(REPO, "packages", "std", "src"))) units.push({ kind: "std", path });
   return units;
 }
 

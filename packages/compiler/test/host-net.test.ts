@@ -23,7 +23,7 @@ import {
 import { readRhoAbi } from "../src/abi.js";
 import { diskModuleResolver } from "./disk-module-resolver.js";
 
-const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
 
 const resolveStd = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/"));
 

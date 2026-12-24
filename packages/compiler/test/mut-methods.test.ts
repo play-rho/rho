@@ -1160,7 +1160,7 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
  * through the toolchain's own std sources keeps the pin honest — the
  * refusal below is the shipped unit's refusal, not a trimmed local copy.
  */
-const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
 
 const STD_SCOPES = [
   { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },

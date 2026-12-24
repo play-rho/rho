@@ -382,7 +382,7 @@ async function legCorpus() {
   // The std units import each other bare (`import "time";`) — the same
   // reroute as the tests' `../x` spelling routes them through the builtin
   // std scope for this compile-only sweep.
-  collect(join(REPO, "std"), "std-units", (s) =>
+  collect(join(REPO, "packages", "std", "src"), "std-units", (s) =>
     s.replace(/^import "(?!std\/)([a-z]+)";$/gm, 'import "std/$1";'),
   );
   // The std test programs import their units with `import "../x"` — a

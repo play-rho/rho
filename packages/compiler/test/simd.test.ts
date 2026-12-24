@@ -875,7 +875,7 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
 describe("std/simd wrappers", () => {
   it("are formatter-clean and flatten to zero runtime calls at call sites", async () => {
     const { readFileSync } = await import("node:fs");
-    const unit = readFileSync(new URL("../../../../std/simd.rho", import.meta.url), "utf8");
+    const unit = readFileSync(new URL("../../../../packages/std/src/simd.rho", import.meta.url), "utf8");
     assert.equal(format(unit), unit, "std/simd.rho must be formatter-clean");
     const driver = [
       'import "simd";',
@@ -915,7 +915,7 @@ describe("std/simd wrappers", () => {
 
   it("keeps a V128-heavy loop leak-free (V128 is not a heap object)", async () => {
     const { readFileSync } = await import("node:fs");
-    const unit = readFileSync(new URL("../../../../std/simd.rho", import.meta.url), "utf8");
+    const unit = readFileSync(new URL("../../../../packages/std/src/simd.rho", import.meta.url), "utf8");
     const driver = [
       'import "simd";',
       "",

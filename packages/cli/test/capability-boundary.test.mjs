@@ -39,7 +39,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-const REPO_STD = fileURLToPath(new URL("../../../std/", import.meta.url));
+const REPO_STD = fileURLToPath(new URL("../../../std/src/", import.meta.url));
 // The copied units' keep home: the canonical package's lint-keeps.toml (the
 // root std tree's own file holds only the test drivers' keeps).
 const REPO_STD_KEEPS = fileURLToPath(new URL("../../../packages/std/lint-keeps.toml", import.meta.url));
@@ -100,8 +100,8 @@ function vendorStd(projectDir, route) {
   // units' keeps live in the canonical package's keep home (its paths
   // spell the source root); the vendored tree is flat, so the src/
   // prefix comes off each path. The drivers' keeps stay behind with the
-  // tests themselves (the repo-side drivers are not library units — the
-  // same law copy-std keeps).
+  // tests themselves (the repo-side drivers are not library units — a
+  // vendored std tree answers the same lint gate its source does).
   writeFileSync(
     join(out, "lint-keeps.toml"),
     readFileSync(REPO_STD_KEEPS, "utf8").replaceAll('path = "src/', 'path = "'),
