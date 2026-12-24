@@ -20,9 +20,14 @@
 /// payload, the character index the token starts at (`Tok.Eof` alone
 /// carries none). Positions are CHARACTER indices into the input — the
 /// positions `chars()` yields, std/regex's law — not byte offsets. The
-/// scan is one flat loop over a materialized `chars()` array: nothing
-/// recurses, so nesting depth is irrelevant to it — a document of ten
-/// thousand nested tags tokenizes exactly like one of two.
+/// scan is one flat loop over a byte cursor into the source string: every
+/// read is `byteAt`, every scalar answers through the decode law (the
+/// snapshot decode, spelled once as `decodeAt`), and the character cursor
+/// rides beside the byte cursor — one add per scalar step, the incremental
+/// form of `charIndexAt`'s map (the builtin walks from the string's head
+/// per call; a cursor that steps scalars counts its own characters).
+/// Nothing recurses, so nesting depth is irrelevant to the scan — a
+/// document of ten thousand nested tags tokenizes exactly like one of two.
 ///
 /// THE TOKENS. Eight kinds, the XML/HTML surface:
 /// - `Tok.Text` — character data between tags, RAW: references stay
@@ -146,21 +151,29 @@ pub struct Recovery {
   pos: i32,
 }
 
-/// The tokenizer state: the input's characters, the read position, the
-/// end flag and the recoveries so far. Build one with `overStr`; the
-/// `impl` methods are the whole surface — treat the fields as private
-/// otherwise. A copied tokenizer is another view of the SAME cursor.
+/// The tokenizer state: the source string itself (held, never copied),
+/// its byte length, the byte cursor the reads ride, the character cursor
+/// the position law answers, the byte offset of the most recent damaged
+/// scalar the consuming reads stepped over (the slice law's clean-window
+/// test reads it — the cursor never moves backward, so a window starting
+/// past it holds no damage), the end flag and the recoveries so far.
+/// Build one with `overStr`; the `impl` methods are the whole surface —
+/// treat the fields as private otherwise. A copied tokenizer is another
+/// view of the SAME cursor.
 pub struct Tokenizer {
-  cs: Array[char],
+  src: string,
   n: i32,
+  b: i32,
   pos: i32,
+  dmg: i32,
   done: bool,
   recs: Array[Recovery],
 }
 
 /// A tokenizer over `s`: the cursor starts at 0 with no recoveries. The
-/// input is materialized once as its character array — the scan never
-/// re-walks the string.
+/// tokenizer holds the source string itself and reads it through the byte
+/// cursor — no character snapshot is taken; the scan's every scalar comes
+/// off the string per the decode law (`decodeAt`).
 ///
 /// # Params
 ///
@@ -195,8 +208,7 @@ pub struct Tokenizer {
 /// Prints `eof`, then `2` (the Open and the Eof), then `true` — the
 /// stream ends once.
 pub fn overStr(s: string) -> Tokenizer {
-  let cs = s.chars();
-  Tokenizer { cs: cs, n: cs.len(), pos: 0, done: false, recs: Array.new() }
+  Tokenizer { src: s, n: s.byteLen(), b: 0, pos: 0, dmg: 0 - 1, done: false, recs: Array.new() }
 }
 
 /// The tokenizer's pull surface: `next` advances the cursor (a `let mut`
@@ -241,28 +253,28 @@ impl Tokenizer {
     if self.done {
       return none;
     }
-    if self.pos >= self.n {
+    if self.b >= self.n {
       self.done = true;
       let eof: Tok = Tok.Eof;
       let some: Option[Tok] = Option.Some(eof);
       return some;
     }
-    let c = self.cs[self.pos];
-    if c == '<' && self.pos + 1 < self.n {
-      let c2 = self.cs[self.pos + 1];
-      if c2 == '/' {
+    let c = self.peek();
+    if c == '<' as i32 && self.b + 1 < self.n {
+      let c2 = self.peekAt(self.b + 1);
+      if c2 == '/' as i32 {
         let some: Option[Tok] = Option.Some(self.scanClose());
         return some;
       }
-      if c2 == '!' {
+      if c2 == '!' as i32 {
         let some: Option[Tok] = Option.Some(self.scanBang());
         return some;
       }
-      if c2 == '?' {
+      if c2 == '?' as i32 {
         let some: Option[Tok] = Option.Some(self.scanPI());
         return some;
       }
-      if isNameStart(c2) {
+      if isNameStartCp(c2) {
         let some: Option[Tok] = Option.Some(self.scanOpen());
         return some;
       }
@@ -330,26 +342,27 @@ impl Tokenizer {
   // recovery law), one "truncated tag" at the tag's '<'.
   fn scanOpen(mut self) -> Tok {
     let start = self.pos;
+    self.b += 1;
     self.pos += 1;
     let name = self.nameRun();
     let mut attrs: Array[Attr] = Array.new();
     let mut selfClosed = false;
     loop {
       self.skipWs();
-      if self.pos >= self.n {
+      if self.b >= self.n {
         self.recover("truncated tag", start);
         break;
       }
-      let c = self.cs[self.pos];
-      if c == '>' {
-        self.pos += 1;
+      let c = self.peek();
+      if c == '>' as i32 {
+        self.step();
         break;
       }
-      if c == '/' {
-        self.pos += 1;
-        if self.pos < self.n && self.cs[self.pos] == '>' {
+      if c == '/' as i32 {
+        self.step();
+        if self.b < self.n && self.peek() == '>' as i32 {
           selfClosed = true;
-          self.pos += 1;
+          self.step();
           break;
         }
         // A stray solidus rides as a separator (the HTML law: ignored).
@@ -361,35 +374,54 @@ impl Tokenizer {
       if aname.len() == 0 {
         // A character that cannot start an attribute: skip it and go on
         // (the bogus-attribute law); the loop always advances.
-        self.pos += 1;
+        self.step();
         continue;
       }
       self.skipWs();
       let mut value = "";
       let mut quoted = false;
-      if self.pos < self.n && self.cs[self.pos] == '=' {
-        self.pos += 1;
+      if self.b < self.n && self.peek() == '=' as i32 {
+        self.step();
         self.skipWs();
-        if self.pos < self.n && (self.cs[self.pos] == '"' || self.cs[self.pos] == '\'') {
-          let q = self.cs[self.pos];
-          self.pos += 1;
-          let vs = self.pos;
-          while self.pos < self.n && self.cs[self.pos] != q {
-            self.pos += 1;
-          }
-          value = self.slice(vs, self.pos);
-          quoted = true;
-          if self.pos >= self.n {
-            self.recover("unterminated attribute value", vs);
+        if self.b < self.n {
+          let q = self.peek();
+          if q == '"' as i32 || q == '\'' as i32 {
+            self.step();
+            let vs = self.pos;
+            let bvs = self.b;
+            while self.b < self.n {
+              let d = decodeAt(self.src, self.n, self.b);
+              let w = d as i32;
+              let cp = (d >> 32) as i32;
+              if cp == q {
+                break;
+              }
+              self.noteDecode(self.b, cp, w);
+              self.b += w;
+              self.pos += 1;
+            }
+            value = self.sliceB(bvs, self.b);
+            quoted = true;
+            if self.b >= self.n {
+              self.recover("unterminated attribute value", vs);
+            } else {
+              self.step();
+            }
           } else {
-            self.pos += 1;
+            let bvs = self.b;
+            while self.b < self.n {
+              let d = decodeAt(self.src, self.n, self.b);
+              let w = d as i32;
+              let cp = (d >> 32) as i32;
+              if isWsCp(cp) || cp == '>' as i32 {
+                break;
+              }
+              self.noteDecode(self.b, cp, w);
+              self.b += w;
+              self.pos += 1;
+            }
+            value = self.sliceB(bvs, self.b);
           }
-        } else {
-          let vs = self.pos;
-          while self.pos < self.n && !isWs(self.cs[self.pos]) && self.cs[self.pos] != '>' {
-            self.pos += 1;
-          }
-          value = self.slice(vs, self.pos);
         }
       }
       // A duplicate name keeps the first occurrence and recovers once.
@@ -416,8 +448,9 @@ impl Tokenizer {
   // Close with the name parsed so far.
   fn scanClose(mut self) -> Tok {
     let start = self.pos;
+    self.b += 2;
     self.pos += 2;
-    if self.pos < self.n && isWs(self.cs[self.pos]) {
+    if self.b < self.n && isWsCp(self.peek()) {
       self.recover("whitespace after '</'", self.pos);
       self.skipWs();
     }
@@ -425,19 +458,19 @@ impl Tokenizer {
     let mut discard = false;
     loop {
       self.skipWs();
-      if self.pos >= self.n {
+      if self.b >= self.n {
         self.recover("truncated tag", start);
         break;
       }
-      if self.cs[self.pos] == '>' {
-        self.pos += 1;
+      if self.peek() == '>' as i32 {
+        self.step();
         break;
       }
       if !discard {
         self.recover("close tag carries attributes", self.pos);
         discard = true;
       }
-      self.pos += 1;
+      self.step();
     }
     Tok.Close(start, name)
   }
@@ -447,57 +480,65 @@ impl Tokenizer {
   // token even when EOF cuts it short, with its own recovery.
   fn scanBang(mut self) -> Tok {
     let start = self.pos;
-    if self.matchAt(start, "<!--") {
+    let bStart = self.b;
+    if self.matchAt(bStart, "<!--") {
+      self.b = bStart + 4;
       self.pos = start + 4;
       let end = self.findSeq("-->");
       if end < 0 {
         self.recover("truncated comment", start);
-        let inner = self.slice(start + 4, self.n);
-        self.pos = self.n;
+        let inner = self.sliceB(bStart + 4, self.n);
         return Tok.Comment(start, inner);
       }
-      let inner = self.slice(start + 4, end);
-      self.pos = end + 3;
+      let inner = self.sliceB(bStart + 4, end);
+      self.b = end + 3;
+      self.pos += 3;
       return Tok.Comment(start, inner);
     }
-    if self.matchAt(start, "<![CDATA[") {
+    if self.matchAt(bStart, "<![CDATA[") {
+      self.b = bStart + 9;
       self.pos = start + 9;
       let end = self.findSeq("]]>");
       if end < 0 {
         self.recover("truncated CDATA section", start);
-        let inner = self.slice(start + 9, self.n);
-        self.pos = self.n;
+        let inner = self.sliceB(bStart + 9, self.n);
         return Tok.CData(start, inner);
       }
-      let inner = self.slice(start + 9, end);
-      self.pos = end + 3;
+      let inner = self.sliceB(bStart + 9, end);
+      self.b = end + 3;
+      self.pos += 3;
       return Tok.CData(start, inner);
     }
     // Any other declaration: scan to the '>' at bracket depth 0.
+    self.b = bStart + 2;
     self.pos = start + 2;
     let mut depth = 0;
-    while self.pos < self.n {
-      let c = self.cs[self.pos];
-      if c == '[' {
+    while self.b < self.n {
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
+      self.noteDecode(self.b, cp, w);
+      if cp == '[' as i32 {
         depth += 1;
       } else {
-        if c == ']' {
+        if cp == ']' as i32 {
           depth -= 1;
         } else {
-          if c == '>' && depth == 0 {
+          if cp == '>' as i32 && depth == 0 {
             break;
           }
         }
       }
+      self.b += w;
       self.pos += 1;
     }
-    if self.pos >= self.n {
+    if self.b >= self.n {
       self.recover("truncated declaration", start);
-      let inner = self.slice(start + 2, self.n);
+      let inner = self.sliceB(bStart + 2, self.n);
       return Tok.Doctype(start, inner);
     }
-    let inner = self.slice(start + 2, self.pos);
-    self.pos += 1;
+    let inner = self.sliceB(bStart + 2, self.b);
+    self.step();
     Tok.Doctype(start, inner)
   }
 
@@ -506,19 +547,21 @@ impl Tokenizer {
   // the PI with everything carried and its recovery.
   fn scanPI(mut self) -> Tok {
     let start = self.pos;
+    let bStart = self.b;
+    self.b = bStart + 2;
     self.pos = start + 2;
     let target = self.nameRun();
     self.skipWs();
-    let cs0 = self.pos;
+    let bCs0 = self.b;
     let end = self.findSeq("?>");
     if end < 0 {
       self.recover("truncated processing instruction", start);
-      let inner = self.slice(cs0, self.n);
-      self.pos = self.n;
+      let inner = self.sliceB(bCs0, self.n);
       return Tok.Pi(start, target, inner);
     }
-    let inner = self.slice(cs0, end);
-    self.pos = end + 2;
+    let inner = self.sliceB(bCs0, end);
+    self.b = end + 2;
+    self.pos += 2;
     Tok.Pi(start, target, inner)
   }
 
@@ -529,46 +572,58 @@ impl Tokenizer {
   // construct.
   fn scanText(mut self) -> Tok {
     let start = self.pos;
+    let bStart = self.b;
     loop {
-      if self.pos >= self.n {
+      if self.b >= self.n {
         break;
       }
-      let c = self.cs[self.pos];
-      if c == '<' {
-        if self.pos + 1 < self.n {
-          let c2 = self.cs[self.pos + 1];
-          if isNameStart(c2) || c2 == '/' || c2 == '!' || c2 == '?' {
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
+      self.noteDecode(self.b, cp, w);
+      if cp == '<' as i32 {
+        if self.b + 1 < self.n {
+          let c2 = self.peekAt(self.b + 1);
+          if isNameStartCp(c2) || c2 == '/' as i32 || c2 == '!' as i32 || c2 == '?' as i32 {
             break;
           }
         }
         // A lone '<' at EOF, or one that begins no markup: literal.
+        self.b += w;
         self.pos += 1;
         continue;
       }
-      if c == '&' {
-        let end = refEnd(self.cs, self.n, self.pos);
-        if end == -2 {
+      if cp == '&' as i32 {
+        let end = refEndB(self.src, self.n, self.b);
+        if end == 0 - 2 {
           // The reference began and never closed (or closed empty):
           // one recovery at the '&', which rides raw.
-          if self.pos + 1 < self.n && self.cs[self.pos + 1] == ';' {
+          if self.b + 1 < self.n && self.peekAt(self.b + 1) == ';' as i32 {
             self.recover("empty reference", self.pos);
           } else {
             self.recover("unterminated reference", self.pos);
           }
+          self.b += w;
           self.pos += 1;
           continue;
         }
-        if end == -1 {
+        if end == 0 - 1 {
           // Nothing reference-shaped began: an ordinary ampersand.
+          self.b += w;
           self.pos += 1;
           continue;
         }
-        self.pos = end;
+        // The reference body is ASCII name, hex and ';' bytes — one
+        // character per byte — so the character cursor crosses exactly
+        // the bytes the byte cursor does.
+        self.pos += end - self.b;
+        self.b = end;
         continue;
       }
+      self.b += w;
       self.pos += 1;
     }
-    Tok.Text(start, self.slice(start, self.pos))
+    Tok.Text(start, self.sliceB(bStart, self.b))
   }
 
   // ----------------------------------------------------------- helpers --
@@ -578,28 +633,93 @@ impl Tokenizer {
     self.recs.push(Recovery { msg: msg, pos: pos });
   }
 
-  // The characters from index a (inclusive) to b (exclusive) as a NEW
-  // string, built from the materialized array (no re-walk of the source).
-  fn slice(self, a: i32, b: i32) -> string {
-    let mut out = "";
-    let mut i = a;
-    while i < b {
-      out += "${self.cs[i]}";
-      i += 1;
+  // Note a damaged scalar the consuming read just stepped over: the
+  // width-1 U+FFFD is the decode law's damaged-byte shape, and the byte
+  // offset lands in `dmg` — the slice law's clean-window test reads it.
+  // The cursor never moves backward, so the latest offset is the only
+  // one the test needs.
+  fn noteDecode(mut self, at: i32, cp: i32, w: i32) {
+    if self.dmg < at && w == 1 && cp == 0xFFFD {
+      self.dmg = at;
     }
-    out
   }
 
-  // Does the input hold `pat` exactly at `at`?
+  // The scalar at the cursor: its code point per the decode law (a
+  // damaged byte's U+FFFD included), the cursor unmoved. The scan's
+  // comparisons are ASCII-membership tests, so only the code point is
+  // ever read — the character cursor, the slices and the tokens all ride
+  // the byte cursor and the decode walk.
+  fn peek(self) -> i32 {
+    decodeCpAt(self.src, self.n, self.b)
+  }
+
+  // The scalar at a byte offset — the one-step lookaheads ('<' plus one,
+  // '&' plus one) read through it. The offset is a scalar boundary: each
+  // caller sits on an ASCII lead, whose one byte ends exactly at it.
+  fn peekAt(self, at: i32) -> i32 {
+    decodeCpAt(self.src, self.n, at)
+  }
+
+  // Consume the scalar at the cursor: the byte cursor moves by the
+  // scalar's width, the character cursor by the one position the position
+  // law counts.
+  fn step(mut self) {
+    let d = decodeAt(self.src, self.n, self.b);
+    let w = d as i32;
+    self.noteDecode(self.b, (d >> 32) as i32, w);
+    self.b += w;
+    self.pos += 1;
+  }
+
+  // The characters in the byte window [a, b) as a NEW string — both ends
+  // are the cursor's own boundaries, so the window is a union of whole
+  // scalars and the window-local decode is the whole-input decode
+  // restricted to them. Every byte a window spans was consumed through a
+  // decode that noted damage (`noteDecode`), and the cursor never moves
+  // backward, so a window starting past the last damaged byte is clean
+  // (every document's common case) and answers the source's own byte
+  // slice; a window carrying a damaged byte rebuilds through the decode
+  // law, one U+FFFD per byte that cannot join a well-formed sequence —
+  // the exact characters the snapshot decode spells. The rebuilt bytes
+  // are well-formed by construction, so the decode of the builder's
+  // buffer cannot refuse.
+  fn sliceB(self, a: i32, b: i32) -> string {
+    if self.dmg < a {
+      return self.src.sliceBytes(a, b);
+    }
+    let mut out = Bytes.new(b - a);
+    let mut i = a;
+    while i < b {
+      let w = decodeWAt(self.src, self.n, i);
+      if w == 1 {
+        out.push(0xEF);
+        out.push(0xBF);
+        out.push(0xBD);
+      } else {
+        let mut k = 0;
+        while k < w {
+          out.push(self.src.byteAt(i + k));
+          k += 1;
+        }
+      }
+      i += w;
+    }
+    string.fromBytes(out).unwrapOr("")
+  }
+
+  // Does the source hold `pat`'s bytes exactly at byte offset `at`? The
+  // patterns are ASCII (the dispatch tags and the delimiters), so a byte
+  // match at a scalar boundary is exactly the character match the
+  // snapshot spelled: an ASCII byte is its own scalar, and no byte of a
+  // multi-byte scalar or a damaged one can equal it.
   fn matchAt(self, at: i32, pat: string) -> bool {
-    let pc = pat.chars();
-    let pn = pc.len();
+    let pn = pat.byteLen();
     if at + pn > self.n {
       return false;
     }
     let mut j = 0;
     while j < pn {
-      if self.cs[at + j] != pc[j] {
+      if self.src.byteAt(at + j) != pat.byteAt(j) {
         return false;
       }
       j += 1;
@@ -607,24 +727,29 @@ impl Tokenizer {
     true
   }
 
-  // The index of the first `seq` at or after the cursor, or -1 — the
-  // scan for a construct's closer ('-->', ']]>', '?>').
+  // The first `seq` at or after the cursor, or -1 — the scan for a
+  // construct's closer ('-->', ']]>', '?>'). The cursor stops at the
+  // match when one is found (byte and character alike) and at the
+  // input's end when none is: the seq's are ASCII, so a match can only
+  // sit at a scalar boundary, and the walk tests one scalar at a time.
   fn findSeq(mut self, seq: string) -> i32 {
-    let sc = seq.chars();
-    let sn = sc.len();
-    while self.pos + sn <= self.n {
+    let sn = seq.byteLen();
+    while self.b + sn <= self.n {
       let mut j = 0;
       let mut ok = true;
       while j < sn {
-        if self.cs[self.pos + j] != sc[j] {
+        if self.src.byteAt(self.b + j) != seq.byteAt(j) {
           ok = false;
         }
         j += 1;
       }
       if ok {
-        return self.pos;
+        return self.b;
       }
-      self.pos += 1;
+      self.step();
+    }
+    while self.b < self.n {
+      self.step();
     }
     0 - 1
   }
@@ -633,83 +758,199 @@ impl Tokenizer {
   // character, then name characters (XML's ASCII name set: letters,
   // digits, '_', ':', '-', '.'). An empty run advances nothing.
   fn nameRun(mut self) -> string {
-    let start = self.pos;
-    if self.pos < self.n && isNameStart(self.cs[self.pos]) {
-      self.pos += 1;
-      while self.pos < self.n && isNameChar(self.cs[self.pos]) {
+    let bStart = self.b;
+    if self.b < self.n && isNameStartCp(self.peek()) {
+      self.step();
+      while self.b < self.n {
+        let d = decodeAt(self.src, self.n, self.b);
+        let w = d as i32;
+        let cp = (d >> 32) as i32;
+        if !isNameCharCp(cp) {
+          break;
+        }
+        self.noteDecode(self.b, cp, w);
+        self.b += w;
         self.pos += 1;
       }
     }
-    self.slice(start, self.pos)
+    self.sliceB(bStart, self.b)
   }
 
   // Skip the ASCII whitespace run at the cursor (space, tab, CR, LF —
   // XML's four; the tokenizer treats no other character as structure).
   fn skipWs(mut self) {
-    while self.pos < self.n && isWs(self.cs[self.pos]) {
+    while self.b < self.n {
+      let d = decodeAt(self.src, self.n, self.b);
+      let w = d as i32;
+      let cp = (d >> 32) as i32;
+      if !isWsCp(cp) {
+        break;
+      }
+      self.noteDecode(self.b, cp, w);
+      self.b += w;
       self.pos += 1;
     }
   }
 }
 
-// Is `c` an XML whitespace character? The four the spec names.
-fn isWs(c: char) -> bool {
-  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+// The decode law, spelled once: the scalar at byte offset `i` of `s` (`n`
+// its byte length, `i` inside it) answers one i64 — the code point in the
+// high half, the byte width in the low — exactly as the character snapshot
+// decode does. The pack is the answer's shape because the scan reads it
+// one or more times per byte of document: a tuple answer allocates per
+// call, a packed scalar rides the registers (read it through decodeCpAt /
+// decodeWAt, the unpack the halves name). A byte below 0x80 is its own
+// scalar; a lead byte whose continuation bytes are present and well-formed
+// decodes whole (C2..DF two bytes, E0..EF three with E0's second at A0 or
+// above and ED's second below A0 — the surrogate band refuses ED's second
+// at A0 or above — F0..F4 four with F0's second at 90 or above and F4's
+// second at 8F or below); every other byte yields U+FFFD and advances one
+// byte, so a damaged run re-examines each of its bytes on its own.
+fn decodeAt(s: string, n: i32, i: i32) -> i64 {
+  let b0: i32 = s.byteAt(i);
+  if b0 < 0x80 {
+    return decodePacked(b0, 1);
+  }
+  if b0 < 0xC2 {
+    // 0x80..0xC1: a stray continuation byte or an overlong lead.
+    return decodePacked(0xFFFD, 1);
+  }
+  if b0 < 0xE0 {
+    if i + 1 < n && isContCp(s.byteAt(i + 1)) {
+      let b1: i32 = s.byteAt(i + 1);
+      return decodePacked((b0 & 0x1F) << 6 | b1 & 0x3F, 2);
+    }
+    return decodePacked(0xFFFD, 1);
+  }
+  if b0 < 0xF0 {
+    if i + 2 < n && isContCp(s.byteAt(i + 1)) && isContCp(s.byteAt(i + 2)) {
+      let b1: i32 = s.byteAt(i + 1);
+      let b2: i32 = s.byteAt(i + 2);
+      if (b0 > 0xE0 || b1 > 0x9F) && (b0 != 0xED || b1 < 0xA0) {
+        return decodePacked((b0 & 0x0F) << 12 | (b1 & 0x3F) << 6 | b2 & 0x3F, 3);
+      }
+    }
+    return decodePacked(0xFFFD, 1);
+  }
+  if b0 < 0xF5 {
+    if i + 3 < n && isContCp(s.byteAt(i + 1)) && isContCp(s.byteAt(i + 2)) &&
+      isContCp(s.byteAt(i + 3)) {
+      let b1: i32 = s.byteAt(i + 1);
+      let b2: i32 = s.byteAt(i + 2);
+      let b3: i32 = s.byteAt(i + 3);
+      if (b0 > 0xF0 || b1 > 0x8F) && (b0 < 0xF4 || b1 < 0x90) {
+        return decodePacked(
+          (b0 & 0x07) << 18 | (b1 & 0x3F) << 12 | (b2 & 0x3F) << 6 | b3 & 0x3F,
+          4,
+        );
+      }
+    }
+    return decodePacked(0xFFFD, 1);
+  }
+  // 0xF5..0xFF would encode past U+10FFFF.
+  decodePacked(0xFFFD, 1)
 }
 
-// Can `c` begin a name? An ASCII letter, '_' or ':'.
-fn isNameStart(c: char) -> bool {
-  c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == ':'
+// The pack the decode answers: the code point in the high half, the byte
+// width in the low — one i64, no allocation.
+fn decodePacked(cp: i32, w: i32) -> i64 {
+  cp as i64 << 32 | w as i64
 }
 
-// Can `c` continue a name? The name-start set plus digits, '-' and '.'.
-fn isNameChar(c: char) -> bool {
-  isNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == '.'
+// The decode's code point, unpacked — the reads that test membership only.
+fn decodeCpAt(s: string, n: i32, i: i32) -> i32 {
+  (decodeAt(s, n, i) >> 32) as i32
 }
 
-// Is `c` a hexadecimal digit? The numeric reference's `&#x...;` form.
-fn isHexDigit(c: char) -> bool {
-  c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+// The decode's byte width, unpacked — the reads that move a cursor only.
+fn decodeWAt(s: string, n: i32, i: i32) -> i32 {
+  decodeAt(s, n, i) as i32
 }
 
-// The reference starting at `amp`: the index just past its ';' when the
-// shape is complete (`&#123;`, `&#x1F;`, `&name;`), -1 when the '&'
-// cannot begin a reference at all (an ordinary prose ampersand — literal,
-// no recovery), -2 when a reference began but no ';' closes it before the
-// next '<' or the end (the caller recovers and the '&' rides raw).
-fn refEnd(cs: Array[char], n: i32, amp: i32) -> i32 {
+// Is `b` a continuation byte (top two bits 10)? The decode law's well-formed
+// test for the bytes after a lead.
+fn isContCp(b: byte) -> bool {
+  b as i32 & 0xC0 == 0x80
+}
+
+// Is the scalar one of XML's four whitespace characters? The code-point
+// form the byte-cursor scan compares.
+fn isWsCp(cp: i32) -> bool {
+  cp == ' ' as i32 || cp == '\t' as i32 || cp == '\r' as i32 || cp == '\n' as i32
+}
+
+// Can the scalar begin a name? An ASCII letter, '_' or ':' — the code-point
+// form the byte-cursor scan compares.
+fn isNameStartCp(cp: i32) -> bool {
+  cp >= 'a' as i32 && cp <= 'z' as i32 || cp >= 'A' as i32 && cp <= 'Z' as i32 ||
+    cp == '_' as i32 ||
+    cp == ':' as i32
+}
+
+// Can the scalar continue a name? The name-start set plus digits, '-' and
+// '.'.
+fn isNameCharCp(cp: i32) -> bool {
+  isNameStartCp(cp) || cp >= '0' as i32 && cp <= '9' as i32 || cp == '-' as i32 || cp == '.' as i32
+}
+
+// Is the scalar a hexadecimal digit? The numeric reference's `&#x...;`
+// form.
+fn isHexDigitCp(cp: i32) -> bool {
+  cp >= '0' as i32 && cp <= '9' as i32 || cp >= 'a' as i32 && cp <= 'f' as i32 ||
+    cp >= 'A' as i32 && cp <= 'F' as i32
+}
+
+// The reference starting at the ampersand's byte `amp`: the byte index just
+// past its ';' when the shape is complete (`&#123;`, `&#x1F;`, `&name;`),
+// -1 when the '&' cannot begin a reference at all (an ordinary prose
+// ampersand — literal, no recovery), -2 when a reference began but no ';'
+// closes it before the next '<' or the end (the caller recovers and the
+// '&' rides raw). The scanned body is ASCII name, hex and ';' bytes — one
+// character per byte — so the byte index the walk stops at is also the
+// character distance its caller's cursors cross.
+fn refEndB(s: string, n: i32, amp: i32) -> i32 {
   let mut j = amp + 1;
   if j >= n {
     return 0 - 1;
   }
-  let c0 = cs[j];
-  if c0 == '#' {
+  let c0 = decodeCpAt(s, n, j);
+  if c0 == '#' as i32 {
     j += 1;
-    if j < n && cs[j] == 'x' {
+    if j < n && decodeCpAt(s, n, j) == 'x' as i32 {
       j += 1;
     }
     let d0 = j;
-    while j < n && isHexDigit(cs[j]) {
-      j += 1;
+    while j < n {
+      let cp = decodeCpAt(s, n, j);
+      let w = decodeWAt(s, n, j);
+      if !isHexDigitCp(cp) {
+        break;
+      }
+      j += w;
     }
     if j == d0 {
       return 0 - 2;
     }
-    if j < n && cs[j] == ';' {
+    if j < n && decodeCpAt(s, n, j) == ';' as i32 {
       return j + 1;
     }
     return 0 - 2;
   }
-  if c0 == ';' {
+  if c0 == ';' as i32 {
     return 0 - 2;
   }
-  if !isNameChar(c0) {
+  if !isNameCharCp(c0) {
     return 0 - 1;
   }
-  while j < n && isNameChar(cs[j]) {
-    j += 1;
+  while j < n {
+    let cp = decodeCpAt(s, n, j);
+    let w = decodeWAt(s, n, j);
+    if !isNameCharCp(cp) {
+      break;
+    }
+    j += w;
   }
-  if j < n && cs[j] == ';' {
+  if j < n && decodeCpAt(s, n, j) == ';' as i32 {
     return j + 1;
   }
   0 - 2

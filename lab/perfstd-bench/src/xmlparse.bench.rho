@@ -1,0 +1,18 @@
+// The tokenizer as a bench kernel: one full token walk per timed body
+// over the representative document kernels.xmlDocument builds once,
+// outside the timed region. The scan's checksum is folded into the
+// kept local the usual benchmarking care holds.
+import "kernels";
+import "std/bench";
+
+fn main() -> i32 {
+  let doc = kernels.xmlDocument(400);
+  let r = bench.bench("xml-parse", 1, fn() -> unit {
+    let acc = kernels.xmlScan(doc, 1);
+    if acc == 0 - 1 {
+      print("impossible");
+    }
+  });
+  println(bench.summarize(r));
+  0
+}

@@ -1,0 +1,15 @@
+// The parity leg: the same kernels the bench files time, run once, each
+// answering its checksum on one line. The A/B driver runs this on both
+// legs and refuses to record any wall before the two legs' lines agree —
+// the stdout-equality gate the lab's A/B recipes state.
+import "kernels";
+
+fn main() -> i32 {
+  println("protocol ${kernels.protocolSession(1000, 384, 8)}");
+  let doc = kernels.xmlDocument(400);
+  println("xml-bytes ${doc.len()}");
+  println("xml ${kernels.xmlScan(doc, 1)}");
+  let xs = kernels.windowsInput(50000);
+  println("windows ${kernels.windowsWalk(xs, 8)}");
+  0
+}

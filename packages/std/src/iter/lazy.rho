@@ -570,9 +570,12 @@ impl View for Lazy[T, U] {
   /// is no window of that size to answer, and the honest answer is the
   /// empty array, not a short window (the eager arrays law). A
   /// non-positive `n` answers the empty array, never a trap. The walk
-  /// rolls a buffer of the last `n` survivors and snapshots it per
-  /// window — one fresh array per window is the product's own shape
-  /// (collect's law, per window); the root is never touched.
+  /// keeps the survivors as they land — one append per accepted element,
+  /// no shift — and snapshots each window straight off the run's tail;
+  /// one fresh array per window is the product's own shape (collect's
+  /// law, per window), the survivor run it reads is never the dominant
+  /// mass beside the `windows × n` elements the answer already holds, and
+  /// the root is never touched.
   ///
   /// # Example
   ///
@@ -615,22 +618,23 @@ impl View for Lazy[T, U] {
     if n < 1 {
       return out;
     }
-    let mut buf: Array[U] = Array.new();
+    let mut vals: Array[U] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < total && (limit < 0 || seen < limit) {
       let x = data[i];
       if keep(x) {
-        buf.push(f(x));
+        vals.push(f(x));
         seen += 1;
-        if buf.len() > n {
-          buf.removeAt(0);
-        }
-        if buf.len() == n {
-          let mut win: Array[U] = Array.new();
-          let mut k = 0;
-          while k < n {
-            win.push(buf[k]);
+        let m = vals.len();
+        if m >= n {
+          // The window rides straight off the run's tail — the last n
+          // survivors, copied fresh (the product's per-window array); no
+          // per-accept shift anywhere in the walk.
+          let mut win: Array[U] = Array.new(n);
+          let mut k = m - n;
+          while k < m {
+            win.push(vals[k]);
             k += 1;
           }
           out.push(win);
