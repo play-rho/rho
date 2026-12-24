@@ -34,8 +34,11 @@ export const loadSkip = loadGateSkip();
 export const gatedDescribe = (name, fn) => describe(name, { skip: loadSkip }, fn);
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const stdDir = join(root, "std");
-export const testsDir = join(stdDir, "tests");
+// The canonical homes: @play-rho/std's source root (packages/std/src) and
+// the std test drivers' directory beside it (packages/std/tests) — the
+// trees the package's rho.toml declares, the root `std/` copy retired.
+export const stdDir = join(root, "packages", "std", "src");
+export const testsDir = join(root, "packages", "std", "tests");
 
 /**
  * The poll tier's blocking wait, the shared driver runner's own shim — the

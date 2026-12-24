@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgl");
+const FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webgl");
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {

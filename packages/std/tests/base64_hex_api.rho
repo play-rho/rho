@@ -5,8 +5,8 @@
 // floor law and the digit tables at every boundary; and the encode/decode
 // round trips over edge corpora up to all 256 byte values. JS asserts the
 // exact lines.
-import "../base64";
-import "../hex";
+import "std/base64";
+import "std/hex";
 
 // Bytes on one line: printable ASCII as-is, everything else as \xXX (so
 // no byte ever hides behind an unprintable).

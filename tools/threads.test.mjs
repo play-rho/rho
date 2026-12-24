@@ -30,7 +30,7 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { loadGateSkip } from "./load-gate.mjs";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const stdDir = join(rootDir, "std");
+const stdDir = join(rootDir, "packages", "std");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const proofsDir = join(rootDir, "tests", "threads");
 

@@ -65,7 +65,7 @@ import { format } from "../packages/compiler/dist/src/index.js";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const unitPath = join(root, "std", "unicode.rho");
+const unitPath = join(root, "packages", "std", "src", "unicode.rho");
 const dataPath = join(root, "tools", "unicode-data.mjs");
 const BEGIN = "// ---- generated data tables (node tools/unicode-tables.mjs) — begin ----";
 const END = "// ---- generated data tables — end ----";

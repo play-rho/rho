@@ -4707,10 +4707,9 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * `random.Xo`s). Null outside such a tree — the builtin roots answer.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
-  // A tree's units sit either directly under the directory (a vendored copy,
-  // the repo's std/ tree) or under its source root `src/` (a package
-  // carrying its own rho.toml) — whichever answers, that is the root the
-  // routes take.
+  // A tree's units sit either directly under the directory (a vendored copy)
+  // or under its source root `src/` (a package carrying its own rho.toml) —
+  // whichever answers, that is the root the routes take.
   const unitsRoot = (dir: string): string | null => {
     try {
       if (readdirSync(dir).some((name) => name.endsWith(".rho"))) return dir;
@@ -4734,20 +4733,18 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
       return false;
     }
   };
-  // Two passes, repo layout first: the repo's std/ tree sits beside
-  // packages/rho-libs/ at the root, and a walk from inside packages/ must
-  // not mistake the packaging copy (packages/std, the npm build output)
-  // for the source tree — the repo-layout pass answers before the shipped
-  // one (std/ beside rho-libs/) can. The walk answers at the closest
-  // ancestor that carries both trees, so a driver living inside the repo's
-  // std/ tree routes its std at the tree its own relative imports climb
-  // into — one copy of every unit, never two.
-  for (const layout of ["repo", "shipped"] as const) {
-    let dir = dirname(absDisplay);
-    for (;;) {
-      const stdDir = join(dir, "std");
-      const libsDir =
-        layout === "repo" ? join(dir, "packages", "rho-libs") : join(dir, "rho-libs");
+  // The closest ancestor carrying BOTH trees answers — the canonical
+  // workspace layout is `packages/std` beside `packages/rho-libs`; a
+  // vendored `std` beside `rho-libs` (the pre-relocation spelling) answers
+  // for a tree laid out that way. A driver living inside the std package
+  // routes its std at the tree its own relative imports climb into — one
+  // copy of every unit, never two.
+  let dir = dirname(absDisplay);
+  for (;;) {
+    for (const [stdDir, libsDir] of [
+      [join(dir, "packages", "std"), join(dir, "packages", "rho-libs")],
+      [join(dir, "std"), join(dir, "rho-libs")],
+    ] as const) {
       const stdRoot = unitsRoot(stdDir);
       if (hasPackages(libsDir) && stdRoot !== null) {
         const libs = readdirSync(libsDir, { withFileTypes: true })
@@ -4757,10 +4754,10 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
           .sort();
         return { std: stdRoot, libs };
       }
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
     }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
   return null;
 }
@@ -8942,6 +8939,11 @@ async function runCommand(): Promise<void> {
     // the same way, so a path spelled through a symlink dedupes identically.
     let hadDirectory = false;
     const files = new Set<string>();
+    // The walked roots, absolute: the trees this run judges. A keep entry
+    // whose file lies outside every walked root is another tree's keep home
+    // (a package's keep file carries its units' and its drivers' entries
+    // alike), so it is out of this run's stale-keep scope, not stale.
+    const walkRoots: string[] = [];
     const walkInputs = inputs.length > 0 ? inputs : stdProfileValue !== undefined ? [profileInput!] : [process.cwd()];
     for (const root of walkInputs) {
       let stats;
@@ -8962,10 +8964,12 @@ async function runCommand(): Promise<void> {
         // The std root spells the whole library: the std tree plus every
         // @rho-libs package (the packages law's one surface).
         for (const lib of expandLibraryRoots(base)) {
+          walkRoots.push(lib);
           for (const file of discoverRhoFiles(lib, ".rho")) files.add(resolve(file));
         }
       } else {
         if (isWasmPath(root)) refuseWasmInput(cmd, root);
+        walkRoots.push(resolve(base));
         files.add(resolve(base));
       }
     }
@@ -9268,15 +9272,21 @@ async function runCommand(): Promise<void> {
     // finding this run. An entry whose finding moved or was fixed is named
     // with its file and its recorded position, and the run fails — the keep
     // list stays a list of real, audited findings or the gate stays red.
-    // One scope carve-out: the module-example keeps (W0208) are the std
+    // Two scope carve-outs. The module-example keeps (W0208) are the std
     // profile's own — a run without `--std-profile` never judges that law,
     // so its keeps are out of this run's scope, not stale (the profiled run
-    // consumes them exactly as before).
+    // consumes them exactly as before). And an entry whose file lies outside
+    // every walked root is another tree's keep home: a package's keep file
+    // carries its units' and its drivers' entries alike, and linting one of
+    // those trees says nothing about the other.
+    const underWalkRoots = (absPath: string): boolean =>
+      walkRoots.some((root) => absPath === root || absPath.startsWith(root + sep));
     let staleKeeps = 0;
     for (const keepFile of keepFilesSeen.values()) {
       for (const entry of keepFile.entries) {
         if (consumedKeeps.has(entry)) continue;
         if (entry.code === "W0208" && stdProfileRoots.length === 0) continue;
+        if (!underWalkRoots(entry.absPath)) continue;
         staleKeeps += 1;
         const at = `${entry.path}:${entry.line}${entry.col !== undefined ? `:${entry.col}` : ""}`;
         console.error(

@@ -68,3 +68,129 @@ code = "W0208"
 path = "src/future.rho"
 line = 1
 reason = "the unit's whole surface is the host-driven async delivery: sleep and withTimeout need the host's async sleepMs member and a recorded fetch, neither of which a plain rho run binds, so a header example would refuse at instantiate — the runnable legs are the recorded-host tests the async suites drive"
+
+[keep.tests-arrays-driver]
+code = "W0209"
+path = "tests/arrays_api.rho"
+line = 25
+reason = "the body touches the sequence by name: the arrays driver reads the walked sequence beyond its indexed element, so the rewrite's once-evaluated bound is refused"
+
+[keep.tests-case-driver]
+code = "W0209"
+path = "tests/case_api.rho"
+line = 125
+reason = "the counter is read after the loop; the for form would rebind it inside"
+
+[keep.tests-crypto-vectors]
+code = "W0209"
+path = "tests/crypto_vectors.rho"
+line = 216
+reason = "the counter is read after the loop; the for form would rebind it inside"
+
+[keep.tests-geom-driver]
+code = "W0209"
+path = "tests/geom_api.rho"
+line = 211
+reason = "the body writes the counter elsewhere and there is no trailing += 1: the geometry driver steps its counter conditionally mid-body"
+
+[keep.tests-hash-vectors]
+code = "W0209"
+path = "tests/hash_vectors.rho"
+line = 158
+reason = "the counter is read after the loop; the for form would rebind it inside"
+
+[keep.tests-image-parts]
+code = "W0209"
+path = "tests/image_api.rho"
+line = 332
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-image-histogram]
+code = "W0209"
+path = "tests/image_api.rho"
+line = 1136
+reason = "the counter is read after the loop; the for form would rebind it inside"
+
+[keep.tests-iter-chunks]
+code = "W0209"
+path = "tests/iter_api.rho"
+line = 68
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-iter-windows]
+code = "W0209"
+path = "tests/iter_api.rho"
+line = 81
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-malformed-driver]
+code = "W0209"
+path = "tests/malformed_api.rho"
+line = 81
+reason = "the counter is read after the loop; the for form would rebind it inside"
+
+[keep.tests-omap-pairs]
+code = "W0209"
+path = "tests/omap_api.rho"
+line = 140
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-omap-rehash]
+code = "W0209"
+path = "tests/omap_api.rho"
+line = 160
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-pdf-lines]
+code = "W0209"
+path = "tests/pdf_api.rho"
+line = 80
+reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
+
+[keep.tests-sort-driver]
+code = "W0209"
+path = "tests/sort_api.rho"
+line = 20
+reason = "the body touches the sequence by name: the sort driver mutates the walked sequence, so the for form's cached bound would not be the same loop"
+
+[keep.tests-utf8feed-chunks]
+code = "W0209"
+path = "tests/utf8feed_api.rho"
+line = 49
+reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"
+
+[keep.tests-audio-blocks-stream-same-walk]
+code = "W0209"
+path = "tests/audio_blocks_api.rho"
+line = 160
+reason = "the counter is read after the loop: the streaming-vs-whole comparison walk joins its same flag to the pinned check below, so the for form's scoped counter is not the same loop"
+
+[keep.tests-color-space-corner-cube-i]
+code = "W0209"
+path = "tests/color_space_api.rho"
+line = 47
+reason = "the body touches the sequence by name: the corner cube's outer walk reads corners.len() per level beside corners[i] (the nested i/j/k spell one cube walk), so the for form's cached bound is not the same loop"
+
+[keep.tests-color-space-corner-cube-j]
+code = "W0209"
+path = "tests/color_space_api.rho"
+line = 49
+reason = "the body touches the sequence by name: the corner cube's middle walk reads corners.len() per level beside corners[j], so the for form's cached bound is not the same loop"
+
+[keep.tests-gfx-cpu-half-identity-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 52
+reason = "the counter is read after the loop: the half-float identity walk's flag joins the pinned isTrue below, and the same counter name restarts in the scalar-twin walk beside it"
+
+[keep.tests-gfx-cpu-half-scalar-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 63
+reason = "the counter is read after the loop: the scalar-twin walk's flag joins the pinned isTrue below, the counter name shared with the identity walk beside it"
+
+[keep.tests-gfx-cpu-frustum-allin-walk]
+code = "W0209"
+path = "tests/gfx_cpu_api.rho"
+line = 111
+reason = "the counter is read after the loop: the frustum containment walk's allIn flag joins the pinned isTrue below, so the for form's scoped counter is not the same loop"

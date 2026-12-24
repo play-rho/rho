@@ -50,7 +50,7 @@ async function runDriver(source, entryPath) {
 describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
   let lines;
   it("the driver compiles, runs and leaks nothing", async () => {
-    const driverPath = join(root, "std", "tests", "malformed_api.rho");
+    const driverPath = join(root, "packages", "std", "tests", "malformed_api.rho");
     const out = await runDriver(readFileSync(driverPath, "utf8"), driverPath);
     lines = Object.fromEntries(
       out.split("\n").filter((l) => l !== "").map((l) => {
@@ -534,7 +534,7 @@ describe("std/font hostile input (the sfnt hostile-input law)", () => {
       const faceLine = typeof c.face === "function" ? c.face(bytes) : c.face;
       const out = await runDriver(
         fontHostileDriver(toBase64(bytes)),
-        join(root, "std", "tests", "font_hostile_gen.rho"),
+        join(root, "packages", "std", "tests", "font_hostile_gen.rho"),
       );
       assert.deepEqual(out.split("\n"), [
         `face=${faceLine}`,
@@ -565,7 +565,7 @@ describe("std/font hostile input (the sfnt hostile-input law)", () => {
     out[sub + 37] = 0xc6;
     const text = await runDriver(
       fontHostileDriver(toBase64(out)),
-      join(root, "std", "tests", "font_hostile_gen.rho"),
+      join(root, "packages", "std", "tests", "font_hostile_gen.rho"),
     );
     assert.deepEqual(text.split("\n"), [
       "face=ok",
@@ -656,7 +656,7 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     "  let _ = font.advance(face, 65);\n" +
     "  let _ = font.kern(face, 65, 66);\n" +
     "  true\n}\n";
-  const out = await runDriver(src, join(root, "std", "tests", "font_fuzz_gen.rho"));
+  const out = await runDriver(src, join(root, "packages", "std", "tests", "font_fuzz_gen.rho"));
   const lines = out.split("\n").filter((l) => l !== "");
   assert.equal(lines.length, variants.length, "one line per variant");
   const kinds = new Set(lines.map((l) => l.replace(/^mut\d+=/, "")));
@@ -681,7 +681,7 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
 describe("std/color hostile input (the hex parser's hostile-spelling law)", () => {
   let lines;
   it("the driver compiles, runs and leaks nothing", async () => {
-    const driverPath = join(root, "std", "tests", "color_hostile.rho");
+    const driverPath = join(root, "packages", "std", "tests", "color_hostile.rho");
     const out = await runDriver(readFileSync(driverPath, "utf8"), driverPath);
     lines = Object.fromEntries(
       out.split("\n").filter((l) => l !== "").map((l) => {

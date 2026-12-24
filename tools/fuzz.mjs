@@ -4780,7 +4780,7 @@ function collectSources() {
   };
   walk(join(repo, "examples"));
   walk(join(repo, "demo"));
-  walk(join(repo, "std", "tests"));
+  walk(join(repo, "packages", "std", "tests"));
   return out;
 }
 
@@ -5827,7 +5827,7 @@ if (process.argv.includes("--fmt-sweep")) {
   };
   walk(join(repo, "examples"));
   walk(join(repo, "demo"));
-  walk(join(repo, "std", "tests"));
+  walk(join(repo, "packages", "std", "tests"));
   let sweepParse = 0;
   for (const p of sweep) {
     let src;

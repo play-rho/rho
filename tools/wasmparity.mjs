@@ -590,7 +590,7 @@ export function collectCorpus() {
       }
     }
   }
-  const stdTestsDir = join(ROOT, "std", "tests");
+  const stdTestsDir = join(ROOT, "packages", "std", "tests");
   for (const name of readdirSync(stdTestsDir).sort()) {
     if (name.endsWith(".rho")) {
       // The std drivers import their units dependency-routed (std/json) —

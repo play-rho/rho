@@ -46,7 +46,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { LIBRARIES, libRoot, unitNames, unitSources } from "./package-catalog.mjs";
 
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../packages/std/src/", import.meta.url));
 
 /**
  * The engine rows the repo tests, exactly the grid docs/engine-matrix.md
