@@ -66,6 +66,11 @@ export function attachExportsPanel(
   let currentStrings = strings;
   /** The rows currently rendered, kept so an unchanged module keeps inputs. */
   let rows: ExportRow[] = [];
+  /** Whether anything has been painted yet: the first set must render its
+   * state even when it matches the not-yet-rendered empty rows — otherwise
+   * a panel whose first module has no callable exports would show nothing
+   * instead of the placeholder. */
+  let rendered = false;
 
   const renderEmpty = (): void => {
     container.classList.add("is-empty");
@@ -216,12 +221,16 @@ export function attachExportsPanel(
     setModule(abi) {
       const next = exportRows(abi);
       // Same exports, same order: the rows survive, typed inputs included.
+      // Only a rendered panel may take the fast path — the first set paints
+      // whatever it carries, placeholder included.
       const same =
+        rendered &&
         next.length === rows.length &&
         next.every((row, i) => row.signature === rows[i]?.signature);
       if (same) return;
       rows = next;
       render();
+      rendered = true;
     },
     setStrings(strings) {
       currentStrings = strings;
