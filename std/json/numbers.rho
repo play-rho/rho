@@ -2,6 +2,7 @@
 // fast arm, the slow big-integer arm, and the shared helpers.
 
 import "bigint";
+import "math";
 import "text";
 
 // -------------------------------------------------------------- numbers --
@@ -234,9 +235,9 @@ fn floatFromTok(b: Bytes, t: NumTok, start: i32) -> Json {
       if m > 0 && m < 9007199254740992i64 {
         let mf = m as f64;
         let x = if exp2 >= 0 {
-          mf * pow10(exp2)
+          mf * math.pow10(exp2)
         } else {
-          mf / pow10(-exp2)
+          mf / math.pow10(-exp2)
         };
         return Json.Float(if t.neg == 1 {
           -x
@@ -320,9 +321,9 @@ fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
     if m > 0 {
       let mf = m as f64;
       let x = if exp >= 0 {
-        mf * pow10(exp)
+        mf * math.pow10(exp)
       } else {
-        mf / pow10(-exp)
+        mf / math.pow10(-exp)
       };
       return if neg {
         -x
@@ -350,17 +351,6 @@ fn digitsToI64(dd: Array[byte]) -> i64 {
     return 0;
   }
   n
-}
-
-// Exact power of ten for 0 <= k <= 22 (all exactly representable).
-fn pow10(k: i32) -> f64 {
-  let mut x = 1.0;
-  let mut i = 0;
-  while i < k {
-    x = x * 10.0;
-    i += 1;
-  }
-  x
 }
 
 fn makeInf(neg: bool) -> f64 {

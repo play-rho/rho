@@ -1445,26 +1445,26 @@ fn main() -> i32 {
   }
   // DURATION: checked arithmetic None at the i64 ends, saturating clamps.
   let big = time.ofSeconds(9223372036854775807i64);
-  match time.addChecked(big, time.ofSeconds(1)) {
+  match big.addChecked(time.ofSeconds(1)) {
     Some(_) => { return 30; },
     None => {},
   }
-  let sat = time.addSat(big, time.ofSeconds(1));
+  let sat = big.addSat(time.ofSeconds(1));
   if sat.seconds != 9223372036854775807i64 { return 31; }
   // mulChecked's documented bound: |k| <= 1e9 accepted, larger None.
-  match time.mulChecked(time.ofSeconds(1), 1000000000) {
+  match time.ofSeconds(1).mulChecked(1000000000) {
     Some(_) => {},
     None => { return 32; },
   }
-  match time.mulChecked(time.ofSeconds(1), 1000000001) {
+  match time.ofSeconds(1).mulChecked(1000000001) {
     Some(_) => { return 33; },
     None => {},
   }
   // divModBy floors: -90s by 60s units is -2 pieces plus 30s (the
   // remainder always in [0, unit)); unit 0 answers (0, d), never a trap.
-  let dm = time.divModBy(time.ofSeconds(-90), 60);
+  let dm = time.ofSeconds(-90).divModBy(60);
   if dm.0 != -2 || dm.1.seconds != 30 { return 34; }
-  let dm0 = time.divModBy(time.ofSeconds(90), 0);
+  let dm0 = time.ofSeconds(90).divModBy(0);
   if dm0.0 != 0 || dm0.1.seconds != 90 { return 35; }
   // Churn: 200 format/parse round trips (fraction and none), leak-free.
   let base: i64 = 1760000000;
@@ -1596,18 +1596,18 @@ fn main() -> i32 {
   // the helpers; the difference is exact both ways.
   let a = clock.atMs(1000.0);
   let b = clock.atMs(2500.0);
-  if clock.betweenMs(a, b) != 1500.0 { return 1; }
-  if clock.betweenMs(b, a) != -1500.0 { return 2; }
-  if clock.betweenMs(a, b) + clock.betweenMs(b, a) != 0.0 { return 3; }
-  if clock.betweenMs(a, a) != 0.0 { return 4; }
+  if a.betweenMs(b) != 1500.0 { return 1; }
+  if b.betweenMs(a) != -1500.0 { return 2; }
+  if a.betweenMs(b) + b.betweenMs(a) != 0.0 { return 3; }
+  if a.betweenMs(a) != 0.0 { return 4; }
   // The host's monotonic clock: a later reading is never earlier;
   // sinceMs reads the clock once and subtracts.
   let t0 = clock.now();
   let t1 = clock.now();
-  if clock.betweenMs(t0, t1) < 0.0 { return 5; }
-  if clock.sinceMs(t0) < 0.0 { return 6; }
+  if t0.betweenMs(t1) < 0.0 { return 5; }
+  if t0.sinceMs() < 0.0 { return 6; }
   // since answers a canonical Duration, never negative.
-  let d = clock.since(t0);
+  let d = t0.since();
   if d.seconds < 0 { return 7; }
   // toDuration splits whole seconds from milliseconds.
   let td = clock.toDuration(1500.0);

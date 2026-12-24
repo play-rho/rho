@@ -118,7 +118,7 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
       i += 1;
     }
     let t1 = clock.now();
-    times.push(clock.betweenMs(t0, t1));
+    times.push(t0.betweenMs(t1));
     b += 1;
   }
   let ordered = sort.sortBy(times, fn(a, b) => a < b);

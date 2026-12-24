@@ -39,8 +39,9 @@
 ///   - Conversion is CORRECTLY ROUNDED (round to nearest, ties to even —
 ///     the IEEE 754 default), the same law JavaScript's parseFloat follows:
 ///   - Fast path: a mantissa below 2^53 with a decimal exponent in
-///     [-22, 22] is one exactly-rounded multiply/divide against a table of
-///     the exactly-representable powers 10^0..10^22 (Clinger's bound).
+///     [-22, 22] is one exactly-rounded multiply/divide against math.pow10's
+///     table of the exactly-representable powers 10^0..10^22 (Clinger's
+///     bound).
 ///   - Slow path: an exact small bignum (30-bit limbs) computes the value
 ///     as an integer or a rational times a power of two, and rounds ONCE,
 ///     directly at the final precision — no double rounding. Subnormals
@@ -252,41 +253,6 @@ pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
 }
 
 // ------------------------------------------------- float conversion --
-
-// The exactly-representable powers of ten, 10^0 .. 10^22: every one of
-// these is a binary64 value, so the fast path's single multiply or divide
-// by the table entry incurs exactly one rounding step (Clinger's bound:
-// with |e10| <= 22 and mantissa < 2^53 the result is correctly rounded).
-// One match arm per power; callers keep k in 0..22, and the fallback arm
-// spells the same value the old if-chain fell through to, so a stray
-// argument changes nothing.
-fn pow10Fast(k: i32) -> f64 {
-  match k {
-    0 => 1.0,
-    1 => 10.0,
-    2 => 100.0,
-    3 => 1000.0,
-    4 => 10000.0,
-    5 => 100000.0,
-    6 => 1000000.0,
-    7 => 10000000.0,
-    8 => 100000000.0,
-    9 => 1000000000.0,
-    10 => 10000000000.0,
-    11 => 100000000000.0,
-    12 => 1000000000000.0,
-    13 => 10000000000000.0,
-    14 => 100000000000000.0,
-    15 => 1000000000000000.0,
-    16 => 10000000000000000.0,
-    17 => 100000000000000000.0,
-    18 => 1000000000000000000.0,
-    19 => 10000000000000000000.0,
-    20 => 100000000000000000000.0,
-    21 => 1000000000000000000000.0,
-    _ => 10000000000000000000000.0,
-  }
-}
 
 // ---------------------------------------------------- bignum (30-bit) --
 
@@ -686,9 +652,9 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     if m < 9007199254740992 {
       let mf = m as f64;
       if e10 >= 0 {
-        return Result.Ok(applySign(neg, mf * pow10Fast(e10)));
+        return Result.Ok(applySign(neg, mf * math.pow10(e10)));
       }
-      return Result.Ok(applySign(neg, mf / pow10Fast(-e10)));
+      return Result.Ok(applySign(neg, mf / math.pow10(-e10)));
     }
   }
   // Slow path: exact bignum conversion.

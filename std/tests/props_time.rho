@@ -82,9 +82,9 @@ fn main() -> i32 {
   let r4 = props.check(fn(v: (i64, i32)) -> bool {
     let a = time.ofSeconds(v.0);
     let b = time.ofMillis(v.1);
-    match time.addChecked(a, b) {
+    match a.addChecked(b) {
       Option.Some(sum) => {
-        match time.subChecked(sum, b) {
+        match sum.subChecked(b) {
           Option.Some(d) => d.seconds == a.seconds && d.nanos == a.nanos,
           Option.None => false,
         }

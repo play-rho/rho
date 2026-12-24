@@ -20,8 +20,8 @@ fn exClockBetween() -> string {
   let mut out = "";
   let a = clock.atMs(1000.0);
   let b = clock.atMs(2500.0);
-  out += "${clock.betweenMs(a, b)}\n";
-  out += "${clock.betweenMs(b, a)}\n";
+  out += "${a.betweenMs(b)}\n";
+  out += "${b.betweenMs(a)}\n";
   out
 }
 
@@ -37,7 +37,7 @@ fn exClockSleep() -> string {
   let mut out = "";
   let start = clock.now();
   let waited = clock.sleep(20);
-  let ran = clock.sinceMs(start);
+  let ran = start.sinceMs();
   let answered = match waited {
     Result.Ok(_) => true,
     Result.Err(_) => false,
@@ -67,7 +67,7 @@ fn exTimeDuration() -> string {
   let mut out = "";
   let d = time.ofMillis(0 - 1500);
   out += "${d.seconds} ${d.nanos}\n";
-  let parts = time.divModBy(d, 2);
+  let parts = d.divModBy(2);
   out += "${parts.0} ${parts.1.seconds} ${parts.1.nanos}\n";
   out
 }
@@ -97,7 +97,7 @@ fn exTimeRfc3339() -> string {
 
 fn main() -> i32 {
   let s = test.suiteNew();
-  let s = check(s, "clock.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
+  let s = check(s, "Instant.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
   let s = check(
     s,
     "clock.epochRfc3339",

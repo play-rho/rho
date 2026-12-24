@@ -189,7 +189,7 @@ describe("the poll tier (the blocking wait)", () => {
     "    Result.Ok(_) => {},",
     "    Result.Err(_) => return 1,",
     "  }",
-    "  let ran = clock.sinceMs(start);",
+    "  let ran = start.sinceMs();",
     '  println("floor: ${ran >= 15.0}");',
     "  0",
     "}",

@@ -874,6 +874,11 @@ gatedDescribe("std/math", () => {
       "nan", "inf", "-inf",
       "true", "true", // 2^52 and 1e300 pass through bit for bit
       "0.0", "0.0", // round(±0.3): the zero sign is not observed
+      // pow10: the exact-table laws (product, division, literal entries)
+      // hold element for element through 0..=22, and 10^9 / 10^18 are the
+      // exact integers.
+      "true",
+      "true true",
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);

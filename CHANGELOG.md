@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`math.pow10` — the float parsers' one exact power-of-ten table** —
+  the literal match table 10^0..10^22 beside `pow2`, every entry a
+  binary64 value (5^22 fits the 53-bit significand), exact for
+  0 <= k <= 22 and stepping in ten-rounding steps outside the window.
+  fmt's, json's and parse's decimal fast paths all read this one table
+  for their Clinger-bound multiply/divide; the std/math driver pins the
+  table element for element (the product law 10^k * 10^m = 10^(k+m) and
+  its division mirror over the whole exact window, the entries equal to
+  their literal spellings, 10^9 and 10^18 exact as integers), and json's
+  bignum digit packing keeps its own exact i64 helper — the integer
+  domain the float table does not serve.
 - **The compiler's implementation vocabulary becomes the reserved
   `core/raw` intrinsic module, and the std tree becomes an ordinary
   package** (item 139's slices a+c) — one composite, because they are
@@ -2294,6 +2305,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the Duration and Instant helpers become the impl methods their
+  call sites already read as** — `divModBy`, `isNegative`, `addChecked`,
+  `subChecked`, `addSat` and `mulChecked` move from `std/time` free
+  functions onto `impl Duration`, `betweenMs`, `sinceMs` and `since`
+  move onto `impl Instant` (inherent impls live in the type's own
+  module, the module law's own shape), the free spellings leave, and
+  every in-repo caller — the std drivers and the property suites, the
+  claims and claimcheck probes, the examples and their pins, the demo,
+  the CLI's clock and WASI suites, the lab probes — spells the method;
+  the printed lines and the pinned outputs are unchanged, and nothing
+  is published, so no compatibility window.
 - **the LSP stops compiling the import closure twice per keystroke** —
   the analysis job ran the import closure through the compiler twice:
   the project check, then the query analysis' resolved check — the same
