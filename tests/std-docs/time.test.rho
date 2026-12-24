@@ -95,7 +95,7 @@ fn exTimeRfc3339() -> string {
 }
 
 fn main() -> i32 {
-  test.suiteNew();
+  let mut s = test.suite();
   check(s, "Instant.betweenMs", "1500.0\n-1500.0\n", exClockBetween());
   check(
     s,
