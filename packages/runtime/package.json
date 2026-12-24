@@ -24,7 +24,11 @@
   "type": "module",
   "sideEffects": false,
   "rho": {
-    "abi": "1.9"
+    "abi": "1.9",
+    "core": {
+      "major": 1,
+      "minor": 1
+    }
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -46,7 +50,7 @@
     "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/build-core.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",

@@ -48,6 +48,16 @@ export { wasiStreams, type WasiStreams, type WasiStreamsOptions, type WasiWrite,
 export { wasiFileRootImports, type FsSeedFiles, type FsWrite } from "./wasi-fs.js";
 export { opfsFileRootImports, type OpfsSyncAccessHandle, type OpfsFileHandle, type OpfsDirectoryHandle } from "./opfs.js";
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
+export {
+  RHO_CORE_MAJOR,
+  RHO_CORE_MINOR,
+  createCore,
+  loadCore,
+  loadCoreModule,
+  coreVersionOf,
+  type CoreCreateOptions,
+  type RhoCoreExports,
+} from "./core.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
 export { dynamicJsonOf, dynamicIteratorOf, dynamicNextOf } from "./dynbridge.js";
