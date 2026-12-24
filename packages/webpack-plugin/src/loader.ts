@@ -38,10 +38,14 @@ import path from "node:path";
 
 import { compileProject, FunctionReuseCache } from "@play-rho/compiler";
 
-// The incremental-lowering caches, one per entry file, held across the watch
-// rebuilds in one process (see the compiler's incremental.ts). A fresh
-// process starts cold.
-const reuseCaches = new Map<string, FunctionReuseCache>();
+// The incremental-lowering caches, one per compiler instance and per entry
+// file, held across the watch rebuilds of that compiler (see the compiler's
+// incremental.ts). Keyed by the compiler through a WeakMap: a build whose
+// compiler was dropped — a dev server restart, a fresh multi-compile in the
+// same process — drops its caches with it, and a fresh process starts cold.
+const reuseCachesByCompiler = new WeakMap<object, Map<string, FunctionReuseCache>>();
+/** The table a loader context without a compiler names falls back to. */
+const reuseCachesOrphaned = new Map<string, FunctionReuseCache>();
 import { parseWasmSourceMap } from "@play-rho/runtime";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
@@ -257,14 +261,26 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
       const project = compileProject(_source, {
         path: file,
         // The incremental-lowering cache for this entry file, held across the
-        // watch rebuilds in one process: a rebuild re-lowers only the
+        // watch rebuilds of this compiler: a rebuild re-lowers only the
         // functions whose lowering inputs moved and replays the rest,
-        // verified (see the compiler's incremental.ts).
+        // verified (see the compiler's incremental.ts). A cache whose entry
+        // file is gone — renamed, deleted — records lowering state no build
+        // will reach again: it drops here, one existence check per held
+        // cache.
         reuse: (() => {
-          let cache = reuseCaches.get(file);
+          const compiler = (this as unknown as { _compiler?: object })._compiler;
+          const reuseCaches = compiler !== undefined ? reuseCachesByCompiler.get(compiler) : undefined;
+          if (compiler !== undefined && reuseCaches === undefined) {
+            reuseCachesByCompiler.set(compiler, new Map());
+          }
+          const held = compiler !== undefined ? reuseCachesByCompiler.get(compiler)! : reuseCachesOrphaned;
+          for (const path of held.keys()) {
+            if (path !== file && !existsSync(path)) held.delete(path);
+          }
+          let cache = held.get(file);
           if (cache === undefined) {
             cache = new FunctionReuseCache();
-            reuseCaches.set(file, cache);
+            held.set(file, cache);
           }
           return cache;
         })(),
