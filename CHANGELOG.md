@@ -8,6 +8,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The compiler's implementation vocabulary becomes the reserved
+  `core/raw` intrinsic module, and the std tree becomes an ordinary
+  package** (item 139's slices a+c) — one composite, because they are
+  one boundary. The vocabulary — the raw address words, the allocator's
+  own entry points, the trap record's writer, the WASI seam's
+  buffer-address primitive, the container primitives beneath the
+  builtin method surface, the exit handoff — moves into `core/raw`, a
+  module the compiler carries embedded (the way core.builtins rides it)
+  and supplies identically to a manifest project and a manifest-less
+  single file alike: a program reaches it only through
+  `import "core/raw"`, the bare primitive names (`raw_load32` and kin)
+  resolve nowhere else, and nothing about a name, a route, a directory
+  or a manifest entry grants the surface — unsafe implementation
+  vocabulary, not a capability, so a std (the official one, a fork, or
+  a user-written one under any route) can implement its library over
+  the same primitives the official tree uses. The atomic operations and
+  the memory statistics' readers are NOT in the module: they are public
+  core builtins, callable bare in any source, the atomics gated on the
+  build's `threads` feature alone (the tier reserves the shared region
+  the operations address; a threads-off build refuses a direct call
+  with E0213 naming the flag), `std/atomic`'s typed operations and
+  `std/memory`'s counters spelling the user surface over them.
+  `rawExit` is the one host-bound function: it lowers to the fixed
+  `rho_process.process.procExitHost` import the embedders already bind,
+  and the unwind build recognizes its exit landing by intrinsic
+  identity — never by the name a source spelled — so cleanup survives
+  any rho wrapper spelled around the call (the user surface stays
+  std/process's `exit`). The std profile's module-example lint (W0208)
+  is selected by `rho lint --std-profile <root>` alone: no directory or
+  route name selects it, a plain compile never carries it, and a lint
+  run without the flag treats the profile's keep entries as out of
+  scope instead of stale. The relocation: the canonical std sources
+  move to `packages/std/src`, every `@rho-libs` package's sources move
+  under `src/` with an authored `rho.toml` identity table beside them
+  (the `package.json` a publication carries is its pack-time
+  projection — the entry below), the release catalog and workflow
+  publish twenty-three public packages, and `@play-rho/core` goes
+  private — its surface is the compiler's to carry, not npm's. The
+  runtime's two spawn-hang cures ride the composite: the glue worker's
+  abnormal death now sweeps its pending map — the as-found gap the
+  spawn-surfaces pin held open — so every in-flight `call()` rejects
+  with the death's own words instead of pending until `terminate()`,
+  and the pool routes a failure verdict that lands before its worker's
+  readiness flag through the readiness ledger —
+  ready rejects naming the verdict's own reason AND the verdict still
+  lands in joined. The parity fixture
+  (`packages/cli/test/capability-boundary.test.mjs`) vendors the
+  official std tree under a NON-std route in a temp project and holds
+  the same behavior the official tree answers — the container, atomic,
+  memory-statistics and seam modules in a manifest project and a single
+  file alike, the seam unit compiled alone, the threads-off atomic
+  refusal, the exit intrinsic's cleanup through a user wrapper in an
+  unwind build — every run through the built CLI exactly the way a user
+  does.
+
+- **`rho.toml` is the authored authority for a package, and the
+  `package.json` a publication carries is its generated npm projection**
+  (item 139's projection slice) — `@play-rho/resolver` carries the one
+  TOML parser and the authoring grammar: the `[package]` table's name,
+  version, description and license; a configurable source root (`src`
+  the default) with pointed refusals; the entry defaulting into the
+  root; and dependencies spelled `path` / `{ version }` /
+  `{ package, version }`, resolved through the declaring package's own
+  Node tree — realpath'd, the origin (registry, workspace or file)
+  named, nested shadowing hoisted. The publication projection is
+  one-way and generated: the actual npm names with verbatim ranges,
+  conflicting ranges and escaping paths refused. `rho pack` regenerates
+  the staging `package.json` from `rho.toml` on every run and never
+  reads a materialized copy, so packing cannot drift toward a stale
+  cache; `rho sync` materializes the projection as the `package.json`
+  beside `rho.toml` — the cache a local package manager or workspace
+  tool insists on — with `--check` reporting drift, and it never
+  overwrites a `package.json` rho did not generate (an authored JS
+  surface); rho never reads the materialized copy as authority.
+
 - **The vite plugin's bare-specifier import answers the flavor an
   installed package ships** (item 140) — a standalone package (the lib
   build's default: a static module) is served as the module object its
@@ -1881,6 +1956,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The vite plugin's hot-reload leg failed for three real plugin
+  defects, none environmental** — the failure the per-flavor
+  bare-specifier landing had named environmental was three layered
+  dev-server defects, each diagnosed against vite 7.3.8 and cured in
+  the plugin. The first 500ed every real app's first `.rho` import: the
+  plugin's load hook watched every compile unit, and every compile
+  carries the embedded core-builtins rider — a synthetic display path
+  no resolver answers — while vite 7 records every watched file as an
+  added import and resolves the added imports after the module's own,
+  so the rider's failed resolution failed the whole served module (and
+  the failed module sat in vite's resolve-failed set, so the next
+  `.rho-cache` write flushed it into a full page reload of the failing
+  URL); the watch loop now watches real files only. The second
+  silenced the hot swap: the dev epilogue primed the hot cell through
+  the fresh module's accessor, which nothing ever calls (the page holds
+  the previous generation's bindings), and vite's `fetchUpdate`
+  captures the module's callbacks before it fetches the update, so the
+  callback that ran belonged to the previous generation — a closure
+  whose bytes URL is the old text's (observed live: the re-run fetched
+  the old content-addressed wasm and the cell kept answering the
+  pre-edit instance); a re-run is now an update already applied — it
+  clears the cell's promise and primes its own fresh text's bytes, and
+  the fresh instance's arrival announces `rho:hot`. The third crashed
+  vite 7's client: the plugin sent `{ type: "error", err: null }` ahead
+  of every applied update (the old clear convention) and the client
+  renders the payload as an overlay and dies reading its fields; vite's
+  own update message clears the refusal overlay on every supported
+  version, so the plugin stops sending the clear. The browser harness's
+  wrapper evaluations await properly beside them, and the leg runs
+  green on a real machine.
+
 - **The walls ledger's timing-key classification matched substrings, and
   count-channel records read as uncovered timing debt** (item 141) —
   the coverage classifier demanded wall rows from any record with a key
@@ -2187,6 +2293,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   three-iteration construction loop — each pinned at zero.
 
 ### Changed
+
+- **the LSP stops compiling the import closure twice per keystroke** —
+  the analysis job ran the import closure through the compiler twice:
+  the project check, then the query analysis' resolved check — the same
+  loader, every unit re-parsed, the merged program re-checked. The
+  query analysis now assembles from the project check's own CheckResult
+  when it ran: the lint voices agree (always in production — lintAll is
+  false on both dispatches), the doc's tables and the project's tables
+  are one object graph instead of two equal copies, and the build
+  target rides the project check's selection the query analysis
+  silently ignored. Interleaved A/B over a std/json-importing keystroke
+  root reads 0.515x the old wall (median of 24 paired ratios) and
+  −45.3% retention across six open documents — one shared check graph
+  per document instead of two (the record
+  `lab/results/lsp-analysis-reuse.json`) — with the overlay-edit pin
+  proving an imported unit's diagnostics and hover tables refresh
+  without a server restart.
+
+- **the served-shape story states the per-flavor law everywhere the old
+  single shape survived** — `docs/hosts.md` documents the standalone
+  default (static wasm, own runtime, init once at import, the module
+  object at the default export with direct named exports beside
+  `load<Name>`, the marker carrying `shape: "standalone"`) with
+  `--shared` and `--both` as the flag-away flavors, its consumer
+  example matching the multihost harness's pinned program;
+  `docs/libraries.md` leads with the standalone import and moves
+  `load<Name>FromUrl` to the flavor where it is the default export;
+  and the site's twolibs card consumes both packages as the standalone
+  shapes they ship, the en and zh copy stating the same per-flavor
+  story (the lib-scaffold guide's pins move to the fences the
+  rewritten doc serves).
+
+- **the generated declarations' unnamed bare spellings leave — a
+  generated module's name is required** — every in-repo caller already
+  passes one (the manifest's module-name, else the output artifact's
+  basename), so the unnamed compatibility surface was dead weight:
+  `rhoTsNames` takes a required string and refuses an unnamed call with
+  the pointed message of its own, the declaration and glue options take
+  `moduleName` as a required property so the type checker proves every
+  caller names its module, the Module header line and the cross-module
+  naming-law line emit unconditionally in both declaration flavors and
+  in the glue, the `RhoError` import alias goes (it existed only for an
+  unnamed module's bare Err carrier to collide with the runtime
+  import's own name — the glue imports plain `RhoError` and constructs
+  it directly at the three trap-rethrow sites), and the provably-dead
+  empty-prefix sanitize branch goes with it (`rhoTsPrefix` never
+  returns empty). The suites' bare pins are rewritten to the named
+  shapes.
+
+- **the strength pass's per-site list rescans leave** — the IR passes'
+  last per-site rescan family: every DCE removal paid `indexOf` plus
+  `splice` over the whole body list, every processed loop scanned for
+  its position (and scanned again per register group), the domination
+  span's start walked the whole prefix, and every register prologue
+  landed by a splice whose memmove also made the driver re-visit placed
+  bodies. The cures: DCE victims mark-and-compact once per touched
+  list, the loop driver passes its walk index into processLoop, the
+  span start walks back bounded over the span the check legalizes (the
+  exact scan stays as the fallback), and prologues land by one rebuild
+  per touched list. The compspeed corpus's programs compile
+  byte-identical old vs new in the same process (24/24 entries,
+  gen/match-20000 alone 846,648 bytes) with RC balance verified on
+  every finished module; the rescan shapes' per-10x ratio falls from
+  13.8-17.1x into the linear band, and the pass's new 8000-loop ceiling
+  pin (the bound 500 ms) reads 136.4 ms cured where the pre-fix pass
+  measured 725.6 ms (the A/B record
+  `lab/results/strength-rescan-ab.json`).
 
 - **four compiler churn cures, each differential-verified byte-identical
   old vs new in the same process** — every artifact byte identical
