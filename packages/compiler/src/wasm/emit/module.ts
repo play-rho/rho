@@ -2035,8 +2035,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       // the pair (trapState / rho_trap) after the trap and before the
       // recovery entry, and no stale record survives into a clean call. The
       // boundary plumbing is not in the set. The trap law's entry recording
-      // follows the same set.
-      fn.name === "main" || fn.exported === true,
+      // follows the same set. A run shape that calls each entry exactly
+      // once and never re-enters after a trap — the CLI's worker pool —
+      // compiles the reset out (`trapRecordReset: false`, EmitOptions): the
+      // record's cells are global across the pool's shared memory, and a
+      // sibling instance's entry-start clear landing inside a trapped
+      // instance's fill-to-read window erases the record before its own
+      // host reads it. The fill sites are unchanged.
+      (fn.name === "main" || fn.exported === true) && opts?.trapRecordReset !== false,
       countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
       // The trap law's entry recording: `main` and every `pub fn` export —
       // the same instance-entry set the stack-budget and trace resets

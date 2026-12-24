@@ -56,6 +56,17 @@ const task = workerData as RunWorkerTask;
  * whose report names its own failure. An instance without a memory export
  * (a hand-built module) or a memory too small to hold the record answers
  * undefined, and the verdict carries the engine's raw trap text alone.
+ *
+ * The read completes because the pool's run compiles the export entries'
+ * trap-record reset out (the CLI's `trapRecordReset: false` shape): every
+ * instance here instantiates against the SAME shared memory, so the
+ * record's cells are global, and a sibling instance's entry-start clear —
+ * a plain kind-0 store whose landing point the scheduler picks — used to
+ * be able to erase this worker's fill in the window between its trap and
+ * this read, answering the bare engine text ("unreachable") for a checked
+ * failure. With the reset out, the record's only writers within the run
+ * are the fills themselves, so the read answers this worker's own record
+ * or nothing (a genuinely unchecked trap) — never a torn answer.
  */
 function readOwnTrapRecord(instance: WebAssembly.Instance): { kind: number; index: number; length: number; offset: number } | undefined {
   const memory = instance.exports["memory"];

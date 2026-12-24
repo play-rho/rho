@@ -1920,6 +1920,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   track the compiler's ABI version, and the module path must stay
   package-relative.
 
+- **A trapped worker's pool verdict could answer the engine's bare
+  fallback ("unreachable") instead of the worker's own located record**
+  (item 142). The pool's instances all instantiate against the SAME
+  shared memory, so the trap record's six cells are global, and every
+  export entry's prologue cleared the kind word at its door — a plain
+  store whose landing point the scheduler picks. Under peak load a
+  sibling instance's entry-start clear (main's or another worker's) could
+  land in the window between a trapped worker's record fill and its own
+  trap-time read: the read answered kind 0, the verdict carried no
+  record, and the report said `unreachable` where the fault and its
+  file:line:col belonged. The cure lives in the run shape: no pool
+  instance is ever re-entered after a trap (each entry is called exactly
+  once), so `rho run --workers` compiles the entries' reset out — the new
+  `EmitOptions.trapRecordReset` (default true, every other host's
+  recovery law unchanged) — which leaves the fills as the record's only
+  writers within the run and makes the trapped worker's read complete.
+  The read completes or the fallback is taken, never a torn answer; and
+  the verdict render never mixes the two — a record-carrying failure
+  renders its record's text (located like main's traps), the raw engine
+  text answers only a verdict that read nothing. The option rides the
+  compile cache's key with the rest of the build, so a `--workers` run
+  and a plain run of the same file are different entries (a pre-change
+  plain entry's bytes stay correct for plain runs). Pinned in the threads
+  suite: the two byte shapes (the reset store present on the default
+  build, absent under the pool shape, the fill present under both), and
+  the stress test — six serial rounds plus three waves of four
+  simultaneous CLI pools over the trapping proof — that fails only under
+  the torn read and holds under load.
+
 - **The component face dropped every camelCase-named export from the WIT
   world, and wrote the option discriminant in rho's own numbering where
   the canonical ABI spells none=0/some=1 — the two breaks the multi-host

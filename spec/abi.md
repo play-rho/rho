@@ -581,7 +581,18 @@ call after a trap starts with nothing pending and a host that reads the
 pair after the trap, before the recovery entry, sees exactly what the trap
 wrote. The boundary plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`,
 `rho_abi_free`, `rho_abi_reset`) is not in the entry set and leaves the
-record alone.
+record alone. A run shape that calls each entry exactly once per instance
+and never re-enters after a trap has no recovery entry to protect, and
+the clear turns into pure erase-hazard there: every instance of the
+threads tier instantiates against the SAME shared memory, so the record's
+cells are global, and a sibling instance's entry-start clear landing in
+the window between a trapped instance's fill and its own host's read
+erases the record before the host reads it. `rho run --workers` compiles
+the reset out for its run (`trapRecordReset: false` at the compiler's
+emit options), which leaves the fills as the record's only writers within
+the run — a trapped worker's own read then completes, or answers nothing
+for a genuinely unchecked trap, never a torn answer — while every other
+host's compile keeps the reset and the recovery law unchanged.
 
 **The entry context saves and restores per depth.** The instance-entry
 prologue's zeroing of the frame-budget counter (`g_stack`, chapter 3's
