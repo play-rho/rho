@@ -125,8 +125,8 @@ And the one that shapes the measured numbers, not the API:
    FIELDS of a parameter inside the terminal, so the callee's identity is
    interprocedural and stays indirect (lazy/loop 2.25 -> 2.14, the residue
    being load noise, module bytes identical).
-   HAS SINCE LANDED — the interprocedural half (item 98,
-   `src/devirt-inter.ts`, after the same-frame pass): per-call-site
+   The interprocedural half (`src/devirt-inter.ts`, after the same-frame
+   pass) takes that gap: per-call-site
    SPECIALIZATION rather than hidden parameters — the pass proves each
    direct call site's argument identities caller-side (the inliner has
    flattened the view's construction into the caller by then, so the same

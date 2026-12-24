@@ -1,4 +1,4 @@
-# stdedge8 — the std/library edge-coverage audit round (lane-stdedge8, base cf11af8c)
+# stdedge8 — the std/library edge-coverage audit round
 
 Audit method: every catalog package's pub surface (the `pub fn` list of each
 `packages/rho-libs/*/<unit>.rho` plus std's own units) crossed against the

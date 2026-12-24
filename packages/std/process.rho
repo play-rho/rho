@@ -1,6 +1,6 @@
 /// process — the program's own end and its host's stop: exit hands a
 /// status to the host, cancelled reads the host's interruption flag, and
-/// onInterrupt is the registration every host refuses by name today.
+/// onInterrupt is the registration every host refuses by name.
 /// Written in rho; the three host functions it reads ride the
 /// `rho_process` extern namespace (exit included — a std unit's
 /// extern arrives module-qualified, so the WASI `proc_exit` spelling
@@ -30,7 +30,7 @@
 ///   passes its own answer through the group's `cancelled` option. This is
 ///   the interruption that works in a page: nothing can stop a running
 ///   kernel from outside, so the loop's own poll is the stop.
-/// - `onInterrupt(f)`: refused by name on every host today, at the call —
+/// - `onInterrupt(f)`: refused by name on every host, at the call —
 ///   calling a rho handler back needs the core handler slot. The error
 ///   names the function and the alternative: poll `cancelled()` and end
 ///   with `exit(code)`.
@@ -108,7 +108,7 @@ extern "rho_process" fn procExitHost(code: i32);
 extern "rho_process" fn cancelPoll() -> i32;
 
 // The interrupt registration's handshake: a host that could dispatch a
-// handler would arm its listeners here and answer 0; every host today
+// handler would arm its listeners here and answer 0; every host
 // refuses by name instead (the error carries the alternative). Named only
 // inside onInterrupt, so dead-code elimination drops the import entirely
 // from programs that never call it.
@@ -133,8 +133,8 @@ pub fn cancelled() -> bool {
 
 /// Ask the host to call `f` when it interrupts this module — a signal on a
 /// process host, the page's own stop on a browser one. REFUSED BY NAME on
-/// every host today: no host can call a rho handler back yet (the core
-/// handler slot is still to come), so the call raises the host's refusal
+/// every host: no host can call a rho handler back, so the call raises
+/// the host's refusal
 /// naming this function and the alternative — poll `cancelled()`, end with
 /// `exit(code)`. The refusal surfaces as the module call's failure; the
 /// instance stays usable and no trap record is written.

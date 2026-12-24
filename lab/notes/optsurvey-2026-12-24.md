@@ -274,4 +274,4 @@ is exactly the right tool.
   `complexity-survey-2026-12-23.json`, `engine-startup.json` (engine-side
   startup sub-3 ms per kernel — the run-path fixed cost is compile, not
   instantiate), `stdalg.json`, and the notes listed in the header.
-- Tree: lane-optsurvey @ 05e43203 (master tip at fork).
+- Tree: 05e43203 (master tip at fork).

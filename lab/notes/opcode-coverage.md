@@ -1,7 +1,7 @@
-# opcode coverage: what the emitter writes now (item 96)
+# opcode coverage: what the emitter writes now
 
-The emitter's instruction vocabulary against the engines' offer, after
-item 96's landed shapes, with each family's state and the remainder's
+The emitter's instruction vocabulary against the engines' offer, with
+each family's state and the remainder's
 floor. The A/B record is `lab/results/opcodes.json`; the emit pins are
 `packages/compiler/test/instruction-coverage.test.ts` (bytes and runs),
 the scan pin re-record (`scan.test.ts`), and the atomic surface's driver
@@ -81,10 +81,10 @@ The auto-vectorizer widened where the loop's lane types say so:
 `Array[f64]` element loops map onto the `f64x2` windows (stride 2),
 `Array[i64]` loops onto the `i64x2` windows, and the Bytes wrap ops
 carry their exact `i8x16` lane map (the scalar byte op wraps at 8
-bits, and so does `i8x16.add/sub` per lane) for the day item 99's
-push-built length tracking lands — the Bytes candidates still refuse
+bits, and so does `i8x16.add/sub` per lane) for the day push-built
+length tracking lands — the Bytes candidates still refuse
 on that law, which is the widened pin's stated reason. The widened
-ops' remainder (the lane-simd96 landing): the shifts — scalar `<<`/
+ops' remainder (the widened-simd landing): the shifts — scalar `<<`/
 `>>` over i32 windows ride the `i32x4` shifts and over i64 windows
 the `i64x2` shifts, for a constant or a write-once-local count (the
 count is the lane instruction's scalar i32 operand; an i64 count slot

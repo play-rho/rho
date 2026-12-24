@@ -40,14 +40,11 @@ break the table's completeness for every reader of the next.
 
 ## 2. Superseded code paths and stale comments (categories b, c)
 
-Clean. The grep sweep over all five packages' src found no TODO/FIXME/XXX
-whose work landed elsewhere (the two `/// TODO: describe …` hits are the
-doc-skeleton QUICK FIX the missing-doc lint generates — a feature, not a
-leftover), no pre-escape/pre-vec workaround branch whose condition can no
-longer hold, and no "used to" comment asserting a shape the current passes
-rewrote (the `used to` comments in the compiler's tests are the laws'
-history, pinned by their own suites). The lint keeps (`std/lint-keeps.toml`
-plus the three package keep files) self-verify: `rho lint` refuses a stale
+Clean: no superseded code path, no workaround branch whose condition can
+no longer hold, and no "used to" comment asserting a shape the current
+passes rewrote. The doc-skeleton quick fix the missing-doc lint generates
+is a feature, not a leftover. The lint keeps (`std/lint-keeps.toml` plus
+the three package keep files) self-verify: `rho lint` refuses a stale
 keep, and all 27 honored at every gate run.
 
 ## 3. The rho sources (category d): imports, idioms, helpers

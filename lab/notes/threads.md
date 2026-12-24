@@ -1,6 +1,6 @@
 # Threads over shared memory: the probe matrix, the design laws, phase 1
 
-Todo item 20's Parallelism lever — "threads over SharedArrayBuffer with
+The parallelism lever — "threads over SharedArrayBuffer with
 atomics; data-parallel loops with a deterministic reduction order; RC
 values never cross a thread; worker pools from the glue" — lands in
 stages, and this note is the design document the follow-up lanes build
@@ -176,7 +176,7 @@ limitation here instead of paying bytes for it.
 
 ## Phase 2 — the data-parallel lane (landed)
 
-Todo item 20's second stage: the chunked map/reduce lane over phase 1's
+The data-parallel stage: the chunked map/reduce lane over phase 1's
 primitives, packaged as **std/parallel**. The design question the phase
 plan left open — library shape or a `par for` — closed the library way:
 the lane needs nothing from the compiler (no new primitive, no new
@@ -305,8 +305,8 @@ allocation-free, worker-safe:
   fresh load (parking on a value read after the decision can wait out the
   very event that answered it — the deadlock the ring's first draft
   documented). `wait64` itself rode in earlier with the rmw family
-  (item 96's change (4): `pollI64`/`AtomicI64.poll`, the wide cell
-  parking on the i64 word itself), so the wide park predates this phase.
+  (`pollI64`/`AtomicI64.poll` are the rmw family's wide members — the
+  wide cell parking on the i64 word itself), so the wide park predates this phase.
 - **The barrier** — `barrierInit(base, parties)` + `barrierWait(base,
   sense) -> fresh`: the reusable SENSE-REVERSING shape over three laid-out
   cells (count, sense, parties). The caller carries each round's answered

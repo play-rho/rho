@@ -1,8 +1,8 @@
-# Tail calls to the engine: the `tail-call` tier's codegen (todo 20)
+# Tail calls to the engine: the `tail-call` tier's codegen
 
-Todo item 20's Codegen row — "`return_call` where the engine has tail
-calls (the emitter emits none today)". What the row actually needed turned
-out to be narrower than it reads, because the pipeline already carries a
+The lever: "`return_call` where the engine has tail calls". The tier's
+actual need is narrower than it reads, because the pipeline already
+carries a
 complete LOOP rewrite for the qualifying shapes: the tail-recursion pass
 (`tailrec.ts`) turns self tail recursion into one `while` and qualified
 mutual components into the hidden `$tco` trampoline (both documented in

@@ -9,7 +9,7 @@ const printed = [];
 setWrite((text) => {
   printed.push(text);
 });
-// The lazy glue (item 104): the wrappers answer promises — the wasm
+// The lazy glue: the wrappers answer promises — the wasm
 // loads on the first wrapper used — so the probe awaits each call.
 const scaledResult = await scaled(3);
 const mainStatus = await main();

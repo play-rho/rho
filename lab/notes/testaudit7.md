@@ -1,4 +1,4 @@
-# testaudit7 — the coverage audit round (lane-diagaudit7, base aaab2e86)
+# testaudit7 — the coverage audit round
 
 Audit method: the diagnostics registry (packages/compiler/src/diagnostics.ts)
 walked code by code against what the suites actually pin — refusal, position,

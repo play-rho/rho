@@ -1,6 +1,6 @@
-# Function references: the probe, the verdict, the landed static-closure lever
+# Function references: the probe, the verdict, the static-closure lever
 
-Todo item 20's codegen row names two levers: "typed function references
+Two levers: "typed function references
 instead of integer table indices" and "non-capturing closures as plain
 function references". This lane probed both on the repo's two engines,
 recorded the verdicts fresh, landed the one lever the engines carry today —

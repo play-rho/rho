@@ -53,7 +53,7 @@
 /// loop, no intermediate array — and lands between the hand-rolled loop
 /// and the eager spelling. The remaining wall distance is the compiler's,
 /// not the view's: the loop's predicate and transform are direct
-/// named-fn calls and today's compiler inlines them into the body, while
+/// named-fn calls and the compiler inlines them into the body, while
 /// the view's stages are first-class fn VALUES held in struct fields,
 /// which are indirect calls — the view already holds the call count at
 /// the loop's own floor (one predicate, one transform per element, never

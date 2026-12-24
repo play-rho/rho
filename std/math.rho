@@ -3,13 +3,13 @@
 /// casts.
 ///
 /// THE TWO HALVES. The float functions below are the classic msun/fdlibm
-/// ports (the bulk of this file). Alongside them, since 1.3, the unit
-/// carries the SCALAR-INTEGER family the tree kept re-spelling by hand —
+/// ports (the bulk of this file). Alongside them the unit
+/// carries the SCALAR-INTEGER family —
 /// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
-/// each a two-line exact walk with its law stated at the fn (the survey
-/// that landed them counted private copies in graphics/color, graphics/design,
-/// graphics/image, graphics/geom and audio/audio before the one home existed); 1.4
-/// added `round`, the ties-AWAY-FROM-ZERO integer rounding the builtin
+/// each a two-line exact walk with its law stated at the fn (the private
+/// copies these spellings replace lived across graphics/color, graphics/design,
+/// graphics/image, graphics/geom and audio/audio). `round` is
+/// the ties-AWAY-FROM-ZERO integer rounding the builtin
 /// `nearest` (ties to EVEN) deliberately does not carry. THE
 /// METHOD SEAM: f64 and f32 receivers keep the language's own methods for
 /// these shapes (`x.abs()`, `a.min(b)`, the builtin float vocabulary);
@@ -2631,7 +2631,7 @@ pub fn sqrtRound(x: f64, m: RoundMode) -> f64 {
 /// the mode's law, then saturated exactly like the `as` cast's
 /// trunc_sat (NaN answers 0, past either bound the bound). `Zero` is the
 /// `as` cast itself for every in-range x; `NearEven` is the
-/// `x.nearest()`-then-cast shape the language spells by hand today.
+/// `x.nearest()`-then-cast shape spelled by hand.
 ///
 /// # Example
 ///

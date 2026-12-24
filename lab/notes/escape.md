@@ -1,4 +1,4 @@
-# Escape promotion: the stack-allocation half of item 20's Allocation-and-RC row, landed
+# Escape promotion: the stack-allocation half of the allocation-and-RC lever
 
 The prototype lane's note (`lab/notes/escape-analysis.md`) carried two halves:
 the borrow-sandwich pass (landed, `rcborrow.ts`) and a design for stack

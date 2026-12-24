@@ -1,7 +1,7 @@
 # Function-size budgets for tier-up: the per-engine answers
 
-Todo item 20's Codegen row names "per-engine function-size budgets for
-tier-up" and this lane was scoped measurement-first: probe whether a wasm
+The lever: per-engine function-size budgets for
+tier-up. This lane was scoped measurement-first: probe whether a wasm
 function's SIZE changes when (or whether) the engine tiers it up, decide
 from the numbers whether an emitter-side lever is justified, and land the
 record either way. The record landed:

@@ -1,4 +1,4 @@
-# testaudit6 — the coverage audit round (lane-testaudit6, base 9de5d4ad)
+# testaudit6 — the coverage audit round
 
 Audit method: every diagnostics code's negative/positive pin, the std units'
 API drivers against the classic edge grid, the CLI's flag refusals against

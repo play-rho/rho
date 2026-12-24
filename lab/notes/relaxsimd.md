@@ -1,6 +1,6 @@
-# The relaxed-SIMD tier: the determinism probe (todo 20, Codegen row)
+# The relaxed-SIMD tier: the determinism probe
 
-Todo item 20's Codegen row — "the relaxed-SIMD tier" — carries its own
+The relaxed-SIMD tier carries its own
 warning: "relaxed SIMD as a default — trades a pillar for speed." The
 pillar is determinism: the relaxed instructions leave
 implementation-defined results where the core SIMD proposal pins them, so

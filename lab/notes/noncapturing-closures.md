@@ -99,8 +99,8 @@ Reading the residuals: LOOP's whole gap was the churn (the dispatch was
 already a direct call), and it is gone. SORT's and ARG's remaining ~0.4-1.5
 ns/call is the indirect dispatch itself — the env+12 slot load plus the
 signature-checked `call_indirect` standing in front of a body the engine
-can no longer see through. That residual is exactly what item 20's
-funcrefs/typed-function-references emitter lane removes; the lowering alone
+can no longer see through. That residual is exactly what the
+funcrefs/typed-function-references emitter removes; the lowering alone
 cannot (a fn value's dynamic target is genuinely unknown at those sites —
 the ABI has one table and one object shape).
 
