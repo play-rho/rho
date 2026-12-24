@@ -109,7 +109,7 @@ const CONSUMER_MAIN = [
 function buildAndStageDep(dir) {
   const dep = join(dir, "dep");
   writeDepSources(dep);
-  const build = rhoIn(dep, "build", "--lib");
+  const build = rhoIn(dep, "build", "--lib", "--shared");
   assert.equal(build.status, 0, `the dep's --lib build failed:\n${build.stderr}`);
   const staged = join(dir, "packages", "image");
   mkdirSync(staged, { recursive: true });
@@ -326,7 +326,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
           `[package]\nname = "dep"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[lib.instantiate]\n"${instantiate}" = true\n`,
         );
         writeFileSync(join(pkg, "src", "main.rho"), source);
-        return rhoIn(pkg, "build", "--lib");
+        return rhoIn(pkg, "build", "--lib", "--shared");
       };
       const generic = "pub fn dup[T](x: T) -> T {\n  x\n}\n";
       // The bare item name is not an instantiation spelling.
@@ -357,7 +357,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
         '[package]\nname = "dep"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[lib.instantiate]\n"pick[Map[i32, i32]]" = true\n',
       );
       writeFileSync(join(pkg, "src", "main.rho"), "pub fn pick[T](x: T) -> T {\n  x\n}\n");
-      const build = rhoIn(pkg, "build", "--lib");
+      const build = rhoIn(pkg, "build", "--lib", "--shared");
       assert.notEqual(build.status, 0, "a door over a table refuses");
       assert.match(build.stderr, /E0243/);
       assert.match(
@@ -390,7 +390,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
         '[package]\nname = "wide"\nversion = "0.1.0"\nentry = "src/wide.rho"\n',
       );
       writeFileSync(join(dep, "src", "wide.rho"), lines.join("\n") + "\n");
-      const depBuild = rhoIn(dep, "build", "--lib");
+      const depBuild = rhoIn(dep, "build", "--lib", "--shared");
       assert.equal(depBuild.status, 0, `the wide dep's --lib build failed:\n${depBuild.stderr}`);
 
       // The consumer reaches exactly two of the forty: one scalar, one
@@ -767,8 +767,8 @@ describe("several entry modules over one core instance", () => {
       // cannot move, the refusal is the honest overlap law.
       const alphaSrc = writeEntrySources(dir, "alpha", "alpha-mark-padding-padding");
       const betaSrc = writeEntrySources(dir, "beta", "beta-mark-more-padding-padding");
-      assert.equal(rhoIn(alphaSrc, "build", "--lib").status, 0);
-      assert.equal(rhoIn(betaSrc, "build", "--lib").status, 0);
+      assert.equal(rhoIn(alphaSrc, "build", "--lib", "--shared").status, 0);
+      assert.equal(rhoIn(betaSrc, "build", "--lib", "--shared").status, 0);
       const stage = (built, name) => {
         const staged = join(dir, "app", "packages", name);
         mkdirSync(staged, { recursive: true });

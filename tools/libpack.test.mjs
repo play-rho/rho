@@ -1,20 +1,28 @@
 /**
  * The packaged-library proofs — the publish path a TypeScript app sees,
- * with no workspace path anywhere in the consumer story:
+ * with no workspace path anywhere in the consumer story. The shape under
+ * proof here is the DYNAMIC one (`rho build --lib --shared`): a module
+ * importing the shared rho.core surface, a loader that instantiates against
+ * a PROVIDED core instance, an undeclared-runtime tarball whose core the
+ * app provisions. The default standalone shape (the self-contained npm
+ * package: no core, direct named exports, the machinery carried in the
+ * file) is the isolated consumer gate's proof — tools/libstandalone.test.mjs,
+ * which installs one tarball into a bare system-temp prefix with nothing
+ * above it.
  *
  * A. Two rho libraries (`geomlib`, `strlib`), each built with `rho build
- *    --lib`, packed with `npm pack`, and installed together: one strict
- *    TypeScript program imports BOTH by bare specifier, `tsc --strict`
- *    accepts it (every generated name carries its module's prefix, so the
- *    two modules' types never collide), Node runs it, and values cross
- *    from one wasm module into the other; a deliberately mis-typed call is
- *    refused. The mis-typed twin is the proof the acceptance is the type
- *    system's, not Node's tolerance. A `--lib` package is the DYNAMIC
- *    shape: each loader takes a core instance (a core provider build's
- *    exports object), and each library instantiates against its own — two
- *    loads, two shared heaps, one per library.
+ *    --lib --shared`, packed with `npm pack`, and installed together: one
+ *    strict TypeScript program imports BOTH by bare specifier, `tsc
+ *    --strict` accepts it (every generated name carries its module's
+ *    prefix, so the two modules' types never collide), Node runs it, and
+ *    values cross from one wasm module into the other; a deliberately
+ *    mis-typed call is refused. The mis-typed twin is the proof the
+ *    acceptance is the type system's, not Node's tolerance. Each loader
+ *    takes a core instance (a core provider build's exports object), and
+ *    each library instantiates against its own — two loads, two shared
+ *    heaps, one per library.
  *
- * C. The publish.test.mjs isolated-prefix law: one packed tarball installs
+ * B. The publish.test.mjs isolated-prefix law: one packed tarball installs
  *    into a bare prefix with npm and the glue instantiates the module from
  *    that install — the tarball alone is the package; no repo, no
  *    checkout, no NODE_PATH.
@@ -85,13 +93,13 @@ const STRLIB = [
   "",
 ].join("\n");
 
-/** Build one library with the real CLI and pack its artifact set. */
+/** Build one dynamic-shape library with the real CLI and pack its artifact set. */
 function buildAndPack(dir, name, source) {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
   writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);
   writeFileSync(join(project, "src", "main.rho"), source);
-  const run = spawnSync(process.execPath, [CLI, "build", "--lib", "--out", "dist"], {
+  const run = spawnSync(process.execPath, [CLI, "build", "--lib", "--shared", "--out", "dist"], {
     cwd: project,
     encoding: "utf8",
   });

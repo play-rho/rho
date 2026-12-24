@@ -189,14 +189,21 @@ project zip `rho package` writes, and the flow is:
 A *binary* distribution (a compiled `*.wasm` and its `rho_abi` section — no
 intermediate form ships) is the library artifact set's runbook:
 `rho build --lib` writes the module, the declarations, the `abi.json` and
-the generated glue; the artifact set's proof is the `consumer` gate
-(`node --test tools/libpack.test.mjs`) — two sets packed and installed
-together, accepted by `tsc --strict`, run by Node with values crossing both
-boundaries. Today `--lib` is the dynamic-core shape and its loader requires
-`options.core`; the self-contained default npm package, the published core
-runtime/shared shape, the isolated fresh-directory consumer gate and the
-third-party library publishing runbook are the planned work in `todo.md`
-items 133–137, not current guarantees.
+the generated glue as a standalone, self-contained npm package — the static
+module, a glue that carries its runtime machinery in the file and
+initializes the sibling wasm once at import, direct named exports over the
+module object default, and a complete package.json from the `[package]`
+table. `--shared` keeps the dynamic-core shape: the module imports the
+shared `rho.core` surface and its loader instantiates against a core
+instance the app provides (`load<Name>({ core })`). The artifact sets'
+proofs are the consumer gates: `node --test tools/libstandalone.test.mjs`
+installs one standalone tarball into a bare system-temp prefix (no repo, no
+`NODE_PATH`, nothing above it) and runs the strict-TypeScript, Node,
+esbuild-browser and esbuild-worker legs; `node --test tools/libpack.test.mjs`
+packs and installs two `--shared` sets together, accepted by `tsc --strict`,
+run by Node with values crossing both boundaries. What remains planned: the
+published core runtime package that provisions the shared shape's core
+automatically, and the third-party library publishing runbook.
 
 The *component* distribution is the third artifact set: `rho build
 --component` (or `[build] component = true`) writes the component pair —
