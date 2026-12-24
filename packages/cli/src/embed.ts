@@ -57,23 +57,30 @@ import type {
   ProjectOptions,
   RhoAbiValueType,
 } from "@play-rho/compiler";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR } from "@play-rho/compiler/constants";
 import {
-  compileProject,
   formatDiagnostic,
   locateDiagnostic,
-  RHO_ABI_MAJOR,
-  RHO_ABI_MINOR,
   readRhoAbi,
   rhoTsNames,
   rhoValueTsType,
   tsParamName,
   walkDeclarableMethods,
-} from "@play-rho/compiler";
+} from "@play-rho/compiler/host";
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueDebugCarry, GlueResultSpec, GlueViewSpec, ModuleImport } from "./glue.js";
-import { rhoCachedProjectCompile } from "./cache.js";
+import { rhoCacheLookup, rhoCachedProjectCompile } from "./cache.js";
 import { enabledUnitFeaturesOf, findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
+
+// The declaration pass compiles only when its cache lookup misses; the
+// compiler's pipeline (the main entry's graph) loads on that miss alone.
+let compileProject: (typeof import("@play-rho/compiler"))["compileProject"] | undefined;
+
+/** Load the compile pipeline once; later calls answer the same module. */
+async function loadCompiler(): Promise<void> {
+  compileProject ??= (await import("@play-rho/compiler")).compileProject;
+}
 import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
 import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
@@ -1127,7 +1134,7 @@ export interface StandaloneDeclarationsOptions {
  * root gets its declarations before anything imports it, so a fresh
  * checkout type-checks before the first build.
  */
-export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclarationsOptions): void {
+export async function writeStandaloneDeclarations(file: string, opts: StandaloneDeclarationsOptions): Promise<void> {
   let context;
   try {
     context = rhoHostContextForFile(file, {
@@ -1151,32 +1158,42 @@ export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclar
     }
   })();
   if (source === undefined) return;
+  const cacheOptions = {
+    file,
+    source,
+    manifestPath: context.manifestPath,
+    manifestText: manifestTextOf(context.manifestPath),
+    mode: opts.mode,
+    build: context.projectOptions.build,
+    stdDisabled: opts.std === false || context.stdRefusal !== undefined,
+  };
   let outcome: ReturnType<typeof rhoCachedProjectCompile>;
   try {
-    outcome = rhoCachedProjectCompile({
-      file,
-      source,
-      manifestPath: context.manifestPath,
-      manifestText: manifestTextOf(context.manifestPath),
-      mode: opts.mode,
-      build: context.projectOptions.build,
-      stdDisabled: opts.std === false || context.stdRefusal !== undefined,
-      compile: () => {
-        const project = compileProject(source, {
-          path: file,
-          resolve:
-            opts.std === false || context.stdRefusal !== undefined
-              ? refusingStdResolver(context.stdRefusal ?? opts.stdSetting, rhoDiskResolver())
-              : rhoDiskResolver(),
-          ...context.projectOptions,
-        });
-        return {
-          ok: project.result.ok && project.result.wasm !== undefined,
-          wasm: project.result.wasm,
-          modules: project.modules,
-        };
-      },
-    });
+    // Lookup first: a hit answers the stored bytes without the compile
+    // pipeline ever loading. A miss loads the pipeline, then records the
+    // compile through the same key law as before.
+    const hit = rhoCacheLookup(cacheOptions);
+    if (hit === null) await loadCompiler();
+    outcome =
+      hit ??
+      rhoCachedProjectCompile({
+        ...cacheOptions,
+        compile: () => {
+          const project = compileProject!(source, {
+            path: file,
+            resolve:
+              opts.std === false || context.stdRefusal !== undefined
+                ? refusingStdResolver(context.stdRefusal ?? opts.stdSetting, rhoDiskResolver())
+                : rhoDiskResolver(),
+            ...context.projectOptions,
+          });
+          return {
+            ok: project.result.ok && project.result.wasm !== undefined,
+            wasm: project.result.wasm,
+            modules: project.modules,
+          };
+        },
+      });
   } catch {
     // A file whose compile refuses outright (a std import under the
     // removal, a resolver answer that throws) gets no declarations here —

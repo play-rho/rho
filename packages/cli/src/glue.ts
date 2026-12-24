@@ -187,30 +187,14 @@
  * glue.
  */
 
+// Glue generation reads the ABI's shapes and the module's memory-layout
+// scalars only — the compiler's light `constants` and `host` entries — so
+// loading the glue (and the embed pass that pulls it in) never loads the
+// compile pipeline.
 import {
-  ABI_VALUE_KIND_CODES,
-  CORE_VERSION_EXPORT,
-  DYNAMIC_POOL_BASE,
-  INTERRUPT_REFUSAL_MESSAGE,
-  RHO_CORE_MODULE,
-  isArrayValue,
-  isCollectionValue,
-  isObjectValue,
-  invokeSlotWidth,
-  RHO_ARRAY_TS_TYPES,
-  RHO_SCALAR_TS_TYPES,
-  readRhoAbi,
-  readSharedMemoryImport,
-  rhoTsNames,
-  wasmFeatureProbe,
-  rhoValueTsType,
-  tsParamName,
-  TS_IDENTIFIER,
-  TS_RESERVED,
-  OPTIONAL_TABLE_EXPORT,
-  walkDeclarableMethods,
   ALLOC_LOG_ENTRY_SIZE,
   ALLOC_LOG_STATE_ADDR,
+  DYNAMIC_POOL_BASE,
   TRACE_ENTRY_BYTES,
   TRACE_STACK_BASE,
   TRACE_STACK_COUNT,
@@ -229,13 +213,37 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
-  type RhoAbi,
-  type RhoAbiArrayKind,
-  type RhoAbiExport,
-  type RhoAbiImport,
-  type RhoAbiValueType,
-  type RhoTsNames,
-  type ParamDefault,
+} from "@play-rho/compiler/constants";
+import {
+  ABI_VALUE_KIND_CODES,
+  CORE_VERSION_EXPORT,
+  INTERRUPT_REFUSAL_MESSAGE,
+  OPTIONAL_TABLE_EXPORT,
+  RHO_ARRAY_TS_TYPES,
+  RHO_CORE_MODULE,
+  RHO_SCALAR_TS_TYPES,
+  TS_IDENTIFIER,
+  TS_RESERVED,
+  isArrayValue,
+  invokeSlotWidth,
+  isCollectionValue,
+  isObjectValue,
+  readRhoAbi,
+  readSharedMemoryImport,
+  rhoTsNames,
+  rhoValueTsType,
+  tsParamName,
+  walkDeclarableMethods,
+  wasmFeatureProbe,
+} from "@play-rho/compiler/host";
+import type {
+  RhoAbi,
+  RhoAbiArrayKind,
+  RhoAbiExport,
+  RhoAbiImport,
+  RhoAbiValueType,
+  RhoTsNames,
+  ParamDefault,
 } from "@play-rho/compiler";
 import { BYTE_VIEW_EXPECTED } from "@play-rho/runtime";
 
