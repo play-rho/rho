@@ -833,6 +833,63 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // TAILCALL probes: the tail-call tier's claims through the real pipeline.
+  // "TAILCALL <source>" compiles with the tier declared — build.features =
+  // ["tail-call"] — then the same result/stdout/leak checks the other
+  // probes keep, plus the tier's own shape: the rho_abi section must
+  // record the tier. The recording is per byte (the emitted code must
+  // carry a return_call — a declared build whose site never fired stays
+  // baseline and records nothing), so a probe whose tail shape stopped
+  // firing is a red here, never a silently baseline module.
+  if (src.startsWith("TAILCALL ")) {
+    const pc = compileProject(src.slice("TAILCALL ".length), {
+      path: join(claimDir, "tailcall-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      build: { features: ["tail-call"] },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    const tcAbi = readRhoAbi(pc.result.wasm.slice());
+    if (tcAbi === undefined || !tcAbi.features.includes("tail-call")) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — the rho_abi section records no tail-call tier (no return_call byte was emitted)");
+      continue;
+    }
+    try {
+      let pout = "";
+      const inst = await instantiateRho(pc.result.wasm.slice(), (chunk, fd) => {
+        if (fd === 1) pout += chunk;
+      });
+      const pret = inst.exports.main();
+      const plive = inst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // MODCONST probes: the module-constant claim through the real multi-file
   // pipeline. "MODCONST <main-source>" compiles the source importing an
   // inline module that declares `pub const SCALE` and uses it unqualified —

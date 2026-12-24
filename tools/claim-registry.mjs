@@ -45,6 +45,9 @@ import { aliastgt } from "./claims/aliastgt.mjs";
 import { stdPlatform } from "./claims/std-platform.mjs";
 import { dynamic } from "./claims/dynamic.mjs";
 import { libshared } from "./claims/libshared.mjs";
+import { comptime } from "./claims/comptime.mjs";
+import { tailrec } from "./claims/tailrec.mjs";
+import { formatspec } from "./claims/formatspec.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -115,5 +118,8 @@ export const P = [
   ...aliastgt,
   ...dynamic,
   ...libshared,
+  ...comptime,
+  ...tailrec,
+  ...formatspec,
 ];
 

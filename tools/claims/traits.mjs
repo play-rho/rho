@@ -386,6 +386,18 @@ fn main() -> i32 {
   // nor turns it into an exit — the record stays the bounds check's own.
   ["defer/trap-still-traps", 'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  defer xs.push(99);\n  let mut i = 0;\n  while i < 5 {\n    xs.get(i);\n    i += 1;\n  }\n  return 0;\n}\n', "TRAP-OOB", [1, 1]],
   ["defer/eval-at-defer", 'struct Log {\n  lines: Array[string],\n}\nfn captured(mut log: Log) -> i32 {\n  let mut word = "kept";\n  defer log.lines.push(word);\n  word = "changed";\n  word.len()\n}\nfn main() -> i32 {\n  let mut log = Log { lines: Array.new() };\n  let len = captured(log);\n  if len != 7 {\n    return 0;\n  }\n  if log.lines.len() != 1 || log.lines.get(0) != "kept" {\n    return 0;\n  }\n  9\n}\n', "", 9],
+  // The form refusal: only a call and an assignment are actions the
+  // block's exits can replay — a `let` (or any non-call statement) has
+  // nothing to replay and refuses with the form law's voice.
+  ["defer/let-stmt-reject", 'fn main() -> i32 {\n  defer let x = 1;\n  return 0;\n}\n', "DIAG", { message: "a defer carries a call or an assignment — its action runs at every exit of the enclosing block; a bare expression has nothing to replay" }],
+  // The defaults refusal: a call whose trailing parameters come from
+  // defaults would evaluate those defaults at the exits, not at the
+  // defer — write them out at the defer.
+  ["defer/default-args-reject", 'fn g(a: i32, b: i32 = 5) -> i32 {\n  a + b\n}\nfn main() -> i32 {\n  defer g(1);\n  return 0;\n}\n', "DIAG", { message: "a deferred call carries every argument explicitly — trailing parameters answered by defaults would evaluate those defaults at the exits, not at the defer" }],
+  // The shadow refusal: a later binding in the same block may not shadow
+  // the name a deferred assignment writes — the write lands at the
+  // exits, where the shadow would swallow it.
+  ["defer/shadow-assign-reject", 'fn main() -> i32 {\n  let mut count = 0;\n  defer count = 9;\n  let count = 5;\n  return 0;\n}\n', "DIAG", { message: "which a deferred assignment in this block writes — the defer's write lands at the block's exits, where this shadow would swallow it" }],
   ["drop/redeclare-refused", 'trait Drop {\n  fn drop(mut self);\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared" }],
   // A mutating requirement keeps the trait-object form: the vtable's thunk
   // takes the box as a borrowed view, the drop hook runs at the box's own

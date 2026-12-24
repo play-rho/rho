@@ -376,6 +376,74 @@ fn main() -> i32 {
   probe()
 }
 `, "", 0],
+  // The width matrix as a claim (a single-threaded run's cells live in the
+  // region exactly as a pool run's would, which is what lets the
+  // primitives drive here): a narrow store TRUNCATES its i32 operand to
+  // the byte or half it writes and a narrow load ZERO-EXTENDS the answer
+  // (0x1FF stored reads 255, 0x1FFFF stored reads 65535); the 32-bit rmw
+  // family answers the OLD value each step (add, sub, and, or, xor, xchg)
+  // and the 64-bit family answers wide the same way.
+  ["threads/atomic-width-matrix", "THREADS " + `import "std/atomic";
+
+#[cfg(threads)]
+fn probe() -> i32 {
+  let base = atomic.regionBase();
+  atomic.storeI8(base + 0, 0x1FF);
+  let b = atomic.loadI8(base + 0);
+  atomic.storeI16(base + 2, 0x1FFFF);
+  let h = atomic.loadI16(base + 2);
+  atomic.storeI32(base + 4, 10);
+  let a1 = atomic.addI32(base + 4, 5);
+  let a2 = atomic.subI32(base + 4, 3);
+  let a3 = atomic.andI32(base + 4, 0xF);
+  let a4 = atomic.orI32(base + 4, 0x10);
+  let a5 = atomic.xorI32(base + 4, 0x1);
+  let a6 = atomic.xchgI32(base + 4, 99);
+  let a7 = atomic.loadI32(base + 4);
+  atomic.storeI64(base + 8, 1000i64);
+  let w1 = atomic.addI64(base + 8, 33i64);
+  let w2 = atomic.xchgI64(base + 8, 7i64);
+  let w3 = atomic.loadI64(base + 8);
+  let mut score = 0;
+  if b == 255 { score += 1; }
+  if h == 65535 { score += 2; }
+  if a1 == 10 && a2 == 15 && a3 == 12 && a4 == 12 && a5 == 28 && a6 == 29 && a7 == 99 {
+    score += 4;
+  }
+  if w1 == 1000i64 && w2 == 1033i64 && w3 == 7i64 {
+    score += 8;
+  }
+  return score;
+}
+
+fn main() -> i32 {
+  probe()
+}
+`, "", 15],
+  // The cas law: a compare-exchange CLAIMS exactly once — the hit answers
+  // the old value and moves the cell, the retry with the stale expected
+  // answers the moved value and leaves the cell alone, in both widths.
+  ["threads/cas-claims-once", "THREADS " + `import "std/atomic";
+
+#[cfg(threads)]
+fn probe() -> i32 {
+  let base = atomic.regionBase();
+  atomic.storeI32(base + 0, 41);
+  let hit = atomic.casI32(base + 0, 41, 77);
+  let miss = atomic.casI32(base + 0, 41, 5);
+  let now = atomic.loadI32(base + 0);
+  atomic.storeI64(base + 8, 9i64);
+  let wHit = atomic.casI64(base + 8, 9i64, 11i64);
+  let wMiss = atomic.casI64(base + 8, 9i64, 13i64);
+  let wNow = atomic.loadI64(base + 8);
+  let ok = hit == 41 && miss == 77 && now == 77 && wHit == 9i64 && wMiss == 11i64 && wNow == 11i64;
+  return if ok { 3 } else { 1 };
+}
+
+fn main() -> i32 {
+  probe()
+}
+`, "", 3],
   ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "graphics/geom";
 import "graphics/image";
 import "graphics/svg";
