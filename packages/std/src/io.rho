@@ -235,10 +235,7 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
   let mut one = buffer(1);
   let mut sawAny = false;
   while true {
-    let n = match r.read(one) {
-      Result.Ok(n) => n,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let n = r.read(one)?;
     if n == 0 {
       break;
     }
@@ -255,10 +252,7 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
     if b == 13 {
       // A carriage return: the line ends here only if a newline follows —
       // read the next byte before deciding what the '\r' was.
-      let n2 = match r.read(one) {
-        Result.Ok(n2) => n2,
-        Result.Err(e) => return Result.Err(e),
-      };
+      let n2 = r.read(one)?;
       if n2 == 0 {
         out.push(13);
         break;
@@ -323,10 +317,7 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
   let mut out = Bytes.new();
   let mut chunk = buffer(8192);
   while true {
-    let n = match r.read(chunk) {
-      Result.Ok(n) => n,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let n = r.read(chunk)?;
     if n == 0 {
       return Result.Ok(out);
     }
@@ -370,19 +361,13 @@ pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> R
     if want <= 0 {
       return Result.Ok(total);
     }
-    let n = match src.read(chunk) {
-      Result.Ok(n) => n,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let n = src.read(chunk)?;
     if n == 0 {
       return Result.Ok(total);
     }
     let mut piece = sliceOf(chunk, 0, n);
     while piece.len() > 0 {
-      let took = match dst.write(piece) {
-        Result.Ok(t) => t,
-        Result.Err(e) => return Result.Err(e),
-      };
+      let took = dst.write(piece)?;
       if took == 0 {
         return Result.Err(IoError.Io(total as i32));
       }
@@ -400,10 +385,7 @@ pub fn writeAll[W: Writer](mut w: W, buf: Bytes) -> Result[unit, IoError] {
   let mut at = 0;
   while at < buf.len() {
     let piece = sliceOf(buf, at, buf.len() - at);
-    let took = match w.write(piece) {
-      Result.Ok(t) => t,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let took = w.write(piece)?;
     if took == 0 {
       return Result.Err(IoError.Io(at));
     }
@@ -514,10 +496,7 @@ pub fn bufReader(r: dyn Reader) -> dyn Reader {
 impl Reader for BufReader {
   fn read(mut self, mut out: Bytes) -> Result[i32, IoError] {
     if self.pos >= self.fill {
-      let n = match self.inner.read(self.buf) {
-        Result.Ok(n) => n,
-        Result.Err(e) => return Result.Err(e),
-      };
+      let n = self.inner.read(self.buf)?;
       if n == 0 {
         return Result.Ok(0);
       }
@@ -566,10 +545,7 @@ impl BufWriter {
     let mut at = 0;
     while at < self.buf.len() {
       let piece = sliceOf(self.buf, at, self.buf.len() - at);
-      let took = match self.inner.write(piece) {
-        Result.Ok(t) => t,
-        Result.Err(e) => return Result.Err(e),
-      };
+      let took = self.inner.write(piece)?;
       if took == 0 {
         return Result.Err(IoError.Io(at));
       }
@@ -615,10 +591,7 @@ impl Reader for LimitReader {
     if self.left <= 0 {
       return Result.Ok(0);
     }
-    let n = match self.inner.read(buf) {
-      Result.Ok(n) => n,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let n = self.inner.read(buf)?;
     if n > self.left {
       let take = self.left as i32;
       self.left = 0;
@@ -653,10 +626,7 @@ impl CountingReader {
 /// The pass-through: every answered read adds its count to the meter.
 impl Reader for CountingReader {
   fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
-    let n = match self.inner.read(buf) {
-      Result.Ok(n) => n,
-      Result.Err(e) => return Result.Err(e),
-    };
+    let n = self.inner.read(buf)?;
     self.n += n;
     Result.Ok(n)
   }
@@ -677,17 +647,11 @@ pub fn multiWriter(sinks: Array[dyn Writer]) -> MultiWriter {
 /// the fan-out and is the answer.
 impl Writer for MultiWriter {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    let mut i = 0;
-    while i < self.sinks.len() {
-      let mut w = self.sinks[i];
-      let took = match w.write(buf) {
-        Result.Ok(t) => t,
-        Result.Err(e) => return Result.Err(e),
-      };
+    for mut w in self.sinks {
+      let took = w.write(buf)?;
       if took < buf.len() {
         return Result.Ok(took);
       }
-      i += 1;
     }
     Result.Ok(buf.len())
   }

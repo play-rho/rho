@@ -769,10 +769,8 @@ fn bumpDecimal(head: string) -> string {
   }
   let cs = head.chars();
   let mut out: Array[char] = Array.new();
-  let mut i = 0;
-  while i < cs.len() {
-    out.push(cs[i]);
-    i += 1;
+  for c in cs {
+    out.push(c);
   }
   let mut j = out.len();
   let mut carry = true;
@@ -789,10 +787,8 @@ fn bumpDecimal(head: string) -> string {
   if carry {
     r += "1";
   }
-  i = 0;
-  while i < out.len() {
-    r += out[i] as string;
-    i += 1;
+  for c in out {
+    r += c as string;
   }
   r
 }

@@ -211,7 +211,7 @@ fn main() -> i32 {
         }
         px += 1;
       }
-      line = line + ch;
+      line += ch;
       col += 1;
     }
     println(line);
