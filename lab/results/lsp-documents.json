@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64",
+    "cores": 12,
+    "load_1m_start": 140.6,
+    "load_1m_end": 140.6
+  },
+  "method": "K open documents of one project are opened on fresh real servers (worker analysis on) per interleaved round; the gc'd heap they retain is the documents' analysis states, and the open-to-settled wall pairs with the other leg's. Legs: master's whole server (handlers, analysis job, worker — git show, transpiled beside the built dist with the old handlers' imports re-pointed at the old files) against the built server. The graphs themselves are per root by construction — the checker's merged program is the root's own items plus its import closure — so the sharing the new leg adds is below the graph: each state is cut to the query surface, and a state arriving over the thread boundary routes its served text through a session intern table, so the closure's sources are retained once instead of K times (inline mode already shared them through the disk read cache). Fixture: 6 roots importing std/json + std/text + std/toml + std/iter + std/math + util.rho (the 31-file closure). The fingerprint check pins the legs to equal published diagnostics per document before and during the measurement; medians over the interleaved rounds are the numbers.",
+  "fixture": "tmp project: 6 roots + util.rho over the 31-file std closure",
+  "document_count": 6,
+  "retained_old_bytes": 107443768,
+  "retained_new_bytes": 101875280,
+  "retained_delta_pct": -5.18,
+  "retained_old_per_doc_bytes": 17907295,
+  "retained_new_per_doc_bytes": 16979213,
+  "open_settle_old_median_ms": 3033.6,
+  "open_settle_new_median_ms": 2503.7,
+  "open_settle_median_pair_ratio": 0.721,
+  "retained_samples_old": [
+    107279128,
+    107425280,
+    107443768,
+    107492712,
+    107495280
+  ],
+  "retained_samples_new": [
+    101758272,
+    101813320,
+    101875280,
+    101893296,
+    101926392
+  ],
+  "verdict": "6 open documents of one project retain 5.31 MiB less (-5.18%), 102 -> 97 MiB: the served sources are interned across the K states (the closure's ~0.9 MB of text held once, not 6 times) and each state is cut to the query surface. The remaining mass is the graphs themselves — per root by construction, the merged program's AST and node-keyed tables, which the queries genuinely read; sharing those across roots would change query answers, so it stays a stated gap at the document store. The open-to-settled wall moves to 0.721x the old (median paired ratio)."
+}

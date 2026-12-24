@@ -1913,6 +1913,80 @@
     ]
    },
    "note": "the pack writer's CRC-32 table cure A/B (the checksum ran the per-byte bit loop, eight shift/xor iterations per data byte; the cure builds the 256-entry table once at module init \u2014 the entries the same recurrence, so the checksum is unchanged): createZip over the ~12 MiB corpus (edge sizes 0..65537, multi-MB random and text payloads, the shipped artifact's own bytes) reads 739.0 -> 35.7 ms at the min of 30 interleaved rounds (20.7x, medians 1069.5 -> 144.3), and the whole 'rho package' spawn over a generated 4096 KiB-source project reads 719.0 -> 644.4 ms at the min of 10 interleaved pairs (0.896 \u2014 the spawn carries the pipeline load and the compile, so the unit leg is the lever's own measure). The identity gates run before any timing counts: the corpus archive byte-identical across the sides, the shipped artifact's entries re-zipped byte-identically, CRC-32('123456789') = 0xcbf43926 and CRC-32('') = 0 read out of the new archive. The committed session ran at 1-minute load 121-151 on 12 cores with parallel lanes running, so the absolute walls are provisional and the interleaved ratios are the claim. The era snapshot is a build artifact outside the tree, re-creatable from the base commit per the harness header recipe"
-  }
+  },
+  {
+  "record": "lsp-worker-universe.json",
+  "kind": "ab-eras",
+  "harness": "lab/lsp-worker-universe-ab.mjs",
+  "retake": {
+   "command": [
+    "node",
+    "--expose-gc",
+    "lab/lsp-worker-universe-ab.mjs",
+    "--out",
+    "{out}"
+   ],
+   "cwd": "repo",
+   "out": "results/walls-retake/lsp-worker-universe.json",
+   "headlines": [
+    "outbound_old_median_bytes",
+    "outbound_new_steady_median_bytes",
+    "inbound_old_median_bytes",
+    "inbound_new_median_bytes",
+    "retention_old_bytes",
+    "retention_new_bytes",
+    "median_pair_ratio"
+   ]
+  },
+  "note": "the worker analysis round's thread-boundary mass: the file-universe post and the state answer, plus the retained revived state, over a 31-file std closure. The driver pins its old side to master's tip at run time (git show, transpiled beside the built dist), so the committed record is the pre-merge era's evidence and a post-merge retake reads both eras as the same code — the clone-mass deltas collapse to zero and the paired wall ratio stays the no-regression canary. `--out` writes beside the original instead of over it."
+ },
+ {
+  "record": "lsp-candidatecheck.json",
+  "kind": "ab-eras",
+  "harness": "lab/lsp-candidatecheck-ab.mjs",
+  "retake": {
+   "command": [
+    "node",
+    "--expose-gc",
+    "lab/lsp-candidatecheck-ab.mjs",
+    "--out",
+    "{out}"
+   ],
+   "cwd": "repo",
+   "out": "results/walls-retake/lsp-candidatecheck.json",
+   "headlines": [
+    "memo_old_bytes",
+    "memo_new_bytes",
+    "retained_old_bytes",
+    "retained_new_bytes",
+    "wall_median_pair_ratio"
+   ]
+  },
+  "note": "the references walk's candidate-importer memo: one real references request per fresh worker server, the memo's own serialized mass as the verdict (the gc'd heap delta rides the samples under load). The old side is master's whole server pinned at run time, so the committed record is the pre-merge era's evidence and a post-merge retake reads both eras as the same code — the memo delta collapses to zero and the paired wall ratio stays the canary. `--out` writes beside the original instead of over it."
+ },
+ {
+  "record": "lsp-documents.json",
+  "kind": "ab-eras",
+  "harness": "lab/lsp-documents-ab.mjs",
+  "retake": {
+   "command": [
+    "node",
+    "--expose-gc",
+    "lab/lsp-documents-ab.mjs",
+    "--out",
+    "{out}"
+   ],
+   "cwd": "repo",
+   "out": "results/walls-retake/lsp-documents.json",
+   "headlines": [
+    "retained_old_bytes",
+    "retained_new_bytes",
+    "retained_old_per_doc_bytes",
+    "retained_new_per_doc_bytes",
+    "open_settle_median_pair_ratio"
+   ]
+  },
+  "note": "K open documents' retention in worker mode: fresh real servers per round, the gc'd heap the open documents' analysis states retain, the open-to-settled wall as the paired ratio. The old side is master's whole server pinned at run time, so the committed record is the pre-merge era's evidence and a post-merge retake reads both eras as the same code — the retention delta collapses to zero and the paired ratio stays the canary. `--out` writes beside the original instead of over it."
+ }
  ]
 }

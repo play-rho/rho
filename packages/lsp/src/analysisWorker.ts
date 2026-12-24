@@ -4,12 +4,17 @@
  * superseded analysis dies at its next checkpoint instead of finishing in
  * the queue's order.
  *
- * The thread does no I/O. Each job arrives with the whole file universe its
- * import walk may touch — the server thread read the files, applied the
- * open buffers' overlay, and validated the mtimes — and the resolver below
- * answers purely from that snapshot. A candidate the snapshot lacks comes
- * back as a `need` answer, and the server thread reads it and re-posts the
- * job; the loop bounds itself because an import closure is finite.
+ * The thread does no I/O. The file universe its resolvers answer from lives
+ * HERE, for the thread's whole life: the server posts each job's delta —
+ * the root and open buffers whose text moved, disk files whose mtime
+ * revalidation moved, paths to forget — and the map below applies it before
+ * the job runs. The server revalidates every path an open document's last
+ * check served before each dispatch (the same stat walk its memo gate
+ * already runs), so a stale entry can never serve: text reaches this map
+ * only through a read the server validated at post time. A candidate the
+ * map lacks comes back as a `need` answer, and the server thread reads it
+ * and re-posts the job with just the fill; the loop bounds itself because
+ * an import closure is finite.
  *
  * Cancellation rides shared memory, not messages: a synchronous job never
  * returns to this thread's event loop, so a `postMessage` cancel would
@@ -38,12 +43,17 @@ export type UniverseFile =
   | { kind: "buffer"; text: string }
   | { kind: "absent" };
 
-/** One job's input: the spec plus the file and directory universes. */
+/** One job's input: the spec plus the universe delta and the directories. */
 export interface AnalysisJobMessage {
   type: "run";
   seq: number;
   spec: AnalysisSpec;
-  files: Map<string, UniverseFile>;
+  /** Universe entries to set or replace (the root and open buffers whose
+   * text moved, revalidated disk files, need-round fills). */
+  updates: Map<string, UniverseFile>;
+  /** Paths to drop from the session universe: closures no open document
+   * serves anymore, and the session cap's evictions. */
+  drops: string[];
   /** Directory → the `.rho` names a directory module's enumeration reads
    * (units only: `mod.rho` excluded as the entry, `*.test.rho` excluded as
    * the loaders' own law spells it), sorted. */
@@ -80,6 +90,17 @@ const port = parentPort;
  */
 const parsedModules = createParsedModuleCache();
 
+/**
+ * The session universe: every file text the server has posted, for the
+ * thread's whole life — the entries outlive any single job, so a
+ * keystroke's re-analysis posts only what moved instead of re-cloning the
+ * whole closure. The server owns the truth (disk mtimes and the open
+ * buffers' overlay) and revalidates every path an open document serves
+ * before each dispatch; a lost thread (terminate, error, exit) takes this
+ * map with it, and the server's mirror resets with it.
+ */
+const sessionUniverse = new Map<string, UniverseFile>();
+
 if (port !== null) {
   port.on("message", (msg: AnalysisJobMessage | { type: "dispose" }) => {
     if (msg.type !== "run") return;
@@ -91,6 +112,8 @@ if (port !== null) {
 function runJob(msg: AnalysisJobMessage): void {
   const seq = msg.seq;
   Atomics.store(cells, CELLS.active, seq);
+  for (const path of msg.drops) sessionUniverse.delete(path);
+  for (const [path, entry] of msg.updates) sessionUniverse.set(path, entry);
   const served = new Map<string, ServedEntry>();
   const needFiles = new Set<string>();
   const needDirs = new Set<string>();
@@ -103,7 +126,7 @@ function runJob(msg: AnalysisJobMessage): void {
   const readUniverse = (
     candidate: string,
   ): { miss: true } | { miss: false; absent: true } | { miss: false; absent: false; text: string } => {
-    const entry = msg.files.get(candidate);
+    const entry = sessionUniverse.get(candidate);
     if (entry === undefined) {
       needFiles.add(candidate);
       return { miss: true };
