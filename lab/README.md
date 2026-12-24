@@ -444,3 +444,60 @@ the pre-fusion compiler and is answered here.
 
 Re-running the probe: `pnpm build && node lab/sched/run.mjs` (`--smoke`
 skips timing; `--out` records beside the committed file).
+
+## The library-experience lane
+
+`lab/libbudget/convertlib/` is the sample rho library a JS/TS consumer
+installs: built with `rho build --lib` (the dynamic shape's four-file
+artifact set; the runtime core is the compiler's core provider build,
+provisioned the way any host provisions it — a standalone packaging shape
+is not in this tree yet, and the record states that state), its exports
+span the boundary's shapes — scalars, strings, a Bytes pass-through, a
+typed f32 pass-through, a composite (struct) return — and `toGray` is the
+realistic conversion kernel (RGBA8 1920x1080 in across the boundary,
+grayscale out, the lab luma kernel's BT.601 integer weights).
+
+`lab/libbudget.mjs` measures the consumer's experience and writes
+`results/libbudget.json`: package sizes (recorded as measured FACTS — the
+project does not chase byte sizes, and no lever in this lane aims at a
+byte column), cold start (one fresh process or one fresh headless-Chrome
+page per round: glue import, core compile/instantiate, library
+read/compile/instantiate, first call), first-call and steady-state
+boundary overhead per shape against a plain JS call, and the kernel's
+throughput in Node and Chrome against the same transform in plain
+JavaScript. Three A/B levers ride the record, each measured, none aimed
+at bytes: the bundling shape (the shipped sibling-wasm pair against a
+single-file embedded-base64 bundle), `--wasm-opt` (cold start and kernel
+wall; sizes recorded as facts), and the shared core (two library loads
+against one runtime-core instance against two loads each with its own
+core). The Chrome pages load from a loopback server under cross-origin
+isolation (COOP/COEP — the page clock answers ~5us quanta there, 100us
+without), every URL cache-busted per page; the checksum (the gray bytes'
+sum) must answer equal across Node, Chrome and the `--wasm-opt` module,
+and every instance must answer `liveObjects() === 0` — the load-immune
+assertions.
+
+The wall law: the measure run records walls and never asserts them — it
+rides the box's load, the record's `gate` and `loads` name every reading,
+and `load_note` says plainly whether the quiet bar was met (the
+committed record was taken under load; its numbers are provisional
+floors). A uniformly slow calibration clock is a dead run the script
+refuses by name. The budget gate is the lane's only wall asserter:
+`node lab/libbudget.mjs --gate` reads the record's `budgets` checks
+(measured floors x named multipliers, the derivation stated in the
+record), re-measures every budgeted quantity on a quiet machine (the
+fixed-kernel calibration inside its band AND load < 1.5), churn-probes
+every batch, re-validates the clock immediately before asserting, and
+takes one more re-measure round on a re-validated quiet clock before a
+breach fails it. Exit 0 hold, 1 breach, 2 not quiet. The sample
+library's README quotes the record — its measured section is generated
+(`node lab/libbudget.mjs --readme`), never hand-written, and
+`tools/libbudget.test.mjs` pins the committed section to the committed
+record. The website renders `results/baseline.json` only — there is no
+lab-records page — so this record's site consumption is that note
+(recorded in the record's `site_state`); its lab consumption is the
+gate, this ledger's row, and the README.
+
+Re-running the lane: `pnpm build && node lab/libbudget.mjs` (the loaded-machine
+recipe; a quiet window re-takes it honestly through the walls-ledger row);
+`node lab/libbudget.mjs --smoke` compiles and checks without timing.

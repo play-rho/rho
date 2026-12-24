@@ -1083,12 +1083,24 @@ describe("boundary fuzz: the extern-handle doors' materialization under seeded g
 const DYNAMIC_MODULE_SOURCE = [
   'extern "host" fn load() -> dynamic;',
   'extern "host" fn bounce(v: dynamic) -> i32;',
+  'extern "host" fn takeText(s: string) -> i32;',
   "pub fn readName() -> i32 {",
   '  let name = load().get("name");',
   "  return bounce(name);",
   "}",
   "pub fn holdThrough(v: dynamic) -> i32 {",
   "  return bounce(v);",
+  "}",
+  "pub fn walkAll() -> i32 {",
+  "  let mut seen = 0;",
+  "  for v in load() {",
+  "    bounce(v);",
+  "    seen += 1;",
+  "  }",
+  "  return seen;",
+  "}",
+  "pub fn showLoad() -> i32 {",
+  "  return takeText(load().json());",
   "}",
   "fn main() -> i32 { 0 }",
   "",
@@ -1107,6 +1119,30 @@ let dynamicBytes = null;
 const dynamicDir = mkdtempSync(join(SCRATCH_ROOT, "rho-dynamic-fuzz-"));
 let dm;
 const dynamicObserved = [];
+const dynamicText = [];
+/** The per-call override: the host answers load() with this value (undefined = the honest host object). */
+const dynamicOverride = { value: undefined };
+const HOST_VALUE = { name: "ada", n: 42, b: true };
+
+/** The host side every dynamic instance of this battery rides. */
+function dynamicHostImports() {
+  return {
+    imports: {
+      host: {
+        load: () => (dynamicOverride.value !== undefined ? dynamicOverride.value : HOST_VALUE),
+        bounce: (v) => {
+          dynamicObserved.push(v);
+          return 0;
+        },
+        takeText: (s) => {
+          dynamicText.push(s);
+          return 0;
+        },
+      },
+    },
+  };
+}
+
 try {
   const rhoFile = join(dynamicDir, "dynmod.rho");
   writeFileSync(rhoFile, DYNAMIC_MODULE_SOURCE);
@@ -1117,24 +1153,15 @@ try {
   dynamicGlue = await import(pathToFileURL(join(dynamicDir, "dynmod.js")));
   const wasmBytes = readFileSync(join(dynamicDir, "dynmod.wasm"));
   dynamicBytes = () => wasmBytes;
-  const HOST_VALUE = { name: "ada", n: 42, b: true };
-  dm = await dynamicGlue.loadDynmod(wasmBytes, {
-    imports: {
-      host: {
-        load: () => (dynamicOverride.value !== undefined ? dynamicOverride.value : HOST_VALUE),
-        bounce: (v) => {
-          dynamicObserved.push(v);
-          return 0;
-        },
-      },
-    },
-  });
+  dm = await dynamicGlue.loadDynmod(wasmBytes, dynamicHostImports());
 } finally {
   rmSync(dynamicDir, { recursive: true, force: true });
 }
 
-/** The per-call override: the host answers load() with this value (undefined = the honest host object). */
-const dynamicOverride = { value: undefined };
+/** A fresh instance over the same bytes: the raising drives' home (the fresh-instance law). */
+async function freshDynamic() {
+  return dynamicGlue.loadDynmod(dynamicBytes(), dynamicHostImports());
+}
 
 describe("boundary fuzz: the dynamic doors' materialization under seeded garbage", () => {
   /** The canonical drive, re-pinned around the fuzz. */
@@ -1206,6 +1233,63 @@ describe("boundary fuzz: the dynamic doors' materialization under seeded garbage
     assertDynamicCanonical("after fuzz");
     const seconds = ((Date.now() - t0) / 1000).toFixed(1);
     console.log(`DYNAMIC FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
+  });
+
+  it("the streaming walk and the JSON form under seeded garbage: opaque elements, named refusals", async () => {
+    assertDynamicCanonical("before walk");
+    // The walk over a host array: every yielded element rides the doors
+    // opaquely — held, bounced, released — the materialization law, per
+    // step. The iterator, the step wrappers and the element shells all
+    // release through the drop walk.
+    dynamicObserved.length = 0;
+    dynamicOverride.value = [42, "ada", { n: 1 }, [2], null];
+    assert.equal(dm.walkAll(), 5, "the walk yields the array's five elements");
+    assert.equal(dynamicObserved.length, 5, "each element bounced once");
+    assert.ok(Object.is(dynamicObserved[0], 42), "the number element crosses as itself");
+    assert.ok(Object.is(dynamicObserved[1], "ada"), "the string element crosses as itself");
+    assert.equal(dynamicObserved[2], dynamicOverride.value[2], "the object element crosses as itself");
+    assert.equal(dynamicObserved[3], dynamicOverride.value[3], "the array element crosses as itself");
+    assert.equal(dynamicObserved[4], null, "the null element crosses as itself");
+    assert.equal(dm.liveObjects(), 0, "the walk's shells release cleanly");
+    // A string walks its own iterator; the elements cross as themselves.
+    dynamicObserved.length = 0;
+    dynamicOverride.value = "ab";
+    assert.equal(dm.walkAll(), 2, "a string's iterator walks two steps");
+    assert.deepEqual(dynamicObserved, ["a", "b"], "the string's elements cross as themselves");
+    assert.equal(dm.liveObjects(), 0, "the string walk's shells release cleanly");
+    // The refusals raise on a fresh instance (the raising call takes the
+    // trap unwind): a value with no iterator, a broken step.
+    dynamicOverride.value = { name: "no iterator here" };
+    const noIter = await freshDynamic();
+    assert.throws(() => noIter.walkAll(), TypeError, "a non-iterable value refuses the walk by name");
+    dynamicOverride.value = { [Symbol.iterator]: () => ({ next: () => 42 }) };
+    const broken = await freshDynamic();
+    assert.throws(() => broken.walkAll(), TypeError, "a broken step refuses by name");
+    // The JSON form: stringify's own face over the honest host, the
+    // bounded typeof form where stringify declines, the host's own
+    // TypeError where it refuses (the cycle).
+    dynamicOverride.value = undefined;
+    dynamicText.length = 0;
+    assert.equal(dm.showLoad(), 0, "the json drive completes");
+    assert.equal(dynamicText[0], JSON.stringify(HOST_VALUE), "the JSON form is stringify's own face");
+    dynamicOverride.value = () => 1;
+    dynamicText.length = 0;
+    assert.equal(dm.showLoad(), 0, "a declined value still spells a string");
+    assert.equal(dynamicText[0], "(function)", "a function spells the bounded typeof form");
+    dynamicOverride.value = Symbol("x");
+    dynamicText.length = 0;
+    assert.equal(dm.showLoad(), 0, "a symbol still spells a string");
+    assert.equal(dynamicText[0], "(symbol)", "a symbol spells the bounded typeof form");
+    dynamicOverride.value = (() => {
+      const c = {};
+      c.self = c;
+      return c;
+    })();
+    const cyclic = await freshDynamic();
+    assert.throws(() => cyclic.showLoad(), TypeError, "a cyclic value refuses the JSON form");
+    dynamicOverride.value = undefined;
+    assert.equal(dm.liveObjects(), 0, "the drives leave nothing live");
+    assertDynamicCanonical("after walk");
   });
 });
 

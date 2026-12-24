@@ -423,9 +423,19 @@ export interface DeferFrame {
 }
 
 export interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forTable" | "forString" | "forZip";
+  kind: "while" | "forRange" | "forArray" | "forTable" | "forString" | "forZip" | "forDynamic";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
+  /**
+   * forDynamic only (item 132): the streaming walk's loop-carried slots —
+   * the bridge iterator (`dynamic__iter`'s answer, bound once), the step
+   * wrapper (`dynamic__next`'s { value, done } object, re-bound per step —
+   * the RC reinit law drops the previous wrapper at the re-bind), and the
+   * scalar done flag the condition reads.
+   */
+  iterator?: IrLocal | undefined;
+  stepWrap?: IrLocal | undefined;
+  doneLocal?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
