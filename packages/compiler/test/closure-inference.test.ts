@@ -247,6 +247,53 @@ describe("light closures at generic call sites (std)", () => {
   });
 });
 
+describe("the free lazy producers' inference (std)", () => {
+  // lazyZip and lazyFlatten carry no annotation at their call sites: the
+  // view's element pair rides the `Lazy[T, U]` argument, zip's ys type
+  // rides the array argument, and the flatten's piece type unifies inside
+  // the nested `Lazy[T, Array[W]]` argument — including when the view is
+  // a mapped pipeline, the element is a tuple (the zip product re-entering
+  // `lazy()`), or the body is generic.
+  it("zip over a mapped view, the product re-entering lazy, and a flatten step all bind bare", async () => {
+    const value = await runWithStd(`
+      import "std/iter";
+
+      fn main() -> i32 {
+        let zipped = iter.lazyZip(iter.lazy([1, 2, 3]).map(fn(v) => v * 10), ["a", "b", "c"]);
+        let mut acc = 0;
+        for p in zipped {
+          acc = acc * 100 + p.0 + p.1.len();
+        }
+        acc += iter.lazy(zipped).map(fn(p) => p.0 + 1).count();
+        acc += iter.lazyFlatten(iter.lazy(zipped).map(fn(p) => [p.0, p.1.len()])).len();
+        return acc;
+      }
+    `);
+    assert.equal(value, 112140);
+  });
+
+  // The filter stage always tests the ROOT's own element type (the lazy
+  // view's own law), so a `.filter` after a `.map` refuses naming the raw
+  // type as expected and the mapped closure as found — the law speaking,
+  // not a failed inference. The mapped-domain test spells inside the
+  // predicate (the raw-domain form) or rides `collect()`.
+  it("a filter after a map refuses naming the raw element type as the expected predicate", () => {
+    expectStdError(
+      `
+      import "std/iter";
+
+      fn main() -> i32 {
+        let n = iter.lazy([1, 2, 3]).map(fn(v: i32) -> Array[string] { ["x"] })
+          .filter(fn(p: Array[string]) -> bool { p.len() > 0 }).count();
+        return n;
+      }
+      `,
+      "argument 1 of 'filter': expected '(i32) -> bool', found '(Array[string]) -> bool'",
+      "E0200",
+    );
+  });
+});
+
 describe("light closures at generic call sites (user generics)", () => {
   it("the closure may precede the argument that binds its parameter", async () => {
     const value = await runMain(`
