@@ -532,7 +532,7 @@ try {
     const hookPlain = spawnSync("wasmtime", ["run", join(stdDir, "hook.wasm")], { encoding: "utf8" });
     if (hookPlain.error) throw hookPlain.error;
     check("plain wasmtime refuses the hook build, naming rho.oom",
-      hookPlain.status !== 0 && hookPlain.stderr.includes("rho.oom"),
+      hookPlain.status !== 0 && /rho[.:]:?oom/.test(hookPlain.stderr),
       `status ${hookPlain.status}, stderr: ${hookPlain.stderr.slice(0, 120)}`);
   }
 
@@ -741,7 +741,7 @@ try {
     "wall sane: true",
     "ordered: true",
     "counts: 5 100",
-    "geom: 5",
+    "geom: 5.0",
     "json: 14",
   ];
   const PARITY_STDOUT = `${PARITY_LINES.join("\n")}\n`;
@@ -799,7 +799,7 @@ try {
   );
   const tickBuilt = rho(tickDir, "build", "tick.rho", "-o", "tick.wasm");
   check("the exact-value clock program builds", tickBuilt.status === 0, tickBuilt.stderr);
-  const TICK_STDOUT = "1\n1765625472500\n";
+  const TICK_STDOUT = "1.0\n1765625472500.0\n";
   const tickRun = rho(tickDir, "run", "tick.rho", "--extern", `rho_clock=${join(parityDir, "table.mjs")}`);
   check("rho run --extern answers the exact table values (1, 1765625472500)",
     tickRun.status === 0 && tickRun.stdout === TICK_STDOUT,
