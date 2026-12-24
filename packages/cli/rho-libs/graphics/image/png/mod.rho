@@ -365,30 +365,39 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
 // identical (a byte run moves; tools/capabilities.test.mjs decodes one
 // PNG under both builds and holds the output byte-for-byte).
 //
+// The source row rides the slice view the style law names — `srcWin`
+// states the (owner, start, len) window ONCE where the index spelling
+// threaded (src, srcOff, len) through every access; measured on one
+// compiler, interleaved passes over 2000-byte rows, the view shape held
+// ~1.36x the index shape's window (the per-access offset arithmetic and
+// its bounds fold into the view's own three words).
+//
 // The accelerated arm moves 16 bytes per step through std/simd's Unchecked
-// windows (x + 16 <= len keeps the source window inside the inflated row
-// and the destination window inside cur); the baseline arm is the plain
-// byte loop the accelerated tail already spelled, so a no-simd build
-// compiles the unit pure — no std/simd import, no v128 byte anywhere —
-// and instantiates from the empty import object.
+// windows (x + 16 <= srcWin.len() keeps the source window inside the
+// inflated row and the destination window inside cur); the baseline arm is
+// the plain byte loop the accelerated tail already spelled, so a no-simd
+// build compiles the unit pure — no std/simd import, no v128 byte
+// anywhere — and instantiates from the empty import object.
 #[cfg(simd)]
-fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+fn copyRow16(mut dst: Bytes, srcWin: Slice[byte]) {
+  let len = srcWin.len();
   let mut x = 0;
   while x + 16 <= len {
-    dst.storeI32x4Unchecked(x, src.loadI32x4Unchecked(srcOff + x));
+    dst.storeI32x4Unchecked(x, srcWin.loadI32x4Unchecked(x));
     x += 16;
   }
   while x < len {
-    dst[x] = src[srcOff + x];
+    dst[x] = srcWin[x];
     x += 1;
   }
 }
 
 #[cfg(not(simd))]
-fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+fn copyRow16(mut dst: Bytes, srcWin: Slice[byte]) {
+  let len = srcWin.len();
   let mut x = 0;
   while x < len {
-    dst[x] = src[srcOff + x];
+    dst[x] = srcWin[x];
     x += 1;
   }
 }
@@ -459,7 +468,10 @@ fn defilterRow(
   if ft > 4 {
     return -1;
   }
-  copyRow16(cur, inflated, rowStart + 1, rowBytesI);
+  // The row's window states itself once (the filter byte at rowStart is
+  // the read before the move — the view law lets reads observe, and no
+  // use of `inflated` follows the slice).
+  copyRow16(cur, inflated[rowStart + 1..rowStart + 1 + rowBytesI]);
   let mut x = 0;
   if ft == 1 {
     x = bpp;
