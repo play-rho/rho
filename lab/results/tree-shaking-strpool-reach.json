@@ -4,7 +4,7 @@
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro",
     "os": "darwin arm64 25.2.0",
-    "note": "measured on the lane under a loaded machine; bytes are deterministic, load only moves wall time"
+    "note": "measured under a loaded machine; bytes are deterministic, load only moves wall time"
   },
   "item": "104",
   "sub_item": "1 — string-pool reachability (a dropped function's literals stop being emitted)",

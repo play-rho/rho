@@ -82,7 +82,7 @@
     }
   ],
   "sizes": {
-    "note": "measured facts, not targets — no lever in this lane aims at a byte column",
+    "note": "measured facts, not targets — no lever in this record aims at a byte column",
     "lib_wasm_bytes": 7821,
     "lib_glue_js_bytes": 29411,
     "lib_dts_bytes": 4413,

@@ -7,7 +7,7 @@
   "os": "darwin arm64",
   "load_1m": 32.22607421875
  },
- "proposal_note": "wide arithmetic (the 64×64→128 multiply proposal) is flag-only in every browser engine and first default-on in wasmtime 49 / Wasmer 7.1 / wasm3 0.9.2 — the engine matrix's phase-4 row. It is not a tier: features.ts names no tier for it, so there is no manifest declaration, no rho_abi recording and no host probe for it today.",
+ "proposal_note": "wide arithmetic (the 64×64→128 multiply proposal) is flag-only in every browser engine and first default-on in wasmtime 49 / Wasmer 7.1 / wasm3 0.9.2 — the engine matrix's wide-arithmetic row. It is not a tier: features.ts names no tier for it, so there is no manifest declaration, no rho_abi recording and no host probe for it today.",
  "engines": {
   "node": {
    "control_validates": true,
