@@ -1627,7 +1627,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
 
   /**
    * A `*.test.rho` file is an ordinary project root whose `main` runs a
-   * std/test suite and returns `test.exitCode(s)` — so the existing run
+   * std/test suite and returns `s.exitCode()` — so the existing run
    * machinery executes it exactly as it executes the program: compile the
    * suite's import closure as the project (the dotted stem is the root's
    * own, never an import), run it in the same worker under the same time

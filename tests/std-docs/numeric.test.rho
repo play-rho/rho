@@ -20,10 +20,9 @@ import "std/simd";
 import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 fn exBigintShift() -> string {
@@ -1221,168 +1220,168 @@ fn exLinalgF16BitsToF32() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(
+  let mut s = test.suite();
+  check(
     s,
     "bigint.shl/compare",
     "1267650600228229401496703205376\n-1\n51090942171709440000\n",
     exBigintShift(),
   );
-  let s = check(s, "bigint.sub", "0\n2\n", exBigintSub());
-  let s = check(s, "bits round trip", "5 19 200 at 16\n", exBitsRound());
-  let s = check(s, "bits pack (LSB)", "8\n251\n", exBitsPack());
-  let s = check(s, "bits flush pads low", "176\n", exBitsFlush());
-  let s = check(s, "bits read (MSB)", "5 at 3\n20 at 8\nexhausted at 8 after 8\n", exBitsRead());
-  let s = check(s, "bits.u32Decimal", "4294967295\n18446744073709551615\n", exBitsUnsigned());
-  let s = check(s, "checked.add", "2147483647\nnone\n", exCheckedAdd());
-  let s = check(s, "checked.div", "7\nnone\nnone\n", exCheckedDiv());
-  let s = check(s, "checked.saturatingAdd", "2147483647\n-2147483648\n", exCheckedSaturating());
-  let s = check(s, "math.sqrt", "1.4142135623730951\n", exMathSqrt());
-  let s = check(s, "math.exp", "2.7182818284590455\n", exMathExp());
-  let s = check(s, "math.pow", "1024.0\n0.00390625\n", exMathPow());
-  let s = check(s, "math.abs", "7\n-2147483648\n", exMathAbs());
-  let s = check(s, "math.min/max", "3 9 5\n", exMathMinMax());
-  let s = check(s, "math.clamp", "0 200 255 2\n", exMathClamp());
-  let s = check(s, "math.round", "3.0 -3.0 1.0\n2.0 0.0\n", exMathRound());
-  let s = check(s, "nn.matmul", "17.0 39.0\ninner dimensions do not match\n", exNnMatmul());
-  let s = check(s, "nn.relu", "-1.0\n0.0 2.0\n", exNnRelu());
-  let s = check(s, "nn.argmax", "1\nempty input\n", exNnArgmax());
-  let s = check(
+  check(s, "bigint.sub", "0\n2\n", exBigintSub());
+  check(s, "bits round trip", "5 19 200 at 16\n", exBitsRound());
+  check(s, "bits pack (LSB)", "8\n251\n", exBitsPack());
+  check(s, "bits flush pads low", "176\n", exBitsFlush());
+  check(s, "bits read (MSB)", "5 at 3\n20 at 8\nexhausted at 8 after 8\n", exBitsRead());
+  check(s, "bits.u32Decimal", "4294967295\n18446744073709551615\n", exBitsUnsigned());
+  check(s, "checked.add", "2147483647\nnone\n", exCheckedAdd());
+  check(s, "checked.div", "7\nnone\nnone\n", exCheckedDiv());
+  check(s, "checked.saturatingAdd", "2147483647\n-2147483648\n", exCheckedSaturating());
+  check(s, "math.sqrt", "1.4142135623730951\n", exMathSqrt());
+  check(s, "math.exp", "2.7182818284590455\n", exMathExp());
+  check(s, "math.pow", "1024.0\n0.00390625\n", exMathPow());
+  check(s, "math.abs", "7\n-2147483648\n", exMathAbs());
+  check(s, "math.min/max", "3 9 5\n", exMathMinMax());
+  check(s, "math.clamp", "0 200 255 2\n", exMathClamp());
+  check(s, "math.round", "3.0 -3.0 1.0\n2.0 0.0\n", exMathRound());
+  check(s, "nn.matmul", "17.0 39.0\ninner dimensions do not match\n", exNnMatmul());
+  check(s, "nn.relu", "-1.0\n0.0 2.0\n", exNnRelu());
+  check(s, "nn.argmax", "1\nempty input\n", exNnArgmax());
+  check(
     s,
     "random.xoshiro256new",
     "1546998764402558742\n6990951692964543102\n1546998764402558742\n",
     exRandomStream(),
   );
-  let s = check(s, "random.nextIntIn", "5\n7\n", exRandomIntIn());
-  let s = check(s, "random.shuffle", "b c d a\na b c d\n", exRandomShuffle());
-  let s = check(s, "random.new", "1\n3\n0.6800434110281394\n", exRandomRngNew());
-  let s = check(s, "random.Rng.nextInt", "5\n", exRandomRngInt());
-  let s = check(
+  check(s, "random.nextIntIn", "5\n7\n", exRandomIntIn());
+  check(s, "random.shuffle", "b c d a\na b c d\n", exRandomShuffle());
+  check(s, "random.new", "1\n3\n0.6800434110281394\n", exRandomRngNew());
+  check(s, "random.Rng.nextInt", "5\n", exRandomRngInt());
+  check(
     s,
     "random.Rng.nextF64",
     "0.0025834396857136177\n0.25148937241585745\n0.13246225011289547\n",
     exRandomRngF64(),
   );
-  let s = check(s, "random.Rng.save", "52\n52\n", exRandomRngSave());
-  let s = check(s, "random.restore", "574\n283\n283\n", exRandomRngRestore());
-  let s = check(s, "simd.f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
-  let s = check(s, "simd.storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
-  let s = check(s, "simd.f64x2Splat", "4.0 4.0\n", exSimdF64x2());
-  let s = check(s, "simd.i16x8AddSatS", "32767\n", exSimdI16x8Mix());
-  let s = check(s, "simd.i8x16NarrowI16x8U", "255 255\n", exSimdI8x16Narrow());
-  let s = check(s, "simd.i64x2Add", "8000000000\n", exSimdI64x2());
-  let s = check(s, "simd.v128BitSelect", "9.0\n", exSimdBitSelect());
-  let s = check(s, "simd.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
-  let s = check(s, "simd.load8x8S", "120\n", exSimdExtLoads());
-  let s = check(s, "decimal.fromI64", "-9223372036854775808\n0\n", exDecimalFromI64());
-  let s = check(s, "decimal.Dec.add", "true\n0.3\n", exDecimalAdd());
-  let s = check(s, "decimal.Dec.sub", "0.80\n-2\n", exDecimalSub());
-  let s = check(s, "decimal.Dec.mul", "21.639175\n3.15\n", exDecimalMul());
-  let s = check(s, "decimal.Dec.div", "3\n2.50\n0.13 0.12\n", exDecimalDiv());
-  let s = check(s, "decimal.Dec.quantize", "1.01\n1.00\n3.00\n", exDecimalQuantize());
-  let s = check(
+  check(s, "random.Rng.save", "52\n52\n", exRandomRngSave());
+  check(s, "random.restore", "574\n283\n283\n", exRandomRngRestore());
+  check(s, "simd.f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
+  check(s, "simd.storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
+  check(s, "simd.f64x2Splat", "4.0 4.0\n", exSimdF64x2());
+  check(s, "simd.i16x8AddSatS", "32767\n", exSimdI16x8Mix());
+  check(s, "simd.i8x16NarrowI16x8U", "255 255\n", exSimdI8x16Narrow());
+  check(s, "simd.i64x2Add", "8000000000\n", exSimdI64x2());
+  check(s, "simd.v128BitSelect", "9.0\n", exSimdBitSelect());
+  check(s, "simd.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
+  check(s, "simd.load8x8S", "120\n", exSimdExtLoads());
+  check(s, "decimal.fromI64", "-9223372036854775808\n0\n", exDecimalFromI64());
+  check(s, "decimal.Dec.add", "true\n0.3\n", exDecimalAdd());
+  check(s, "decimal.Dec.sub", "0.80\n-2\n", exDecimalSub());
+  check(s, "decimal.Dec.mul", "21.639175\n3.15\n", exDecimalMul());
+  check(s, "decimal.Dec.div", "3\n2.50\n0.13 0.12\n", exDecimalDiv());
+  check(s, "decimal.Dec.quantize", "1.01\n1.00\n3.00\n", exDecimalQuantize());
+  check(
     s,
     "decimal.fromString",
     "ok\n-12.75\nerr unexpected character@2\nerr too many fraction digits@20\n",
     exDecimalFromString(),
   );
-  let s = check(
+  check(
     s,
     "decimal.Dec.toDecimalString",
     "0.10\n-12.500\n170141183460469231731687303715884105727\n",
     exDecimalToDecimalString(),
   );
-  let s = check(
+  check(
     s,
     "decimal.Dec.fmtParts",
     "EUR -1,234,567.50\n[       42.00]\n",
     exDecimalFmtParts(),
   );
-  let s = check(s, "linalg.Vec2Dot", "25.0\n", exLinalgVec2Dot());
-  let s = check(s, "linalg.Vec2LengthSq", "25.0\n", exLinalgVec2LengthSq());
-  let s = check(s, "linalg.Vec2Length", "5.0\n", exLinalgVec2Length());
-  let s = check(s, "linalg.Vec2Normalize", "0.0 1.0\n0.0\n", exLinalgVec2Normalize());
-  let s = check(s, "linalg.Vec2Lerp", "2.0 4.0\n", exLinalgVec2Lerp());
-  let s = check(s, "linalg.Vec2Distance", "5.0\n", exLinalgVec2Distance());
-  let s = check(s, "linalg.Vec3Dot", "32.0\n", exLinalgVec3Dot());
-  let s = check(s, "linalg.Vec3Cross", "0.0 0.0 1.0\n", exLinalgVec3Cross());
-  let s = check(s, "linalg.Vec3LengthSq", "9.0\n", exLinalgVec3LengthSq());
-  let s = check(s, "linalg.Vec3Length", "3.0\n", exLinalgVec3Length());
-  let s = check(s, "linalg.Vec3Normalize", "0.6 0.0 0.8\n", exLinalgVec3Normalize());
-  let s = check(s, "linalg.Vec3Lerp", "3.0 4.0 5.0\n", exLinalgVec3Lerp());
-  let s = check(s, "linalg.Vec3Distance", "7.0\n", exLinalgVec3Distance());
-  let s = check(s, "linalg.Vec3Reflect", "1.0 1.0 0.0\n", exLinalgVec3Reflect());
-  let s = check(s, "linalg.Vec4Dot", "30.0\n", exLinalgVec4Dot());
-  let s = check(s, "linalg.Vec4LengthSq", "9.0\n", exLinalgVec4LengthSq());
-  let s = check(s, "linalg.Vec4Length", "3.0\n", exLinalgVec4Length());
-  let s = check(s, "linalg.Vec4Normalize", "0.6 0.8\n", exLinalgVec4Normalize());
-  let s = check(s, "linalg.Vec4Lerp", "0.5 2.0\n", exLinalgVec4Lerp());
-  let s = check(s, "linalg.Mat3MulVec", "2.0 3.0 4.0\n", exLinalgMat3MulVec());
-  let s = check(s, "linalg.Mat3Det", "24.0\n", exLinalgMat3Det());
-  let s = check(s, "linalg.Mat3Transpose", "2.0 3.0 6.0\n", exLinalgMat3Transpose());
-  let s = check(s, "linalg.Mat3InverseOr", "4.0 2.0 1.0\n", exLinalgMat3InverseOr());
-  let s = check(
+  check(s, "linalg.Vec2Dot", "25.0\n", exLinalgVec2Dot());
+  check(s, "linalg.Vec2LengthSq", "25.0\n", exLinalgVec2LengthSq());
+  check(s, "linalg.Vec2Length", "5.0\n", exLinalgVec2Length());
+  check(s, "linalg.Vec2Normalize", "0.0 1.0\n0.0\n", exLinalgVec2Normalize());
+  check(s, "linalg.Vec2Lerp", "2.0 4.0\n", exLinalgVec2Lerp());
+  check(s, "linalg.Vec2Distance", "5.0\n", exLinalgVec2Distance());
+  check(s, "linalg.Vec3Dot", "32.0\n", exLinalgVec3Dot());
+  check(s, "linalg.Vec3Cross", "0.0 0.0 1.0\n", exLinalgVec3Cross());
+  check(s, "linalg.Vec3LengthSq", "9.0\n", exLinalgVec3LengthSq());
+  check(s, "linalg.Vec3Length", "3.0\n", exLinalgVec3Length());
+  check(s, "linalg.Vec3Normalize", "0.6 0.0 0.8\n", exLinalgVec3Normalize());
+  check(s, "linalg.Vec3Lerp", "3.0 4.0 5.0\n", exLinalgVec3Lerp());
+  check(s, "linalg.Vec3Distance", "7.0\n", exLinalgVec3Distance());
+  check(s, "linalg.Vec3Reflect", "1.0 1.0 0.0\n", exLinalgVec3Reflect());
+  check(s, "linalg.Vec4Dot", "30.0\n", exLinalgVec4Dot());
+  check(s, "linalg.Vec4LengthSq", "9.0\n", exLinalgVec4LengthSq());
+  check(s, "linalg.Vec4Length", "3.0\n", exLinalgVec4Length());
+  check(s, "linalg.Vec4Normalize", "0.6 0.8\n", exLinalgVec4Normalize());
+  check(s, "linalg.Vec4Lerp", "0.5 2.0\n", exLinalgVec4Lerp());
+  check(s, "linalg.Mat3MulVec", "2.0 3.0 4.0\n", exLinalgMat3MulVec());
+  check(s, "linalg.Mat3Det", "24.0\n", exLinalgMat3Det());
+  check(s, "linalg.Mat3Transpose", "2.0 3.0 6.0\n", exLinalgMat3Transpose());
+  check(s, "linalg.Mat3InverseOr", "4.0 2.0 1.0\n", exLinalgMat3InverseOr());
+  check(
     s,
     "linalg.Mat3ToQuat",
     "0.0 0.0 0.7071067811865475 0.7071067811865476\n",
     exLinalgMat3ToQuat(),
   );
-  let s = check(s, "linalg.Mat4MulVec4", "1.0 2.0 3.0 1.0\n", exLinalgMat4MulVec4());
-  let s = check(s, "linalg.Mat4MulPoint3", "11.0 1.0 1.0\n", exLinalgMat4MulPoint3());
-  let s = check(s, "linalg.Mat4MulDir3", "2.0 0.0 0.0\n", exLinalgMat4MulDir3());
-  let s = check(s, "linalg.Mat4Det", "24.0\n", exLinalgMat4Det());
-  let s = check(s, "linalg.Mat4Transpose", "1.0 2.0 3.0 0.0\n", exLinalgMat4Transpose());
-  let s = check(s, "linalg.Mat4InverseOr", "0.0 0.0 0.0\n", exLinalgMat4InverseOr());
-  let s = check(s, "linalg.Mat4ToMat3", "2.0 3.0 4.0\n", exLinalgMat4ToMat3());
-  let s = check(s, "linalg.QuatConjugate", "-1.0 -2.0 -3.0 4.0\n", exLinalgQuatConjugate());
-  let s = check(s, "linalg.QuatLengthSq", "30.0\n", exLinalgQuatLengthSq());
-  let s = check(s, "linalg.QuatLength", "3.0\n", exLinalgQuatLength());
-  let s = check(s, "linalg.QuatNormalize", "0.6 0.8\n", exLinalgQuatNormalize());
-  let s = check(
+  check(s, "linalg.Mat4MulVec4", "1.0 2.0 3.0 1.0\n", exLinalgMat4MulVec4());
+  check(s, "linalg.Mat4MulPoint3", "11.0 1.0 1.0\n", exLinalgMat4MulPoint3());
+  check(s, "linalg.Mat4MulDir3", "2.0 0.0 0.0\n", exLinalgMat4MulDir3());
+  check(s, "linalg.Mat4Det", "24.0\n", exLinalgMat4Det());
+  check(s, "linalg.Mat4Transpose", "1.0 2.0 3.0 0.0\n", exLinalgMat4Transpose());
+  check(s, "linalg.Mat4InverseOr", "0.0 0.0 0.0\n", exLinalgMat4InverseOr());
+  check(s, "linalg.Mat4ToMat3", "2.0 3.0 4.0\n", exLinalgMat4ToMat3());
+  check(s, "linalg.QuatConjugate", "-1.0 -2.0 -3.0 4.0\n", exLinalgQuatConjugate());
+  check(s, "linalg.QuatLengthSq", "30.0\n", exLinalgQuatLengthSq());
+  check(s, "linalg.QuatLength", "3.0\n", exLinalgQuatLength());
+  check(s, "linalg.QuatNormalize", "0.6 0.8\n", exLinalgQuatNormalize());
+  check(
     s,
     "linalg.QuatInverseOr",
     "-0.03333333333333333 0.13333333333333333\n",
     exLinalgQuatInverseOr(),
   );
-  let s = check(s, "linalg.QuatRotate", "1.0 2.0 3.0\n", exLinalgQuatRotate());
-  let s = check(
+  check(s, "linalg.QuatRotate", "1.0 2.0 3.0\n", exLinalgQuatRotate());
+  check(
     s,
     "linalg.QuatSlerp",
     "0.0 0.0 0.7071067811865475 0.7071067811865475\n",
     exLinalgQuatSlerp(),
   );
-  let s = check(s, "linalg.QuatToMat3", "1.0 1.0 1.0\n", exLinalgQuatToMat3());
-  let s = check(s, "linalg.Mat3Identity", "1.0 1.0 1.0\n", exLinalgMat3Identity());
-  let s = check(s, "linalg.Mat3Scaling", "2.0 3.0 4.0\n", exLinalgMat3Scaling());
-  let s = check(s, "linalg.Mat4Identity", "1.0 1.0 1.0 1.0\n", exLinalgMat4Identity());
-  let s = check(s, "linalg.Mat4Translate", "5.0 6.0 7.0\n", exLinalgMat4Translate());
-  let s = check(s, "linalg.Mat4Scaling", "2.0 3.0 4.0\n", exLinalgMat4Scaling());
-  let s = check(s, "linalg.Mat4RotateX", "1.0 1.0\n", exLinalgMat4RotateX());
-  let s = check(s, "linalg.Mat4RotateY", "1.0 1.0\n", exLinalgMat4RotateY());
-  let s = check(s, "linalg.Mat4RotateZ", "1.0 1.0\n", exLinalgMat4RotateZ());
-  let s = check(s, "linalg.Mat4RotateAxis", "1.0\n", exLinalgMat4RotateAxis());
-  let s = check(s, "linalg.Mat4FromEulerXYZ", "1.0 1.0\n", exLinalgMat4FromEulerXYZ());
-  let s = check(s, "linalg.Mat4LookAt", "0.0 0.0 0.0\n", exLinalgMat4LookAt());
-  let s = check(
+  check(s, "linalg.QuatToMat3", "1.0 1.0 1.0\n", exLinalgQuatToMat3());
+  check(s, "linalg.Mat3Identity", "1.0 1.0 1.0\n", exLinalgMat3Identity());
+  check(s, "linalg.Mat3Scaling", "2.0 3.0 4.0\n", exLinalgMat3Scaling());
+  check(s, "linalg.Mat4Identity", "1.0 1.0 1.0 1.0\n", exLinalgMat4Identity());
+  check(s, "linalg.Mat4Translate", "5.0 6.0 7.0\n", exLinalgMat4Translate());
+  check(s, "linalg.Mat4Scaling", "2.0 3.0 4.0\n", exLinalgMat4Scaling());
+  check(s, "linalg.Mat4RotateX", "1.0 1.0\n", exLinalgMat4RotateX());
+  check(s, "linalg.Mat4RotateY", "1.0 1.0\n", exLinalgMat4RotateY());
+  check(s, "linalg.Mat4RotateZ", "1.0 1.0\n", exLinalgMat4RotateZ());
+  check(s, "linalg.Mat4RotateAxis", "1.0\n", exLinalgMat4RotateAxis());
+  check(s, "linalg.Mat4FromEulerXYZ", "1.0 1.0\n", exLinalgMat4FromEulerXYZ());
+  check(s, "linalg.Mat4LookAt", "0.0 0.0 0.0\n", exLinalgMat4LookAt());
+  check(
     s,
     "linalg.Mat4Perspective",
     "1.0000000000000002 -2.0 -3.0 -1.0\n",
     exLinalgMat4Perspective(),
   );
-  let s = check(s, "linalg.Mat4Ortho", "1.0 1.0 -1.0 1.0\n", exLinalgMat4Ortho());
-  let s = check(s, "linalg.Mat4FromQuat", "1.0 4.0 5.0 6.0\n", exLinalgMat4FromQuat());
-  let s = check(s, "linalg.Mat4FromMat3", "2.0 1.0 1.0\n", exLinalgMat4FromMat3());
-  let s = check(s, "linalg.QuatIdentity", "0.0 0.0 0.0 1.0\n", exLinalgQuatIdentity());
-  let s = check(s, "linalg.QuatFromAxisAngle", "0.0 1.0\n", exLinalgQuatFromAxisAngle());
-  let s = check(s, "linalg.AabbUnion", "-2.0 1.0 3.0\n", exLinalgAabbUnion());
-  let s = check(s, "linalg.AabbContains", "true false\n", exLinalgAabbContains());
-  let s = check(s, "linalg.AabbRayHit", "true false\n", exLinalgAabbRayHit());
-  let s = check(s, "linalg.SphereContains", "true false\n", exLinalgSphereContains());
-  let s = check(s, "linalg.SphereRayHit", "true\n", exLinalgSphereRayHit());
-  let s = check(s, "linalg.F32ToF16Bits", "15360 31744\n", exLinalgF32ToF16Bits());
-  let s = check(s, "linalg.F16BitsToF32", "1.0 5.9604645e-8\n", exLinalgF16BitsToF32());
-  if test.failed(s) {
-    println(test.report(s));
+  check(s, "linalg.Mat4Ortho", "1.0 1.0 -1.0 1.0\n", exLinalgMat4Ortho());
+  check(s, "linalg.Mat4FromQuat", "1.0 4.0 5.0 6.0\n", exLinalgMat4FromQuat());
+  check(s, "linalg.Mat4FromMat3", "2.0 1.0 1.0\n", exLinalgMat4FromMat3());
+  check(s, "linalg.QuatIdentity", "0.0 0.0 0.0 1.0\n", exLinalgQuatIdentity());
+  check(s, "linalg.QuatFromAxisAngle", "0.0 1.0\n", exLinalgQuatFromAxisAngle());
+  check(s, "linalg.AabbUnion", "-2.0 1.0 3.0\n", exLinalgAabbUnion());
+  check(s, "linalg.AabbContains", "true false\n", exLinalgAabbContains());
+  check(s, "linalg.AabbRayHit", "true false\n", exLinalgAabbRayHit());
+  check(s, "linalg.SphereContains", "true false\n", exLinalgSphereContains());
+  check(s, "linalg.SphereRayHit", "true\n", exLinalgSphereRayHit());
+  check(s, "linalg.F32ToF16Bits", "15360 31744\n", exLinalgF32ToF16Bits());
+  check(s, "linalg.F16BitsToF32", "1.0 5.9604645e-8\n", exLinalgF16BitsToF32());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

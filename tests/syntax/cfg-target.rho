@@ -13,10 +13,10 @@ fn readConfig() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "the build's target selects one arm of the pair", 3, readConfig());
+  s.eqI32("the build's target selects one arm of the pair", 3, readConfig());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

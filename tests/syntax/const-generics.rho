@@ -78,62 +78,53 @@ fn sumTo[const N: i32](xs: [f64; N]) -> f64 {
 const SIZE: i32 = 8;
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let m = eye[3, 4]();
-  let s = test.eqI32(s, "a const-generic function instantiates at [3, 4]", 4, m.cols());
-  let s = test.eqI32(s, "the body reads the const parameters as values", 3, m.rows());
+  s.eqI32("a const-generic function instantiates at [3, 4]", 4, m.cols());
+  s.eqI32("the body reads the const parameters as values", 3, m.rows());
 
   let t = m.transpose();
-  let s = test.eqI32(s, "the impl's transpose spells Mat[C, R]", 4, t.rows());
-  let s = test.eqF64(s, "the transpose moves the diagonal", 1.0, t.at(0, 0));
+  s.eqI32("the impl's transpose spells Mat[C, R]", 4, t.rows());
+  s.eqF64("the transpose moves the diagonal", 1.0, t.at(0, 0));
 
   let a = eye[3, 3]();
   let b = eye[3, 1]();
   let p = mul(a, b);
-  let s = test.eqBool(
-    s,
+  s.eqBool(
     "Mat[R, C] with Mat[C, K] chains: mul gives Mat[3, 1]",
     true,
     p.rows() == 3 && p.cols() == 1,
   );
 
   let big: [f64; 4096] = [1.0; 4096];
-  let s = test.eqF64(
-    s,
+  s.eqF64(
     "a [f64; N] sum instantiates at 4,096 — one loop, no unrolling",
     4096.0,
     sumTo[4096](big),
   );
 
   let sized: [f64; SIZE * 2] = [1.0; SIZE * 2];
-  let s = test.eqF64(
-    s,
+  s.eqF64(
     "a const item folds in the length slot: [f64; SIZE * 2] sums to 16",
     16.0,
     sumTo[16](sized),
   );
 
-  let s = test.eqI32(
-    s,
-    "the outer const parameter fills an inner call's const slot",
-    36,
-    outerThree(),
-  );
+  s.eqI32("the outer const parameter fills an inner call's const slot", 36, outerThree());
 
   let t8 = Tile[8] { v: 1 };
   let t5 = Tile[5] { v: 2 };
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "a fixed const impl pattern wins at its value; the free pattern carries the rest",
     101,
     t8.tag(),
   );
-  let s = test.eqI32(s, "the free const pattern reads its parameter", 7, t5.tag());
-  let s = test.eqI32(s, "an ext block's const parameter reads N in its body", 9, t5.doubled());
+  s.eqI32("the free const pattern reads its parameter", 7, t5.tag());
+  s.eqI32("an ext block's const parameter reads N in its body", 9, t5.doubled());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }
 
 fn outer[const M: i32](xs: [f64; M]) -> i32 {

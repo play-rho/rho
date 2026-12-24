@@ -20,10 +20,9 @@ import "std/test";
 import "web/webcodecs";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 // The design doc example's opaque green painter, over a whole canvas.
@@ -554,47 +553,42 @@ fn exWebcodecsCanvas() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "audio.mix", "1.0\n0.5\n", exAudioMix());
-  let s = check(s, "audio.rms", "0.70710677\n", exAudioRms());
-  let s = check(s, "design.blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
-  let s = check(s, "design.composite", "0,255,0,255\n", exDesignComposite());
-  let s = check(s, "design.drawImage", "true\n", exDesignDrawImage());
-  let s = check(s, "dsp.fft/ifft", "2.0\n0.0\n0.0 1.0 0.0 -1.0\n", exDspFft());
-  let s = check(s, "dsp.convolve", "4\n3.0 10.0 13.0 10.0\n", exDspConvolve());
-  let s = check(s, "image.alphaOf", "128\n190\n", exImageAlpha());
-  let s = check(s, "image.encodePng", "true\n", exImageRoundTrip());
-  let s = check(s, "image.toGray", "42 42 42\n", exImageGray());
-  let s = check(s, "image.blurBox", "200 200 200\n", exImageBlur());
-  let s = check(s, "image.erode3x3", "0 0\n", exImageErode());
-  let s = check(s, "image.dilate3x3", "255 255\n", exImageDilate());
-  let s = check(s, "image.open3x3", "0\n", exImageOpen());
-  let s = check(s, "image.close3x3", "255\n", exImageClose());
-  let s = check(s, "image.histogramGray", "h[76]=1 h[255]=1 total=2\n", exImageHistGray());
-  let s = check(s, "image.histogramRgb", "r255=1 g0=1 b0=1\n", exImageHistRgb());
-  let s = check(s, "image.yuvFromRgb", "red 76,85,255\ngray 128,128,128\n", exImageYuv());
-  let s = check(s, "image.rgbFromYuv", "254,0,0\n128,128,128\n", exImageYuvInv());
-  let s = check(s, "image.resizeBicubic", "id=true at=200\n", exImageBicubic());
-  let s = check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
-  let s = check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
-  let s = check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
-  let s = check(
-    s,
-    "webcodecs.frame",
-    "frame 64x48 fmt rgba copied 12288 first 0\n",
-    exWebcodecsFrame(),
-  );
-  let s = check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "audio.mix", "1.0\n0.5\n", exAudioMix());
+  check(s, "audio.rms", "0.70710677\n", exAudioRms());
+  check(s, "design.blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
+  check(s, "design.composite", "0,255,0,255\n", exDesignComposite());
+  check(s, "design.drawImage", "true\n", exDesignDrawImage());
+  check(s, "dsp.fft/ifft", "2.0\n0.0\n0.0 1.0 0.0 -1.0\n", exDspFft());
+  check(s, "dsp.convolve", "4\n3.0 10.0 13.0 10.0\n", exDspConvolve());
+  check(s, "image.alphaOf", "128\n190\n", exImageAlpha());
+  check(s, "image.encodePng", "true\n", exImageRoundTrip());
+  check(s, "image.toGray", "42 42 42\n", exImageGray());
+  check(s, "image.blurBox", "200 200 200\n", exImageBlur());
+  check(s, "image.erode3x3", "0 0\n", exImageErode());
+  check(s, "image.dilate3x3", "255 255\n", exImageDilate());
+  check(s, "image.open3x3", "0\n", exImageOpen());
+  check(s, "image.close3x3", "255\n", exImageClose());
+  check(s, "image.histogramGray", "h[76]=1 h[255]=1 total=2\n", exImageHistGray());
+  check(s, "image.histogramRgb", "r255=1 g0=1 b0=1\n", exImageHistRgb());
+  check(s, "image.yuvFromRgb", "red 76,85,255\ngray 128,128,128\n", exImageYuv());
+  check(s, "image.rgbFromYuv", "254,0,0\n128,128,128\n", exImageYuvInv());
+  check(s, "image.resizeBicubic", "id=true at=200\n", exImageBicubic());
+  check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
+  check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
+  check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
+  check(s, "webcodecs.frame", "frame 64x48 fmt rgba copied 12288 first 0\n", exWebcodecsFrame());
+  check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode());
+  check(
     s,
     "webcodecs.short-bytes",
     "refused not enough bytes need 16 given 12\n",
     exWebcodecsShortBytes(),
   );
-  let s = check(s, "webcodecs.pool", "released, outstanding 0 close true\n", exWebcodecsPool());
-  let s = check(s, "webcodecs.canvas", "canvas law: want 32x24\n", exWebcodecsCanvas());
-  if test.failed(s) {
-    println(test.report(s));
+  check(s, "webcodecs.pool", "released, outstanding 0 close true\n", exWebcodecsPool());
+  check(s, "webcodecs.canvas", "canvas law: want 32x24\n", exWebcodecsCanvas());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

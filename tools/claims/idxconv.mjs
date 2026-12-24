@@ -229,7 +229,7 @@ fn main() -> i32 { return 0; }
 `, "DIAG", { message: "trait 'TryFrom' is the compiler's fallible conversion trait — write 'impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }' to make 's as? T' legal; the trait itself cannot be re-declared" }],
 
   // ---- the shipped libraries' index surfaces ----
-  // The bitset's `s[i]`/`s[i] = v` ride `test`/`set`/`clear` — the
+  // The bitset's `s[i]`/`s[i] = v` ride `test`/the write walk — the
   // no-trap read (a bitset's universe is every non-negative index) and the
   // grow/clear/trim write — one walk per answer.
   ["index/bitset-surface", "STDDEP " + `import "collections/bitset";
@@ -240,7 +240,7 @@ fn main() -> i32 {
   b[5] = true;
   b[70] = true;
   let set = b[5];
-  let count = bitset.count(b);
+  let count = b.count();
   b[5] = false;
   let cleared = b[5];
   let negative = b[-1];

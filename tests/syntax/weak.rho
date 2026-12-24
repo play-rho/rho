@@ -19,22 +19,17 @@ fn stillAlive(observer: Weak[Sensor]) -> bool {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut sensor = Sensor { reading: 21 };
   let observer = Weak.new(sensor);
-  let s = test.eqI32(s, "an upgrade answers the live object", 21, read(observer));
+  s.eqI32("an upgrade answers the live object", 21, read(observer));
 
-  let s = test.eqBool(
-    s,
-    "the upgrade answers an Option over the strong object",
-    true,
-    stillAlive(observer),
-  );
+  s.eqBool("the upgrade answers an Option over the strong object", true, stillAlive(observer));
 
   sensor = Sensor { reading: 99 };
-  let s = test.eqI32(s, "the old object died with its last strong reference", -1, read(observer));
+  s.eqI32("the old object died with its last strong reference", -1, read(observer));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -25,7 +25,7 @@ fn diverging() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The loop is an expression: the value it hands out is the join of its
   // break exits (here both hand an i32 out).
@@ -36,7 +36,7 @@ fn main() -> i32 {
       break i;
     }
   };
-  let s = test.eqI32(s, "a loop in an initializer hands its break value out", 12, found);
+  s.eqI32("a loop in an initializer hands its break value out", 12, found);
 
   // A loop beside other statements is the discarded form; the value the
   // breaks hand out goes nowhere.
@@ -47,7 +47,7 @@ fn main() -> i32 {
       break spins;
     }
   }
-  let s = test.eqI32(s, "a statement-position loop still runs to its break", 3, spins);
+  s.eqI32("a statement-position loop still runs to its break", 3, spins);
 
   // A loop whose only exit is a bare break hands out unit: the join is
   // unit, and the value fits a unit position.
@@ -59,15 +59,15 @@ fn main() -> i32 {
     }
   };
   let _ = unit;
-  let s = test.eqI32(s, "a bare break contributes unit to the loop's value", 2, passes);
+  s.eqI32("a bare break contributes unit to the loop's value", 2, passes);
 
-  let s = test.eqI32(s, "a diverging loop replaces the function's tail", 102, countUp(95));
+  s.eqI32("a diverging loop replaces the function's tail", 102, countUp(95));
 
   // The proven-diverging twin compiles and answers the function's type
   // (running it would never return, so it is compiled, not called).
   let _ = diverging;
-  let s = test.isTrue(s, "a loop no break targets owes no tail return", true);
+  s.isTrue("a loop no break targets owes no tail return", true);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

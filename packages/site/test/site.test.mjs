@@ -6639,7 +6639,7 @@ describe("website in a real browser", () => {
       // failure line under it.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
+          'import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqStr( "the odds", "wrong", comb.text(49, 6));\n  println(s.report());\n  s.exitCode()\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");

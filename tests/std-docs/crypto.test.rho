@@ -16,10 +16,9 @@ import "std/securerandom";
 import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 // The doc example's token builder, never called: the dead-extern law
@@ -51,17 +50,17 @@ fn exSecureRandom() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "crypto.sha256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n", exSha256());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "crypto.sha256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n", exSha256());
+  check(
     s,
     "crypto.hmacSha256",
     "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843\ntrue\n",
     exHmac(),
   );
-  let s = check(s, "securerandom.secureBytes doc driver", "", exSecureRandom());
-  if test.failed(s) {
-    println(test.report(s));
+  check(s, "securerandom.secureBytes doc driver", "", exSecureRandom());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

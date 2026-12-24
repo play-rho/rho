@@ -17,10 +17,9 @@ import "std/text";
 import "std/unicode";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
-  let s = test.eqStr(s, label, want, got);
+fn check(mut s: test.Suite, label: string, want: string, got: string) {
+  s.eqStr(label, want, got);
   print(got);
-  s
 }
 
 // The hyphen doc example's break display: word[0 .. p] + "-" + word[p ..].
@@ -470,69 +469,59 @@ fn exUnicodeColumnWidth() -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = check(s, "case.upper", "Ω Ω Я Ж\nSTRAßE\n", exCaseUpper());
-  let s = check(s, "case.lower", "ÿ ω ж я\ni\n", exCaseLower());
-  let s = check(s, "fmt.i32", "-00007\nFF\n-ff\n", exFmtI32());
-  let s = check(s, "fmt.f64", "0.13\n-0.00\n", exFmtF64());
-  let s = check(s, "fmt.f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
-  let s = check(s, "fmt.roundHalfAway", "2.67\n2.68\n-1.0\n101.0\n", exFmtRoundHalfAway());
-  let s = check(s, "fmt.text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
-  let s = check(s, "fmt.decimalToF64", "true\n-1e-30\n", exFmtDecimalToF64());
-  let s = check(s, "hex.encode", "00ff\n00FF\n72686f\n", exHexEncode());
-  let s = check(s, "hex.encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());
-  let s = check(s, "hex.encodeI64", "ffffffffffffffff\n1234\n", exHexEncodeI64());
-  let s = check(
-    s,
-    "hex.decode",
-    "fo\nerr at 3: odd length\nerr at 1: invalid hex digit\n",
-    exHexDecode(),
-  );
-  let s = check(s, "hyphen.hyphenate", "hy-phen-ation\npat-terns\n", exHyphen());
-  let s = check(
+  let mut s = test.suite();
+  check(s, "case.upper", "Ω Ω Я Ж\nSTRAßE\n", exCaseUpper());
+  check(s, "case.lower", "ÿ ω ж я\ni\n", exCaseLower());
+  check(s, "fmt.i32", "-00007\nFF\n-ff\n", exFmtI32());
+  check(s, "fmt.f64", "0.13\n-0.00\n", exFmtF64());
+  check(s, "fmt.f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
+  check(s, "fmt.roundHalfAway", "2.67\n2.68\n-1.0\n101.0\n", exFmtRoundHalfAway());
+  check(s, "fmt.text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
+  check(s, "fmt.decimalToF64", "true\n-1e-30\n", exFmtDecimalToF64());
+  check(s, "hex.encode", "00ff\n00FF\n72686f\n", exHexEncode());
+  check(s, "hex.encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());
+  check(s, "hex.encodeI64", "ffffffffffffffff\n1234\n", exHexEncodeI64());
+  check(s, "hex.decode", "fo\nerr at 3: odd length\nerr at 1: invalid hex digit\n", exHexDecode());
+  check(s, "hyphen.hyphenate", "hy-phen-ation\npat-terns\n", exHyphen());
+  check(
     s,
     "parse.parseI32",
     "-2147483648\nerr at 10: integer out of range\nerr at 0: invalid digit\n",
     exParseI32(),
   );
-  let s = check(
+  check(
     s,
     "parse.parseI64",
     "255\n-9223372036854775808\nerr at 0: unsupported radix (use 10 or 16)\n",
     exParseI64(),
   );
-  let s = check(s, "parse.parseF64", "0.1\n0.0025\nerr at 0: no digits\n", exParseF64());
-  let s = check(s, "regex.find/groups", "key=val\nerr at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\n", exRegexGroups());
-  let s = check(
+  check(s, "parse.parseF64", "0.1\n0.0025\nerr at 0: no digits\n", exParseF64());
+  check(s, "regex.find/groups", "key=val\nerr at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\n", exRegexGroups());
+  check(
     s,
     "regex.findAll/replaceAll",
     "\"a\"|\"\"|\"a\"|\"\"\nf<o><o> b<o><o>\n",
     exRegexFindAll(),
   );
-  let s = check(s, "text.substring", "éllo\né\n", exTextSubstring());
-  let s = check(s, "text.split/trim/join", "2\nalpha|beta\nx-y-z\n", exTextSplit());
-  let s = check(s, "text.splitWhitespace", "2\na|b\n0\n", exTextSplitWhitespace());
-  let s = check(s, "text.lines", "2\na|b\n0\n", exTextLines());
-  let s = check(s, "text.toUpper", "HÉLLO\nω ж\n", exTextToUpper());
-  let s = check(s, "text.replaceFirst", "a;b,c\nabaa\nrho\nrho\n", exTextReplaceFirst());
-  let s = check(s, "text.splitN", "a|b|c,d\na|b,c\na,b,c\na|b|c\n", exTextSplitN());
-  let s = check(s, "text.splitOnce", "k|v=w\ntrue\n[][plain]\n", exTextSplitOnce());
-  let s = check(s, "text.editDistance", "3\n3\n0\n", exTextEditDistance());
-  let s = check(
-    s,
-    "text.lineBreaks",
-    "The quick|brown fox|jumps\n漢字|テス|ト\naa bb|cc\n",
-    exTextLineBreaks(),
-  );
-  let s = check(s, "unicode.nfd", "2\n1\n", exUnicodeNfd());
-  let s = check(s, "unicode.nfc", "1\n3\n1\n", exUnicodeNfc());
-  let s = check(s, "unicode.graphemeStarts", "3\n", exUnicodeGraphemeStarts());
-  let s = check(s, "unicode.graphemes", "3\né\n", exUnicodeGraphemes());
-  let s = check(s, "unicode.graphemeCount", "1\n1\n0\n", exUnicodeGraphemeCount());
-  let s = check(s, "unicode.isWideChar", "true\ntrue\nfalse\nfalse\ntrue\n", exUnicodeIsWideChar());
-  let s = check(s, "unicode.columnWidth", "3\n3\n0\n", exUnicodeColumnWidth());
-  if test.failed(s) {
-    println(test.report(s));
+  check(s, "text.substring", "éllo\né\n", exTextSubstring());
+  check(s, "text.split/trim/join", "2\nalpha|beta\nx-y-z\n", exTextSplit());
+  check(s, "text.splitWhitespace", "2\na|b\n0\n", exTextSplitWhitespace());
+  check(s, "text.lines", "2\na|b\n0\n", exTextLines());
+  check(s, "text.toUpper", "HÉLLO\nω ж\n", exTextToUpper());
+  check(s, "text.replaceFirst", "a;b,c\nabaa\nrho\nrho\n", exTextReplaceFirst());
+  check(s, "text.splitN", "a|b|c,d\na|b,c\na,b,c\na|b|c\n", exTextSplitN());
+  check(s, "text.splitOnce", "k|v=w\ntrue\n[][plain]\n", exTextSplitOnce());
+  check(s, "text.editDistance", "3\n3\n0\n", exTextEditDistance());
+  check(s, "text.lineBreaks", "The quick|brown fox|jumps\n漢字|テス|ト\naa bb|cc\n", exTextLineBreaks());
+  check(s, "unicode.nfd", "2\n1\n", exUnicodeNfd());
+  check(s, "unicode.nfc", "1\n3\n1\n", exUnicodeNfc());
+  check(s, "unicode.graphemeStarts", "3\n", exUnicodeGraphemeStarts());
+  check(s, "unicode.graphemes", "3\né\n", exUnicodeGraphemes());
+  check(s, "unicode.graphemeCount", "1\n1\n0\n", exUnicodeGraphemeCount());
+  check(s, "unicode.isWideChar", "true\ntrue\nfalse\nfalse\ntrue\n", exUnicodeIsWideChar());
+  check(s, "unicode.columnWidth", "3\n3\n0\n", exUnicodeColumnWidth());
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

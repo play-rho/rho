@@ -2488,6 +2488,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the CLI's clock and WASI suites, the lab probes — spells the method;
   the printed lines and the pinned outputs are unchanged, and nothing
   is published, so no compatibility window.
+
+- **the std/test checks spell the method form** — the free-function
+  wrappers over the `Suite` methods leave (`suiteNew` died as the alias
+  it was; `failed`/`checked`/`report`/`exitCode`/`isTrue`/`eqBool`/
+  `eqI32`/`eqI64`/`eqStr`/`eqBytes`/`eqF64`/`approx` were wrappers the
+  receiver spelling answers better), every in-repo caller migrates to
+  `s.eqI32(...)` and friends, and the suite-threading helpers in the
+  demo tools and the std-docs harnesses become verbs (`mut s`, no
+  return, statement calls). The per-view counter law the wrappers
+  answered leaves with them: one suite, one counter, the shared
+  failures array. The two generic checks stay module functions with
+  the true reason stated at each — their failure lines interpolate the
+  values themselves, and the interpolated composite text cannot ride a
+  `mut self` call's argument yet, while the free form records in place
+  through the language's receiver-first ride (`s.eq("label", want,
+  got)` reads and counts exactly like a method call).
+- **the bitset's operations become the `Bitset`'s methods** — the
+  sixteen module functions move into an inherent `impl Bitset` beside
+  the `Index`/`Eq` impls: `test`/`has`/`count`/`isEmpty`/
+  `allocatedWords`/`bits` read through `self`, `flip`/`setRange`/
+  `clearRange` mutate through `mut self`, and `union`/`intersection`/
+  `difference`/`complement` answer NEW sets. The free `set`/`clear`
+  die onto the write surface that already carried their walks —
+  `s[i] = true` sets and grows, `s[i] = false` clears and trims, one
+  home per walk — and `new()` stays the free constructor the sibling
+  containers spell.
+- **the ordered map's operations become `Omap`'s methods** — the
+  sixteen `omap`-prefixed module functions move into an inherent
+  `impl Omap[K, V]` (`len`/`get`/`getOr`/`has`/`keys`/`values`/
+  `pairs`/`lowerBound`/`upperBound`/`at`/`min`/`max` read through
+  `self`; `insert` rides `mut self` and answers the map to keep using,
+  `m = m.insert(k, v)`, with the storage law's two halves exactly —
+  the in-place replace seen through every alias, the fresh-key copy
+  the old value survives; `remove` answers a fresh map and chains).
+  The constructor drops the `omap` prefix it only carried for
+  qualification and spells `omap.new(sample, less)`, the sibling
+  containers' constructor law; `sortedKeys`/`sortedEntries` stay
+  module functions with the reason stated at each — their receiver is
+  the builtin `Map`, a type the module does not own.
+
 - **the LSP stops compiling the import closure twice per keystroke** —
   the analysis job ran the import closure through the compiler twice:
   the project check, then the query analysis' resolved check — the same

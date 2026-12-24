@@ -46,16 +46,11 @@ impl Shape for Square {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let shape: dyn Shape = Square { w: 6 };
   let up = shape as dyn Described;
-  let s = test.eqStr(
-    s,
-    "a dyn of the trait upcasts to a dyn of its supertrait",
-    "square",
-    up.describe(),
-  );
+  s.eqStr("a dyn of the trait upcasts to a dyn of its supertrait", "square", up.describe());
 
   // The upcast re-boxes under the supertrait's vtable and keeps the concrete
   // payload, so the downcast match still finds the Square inside.
@@ -71,8 +66,8 @@ fn main() -> i32 {
       kind = -1;
     },
   }
-  let s = test.eqI32(s, "the upcast keeps the concrete type for the downcast", 38, kind);
+  s.eqI32("the upcast keeps the concrete type for the downcast", 38, kind);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

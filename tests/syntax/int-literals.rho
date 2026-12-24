@@ -3,26 +3,25 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "_ separators group digits", 1_000_000, 1_000_000);
-  let s = test.eqI64(s, "a suffix pins the literal's type", 42, 42i64);
-  let s = test.eqI32(s, "a byte suffix pins an 8-bit literal", 200, 200byte as i32);
+  s.eqI32("_ separators group digits", 1_000_000, 1_000_000);
+  s.eqI64("a suffix pins the literal's type", 42, 42i64);
+  s.eqI32("a byte suffix pins an 8-bit literal", 200, 200byte as i32);
 
-  let s = test.eqI32(s, "a hex literal is an integer literal", 255, 0xFF);
-  let s = test.eqI32(s, "a whole-word suffix ends a hex digit run", 255, 0xFFbyte as i32);
-  let s = test.eqF64(s, "a float suffix on hex ends the run the same way", 255.0, 0xFFf64);
-  let s = test.eqI32(s, "a run that merely begins like a suffix stays hex", 0xFFBEFF, 0xFFBEFF);
+  s.eqI32("a hex literal is an integer literal", 255, 0xFF);
+  s.eqI32("a whole-word suffix ends a hex digit run", 255, 0xFFbyte as i32);
+  s.eqF64("a float suffix on hex ends the run the same way", 255.0, 0xFFf64);
+  s.eqI32("a run that merely begins like a suffix stays hex", 0xFFBEFF, 0xFFBEFF);
 
-  let s = test.eqI32(s, "the i32 minimum spells directly", -2147483648, -2147483648);
-  let s = test.eqI32(s, "the i32 maximum spells directly", 2147483647, 2147483647);
-  let s = test.eqI64(
-    s,
+  s.eqI32("the i32 minimum spells directly", -2147483648, -2147483648);
+  s.eqI32("the i32 maximum spells directly", 2147483647, 2147483647);
+  s.eqI64(
     "the i64 minimum folds into the literal behind the unary minus",
     -9223372036854775808i64,
     -9223372036854775808i64,
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -44,13 +44,13 @@ async function inScratch(body) {
 function writeFilterCorpus(dir) {
   writeFileSync(
     join(dir, "alpha.test.rho"),
-    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "alpha", 4, 2 + 2);\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
+    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32( "alpha", 4, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
   );
   // The failing one: the check records into the suite, main returns the
   // suite's exit code, and the run exits nonzero.
   writeFileSync(
     join(dir, "beta.test.rho"),
-    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "beta", 5, 2 + 2);\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
+    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32( "beta", 5, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
   );
   writeFileSync(join(dir, "plain.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 }
@@ -464,12 +464,12 @@ describe("the scaffold's smoke test and README", () => {
           "// 0 when every check passed, 1 when one failed. Expectations live in",
           "// code, never in comment headers.",
           "fn main() -> i32 {",
-          "  let s = test.suiteNew();",
-          '  let s = test.eqI32(s, "smoke", 4, 2 + 2);',
-          "  if test.failed(s) {",
-          "    println(test.report(s));",
+          "  let mut s = test.suite();",
+          '  s.eqI32("smoke", 4, 2 + 2);',
+          "  if s.failed() {",
+          "    println(s.report());",
           "  }",
-          "  test.exitCode(s)",
+          "  s.exitCode()",
           "}",
           "",
         ].join("\n"),

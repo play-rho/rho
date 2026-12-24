@@ -3,42 +3,37 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let point = (3, "wasm");
   let (units, label) = point;
-  let s = test.eqI32(s, "a pair destructures positionally", 3, units);
-  let s = test.eqStr(s, "every element binds its own immutable name", "wasm", label);
+  s.eqI32("a pair destructures positionally", 3, units);
+  s.eqStr("every element binds its own immutable name", "wasm", label);
 
   let nested = (1, (2, 3));
   let (a, (b, c)) = nested;
-  let s = test.eqI32(s, "patterns nest like the tuples they take apart", 6, a + b + c);
+  s.eqI32("patterns nest like the tuples they take apart", 6, a + b + c);
 
   let wild = (7, 8);
   let (_, second) = wild;
-  let s = test.eqI32(s, "_ takes an element without binding it", 8, second);
+  s.eqI32("_ takes an element without binding it", 8, second);
 
   let (x, y): (i64, f64) = (1, 2);
-  let s = test.eqI64(s, "an annotation types the whole tuple", 1, x);
-  let s = test.eqF64(s, "the annotation's element types guide the literal", 2.0, y);
+  s.eqI64("an annotation types the whole tuple", 1, x);
+  s.eqF64("the annotation's element types guide the literal", 2.0, y);
 
   let replaced = (1, 2);
   let replaced = (replaced.0 + 10, replaced.1);
-  let s = test.eqI32(s, "tuples are immutable; a new one replaces the old whole", 11, replaced.0);
+  s.eqI32("tuples are immutable; a new one replaces the old whole", 11, replaced.0);
 
   let mut (w1, w2) = (1, 2);
   w1 = w1 + 10;
   w2 += 20;
-  let s = test.eqI32(
-    s,
-    "let mut declares writable names; the tuple stays a value",
-    1122,
-    w1 * 100 + w2,
-  );
+  s.eqI32("let mut declares writable names; the tuple stays a value", 1122, w1 * 100 + w2);
   let mut (nested1, (nested2, _)) = (1, (2, 3));
   nested2 = nested2 * 5;
-  let s = test.eqI32(s, "mut patterns nest like plain ones", 11, nested1 + nested2);
+  s.eqI32("mut patterns nest like plain ones", 11, nested1 + nested2);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

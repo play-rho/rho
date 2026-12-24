@@ -54,7 +54,7 @@ fn app() -> Result[i32, error.Context[AppErr]] {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The wrap on an ok value: the value flows through untouched, no layer.
   let ok = Result.Ok(0).context("never read");
@@ -65,7 +65,7 @@ fn main() -> i32 {
     },
     Result.Err(_) => {},
   }
-  let s = test.eqStr(s, "an Ok flows through the wrap untouched", "0", okShape);
+  s.eqStr("an Ok flows through the wrap untouched", "0", okShape);
 
   let wrapped = read().context("reading config");
   let mut msg = "";
@@ -81,8 +81,8 @@ fn main() -> i32 {
     },
     Result.Ok(_) => {},
   }
-  let s = test.eqStr(s, "the wrap carries the site's message", "reading config", msg);
-  let s = test.eqStr(s, "the inner error stays matched-able through the layer", "Missing", inner);
+  s.eqStr("the wrap carries the site's message", "reading config", msg);
+  s.eqStr("the inner error stays matched-able through the layer", "Missing", inner);
 
   // The chain through three `?` hops, printed newest-message-first.
   let chain = hop3();
@@ -93,8 +93,7 @@ fn main() -> i32 {
     },
     Result.Ok(_) => {},
   }
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the chain prints through three ? hops, newest message first",
     "boot: staging: reading config: Missing",
     chainText,
@@ -113,13 +112,12 @@ fn main() -> i32 {
     },
     Result.Ok(_) => {},
   }
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the From bridge lifts a Context-wrapped error at the crossing",
     "reading config",
     liftedShape,
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

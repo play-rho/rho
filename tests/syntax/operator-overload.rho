@@ -38,33 +38,28 @@ impl Cmp for Vec2 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let a = Vec2 { x: 1, y: 2 };
   let b = Vec2 { x: 10, y: 20 };
   let sum = a + b;
-  let s = test.eqI32(s, "+ lowers to the impl's add", 11, sum.x);
+  s.eqI32("+ lowers to the impl's add", 11, sum.x);
   let diff = b - a;
-  let s = test.eqI32(s, "- lowers to the impl's sub", 9, diff.x);
+  s.eqI32("- lowers to the impl's sub", 9, diff.x);
   let flipped = -a;
-  let s = test.eqI32(s, "unary - lowers to the impl's neg", -1, flipped.x);
+  s.eqI32("unary - lowers to the impl's neg", -1, flipped.x);
 
-  let s = test.eqBool(s, "== routes through Eq, != is its negation", true, a + b == b + a);
-  let s = test.eqBool(s, "a differing vector is unequal", true, a != b);
+  s.eqBool("== routes through Eq, != is its negation", true, a + b == b + a);
+  s.eqBool("a differing vector is unequal", true, a != b);
 
-  let s = test.eqBool(s, "< compares the cmp method's sign", true, a < b);
-  let s = test.eqBool(
-    s,
-    "the other three compare against zero too",
-    true,
-    b > a && a <= a && b >= b,
-  );
+  s.eqBool("< compares the cmp method's sign", true, a < b);
+  s.eqBool("the other three compare against zero too", true, b > a && a <= a && b >= b);
 
   let mut acc = Vec2 { x: 0, y: 0 };
   acc += a;
   acc += b;
-  let s = test.eqI32(s, "compound assignment rides the same impl", 33, acc.x + acc.y);
+  s.eqI32("compound assignment rides the same impl", 33, acc.x + acc.y);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

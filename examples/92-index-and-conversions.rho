@@ -85,7 +85,7 @@ fn readingsBytes() -> Bytes {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The window: written by index, read by index, the compound form
   // included; past the window the non-trapping read answers None.
@@ -94,23 +94,23 @@ fn main() -> i32 {
   w[1] = 860;
   w[2] = 860;
   w[2] += 50;
-  let s = test.eqI32(s, "index writes land", 910, w[2]);
-  let s = test.eqBool(s, "the trapping read's neighbor answers None", true, w.tryGet(3).isNone());
-  let s = test.eqI32(s, "in range it answers Some", 900, w.tryGet(0).unwrapOr(-1));
+  s.eqI32("index writes land", 910, w[2]);
+  s.eqBool("the trapping read's neighbor answers None", true, w.tryGet(3).isNone());
+  s.eqI32("in range it answers Some", 900, w.tryGet(0).unwrapOr(-1));
 
   // The decode: lossy is `as`, strict is `as?`.
   let body = readingsText();
-  let s = test.eqStr(s, "bytes as string through the impl", "900\n860\n910", body);
+  s.eqStr("bytes as string through the impl", "900\n860\n910", body);
   let strict = readingsBytes() as? string;
-  let s = test.eqStr(s, "bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
+  s.eqStr("bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
 
   // The parse: the line values come out through `as?`, the `?` riding the
   // Result the impl already answers.
   let first = body.split("\n")[0] as? i32;
-  let s = test.eqI32(s, "the first reading parses through as?", 900, first.unwrapOr(0));
+  s.eqI32("the first reading parses through as?", 900, first.unwrapOr(0));
   let bad = "9xx" as? i32;
-  let s = test.eqBool(s, "a non-number is the Err arm", true, bad.isErr());
+  s.eqBool("a non-number is the Err arm", true, bad.isErr());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

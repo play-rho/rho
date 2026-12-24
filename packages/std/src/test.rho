@@ -18,26 +18,18 @@
 /// check never traps and never stops the run, so one program run can
 /// count every failure instead of just the first. The failures array is
 /// the one shared storage (the documented collection-aliasing law: one
-/// storage, every view sees it), and the method form records in place —
+/// storage, every view sees it), and every check records in place —
 /// the suite is the one object, so a value taken earlier sees the count
-/// advance through the same storage. The free-function wrappers are the
-/// one exception: each answers a fresh suite object
-/// over the caller's failures array, so the caller's own value keeps
-/// its count (the per-view counter law the threaded spelling has always
-/// answered) while the failure lines still land in the shared array.
+/// advance through the same storage.
 ///
-/// THE FREE FUNCTIONS. The suite once threaded a value through every
-/// call — `let s = test.suiteNew(); let s = test.eqI32(s, "add", 3, 4);`
-/// — the spelling from before the language had `mut self`. The checks
-/// are methods now, and the free functions remain as wrappers over
-/// them: each rides its method on a fresh suite object (the per-view
-/// counter law above), and every existing caller compiles untouched.
-/// New code spells the method form. `eqShow` and `eq[T]` are free-form
-/// by law — a method cannot carry its own type parameter — so the two
-/// generic equality checks stay module functions that record in place
-/// like the methods do: the receiver spelling `s.eq("label", want, got)`
-/// is the language's receiver-first ride onto the module function, and
-/// it mutates the same object a method call would.
+/// THE SURFACE. The checks are the Suite methods (`s.eqI32(...)`,
+/// `s.approx(...)`), and the receiver spelling reaches the two generic
+/// checks the same way: `s.eq("label", want, got)` and
+/// `s.eqShow("label", want, got)` ride the module functions whose first
+/// parameter takes the suite. The other free functions are the shapes no
+/// receiver carries: `suite` is the constructor, and
+/// `approxF64`/`ulpDiff64` answer the f64 laws for a caller that holds
+/// no suite.
 ///
 /// GENERIC EQUALITY. `eq[T]` is the one check for every type whose `==`
 /// the language defines: the builtin structural equality compares by
@@ -289,93 +281,16 @@ pub fn suite() -> Suite {
   Suite { fails: fails, checks: 0 }
 }
 
-// The free-form check tail: a fresh suite object over the caller's failures
-// array (the caller's own value keeps its count — the per-view counter law
-// the wrapper spelling has always answered), then the method's record. One
-// home for the shape every free check shares.
-fn decide(s: Suite, ok: bool, msg: string) -> Suite {
-  let mut fresh = Suite { fails: s.fails, checks: s.checks };
-  fresh.decide(ok, msg);
-  fresh
-}
-
-/// An empty suite: nothing checked, nothing failed.
-pub fn suiteNew() -> Suite {
-  suite()
-}
-
-/// Has any check failed so far?
-pub fn failed(s: Suite) -> bool {
-  s.failed()
-}
-
-/// How many checks ran so far, passed or failed.
-pub fn checked(s: Suite) -> i32 {
-  s.checked()
-}
-
-/// Every failure line, joined with newlines; the empty string when nothing
-/// failed (so `if report(s) != ""` and `failed(s)` answer together).
-pub fn report(s: Suite) -> string {
-  s.report()
-}
-
-/// The exit status for main: 0 when every check passed, 1 when any failed.
-pub fn exitCode(s: Suite) -> i32 {
-  s.exitCode()
-}
-
-/// `cond` held. Failure line: "label: want true, got false".
-pub fn isTrue(s: Suite, label: string, cond: bool) -> Suite {
-  decide(s, cond, "${label}: want true, got false")
-}
-
-/// `got` equals `want` exactly. Failure line: "label: want true, got false".
-pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
-  decide(s, want == got, "${label}: want ${want}, got ${got}")
-}
-
-/// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
-pub fn eqI32(s: Suite, label: string, want: i32, got: i32) -> Suite {
-  decide(s, want == got, "${label}: want ${want}, got ${got}")
-}
-
-/// The i64 twin of eqI32 (the same message law).
-pub fn eqI64(s: Suite, label: string, want: i64, got: i64) -> Suite {
-  decide(s, want == got, "${label}: want ${want}, got ${got}")
-}
-
-/// `got` spells exactly `want`. Failure line with both strings quoted:
-/// "label: want \"ab\", got \"cd\"".
-pub fn eqStr(s: Suite, label: string, want: string, got: string) -> Suite {
-  decide(s, want == got, "${label}: want \"${want}\", got \"${got}\"")
-}
-
-/// `got` holds exactly the bytes of `want`. The failure line carries the two
-/// LENGTHS ("label: want 2 bytes, got 3 bytes") — lengths are the useful
-/// first word about a byte mismatch, and byte-exact goldens belong in a
-/// driver that prints the payload itself.
-pub fn eqBytes(s: Suite, label: string, want: Bytes, got: Bytes) -> Suite {
-  decide(s, want == got, "${label}: want ${want.len()} bytes, got ${got.len()} bytes")
-}
-
-/// `got` equals `want` under the f64 law of the module header. Failure
-/// line: "label: want 2.5, got 2.75" (rho's ordinary shortest float
-/// spellings, "nan" and "inf" included — every message deterministic).
-pub fn eqF64(s: Suite, label: string, want: f64, got: f64) -> Suite {
-  decide(s, f64Eq(want, got), "${label}: want ${want}, got ${got}")
-}
-
 /// Equality through the Show trait: the two values compare by their
 /// rendered text, so a failure message shows both sides the way they print.
 /// The equality is of the renders themselves (two distinct values that print
 /// identically count as equal here), which is the honest generic law over
 /// every Show-carrying type; the generic `eq[T]` beside it compares the
-/// values themselves under the language's `==`. Free-form by law — a method
-/// cannot carry its own type parameter — and it records in place like the
-/// methods do, so the receiver spelling `s.eqShow("label", want, got)` (the
-/// language's receiver-first ride onto this module function) works like a
-/// method call: the suite you give it is the suite that advances.
+/// values themselves under the language's `==`. The check stays a module
+/// function because its failure line interpolates the values themselves, and
+/// the interpolated composite text cannot ride a `mut self` call's argument
+/// yet (the RC balance refuses the inlined printer's temporary there), while
+/// this form records in place through the receiver ride: the suite advances.
 pub fn eqShow[T: Show](s: Suite, label: string, want: T, got: T) -> Suite {
   let mut live = s;
   live.decide(want.show() == got.show(), "${label}: want ${want}, got ${got}");
@@ -384,16 +299,17 @@ pub fn eqShow[T: Show](s: Suite, label: string, want: T, got: T) -> Suite {
 
 /// `got` equals `want` under the language's `==` for `T`: the builtin
 /// structural equality compares by value (the primitives, string, Bytes,
-/// tuples and arrays), and a type with a user `impl Eq` uses the impl's own
-/// law — structs, tuples and enums check without needing `Show`. The failure
-/// line renders both sides through Show. `f64` keeps IEEE `==` here (no NaN
-/// clause): double comparisons that can meet a NaN stay on eqF64 or approx.
-/// A type with no `==` at all is refused at the call site by the compiler's
-/// operator rule, naming the impl to write. Free-form by law — a method
-/// cannot carry its own type parameter — and it records in place like the
-/// methods do, so the receiver spelling `s.eq("label", want, got)` (the
-/// language's receiver-first ride onto this module function) works like a
-/// method call: the suite you give it is the suite that advances.
+/// tuples and arrays), and a type with a user `impl Eq` uses the impl's
+/// own law — structs, tuples and enums check without needing `Show`. The
+/// failure line renders both sides through Show. `f64` keeps IEEE `==`
+/// here (no NaN clause): double comparisons that can meet a NaN stay on
+/// eqF64 or approx. A type with no `==` at all is refused at the call
+/// site by the compiler's operator rule, naming the impl to write. The
+/// check stays a module function because its failure line interpolates the
+/// values themselves, and the interpolated composite text cannot ride a
+/// `mut self` call's argument yet (the RC balance refuses the inlined
+/// printer's temporary there), while this form records in place through
+/// the receiver ride: the suite advances.
 ///
 /// # Example
 ///
@@ -499,21 +415,4 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
     Option.Some(d) => d <= maxUlps,
     Option.None => false,
   }
-}
-
-/// The suite check over approxF64's law. Failure line:
-/// "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp count appears
-/// exactly when both values are non-NaN (the only case it is computable);
-/// the NaN case records eqF64's plain message instead.
-pub fn approx(
-  s: Suite,
-  label: string,
-  want: f64,
-  got: f64,
-  maxUlps: i64 = 4,
-  absTol: f64 = 0.0,
-) -> Suite {
-  let mut fresh = Suite { fails: s.fails, checks: s.checks };
-  fresh.approx(label, want, got, maxUlps, absTol);
-  fresh
 }

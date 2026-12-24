@@ -3,20 +3,20 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let mut xs = [10, 20, 30];
-  let s = test.eqI32(s, "getUnchecked reads like get", 20, xs.getUnchecked(1));
+  s.eqI32("getUnchecked reads like get", 20, xs.getUnchecked(1));
   xs.setUnchecked(0, 9);
-  let s = test.eqI32(s, "setUnchecked writes like set", 9, xs[0]);
+  s.eqI32("setUnchecked writes like set", 9, xs[0]);
 
   let mut b = Bytes.new();
   b.push(7);
   b.push(8);
-  let s = test.eqI32(s, "the Bytes twins carry the same shapes", 8, b.getUnchecked(1));
+  s.eqI32("the Bytes twins carry the same shapes", 8, b.getUnchecked(1));
   b.setUnchecked(1, 9);
-  let s = test.eqI32(s, "and the same law", 9, b.get(1));
+  s.eqI32("and the same law", 9, b.get(1));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

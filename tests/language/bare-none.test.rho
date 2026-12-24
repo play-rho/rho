@@ -30,46 +30,30 @@ fn genericReplayTotal() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let on = 1 == 2;
   let lead = match on {
     true => Option.None,
     false => Option.Some("led"),
   };
-  let s = test.eqStr(
-    s,
-    "a leading bare None follows the later arm's payload",
-    "led",
-    lead.unwrapOr("no"),
-  );
+  s.eqStr("a leading bare None follows the later arm's payload", "led", lead.unwrapOr("no"));
 
   let ann: Option[string] = Option.None;
-  let s = test.eqI32(
-    s,
-    "an annotated bare None keeps the annotation",
-    3,
-    ann.unwrapOr("abc").len(),
-  );
+  s.eqI32("an annotated bare None keeps the annotation", 3, ann.unwrapOr("abc").len());
 
   let allBare = if on { Option.None } else { Option.None };
-  let s = test.eqI32(s, "all-bare branches keep the Option[i32] default", 42, allBare.unwrapOr(42));
+  s.eqI32("all-bare branches keep the Option[i32] default", 42, allBare.unwrapOr(42));
 
   let chained = if on { Option.None } else if !on { Option.Some("mid") } else { Option.None };
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "a bare None in an else-if chain joins the chain's payload",
     3,
     chained.unwrapOr("zzz").len(),
   );
 
-  let s = test.eqI32(
-    s,
-    "the generic body's None arm re-resolves per instantiation",
-    5500,
-    genericReplayTotal(),
-  );
+  s.eqI32("the generic body's None arm re-resolves per instantiation", 5500, genericReplayTotal());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

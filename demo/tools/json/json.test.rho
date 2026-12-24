@@ -844,27 +844,20 @@ fn expectError(doc: Bytes, wantPos: i32) -> bool {
 // Check one fixture group's outcome line against its exact expected text
 // and print it: a group that does not hold prints its FAIL spelling and
 // records the mismatch into the suite.
-fn step(s: test.Suite, want: string, bad: string, ok: bool) -> test.Suite {
+fn step(mut s: test.Suite, want: string, bad: string, ok: bool) {
   let line = if ok {
     want
   } else {
     bad
   };
-  let s = test.eqStr(s, want, want, line);
+  s.eqStr(want, want, line);
   println(line);
-  s
 }
 
 // Parse the fixture again, render its canonical form as text, check it
 // against the exact expected line, and print it. A group that already
 // failed prints the empty line; the suite already holds its failure.
-fn canonicalLine(
-  s: test.Suite,
-  label: string,
-  want: string,
-  doc: Bytes,
-  groupOk: bool,
-) -> test.Suite {
+fn canonicalLine(mut s: test.Suite, label: string, want: string, doc: Bytes, groupOk: bool) {
   let mut line = "";
   if groupOk {
     let mut v: json.Json = json.Json.Null;
@@ -876,81 +869,80 @@ fn canonicalLine(
     }
     line = "canonical ${asciiText(json.serialize(v))}";
   }
-  let s = test.eqStr(s, label, want, line);
+  s.eqStr(label, want, line);
   println(line);
-  s
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = step(
+  step(
     s,
     "ok 1 scalars",
     "FAIL 1 scalars",
     roundtripOk(fixture1()) && parseInto(fixture1(), check1),
   );
-  let s = step(
+  step(
     s,
     "ok 2 int edges",
     "FAIL 2 int edges",
     roundtripOk(fixture2()) && parseInto(fixture2(), check2),
   );
-  let s = step(
+  step(
     s,
     "ok 3 int overflow becomes float",
     "FAIL 3 int overflow becomes float",
     roundtripOk(fixture3()) && parseInto(fixture3(), check3),
   );
-  let s = step(
+  step(
     s,
     "ok 4 simple floats",
     "FAIL 4 simple floats",
     roundtripOk(fixture4()) && parseInto(fixture4(), check4),
   );
-  let s = step(
+  step(
     s,
     "ok 5 exponent forms",
     "FAIL 5 exponent forms",
     roundtripOk(fixture5()) && parseInto(fixture5(), check5),
   );
-  let s = step(
+  step(
     s,
     "ok 6 extreme exponents",
     "FAIL 6 extreme exponents",
     roundtripOk(fixture6()) && parseInto(fixture6(), check6),
   );
-  let s = step(
+  step(
     s,
     "ok 7 strings and escapes",
     "FAIL 7 strings and escapes",
     roundtripOk(fixture7()) && parseInto(fixture7(), check7),
   );
-  let s = step(
+  step(
     s,
     "ok 8 surrogate pairs",
     "FAIL 8 surrogate pairs",
     roundtripOk(fixture8()) && parseInto(fixture8(), check8),
   );
-  let s = step(
+  step(
     s,
     "ok 9 raw utf-8 bytes",
     "FAIL 9 raw utf-8 bytes",
     roundtripOk(fixture9()) && parseInto(fixture9(), check9),
   );
-  let s = step(
+  step(
     s,
     "ok 10 whitespace variants",
     "FAIL 10 whitespace variants",
     roundtripOk(fixture10()) && parseInto(fixture10(), check10),
   );
-  let s = step(
+  step(
     s,
     "ok 11 nested containers",
     "FAIL 11 nested containers",
     roundtripOk(fixture11()) && parseInto(fixture11(), check11),
   );
-  let s = step(
+  step(
     s,
     "ok 12 empty containers",
     "FAIL 12 empty containers",
@@ -960,22 +952,16 @@ fn main() -> i32 {
   // 13: {"a":1,"b":2,"a":3} keeps the first position and the last value,
   // sorted: the canonical text is asserted against its exact spelling.
   let g13 = roundtripOk(fixture13()) && parseInto(fixture13(), check13);
-  let s = step(s, "ok 13 duplicate keys", "FAIL 13 duplicate keys", g13);
-  let s = canonicalLine(s, "canonical 13", "canonical {\"a\":3,\"b\":2}", fixture13(), g13);
+  step(s, "ok 13 duplicate keys", "FAIL 13 duplicate keys", g13);
+  canonicalLine(s, "canonical 13", "canonical {\"a\":3,\"b\":2}", fixture13(), g13);
 
   // 14: keys sorted: {"a":2,"mm":3,"zz":1}.
   let g14 = roundtripOk(fixture14()) && parseInto(fixture14(), check14);
-  let s = step(s, "ok 14 keys sorted", "FAIL 14 keys sorted", g14);
-  let s = canonicalLine(
-    s,
-    "canonical 14",
-    "canonical {\"a\":2,\"mm\":3,\"zz\":1}",
-    fixture14(),
-    g14,
-  );
+  step(s, "ok 14 keys sorted", "FAIL 14 keys sorted", g14);
+  canonicalLine(s, "canonical 14", "canonical {\"a\":2,\"mm\":3,\"zz\":1}", fixture14(), g14);
 
   let deep = deepArrays(600);
-  let s = step(
+  step(
     s,
     "ok 15 deep array 600",
     "FAIL 15 deep array 600",
@@ -983,7 +969,7 @@ fn main() -> i32 {
   );
 
   let mixed = deepMixed(250);
-  let s = step(
+  step(
     s,
     "ok 16 deep mixed 500",
     "FAIL 16 deep mixed 500",
@@ -992,30 +978,25 @@ fn main() -> i32 {
 
   let d01 = Bytes.new();
   w3(d01, '0', '.', '1');
-  let s = step(s, "ok 17 0.1 exact", "FAIL 17 0.1 exact", parseInto(d01, check17));
+  step(s, "ok 17 0.1 exact", "FAIL 17 0.1 exact", parseInto(d01, check17));
 
   let hard = hardDoubles();
-  let s = step(
-    s,
-    "ok 18 hard doubles exact",
-    "FAIL 18 hard doubles exact",
-    parseInto(hard, check18),
-  );
+  step(s, "ok 18 hard doubles exact", "FAIL 18 hard doubles exact", parseInto(hard, check18));
 
   let nz = Bytes.new();
   w3(nz, '-', '0', '.');
   w(nz, '0');
-  let s = step(s, "ok 19 negative zero", "FAIL 19 negative zero", parseInto(nz, check19));
+  step(s, "ok 19 negative zero", "FAIL 19 negative zero", parseInto(nz, check19));
 
-  let s = step(s, "ok 20 canonical fixed point", "FAIL 20 canonical fixed point", fixedPointOk());
-  let s = step(s, "errors ok 21", "errors FAIL 21", errorsOk());
+  step(s, "ok 20 canonical fixed point", "FAIL 20 canonical fixed point", fixedPointOk());
+  step(s, "errors ok 21", "errors FAIL 21", errorsOk());
 
   // The failure lines name the broken group and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }
 
 fn check13(v: json.Json) -> bool {

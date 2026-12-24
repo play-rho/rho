@@ -212,7 +212,7 @@ describe("rho run: the built-in program environment", () => {
           '  s.isTrue("own name first", env.args().len() == 1);',
           '  s.isTrue("own name is this suite", text.endsWith(env.args()[0], "env.test.rho"));',
           '  s.isTrue("marker absent", env.has("RHO_ENV_TEST_MARKER") == false);',
-          "  test.exitCode(s)",
+          "  s.exitCode()",
           "}",
         ].join("\n"),
       );
@@ -230,7 +230,7 @@ describe("rho run: the built-in program environment", () => {
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
           '  s.eqStr("marker", "1", match env.env("RHO_ENV_TEST_MARKER") { Option.Some(v) => v, Option.None => "none" });',
-          "  test.exitCode(s)",
+          "  s.exitCode()",
           "}",
         ].join("\n"),
       );
@@ -291,7 +291,7 @@ describe("rho run: the built-in program environment", () => {
           "  let mut s = test.suite();",
           '  s.isTrue("own name first", env.args().len() == 1);',
           '  s.isTrue("own name is this suite", text.endsWith(env.args()[0], "env.test.rho"));',
-          "  test.exitCode(s)",
+          "  s.exitCode()",
           "}",
         ].join("\n"),
       );

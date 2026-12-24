@@ -78,48 +78,36 @@ fn ramp(n: i32) -> Array[i32] {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // The fn row law: the view over the ARRAY parameter survives the return,
   // and the caller reads it (len, element reads, sum over for..in).
   // xs = [10..21], row 1 of width 4 = [14, 15, 16, 17].
   let xs = ramp(12);
   let r1 = row(xs, 4, 1);
-  let s = test.eqI32(s, "the returned view's len is the callee's window", 4, r1.len());
-  let s = test.eqI32(
-    s,
+  s.eqI32("the returned view's len is the callee's window", 4, r1.len());
+  s.eqI32(
     "the returned view reads the owner's live storage",
     1567,
     r1[0] * 100 + r1[1] * 10 + r1[3],
   );
-  let s = test.eqI32(s, "the returned view iterates like any view", 62, sum(r1));
+  s.eqI32("the returned view iterates like any view", 62, sum(r1));
 
   // The caller-scope law: the view binds at the call site, re-slices
   // compose through slice-taking functions (slice values are three scalar
   // words, freely copied), and the owner's observing reads stay legal.
   let half1 = half(r1);
-  let s = test.eqI32(
-    s,
-    "a re-slice through a slice-taking function keeps the window",
-    2,
-    half1.len(),
-  );
-  let s = test.eqI32(s, "the composed window reads the same region", 29, half1[0] + half1[1]);
-  let s = test.eqI32(
-    s,
-    "the owner's len still observes after the view left the callee",
-    12,
-    xs.len(),
-  );
+  s.eqI32("a re-slice through a slice-taking function keeps the window", 2, half1.len());
+  s.eqI32("the composed window reads the same region", 29, half1[0] + half1[1]);
+  s.eqI32("the owner's len still observes after the view left the callee", 12, xs.len());
 
   // The method law: the field-path view roots at the receiver parameter,
   // and the caller's binding holds it against the owner object.
   // data = [0, 1, 4, 9, 16, 25, 36, 49], row 1 of width 4 = [16, 25, 36, 49].
   let grid = Grid { w: 4, h: 2, data: filled(8) };
   let gr = grid.row(1);
-  let s = test.eqI32(s, "the method's returned view roots at the receiver's field", 4, gr.len());
-  let s = test.eqI32(
-    s,
+  s.eqI32("the method's returned view roots at the receiver's field", 4, gr.len());
+  s.eqI32(
     "the field-path view reads the receiver's live storage",
     126,
     gr[0] + gr[1] + gr[2] + gr[3],
@@ -132,31 +120,25 @@ fn main() -> i32 {
   // from [0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121] is [36, 49, ...].
   let buf = filled(12);
   let m = mid(buf);
-  let s = test.eqI32(s, "the generic fn returns the upper half", 6, m.len());
-  let s = test.eqI32(s, "the generic fn's view reads the right window", 85, m[0] + m[1]);
-  let s = test.eqI32(s, "the generic view's owner still observes", 12, buf.len());
+  s.eqI32("the generic fn returns the upper half", 6, m.len());
+  s.eqI32("the generic fn's view reads the right window", 85, m[0] + m[1]);
+  s.eqI32("the generic view's owner still observes", 12, buf.len());
 
   // The one-root-view law across a call-rooted view: the second window
   // composes through re-slices of the first view, not a second call.
   // r1[1..3] = [15, 16].
   let w2 = window(r1, 1, 3);
-  let s = test.eqI32(
-    s,
-    "the composed second window reads rows of the same call",
-    166,
-    w2[0] * 10 + w2[1],
-  );
+  s.eqI32("the composed second window reads rows of the same call", 166, w2[0] * 10 + w2[1]);
 
   // The statement shapes of the caller-scope law: the view passes onward
   // into a slice-taking call within the same statement, and a for..in over
   // a call-returned view rides the owner's scope.
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "a returned view passes onward as a slice argument",
     41,
     sum(window(r1, 2, 4)) + r1.len() * 2,
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -21,14 +21,14 @@ fn fill(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI64(s, "argument types pick the member", 420, widen(42i32));
-  let s = test.eqI64(s, "the other member answers its own shape", 43, widen(42i64));
+  s.eqI64("argument types pick the member", 420, widen(42i32));
+  s.eqI64("the other member answers its own shape", 43, widen(42i64));
 
-  let s = test.eqI32(s, "a literal argument re-infers under the winning member", 4, fill([1, 2]));
-  let s = test.eqI32(s, "an i32 argument picks the scalar member", 10, fill(5));
+  s.eqI32("a literal argument re-infers under the winning member", 4, fill([1, 2]));
+  s.eqI32("an i32 argument picks the scalar member", 10, fill(5));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }
