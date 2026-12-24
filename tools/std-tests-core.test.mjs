@@ -275,6 +275,8 @@ function iterProducerLines() {
     for (let i = 0; i < xs.length && i < ys.length; i++) out.push([xs[i], ys[i]]);
     return out;
   };
+  const zipped = zip(evens, names);
+  const deep = zip(zipped, zip(lxs, names));
   return [
     `lazyenum=${showPairs(enumed(evens))}`, // survivor indices, not raw slots
     `lazyenum-eager=${showPairs(enumed(evens))}`,
@@ -310,6 +312,21 @@ function iterProducerLines() {
     `lazyflat-take=${show(rows.slice(0, 2).flat())}`, // take bounds the PIECES
     "lazyflat-empty=0",
     `lazyflat-filter=${show(rows.filter((p) => p.length > 1).flat())}`,
+    // The free producers' inference shapes: every type parameter unifies
+    // from the call alone — mapped views (U from the closure's answer, the
+    // closure's parameter unannotated), tuple elements (the product
+    // re-enters lazy), a tuple-typed ys side, the pieces' type inside the
+    // nested Array[W] argument, and the generic bodies — no annotation at
+    // any call site.
+    `zipinfer-map=${showZip(zip(lxs.map((v) => v * 10), names))}`,
+    `zipinfer-relazy=${show(zipped.map(([v]) => v + 1))}`,
+    `zipinfer-nested=${showPairs(zip(zipped.map(([v]) => v), tail))}`,
+    `zipinfer-deep=${deep.length} ${deep[0][1][0]} ${deep[0][1][1]}`,
+    `zipinfer-generic=${showPairs(zip(evens, [1, 2]))}`,
+    `flatinfer-map=${show(lxs.map((v) => [v, v + 1]).flat())}`,
+    `flatinfer-chain=${show(lxs.filter(isEven).map((v) => [v, v + 1]).slice(0, 2).flat())}`,
+    `flatinfer-zip=${show(zipped.map(([v, name]) => [v, name.length]).flat())}`,
+    `flatinfer-generic=${show([[10, 20], [30]].flat())}`,
     `producer-input=${show(lxs)}`, // the root untouched by every producer
   ];
 }

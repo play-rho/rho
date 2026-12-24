@@ -89,6 +89,19 @@ fn showZip(ps: Array[(i32, string)]) -> string {
   out
 }
 
+// The free producers through a GENERIC body: the caller's own type
+// parameters are what the calls unify against — lazyZip's element pair
+// rides the view and the array argument, lazyFlatten's piece type rides
+// the nested `Array[T]` argument — so a helper spelling either free
+// function carries no annotation of its own.
+fn pairUp[T, V](xs: Array[T], ys: Array[V]) -> Array[(T, V)] {
+  iter.lazyZip(iter.lazy(xs), ys)
+}
+
+fn glue[T](pieces: Array[Array[T]]) -> Array[T] {
+  iter.lazyFlatten(iter.lazy(pieces))
+}
+
 fn isEven(x: i32) -> bool {
   x % 2 == 0
 }
@@ -596,6 +609,29 @@ fn main() -> i32 {
   line("lazyflat-filter", show(iter.lazyFlatten(iter.lazy(rows).filter(fn(p: Array[i32]) -> bool {
     p.len() > 1
   }))));
+
+  // INFERENCE THROUGH THE FREE PRODUCERS: every type parameter unifies
+  // from the call alone — the view's element pair rides `Lazy[T, U]`,
+  // lazyZip's V rides `ys`, lazyFlatten's piece type unifies inside the
+  // nested `Lazy[T, Array[W]]` argument — so a zip chain that needs a
+  // flatten step spells no annotation anywhere: mapped views (U from the
+  // closure's answer, the closure's parameter unannotated), tuple
+  // elements (the product re-enters `lazy()`), a tuple-typed ys side, and
+  // the generic bodies above all answer from the arguments' own types.
+  let zipped = iter.lazyZip(iter.lazy(lxs).filter(isEven), names);
+  line("zipinfer-map", showZip(iter.lazyZip(iter.lazy(lxs).map(fn(v) => v * 10), names)));
+  line("zipinfer-relazy", show(iter.lazy(zipped).map(fn(p) => p.0 + 1).collect()));
+  line("zipinfer-nested", showPairs(iter.lazyZip(iter.lazy(zipped).map(fn(p) => p.0), tail)));
+  let deep = iter.lazyZip(iter.lazy(zipped), iter.lazyZip(iter.lazy(lxs), names));
+  line("zipinfer-deep", "${deep.len()} ${deep[0].1.0} ${deep[0].1.1}");
+  line("zipinfer-generic", showPairs(pairUp(evens, [1, 2])));
+  line("flatinfer-map", show(iter.lazyFlatten(iter.lazy(lxs).map(fn(v) => [v, v + 1]))));
+  line(
+    "flatinfer-chain",
+    show(iter.lazyFlatten(iter.lazy(lxs).filter(isEven).map(fn(v) => [v, v + 1]).take(2))),
+  );
+  line("flatinfer-zip", show(iter.lazyFlatten(iter.lazy(zipped).map(fn(p) => [p.0, p.1.len()]))));
+  line("flatinfer-generic", show(glue([[10, 20], [30]])));
 
   // The root untouched by every producer (the view holds it alive and
   // never mutates it — the same law every wrap and terminal obeys).
