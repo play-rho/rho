@@ -37,7 +37,7 @@ export let traceNamesEmit: Map<string, { ptr: number; len: number }> | undefined
  * meets a `debugStep`-stamped call: it spills the site's visible locals
  * into the frame's block, writes the (frame, stmt) header words and only
  * then emits the import call. Undefined on every build without step sites,
- * which keeps their call path (and bytes) exactly as before.
+ * which leaves their call path (and bytes) the plain build's.
  */
 export let debugStepEmit: { base: number; frames: Map<string, DebugFrameInfo> } | undefined;
 /**
@@ -45,8 +45,8 @@ export let debugStepEmit: { base: number; frames: Map<string, DebugFrameInfo> } 
  * absolute linear-memory address of word 0, one i32 per statement slot.
  * FuncEmitter meets a `covSlot`-stamped call and expands it into that
  * slot's increment — three instructions, no import, no host callback.
- * Negative on every other build, which keeps their call path (and bytes)
- * exactly as before.
+ * Negative on every other build, which leaves their call path (and bytes)
+ * the plain build's.
  */
 export let covEmitBase = -1;
 

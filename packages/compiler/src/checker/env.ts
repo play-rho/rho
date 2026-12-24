@@ -379,7 +379,7 @@ return class extends Base {
       // initializer's inherited owner scope right after the declaration.
       ...(isSlice(type) ? { sliceOwnerScope: 0 } : {}),
     });
-    // A slice PARAMETER is its own root owner — the phase-2 return law
+    // A slice PARAMETER is its own root owner — the slice-return law
     // reads the chain's root through this seat (a re-slice of a slice
     // parameter is returnable; a re-slice of a local slice is not).
     if (isParameter && isSlice(type)) {

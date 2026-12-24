@@ -2422,7 +2422,7 @@ class Parser {
         // is one of these shapes too (`N` names a constant or a const
         // parameter — the checker resolves which); only the projection
         // spelling keeps its own field, and a plain integer literal keeps
-        // the literal fields it always had.
+        // its literal fields.
         if (lenTok.kind === "IntLit" && /^[0-9]+$/.test(lenTok.text)) {
           this.advance();
           const rb = this.expect("RBracket", "']' after the fixed-array length");
@@ -4620,7 +4620,7 @@ class Parser {
    * - `;` or a statement keyword (`let`, `return`, `if`, `match`, a closure
    *   `fn(`, ...): statements — a block expression.
    * - a complete expression followed straight by `}` (no comma): a block
-   *   whose tail is that expression, exactly as before this feature.
+   *   whose tail is that expression.
    *
    * The scan tracks (), [], {} nesting so an element's own commas and braces
    * (`{[1, 2], {3}}`) never read as top-level separators, and it bails to

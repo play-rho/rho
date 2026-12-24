@@ -895,7 +895,7 @@ return class extends Base {
           }
           // The binding now views the new value's owner chain; later
           // re-slices and copies compare against this scope, and the
-          // phase-2 return law reads the same chain's root.
+          // slice-return law reads the same chain's root.
           if (ownerScope !== undefined) {
             local.sliceOwnerScope = ownerScope;
           }
@@ -1650,7 +1650,7 @@ return class extends Base {
     }
     const valueType = this.checkExpr(stmt.value, retType);
     this.unify(valueType, retType, stmt.value.span, "return value", stmt.value);
-    // The phase-2 slice-return law: the returned view must root at one of
+    // The slice-return law: the returned view must root at one of
     // this function's parameters (a local-rooted view dangles at return).
     if (valueType.kind !== "error" && isSlice(retType)) {
       this.enforceSliceReturnLaw(stmt.value, stmt.value.span);
@@ -1887,7 +1887,7 @@ return class extends Base {
       this.currentSelfType = sig.params[0].type;
     }
     this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
-    // The phase-2 slice-return law's seat: a slice-returning signature
+    // The slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
     // tail must root their view chains at one of THESE parameters, and the
     // recorded owners land on the signature for the call sites when the
@@ -1962,7 +1962,7 @@ return class extends Base {
 
     this.popScope();
     this.assignedFlow = outerFlow;
-    // The body's answer to the phase-2 law lands on the signature: the
+    // The body's answer to the slice-return law lands on the signature: the
     // parameter indices every returned view rooted at. A legal body has at
     // least one (every slice return registered its owners); an empty set
     // only ever follows already-reported errors.

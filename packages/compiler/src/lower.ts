@@ -211,7 +211,7 @@ export function lowerModule(
      * the host's function-reuse cache, the loaded files' composite layout,
      * and the lowering options the fingerprints bind. Present only when the
      * host holds a cache across rebuilds; absent, every compile lowers
-     * everything, exactly as before.
+     * everything.
      */
     reuse?: FunctionReuseCache;
     files?: ReuseFile[];

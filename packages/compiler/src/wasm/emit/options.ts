@@ -641,8 +641,8 @@ export interface EmitOptions {
    * `shared-region-bytes` key; default SHARED_REGION_BYTES, 4096). The
    * region is the fixed, immortal, zero-initialized block reserved below
    * the heap start that std/atomic's `regionBase()` answers — the raw
-   * words a program exchanges across the worker pool. The default held
-   * the proofs and the phase-2 coordination cells; a data-parallel
+   * words a program exchanges across the worker pool. The default holds
+   * the proofs and the coordination cells; a data-parallel
    * program whose chunks or cells outgrow 4 KiB spells a larger region
    * with this knob instead of moving chunk by chunk. An 8-aligned
    * integer of at least 16 bytes (16 keeps std/parallel's coordination

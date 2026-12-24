@@ -1027,7 +1027,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // guard and the registration would disagree. The pad-carrying callee
     // keeps its calls: its own try_table wrapper is exactly what makes its
     // defers and frame slots run on the trap path, and an abort build
-    // (padDefers undefined everywhere) inlines exactly as before.
+    // (padDefers undefined everywhere) never trips the guard.
     if (fn.padDefers !== undefined && fn.padDefers.length > 0) continue;
     if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
     // The instrumented build's step sites stay in their own frames (the

@@ -659,9 +659,9 @@ fn main() -> i32 {
             and the <code>pub fn</code> export / <code>extern</code> boundary unless the build
             states <code>[abi] canonical = "flat"</code> (the flat wire carries the group as
             its own member expansion; the pointer wire keeps the refusal, its wording naming
-            the flat cure). Slices keep their own refusal set (E0216 — the phase-2 lifetime
+            the flat cure). Slices keep their own refusal set (E0216 — the slice-return lifetime
             law). Out of scope for 0.1.x, each a named follow-up: slice returns and
-            <code>V128</code> fields; inline enums landed 2026-12-20 (the section below).
+            <code>V128</code> fields; inline enums (the section below).
           </p>
 
           <h3 id="types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></h3>

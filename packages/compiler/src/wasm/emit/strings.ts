@@ -279,10 +279,11 @@ export function allocString(w: ByteWriter, len: number, ptr: number, ascii: { al
  * fresh block's capacity.
  *
  * Above the fine band the classes are powers of two (256 B .. 32 MiB), and a
- * DOUBLED cap (`2 * cap`, the old law) straddles a class boundary most steps:
+ * DOUBLED cap (`2 * cap`) straddles a class boundary most steps:
  * `rho_alloc(STR_DATA + cap)` then reserves the next power of two — up to a
  * block twice the size the string's bytes need, every growth step past
- * 224 B (probe 16's final block was 256 KiB for 64 KiB of bytes). So when the
+ * 224 B (a growth chain's final block of 256 KiB for 64 KiB of bytes was
+ * observed). So when the
  * request's class is one of the table's power-of-two classes, the capacity
  * rounds UP to fill that class exactly (`classSize(idx) - STR_DATA`): the
  * allocation request lands on the class boundary it would have been rounded

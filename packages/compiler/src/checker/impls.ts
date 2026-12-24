@@ -821,7 +821,7 @@ return class extends Base {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      // A slice return is legal on an INHERENT method since the phase-2 law
+      // A slice return is legal on an INHERENT method under the slice-return law
       // (the body enforces the parameter rule); a trait impl's method keeps
       // the refusal — a trait requirement never spells one (E0216), because
       // the view would cross the dyn vtable, whose indirect call carries no

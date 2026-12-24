@@ -423,7 +423,7 @@ return class extends Base {
     for (let i = count; i < allArgs.length; i++) {
       this.checkExpr(allArgs[i]!, undefined);
     }
-    // The caller's half of the phase-2 slice-return law: the result view's
+    // The caller's half of the slice-return law: the result view's
     // owner scope rides the owner arguments, and the owner bindings freeze
     // against mutation while the view lives.
     this.recordSliceCallResult(expr, sig, allArgs);

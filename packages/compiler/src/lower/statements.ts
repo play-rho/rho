@@ -183,7 +183,7 @@ return class extends Base {
 
   /**
    * `break` / `break label`. A plain break — or one whose target is the
-   * innermost loop — is a single branch out of the loop, exactly as before.
+   * innermost loop — is a single branch out of the loop.
    * A labeled break crossing at least one loop boundary sets its target's
    * flag first: the branch itself only exits the innermost loop, and the
    * enclosing body-end checks and region guards carry the exit the rest of

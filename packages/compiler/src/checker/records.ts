@@ -1197,7 +1197,7 @@ export type ValueStructCarrier =
  * literal, no `Slice.new()`).
  * Function parameters are absent — they are the one allowed crossing. The
  * return splits in two: "function return" for the ordinary fn and inherent
- * methods (the phase-2 parameter law, enforced by the body), "trait method"
+ * methods (the slice parameter law, enforced by the body), "trait method"
  * for the trait surface — a trait requirement and its impls have no body
  * law of their own, and a view returned across the dyn vtable would need
  * the borrow marks the indirect call ABI does not carry.

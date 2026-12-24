@@ -935,7 +935,7 @@ return class extends Base {
 
   /**
    * The argument indices whose region this call's returned slice view
-   * borrows (the phase-2 slice-return law's caller half): the callee's
+   * borrows (the slice-return law's caller half): the callee's
    * recorded owner parameters (`sliceReturnOwnerParams`, set when its body
    * proved the parameter law), kept to the positions this call actually
    * fills with owner-capable values — heap- or slice-typed, the only shapes

@@ -1107,8 +1107,7 @@ function analyzeLoop(
     // MUST still fire). Deletion runs after both scans finished. This pass
     // returns `true` — the rename phase ran — and the loop's own induction
     // stays this loop's law (the interval analysis is skipped for
-    // slice-bound loops exactly as it was before the interval slice law
-    // existed: the two laws must not both fire on one loop).
+    // slice-bound loops: the two laws must not both fire on one loop).
     const gated: { list: IrInstr[]; start: number; end: number; map: Frame["map"]; top: Frame }[] = [];
     for (const site of sliceSites) {
       if (!tracesTo(site.idx, counter, { counts, top: site.top })) continue;

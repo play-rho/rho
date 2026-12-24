@@ -657,7 +657,7 @@ export const HT_MAX_HINT_CAP = 1 << 26;
  * form's 32-byte object over a zero-filled table pre-sized to the capacity
  * HINT — not a length: the table rounds the clamped hint up to the next power
  * of two (slot addressing masks `h & (cap - 1)`), starting at the plain form's
- * 8-slot starter, and every later growth doubles exactly as before. Fewer or
+ * 8-slot starter, and every later growth doubles. Fewer or
  * more entries behave identically to the plain form; only the allocation
  * timing moves.
  */

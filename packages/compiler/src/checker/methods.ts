@@ -1453,7 +1453,7 @@ return class extends Base {
       this.mutMethodCalls.add(expr);
     }
     this.methodCalls.set(expr, sig.name);
-    // The caller's half of the phase-2 slice-return law: the receiver is
+    // The caller's half of the slice-return law: the receiver is
     // argument 0 (parameter 0 is always `self`), so the owner law reads it
     // exactly like a plain call's arguments.
     this.recordSliceCallResult(expr, sig, [callee.object, ...allArgs]);

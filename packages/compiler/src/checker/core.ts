@@ -170,7 +170,7 @@ export interface LocalVar {
   /**
    * For a slice-typed binding: the ROOT OWNER binding the view chain was
    * taken over — the `Array`/`Bytes`/struct binding a direct or field-path
-   * view roots at, inherited through re-slices and copies. The phase-2
+   * view roots at, inherited through re-slices and copies. The
    * slice-return law reads this at `return`: the view a function returns
    * must root at one of the function's PARAMETERS (the caller's argument
    * owns the region); a view over a local refuses (E0216). Undefined when
@@ -249,7 +249,7 @@ export interface FnContext {
   loopStack: (WhileStmt | LoopExpr | ForStmt)[];
   /**
    * Present only while a slice-returning FUNCTION's body is being checked
-   * (the phase-2 slice-return law; closures never set it — a slice-typed
+   * (the slice-return law; closures never set it — a slice-typed
    * closure signature is refused before the body runs). `paramIndexById`
    * maps each parameter's binding id to its parameter index, and
    * `ownerParams` collects the indices of the parameters that are the ROOT
@@ -376,7 +376,7 @@ export class Checker {
   /**
    * The ROOT OWNER binding of each slice view expression — the
    * `Array`/`Bytes` binding a direct view was taken of, the struct binding a
-   * field-path view roots at, inherited through every re-slice. The phase-2
+   * field-path view roots at, inherited through every re-slice. The
    * slice-return law reads this at `return`: a returned view must root at
    * one of the returning function's parameters (E0216 names a local root).
    */

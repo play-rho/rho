@@ -130,7 +130,7 @@ return class extends Base {
         // warning among them) still see the written value's type.
         if (unified.kind !== "error") resultType = unified;
       }
-      // The function body's tail IS a return: the phase-2 slice-return law
+      // The function body's tail IS a return: the slice-return law
       // runs here exactly as at a `return` statement. Only a slice-returning
       // FUNCTION's body carries the law's seat (`fnCtx.sliceReturn`), so a
       // closure's tail never reaches it.

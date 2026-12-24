@@ -262,9 +262,9 @@ export interface EnumDef {
    * value structs) carry it; dynamic collections and closure captures refuse
    * it (the boxed alternative stays available through a plain struct). An
    * enum with any heap payload — or a variant too wide for the two-word
-   * budget — keeps this flag unset and stays on the boxed layout byte for
-   * byte: a pointer value, RC-managed, its payload slots at +12 exactly as
-   * before (non-heap group payloads embed member-wise in those slots).
+   * budget — keeps this flag unset and stays on the boxed layout: a pointer
+   * value, RC-managed, its payload slots at +12 (non-heap group payloads
+   * embed member-wise in those slots).
    */
   inline?: boolean;
   /**
@@ -550,8 +550,7 @@ export function isValueStruct(type: RhoType): type is StructType {
  * place that touches the actual representation — the emitter's local slots,
  * the parameter ABI, the group instruction addressing — must go through
  * `inlineEnumMembers` instead of trusting the placeholder. An enum without
- * the flag keeps today's boxed layout (a single i32 pointer, RC-managed) and
- * every path here answers for it unchanged.
+ * the flag keeps the boxed layout (a single i32 pointer, RC-managed).
  */
 export function isInlineEnum(type: RhoType): type is EnumType {
   return type.kind === "enum" && type.def.inline === true;
@@ -1423,9 +1422,8 @@ export function flattenWasmParams(types: RhoType[]): WasmVal[] {
  * one wasm value per scalar member in this order and the caller collects the
  * call's answers into the destination group's consecutive locals in the same
  * order — both ends read this one list, so they can never disagree. Every
- * other type answers one wasm value (or none for unit and the empty group)
- * exactly as before: a heap struct's result list stays `[i32]`, so the heap
- * return path's signatures and codegen are untouched by the ABI.
+ * other type answers one wasm value (or none for unit and the empty group):
+ * a heap struct's result list stays `[i32]`.
  */
 export function flattenWasmResults(type: RhoType): WasmVal[] {
   // A group (a value struct or fixed array, or an inline enum) flattens to
@@ -1623,8 +1621,8 @@ export class TypeContext {
   /**
    * The builtin `dynamic` handle, minted on first mention: the
    * def's type tag joins the tag sequence only when a program uses the
-   * type, so a module that never writes `dynamic` keeps the tag order —
-   * and the whole section — it always had.
+   * type, so a module that never writes `dynamic` keeps the tag order
+   * and the whole section unchanged.
    */
   private dynamicHandleType: HandleType | undefined;
   /** Set at the first resolved mention: the def joins `handles` from here. */
@@ -2410,19 +2408,13 @@ export interface FnSignature {
   /**
    * True for a method declared inside an impl block (inherent, trait, Drop,
    * From, FromJson, and their generic-instantiation twins). The body pass
-   * checks impl-method bodies BEFORE free-function bodies for exactly one
-   * reason: the slice-return caller law. `collectFnSignatures` registers
-   * every free function before any impl block, so under the textual order a
-   * method body would always check after every free body — and every method
-   * call from a free function would read `sliceReturnOwnerParams` absent and
-   * fall back to the owner-CAPABLE over-approximation, freezing the receiver
-   * even when the returned view roots at a different parameter (the false
-   * E0200 that silenced a scalar field read or a second call on another
-   * array). With impl bodies first, those call sites read the exact owner
-   * set and freeze exactly the owner arguments. The residual fallback (an
-   * impl body calling a not-yet-checked free function, or an instance calling
-   * an instance materialized later in the drain) keeps the same
-   * over-approximation — sound, it only refuses more.
+   * checks impl-method bodies BEFORE free-function bodies so a free body's
+   * method calls read the exact `sliceReturnOwnerParams` owner set instead
+   * of the owner-capable over-approximation, which freezes the receiver even
+   * when the returned view roots at a different parameter. The residual
+   * fallback (an impl body calling a not-yet-checked free function, or an
+   * instance calling an instance materialized later in the drain) keeps the
+   * same over-approximation — sound, it only refuses more.
    */
   isImplMethod?: boolean;
   /**
@@ -2487,7 +2479,7 @@ export interface FnSignature {
   /**
    * Present once a slice-returning function's body has been checked: the
    * indices of the parameters that are the ROOT OWNERS of the returned
-   * views (the phase-2 slice-return law — a view may be returned only over
+   * views (the slice-return law — a view may be returned only over
    * a parameter, so the set is non-empty for every legal body). A call site
    * reads this to compute the result view's owner scope from the
    * corresponding arguments' scopes and to freeze the owner bindings

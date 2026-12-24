@@ -472,7 +472,7 @@ return class extends Base {
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
       // A slice-returning inherent method signature is legal since the
-      // phase-2 law — the body enforces the parameter rule at every
+      // slice-return law — the body enforces the parameter rule at every
       // `return` and the body tail (`enforceSliceReturnLaw`).
       sig = {
         name: mangled,
@@ -748,7 +748,7 @@ return class extends Base {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
-    // A slice return is legal on a generic function since the phase-2 law —
+    // A slice return is legal on a generic function under the slice-return law —
     // each instance's body enforces the parameter rule like a plain fn's —
     // but never on a variadic one: the rest array is built at the call site
     // and no scope protects a view rooted at it.
@@ -1077,7 +1077,7 @@ return class extends Base {
 
     const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1, constPins);
     this.genericCalls.set(expr, sig.name);
-    // The caller's half of the phase-2 slice-return law reads the instance's
+    // The caller's half of the slice-return law reads the instance's
     // signature exactly like a plain call's: the instance body is still
     // queued (it checks after every module body), so the law falls back to
     // the owner-CAPABLE parameters — heap- or slice-typed, the only shapes a
@@ -2027,8 +2027,8 @@ return class extends Base {
         const returnType = decl.returnType
           ? this.resolveTypeExpr(decl.returnType)
           : this.ctx.unit;
-        // A slice return is legal on an overload member since the phase-2
-        // law — the body enforces the parameter rule like any fn's.
+        // A slice return is legal on an overload member under the
+        // slice-return law — the body enforces the parameter rule like any fn's.
         // Same shape here must not lean on typesEqual's poison law: an
         // unknown-type parameter already reports its own error, and two such
         // members are the same broken shape only when both positions err.
@@ -2115,7 +2115,7 @@ return class extends Base {
         : this.ctx.unit;
       // A value-struct (or fixed-array) result is a legal return of any
       // module-internal function — the multi-value ABI flattens the group —
-      // and a SLICE result is legal since the phase-2 law: the body
+      // and a SLICE result is legal under the slice-return law: the body
       // enforces the parameter rule at every `return` and the body tail
       // (`enforceSliceReturnLaw`), and the call sites read the recorded
       // owners for the caller-scope law. The EXPORT boundary keeps its
