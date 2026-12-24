@@ -18,7 +18,10 @@ pub fn overflow(x: i32) -> i32 {
   inner(x)
 }
 
-struct Node { peer: Option[Node], name: string }
+struct Node {
+  peer: Option[Node],
+  name: string,
+}
 
 pub fn leak(n: i32) -> i32 {
   let mut a = Node { peer: None, name: "a" };

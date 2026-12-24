@@ -588,11 +588,19 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
   });
 
   it("--workers refuses a module built without the threads feature, naming the tier", () => {
-    // A default-built program (no manifest above tests/language) carries
-    // no shared memory: the pool refusal names the tier.
-    const run = runCli(["run", "--workers", "2", join(rootDir, "tests", "language", "int-widths.test.rho")]);
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /threads feature/, "the refusal names the missing tier");
+    // A default-built program (no manifest, no imports — the fixture is
+    // written fresh so the compile answers before any dependency law)
+    // carries no shared memory: the pool refusal names the tier.
+    const dir = mkdtempSync(join(tmpdir(), "rho-threads-plain-"));
+    const file = join(dir, "plain.rho");
+    writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
+    try {
+      const run = runCli(["run", "--workers", "2", file]);
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /threads feature/, "the refusal names the missing tier");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 
   it("--workers 0 refuses the flag with the constraint named", () => {

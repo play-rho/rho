@@ -9,3 +9,6 @@ version = "0.1.0"
 [build]
 features = ["threads"]
 shared-region-bytes = 8192
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
