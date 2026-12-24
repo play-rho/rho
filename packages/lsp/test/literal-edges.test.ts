@@ -178,7 +178,7 @@ describe("LSP constructor completions: the shadow law across edits", () => {
       "a shadowed receiver offers no constructor",
     );
 
-    // Rename the local: the receiver no longer names a local, so the type's
+    // Rename the local: the receiver does not name a local, so the type's
     // constructor comes back.
     const renamed = "fn main() -> i32 {\n  let Box = 7;\n  Map.\n  0\n}";
     change(h, renamed, 2);

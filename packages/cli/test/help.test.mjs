@@ -66,13 +66,12 @@ const COMMANDS = ["build", "api", "abi", "check", "dts", "run", "watch", "test",
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
- * widest page is `rho help build` at 48 — master's rows had it at the full
- * 47 (the env-argv landing, the build-identity landing (--build-info,
- * --set, --build-id), the memory-statistics landing's --mem-report row,
- * item 100's --opt row, item 104's why-analyzer row
- * (`rho build --report=why:std/json.parse`, the keep chain of one item)),
+ * widest page is `rho help build` at 48 — its rows carry the env-argv pair,
+ * the build-identity rows (--build-info, --set, --build-id), the
+ * memory-statistics --mem-report row, the --opt row, the why-analyzer row
+ * (`rho build --report=why:std/json.parse`, the keep chain of one item),
  * and the global output flags' row (`-q/--quiet, --verbose`, appended to
- * every page by the renderer) took the one after it — so the pin trips
+ * every page by the renderer) takes the one after it — so the pin trips
  * only when a page stops being a page.
  */
 const PAGE_LINE_CEILING = 48;

@@ -94,7 +94,7 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
  * after any attribute lines, where `pub` and `#[export]` grammatically sit.
  * The diagnostic's type or function name locates the declaration in the open
  * document; a declaration elsewhere (the message's dotted, module-qualified
- * names) or a stale one (already pub, or the tokens no longer spell the
+ * names) or a stale one (already pub, or the tokens that do not spell the
  * name) refuses — a fix that cannot apply cleanly is no fix.
  */
 function declarationInsertOffset(doc: AnalysisDoc, name: string): number | undefined {
@@ -328,7 +328,7 @@ function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
   const nameOffset = positionToOffset(doc.text, diagnostic.range.start);
   const lineStart = doc.text.lastIndexOf("\n", Math.max(0, nameOffset - 1)) + 1;
   const indent = doc.text.slice(lineStart, nameOffset).match(/^[ \t]*/)?.[0] ?? "";
-  const skeleton = `${indent}/// TODO: describe ${kind} \`${name}\`.\n${indent}`;
+  const skeleton = `${indent}/// Describe ${kind} \`${name}\`.\n${indent}`;
   return {
     title: `Add the /// doc paragraph for '${name}'`,
     kind: "quickfix",
@@ -571,7 +571,7 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
  * (`renameEditsAt` — file-local references, declaration first).
  * The rename refuses — no fix — when the suggested spelling is already taken
  * in scope (a duplicate definition is not a mechanical repair), when the
- * tokens under the diagnostic no longer spell the warned name (a stale
+ * tokens under the diagnostic do not spell the warned name (a stale
  * diagnostic), or when the symbol is not renamable there (an impl or trait
  * method: occurrences resolve through the receiver's type, which the scope
  * walk does not cover). The suggested spelling is the checker's own — the

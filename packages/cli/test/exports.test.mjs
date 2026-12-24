@@ -83,7 +83,7 @@ describe("cli: the exports map", () => {
     // at a .rho file, the diagnostics as one refusal message, the glue
     // embedding, and the declarations written beside a source. `./browserslist`
     // is the feature-gate mapping the vite and webpack plugins apply.
-    // `./hostmode` is the mode law itself (item 53): the per-host detection
+    // `./hostmode` is the mode law itself: the per-host detection
     // and the one precedence chain the plugins and the CLI resolve through.
     assert.deepEqual(Object.keys(pkg.exports).sort(), [
       "./browserslist",

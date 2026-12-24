@@ -1,5 +1,5 @@
 /**
- * The wasm engine start-up split (todo 20's Measurement row): per engine
+ * The wasm engine start-up split: per engine
  * available on this machine, the start-up + run cost of committed kernels
  * compiled to wasm. rho's execution policy says "standard WebAssembly, WASI
  * preview1 in and out" — the engines that promise to run a rho module are

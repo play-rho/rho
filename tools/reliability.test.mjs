@@ -1431,7 +1431,7 @@ describe("reliability: the hostile-module builder's data-offset encoding", { ski
     // The byte-level truth, pinned so a revert to the unsigned helper fails
     // HERE with the cause in the message, not three lines up in a layout
     // test. 64 spells [0xc0 0x00] signed but [0x40] unsigned, and 0x40's
-    // sign bit makes the i32.const read -64 — so the old shape validated
+    // sign bit makes the i32.const read -64 — so that shape validates
     // fine (a constant expression is a constant expression) and only died
     // at instantiation, which is why the bug stayed silent under offsets
     // that happened to be small.
@@ -1439,7 +1439,7 @@ describe("reliability: the hostile-module builder's data-offset encoding", { ski
     assert.deepEqual(hostileLebs(64), [0xc0, 0x00], "signed: sign bit clear in the first byte");
     const buggy = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 24), [
       [16, hostileIovec(64, 1)],
-      // The segment offset the unsigned helper USED to emit: its byte shape
+      // The segment offset the unsigned helper must not emit: its byte shape
       // for 64 is exactly the signed encoding of -64.
       [-64, [0x41]],
     ]);

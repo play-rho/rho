@@ -1,4 +1,4 @@
-// The threads tier's data-parallel suite (todo item 20, phase 2): std/parallel's
+// The threads tier's data-parallel suite: std/parallel's
 // API driver at its documented boundary, the two deterministic pool proofs run
 // through the REAL pipeline — rho source, std/parallel over std/atomic, the
 // compiler's atomic inlines, the imported shared memory, and the CLI's worker

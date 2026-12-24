@@ -61,7 +61,7 @@ export function defaultBinding(module: string, field: string): ((...args: never[
 /**
  * Whether a (module, field) pair is one of the built-in groups — the test
  * the vite plugin applies to decide that a module importing it needs no
- * externs configuration (item 78: `externs` is required only for groups
+ * externs configuration (the law: `externs` is required only for groups
  * that are not built in).
  */
 export function isBuiltinImport(module: string, field: string): boolean {

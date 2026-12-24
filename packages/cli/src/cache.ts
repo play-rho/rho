@@ -111,7 +111,7 @@ interface CacheEntry {
    * True when the entry carries a source map: the build asked for one
    * (`build.sourcemap` rides the key), and the map's JSON sits beside the
    * wasm at `<key>.map`. A hit re-reads it with the bytes; a record that
-   * names a map the disk no longer holds is a miss (a build without its
+   * names a map the disk does not hold is a miss (a build without its
    * map would write an artifact whose section points at nothing).
    */
   map?: boolean;

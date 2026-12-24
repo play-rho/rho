@@ -1,11 +1,11 @@
-// The capability design's std-level pins (todo 34): the identical-results
+// The capability design's std-level pins: the identical-results
 // law for every accelerated/baseline pair std ships (the accelerated arm
 // under #[cfg(simd)] through std/simd's window ops, the baseline under
 // #[cfg(not(simd))] — the same program compiles under both builds and the
 // runs agree byte for byte with a JS oracle), the empty-import-object
 // instantiation law (every unit the capability page marks pure compiles
-// under `features = []` and instantiates from `{}` — the acceptance item 34
-// carries over from the tier design), and the generated page's freshness
+// under `features = []` and instantiates from `{}` — the tier design's
+// acceptance), and the generated page's freshness
 // (the engine cross included: the committed engine grid is the probes' own
 // answers).
 import { diskResolver } from "./import-resolver.mjs";
@@ -358,7 +358,7 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The item-103 SIMD twins' pairs: the hot std routines' accelerated arms
+// The SIMD twins' pairs: the hot std routines' accelerated arms
 // (the FIR in audio/dsp first). The same identical-results law the nn
 // pairs carry: the driver compiles and runs under the default build (the
 // accelerated arm) and under features: [] (the baseline arm), prints
@@ -370,7 +370,7 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
 
 const SIMD_TWIN_DRIVERS = ["dsp_simd_api.rho", "audio_simd_api.rho", "yuv_simd_api.rho"];
 
-describe("capabilities: the pairs' identical-results law (the item-103 SIMD twins)", () => {
+describe("capabilities: the pairs' identical-results law (the SIMD twins)", () => {
   for (const name of SIMD_TWIN_DRIVERS) {
     it(`${name} runs identically under the default build and features: []`, async () => {
       const source = readFileSync(join(stdDir, "tests", name), "utf8");
@@ -466,7 +466,7 @@ describe("capabilities: the empty-import-object instantiation law", () => {
     for (const [unit] of DRIVERS) {
       assert.ok(
         pureUnits.has(unit) || gatedToEmpty.has(unit),
-        `${unit} is no longer pure on the page — move its driver to the non-pure side`,
+        `${unit} is not pure on the page — move its driver to the non-pure side`,
       );
     }
     // And the pilot unit is NOT pure: its accelerated arm is the point.
@@ -556,7 +556,7 @@ describe("capabilities: the page's engine cross is the probes' own answers", () 
 });
 
 // ---------------------------------------------------------------------------
-// The playground marking (todo 34's last bullet): the per-unit index the
+// The playground marking: the per-unit index the
 // std picker badges, generated from the same rows this file already holds —
 // the engine grid's browser row for the tiers, the playground run path's
 // own binding set for the host groups. The generator lives beside the

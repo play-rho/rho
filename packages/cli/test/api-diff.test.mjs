@@ -1,4 +1,4 @@
-// `rho api diff <from.wasm> <to.wasm>` (item 117): the API stability tool
+// `rho api diff <from.wasm> <to.wasm>`: the API stability tool
 // spec/versions.md's "tooling tomorrow" section calls for. The fixtures are
 // real modules built by the real compiler — a base library and three
 // variants, each isolating one classification class of the versioning

@@ -593,8 +593,8 @@ describe("rho CLI", () => {
     // TMPDIR (os.tmpdir() honors it): the shared system tmpdir is raced by
     // every concurrent `rho run --wasmtime` user — this file's neighbors and
     // engine-shims.test.mjs's fake wasmtime shims run in parallel under
-    // node --test, and their transient `rho-run-*` modules used to land in
-    // this snapshot and fail it spuriously. A per-test directory sees only
+    // node --test; their transient `rho-run-*` modules must not land in
+    // this snapshot (it would fail spuriously). A per-test directory sees only
     // this run.
     const basket = mkdtempSync(join(tmpdir(), "rho-cli-basket-"));
     try {

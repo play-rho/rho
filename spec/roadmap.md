@@ -343,7 +343,7 @@ shape — exports maps, the pack gate packing and auditing the public packages
 strict-tsc proofs. What remains open — the zero-config standalone npm library
 package, the published core runtime and shared/dynamic library shape, library
 scaffolding, isolated publish gates and npm publication (the owner's word,
-section 8) — is [`todo.md`](../todo.md)'s (items 133–138).
+section 8) — is [`todo.md`](../todo.md)'s working list.
 
 ### Stage 10 — Developer experience
 

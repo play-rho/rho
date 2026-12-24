@@ -1,5 +1,5 @@
 /**
- * Browser leg of the module-surface contract under Firefox (todo 118).
+ * Browser leg of the module-surface contract under Firefox.
  *
  * The Chrome leg (tools/browser-contract.test.mjs) drives a headless Chrome
  * over the DevTools protocol; the Safari leg drives the system Safari over

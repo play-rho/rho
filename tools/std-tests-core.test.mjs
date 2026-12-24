@@ -2,8 +2,8 @@
 // (formatter-clean, version headers, error census), sort, arrays, iter
 // with the lazy producers, deque, pqueue, bitset, the std/test harness,
 // omap, the props runner, the DCE size laws over std imports, and lru,
-// log and xml. Split out of tools/std.test.mjs (todo 54); the shared
-// drivers and oracles live in tools/std-test-shared.mjs.
+// log and xml. The shared drivers and oracles live in
+// tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -1204,7 +1204,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "ao3=-1",
       "ao4=21.5",
       "ao5=-1",
-      // The member-sort laws (lane-stdalg): a 30-member object rides the
+      // The member-sort laws: a 30-member object rides the
       // sort's large-list branch, and reverse-ordered, duplicate-laden and
       // already-sorted inputs must all answer the same canonical array —
       // keys ascending, equal keys collapsed to the first position with

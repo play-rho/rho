@@ -182,7 +182,7 @@ describe("rho check's code notes", () => {
       writeFileSync(file, "fn main() -> i32 {\n  let derive = 1;\n  derive\n}\n");
       const r = rho("check", file);
       assert.equal(r.status, 1);
-      // 'async' stopped being a pin when the async wave wired the construct;
+      // 'async' is wired into the language, so it is not a pin;
       // 'derive' still refuses with the reserved-word shape.
       assert.match(
         r.stderr,

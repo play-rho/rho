@@ -1745,8 +1745,8 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
-  // DEBUG-RUN: the instrumented build's step hook (`build: { debug: "full" }`,
-  // todo 42's phases 2-3) and its absence on the plain builds. The probe
+  // DEBUG-RUN: the instrumented build's step hook (`build: { debug: "full"` })
+  // and its absence on the plain builds. The probe
   // compiles with its own build options (a debug spelling, "full" by
   // default), and the pass pins, through the real pipeline:
   //   - `expectHook`        — whether the module's import section names
@@ -1958,7 +1958,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   // IRSHAPE probes: a white-box annotation check. `wantRet` is { run }: the
   // handler receives the compile result's IR module plus an
   // expect(actual, want, label) helper and pins the pass annotations exactly
-  // (the perf-lane's shape laws as claims). A red means the annotated shape
+  // (the shape laws as claims). A red means the annotated shape
   // drifted — the timing-free guard for a strength/plan law the checksums
   // cannot see.
   if (wantOut === "IRSHAPE") {
@@ -3107,7 +3107,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 }
 
 
-// VALUE STRUCTS: the value lane's leak/scope law. A value struct is never
+// VALUE STRUCTS: the value-struct leak/scope law. A value struct is never
 // born on the heap — the literal assembles fields into consecutive wasm
 // locals, every copy is those locals' plain copies, and scope end destroys
 // trivially (nothing to drop). The probe compiles copies, re-binds, member
@@ -5112,7 +5112,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-// INLINE COLLECTIONS, the element law (item 63): an inline enum rides an
+// INLINE COLLECTIONS, the element law: an inline enum rides an
 // `Array[T]` slot under the same packed-group layout a value struct does —
 // the 100k-entry table costs ONE rho_alloc (the array's own shell, the
 // alloc-log tally), the reads and writes answer through for, push and set,
@@ -5201,7 +5201,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-// INLINE COLLECTIONS, the capture law (item 63): a closure's env packs an
+// INLINE COLLECTIONS, the capture law: a closure's env packs an
 // inline enum's or a value struct's member words into the capture span (the
 // creation stores them member-wise, the reads copy them back out), a `let
 // mut` capture boxes into a shared cell whose field is the group (every
@@ -5274,7 +5274,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-// INLINE COLLECTIONS, the element equality and fixed-array law (item 63):
+// INLINE COLLECTIONS, the element equality and fixed-array law:
 // an inline-enum element joins the builtin structural equality (the tag
 // word plus the payload words, one scalar compare per member — the same
 // walk value structs ride), so Array ==, contains and indexOf answer
@@ -5330,7 +5330,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-// INLINE COLLECTIONS, the flat-boundary law (item 63): under
+// INLINE COLLECTIONS, the flat-boundary law: under
 // `[abi] canonical = "flat"` an inline enum and a value struct cross the
 // export boundary as their own flat member expansion — the tag plus the
 // payload words for the enum, the fields in member order for the struct —

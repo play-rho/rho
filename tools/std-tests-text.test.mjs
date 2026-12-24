@@ -1,7 +1,7 @@
 // std/text and its neighbors: the string unit, line breaking, unicode
 // (over the EAW data), Utf8Feed, the UTF-16/Latin-1 conversions, case
-// mapping and std/regex. Split out of tools/std.test.mjs (todo 54); the
-// shared drivers and oracles live in tools/std-test-shared.mjs.
+// mapping and std/regex. The shared drivers and oracles live in
+// tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -1407,7 +1407,7 @@ gatedDescribe("std/regex", () => {
   // the input snapshot (1) plus the matches returned (find: match struct
   // + caps array + Some box = 4; findAll: out array + 3 x 2 = 8; the
   // no-match replaceFirst: snapshot + Ok box = 2) — never a fresh
-  // scratch build (the old shape churned 9/12/16/10 per call). The
+  // scratch build (a fresh build churns 9/12/16/10 per call). The
   // counters are allocation counts, not walls, and deterministic.
   "reuse snapshot=1",
   "reuse isMatch20=20 hits=20",

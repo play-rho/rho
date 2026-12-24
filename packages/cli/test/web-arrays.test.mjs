@@ -647,7 +647,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.match(
         `${build.stdout}${build.stderr}`,
         /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#\[repr\(packed\)\]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape\)/,
-        "the refusal names the result and the parameter-side-only law (the packed lane's clause names the packed array's OUT-only crossing)",
+        "the refusal names the result and the parameter-side-only law (the clause names the packed array's OUT-only crossing)",
       );
     });
   });
@@ -1111,7 +1111,7 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       assert.ok(js.includes("new Int32Array(MEM.buffer, data, len)"), "the Array[i32] view shape");
       assert.ok(js.includes("new BigInt64Array(MEM.buffer, data, len)"), "the wide-slot view shape");
       assert.ok(js.includes("new Uint32Array(MEM.buffer, data, len)"), "the code-point view shape");
-      // The view cache is the runtime's (item 78): the glue binds it once
+      // The view cache is the runtime's: the glue binds it once
       // per instance, and the growth law (identity AND byte length) is
       // pinned in the runtime package's own suite.
       assert.ok(js.includes("const V = makeViews(MEM);"), "the glue binds the runtime's view cache");

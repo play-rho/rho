@@ -1,5 +1,5 @@
 /**
- * Black-box tests of the closures-out crossing (item 80): an extern
+ * Black-box tests of the closures-out crossing: an extern
  * declaration's `fn` parameter hands the host a callable built over the
  * module's `rho_invoke` export, the module-side registration table keeps
  * the closure's environment alive past the call that handed it over, and
@@ -301,8 +301,8 @@ describe("web glue: the convenience layer's callables (typedExternImports)", () 
   });
 });
 
-// The declaration polish acceptance (item 84's listener leg): the listener
-// is a rho closure handed out through item 80's extern-fn door, and the
+// The declaration polish acceptance (the listener leg): the listener
+// is a rho closure handed out through the extern-fn door, and the
 // event's typed shape is an exported struct the host's generated class
 // carries — the host reads the field off the class face and the firing
 // crosses it into the closure as the invoke-set value.

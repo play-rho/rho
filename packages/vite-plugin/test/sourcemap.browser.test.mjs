@@ -219,7 +219,7 @@ describe("@play-rho/vite-plugin: source maps in a browser (the DevTools layer)",
           columnNumber: breakpointOffset,
         });
         // The import's promise settles without instantiating anything (the
-        // lazy glue loads the wasm on the first wrapper used — item 104):
+        // lazy glue loads the wasm on the first wrapper used):
         // the runner is parked on window by the time this evaluate answers,
         // and the wasm compiles inside the trapping run's awaited wrapper.
         await page.evaluate("import('/index.js')");

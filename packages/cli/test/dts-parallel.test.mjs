@@ -1,4 +1,4 @@
-// The declarations pass's parallel leg (item 117): `rho dts --project` over
+// The declarations pass's parallel leg: `rho dts --project` over
 // a tree big enough for the worker pool compiles through the SAME
 // `.rho-cache/` on worker threads and prints the serial pass's exact output
 // — the per-file "wrote" lines in file order, the same tally — so the

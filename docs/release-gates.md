@@ -140,8 +140,9 @@ header is the per-release checklist):
    legacy `freeze` gate is only a checklist item pending review.
 2. The changelog move and the version bump across every public package and
    the compiler's `VERSION` (the release workflow verifies the manifests it
-   knows against the tag and stops on any mismatch; aligning its list with
-   all public packages is tracked in `todo.md` item 136).
+   knows against the tag and stops on any mismatch; its manifest list does
+   not yet name every public package — the publish gate below holds the
+   authoritative list).
 3. Tag and push; the Release workflow currently publishes eight npm
    packages with `pnpm publish` (which substitutes the `workspace:^` ranges —
    plain `npm pack` does not, so release tarballs are always pnpm-built;
@@ -195,8 +196,8 @@ together, accepted by `tsc --strict`, run by Node with values crossing both
 boundaries. Today `--lib` is the dynamic-core shape and its loader requires
 `options.core`; the self-contained default npm package, the published core
 runtime/shared shape, the isolated fresh-directory consumer gate and the
-third-party library publishing runbook are the planned work in `todo.md`
-items 133–137, not current guarantees.
+third-party library publishing runbook are the planned work in `todo.md`'s
+working list, not current guarantees.
 
 The *component* distribution is the third artifact set: `rho build
 --component` (or `[build] component = true`) writes the component pair —
@@ -240,8 +241,8 @@ owner decisions in `spec/versions.md`, not fixed law.
    `prettier-plugin-rho`. Because generated glue imports
    `@play-rho/runtime`, publishing a rho library before the workflow
    includes `runtime` produces a package its consumers cannot install
-   successfully. Aligning version check, publish and pack lists is required
-   before any real publication (todo item 136). pnpm substitutes the
+   successfully. Aligning version check, publish and pack lists across
+   every public package is required before any real publication. pnpm substitutes the
    `workspace:^` ranges — plain `npm pack` does not, so release tarballs are
    always pnpm-built; that is the `pack` gate's law
    (`node --test tools/publish.test.mjs`): published semver, no

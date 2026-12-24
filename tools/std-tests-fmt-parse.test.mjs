@@ -1,8 +1,7 @@
 // the number-shaped units: fmt, the parse integer and parse float
 // oracles held bit-for-bit against parseFloat, math (ulp bounds against
 // the host libm), decimal (the money fixed-point against the BigInt
-// twin) and checked/simd/bigint. Split out of tools/std.test.mjs
-// (todo 54); the shared drivers and oracles live in
+// twin) and checked/simd/bigint. The shared drivers and oracles live in
 // tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
@@ -799,8 +798,7 @@ gatedDescribe("std/math", () => {
       "inf", "0.0", // exp overflow / underflow
       "inf", "-inf", "inf", "0.0", "-0.0", "0.0", // pow signed-zero laws incl. ±0 bases
       // pow(+0, -1) is +inf per IEEE 754 (sign follows the zero base:
-      // pow(-0, negative odd) is the -inf). The golden previously pinned
-      // -inf there, which was a bug in std/math's pow, fixed 2026-12-13.
+      // pow(-0, negative odd) is the -inf). The golden pins the -inf.
       "inf", "-inf", // 2^1024, (-2)^1025
       "-1.546132562196034e48", // pow(-3, 101)
       "1.0", "1.0", "-1.0", // pow(±1, huge) / (-1)^odd
