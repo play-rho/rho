@@ -1,9 +1,9 @@
 {
  "arms": 20000,
- "oldRev": "634ff22e089b607ad669c02e9a926197bd87cd29",
+ "oldRev": "59ca9d9c91c57388b14dd4e485fe20ea41c0e54f",
  "newSource": "packages/compiler/src/constprop.ts (the working tree at the record's commit)",
- "wasmShaOld": "0fe91755f0b1e170842f40fc8c74900f46de2d7d0272a448a22a99c629645b34",
- "wasmShaNew": "0fe91755f0b1e170842f40fc8c74900f46de2d7d0272a448a22a99c629645b34",
+ "wasmShaOld": "e24f634a3bbdab61339a1138d1b321baaf6824e5fc4c34691f8bbfececca6246",
+ "wasmShaNew": "e24f634a3bbdab61339a1138d1b321baaf6824e5fc4c34691f8bbfececca6246",
  "byteIdentical": true,
  "clonedEntries": {
   "oldCopiedAtSplits": 24738176,
@@ -22,33 +22,33 @@
   },
   "identical": true
  },
- "loadavg1m": 51.8,
+ "loadavg1m": 9.9,
  "cores": 12,
  "loadGate": "ok",
  "walls": {
   "rounds": 5,
   "old": {
-   "minMs": 1555.1,
-   "medianMs": 1825.3,
+   "minMs": 1315.2,
+   "medianMs": 1460.2,
    "all": [
-    1825.3,
-    1858.3,
-    2107,
-    1555.1,
-    1758.3
+    1460.2,
+    1472.5,
+    1334.1,
+    1315.2,
+    1480.6
    ]
   },
   "new": {
-   "minMs": 612.7,
-   "medianMs": 714.8,
+   "minMs": 525.6,
+   "medianMs": 539.5,
    "all": [
-    714.8,
-    757.7,
-    661.8,
-    612.7,
-    2216.6
+    628.6,
+    645.2,
+    534.9,
+    525.6,
+    539.5
    ]
   },
-  "ratioNewOverOldMin": 0.394
+  "ratioNewOverOldMin": 0.4
  }
 }
