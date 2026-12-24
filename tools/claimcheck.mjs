@@ -1,14 +1,15 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readSharedMemoryImport, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
 import { webglProbeTranscripts } from "./claims/std-webgl.mjs";
 import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { diskResolver } from "./import-resolver.mjs";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { P, stdImportSrc } from "./claim-registry.mjs";
@@ -1084,6 +1085,58 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // LIB-SHARED: the `rho build --lib --shared` claims — the auto-core
+  // shared library shape — through the REAL CLI build. The probe's
+  // `libs` name one or more libraries (each { name, source }); the pass
+  // writes each into a scratch project under the repo (`.scratch/`,
+  // gitignored), runs `rho build --lib --shared --out dist` there, and
+  // imports the generated loader — npm-less in-repo, the bare
+  // "@play-rho/runtime" import resolving through the workspace exactly
+  // the way packages/cli/test/lib-shared.test.mjs loads it. run(records)
+  // then drives the loaded libraries; each record carries the loader
+  // module (`mod`), its text, the written manifest, and the dist path.
+  // The probe's own checks throw (the red names the throw), its return
+  // is compared to `want`, and the live-object law is the probe's own —
+  // every probe ends asserting its loads sit at zero.
+  if (wantOut === "LIB-SHARED") {
+    try {
+      const rootDir = join(claimDir, "..");
+      const cli = join(rootDir, "packages", "cli", "dist", "cli.js");
+      const scratch = join(rootDir, ".scratch", "claimcheck-lib", name.replaceAll("/", "__"));
+      rmSync(scratch, { recursive: true, force: true });
+      const records = [];
+      for (const lib of wantRet.libs) {
+        const project = join(scratch, lib.name);
+        mkdirSync(join(project, "src"), { recursive: true });
+        writeFileSync(join(project, "rho.toml"), `[package]\nname = "${lib.name}"\nversion = "0.1.0"\n`);
+        writeFileSync(join(project, "src", "main.rho"), lib.source);
+        const build = spawnSync(process.execPath, [cli, "build", "--lib", "--shared", "--out", "dist"], {
+          cwd: project,
+          encoding: "utf8",
+        });
+        if (build.status !== 0) throw new Error(`the --lib --shared build of ${lib.name} failed: ${build.stderr.slice(0, 200)}`);
+        const dist = join(project, "dist");
+        const mod = await import(pathToFileURL(join(dist, lib.name + ".js")).href);
+        records.push({
+          name: lib.name,
+          dist,
+          mod,
+          loader: readFileSync(join(dist, lib.name + ".js"), "utf8"),
+          manifest: JSON.parse(readFileSync(join(dist, "package.json"), "utf8")),
+        });
+      }
+      const got = await wantRet.run(records);
+      if (JSON.stringify(got) !== JSON.stringify(wantRet.want)) {
+        throw new Error("result " + JSON.stringify(got) + ", want " + JSON.stringify(wantRet.want));
+      }
+      green++;
+      console.log("OK  " + name + " -> " + JSON.stringify(got));
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + String(e).slice(0, 160));
+    }
+    continue;
+  }
   // TRAP-KIND and EXTERN-RUN probes carry their own build options (REPORT
   // compiles itself inside its branch, with the report sink and counters).
   const c = compile(src, {
@@ -1256,6 +1309,58 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 140));
+    }
+    continue;
+  }
+  // WEB-DYN: the builtin dynamic kind's claims through the REAL web glue.
+  // The probe compiles through the pipeline, generates the glue the
+  // `--web` build ships (the CLI's own generateGlue), writes it into a
+  // scratch dir under the repo (the generated glue imports its machinery
+  // from "@play-rho/runtime" — a bare specifier only the workspace
+  // resolves), loads the module against a RECORDED host, and pins what
+  // crossed — the same recorded-host shape
+  // packages/cli/test/web-dynamic.test.mjs drives. The doors the module
+  // calls are the glue's own DYNAMIC_BRIDGE (the runtime's bridge, never
+  // a user binding), so a probe that runs clean drove the real doors.
+  // host() answers a fresh { host, observed, options } (options carries
+  // the recorded import table); run(app, made, glueJs) performs the
+  // calls — its surprises throw, its return is compared to `want` — and
+  // the app's live counter must end at endLive (default 0).
+  if (wantOut === "WEB-DYN") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const { generateGlue } = await import("../packages/cli/dist/glue.js");
+      const declaredImports = WebAssembly.Module.imports(new WebAssembly.Module(c.wasm.slice()));
+      const generated = generateGlue(c.wasm, declaredImports, { moduleName: "dyn" });
+      const dir = join(claimDir, "..", ".scratch", "claimcheck-webdyn");
+      mkdirSync(dir, { recursive: true });
+      const gluePath = join(dir, name.replaceAll("/", "__") + ".mjs");
+      writeFileSync(gluePath, generated.js);
+      const glue = await import(pathToFileURL(gluePath).href);
+      const made = wantRet.host();
+      const app = await glue.loadDyn(c.wasm.slice(), made.options);
+      const got = await wantRet.run(app, made, generated.js);
+      const why = [];
+      if (JSON.stringify(got) !== JSON.stringify(wantRet.want)) {
+        why.push("result " + JSON.stringify(got) + ", want " + JSON.stringify(wantRet.want));
+      }
+      const endLive = wantRet.endLive ?? 0;
+      const live = app.liveObjects();
+      if (live !== endLive) why.push("end live " + live + ", want " + endLive);
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + JSON.stringify(got).slice(0, 80) + (endLive === 0 ? ", leak-free" : ", end live " + endLive));
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + String(e).slice(0, 160));
     }
     continue;
   }

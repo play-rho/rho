@@ -10,6 +10,9 @@
  *
  * The TypeScript side is covered by tools/libpack.test.mjs (the packages'
  * own .d.ts under `tsc --strict`); this file proves the bundler story.
+ * A final block covers the shared flavor (`rho build --lib --shared`): the
+ * plugin serves the auto-core glue for a package whose marker carries
+ * `"shared": true`, and keeps the required-core glue for one without.
  */
 
 import { describe, it, before, after } from "node:test";
@@ -34,13 +37,13 @@ const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
  */
 const npmEnv = (dir) => ({ ...process.env, npm_config_cache: join(dir, "npm-cache") });
 
-/** One `rho build --lib` library project, written and built into `dir`. */
-function makeLib(dir, name, source) {
+/** One `rho build --lib` library project, written and built into `dir`; extra flags ride the build (`--shared`). */
+function makeLib(dir, name, source, ...flags) {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
   writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);
   writeFileSync(join(project, "src", "main.rho"), source);
-  const run = spawnSync(process.execPath, [CLI, "build", "--lib", "--out", "dist"], {
+  const run = spawnSync(process.execPath, [CLI, "build", "--lib", ...flags, "--out", "dist"], {
     cwd: project,
     encoding: "utf8",
   });
@@ -53,6 +56,26 @@ function makeLib(dir, name, source) {
   });
   assert.equal(packed.status, 0, `npm pack of ${name} failed:\n${packed.stderr}`);
   return join(dir, "tarballs", `${name}-0.0.0.tgz`);
+}
+
+/**
+ * The workspace's own `@play-rho/runtime`, packed: a shared package's
+ * skeleton declares the runtime as a dependency, and a fresh app install
+ * must resolve that bare specifier from the app's own node_modules — the
+ * packed tarball puts the package (with its shipped `core.wasm`) there.
+ */
+function packRuntime(dir) {
+  const runtimeDir = join(ROOT, "packages", "runtime");
+  const manifest = JSON.parse(readFileSync(join(runtimeDir, "package.json"), "utf8"));
+  mkdirSync(join(dir, "tarballs"), { recursive: true });
+  const tarballName = `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
+  const packed = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
+    cwd: runtimeDir,
+    encoding: "utf8",
+    env: npmEnv(dir),
+  });
+  assert.equal(packed.status, 0, `npm pack of @play-rho/runtime failed:\n${packed.stderr}`);
+  return join(dir, "tarballs", tarballName);
 }
 
 /**
@@ -358,6 +381,243 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
       );
     } finally {
       writeFileSync(pkgPath, JSON.stringify({ ...pkg, rho: { ...pkg.rho, abi: saved } }, null, 2));
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+/**
+ * The shared flavor (`rho build --lib --shared`, the package marker's
+ * `"rho": { …, "shared": true }`): the plugin must serve the AUTO-CORE
+ * glue for such packages — the loader's `core` option optional, the
+ * default core acquired through @play-rho/runtime's `createCore` when a
+ * call omits one — and keep the required-core glue for packages without
+ * the marker. The pin installs one app carrying both flavors side by side
+ * (plus the runtime the shared skeleton declares) and serves it three
+ * ways: the dev server's bare-specifier imports (the default dev
+ * experience), the plugin's dev glue over the package wasm paths (the
+ * route that reads the marker), and a vite build — the marked one
+ * bare-loads and computes everywhere, the unmarked one refuses by name,
+ * and the served surfaces show exactly one auto-core leg.
+ */
+describe("@play-rho/vite-plugin: the installed shared package's served shape", () => {
+  let fixtureDir;
+  let app;
+
+  before(async () => {
+    fixtureDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-shared-"));
+    const sharedTgz = makeLib(fixtureDir, "sharedlib", GEOMLIB, "--shared");
+    const plainTgz = makeLib(fixtureDir, "plainlib", GEOMLIB);
+    const runtimeTgz = packRuntime(fixtureDir);
+    app = join(fixtureDir, "app");
+    mkdirSync(join(app, "src"), { recursive: true });
+    // No core anywhere in this app: the marked package's bare load can only
+    // succeed through the auto-core leg, and the unmarked one's bare load
+    // must refuse. The unmarked loaders ride exported functions (their
+    // bodies stay reachable in the build chunk, where tree-shaking would
+    // otherwise drop an unused re-export).
+    writeFileSync(
+      join(app, "src", "index.ts"),
+      [
+        'import loadShared from "sharedlib";',
+        'import loadPlain from "plainlib";',
+        "",
+        "const lib = await loadShared();",
+        "const v = { x: 5, y: 12 };",
+        'console.log(`dot=${lib.dot(lib.scale(v, 2), v)}`);',
+        "console.log(`live=${lib.liveObjects()}`);",
+        "",
+        "export async function plainBare() {",
+        "  return loadPlain();",
+        "}",
+        "",
+        "// The unmarked flavor's bare load refuses — this app exercises that",
+        // (the catch is the expected path), and the call keeps the loader's
+        // body in the build chunk, where unused exports are dropped.
+        "try {",
+        "  await loadPlain();",
+        "} catch {",
+        "  // the required-core refusal, as shipped",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    // The second entry imports the package wasm FILES: the route where the
+    // plugin's own dev glue serves (a bare specifier in dev rides the
+    // dependency optimizer to the package's shipped loader — its shape is
+    // the shared build's own and is pinned by the CLI's suite; the plugin's
+    // marker law lives on this route and in the build).
+    writeFileSync(
+      join(app, "src", "glue-check.ts"),
+      [
+        'import loadShared from "../node_modules/sharedlib/sharedlib.wasm";',
+        'import loadPlain from "../node_modules/plainlib/plainlib.wasm";',
+        "",
+        "const lib = await loadShared();",
+        "const v = { x: 5, y: 12 };",
+        'console.log(`dot=${lib.dot(lib.scale(v, 2), v)}`);',
+        "console.log(`live=${lib.liveObjects()}`);",
+        "",
+        "export async function plainGlueBare() {",
+        "  return loadPlain();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(app, "package.json"),
+      JSON.stringify({ name: "shared-serving", private: true, type: "module" }, null, 2) + "\n",
+    );
+    const installed = spawnSync(
+      "npm",
+      ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error", sharedTgz, plainTgz, runtimeTgz],
+      { encoding: "utf8", env: npmEnv(fixtureDir) },
+    );
+    assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
+  });
+
+  after(() => {
+    if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
+  });
+
+  /** One ssrLoadModule of `url` with stdout captured; answers the module's namespace. */
+  async function loadAndCapture(server, url) {
+    const printed = [];
+    const realLog = console.log;
+    console.log = (line) => printed.push(line);
+    let mod;
+    try {
+      mod = await server.ssrLoadModule(url);
+    } finally {
+      console.log = realLog;
+    }
+    return { printed, mod };
+  }
+
+  it("the dev server serves the marked package bare-loaded and computing; the unmarked one refuses by name", async () => {
+    const server = await createServer({
+      root: app,
+      logLevel: "silent",
+      server: { middlewareMode: true },
+      plugins: [rhoPlugin()],
+    });
+    let plainBare;
+    try {
+      const { printed, mod } = await loadAndCapture(server, "/src/index.ts");
+      plainBare = mod.plainBare;
+      // The bare load ran inside the served module: the auto-core leg
+      // acquired the core (nothing in the app supplies one) and the values
+      // computed through whatever the dev session serves.
+      assert.equal(printed.join("\n") + "\n", "dot=338\nlive=0\n", "the bare load computes");
+    } finally {
+      await server.close();
+    }
+    // The unmarked flavor's bare load still refuses, naming the required
+    // option exactly as the CLI's loader ships it.
+    await assert.rejects(
+      plainBare(),
+      (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /options\.core is required/);
+        return true;
+      },
+    );
+  });
+
+  it("the plugin's dev glue serves the auto-core shape for the marked wasm and the required-core shape for the unmarked one", async () => {
+    const server = await createServer({
+      root: app,
+      logLevel: "silent",
+      server: { middlewareMode: true },
+      plugins: [rhoPlugin()],
+    });
+    let plainGlueBare;
+    try {
+      const glueEntryId = (await server.pluginContainer.resolveId("/src/glue-check.ts", undefined)).id;
+      for (const [wasmImport, marked] of [
+        ["../node_modules/sharedlib/sharedlib.wasm", true],
+        ["../node_modules/plainlib/plainlib.wasm", false],
+      ]) {
+        const resolvedId = (await server.pluginContainer.resolveId(wasmImport, glueEntryId))?.id;
+        assert.ok(
+          typeof resolvedId === "string" && resolvedId.startsWith("\0rho-pkg:"),
+          `the wasm import resolves to the plugin's package module, got ${JSON.stringify(resolvedId)}`,
+        );
+        const loaded = await server.pluginContainer.load(resolvedId, { ssr: true });
+        const served = typeof loaded === "string" ? loaded : loaded?.code;
+        assert.ok(typeof served === "string" && served.length > 0, "the plugin's glue is the served source");
+        if (marked) {
+          // The auto-core surface: the runtime import (with createCore — the
+          // acquisition leg) and no required-core refusal anywhere.
+          assert.match(
+            served,
+            /import\s*\{[^}]*createCore[^}]*\}\s*from\s*"@play-rho\/runtime"/,
+            "the marked glue imports createCore from the runtime package",
+          );
+          assert.doesNotMatch(served, /options\.core is required/, "the marked glue's core option is not required");
+          assert.match(served, /await createCore\(/, "the marked glue acquires the default core on an omitted one");
+        } else {
+          // The required-core surface: the refusal stays, and the glue does
+          // not acquire any core itself.
+          assert.doesNotMatch(served, /createCore/, "the unmarked glue does not acquire a core itself");
+          assert.match(served, /options\.core is required/, "the unmarked glue keeps the required-core refusal");
+        }
+      }
+      const { printed, mod } = await loadAndCapture(server, "/src/glue-check.ts");
+      plainGlueBare = mod.plainGlueBare;
+      assert.equal(printed.join("\n") + "\n", "dot=338\nlive=0\n", "the bare load computes through the plugin's dev glue");
+    } finally {
+      await server.close();
+    }
+    await assert.rejects(
+      plainGlueBare(),
+      (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /options\.core is required/);
+        return true;
+      },
+    );
+  });
+
+  it("a vite build carries the auto-core shape for the marked package and the required-core shape for the unmarked one", async () => {
+    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-shared-out-"));
+    try {
+      await build({
+        root: app,
+        logLevel: "silent",
+        plugins: [rhoPlugin()],
+        build: {
+          outDir,
+          emptyOutDir: true,
+          target: "es2022",
+          rollupOptions: { input: join(app, "src", "index.ts") },
+        },
+      });
+      // The two flavors' discriminating phrases: the shared glue's
+      // override-guard ("when given") exists only in the auto-core shape;
+      // the required refusal exists only in the explicit-core shape. The
+      // runtime is bundled into the chunk, so the phrases ride inlined.
+      const chunk = readdirSync(join(outDir, "assets")).find((f) => f.endsWith(".js"));
+      const bundled = readFileSync(join(outDir, "assets", chunk), "utf8");
+      assert.match(
+        bundled,
+        /options\.core, when given, must be the core instance/,
+        "the marked package's auto-core shape rides the build",
+      );
+      assert.match(
+        bundled,
+        /options\.core is required/,
+        "the unmarked package's required-core shape rides the build too",
+      );
+      // The bundled createCore call (the runtime is inlined): the auto-core
+      // leg acquires a default core on an omitted option.
+      assert.match(bundled, /createCore\(/, "the auto-core acquisition rides the build");
+      // The packages' prebuilt wasm rides as build assets (identical-content
+      // assets may dedup into one file — at least one library wasm is here
+      // beside the runtime's own core.wasm).
+      const wasmAssets = readdirSync(join(outDir, "assets")).filter((f) => f.endsWith(".wasm") && !f.startsWith("core-"));
+      assert.ok(wasmAssets.length >= 1, `a package wasm is a build asset, got ${wasmAssets.join(", ")}`);
+    } finally {
       rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
     }
   });

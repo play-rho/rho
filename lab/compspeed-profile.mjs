@@ -23,6 +23,8 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname, resolve as pathResolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repoDependencyTable } from "../tools/package-catalog.mjs";
+import { diskResolver } from "../tools/import-resolver.mjs";
 
 const ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages/compiler/dist/src");
@@ -53,26 +55,19 @@ const { emitWasm } = await import(join(DIST, "wasm/emit.js"));
 
 // ---------- corpus ----------
 
-function diskResolver() {
-  return (path, importingFile) => {
-    const baseDir = dirname(pathResolve(importingFile === "<root>" ? ROOT : importingFile));
-    try {
-      return readFileSync(pathResolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
+
 
 function stdScope(dir) {
-  return [{ dir, dependencies: [{ name: "std", root: STD_DIR }] }];
+  return [{ dir, dependencies: repoDependencyTable() }];
 }
+
+const diskResolve = diskResolver();
 
 /** A match with `arms` literal arms inside a counting loop (the
  * stack-safety.test.ts generator, mirrored verbatim). */
 function loopMatchSource(arms) {
   let src = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(7);
   let mut t = 0;
   let x = 0;
@@ -108,7 +103,7 @@ function corpus() {
   ]) {
     const dir = join(SHOWCASE_DIR, name.split("/")[1]);
     addFile(name, join(ROOT, entry), {
-      resolve: diskResolver(),
+      resolve: diskResolve,
       scopes: stdScope(dir),
     });
   }
@@ -119,11 +114,22 @@ function corpus() {
   // std/json.rho. The driver body is trivial: the unit rides the check stage
   // whole; lower/emit see only what a driver touches, so these entries are
   // check-heavy by construction.
-  for (const unit of ["json", "geom", "inflate", "regex", "math", "image", "text", "tex", "nn"]) {
+  for (const [unit, spell] of [
+    ["json", "std/json"],
+    ["inflate", "binary/inflate"],
+    ["regex", "std/regex"],
+    ["math", "std/math"],
+    ["text", "std/text"],
+    ["geom", "graphics/geom"],
+    ["image", "graphics/image"],
+    ["nn", "nn/nn"],
+    ["csv", "csv/csv"],
+    ["decimal", "decimal/decimal"],
+  ]) {
     addSource(
-      `std/${unit}`,
-      `import "${unit}";\nfn main() -> i32 { return 0; }\n`,
-      { resolve: diskResolver(), scopes: stdScope(STD_DIR), path: join(STD_DIR, "unit_driver.rho") },
+      `unit/${unit}`,
+      `import "${spell}";\nfn main() -> i32 { return 0; }\n`,
+      { resolve: diskResolve, scopes: stdScope(ROOT), path: join(ROOT, "unit_driver.rho") },
     );
   }
 
@@ -142,7 +148,7 @@ function corpus() {
   ]) {
     const file = join(EXAMPLES_DIR, `${ex}.rho`);
     addFile(`examples/${ex}`, file, {
-      resolve: diskResolver(),
+      resolve: diskResolve,
       scopes: stdScope(EXAMPLES_DIR),
     });
   }
