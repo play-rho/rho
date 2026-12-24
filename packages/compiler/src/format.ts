@@ -679,13 +679,42 @@ function postfixOperandNeedsParens(expr: Expr): boolean {
   );
 }
 
+/**
+ * The cast before a postfix suffix keeps its parentheses unless the parser
+ * re-reads the bare spelling as the same program. The target type rides the
+ * dotted-path grammar with one recovery valve — a chain followed directly
+ * by `(` backs off — so the bare spelling survives only when BOTH hold:
+ * the cast sits in a call chain (the printed suffix ends at the call's own
+ * `(`) and the target is one unbroken name (the valve backs off to the
+ * bare HEAD, so a qualified target's tail would re-read as postfix fields
+ * of the first segment). Everywhere else the bare spelling is a different
+ * program: under a field suffix the chain is consumed into the target
+ * (`("z" as Seed).n` re-reads as a cast to the type `Seed.n`, which the
+ * checker refuses), under an index suffix the bracket list is consumed as
+ * type arguments (fuzz gen seed 500336: the formatted source refused to
+ * compile with "unknown type 'Seed.n'", the AST-equality oracle red beside
+ * it), and a qualified target before a call re-reads the tail as fields.
+ */
+function castOperandNeedsParens(expr: Expr, callChain: boolean): boolean {
+  if (expr.kind !== "CastExpr") return false;
+  if (!callChain) return true;
+  const target = expr.targetType;
+  return !(target.kind === "NamedType" && !target.name.includes("."));
+}
+
 function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: number): string {
   if (target.kind === "VarTarget") return target.name;
   if (target.kind === "IndexTarget") {
-    return `${formatExpr(ctx, target.object, level)}[${formatExpr(ctx, target.index, level)}]`;
+    const obj = castOperandNeedsParens(target.object, false)
+      ? `(${formatExpr(ctx, target.object, level)})`
+      : formatExpr(ctx, target.object, level);
+    return `${obj}[${formatExpr(ctx, target.index, level)}]`;
   }
   const dot = fieldDotNeedsSpace(target.object, target.field) ? ". " : ".";
-  return `${formatExpr(ctx, target.object, level)}${dot}${target.field}`;
+  const obj = castOperandNeedsParens(target.object, false)
+    ? `(${formatExpr(ctx, target.object, level)})`
+    : formatExpr(ctx, target.object, level);
+  return `${obj}${dot}${target.field}`;
 }
 
 function formatBlock(ctx: FormatContext, block: BlockExpr, level: number): string {
@@ -918,7 +947,7 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
   return printBraced(ctx, header, arms, expr.scrutinee.span.end, expr.span.end, level, "preserve");
 }
 
-function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0): string {
+function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 0, callChain = false): string {
   switch (expr.kind) {
     case "AwaitExpr":
       // The await prefix prints tight against its operand — the postfix `?`
@@ -984,9 +1013,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return prec < parentPrec ? `(${str})` : str;
     }
     case "CallExpr": {
-      const callee = postfixOperandNeedsParens(expr.callee)
-        ? `(${formatExpr(ctx, expr.callee, level)})`
-        : formatExpr(ctx, expr.callee, level);
+      const callee =
+        postfixOperandNeedsParens(expr.callee) || castOperandNeedsParens(expr.callee, true)
+          ? `(${formatExpr(ctx, expr.callee, level)})`
+          : formatExpr(ctx, expr.callee, level, 0, true);
       // Explicit type arguments ride the call (`f[T, U](x)`), printed inline
       // like a struct literal's; a comment inside the list has no unit of its
       // own here and leaves the printer no legal slot, so the ordinary
@@ -999,9 +1029,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return `${callee}${tyArgs}(${args})`;
     }
     case "FieldExpr": {
-      const obj = postfixOperandNeedsParens(expr.object)
-        ? `(${formatExpr(ctx, expr.object, level)})`
-        : formatExpr(ctx, expr.object, level);
+      const obj =
+        postfixOperandNeedsParens(expr.object) || castOperandNeedsParens(expr.object, callChain)
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level, 0, callChain);
       // `1 . 0` must not print joined: `1.0` re-lexes as one float token and
       // re-parses as a different program (fieldDotNeedsSpace).
       const dot = fieldDotNeedsSpace(expr.object, expr.field) ? ". " : ".";
@@ -1010,10 +1041,12 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     case "IndexExpr": {
       // Indexing is postfix like field access: only operands that re-parse
       // differently without parentheses need them (`(a + b)[0]`, `(-x)[0]`,
-      // the folded negative literal beside them).
-      const obj = postfixOperandNeedsParens(expr.object)
-        ? `(${formatExpr(ctx, expr.object, level)})`
-        : formatExpr(ctx, expr.object, level);
+      // the folded negative literal beside them, a cast whose bracket list
+      // would re-read as type arguments).
+      const obj =
+        postfixOperandNeedsParens(expr.object) || castOperandNeedsParens(expr.object, false)
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level);
       return `${obj}[${formatExpr(ctx, expr.index, level)}]`;
     }
     case "SliceExpr": {
@@ -1024,9 +1057,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // brackets has no unit of its own here — like an interior comment in a
       // binary operand list it leaves the printer no legal slot, and the
       // ordinary never-lose-a-comment law returns the source untouched.
-      const obj = postfixOperandNeedsParens(expr.object)
-        ? `(${formatExpr(ctx, expr.object, level)})`
-        : formatExpr(ctx, expr.object, level);
+      const obj =
+        postfixOperandNeedsParens(expr.object) || castOperandNeedsParens(expr.object, false)
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level);
       return `${obj}[${formatExpr(ctx, expr.start, level)}..${formatExpr(ctx, expr.end, level)}]`;
     }
     case "TryExpr": {

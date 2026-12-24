@@ -298,8 +298,8 @@ return class extends Base {
     let genericFills: Expr[] | undefined;
     const fillsNeeded = argDecls.length - written.length;
     if (fillsNeeded > 0 && written.length >= methodRequired) {
-      genericFills = argDecls.slice(written.length).map((p) => deepCloneAst(p.defaultValue!));
-      this.defaultArgs.set(expr, genericFills);
+      genericFills = Checker.trailingDefaultFills(argDecls, written.length);
+      if (genericFills !== undefined) this.defaultArgs.set(expr, genericFills);
     }
     const allArgs = genericFills !== undefined ? [...written, ...genericFills] : written;
 

@@ -67,6 +67,7 @@ import {
   WhileStmt,
   ConstParamDecl, ExternTypeDecl } from "../ast.js";
 import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
+import { deepCloneAst } from "./mono-helpers.js";
 import {
   ArrayType,
   ConstArgValue,
@@ -1340,6 +1341,25 @@ export class Checker {
     let count = 0;
     while (count < params.length && params[count]!.defaultValue === undefined) count += 1;
     return count;
+  }
+
+  /**
+   * The trailing-default fills for the arguments a call omits: a fresh
+   * clone of each parameter's default from `from` on. undefined when any
+   * of those parameters carries no default — the trailing-defaults law
+   * guarantees one for a well-formed declaration, and the parser's error
+   * recovery keeps a broken shape (a defaulted parameter followed by a
+   * bare one — the law's own refusal, diagnosed at the declaration) whose
+   * fill would read a nonexistent default and crash the checker.
+   */
+  static trailingDefaultFills(params: Param[], from: number): Expr[] | undefined {
+    const fills: Expr[] = [];
+    for (let i = from; i < params.length; i++) {
+      const d = params[i]!.defaultValue;
+      if (d === undefined) return undefined;
+      fills.push(deepCloneAst(d));
+    }
+    return fills;
   }
 
   /**

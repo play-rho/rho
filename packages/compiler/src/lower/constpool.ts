@@ -76,6 +76,18 @@ export interface ConstPoolBuild {
  */
 export function buildConstPool(lowerer: Lowerer): ConstPoolBuild | undefined {
   if (lowerer.pendingConstMentions.length === 0) return undefined;
+  // Intern the constants' string leaves BEFORE the builder sizes the pool:
+  // the builder's base sits at the string pool's end, and a leaf first
+  // interned during emission would append below that end — the string
+  // object and the first constant object claiming the same addresses, two
+  // data segments overlapping one region (the reads answered the constant's
+  // own header words). The walk runs in the emission order, so the offsets
+  // the cache answers during emission are the ones this pre-pass chose.
+  for (const pending of lowerer.pendingConstMentions) {
+    const def = lowerer.check.consts.get(pending.name);
+    if (def === undefined || def.value === undefined) continue; // error recovery
+    internStringLeaves(lowerer, def.value);
+  }
   const builder = new ConstPoolBuilder(lowerer);
   for (const pending of lowerer.pendingConstMentions) {
     if (builder.rootByName.has(pending.name)) continue; // first mention wins
@@ -84,6 +96,23 @@ export function buildConstPool(lowerer: Lowerer): ConstPoolBuild | undefined {
     builder.emitRoot(pending.name, def);
   }
   return builder.finish();
+}
+
+/** Depth-first interning of one constant value's string leaves, in emit order. */
+function internStringLeaves(lowerer: Lowerer, value: ConstValue): void {
+  if (value.k === "string") {
+    lowerer.addString(value.value);
+    return;
+  }
+  if (value.k === "array") {
+    for (const elem of value.elems) internStringLeaves(lowerer, elem);
+  } else if (value.k === "struct") {
+    for (const field of value.fields) {
+      if (field !== undefined) internStringLeaves(lowerer, field);
+    }
+  } else if (value.k === "enum") {
+    for (const payload of value.payloads) internStringLeaves(lowerer, payload);
+  }
 }
 
 /**

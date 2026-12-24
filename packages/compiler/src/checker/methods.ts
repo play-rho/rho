@@ -1417,10 +1417,8 @@ return class extends Base {
       expr.args.length >= methodRequired;
     let methodFills: Expr[] | undefined;
     if (methodFillable) {
-      methodFills = methodDecl.params
-        .slice(expr.args.length + 1)
-        .map((p) => deepCloneAst(p.defaultValue!));
-      this.defaultArgs.set(expr, methodFills);
+      methodFills = Checker.trailingDefaultFills(methodDecl.params, expr.args.length + 1);
+      if (methodFills !== undefined) this.defaultArgs.set(expr, methodFills);
     }
     const allArgs = methodFills !== undefined ? [...expr.args, ...methodFills] : expr.args;
     const count = Math.min(allArgs.length, expectedArgCount);

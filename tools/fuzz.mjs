@@ -71,7 +71,15 @@
 //           writes through a view, the caller reads live through the same
 //           view and its re-slices), and dependency-scoped multi-file
 //           projects (a `[dependencies]` root routing `name/…` imports
-//           into a vendor tree whose own manifest table routes deeper)
+//           into a vendor tree whose own manifest table routes deeper),
+//           the fallible `as?` conversions (`impl TryFrom[S] for T`
+//           answers the Result, `impl From[S] for T` serves the plain
+//           `as`, both Result arms observed), the constant family
+//           (scalar constant expressions, aggregate constants of every
+//           shape, `const NAME: T = comptime f(args);` evaluated at
+//           compile time), and the `for a, b in xs, ys` zip form (plain,
+//           labeled, mixed string/array, a slice root beside a sibling
+//           array)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources — one draw in
@@ -1413,6 +1421,55 @@ function genLabeledLoopProgram(r) {
   const dupSum = (s1 * (s1 + 1)) / 2 + (s2 * (s2 + 1)) / 2;
   main += `  let mut dup = 0;\n  twin: for i in 0..${s1} {\n    dup += i + 1;\n  }\n  twin: for j in 0..${s2} {\n    dup += j + 1;\n  }\n  x0 += dup;\n`;
   x0 += dupSum;
+  // The zip form: two sequences walked position-wise to the shorter side —
+  // plain and labeled with a data-dependent break. The sides evaluate once
+  // at loop entry; the mirror folds the same walk.
+  const zn = r.int(2, 4);
+  const zm = r.int(1, 4);
+  const za = Array.from({ length: zn }, () => r.int(0, 9));
+  const zb = Array.from({ length: zm }, () => r.int(10, 19));
+  const zMult = r.int(2, 4);
+  main += `  let za: Array[i32] = [${za.join(", ")}];\n  let zb: Array[i32] = [${zb.join(", ")}];\n`;
+  const zl = Math.min(za.length, zb.length);
+  if (r.chance(0.5)) {
+    const breakAt = za[r.int(0, za.length - 1)];
+    main += `  let mut zsum = 0;\n  zrange: for a, b in za, zb {\n    zsum += a * ${zMult} + b;\n    if a == ${breakAt} {\n      break zrange;\n    }\n  }\n  x0 += zsum;\n`;
+    let zsum = 0;
+    for (let i = 0; i < zl; i++) {
+      zsum += za[i] * zMult + zb[i];
+      if (za[i] === breakAt) break;
+    }
+    x0 += zsum;
+  } else {
+    main += `  let mut zsum = 0;\n  for a, b in za, zb {\n    zsum += a * ${zMult} + b;\n  }\n  x0 += zsum;\n`;
+    let zsum = 0;
+    for (let i = 0; i < zl; i++) zsum += za[i] * zMult + zb[i];
+    x0 += zsum;
+  }
+  // The mixed spelling: a string side decoding chars beside an array side.
+  if (r.chance(0.4)) {
+    const zword = r.pick(["ab", "xyz", "q"]);
+    const zn2 = r.int(1, 3);
+    const zc = Array.from({ length: zn2 }, () => r.int(1, 9));
+    main += `  let zc: Array[i32] = [${zc.join(", ")}];\n  let mut zmix = 0;\n  for ch, n in "${zword}", zc {\n    zmix += ch as i32 / 16 + n;\n  }\n  x0 += zmix;\n`;
+    const wl = Math.min(zword.length, zn2);
+    let zmix = 0;
+    for (let i = 0; i < wl; i++) zmix += Math.floor(zword.charCodeAt(i) / 16) + zc[i];
+    x0 += zmix;
+  }
+  // The slice-root spelling: one root view off an array literal zipped with
+  // a sibling's runtime array (one binding, one root view — the second side
+  // never re-roots the same binding).
+  if (r.chance(0.4)) {
+    const zr = Array.from({ length: 5 }, () => r.int(0, 9));
+    const zo = Array.from({ length: r.int(2, 3) }, () => r.int(10, 19));
+    main += `  let zroot: Array[i32] = [${zr.join(", ")}];\n  let zv = zroot[1..4];\n  let zo: Array[i32] = [${zo.join(", ")}];\n  let mut zws = 0;\n  for p, q in zv, zo {\n    zws += p + q;\n  }\n  x0 += zws;\n`;
+    const win = zr.slice(1, 4);
+    const wl2 = Math.min(win.length, zo.length);
+    let zws = 0;
+    for (let i = 0; i < wl2; i++) zws += win[i] + zo[i];
+    x0 += zws;
+  }
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, main), expect: x0 };
 }
@@ -3596,6 +3653,225 @@ function genDepProject(r) {
   };
 }
 
+// ---------- focused generators (fallible conversions, constants) ----------
+// The surfaces the earlier families left untouched: `expr as? T` through
+// `impl TryFrom[S] for T` beside `expr as T` through `impl From[S] for T`,
+// and the constant family — scalar constant expressions, aggregate
+// constants of every shape, `const NAME: T = comptime f(args);` evaluated
+// at compile time. Every family is mirror-checked; every shape was verified
+// against the real checker before emission (the laws the generators
+// respect: `as?` answers the impl's own Result error type, the comptime
+// prefix wraps exactly one call, a comptime callee stays pure and inside
+// the budgets, constants read only what is declared before them, and a
+// fixed array never zips — the zip form rides the element loop).
+
+/**
+ * `as?` conversions: a struct target with TryFrom[string] (a two-word
+ * accepted set, an Err message otherwise), optionally From[string] beside
+ * it for the plain spelling, an optional enum target with TryFrom[i32]
+ * (a threshold refuses; odds and evens split the Ok variants), inputs on
+ * known sides observed through match (both arms), unwrapOr and if let, and
+ * one probe crossing a helper parameter. The JS mirror pins main() exactly.
+ */
+function genAsTryProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const ok1 = r.pick(["ok", "go", "yes", "in"]);
+  const ok2 = r.pick(["fine", "stop", "aye", "up"]);
+  const payload = r.int(2, 20);
+  const bump = r.int(1, 5);
+  const errMsg = r.pick(["bad seed", "no", "refused", "denied"]);
+  const rejectedWords = ["nope", "zz", "", "miss", "xx"];
+  s += `struct Seed {\n  n: i32,\n}\n`;
+  s += `impl TryFrom[string] for Seed {\n  fn tryFrom(s: string) -> Result[Seed, string] {\n`;
+  s += `    if s == "${ok1}" {\n      return Result.Ok(Seed { n: ${payload} });\n    }\n`;
+  s += `    if s == "${ok2}" {\n      return Result.Ok(Seed { n: ${payload + bump} });\n    }\n`;
+  s += `    return Result.Err("${errMsg}");\n  }\n}\n`;
+  const withFrom = r.chance(0.5);
+  if (withFrom) {
+    s += `impl From[string] for Seed {\n  fn from(s: string) -> Seed {\n    return Seed { n: s.len() };\n  }\n}\n`;
+  }
+  const inputs = Array.from({ length: r.int(2, 4) }, () =>
+    r.chance(0.6) ? r.pick([ok1, ok2]) : r.pick(rejectedWords));
+  for (const w of inputs) {
+    const accepted = w === ok1 ? payload : w === ok2 ? payload + bump : -1;
+    const shape = r.int(0, 2);
+    if (shape === 0) {
+      main += `  match "${w}" as? Seed {\n    Result.Ok(sd) => { x0 += sd.n * 10; }\n    Result.Err(e) => { x0 += e.len(); }\n  }\n`;
+      x0 += accepted >= 0 ? accepted * 10 : errMsg.length;
+    } else if (shape === 1) {
+      const fb = r.int(1, 6);
+      main += `  x0 += ("${w}" as? Seed).unwrapOr(Seed { n: ${fb} }).n;\n`;
+      x0 += accepted >= 0 ? accepted : fb;
+    } else {
+      const miss = r.int(1, 9);
+      main += `  if let Result.Ok(sd) = "${w}" as? Seed {\n    x0 += sd.n;\n  } else {\n    x0 += ${miss};\n  }\n`;
+      x0 += accepted >= 0 ? accepted : miss;
+    }
+  }
+  // The conversion crossing a helper parameter: the Err arm answers -1.
+  if (r.chance(0.5)) {
+    s += `fn probe(word: string) -> i32 {\n  match word as? Seed {\n    Result.Ok(sd) => sd.n,\n    Result.Err(_) => -1,\n  }\n}\n`;
+    const hw = r.chance(0.6) ? r.pick([ok1, ok2]) : r.pick(rejectedWords.slice(1));
+    main += `  x0 += probe("${hw}") * 100 + 7;\n`;
+    const pv = hw === ok1 ? payload : hw === ok2 ? payload + bump : -1;
+    x0 += (pv >= 0 ? pv : -1) * 100 + 7;
+  }
+  // The enum target: the threshold refuses, the parity splits the Ok arms.
+  if (r.chance(0.5)) {
+    const lim = r.int(3, 40);
+    s += `enum Tag {\n  On(i32),\n  Off,\n}\n`;
+    s += `impl TryFrom[i32] for Tag {\n  fn tryFrom(v: i32) -> Result[Tag, string] {\n`;
+    s += `    if v > ${lim} {\n      return Result.Err("big");\n    }\n`;
+    s += `    if v % 2 == 0 {\n      return Result.Ok(Tag.On(v));\n    }\n    return Result.Ok(Tag.Off);\n  }\n}\n`;
+    const tv = r.int(0, 60);
+    main += `  match ${tv} as? Tag {\n    Result.Ok(Tag.On(k)) => { x0 += k * 2; }\n    Result.Ok(Tag.Off) => { x0 += 1; }\n    Result.Err(_) => { x0 += 50; }\n  }\n`;
+    x0 += tv > lim ? 50 : tv % 2 === 0 ? tv * 2 : 1;
+    const tv2 = r.int(0, 60);
+    main += `  if (${tv2} as? Tag).isErr() {\n    x0 += 9;\n  }\n`;
+    x0 += tv2 > lim ? 9 : 0;
+  }
+  // The plain spelling through From, folded beside the fallible one.
+  if (withFrom) {
+    const fw = r.pick(["ab", "wheel", "z"]);
+    main += `  x0 += ("${fw}" as Seed).n * 1000;\n`;
+    x0 += fw.length * 1000;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/**
+ * The constant family: scalar constant expressions over an earlier const
+ * (arithmetic, negation, bitwise, the byte wrap), aggregate constants of
+ * every shape (array, nested grid, fixed array, struct, tuple, enum
+ * payload), and the comptime calls — a loop-built array, a recursive fold,
+ * a struct-payload array — evaluated at compile time and read like any
+ * value. A closure body reads a constant; a comptime prefix wraps exactly
+ * one call. Reads ride iteration, indexing, field and match sites; the JS
+ * mirror folds the same values.
+ */
+function genConstComptimeProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // The comptime callees: pure, source-carried, inside the budgets.
+  const m = r.int(2, 5);
+  const o = r.int(0, 4);
+  const cn = r.int(3, 6);
+  s += `struct Cell {\n  tag: i32,\n  w: f64,\n}\n`;
+  s += `fn build(n: i32) -> Array[i32] {\n  let mut t: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    t.push(i * ${m} - ${o});\n    i += 1;\n  }\n  t\n}\n`;
+  const fk = r.int(6, 12);
+  s += `fn fib(n: i32) -> i64 {\n  if n < 2 {\n    n as i64\n  } else {\n    fib(n - 1) + fib(n - 2)\n  }\n}\n`;
+  const cellN = r.int(2, 4);
+  s += `fn cells(n: i32) -> Array[Cell] {\n  let mut t: Array[Cell] = Array.new();\n  let mut i = 0;\n  while i < n {\n    t.push(Cell { tag: i % 3, w: i as f64 * 0.5 });\n    i += 1;\n  }\n  t\n}\n`;
+  // (a) scalar constant expressions. Every const main reads, so the mirror
+  // and the run observe the same folds.
+  const base = r.int(2, 9);
+  const k = r.int(2, 5);
+  const c = r.int(0, 9);
+  s += `const BASE: i32 = ${base};\n`;
+  s += `const DERIVED: i32 = BASE * ${k} + ${c};\n`;
+  main += `  x0 += DERIVED;\n`;
+  x0 += base * k + c;
+  if (r.chance(0.6)) {
+    s += `const NEG: i32 = -BASE;\n`;
+    main += `  x0 += NEG;\n`;
+    x0 += -base;
+  }
+  if (r.chance(0.5)) {
+    const p = r.int(1, 7);
+    const q = r.int(1, 7);
+    s += `const MASK: i32 = 0xFF & (${p} | ${q});\n`;
+    main += `  x0 += MASK;\n`;
+    x0 += 255 & (p | q);
+  }
+  if (r.chance(0.5)) {
+    const b1 = r.int(150, 400);
+    const b2 = r.int(150, 400);
+    s += `const WB: byte = (${b1} + ${b2}) as byte;\n`;
+    main += `  x0 += WB as i32;\n`;
+    x0 += (b1 + b2) & 255;
+  }
+  // (b) aggregate constants.
+  const tbl = Array.from({ length: r.int(2, 4) }, () => r.int(0, 99));
+  s += `const TBL: Array[i32] = [${tbl.join(", ")}];\n`;
+  main += `  for v in TBL {\n    x0 += v;\n  }\n  x0 += TBL[${tbl.length - 1}];\n`;
+  x0 += tbl.reduce((a, v) => a + v, 0) + tbl[tbl.length - 1];
+  if (r.chance(0.5)) {
+    const g0 = Array.from({ length: r.int(1, 3) }, () => r.int(0, 9));
+    const g1 = Array.from({ length: r.int(1, 3) }, () => r.int(0, 9));
+    s += `const GRID: Array[Array[i32]] = [[${g0.join(", ")}], [${g1.join(", ")}]];\n`;
+    main += `  for row in GRID {\n    for v in row {\n      x0 += v;\n    }\n  }\n`;
+    for (const v of [...g0, ...g1]) x0 += v;
+  }
+  if (r.chance(0.4)) {
+    const rv = [r.int(0, 99), r.int(0, 99)];
+    s += `const ROW: [i32; 2] = [${rv.join(", ")}];\n`;
+    main += `  x0 += ROW[0] + ROW[1];\n`;
+    x0 += rv[0] + rv[1];
+  }
+  const px = r.int(1, 9);
+  const py = r.int(1, 9);
+  s += `struct Pt {\n  x: i32,\n  y: i32,\n}\n`;
+  s += `const PT: Pt = Pt { x: ${px}, y: ${py} };\n`;
+  main += `  x0 += PT.x * PT.y;\n`;
+  x0 += px * py;
+  const tw = r.pick(["ab", "tup", "z"]);
+  const tn = r.int(1, 99);
+  s += `const PAIR: (i32, string) = (${tn}, "${tw}");\n`;
+  main += `  x0 += PAIR.0 + PAIR.1.len();\n`;
+  x0 += tn + tw.length;
+  const markPayload = r.int(1, 99);
+  const markSep = r.chance(0.5);
+  s += `enum Mk {\n  Word(i32),\n  Sep,\n}\n`;
+  s += `const MARK: Mk = ${markSep ? "Mk.Sep" : `Mk.Word(${markPayload})`};\n`;
+  main += `  match MARK {\n    Mk.Word(n) => { x0 += n; }\n    Mk.Sep => { x0 += 1; }\n  }\n`;
+  x0 += markSep ? 1 : markPayload;
+  // (c) the comptime calls: the loop-built array, the recursive fold, the
+  // struct-payload array. Comptime constants evaluate in declaration order,
+  // so every callee here reads none.
+  s += `const CS: Array[i32] = comptime build(${cn});\n`;
+  main += `  for v in CS {\n    x0 += v;\n  }\n  x0 += CS[${cn - 1}] * 2;\n`;
+  const csVals = Array.from({ length: cn }, (_, i) => i * m - o);
+  x0 += csVals.reduce((a, v) => a + v, 0) + csVals[cn - 1] * 2;
+  if (r.chance(0.6)) {
+    s += `const FIB: i64 = comptime fib(${fk});\n`;
+    main += `  x0 += (FIB as i32) % 1000;\n`;
+    let a = 0;
+    let b = 1;
+    for (let i = 0; i < fk; i++) {
+      const t = a + b;
+      a = b;
+      b = t;
+    }
+    x0 += a % 1000;
+  }
+  if (r.chance(0.5)) {
+    s += `const CELLS: Array[Cell] = comptime cells(${cellN});\n`;
+    main += `  for c in CELLS {\n    x0 += c.tag + c.w as i32;\n  }\n`;
+    for (let i = 0; i < cellN; i++) x0 += (i % 3) + Math.trunc(i * 0.5);
+  }
+  // A closure body reads the constants: the hoisted body reads the same
+  // static objects.
+  const ck = r.int(1, 9);
+  main += `  let f = fn(k: i32) -> i32 {\n    k + TBL[0] + BASE\n  };\n  x0 += f(${ck});\n`;
+  x0 += ck + tbl[0] + base;
+  // The zip form over a constant array and a runtime array: the sides
+  // evaluate once at loop entry.
+  if (r.chance(0.4)) {
+    const zr = Array.from({ length: r.int(1, 3) }, () => r.int(10, 20));
+    main += `  let zrt: Array[i32] = [${zr.join(", ")}];\n  let mut zsum = 0;\n  for a, b in TBL, zrt {\n    zsum += a + b;\n  }\n  x0 += zsum;\n`;
+    const zl = Math.min(tbl.length, zr.length);
+    let zsum = 0;
+    for (let i = 0; i < zl; i++) zsum += tbl[i] + zr[i];
+    x0 += zsum;
+  }
+  main += `  if x0 > 1000000 {\n    return 1;\n  }\n  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per surface.
 // Weights are of the gen-mode slice only, out of 129. The 2025-2026 surface
 // generators (if let / while let / Result main / Option-Result methods /
@@ -3615,57 +3891,65 @@ function genDepProject(r) {
 // — 10 points) are funded one point each by classic, bounds, capture,
 // string, question, ifLet, whileLet, optMethods, math (2 -> 1) and slice,
 // whose laws their older families and the new siblings still hammer — the
-// total stays 129 and the wall time flat.
+// total stays 129 and the wall time flat. The fallible-conversion and
+// constant families (as? through TryFrom beside as through From 3,
+// constants + comptime 3) are funded one point each from classic, capture,
+// string, ifLet, whileLet and optMethods — whose laws the std and capture
+// families still hammer — keeping the total 129 and the wall time flat; the
+// zip form rides the labeled-loop family's sites, costing it nothing.
 function genProgram(r) {
   const roll = r.f() * 129;
-  if (roll < 4) return { src: genClassicProgram(r) };
-  if (roll < 7) return genCollectionLiteralProgram(r);
-  if (roll < 11) return genBoundsProgram(r);
-  if (roll < 15) return genBoundsRefusalProgram(r);
-  if (roll < 19) return { src: genMatchProgram(r) };
-  if (roll < 23) return { src: genGenericProgram(r) };
-  if (roll < 27) return { src: genWeakProgram(r) };
-  if (roll < 31) return { src: genBytesProgram(r) };
-  if (roll < 34) return { src: genCaptureProgram(r) };
-  if (roll < 37) return { src: genStringProgram(r) };
-  if (roll < 41) return { src: genCastProgram(r) };
-  if (roll < 45) return { src: genQuestionProgram(r) };
-  if (roll < 49) return { src: genCharProgram(r) };
-  if (roll < 52) return { src: genPubExportProgram(r) };
-  if (roll < 55) return { src: genTupleProgram(r) };
-  if (roll < 58) return genDeferredInitProgram(r);
-  if (roll < 62) return genLabeledLoopProgram(r);
+  if (roll < 3) return { src: genClassicProgram(r) };
+  if (roll < 6) return genCollectionLiteralProgram(r);
+  if (roll < 10) return genBoundsProgram(r);
+  if (roll < 14) return genBoundsRefusalProgram(r);
+  if (roll < 18) return { src: genMatchProgram(r) };
+  if (roll < 22) return { src: genGenericProgram(r) };
+  if (roll < 26) return { src: genWeakProgram(r) };
+  if (roll < 30) return { src: genBytesProgram(r) };
+  if (roll < 32) return { src: genCaptureProgram(r) };
+  if (roll < 34) return { src: genStringProgram(r) };
+  if (roll < 38) return { src: genCastProgram(r) };
+  if (roll < 42) return { src: genQuestionProgram(r) };
+  if (roll < 46) return { src: genCharProgram(r) };
+  if (roll < 49) return { src: genPubExportProgram(r) };
+  if (roll < 52) return { src: genTupleProgram(r) };
+  if (roll < 55) return genDeferredInitProgram(r);
+  if (roll < 59) return genLabeledLoopProgram(r);
   // The deepened new-surface generators: one focused shape each, every
   // program mirror-checked.
-  if (roll < 65) return genIfLetProgram(r);
-  if (roll < 68) return genWhileLetProgram(r);
-  if (roll < 72) return genResultMainProgram(r);
-  if (roll < 75) return genOptMethodsProgram(r);
-  if (roll < 78) return genStructUpdateProgram(r);
-  if (roll < 81) return genCharStringProgram(r);
-  if (roll < 82) return genMathProgram(r);
+  if (roll < 61) return genIfLetProgram(r);
+  if (roll < 63) return genWhileLetProgram(r);
+  if (roll < 67) return genResultMainProgram(r);
+  if (roll < 69) return genOptMethodsProgram(r);
+  if (roll < 72) return genStructUpdateProgram(r);
+  if (roll < 75) return genCharStringProgram(r);
+  if (roll < 76) return genMathProgram(r);
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 85) return genSimdProgram(r);
+  if (roll < 79) return genSimdProgram(r);
   // The cov7 families: the post-12-17 surfaces, three (or two) points each.
-  if (roll < 88) return genSliceProgram(r);
-  if (roll < 91) return genShowUserProgram(r);
-  if (roll < 94) return genMutSelfProgram(r);
-  if (roll < 97) return genFromChainProgram(r);
-  if (roll < 100) return genLightClosureProgram(r);
-  if (roll < 102) return genIndexedWriteProgram(r);
-  if (roll < 105) return genPunningProgram(r);
-  if (roll < 108) return genOverloadProgram(r);
+  if (roll < 82) return genSliceProgram(r);
+  if (roll < 85) return genShowUserProgram(r);
+  if (roll < 88) return genMutSelfProgram(r);
+  if (roll < 91) return genFromChainProgram(r);
+  if (roll < 94) return genLightClosureProgram(r);
+  if (roll < 96) return genIndexedWriteProgram(r);
+  if (roll < 99) return genPunningProgram(r);
+  if (roll < 102) return genOverloadProgram(r);
   // The cov8 families: format specs, `loop`, and the std call surface.
-  if (roll < 112) return genFormatSpecProgram(r);
-  if (roll < 115) return genLoopProgram(r);
-  if (roll < 119) return genStdProgram(r);
+  if (roll < 106) return genFormatSpecProgram(r);
+  if (roll < 109) return genLoopProgram(r);
+  if (roll < 113) return genStdProgram(r);
   // The cov9 families: the data-layout trio's other ships, dyn closures,
   // sugar, cross-call slice aliasing.
-  if (roll < 122) return genValueStructProgram(r);
-  if (roll < 124) return genDynClosureProgram(r);
-  if (roll < 127) return genSugarProgram(r);
-  return genSliceAliasProgram(r);
+  if (roll < 116) return genValueStructProgram(r);
+  if (roll < 118) return genDynClosureProgram(r);
+  if (roll < 121) return genSugarProgram(r);
+  if (roll < 123) return genSliceAliasProgram(r);
+  // The fallible-conversion and constant families.
+  if (roll < 126) return genAsTryProgram(r);
+  return genConstComptimeProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -4047,7 +4331,10 @@ const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "el
   // ages to stumble onto — range dots (both inclusivities), the light-closure
   // arrow, the loop keywords, and spec text in the flag/width/knob grammar
   // (a legal combo, an over-range width, and the unknown letter).
-  "..", "..=", "=>", "loop", "break", "continue", "${1:+8.2}", "${1:08x}", "${1:z}"];
+  "..", "..=", "=>", "loop", "break", "continue", "${1:+8.2}", "${1:08x}", "${1:z}",
+  // The conversion/constant spellings: the fallible cast and the const item
+  // head, so a token op can land the surfaces the focused families own.
+  "as?", "const"];
 
 /**
  * One STRUCTURAL mutation aimed inside the new constructs (a plain token op
@@ -4058,7 +4345,7 @@ const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "el
  * traps/loops (mut mode abandons those) — never a harness crash.
  */
 function mutateTargeted(r, src) {
-  const op = r.int(0, 8);
+  const op = r.int(0, 9);
   const all = (re) => {
     const sites = [];
     let m;
@@ -4171,6 +4458,23 @@ function mutateTargeted(r, src) {
     const hit = r.pick(sites);
     const tail = r.pick([" 3", " =", " xs"]);
     return src.slice(0, hit.index + 5) + tail + src.slice(hit.index + 5);
+  }
+  if (op === 9) {
+    // Conversion/constant aimed: drop the comptime prefix off one constant's
+    // initializer (the runtime call the const law refuses — the pointed
+    // E0240 spelling), or flip one `as?` to the plain `as` (a clean refusal
+    // when only TryFrom carries the pair, a valid conversion when From
+    // serves it).
+    if (r.chance(0.5)) {
+      const sites = all(/= comptime /g);
+      if (sites.length === 0) return null;
+      const hit = r.pick(sites);
+      return src.slice(0, hit.index) + "= " + src.slice(hit.index + hit[0].length);
+    }
+    const flips = all(/ as\? /g);
+    if (flips.length === 0) return null;
+    const hit = r.pick(flips);
+    return src.slice(0, hit.index) + " as " + src.slice(hit.index + hit[0].length);
   }
   // Flip `mut self`: drop an existing `mut `, or insert one before a plain
   // `self` parameter — the mut-self method law's own knob.
@@ -5183,6 +5487,13 @@ const SURFACE_CHECKS = [
   ["dyn through closure", (s) => /fn\([^)]*dyn [A-Z][^)]*\)|: dyn [A-Z][a-zA-Z]* = |\[dyn [A-Z][a-zA-Z]*\]/.test(s)],
   ["method sugar", (s) => /\.\b(?:trim|split|contains|indexOf|padStart|compare|map|filter|sum|count|position|take|drop|fold|maxBy|concat|copyOf|slice)\(/.test(s)],
   ["cross-call slice write", (s) => /fn fill(View|B)\(s: Slice\[[a-z0-9]+\], [a-z]+: (?:byte|i32)\)/.test(s)],
+  // The conversion/constant/zip surfaces: each names the generator family
+  // that emits it, so a family that stops firing shows up as a zero rate.
+  ["as? conversion", (s) => / as\? /.test(s)],
+  ["impl TryFrom", (s) => /impl TryFrom\[/.test(s)],
+  ["const item", (s) => /^const [A-Z]\w*:/m.test(s)],
+  ["comptime const", (s) => /= comptime /.test(s)],
+  ["zip for", (s) => /\bfor [a-z]\w*, [a-z]\w* in [^;\n{]+, [^;\n{]+\{/.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));

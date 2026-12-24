@@ -428,3 +428,54 @@ describe("default parameter values", () => {
     assert.ok(result.diagnostics.some((d) => d.code === "E0201"));
   });
 });
+
+describe("default parameters: recovery keeps the checker total", () => {
+  it("a broken defaulted-parameter declaration refuses without throwing at the omitted-argument call", () => {
+    // The parser's recovery for `r: (=, i32)` absorbs the stray `=` into a
+    // default on `r` and keeps the bare successor — the trailing-defaults
+    // law's own refusal, diagnosed at the declaration. The call below
+    // omitted one argument, and the checker's trailing fill used to read
+    // the successor's nonexistent default and crash (fuzz mut seed
+    // 14027433: "Cannot read properties of undefined (reading 'kind')" out
+    // of the checker). The whole shape must come back as diagnostics.
+    const src = `fn f(r: (=, i32)) -> i32 {
+  1
+}
+
+fn main() -> i32 {
+  let s = f((1, 2));
+  0
+}
+`;
+    let result;
+    let threw = null as string | null;
+    try {
+      result = compile(src);
+    } catch (e) {
+      threw = String(e);
+    }
+    assert.equal(threw, null, `the compile must not throw: ${threw ?? ""}`);
+    assert.equal(result!.ok, false, "the broken declaration must refuse");
+    assert.ok(
+      result!.diagnostics.some((d) => d.message.includes("default parameters are trailing")),
+      JSON.stringify(result!.diagnostics.map((d) => d.message)),
+    );
+    assert.ok(result!.diagnostics.some((d) => d.message.includes("expected type")));
+  });
+
+  it("a well-formed trailing default still fills at the omitted-argument call", async () => {
+    // The same call shape the recovery broke, over a legal declaration:
+    // the fill answers the default and the run pins the value.
+    await runMain(
+      `fn f(a: i32, b: i32 = 7) -> i32 {
+  a * 10 + b
+}
+
+fn main() -> i32 {
+  f(1) + f(2, 3)
+}
+`,
+      (1 * 10 + 7) + (2 * 10 + 3),
+    );
+  });
+});
