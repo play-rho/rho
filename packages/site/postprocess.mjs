@@ -324,7 +324,14 @@ for (const page of [...pages, join(DIST, "404.html")]) {
       .replaceAll("\\", "/");
     if (SEARCH_SKIPPED.has(route)) continue;
     const label = PAGE_LABELS.get(route) ?? route;
-    const url = `${route}/`;
+    // The entry URL is the route as a relative reference against the site
+    // root (the client resolves it with `new URL(entry.u, SITE_ROOT)`), so
+    // it must never carry a leading slash — the relative-path law the pages
+    // hold holds the index too, or the landing's entries (`route === ""`)
+    // would resolve against the DOMAIN root and escape the /rho/ sub-path.
+    // The empty route spells "" and its sections "#anchor": both are
+    // same-root references, right at every deployment depth.
+    const url = route === "" ? "" : `${route}/`;
     const title = stripTags(/<title>([\s\S]*?)<\/title>/.exec(html)[1]).replace(/^rho — /, "");
     const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? title;
     entries.push({ t: title, u: url, p: label, x: stripTags(description).slice(0, 240) });
