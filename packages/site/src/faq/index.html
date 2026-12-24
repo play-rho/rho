@@ -172,8 +172,8 @@ fn main() -> i32 {
             nobody across versions — the card below prints this build's order so you can see
             it is no order anyone spelled; never write a program around it. Where the order is the
             meaning, <code>std/omap</code> is the ordered map: keys live under a comparison
-            you give, and every walk — <code>omapPairs</code>, <code>omapKeys</code>,
-            <code>omapAt</code> — answers that order, with <code>lowerBound</code>,
+            you give, and every walk — <code>pairs</code>, <code>keys</code>,
+            <code>at</code> — answers that order, with <code>lowerBound</code>,
             neighbors and the unordered table's sorted reads
             (<code>sortedKeys</code>/<code>sortedEntries</code>) on top.
           </p>
@@ -207,19 +207,19 @@ fn main() -> i32 {
 
   // The ordered map: std/omap keeps ITS keys under the comparison given,
   // and every walk answers that order.
-  let mut ranked = omap.omapNew[string, i32](0, fn(a: string, b: string) -> bool {
+  let mut ranked = omap.new[string, i32](0, fn(a: string, b: string) -> bool {
     text.compare(a, b) < 0
   });
-  ranked = omap.omapInsert(ranked, "durian", 4);
-  ranked = omap.omapInsert(ranked, "apple", 1);
-  ranked = omap.omapInsert(ranked, "kiwi", 3);
-  ranked = omap.omapInsert(ranked, "banana", 2);
+  ranked = ranked.insert("durian", 4);
+  ranked = ranked.insert("apple", 1);
+  ranked = ranked.insert("kiwi", 3);
+  ranked = ranked.insert("banana", 2);
   let mut inKeyOrder = "";
-  for (k, v) in omap.omapPairs(ranked) {
+  for (k, v) in ranked.pairs() {
     inKeyOrder += "${k}=${v} ";
   }
   println("omap : ${inKeyOrder}");
-  m.len() * 100 + omap.omapLen(ranked)
+  m.len() * 100 + ranked.len()
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

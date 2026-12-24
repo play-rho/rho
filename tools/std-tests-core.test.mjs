@@ -880,7 +880,7 @@ gatedDescribe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
+      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -892,18 +892,18 @@ gatedDescribe("std/omap", () => {
         vcounter += 1;
         const value = BigInt(vcounter * 7 + 1);
         mirror.set(key, value);
-        src += `  let m = omap.omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        src += `  m = m.insert(${key}i64, ${value}i64);\n  println("s=\${showOpt(m.get(${key}i64))}");\n`;
         expected.push(`s=${mirror.get(key)}`);
       } else if (roll < 0.7) {
         // remove: a hit shortens the map by one; an absent key leaves the
         // length untouched (the no-op law — a get-after-remove would print
         // "-" for both cases, so the observable is the length).
         mirror.delete(key);
-        src += `  let m = omap.omapRemove(m, ${key}i64);\n  println("r=\${omap.omapLen(m)}");\n`;
+        src += `  m = m.remove(${key}i64);\n  println("r=\${m.len()}");\n`;
         expected.push(`r=${mirror.size}`);
       } else {
         const had = mirror.get(key);
-        src += `  println("g=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        src += `  println("g=\${showOpt(m.get(${key}i64))}");\n`;
         expected.push(`g=${had === undefined ? "-" : had}`);
       }
       if (op % 250 === 249) {
@@ -983,7 +983,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
     ["collections/deque", "deque.new(0).capacity()", 400, 1000],
     ["collections/pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
-    ["collections/bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["collections/bitset", "if bitset.new().isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
     // string spec cuts through text.substring now): an unused fmt import
     // drags text's retained message literals through the edge too
@@ -1000,7 +1000,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // unused at the move — the sibling sort edge retains nothing, where
     // the old dependency-routed spelling paid the import machinery — and
     // the calling row still pulls the unit in (measured ~4000).
-    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["omap", "let mut m = omap.new(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n});\n  m.len()", 400, 1000],
     ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's

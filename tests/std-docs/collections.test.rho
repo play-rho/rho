@@ -416,18 +416,21 @@ fn exIterLazyFlatten() -> string {
 
 fn exOmapNew() -> string {
   let mut out = "";
-  let m = omap.omapNew("", lessInt);
-  out += "${omap.omapLen(m)}\n";
+  let mut m = omap.new("", lessInt);
+  m = m.insert(1, "one");
+  out += "${m.len()}\n";
   out
 }
 
 fn exOmapPairs() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 5, "apple"), 2, "pear");
-  for (k, v) in omap.omapPairs(m) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(5, "apple");
+  m = m.insert(2, "pear");
+  for (k, v) in m.pairs() {
     out += "${k} ${v}\n";
   }
-  if let Option.Some((minK, _)) = omap.omapMin(m) {
+  if let Option.Some((minK, _)) = m.min() {
     out += "min ${minK}\n";
   }
   out
@@ -435,8 +438,10 @@ fn exOmapPairs() -> string {
 
 fn exOmapGet() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
-  match omap.omapGet(m, 7) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(7, "apple");
+  m = m.insert(2, "pear");
+  match m.get(7) {
     Option.Some(v) => {
       out += "${v}\n";
     },
@@ -444,7 +449,7 @@ fn exOmapGet() -> string {
       out += "none\n";
     },
   }
-  match omap.omapGet(m, 9) {
+  match m.get(9) {
     Option.Some(v) => {
       out += "${v}\n";
     },
@@ -457,10 +462,12 @@ fn exOmapGet() -> string {
 
 fn exOmapRemove() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 3, "c"), 7, "g");
-  let gone = omap.omapRemove(omap.omapRemove(m, 3), 99);
-  out += "${omap.omapLen(gone)}\n";
-  match omap.omapGet(gone, 3) {
+  let mut m = omap.new("", lessInt);
+  m = m.insert(3, "c");
+  m = m.insert(7, "g");
+  let gone = m.remove(3).remove(99);
+  out += "${gone.len()}\n";
+  match gone.get(3) {
     Option.Some(_) => {
       out += "some\n";
     },
@@ -473,8 +480,10 @@ fn exOmapRemove() -> string {
 
 fn exOmapHas() -> string {
   let mut out = "";
-  let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
-  out += "${omap.omapHas(m, 7)} ${omap.omapHas(m, 9)}\n";
+  let mut m = omap.new("", lessInt);
+  m = m.insert(7, "apple");
+  m = m.insert(2, "pear");
+  out += "${m.has(7)} ${m.has(9)}\n";
   out
 }
 
@@ -482,36 +491,32 @@ fn exOmapHas() -> string {
 // the insert-returns-the-map law, the fallback standing in for the miss.
 fn exOmapGetOr() -> string {
   let mut out = "";
-  let mut m = omap.omapNew(0, lessInt);
+  let mut m = omap.new(0, lessInt);
   for id in [7, 2, 7, 5, 7] {
-    m = omap.omapInsert(m, id, omap.omapGetOr(m, id, 0) + 1);
+    m = m.insert(id, m.getOr(id, 0) + 1);
   }
-  out += "${omap.omapGetOr(m, 7, 0 - 1)} ${omap.omapGetOr(m, 2, 0 - 1)}\n";
-  out += "${omap.omapGetOr(m, 9, 0 - 1)}\n";
+  out += "${m.getOr(7, 0 - 1)} ${m.getOr(2, 0 - 1)}\n";
+  out += "${m.getOr(9, 0 - 1)}\n";
   out
 }
 
 fn exOmapAt() -> string {
   let mut out = "";
-  let m = omap.omapInsert(
-    omap.omapInsert(
-      omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 2, "b"), 5, "e"),
-      7,
-      "g",
-    ),
-    9,
-    "i",
-  );
-  let lo = omap.omapLowerBound(m, 3);
-  let hi = omap.omapUpperBound(m, 8);
+  let mut m = omap.new("", lessInt);
+  m = m.insert(2, "b");
+  m = m.insert(5, "e");
+  m = m.insert(7, "g");
+  m = m.insert(9, "i");
+  let lo = m.lowerBound(3);
+  let hi = m.upperBound(8);
   let mut i = lo;
   while i < hi {
-    if let Option.Some((k, v)) = omap.omapAt(m, i) {
+    if let Option.Some((k, v)) = m.at(i) {
       out += "${k} ${v}\n";
     }
     i += 1;
   }
-  out += "${omap.omapAt(m, 9).isNone()}\n";
+  out += "${m.at(9).isNone()}\n";
   out
 }
 
@@ -673,15 +678,15 @@ fn main() -> i32 {
   check(s, "iter.lazy windows", "1 2\n2 3\n", exIterLazyWindows());
   check(s, "iter.lazy chain", "2 9 7\n", exIterLazyChain());
   check(s, "iter.lazyFlatten", "1 2 3 4\n1 2 3\n", exIterLazyFlatten());
-  check(s, "omap.omapNew", "0\n", exOmapNew());
-  check(s, "omap.omapPairs/omapMin", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
-  check(s, "omap.omapGet", "apple\nnone\n", exOmapGet());
-  check(s, "omap.omapHas", "true false\n", exOmapHas());
-  check(s, "omap.omapGetOr", "3 1\n-1\n", exOmapGetOr());
-  check(s, "omap.omapAt", "5 e\n7 g\ntrue\n", exOmapAt());
+  check(s, "omap.new + insert", "1\n", exOmapNew());
+  check(s, "Omap.pairs/min", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
+  check(s, "Omap.get", "apple\nnone\n", exOmapGet());
+  check(s, "Omap.has", "true false\n", exOmapHas());
+  check(s, "Omap.getOr", "3 1\n-1\n", exOmapGetOr());
+  check(s, "Omap.at", "5 e\n7 g\ntrue\n", exOmapAt());
   check(s, "omap.sortedKeys", "2\n5\n7\n", exOmapSortedKeys());
   check(s, "omap.sortedEntries", "fig 1\nkiwi 2\npear 3\n", exOmapSortedEntries());
-  check(s, "omap.omapRemove", "1\nnone\n", exOmapRemove());
+  check(s, "Omap.remove", "1\nnone\n", exOmapRemove());
   check(s, "pqueue.new", "0\ntrue\n", exPqueueNew());
   check(s, "pqueue.peek", "2\nempty\n", exPqueuePeek());
   check(s, "pqueue push/pop", "3\n1\n", exPqueuePushPop());

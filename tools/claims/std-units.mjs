@@ -870,71 +870,76 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let m0 = omap.omapNew(0, lessInt);
-  if omap.omapLen(m0) != 0 { return 1; }
+  let mut m1 = omap.new(0, lessInt);
+  if m1.len() != 0 { return 1; }
   // Insertion order 5, 1, 4 — the keys iterate in KEY order.
-  let m1 = omap.omapInsert(omap.omapInsert(omap.omapInsert(m0, 5, 50), 1, 10), 4, 40);
-  let ks = omap.omapKeys(m1);
+  m1 = m1.insert(5, 50);
+  m1 = m1.insert(1, 10);
+  m1 = m1.insert(4, 40);
+  let ks = m1.keys();
   if ks.len() != 3 || ks[0] != 1 || ks[1] != 4 || ks[2] != 5 { return 2; }
-  let vs = omap.omapValues(m1);
+  let vs = m1.values();
   if vs.len() != 3 || vs[0] != 10 || vs[1] != 40 || vs[2] != 50 { return 3; }
-  match omap.omapGet(m1, 4) {
+  match m1.get(4) {
     Some(v) => { if v != 40 { return 4; } },
     None => { return 5; },
   }
-  match omap.omapGet(m1, 99) {
+  match m1.get(99) {
     Some(_) => { return 6; },
     None => {},
   }
   // THE STORAGE LAW, replace half: the insert of a present key replaces
   // IN PLACE — the old map value sees the replacement, no new entry.
-  let m2 = omap.omapInsert(m1, 4, 44);
-  match omap.omapGet(m1, 4) {
+  let mut m2 = m1;
+  m2 = m2.insert(4, 44);
+  match m1.get(4) {
     Some(v) => { if v != 44 { return 7; } },
     None => { return 8; },
   }
-  if omap.omapLen(m1) != 3 { return 9; }
+  if m1.len() != 3 { return 9; }
   // THE STORAGE LAW, snapshot half: a NEW key copies the arrays — the
   // old map value keeps its old content.
-  let m3 = omap.omapInsert(m2, 9, 90);
-  match omap.omapGet(m2, 9) {
+  let mut m3 = m2;
+  m3 = m3.insert(9, 90);
+  match m2.get(9) {
     Some(_) => { return 10; },
     None => {},
   }
-  if omap.omapLen(m2) != 3 || omap.omapLen(m3) != 4 { return 11; }
+  if m2.len() != 3 || m3.len() != 4 { return 11; }
   // Remove of an ABSENT key returns the map unchanged; remove of a
   // PRESENT key snapshots too.
-  let m4 = omap.omapRemove(m3, 77);
-  if omap.omapLen(m4) != 4 { return 12; }
-  let m5 = omap.omapRemove(m3, 4);
-  match omap.omapGet(m3, 4) {
+  let m4 = m3.remove(77);
+  if m4.len() != 4 { return 12; }
+  let m5 = m3.remove(4);
+  match m3.get(4) {
     Some(v) => { if v != 44 { return 13; } },
     None => { return 14; },
   }
-  match omap.omapGet(m5, 4) {
+  match m5.get(4) {
     Some(_) => { return 15; },
     None => {},
   }
   // min/max ride the ordering; the bounds land on the sorted slots.
-  match omap.omapMin(m5) {
+  match m5.min() {
     Some(p) => {
       if p.0 != 1 || p.1 != 10 { return 16; }
     },
     None => { return 17; },
   }
-  match omap.omapMax(m5) {
+  match m5.max() {
     Some(p) => {
       if p.0 != 9 || p.1 != 90 { return 18; }
     },
     None => { return 19; },
   }
-  if omap.omapLowerBound(m5, 5) != 1 || omap.omapUpperBound(m5, 5) != 2 { return 20; }
-  if omap.omapLowerBound(m5, 0) != 0 || omap.omapLowerBound(m5, 100) != 3 { return 21; }
+  if m5.lowerBound(5) != 1 || m5.upperBound(5) != 2 { return 20; }
+  if m5.lowerBound(0) != 0 || m5.lowerBound(100) != 3 { return 21; }
   // A duplicate insert REPLACES the value and keeps the position.
-  let m6 = omap.omapInsert(m5, 9, 99);
-  let ks6 = omap.omapKeys(m6);
+  let mut m6 = m5;
+  m6 = m6.insert(9, 99);
+  let ks6 = m6.keys();
   if ks6.len() != 3 || ks6[2] != 9 { return 22; }
-  match omap.omapGet(m6, 9) {
+  match m6.get(9) {
     Some(v) => { if v != 99 { return 23; } },
     None => { return 24; },
   }
@@ -942,10 +947,10 @@ fn main() -> i32 {
   let mut m = m6;
   let mut i = 0;
   while i < 200 {
-    m = omap.omapInsert(m, i, i * 2);
+    m = m.insert(i, i * 2);
     i += 1;
   }
-  if omap.omapLen(m) != 200 { return 25; }
+  if m.len() != 200 { return 25; }
   0
 }
 `, "", 0],

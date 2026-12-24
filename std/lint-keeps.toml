@@ -73,13 +73,13 @@ reason = "the counter is read after the loop; the for form would rebind it insid
 [keep.tests-omap-pairs]
 code = "W0209"
 path = "tests/omap_api.rho"
-line = 140
+line = 146
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-omap-rehash]
 code = "W0209"
 path = "tests/omap_api.rho"
-line = 160
+line = 166
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-pdf-lines]
