@@ -307,7 +307,11 @@ export type DocRef =
   | { kind: "qualified"; unit: string; item: string }
   | { kind: "bare"; name: string };
 
-/** A `std/<unit>` span (with an optional `.rho` suffix): a unit page reference. */
+/** A `std/<unit>` span (with an optional `.rho` suffix): a unit page reference.
+ * The suffix is part of the affordance, not an import-path tolerance — the
+ * docs' own prose spells both shapes (`std/json` beside `std/json.rho` in
+ * spec/ and the unit pages), and every spelling cross-references the same
+ * unit page through the link-integrity test. */
 const UNIT_REF = /^std\/([a-z][a-z0-9_]*?)(?:\.rho)?$/;
 
 /** A `<unit>.<item>` span, empty-argument call suffix tolerated. The head
