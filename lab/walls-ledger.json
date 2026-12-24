@@ -2036,6 +2036,38 @@
     ]
    },
    "note": "the generic-method template lookup's per-call-site impl scan A/B (findMethodTemplate ran matchingGenericImpls' filter and most-specific sort over the base's whole impl-variant table on every method call and again per instance materialization, before the eager methods table read; cured by memoizing the template resolution per (instance, method) and the match+sort per (base, arguments) over the frozen collected tables). The BEFORE side rides the pristine checker snapshot at lab/.methodold-dist — gitignored, rebuilt per the harness header's recipe — so the retake needs that snapshot present or rebuilt first; the per-attempt ratios are the load-robust verdict and the absolute walls carry the record's load caveat"
+  },
+  {
+   "record": "lsp-autoimport-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-autoimport-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-index handlers.ts and the index one run side by side over one built dist, both driven through textDocument/completion over one 2000-unit vendored dependency; the legs are allocation-asymmetric, so each repetition pairs an old-only phase against a new-only phase with a gc between them and the phase order flips — the verdict is the median of the paired phase ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-autoimport-ab.mjs",
+     "--old-ref",
+     "1e03f14fb"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-autoimport-payload.json",
+    "headlines": [
+     "sets[0].median_pair_ratio",
+     "sets[1].median_pair_ratio",
+     "sets[2].median_pair_ratio"
+    ]
+   },
+   "note": "the completion auto-import tier's dependency walk A/B (the pre-index commit 1e03f14fb: every completion request walked every dependency root and consulted each walked .rho file — one readdir per directory, one existsSync ambiguity check plus one statSync per file, a full parse past the 256-entry FIFO parse cache; a 2000-unit vendored dependency paid ~760 ms per keystroke at the none prefix). The cure builds a pub-export name index (lowercased name -> files, in walk order) once per dependency-tree version: the version stamp is the walked directories' mtimes — one statSync per known directory per request detects every structural change (a file added, removed or renamed moves its containing directory's mtime) — and a routed file whose own mtime moved since the build (a content-only edit) rebuilds too; the request consults the index by prefix and routes only the matched files through the same per-file checks and the same mtime-validated parse cache, so the surfaced names, kinds and details stay the files' current parse. Measured: none 762 -> 6.3 ms, a ~110-unit prefix 539 -> 6.4 ms, the every-unit prefix (the index's worst routing cost) 905 -> 452 ms, median paired phase ratios at a 1-minute load of 112; the legs answer identical item fingerprints per set, and a unit added on disk surfaces on the next completion. The record's method field carries the full law; the harness is lab/lsp-autoimport-ab.mjs."
+  },
+  {
+   "record": "memreuse-retention.json",
+   "kind": "census",
+   "harness": "lab/memreuse-retention.mjs",
+   "engines": "V8 heap retention, gc'd deltas (node --expose-gc): the pre-cut incremental.ts and the cut one run side by side in one process over one built dist, the pre-cut cache instances driven through the built compileProject's unchanged session interface, the leg order alternated across four measured rounds after an unmeasured warm-up session apiece, the medians the record",
+   "note": "the watch session's function-reuse retention census (the pre-cut commit 1e03f14fb: the host-held cache pinned the finished build's whole graph twice — `last` held the session whose constructor properties retained the CheckResult, the ResolutionIndex, the fingerprint memo and the per-build closure maps, and the recorded entries were never pruned for renamed or deleted functions). The cuts: finishBuild prunes the entries to the finished build's own function set (a checkout move keeps every name and every entry) and records a stats-and-names summary as `last`, so the session's inputs die with the compile that built them; the webpack loader keys its caches by the compiler instance, the vite plugin clears at dev-server close, and the bundler plugins drop caches whose entry file is gone. Measured over a three-build session (entry importing std/json plus four local units, forty functions, a deleting edit between builds): 18.24 MiB -> 6.90 MiB (-62%), the old mass 12.73 MiB in the session pin and 5.76 MiB in the recorded units plus dirty-law state, 363 -> 359 entries; retention is heap, not wall, so this row carries no retake headlines — the driver reruns as-is.",
+   "reason": "the driver reruns as-is (lab/memreuse-retention.mjs over the standing pre-cut commit pin) and the record refreshes itself in place; the measurement is a gc'd heap census, not a wall, so there is no quiet-window retake to take"
   }
  ]
 }
