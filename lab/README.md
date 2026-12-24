@@ -4,10 +4,10 @@ The kernel suite the roadmap measures itself against (spec/roadmap.md): four
 numeric kernels, each written three times over the same
 algorithm, the same deterministic input generation, and the same exact
 checksum definition. Every later optimization pass measures itself against
-the committed numbers in `results/baseline.json`. A second lane, the
-compute kernels (todo 20's Measurement row), adds the browser-compute
+the committed numbers in `results/baseline.json`. A second track, the
+compute kernels, adds the browser-compute
 shapes — FFT, image resize, JSON parsing — with their own committed record
-in `results/compute-baseline.json`. A third lane of the same row lives in
+in `results/compute-baseline.json`. A third track lives in
 `tools/`: `tools/engine-startup.mjs` measures the per-engine start-up
 split (boot / module / instance / first call / steady) for every wasm
 engine the machine offers, with its committed record in
@@ -26,13 +26,13 @@ healthy.
 | `kernels/fir-simd.rho` | The fir kernel's four-lane SIMD companion — outside the registry (the lab does not time it); the website's live bench embeds and gates it |
 | `kernels/bench/` | The benchmark-suite trio (fib30, sum-loop, struct-churn) that `bench-run.mjs` compiles, runs and times — outside the registry (the lab times only the four kernels above); the landing page's benchmark table embeds the same three sources |
 | `rust/` | One cargo workspace (std only, zero crates, builds `--offline`) exporting a `*_checksum` function per kernel |
-| `common.mjs` | The kernel registries (the four-kernel `KERNELS`, the compute lane's `COMPUTE_KERNELS`): DEFAULT and SMALL parameter sets, the rho size rewriting, the builtin-std compile route, shared helpers |
+| `common.mjs` | The kernel registries (the four-kernel `KERNELS`, the compute track's `COMPUTE_KERNELS`): DEFAULT and SMALL parameter sets, the rho size rewriting, the builtin-std compile route, shared helpers |
 | `run.mjs` | The four-kernel measurement runner; writes `results/baseline.json` and prints the table |
-| `compute-run.mjs` | The compute-lane runner (rho and JavaScript; wasmtime when on PATH); writes `results/compute-baseline.json` and prints the table |
+| `compute-run.mjs` | The compute-track runner (rho and JavaScript; wasmtime when on PATH); writes `results/compute-baseline.json` and prints the table |
 | `bench-run.mjs` | The benchmark-suite runner: compiles every `kernels/bench/*.rho` with the built compiler, runs each module in Node and, with `wasmtime` on PATH, there too, checking each result and the leak count |
-| `tierbudget.mjs` | The tier-up probe (todo 20's Codegen row): one hot kernel at four controlled emitted body sizes, the engines' tier-up knees, compile-time scaling and steady states on V8, the never-tiers-in-run walls on wasmtime, and the real corpus's per-function body-size survey; writes `results/tierbudget.json` (see `notes/tierbudget.md`) |
+| `tierbudget.mjs` | The tier-up probe: one hot kernel at four controlled emitted body sizes, the engines' tier-up knees, compile-time scaling and steady states on V8, the never-tiers-in-run walls on wasmtime, and the real corpus's per-function body-size survey; writes `results/tierbudget.json` (see `notes/tierbudget.md`) |
 | `results/baseline.json` | The committed baseline: date, machine line, method, per-kernel timings, startup, module bytes, goldens |
-| `results/compute-baseline.json` | The compute lane's committed record, same shape minus the Rust column |
+| `results/compute-baseline.json` | The compute track's committed record, same shape minus the Rust column |
 | `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
 
 The CLI command `rho bench` is the project-level entry to the
@@ -68,7 +68,7 @@ same word) so all three implementations see identical data. All arithmetic in
 the checksum paths is integer or exact, so any divergence between the three
 implementations is a real semantic difference and fails the test.
 
-## The compute kernels (todo 20's Measurement row)
+## The compute kernels
 
 The three browser-compute shapes the four numeric kernels don't cover. Each
 exists twice over the same algorithm (`kernels/<name>.rho` and `.mjs`; no
@@ -109,12 +109,12 @@ Notes the record's numbers rest on:
   same modular value. The document buffers grow like rho's `Bytes`; a
   fixed `Uint8Array` would silently drop the tail past the target size.
 
-Re-running the lane: `pnpm build && node lab/compute-run.mjs` (quiet machine,
+Re-running the track: `pnpm build && node lab/compute-run.mjs` (quiet machine,
 same recipe as below). `--out results/<pass>.json` records without touching
-the committed record. `tools/lab.test.mjs` checks the lane's checksum
+the committed record. `tools/lab.test.mjs` checks the track's checksum
 goldens (small sizes) and module size budgets — never a wall time.
 
-## Compute-lane record (2026-12-20, Apple M4 Pro)
+## Compute-track record (2026-12-20, Apple M4 Pro)
 
 Min of 9 after 3 warm-ups, churn-guarded — every column of every kernel
 passed (see `results/compute-baseline.json`'s `churn_guard`). Load caveat:
@@ -291,7 +291,7 @@ op order, not breakable) plus scheduling quality — instruction-count
 reductions there did not move it (`notes/fir-tap-loop-gap.md`); luma's 1.14×
 is its own LCG fill chain and reduce body.
 
-## The string-hash lane (todo 20's Layout row)
+## The string-hash track
 
 `lab/strhash/strmap.rho` is the Map[string, i32] micro kernel: fill a table
 built from the starter capacity with 60,000 generated string keys, look
@@ -315,7 +315,7 @@ on the zero-filled allocation, 0x01 tombstone, occupied =
 slot's cached-hash word answers a hit at the run head, the start slot's
 empty byte answers a miss or an insert's write slot without walking.
 
-Re-running the lane: `pnpm build && node lab/strhash/run.mjs` (`--before`
+Re-running the track: `pnpm build && node lab/strhash/run.mjs` (`--before`
 points at another base build; `--out` records beside the committed file).
 
 ## String-hash record (2026-12-21, Apple M4 Pro)
@@ -331,7 +331,7 @@ window is the one whose base side sat closest to its stable floor.
 | Side | Best (ms) | Wasm (B) | Pages | Live | Checksum |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | before (master f27ab864) | 8.41 | 6,393 | 1 -> 121 | 0 | 5399970000 |
-| after (this lane) | 8.17 | 7,350 | 1 -> 121 | 0 | 5399970000 |
+| after (the working tree) | 8.17 | 7,350 | 1 -> 121 | 0 | 5399970000 |
 
 rho ÷ base 0.97 on the composite unit; the scratch phase splits ran fill
 0.96, fill+hits 0.98, fill+misses 0.96, long-key (40-char) keys 0.91, and
@@ -339,7 +339,7 @@ warm gets 1.00 — the fill's gain is the control-byte walk, the long-key
 gain is the eight-byte rounds, and the hash's extra constant per short key
 spends most of the probe's savings back.
 
-## The arena-per-frame probe (todo 20's Layout row, report-only)
+## The arena-per-frame probe (report-only)
 
 `lab/arena/*.rho` holds seven frame kernels (1000 frames each) and
 `lab/arena-probe.mjs` runs them leg-interleaved: today's churn shape (a
@@ -358,7 +358,7 @@ Re-running the probe: `pnpm build && node lab/arena-probe.mjs` (`--smoke`
 compiles and checks without timing; `--rounds N`; `--out-dir` records
 beside the committed file).
 
-## The indexed-element read lane (the arena probe's adjacent RC-elision lever)
+## The indexed-element read lever (the arena probe's adjacent RC elision)
 
 The probe surfaced the cheaper adjacent lever aimed at the same residual
 (`notes/arena.md`, fact 4): an indexed read `ps[j].f` of a heap element
@@ -390,7 +390,7 @@ traffic columns come from separate counters builds and are exact. The
 harness asserts the off build carries zero IR `dup` instructions, so no
 other pass's traffic rides the delta.
 
-Re-running the lane: `pnpm build && node lab/rcidx-ab.mjs` (`--smoke`
+Re-running the lever's A/B: `pnpm build && node lab/rcidx-ab.mjs` (`--smoke`
 compiles and checks without timing; `--rounds N`; `--out` records beside
 the committed file).
 
@@ -445,7 +445,7 @@ the pre-fusion compiler and is answered here.
 Re-running the probe: `pnpm build && node lab/sched/run.mjs` (`--smoke`
 skips timing; `--out` records beside the committed file).
 
-## The library-experience lane
+## The library-experience budgets
 
 `lab/libbudget/convertlib/` is the sample rho library a JS/TS consumer
 installs: built with `rho build --lib` (the dynamic shape's four-file
@@ -459,7 +459,7 @@ grayscale out, the lab luma kernel's BT.601 integer weights).
 
 `lab/libbudget.mjs` measures the consumer's experience and writes
 `results/libbudget.json`: package sizes (recorded as measured FACTS — the
-project does not chase byte sizes, and no lever in this lane aims at a
+project does not chase byte sizes, and no lever in this record aims at a
 byte column), cold start (one fresh process or one fresh headless-Chrome
 page per round: glue import, core compile/instantiate, library
 read/compile/instantiate, first call), first-call and steady-state
@@ -482,7 +482,7 @@ rides the box's load, the record's `gate` and `loads` name every reading,
 and `load_note` says plainly whether the quiet bar was met (the
 committed record was taken under load; its numbers are provisional
 floors). A uniformly slow calibration clock is a dead run the script
-refuses by name. The budget gate is the lane's only wall asserter:
+refuses by name. The budget gate is the record's only wall asserter:
 `node lab/libbudget.mjs --gate` reads the record's `budgets` checks
 (measured floors x named multipliers, the derivation stated in the
 record), re-measures every budgeted quantity on a quiet machine (the
@@ -498,6 +498,6 @@ lab-records page — so this record's site consumption is that note
 (recorded in the record's `site_state`); its lab consumption is the
 gate, this ledger's row, and the README.
 
-Re-running the lane: `pnpm build && node lab/libbudget.mjs` (the loaded-machine
+Re-running the gate: `pnpm build && node lab/libbudget.mjs` (the loaded-machine
 recipe; a quiet window re-takes it honestly through the walls-ledger row);
 `node lab/libbudget.mjs --smoke` compiles and checks without timing.
