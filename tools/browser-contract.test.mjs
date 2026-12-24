@@ -63,6 +63,7 @@ import { spawnSync } from "node:child_process";
 import {
   compileProject,
   instantiateRho,
+  rhoTsNames,
   TRAP_KIND_INDEX_OOB,
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
@@ -792,7 +793,7 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, { moduleName: "demo" });
       assert.ok(generated !== undefined, "the glue generates");
       const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
         "base64",
@@ -810,7 +811,7 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
       });
       try {
         const report = await page.evaluate(
-          `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+          `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)}, ${JSON.stringify(rhoTsNames("demo").load)})`,
         );
         assert.equal(
           report.out,
@@ -887,7 +888,9 @@ describe("browser contract: the exported async fn's Promise face in Chrome", () 
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, {
+        moduleName: "async",
+      });
       assert.ok(generated !== undefined, "the glue generates");
       const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
         "base64",
@@ -902,7 +905,7 @@ describe("browser contract: the exported async fn's Promise face in Chrome", () 
       });
       try {
         const report = await page.evaluate(
-          `(${ASYNC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+          `(${ASYNC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)}, ${JSON.stringify(rhoTsNames("async").load)})`,
         );
         assert.equal(
           report.quick,
@@ -986,7 +989,9 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, {
+        moduleName: "variadic",
+      });
       assert.ok(generated !== undefined, "the glue generates");
       // The glue spells the JS rest parameter; the raw d.ts keeps the
       // gathered-array row (the pointer law's row, for direct hosts).
@@ -1014,7 +1019,7 @@ describe("browser contract: the variadic export's glue in Chrome", () => {
       });
       try {
         const report = await page.evaluate(
-          `(${VARIADIC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+          `(${VARIADIC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)}, ${JSON.stringify(rhoTsNames("variadic").load)})`,
         );
         assert.equal(
           report.fixed,
@@ -1092,7 +1097,9 @@ describe("browser contract: the worker export's glue in Chrome", () => {
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, {
+        moduleName: "worker",
+      });
       assert.ok(generated !== undefined, "the glue generates");
       // The declarations spell the Promise rows (the worker mark's shape).
       assert.match(generated.dts, /crunch\(n: number\): Promise<number>;/);
@@ -1127,7 +1134,7 @@ describe("browser contract: the worker export's glue in Chrome", () => {
       });
       try {
         const report = await page.evaluate(
-          `(${WORKER_GLUE_RUNNER})(${JSON.stringify(b64(compiled))}, ${JSON.stringify(`http://127.0.0.1:${server.address().port}/glue.mjs`)})`,
+          `(${WORKER_GLUE_RUNNER})(${JSON.stringify(b64(compiled))}, ${JSON.stringify(`http://127.0.0.1:${server.address().port}/glue.mjs`)}, ${JSON.stringify(rhoTsNames("worker").load)})`,
         );
         assert.equal(
           report.value,
@@ -2271,7 +2278,7 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
 // event's turn, the release drops the registration, and the heap balances
 // to zero live objects.
 const CLOSURE_GLUE_RUNNER = `
-  async (glueText, wasmB64, runtimeB64) => {
+  async (glueText, wasmB64, runtimeB64, loadName) => {
     const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
     const runtimeUrl = URL.createObjectURL(
       new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
@@ -2283,7 +2290,12 @@ const CLOSURE_GLUE_RUNNER = `
       // The host's own listener table: what addEventListener does — store
       // the callable, answer nothing, let the event's turn call it.
       const listeners = [];
-      const m = await mod.load(bytes, {
+      // The glue's entry is module-named (loadClosure for module closure —
+      // the cross-module naming law); the 4th argument carries it,
+      // defaulting to the bare spelling for a caller still generating
+      // unnamed.
+      const load = mod[loadName ?? "load"];
+      const m = await load(bytes, {
         imports: {
           env: {
             addEventListener: (target, cb) => listeners.push({ target, cb }),
@@ -2358,7 +2370,9 @@ describe("browser contract: the closures-out glue in Chrome", () => {
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, {
+        moduleName: "closure",
+      });
       assert.ok(generated !== undefined, "the glue generates");
       const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
         "base64",
@@ -2373,7 +2387,7 @@ describe("browser contract: the closures-out glue in Chrome", () => {
       });
       try {
         const report = await page.evaluate(
-          `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+          `(${CLOSURE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)}, ${JSON.stringify(rhoTsNames("closure").load)})`,
         );
         assert.equal(
           report.runAnswer,
@@ -2418,7 +2432,7 @@ describe("browser contract: the closures-out glue in Chrome", () => {
 });
 
 const HANDLE_GLUE_RUNNER = `
-  async (glueText, wasmB64, runtimeB64) => {
+  async (glueText, wasmB64, runtimeB64, loadName) => {
     const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
     const runtimeUrl = URL.createObjectURL(
       new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
@@ -2427,7 +2441,12 @@ const HANDLE_GLUE_RUNNER = `
     const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
     try {
       const mod = await import(url);
-      const m = await mod.load(bytes, {});
+      // The glue's entry is module-named (loadHandle for module handle —
+      // the cross-module naming law); the 4th argument carries it,
+      // defaulting to the bare spelling for a caller still generating
+      // unnamed.
+      const load = mod[loadName ?? "load"];
+      const m = await load(bytes, {});
       // The handle face's whole law, in the page: construct live, call the
       // methods, release once, refuse the use after dispose by name, and
       // answer the live count at every step.
@@ -2497,7 +2516,9 @@ describe("browser contract: the handle face's glue in Chrome", () => {
         name: imp.name,
         kind: imp.kind,
       }));
-      const generated = generateGlue(compiled, imports);
+      const generated = generateGlue(compiled, imports, {
+        moduleName: "handle",
+      });
       assert.ok(generated !== undefined, "the glue generates");
       const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString(
         "base64",
@@ -2512,7 +2533,7 @@ describe("browser contract: the handle face's glue in Chrome", () => {
       });
       try {
         const report = await page.evaluate(
-          `(${HANDLE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+          `(${HANDLE_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)}, ${JSON.stringify(rhoTsNames("handle").load)})`,
         );
         assert.equal(report.live0, 0, "the load leaves nothing live");
         assert.equal(report.live1, 2, "the object and its string field live");
