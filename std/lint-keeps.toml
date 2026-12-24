@@ -187,3 +187,9 @@ code = "W0209"
 path = "tests/gfx_cpu_api.rho"
 line = 111
 reason = "the counter is read after the loop: the frustum containment walk's allIn flag joins the pinned isTrue below, so the for form's scoped counter is not the same loop"
+
+[keep.future-no-module-example]
+code = "W0208"
+path = "future.rho"
+line = 1
+reason = "the unit's whole surface is the host-driven async delivery: sleep and withTimeout need the host's async sleepMs member and a recorded fetch, neither of which a plain rho run binds, so a header example would refuse at instantiate — the runnable legs are the recorded-host tests the async suites drive"
