@@ -52,8 +52,8 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs",
-    "test:fast": "node --test $(ls test/*.test.mjs | grep -v browser.test)",
+    "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.mjs",
+    "test:fast": "node --test --test-timeout=300000 --test-force-exit $(ls test/*.test.mjs | grep -v browser.test)",
     "test:browser": "node --test test/browser.test.mjs",
     "prepublishOnly": "pnpm build && pnpm test",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
