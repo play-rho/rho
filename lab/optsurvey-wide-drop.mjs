@@ -79,15 +79,17 @@ const word = await runCase("word-i32", "i32", "7");
 const record = {
   probe: "the wide-array drop-walk strand (optsurvey 2026-12-24)",
   channel: "page-delta (deterministic, load-independent; no wall numbers)",
-  law: "the drop walk states cap*4 for every scalar array's buffer; a wide-slot (i64/f64) buffer was bumped at cap*8's class, so the class delta is stranded per create-then-drop — the exact-class free lists never split a block",
-  site: "packages/compiler/src/wasm/emit/drop.ts (the ARRAY_TYPE_TAG buffer push: emitDropBufferPush cap*4)",
+  law: "the drop walk states each scalar array's element buffer at the width its header tag names (cap*1 byte, cap*2 half, cap*4 word, cap*8 wide); a wide-slot buffer stated cap*4 rides a class below its cap*8 bump reservation, which the exact-class free lists (no split) strand per create-then-drop",
+  site: "packages/compiler/src/wasm/emit/drop.ts (the buffer push per header tag: ARRAY_WIDE_TYPE_TAG states cap*8)",
   control: "the i32 twin states cap*4 against a cap*4 truth and must stay flat",
   wide,
   word,
   verdict:
     wide.pagesGrown > 0 && word.pagesGrown === 0 && wide.liveObjects === 0 && word.liveObjects === 0
       ? `STRAND CONFIRMED: the f64 churn grows ${wide.pagesGrown} pages (~${((wide.pagesGrown * PAGES) / ITERS).toFixed(1)} B/iteration stranded) while the i32 twin stays flat; live_objects 0 both sides — a free-list mis-listing, not an RC leak`
-      : "shape did not fire as expected — read the numbers before quoting",
+      : wide.pagesGrown === 0 && word.pagesGrown === 0 && wide.liveObjects === 0 && word.liveObjects === 0
+        ? "CURE CONFIRMED: the f64 churn holds the page counter flat (0 pages grown) beside the flat i32 twin; live_objects 0 both sides — every buffer recycles into the class its bump reservation used"
+        : "shape did not fire as expected — read the numbers before quoting",
   note: "main runs churn(1) warm first so the growth reallocs' one-time recycle effects cannot mask the churn shape; the two cases compile and run as separate instances",
 };
 

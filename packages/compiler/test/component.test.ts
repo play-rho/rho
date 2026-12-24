@@ -248,6 +248,60 @@ describe("component face: bytes and the typed arrays", () => {
     assert.equal(d.live(), 0);
   });
 
+  it("lifts Array[i64]/Array[f64] through the wide builders, leak-free", async () => {
+    const d = await drive(
+      compileComponent(
+        [
+          "pub fn sumw(v: Array[i64]) -> i64 {",
+          "  let mut t: i64 = 0;",
+          "  for x in v { t += x; }",
+          "  t",
+          "}",
+          "pub fn sumf(v: Array[f64]) -> f64 {",
+          "  let mut t: f64 = 0.0;",
+          "  for x in v { t += x; }",
+          "  t",
+          "}",
+          "pub fn churn(n: i32) -> f64 {",
+          "  let mut t: f64 = 0.0;",
+          "  let mut i = 0;",
+          "  while i < n {",
+          "    let mut a: Array[f64] = Array.new();",
+          "    let mut j = 0;",
+          "    while j < 64 { a.push(1.5); j += 1; }",
+          "    t += a.len() as f64;",
+          "    i += 1;",
+          "  }",
+          "  t",
+          "}",
+        ].join("\n"),
+      ),
+    );
+    const words = new BigInt64Array([3n, -4n, 5n]);
+    const wptr = d.alloc(8, words.length * 8);
+    new BigInt64Array(d.memory.buffer, wptr, words.length).set(words);
+    assert.equal(d.call(core("sumw"), wptr, words.length), 4n);
+    const floats = new Float64Array([1.5, 2.25, 3.0]);
+    const fptr = d.alloc(8, floats.length * 8);
+    new Float64Array(d.memory.buffer, fptr, floats.length).set(floats);
+    assert.equal(d.call(core("sumf"), fptr, floats.length), 6.75);
+    // The disposal walk's recycling law, pinned through the component build's
+    // own binary: a create+fill+drop churn of wide arrays holds the page
+    // counter flat (the deterministic page-delta channel) — the cap * 8
+    // statement lands each buffer in the class its bump reservation used,
+    // where the exact-class free lists (no split) can serve it again. A
+    // cap * 4 mis-statement would strand one block per iteration one class
+    // below its reservation and the growth would be linear.
+    assert.equal(d.call(core("churn"), 1), 64);
+    const before = d.memory.buffer.byteLength;
+    assert.equal(d.call(core("churn"), 2000), 128000);
+    assert.equal(d.memory.buffer.byteLength - before, 0, "the wide churn holds the page counter flat");
+    assert.equal(d.live(), 0, "every array dropped");
+    d.free(wptr, words.length * 8);
+    d.free(fptr, floats.length * 8);
+    assert.equal(d.live(), 0);
+  });
+
   it("round-trips Array[string] element-wise, leak-free", async () => {
     const d = await drive(
       compileComponent(

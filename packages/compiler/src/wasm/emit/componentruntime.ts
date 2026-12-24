@@ -74,7 +74,7 @@ import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { rt } from "./state.js";
 import { FN_RHO_ALLOC, FN_RHO_RAW_ALLOC } from "./ordinals.js";
 import { encodeLocals } from "./typetable.js";
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG } from "../../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG } from "../../types.js";
 
 const I = ValType.I32;
 
@@ -255,13 +255,19 @@ function emitArrayFromRawBody(slotSize: number, tag: number): Uint8Array {
   emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(2);
-  // data = rho_raw_alloc(cap * slotSize); *(obj + 20) = data
+  // data = rho_raw_alloc(cap * slotSize); *(obj + 20) = data;
+  // *(obj + 16) = cap — the capacity the buffer rode in with, the field the
+  // disposal walk's buffer push reads back (a zero cap would state size 0
+  // and abandon the buffer below the minimum class).
   w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_I32_CONST).s32(slotSize);
   w.byte(OP_I32_MUL);
   w.byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC));
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_STORE).u32(2).u32(16);
   // bytes = count * slotSize; copy; *(obj + 12) = count
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_I32_CONST).s32(slotSize);
@@ -295,9 +301,9 @@ export function emitRhoWordArrayFromRawBody(): Uint8Array {
 }
 
 export function emitRhoWideArrayFromRawBody(): Uint8Array {
-  return emitArrayFromRawBody(8, ARRAY_TYPE_TAG);
+  return emitArrayFromRawBody(8, ARRAY_WIDE_TYPE_TAG);
 }
 
 export function emitRhoF64ArrayFromRawBody(): Uint8Array {
-  return emitArrayFromRawBody(8, ARRAY_TYPE_TAG);
+  return emitArrayFromRawBody(8, ARRAY_WIDE_TYPE_TAG);
 }

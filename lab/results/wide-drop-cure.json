@@ -1,0 +1,33 @@
+{
+ "probe": "the wide-array drop-walk strand (optsurvey 2026-12-24)",
+ "channel": "page-delta (deterministic, load-independent; no wall numbers)",
+ "law": "the drop walk states each scalar array's element buffer at the width its header tag names (cap*1 byte, cap*2 half, cap*4 word, cap*8 wide); a wide-slot buffer stated cap*4 rides a class below its cap*8 bump reservation, which the exact-class free lists (no split) strand per create-then-drop",
+ "site": "packages/compiler/src/wasm/emit/drop.ts (the buffer push per header tag: ARRAY_WIDE_TYPE_TAG states cap*8)",
+ "control": "the i32 twin states cap*4 against a cap*4 truth and must stay flat",
+ "wide": {
+  "case": "wide-f64",
+  "element": "f64",
+  "iterations": 20000,
+  "elemsPerArray": 256,
+  "answer": 5120256,
+  "stdout": "",
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "pagesGrown": 0,
+  "liveObjects": 0
+ },
+ "word": {
+  "case": "word-i32",
+  "element": "i32",
+  "iterations": 20000,
+  "elemsPerArray": 256,
+  "answer": 5120256,
+  "stdout": "",
+  "pagesBefore": 1,
+  "pagesAfter": 1,
+  "pagesGrown": 0,
+  "liveObjects": 0
+ },
+ "verdict": "CURE CONFIRMED: the f64 churn holds the page counter flat (0 pages grown) beside the flat i32 twin; live_objects 0 both sides — every buffer recycles into the class its bump reservation used",
+ "note": "main runs churn(1) warm first so the growth reallocs' one-time recycle effects cannot mask the churn shape; the two cases compile and run as separate instances"
+}
