@@ -604,7 +604,7 @@ gatedDescribe("std/bitset", () => {
     const rnd = makeRandom(20261216);
     const mirror = new Set();
     const expected = [];
-    let src = 'import "collections/bitset";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
+    let src = 'import "collections/bitset";\n\nfn main() -> i32 {\n  let mut s = bitset.new();\n';
     const pick = () => {
       const roll = rnd();
       if (roll < 0.75) return Math.floor(rnd() * 512);
@@ -614,21 +614,21 @@ gatedDescribe("std/bitset", () => {
       const roll = rnd();
       const i = pick();
       if (roll < 0.4) {
-        src += `  let s = bitset.set(s, ${i});\n`;
+        src += `  s[${i}] = true;\n`;
         mirror.add(i);
       } else if (roll < 0.6) {
-        src += `  let s = bitset.clear(s, ${i});\n`;
+        src += `  s[${i}] = false;\n`;
         mirror.delete(i);
       } else if (roll < 0.8) {
-        src += `  let s = bitset.flip(s, ${i});\n`;
+        src += `  s.flip(${i});\n`;
         if (mirror.has(i)) mirror.delete(i);
         else mirror.add(i);
       } else {
-        src += `  println(bitset.test(s, ${i}));\n`;
+        src += `  println(s.test(${i}));\n`;
         expected.push(mirror.has(i) ? "true" : "false");
       }
       if (op % 10 === 9) {
-        src += "  println(bitset.count(s));\n";
+        src += "  println(s.count());\n";
         expected.push(String(mirror.size));
       }
     }
@@ -637,19 +637,19 @@ gatedDescribe("std/bitset", () => {
     for (let op = 0; op < 50; op++) {
       mirrorT.add(Math.floor(rnd() * 512));
     }
-    src += "  let t = bitset.new();\n";
+    src += "  let mut t = bitset.new();\n";
     for (const v of mirrorT) {
-      src += `  let t = bitset.set(t, ${v});\n`;
+      src += `  t[${v}] = true;\n`;
     }
     const u = new Set([...mirror, ...mirrorT]);
     const inter = [...mirror].filter((v) => mirrorT.has(v));
     const diff = [...mirror].filter((v) => !mirrorT.has(v));
     const sorted = [...mirror].sort((a, b) => a - b);
-    src += "  println(bitset.count(bitset.union(s, t)));\n";
-    src += "  println(bitset.count(bitset.intersection(s, t)));\n";
-    src += "  println(bitset.count(bitset.difference(s, t)));\n";
-    src += "  println(bitset.union(s, t) == bitset.union(t, s));\n";
-    src += "  let arr = bitset.bits(s);\n  println(arr.len());\n";
+    src += "  println(s.union(t).count());\n";
+    src += "  println(s.intersection(t).count());\n";
+    src += "  println(s.difference(t).count());\n";
+    src += "  println(s.union(t) == t.union(s));\n";
+    src += "  let arr = s.bits();\n  println(arr.len());\n";
     expected.push(String(u.size), String(inter.length), String(diff.length), "true", String(mirror.size));
     // Keep every get provably in range: only ask for the last bit when the
     // mirror says the set is non-empty.

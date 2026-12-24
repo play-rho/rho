@@ -681,51 +681,79 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let s0 = bitset.new();
-  if !bitset.isEmpty(s0) || bitset.count(s0) != 0 { return 1; }
+  if !s0.isEmpty() || s0.count() != 0 { return 1; }
   // Words grow by whole zero words: bits 0, 65, 130 span three words.
-  let s1 = bitset.set(bitset.set(bitset.set(s0, 0), 65), 130);
-  if bitset.count(s1) != 3 || bitset.allocatedWords(s1) != 3 { return 2; }
+  let mut s1 = s0;
+  s1[0] = true;
+  s1[65] = true;
+  s1[130] = true;
+  if s1.count() != 3 || s1.allocatedWords() != 3 { return 2; }
   // TRIMMED: clearing the high bits shrinks the allocation back to one.
-  let s2 = bitset.clear(bitset.clear(s1, 130), 65);
-  if bitset.count(s2) != 1 || bitset.allocatedWords(s2) != 1 { return 3; }
+  s1[130] = false;
+  s1[65] = false;
+  let s2 = s1;
+  if s2.count() != 1 || s2.allocatedWords() != 1 { return 3; }
   // Structural equality on the trimmed arrays.
-  let t1 = bitset.set(bitset.set(bitset.new(), 0), 65);
-  let t2 = bitset.set(bitset.set(bitset.new(), 0), 65);
+  let mut t1 = bitset.new();
+  t1[0] = true;
+  t1[65] = true;
+  let mut t2 = bitset.new();
+  t2[0] = true;
+  t2[65] = true;
   if t1 != t2 { return 4; }
   // THE UNIVERSE LAW: complement(empty) is empty; complement of
   // {0,1,2} flips exactly the allocated window (bits 3..63 = 61 bits).
-  if !bitset.isEmpty(bitset.complement(bitset.new())) { return 5; }
-  let three = bitset.set(bitset.set(bitset.set(bitset.new(), 0), 1), 2);
-  let c3 = bitset.complement(three);
-  if bitset.count(c3) != 61 { return 6; }
-  if !bitset.test(c3, 5) || bitset.test(c3, 0) { return 7; }
+  if !bitset.new().complement().isEmpty() { return 5; }
+  let mut three = bitset.new();
+  three[0] = true;
+  three[1] = true;
+  three[2] = true;
+  let c3 = three.complement();
+  if c3.count() != 61 { return 6; }
+  if !c3.test(5) || c3.test(0) { return 7; }
   // NEGATIVE INDICES never trap: test is false, set/flip leave the
   // bitset unchanged, ranges clamp their low end.
-  if bitset.test(s1, -1) { return 8; }
-  let neg = bitset.flip(bitset.set(s0, 3), -7);
-  if neg != bitset.set(s0, 3) { return 9; }
-  let rng = bitset.setRange(bitset.new(), -3, 2);
-  if bitset.count(rng) != 2 || !bitset.test(rng, 0) || !bitset.test(rng, 1) { return 10; }
+  if s1.test(-1) { return 8; }
+  let mut neg = s0;
+  neg[3] = true;
+  let withThree = neg;
+  neg.flip(-7);
+  if neg != withThree { return 9; }
+  let mut rng = bitset.new();
+  rng.setRange(-3, 2);
+  if rng.count() != 2 || !rng.test(0) || !rng.test(1) { return 10; }
   // setRange grows to cover hi - 1: bits 10..69 span two words.
-  let sr = bitset.setRange(bitset.new(), 10, 70);
-  if bitset.count(sr) != 60 || bitset.allocatedWords(sr) != 2 { return 11; }
+  let mut sr = bitset.new();
+  sr.setRange(10, 70);
+  if sr.count() != 60 || sr.allocatedWords() != 2 { return 11; }
   // Set operations return NEW bitsets; neither argument is modified.
-  let a = bitset.set(bitset.set(bitset.new(), 1), 2);
-  let b = bitset.set(bitset.set(bitset.new(), 2), 3);
-  let u = bitset.union(a, b);
-  let x = bitset.intersection(a, b);
-  let df = bitset.difference(a, b);
-  if bitset.count(u) != 3 || bitset.count(x) != 1 || bitset.count(df) != 1 { return 12; }
-  if a != bitset.set(bitset.set(bitset.new(), 1), 2) { return 13; }
-  if b != bitset.set(bitset.set(bitset.new(), 2), 3) { return 14; }
+  let mut a = bitset.new();
+  a[1] = true;
+  a[2] = true;
+  let mut b = bitset.new();
+  b[2] = true;
+  b[3] = true;
+  let u = a.union(b);
+  let x = a.intersection(b);
+  let df = a.difference(b);
+  if u.count() != 3 || x.count() != 1 || df.count() != 1 { return 12; }
+  let mut a2 = bitset.new();
+  a2[1] = true;
+  a2[2] = true;
+  let mut b2 = bitset.new();
+  b2[2] = true;
+  b2[3] = true;
+  if a != a2 { return 13; }
+  if b != b2 { return 14; }
   // bits() answers the indices ASCENDING — the iteration story.
-  let idx = bitset.bits(u);
+  let idx = u.bits();
   if idx.len() != 3 || idx[0] != 1 || idx[1] != 2 || idx[2] != 3 { return 15; }
   // Churn: complement ∩ the set itself is empty, 200 rounds, leak-free.
   let mut i = 0;
   while i < 200 {
-    let p = bitset.setRange(bitset.new(), i, i + 64);
-    if !bitset.isEmpty(bitset.intersection(bitset.complement(p), p)) { return 16; }
+    let mut p = bitset.new();
+    p.setRange(i, i + 64);
+    if !p.complement().intersection(p).isEmpty() { return 16; }
     i += 1;
   }
   0

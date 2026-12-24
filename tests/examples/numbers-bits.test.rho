@@ -160,54 +160,52 @@ fn bitsEx54() -> i32 {
 // --- 55-bitset.rho: the sieve and its set algebra ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn bitsetLinesEx55() -> string {
+fn sieveEx55() -> bitset.Bitset {
   let mut comp = bitset.new();
-  comp = bitset.set(comp, 0);
-  comp = bitset.set(comp, 1);
+  comp[0] = true;
+  comp[1] = true;
   let mut d = 2;
   while d * d < 50 {
-    if !bitset.test(comp, d) {
+    if !comp.test(d) {
       let mut m = d * d;
       while m < 50 {
-        comp = bitset.set(comp, m);
+        comp[m] = true;
         m += d;
       }
     }
     d += 1;
   }
-  let wide = bitset.complement(comp);
-  let primes = bitset.intersection(wide, bitset.setRange(bitset.new(), 0, 50));
-  let listed = bitset.bits(primes);
+  comp
+}
+
+fn bitsetLinesEx55() -> string {
+  let comp = sieveEx55();
+  let wide = comp.complement();
+  let mut range = bitset.new();
+  range.setRange(0, 50);
+  let primes = wide.intersection(range);
+  let listed = primes.bits();
   let line = text.join(iter.map(listed, fn(p) => "${p}"), " ");
-  let all = bitset.union(comp, primes);
-  let again = bitset.difference(bitset.setRange(bitset.new(), 0, 50), comp);
-  let mut out = "composites below 50: ${bitset.count(comp)}";
-  out += "\ncomplement over the allocated span: ${bitset.count(wide)} bits";
-  out += "\nprimes below 50: ${bitset.count(primes)}";
+  let all = comp.union(primes);
+  let again = range.difference(comp);
+  let mut out = "composites below 50: ${comp.count()}";
+  out += "\ncomplement over the allocated span: ${wide.count()} bits";
+  out += "\nprimes below 50: ${primes.count()}";
   out += "\nprimes: ${line}";
-  out += "\nunion covers 0..49 and == is structural: ${bitset.count(all) == 50} ${again == primes}";
+  out += "\nunion covers 0..49 and == is structural: ${all.count() == 50} ${again == primes}";
   out
 }
 
 fn bitsetEx55() -> i32 {
-  let mut comp = bitset.new();
-  comp = bitset.set(comp, 0);
-  comp = bitset.set(comp, 1);
-  let mut d = 2;
-  while d * d < 50 {
-    if !bitset.test(comp, d) {
-      let mut m = d * d;
-      while m < 50 {
-        comp = bitset.set(comp, m);
-        m += d;
-      }
-    }
-    d += 1;
-  }
-  let wide = bitset.complement(comp);
-  let primes = bitset.intersection(wide, bitset.setRange(bitset.new(), 0, 50));
-  let listed = bitset.bits(primes);
-  bitset.count(primes) * 10 + listed[1]
+  let comp = sieveEx55();
+  let primes = comp.complement().intersection(sieveRange());
+  primes.count() * 10 + primes.bits()[1]
+}
+
+fn sieveRange() -> bitset.Bitset {
+  let mut range = bitset.new();
+  range.setRange(0, 50);
+  range
 }
 
 // --- 56-checked.rho: overflow as a value, wrap and saturate twins ---

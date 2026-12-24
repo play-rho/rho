@@ -129,27 +129,31 @@ fn exArraysJoinChars() -> string {
 
 fn exBitsetTest() -> string {
   let mut out = "";
-  let s = bitset.set(bitset.set(bitset.new(), 3), 70);
-  out += "${bitset.test(s, 3)}\n";
-  out += "${bitset.test(s, 4)}\n";
-  out += "${bitset.test(s, -1)}\n";
+  let mut s = bitset.new();
+  s[3] = true;
+  s[70] = true;
+  out += "${s.test(3)}\n";
+  out += "${s.test(4)}\n";
+  out += "${s.test(-1)}\n";
   out
 }
 
 fn exBitsetHas() -> string {
   let mut out = "";
-  let s = bitset.set(bitset.set(bitset.new(), 3), 70);
-  out += "${bitset.has(s, 3)} ${bitset.has(s, 4)} ${bitset.test(s, 3)}\n";
+  let mut s = bitset.new();
+  s[3] = true;
+  s[70] = true;
+  out += "${s.has(3)} ${s.has(4)} ${s.test(3)}\n";
   out
 }
 
 fn exBitsetBits() -> string {
   let mut out = "";
   let mut s = bitset.new();
-  s = bitset.set(s, 2);
-  s = bitset.set(s, 5);
-  s = bitset.set(s, 70);
-  for x in bitset.bits(s) {
+  s[2] = true;
+  s[5] = true;
+  s[70] = true;
+  for x in s.bits() {
     out += "${x}\n";
   }
   out
@@ -157,57 +161,67 @@ fn exBitsetBits() -> string {
 
 fn exBitsetSetRange() -> string {
   let mut out = "";
-  let s = bitset.setRange(bitset.new(), 10, 15);
-  out += "${bitset.count(s)}\n";
-  out += joinI32(bitset.bits(s)) + "\n";
+  let mut s = bitset.new();
+  s.setRange(10, 15);
+  out += "${s.count()}\n";
+  out += joinI32(s.bits()) + "\n";
   out
 }
 
 fn exBitsetUnion() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 2);
-  let b = bitset.setRange(bitset.new(), 1, 3);
-  let u = bitset.union(a, b);
-  out += "${bitset.count(u)}\n";
-  out += "${u == bitset.union(b, a)}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 2);
+  let mut b = bitset.new();
+  b.setRange(1, 3);
+  let u = a.union(b);
+  out += "${u.count()}\n";
+  out += "${u == b.union(a)}\n";
   out
 }
 
 fn exBitsetIntersection() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 3);
-  let b = bitset.setRange(bitset.new(), 2, 5);
-  let both = bitset.intersection(a, b);
-  out += "${bitset.count(both)}\n";
-  out += "${bitset.bits(both)[0]}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 3);
+  let mut b = bitset.new();
+  b.setRange(2, 5);
+  let both = a.intersection(b);
+  out += "${both.count()}\n";
+  out += "${both.bits()[0]}\n";
   out
 }
 
 fn exBitsetDifference() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 3);
-  let b = bitset.setRange(bitset.new(), 2, 5);
-  out += joinI32(bitset.bits(bitset.difference(a, b))) + "\n";
-  out += "${bitset.count(bitset.difference(a, a))}\n";
-  out += "${bitset.count(a)}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 3);
+  let mut b = bitset.new();
+  b.setRange(2, 5);
+  out += joinI32(a.difference(b).bits()) + "\n";
+  out += "${a.difference(a).count()}\n";
+  out += "${a.count()}\n";
   out
 }
 
 fn exBitsetComplement() -> string {
   let mut out = "";
-  let a = bitset.setRange(bitset.new(), 0, 2);
-  let c = bitset.complement(a);
-  out += "${bitset.count(c)}\n";
-  out += "${bitset.isEmpty(bitset.difference(bitset.complement(c), a))}\n";
+  let mut a = bitset.new();
+  a.setRange(0, 2);
+  let c = a.complement();
+  out += "${c.count()}\n";
+  out += "${c.complement().difference(a).isEmpty()}\n";
   out
 }
 
 fn exBitsetTrim() -> string {
   let mut out = "";
-  let mut s = bitset.set(bitset.set(bitset.new(), 5), 70);
-  s = bitset.clear(s, 70);
-  out += "${bitset.bits(s)[0]}\n";
-  out += "${bitset.allocatedWords(s)}\n";
+  let mut s = bitset.new();
+  s[5] = true;
+  s[70] = true;
+  s[70] = false;
+  out += "${s.bits()[0]}\n";
+  out += "${s.allocatedWords()}\n";
   out
 }
 
