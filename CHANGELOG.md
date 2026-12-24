@@ -1986,6 +1986,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The dependency walk's identity is the canonical realpath, and a
+  symlink or a self-named package can no longer walk past the cycle
+  guard** — the guard compared lexical spellings, and every path edge
+  points strictly down the tree as spelled, so two shapes reached the
+  walk and never the guard: a symlinked path dependency whose target
+  lies back up the tree (`geom = "vendor/loop"`, `vendor/loop` pointing
+  at the project root) descended one nested spelling per level until
+  the kernel's symlink limit answered "does not exist" at a
+  32-deep path, and an npm package that depends on its own name resolved the
+  nearest `node_modules/<name>` walking up — itself — which the guard
+  did catch but no test pinned. The walk now keys its visiting and seen
+  sets on the canonical realpath: one directory on disk is one scope,
+  answered once, however many names or spellings reach it, and any
+  dependency whose canonical root lies on the current path is the
+  `circular dependency` error naming the chain (`circular dependency:
+  . -> vendor/loop`). A path dependency through a symlink to a plain
+  directory still answers as one plain scope and compiles; the false
+  "cannot cycle by construction" claims in the manifest comments now
+  state the real law (the spelling points edges down; the guard guards
+  by identity). Pinned in the CLI's dependency suite: the npm
+  self-dependency's circular error, the symlink self-cycle's circular
+  error, and two routes through two spellings of one directory
+  answering one scope.
+
+- **A vendored target whose rho.toml spells the `[package]` header
+  quoted publishes under its authored name** — the publication
+  projection's narrow scan compared the raw header text, while the full
+  manifest parser accepts a quoted key wherever a bare key stands, so
+  `["package"]` read as the `[package]` table where the build runs but
+  as no table at all where the projection staged the npm name, and the
+  published identity silently fell back to the route. The scan now
+  reads a quoted header key as one basic string — the same grammar the
+  parser applies — so both readers answer one identity; the
+  literal-quoted `'...'` key spelling the parser refuses stays
+  unwrapped (broken TOML answers the route fallback there, exactly
+  where the full loader refuses the manifest). Pinned beside the
+  vendored-name test in the resolver suite, both spellings.
+
+- **The parsed-module supply's trust law is pinned at both faces** —
+  the loader validates a supplied entry against the served text and the
+  build's cfg vocabulary and nothing more (the host only records
+  loader-produced pairs), so an entry whose recorded AST carries spans
+  past the file's end, or diagnostics the served text never produced,
+  serves as-is: the recorded spans shift by the module's base exactly
+  as a fresh parse's do, and the published file is the span's composite
+  position, never the record's stamp. The test exists so a future
+  defensive validation cannot silently change replay behavior.
+
 - **The vite plugin's hot-reload leg failed for three real plugin
   defects, none environmental** — the failure the per-flavor
   bare-specifier landing had named environmental was three layered

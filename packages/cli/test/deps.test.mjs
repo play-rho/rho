@@ -14,7 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -937,5 +937,89 @@ describe("the std npm leg", () => {
       const run = rhoIn(dir, "run", "main.rho");
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "6\n");
+    }));
+});
+
+/**
+ * The dependency walk's cycle guard, where a user meets it. The walk's
+ * identity is the canonical realpath of a directory: one directory on disk
+ * is one scope, however many names or spellings reach it, and any
+ * dependency whose canonical root lies on the current walk path is the
+ * `circular dependency` error naming the chain. Both legs are reachable by
+ * construction: a path spelling may not climb out of its declaring project,
+ * but a symlink target may point back up at one, and a package that depends
+ * on its own name resolves the nearest install — itself.
+ */
+describe("the dependency walk's cycle guard", () => {
+  it("an installed package that depends on its own name is a circular dependency", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'thing = { package = "rho-thing", version = "^1.0.0" }', "", ""].join(
+          "\n",
+        ),
+      );
+      put(dir, "src/main.rho", 'import "thing/lib";\n\nfn main() -> i32 {\n  println(thing.one());\n  0\n}\n');
+      put(
+        dir,
+        join("node_modules", "rho-thing", "rho.toml"),
+        ['[package]', 'name = "rho-thing"', 'version = "1.0.0"', "", "[dependencies]", 'rho-thing = { package = "rho-thing", version = "^1.0.0" }', "", ""].join(
+          "\n",
+        ),
+      );
+      put(dir, join("node_modules", "rho-thing", "src", "lib.rho"), "pub fn one() -> i32 { return 1; }\n");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      // The nearest `node_modules/rho-thing` walking up from inside the
+      // package is the package itself, so the walk's next edge lands on the
+      // path it is already descending — the chain names it twice.
+      assert.match(
+        run.stderr.split("\n")[0],
+        /node_modules[/\\]rho-thing[/\\]rho\.toml: circular dependency: \. -> node_modules[/\\]rho-thing -> node_modules[/\\]rho-thing$/,
+      );
+    }));
+
+  it("a symlinked path dependency pointing back at its declaring project is a circular dependency", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/loop"', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", 'import "geom/vec";\n\nfn main() -> i32 {\n  println(vec.three());\n  0\n}\n');
+      put(dir, "src/vec.rho", "pub fn three() -> i32 { return 42; }\n");
+      mkdirSync(join(dir, "vendor"), { recursive: true });
+      // `..` from vendor/ is the project root: the dependency's target
+      // carries the declaring project's own rho.toml, so the edge points at
+      // a project the walk is already inside.
+      symlinkSync("..", join(dir, "vendor", "loop"), "dir");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr.split("\n")[0], /rho\.toml: circular dependency: \. -> vendor[/\\]loop$/);
+    }));
+
+  it("two routes through two spellings of one directory answer one scope", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/x"', 'geo2 = "vendor/alias"', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", 'import "geom/vec";\nimport "geo2/vec" as vec2;\n\nfn main() -> i32 {\n  println(vec.three());\n  println(vec2.three());\n  0\n}\n');
+      put(
+        dir,
+        join("vendor", "x", "rho.toml"),
+        ['[package]', 'name = "x"', 'version = "0.1.0"', 'source = "."', "", ""].join("\n"),
+      );
+      put(dir, join("vendor", "x", "vec.rho"), "pub fn three() -> i32 { return 42; }\n");
+      mkdirSync(join(dir, "vendor"), { recursive: true });
+      symlinkSync("x", join(dir, "vendor", "alias"), "dir");
+      // One physical directory, two spellings: the walk answers it once —
+      // the second spelling dedupes against the first by canonical
+      // realpath — and both routes resolve against it.
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "42\n42\n");
     }));
 });

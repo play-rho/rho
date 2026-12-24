@@ -4,9 +4,14 @@
  * — a dependency's configured source root, and a vendored path target's
  * published name — and reads them with one narrow scan instead of the full
  * manifest grammar: the field's line under the `[package]` header, nothing
- * else judged. A table the scan cannot read (broken TOML) answers null, the
- * caller's default; a value that is not a quoted string answers null too —
- * the full loader reports broken manifests where the build runs.
+ * else judged. The header's key is read the way the full parser reads keys
+ * — a quoted key is one basic string, so `["package"]` names the
+ * `[package]` table exactly as the bare spelling does — and a quoted
+ * spelling the parser refuses (the literal `'...'` key) stays unwrapped, so
+ * the scan answers null exactly where the manifest is broken TOML. A table
+ * the scan cannot read answers null, the caller's default; a value that is
+ * not a quoted string answers null too — the full loader reports broken
+ * manifests where the build runs.
  */
 
 import { readFileSync } from "node:fs";
@@ -31,7 +36,7 @@ export function packageTableField(pkgRoot: string, field: string): string | null
     if (line.startsWith("[")) {
       const end = line.indexOf("]");
       if (end === -1) continue;
-      current = line.slice(1, end).trim();
+      current = headerKey(line.slice(1, end).trim());
       continue;
     }
     if (current !== "package") continue;
@@ -42,6 +47,21 @@ export function packageTableField(pkgRoot: string, field: string): string | null
     return scanned !== null && scanned.tail === "" ? scanned.value : null;
   }
   return null;
+}
+
+/**
+ * A table header's key as the full parser reads it: a quoted key is one
+ * basic string — the spelling the parser accepts wherever a bare key
+ * stands — so `["package"]` unwraps to `package`; the whole header key must
+ * be that one string, and any other spelling (the literal `'...'` key the
+ * parser refuses, or a string with trailing junk) stands as written.
+ */
+function headerKey(raw: string): string {
+  if (raw.startsWith('"')) {
+    const scanned = scanBasicString(raw);
+    if (scanned !== null && scanned.tail === "") return scanned.value;
+  }
+  return raw;
 }
 
 /** A line with surrounding spaces removed and a full-line comment dropped. */
