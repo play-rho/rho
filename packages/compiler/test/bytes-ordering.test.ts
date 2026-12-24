@@ -28,7 +28,7 @@ import {
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..");
 
 /** The toolchain's own std sort: the e2e orders real `Bytes` through it. */
-const STD_SORT = readFileSync(join(REPO_ROOT, "std", "sort.rho"), "utf8");
+const STD_SORT = readFileSync(join(REPO_ROOT, "packages", "std", "src", "sort.rho"), "utf8");
 
 async function runMain(
   source: string,

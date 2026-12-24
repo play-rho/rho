@@ -53,7 +53,9 @@ describe("nodeModulesPackageRoot: the walk's boundary", () => {
       writeFileSync(join(target, "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
       const app = join(dir, "app");
       const pkgDir = join(app, "node_modules", "@play-rho", "std");
-      mkdirSync(pkgDir, { recursive: true });
+      mkdirSync(join(pkgDir, ".."), { recursive: true });
+      // The install IS the link: the package directory answers through the
+      // symlink, and the walk reports the link's own spelling.
       symlinkSync(target, pkgDir, "dir");
 
       const walked = nodeModulesPackageRoot(app, "@play-rho/std");
