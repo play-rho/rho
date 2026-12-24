@@ -46,6 +46,7 @@ import {
   resolveDependency,
   routeName,
   validateEntryPath,
+  validatePackageSourceRoot,
   type ParsedDependency,
   type PublicationProjection,
 } from "@play-rho/resolver";
@@ -632,8 +633,9 @@ export function findManifest(from: string): string | null {
  * a complete, user-facing message for every malformed case: bad TOML syntax
  * (with line and column), an unknown table or key, a value of the wrong type,
  * a name/version that cannot be used in file names, an entry that escapes
- * the project directory, or a `[dependencies]` entry that is neither a bare
- * relative path strictly inside the project nor an `{ npm = "…" }` table.
+ * the project directory, a source root that is not a directory under the
+ * manifest, or a `[dependencies]` entry that is neither a bare relative path
+ * strictly inside the project nor an `{ npm = "…" }` table.
  */
 export function loadManifest(filePath: string): Manifest {
   let text: string;
@@ -690,7 +692,14 @@ export function loadManifest(filePath: string): Manifest {
     } else if (key === "source") {
       // The source root: the directory inside the package the project's own
       // sources live under, and the root every route import resolves under.
-      source = sharedManifest(() => normalizePackageSource(disp(filePath), value));
+      // The filesystem law answers on the same load: a root that is not
+      // there, or names a file, refuses before any command compiles, packs
+      // or publishes it.
+      source = sharedManifest(() => {
+        const normalized = normalizePackageSource(disp(filePath), value);
+        validatePackageSourceRoot(disp(filePath), dir, normalized);
+        return normalized;
+      });
     } else {
       throw new ManifestError(
         `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, source, entry, namespace, description, license`,

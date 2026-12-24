@@ -11,7 +11,10 @@
  * diagnostic, and a vendored atomic unit whose cfg gates are stripped
  * refuses at its own internal sites — the diagnostic naming the dependency
  * file, never the caller's line. The exit intrinsic's cleanup survives a
- * user wrapper around it in an unwind build. The std profile's
+ * user wrapper around it in an unwind build. A declared route named `core`
+ * serves `core/other` while `core/raw` still binds the intrinsics: the
+ * reserved spelling is answered before any dependency lookup, so the
+ * route's own raw.rho never loads. The std profile's
  * module-example lint (W0208) runs only under the lint command's explicit
  * `--std-profile` flag.
  * Each run starts the built CLI as a new process, exactly the way a user does.
@@ -221,6 +224,45 @@ describe("the capability boundary: no name, route or filename grants anything", 
         lines.filter((l) => !l.startsWith("seam")),
         ["725", "true", "true", "true", "true"],
       );
+    });
+  });
+
+  it("a declared route named `core` serves core/other, and core/raw still binds the intrinsics", async () => {
+    await inScratch(async (dir) => {
+      // A user route that happens to be named `core`, vendored with its own
+      // raw.rho decoy: the reserved spelling must never reach it. The
+      // loader answers `core/raw` from the compiler before any dependency
+      // lookup — the route's raw.rho is unreachable and gains nothing —
+      // while `core/other` resolves through the route like any import.
+      put(dir, "rho.toml", '[package]\nname = "core-route"\nversion = "0.1.0"\n\n[dependencies]\ncore = "vendor/core"\n');
+      put(dir, "vendor/core/rho.toml", '[package]\nname = "core"\nversion = "0.1.0"\nsource = "."\n');
+      put(dir, "vendor/core/other.rho", 'pub fn mark() -> string { return "route-other"; }\n');
+      put(dir, "vendor/core/raw.rho", 'pub fn mark() -> string { return "decoy-raw"; }\n');
+      put(
+        dir,
+        "src/main.rho",
+        [
+          'import "core/raw" as raw;',
+          'import "core/other" as other;',
+          "",
+          "fn main() -> i32 {",
+          "  // The intrinsic module's own words: the store/load pair the",
+          "  // route's decoy does not carry. Had the route answered, this",
+          "  // compile would refuse; the intrinsics answering is the proof",
+          "  // the interception precedes the lookup.",
+          "  raw.store32(1088, 41);",
+          "  let round = raw.load32(1088) == 41;",
+          "  println(other.mark());",
+          "  println(round);",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, `the core-route project must run:\n${run.stdout}\n${run.stderr}`);
+      assert.ok(run.stdout.includes("route-other"), `core/other answered through the route:\n${run.stdout}`);
+      assert.ok(run.stdout.includes("true"), `core/raw bound the intrinsics:\n${run.stdout}`);
+      assert.ok(!run.stdout.includes("decoy-raw"), `the route's raw.rho never served the import:\n${run.stdout}`);
     });
   });
 
