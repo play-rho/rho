@@ -320,7 +320,7 @@ describe("the std layer", () => {
     // The compiled test runs from dist/test/, so the repo root is three
     // levels up from this module's directory at runtime.
     const webglSource = readFileSync(
-      fileURLToPath(new URL("../../../rho-libs/web/webgl.rho", import.meta.url)),
+      fileURLToPath(new URL("../../../rho-libs/web/src/webgl.rho", import.meta.url)),
       "utf8",
     );
     const layer = new Map<string, string>([["web/webgl.rho", webglSource]]);

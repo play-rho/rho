@@ -17,7 +17,9 @@ import { executeProgram, type FsSeedFiles } from "../src/core.js";
  * the ones the units' raw wrappers spell — never a test private.
  */
 
-const STD_DIR = fileURLToPath(new URL("../../../../packages/std", import.meta.url));
+// The canonical std package tree (its src/ source root — the layout the
+// relocation gave @play-rho/std).
+const STD_DIR = fileURLToPath(new URL("../../../../packages/std/src", import.meta.url));
 
 function stdLayer(units: string[]): Record<string, string> {
   const layer: Record<string, string> = {};
