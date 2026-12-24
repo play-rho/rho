@@ -1351,7 +1351,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   coefficients pinned against the exact doubles the formulas answer),
   the FFT convolution (`fftConvolve`, the direct walk's answer at
   O(n log n), the two routes pinned within 1e-9) and the STFT
-  (`stftForward`/`stftInverse`, the weighted overlap-add that
+  (`stftForward` and the analysis's `inverse`, the weighted overlap-add that
   reconstructs within the transforms' f64 rounding, the zero-energy
   boundary answering silence); `audio/audio` grows the PolyBLEP
   band-limited saw/square/triangle (pure +-*/ over f64 — bit-exact
@@ -1365,7 +1365,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   interface (the chunk-to-block adapter answering whole blocks in
   arrival order, `finish` the zero-padded tail), the stateful processors
   (gain, the streaming biquad whose answers are the whole-clip
-  `biquadApply` walk sample for sample across arbitrary block cuts, the
+  `apply` walk sample for sample across arbitrary block cuts, the
   two-stage chain) and the ADSR envelope generator (the state machine
   whose retrigger restarts from the level the voice sits at, its
   segments the clip-domain curve's own linear laws one frame behind);

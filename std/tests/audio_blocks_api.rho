@@ -2,7 +2,7 @@
 //
 // The in-code pins for audio/blocks: the chunk-to-block adapter's order
 // and padding laws, the streaming biquad answering the whole-clip
-// biquadApply bit for bit across arbitrary block cuts, the chain's
+// apply bit for bit across arbitrary block cuts, the chain's
 // composition, and the ADSR state machine's segment laws beside the
 // clip-domain curve — every check a real computation held to the exact
 // sample.
@@ -115,8 +115,8 @@ fn main() -> i32 {
   // --- the streaming biquad: bit-exact against the whole-clip walk ---
   // A 300-sample signal cut into blocks of 37 (the ragged cut the
   // adapter leaves) and processed through the streaming biquad: the
-  // joined answer is bit for bit what dsp.biquadApply answers over the
-  // whole signal (the block boundary invisible in the arithmetic).
+  // joined answer is bit for bit what the filter's apply answers over
+  // the whole signal (the block boundary invisible in the arithmetic).
   match dsp.lowPass(48000.0, 2000.0, 0.7) {
     Result.Err(_) => {
       test.isTrue(s, "stream biquad filter refused", false);
@@ -129,7 +129,7 @@ fn main() -> i32 {
         xf.push(x[xi]);
         xi += 1;
       }
-      let whole = dsp.biquadApply(f, xf);
+      let whole = f.apply(xf);
       let mut cut: Array[Array[f32]] = Array.new();
       let mut at = 0;
       while at < 300 {

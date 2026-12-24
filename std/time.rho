@@ -30,10 +30,10 @@
 /// and a wall time 0..86399 with floor semantics, so negative instants
 /// land on the previous day's late times, exactly like Unix timestamps
 /// everywhere. `civilFromDays`/`daysFromCivil` convert day counts and
-/// civil Y/M/D in both directions; `civilUtc` and `fromCivil` lift those
-/// to whole seconds.
+/// civil Y/M/D in both directions; `civilUtc` lifts a whole-second instant
+/// to its `Civil` view and the view's `toUnixSeconds` lifts it back.
 ///
-/// CIVIL SPELLINGS (since 1.2). The zero-padded pieces a log line, a
+/// CIVIL SPELLINGS. The zero-padded pieces a log line, a
 /// table column or a file name wants, spelled once: `formatDate` is
 /// "YYYY-MM-DD", `formatTimeOfDay` is "HH:MM:SS", `formatCivil` is the
 /// two joined by a space — the log/table form whose 'T'-separated twin
@@ -74,7 +74,7 @@
 ///   // era-based algorithms, every i64 day count, not just 1900..2100).
 ///   let c = time.civilUtc(1797156672);
 ///   println("${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}");
-///   println(time.fromCivil(c));
+///   println(c.toUnixSeconds());
 ///   0
 /// }
 /// ```
@@ -202,11 +202,17 @@ pub fn civilUtc(seconds: i64) -> Civil {
   }
 }
 
-/// Seconds since the epoch of a civil Y/M/D H/M/S view (unchecked: month
-/// and day ranges are the caller's business; `parseRfc3339` is the checked
-/// path).
-pub fn fromCivil(c: Civil) -> i64 {
-  daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour * 3600i64 + c.minute * 60i64 + c.second
+/// The view's whole-second instant, carried on the view itself.
+impl Civil {
+  /// Seconds since the epoch of the view (unchecked: month and day ranges
+  /// are the caller's business; `parseRfc3339` is the checked path). The
+  /// inverse of `civilUtc`: `civilUtc(s).toUnixSeconds() == s` for every
+  /// whole-second instant.
+  pub fn toUnixSeconds(self) -> i64 {
+    daysFromCivil(self.year, self.month, self.day) * 86400i64 + self.hour * 3600i64 +
+      self.minute * 60i64 +
+      self.second
+  }
 }
 
 // ------------------------------------------------------------ duration --
@@ -368,46 +374,51 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
 
 // ------------------------------------------------------- civil spellings --
 
-/// `c`'s date half, zero-padded: "YYYY-MM-DD" — the width-2 zero-fill
-/// law the RFC stamp shares (the year 4 wide, a negative year keeping
-/// its '-' inside the width). The piece of `formatCivil` a file name or
-/// a column takes alone.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/time";
-///
-/// fn main() -> i32 {
-///   // One Civil from an instant, then the three padded spellings:
-///   // the date alone, the time of day alone, and the log/table form
-///   // (space separator — the RFC stamp keeps its 'T').
-///   let c = time.civilUtc(1797156672);
-///   println(time.formatDate(c));
-///   println(time.formatTimeOfDay(c));
-///   println(time.formatCivil(c));
-///   0
-/// }
-/// ```
-///
-/// Prints `2026-12-13`, `10:11:12`, then `2026-12-13 10:11:12`.
-pub fn formatDate(c: Civil) -> string {
-  "${c.year:04}-${c.month:02}-${c.day:02}"
-}
+/// The view's zero-padded spellings: the date half, the time-of-day half
+/// and the log/table line joining them — the pieces a log line, a table
+/// column or a file name wants, spelled once on the view itself.
+impl Civil {
+  /// The date half, zero-padded: "YYYY-MM-DD" — the width-2 zero-fill
+  /// law the RFC stamp shares (the year 4 wide, a negative year keeping
+  /// its '-' inside the width). The piece of `formatCivil` a file name
+  /// or a column takes alone.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/time";
+  ///
+  /// fn main() -> i32 {
+  ///   // One Civil from an instant, then the three padded spellings:
+  ///   // the date alone, the time of day alone, and the log/table form
+  ///   // (space separator — the RFC stamp keeps its 'T').
+  ///   let c = time.civilUtc(1797156672);
+  ///   println(c.formatDate());
+  ///   println(c.formatTimeOfDay());
+  ///   println(c.formatCivil());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2026-12-13`, `10:11:12`, then `2026-12-13 10:11:12`.
+  pub fn formatDate(self) -> string {
+    "${self.year:04}-${self.month:02}-${self.day:02}"
+  }
 
-/// `c`'s time-of-day half, zero-padded: "HH:MM:SS" — the same fixed-width
-/// law as `formatDate`, the day's wall clock alone (an instant's hour 0..
-/// 23 as `civilUtc` split it).
-pub fn formatTimeOfDay(c: Civil) -> string {
-  "${c.hour:02}:${c.minute:02}:${c.second:02}"
-}
+  /// The time-of-day half, zero-padded: "HH:MM:SS" — the same fixed-width
+  /// law as `formatDate`, the day's wall clock alone (an instant's hour
+  /// 0..23 as `civilUtc` split it).
+  pub fn formatTimeOfDay(self) -> string {
+    "${self.hour:02}:${self.minute:02}:${self.second:02}"
+  }
 
-/// `c` as one zero-padded line: "YYYY-MM-DD HH:MM:SS" — the log/table
-/// form, `formatDate` and `formatTimeOfDay` joined by a space. The
-/// 'T'-separated twin is `formatRfc3339`, the only spelling `parseRfc3339`
-/// reads back; this one is for eyes and columns.
-pub fn formatCivil(c: Civil) -> string {
-  "${formatDate(c)} ${formatTimeOfDay(c)}"
+  /// The view as one zero-padded line: "YYYY-MM-DD HH:MM:SS" — the
+  /// log/table form, `formatDate` and `formatTimeOfDay` joined by a
+  /// space. The 'T'-separated twin is `formatRfc3339`, the only spelling
+  /// `parseRfc3339` reads back; this one is for eyes and columns.
+  pub fn formatCivil(self) -> string {
+    "${self.formatDate()} ${self.formatTimeOfDay()}"
+  }
 }
 
 // ---------------------------------------------------------- RFC 3339 out --
@@ -416,7 +427,7 @@ pub fn formatCivil(c: Civil) -> string {
 // zero-filled, the year 4), the same fixed-width law the parse side
 // reads back — no per-field digit helpers.
 fn stampBody(c: Civil) -> string {
-  "${formatDate(c)}T${formatTimeOfDay(c)}"
+  "${c.formatDate()}T${c.formatTimeOfDay()}"
 }
 
 fn fracMillis(millis: i32) -> string {

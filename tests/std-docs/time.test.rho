@@ -50,16 +50,16 @@ fn exTimeCivil() -> string {
   let mut out = "";
   let c = time.civilUtc(1797156672);
   out += "${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}\n";
-  out += "${time.fromCivil(c)}\n";
+  out += "${c.toUnixSeconds()}\n";
   out
 }
 
 fn exTimeCivilFormat() -> string {
   let mut out = "";
   let c = time.civilUtc(1797156672);
-  out += time.formatDate(c) + "\n";
-  out += time.formatTimeOfDay(c) + "\n";
-  out += time.formatCivil(c) + "\n";
+  out += c.formatDate() + "\n";
+  out += c.formatTimeOfDay() + "\n";
+  out += c.formatCivil() + "\n";
   out
 }
 
