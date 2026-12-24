@@ -16,6 +16,15 @@ complexity survey (`lab/results/complexity-survey-2026-12-23.json`) proved
 the big passes' growth curves with ratio-only stress pairs, and this survey
 did not re-open its acquittals.
 
+Resolution status of the ranked table (updated as each row settles): #2 is
+banked — the per-arm tables share copy-on-write, verified corpus-wide with
+the interleaved record at `lab/results/constprop-cow-corpus.json` (the
+row's cost figures above are stale). #5 is banked — the Pike VM's Scratch
+rides on the Regex, measured at `lab/results/regex-scratch.json`. #6 is
+banked — the link prune assembles through the growable `ByteWriter`, with
+the heap record at `lab/results/link-writer.json`. #4 is tracked by the
+file-level dirty short-circuit work; #1 and #3 remain open.
+
 Prior art cross-checked before ranking: `lab/notes/mem-survey.md`,
 `mem-levers.md`, `escape-analysis.md`, `escape.md`, `stdalg-census.md`,
 `receiver-length-tracking.md`, `strhash-map.md`, `std-iter-lazy.md`,
