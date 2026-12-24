@@ -240,7 +240,15 @@ function rowProblems(row, timings, resultsDir) {
       if (!eras.some((e) => e.name === prep.fromEra)) problems.push(`prep names unknown era ${prep.fromEra}`);
       if (!prep.from || !prep.to) problems.push("prep entry without from/to");
     }
-    const harness = retake.command?.[1];
+    // The harness path, on the spawn law's terms: for the ledger's node-led
+    // commands (every row today) it is the first token after the literal
+    // `node` that is not a node option — a row carrying `--expose-gc` where
+    // the operator writes it validates against its script, not its flag.
+    // Any other first token keeps the old reading, command[1], verbatim.
+    const nodeLed = retake.command?.[0] === "node";
+    const harness = nodeLed
+      ? retake.command.slice(1).find((token) => typeof token === "string" && !token.startsWith("--"))
+      : retake.command?.[1];
     if (typeof harness === "string" && !existsSync(join(REPO, harness))) {
       problems.push(`harness ${harness} does not exist in the tree`);
     }
@@ -390,14 +398,17 @@ function fmtMs(value) {
 /**
  * Run one ledger row. Returns the summary line's ingredients; the refreshed
  * record and its .quiet.json sidecar land in lab/results/walls-retake/.
+ * `labDir` names where `retake.out` resolves from — the real run uses
+ * lab/, the spawn pins in tools/walls-retake.test.mjs point it at a temp
+ * tree so a synthetic row never writes beside the committed records.
  */
-async function runRow(row, gate, builtEras) {
+export async function runRow(row, gate, builtEras, { labDir = LAB_DIR } = {}) {
   const retake = row.retake;
   const eraName = retake.cwd?.startsWith("era:") ? retake.cwd.slice(4) : null;
   const eras = [];
   for (const era of retake.eras ?? []) eras.push(materializeEra(era, builtEras));
 
-  const outPath = join(LAB_DIR, retake.out);
+  const outPath = join(labDir, retake.out);
   mkdirSync(dirname(outPath), { recursive: true });
 
   const substitute = (arg) =>
@@ -416,10 +427,28 @@ async function runRow(row, gate, builtEras) {
   }
 
   const command = retake.command.map(substitute);
+  // THE SPAWN LAW. A retake command is the operator's command line verbatim
+  // with `node` as its literal first token — every ledger row writes it so,
+  // and the row validation reads the harness path just after it. At retake
+  // time this process is that operator's node: when command[0] is exactly
+  // "node" (case-exact; no other token means node), the token is replaced by
+  // this harness's own interpreter — process.execPath, the same binary the
+  // gate's calibration rode — and the rest of the line replays unchanged.
+  // Node flags a row carries ride exactly where the operator wrote them:
+  // node parses its own options up to the first non-option argument (the
+  // entry script), so a leading token like the strength row's --expose-gc
+  // lands in the node invocation and never in the script's argv; nothing is
+  // recognized, hoisted or reordered here. A first token that is not the
+  // literal "node" keeps the old shape — the whole command rides as node
+  // arguments, so that token is the entry script itself (no ledger row uses
+  // that shape today; the branch stays so the law has one exception, not a
+  // second convention).
+  const [first, ...rest] = command;
+  const childArgs = first === "node" ? rest : command;
   const cwd = eraName ? eras.find((e) => e.name === eraName).path : REPO;
   const capture = retake.captureStdout === true;
   const t0 = performance.now();
-  const proc = spawnSync(process.execPath, command, {
+  const proc = spawnSync(process.execPath, childArgs, {
     cwd,
     stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     encoding: "utf8",
