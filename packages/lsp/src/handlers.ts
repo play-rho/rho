@@ -25,6 +25,7 @@ import {
   type FnDecl,
   type ImplDecl,
   type ProjectCheck,
+  type ProjectDependency,
   type ProjectModuleInfo,
   type ProjectOptions,
   type ProjectScope,
@@ -3846,7 +3847,11 @@ export class LspServer {
    * already import, as completion candidates: the sibling tier first, then
    * the dependency roots in manifest order. Both tiers read through the
    * parsed-export cache (`cachedFileExports`), so typing never re-parses a
-   * file that has not changed on disk.
+   * file that has not changed on disk. The dependency tier routes through the
+   * pub-export name index (`autoImportIndexFor`), so a request pays the
+   * dependency tree's walk once per tree version instead of once per
+   * keystroke — the index enumerates the files, every surfaced name, kind
+   * and detail still comes from the routed file's current parse.
    */
   private autoImportCandidates(
     doc: DocumentState,
@@ -3889,20 +3894,46 @@ export class LspServer {
       const scopes = projectScopesFor(filePath);
       if (scopes !== null && scopes.length > 0) {
         const selfPath = resolvePath(filePath);
-        for (const dep of scopes[0]!.dependencies) {
-          walkRhoFiles(dep.root, (absolute) => {
-            const routed = importPathOf(
-              `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`,
-            );
-            if (alreadyImported.has(routed)) return;
-            if (resolvePath(absolute) === selfPath) return;
+        // The dependency tier, through the name index. The per-file checks
+        // and the candidate shape are the walk's own — only the enumeration
+        // moved from per-request to per-tree-version.
+        /** Rebuilds allowed within one request; a mid-request disk race must
+         * not loop, and one rebuild re-routes with every recorded mtime
+         * fresh, so two is already generous. */
+        let rebuilds = 0;
+        for (;;) {
+          const index = autoImportIndexFor(scopes[0]!.dependencies);
+          let stale = false;
+          const routed: number[] = [];
+          for (const [nameLower, indices] of index.byName) {
+            if (!nameLower.startsWith(lowerPrefix)) continue;
+            for (const at of indices) routed.push(at);
+          }
+          routed.sort((a, b) => a - b);
+          for (const at of routed) {
+            const file = index.files[at]!;
+            if (alreadyImported.has(file.routed)) continue;
+            if (resolvePath(file.absolute) === selfPath) continue;
             // A routed path that would also resolve as a local file is the
             // build's ambiguous case; the quick fix refuses it and so does
             // the completion.
-            if (existsSync(join(dir, `${routed}.rho`))) return;
-            const cached = cachedFileExports(absolute);
-            if (cached !== undefined) consider(absolute, routed, cached);
-          });
+            if (existsSync(join(dir, `${file.routed}.rho`))) continue;
+            const cached = cachedFileExports(file.absolute);
+            if (cached === undefined) continue;
+            // A routed file whose mtime moved since the index recorded it
+            // has been edited since the build: its current parse answers
+            // here, and a rebuild re-records its exports for the next
+            // request's routing.
+            const parsed = parsedFileCache.get(file.absolute);
+            if (parsed !== undefined && parsed.mtimeMs !== file.mtimeMs && rebuilds < 2) {
+              rebuilds += 1;
+              autoImportIndexRebuild(scopes[0]!.dependencies);
+              stale = true;
+              break;
+            }
+            consider(file.absolute, file.routed, cached);
+          }
+          if (!stale) break;
         }
       }
       return candidates;
@@ -6347,6 +6378,138 @@ function listRhoFiles(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// The auto-import name index: the dependency tier's enumeration, built once
+// per dependency-tree version and consulted by prefix per completion request.
+// ---------------------------------------------------------------------------
+
+/** One dependency-routed unit the index holds, in walk order. */
+interface AutoImportIndexedFile {
+  absolute: string;
+  /** The routed import path the completion offers (`dep.name/…`). */
+  routed: string;
+  /** The file's own mtime when the index recorded it. */
+  mtimeMs: number;
+}
+
+/**
+ * The pub-export name index over a dependency tier. `dirs` is the version
+ * stamp: every walked directory's mtime at build time — a file added,
+ * removed or renamed moves its containing directory's mtime, so one
+ * statSync per known directory per request detects every structural change.
+ * A content-only edit moves only the file's mtime, which the request's
+ * routed-file check catches; the surfaced names, kinds and details always
+ * come from the routed file's current parse, so the index routes and the
+ * mtime-keyed parse cache answers.
+ */
+interface AutoImportIndex {
+  dirs: Map<string, number>;
+  files: AutoImportIndexedFile[];
+  /** Lowercased export name -> indices into `files`, ascending (walk order). */
+  byName: Map<string, number[]>;
+}
+
+/** The per-scope-set indexes; the key is the dependency table's identity. */
+const autoImportIndexes = new Map<string, AutoImportIndex>();
+
+/** The key one dependency table's index rides: names and roots in order. */
+function autoImportIndexKey(deps: readonly ProjectDependency[]): string {
+  return deps.map((dep) => `${dep.name}\u0000${dep.root}`).join("\u0001");
+}
+
+/**
+ * The index for a dependency table, built on first use and re-used until a
+ * stamp check or a routed-file edit says the tree moved. The walk mirrors
+ * `walkRhoFiles` exactly (readdir order, symlinks skipped, an unreadable
+ * directory contributes nothing), so the file order — and therefore the
+ * candidate order the prefix routes into — is the walk's own.
+ */
+function autoImportIndexFor(deps: readonly ProjectDependency[]): AutoImportIndex {
+  const key = autoImportIndexKey(deps);
+  const cached = autoImportIndexes.get(key);
+  if (cached !== undefined && autoImportIndexFresh(cached)) return cached;
+  const index = autoImportIndexBuild(deps);
+  if (autoImportIndexes.size >= 8) {
+    // Bound the table the same way the parse cache bounds itself: the oldest
+    // scope set drops when a workspace keeps opening fresh ones.
+    const oldest = autoImportIndexes.keys().next();
+    if (!oldest.done) autoImportIndexes.delete(oldest.value);
+  }
+  autoImportIndexes.set(key, index);
+  return index;
+}
+
+/** Discard a scope set's index outright: the caller re-routes mid-request. */
+function autoImportIndexRebuild(deps: readonly ProjectDependency[]): void {
+  autoImportIndexes.set(autoImportIndexKey(deps), autoImportIndexBuild(deps));
+}
+
+/** True when every walked directory's mtime still reads as recorded. */
+function autoImportIndexFresh(index: AutoImportIndex): boolean {
+  for (const [dir, mtimeMs] of index.dirs) {
+    let now: number;
+    try {
+      now = statSync(dir).mtimeMs;
+    } catch {
+      return false;
+    }
+    if (now !== mtimeMs) return false;
+  }
+  return true;
+}
+
+/** Build the index over one dependency table, roots walked in manifest order. */
+function autoImportIndexBuild(deps: readonly ProjectDependency[]): AutoImportIndex {
+  const dirs = new Map<string, number>();
+  const files: AutoImportIndexedFile[] = [];
+  const byName = new Map<string, number[]>();
+  const walk = (dep: ProjectDependency, dir: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    try {
+      dirs.set(dir, statSync(dir).mtimeMs);
+    } catch {
+      // An unreadable directory cannot be stamped; its files were not read
+      // either, and the next request's walk skips it again.
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isFile()) {
+        if (!entry.name.endsWith(".rho")) continue;
+        const absolute = join(dir, entry.name);
+        let mtimeMs: number;
+        try {
+          mtimeMs = statSync(absolute).mtimeMs;
+        } catch {
+          continue;
+        }
+        files.push({
+          absolute,
+          routed: importPathOf(`${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`),
+          mtimeMs,
+        });
+        const parsed = cachedFileExports(absolute);
+        if (parsed === undefined) continue;
+        const at = files.length - 1;
+        for (const exp of parsed.exports) {
+          const key = exp.name.toLowerCase();
+          const indices = byName.get(key);
+          if (indices === undefined) byName.set(key, [at]);
+          else indices.push(at);
+        }
+      } else if (entry.isDirectory()) {
+        walk(dep, join(dir, entry.name));
+      }
+    }
+  };
+  for (const dep of deps) walk(dep, dep.root);
+  return { dirs, files, byName };
 }
 
 /**

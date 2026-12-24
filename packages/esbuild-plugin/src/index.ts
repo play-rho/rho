@@ -70,7 +70,7 @@
  * it generates is browser-safe.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { compileProject, FunctionReuseCache } from "@play-rho/compiler";
@@ -425,8 +425,15 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
               const disk = rhoDiskResolver();
               const project = compileProject(source, {
                 path: file,
-                // One incremental-lowering cache per entry file (see reuseCaches).
+                // One incremental-lowering cache per entry file (see
+                // reuseCaches). A cache whose entry file is gone — renamed,
+                // deleted, or its watch session ended — records lowering
+                // state no build will reach again: it drops here, one
+                // existence check per held cache.
                 reuse: (() => {
+                  for (const held of reuseCaches.keys()) {
+                    if (held !== file && !existsSync(held)) reuseCaches.delete(held);
+                  }
                   let cache = reuseCaches.get(file);
                   if (cache === undefined) {
                     cache = new FunctionReuseCache();

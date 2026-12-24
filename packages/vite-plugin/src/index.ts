@@ -1070,7 +1070,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const project = compileProject(source, {
           path: file,
           // One incremental-lowering cache per entry file (see reuseCaches).
+          // A cache whose entry file is gone — renamed, deleted, or its dev
+          // session ended — records lowering state no build will reach
+          // again: it drops here, one existence check per held cache.
           reuse: (() => {
+            for (const held of reuseCaches.keys()) {
+              if (held !== file && !existsSync(held)) reuseCaches.delete(held);
+            }
             let cache = reuseCaches.get(file);
             if (cache === undefined) {
               cache = new FunctionReuseCache();
@@ -1559,6 +1565,14 @@ interface LoadContext {
         res.setHeader("Content-Type", "application/wasm");
         res.setHeader("Cache-Control", "no-store");
         res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      });
+      // The dev server's end is the caches' end: the recorded lowering
+      // states answer this server's files, and a server that closed never
+      // rebuilds through them again. (A middleware-mode server carries no
+      // http server to hear the close from; its caches ride the plugin
+      // instance's own lifetime.)
+      server.httpServer?.once("close", () => {
+        reuseCaches.clear();
       });
     },
 

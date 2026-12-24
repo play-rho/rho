@@ -602,15 +602,15 @@ function compileChecked(
   };
   const ir = lowerModule(checked, lowerOpts);
   if (incrementalDebugLevel()) {
-    // The incremental layer's own trace: the session's counters, one line
-    // per compile (the reuse decisions themselves trace under the same env
-    // in incremental.ts; a cache the host asked to collect names prints
+    // The incremental layer's own trace: the finished build's counters, one
+    // line per compile (the reuse decisions themselves trace under the same
+    // env in incremental.ts; a cache the host asked to collect names prints
     // them beside the counts).
-    const session = opts?.reuse?.last;
-    const lowered = session?.names.lowered ?? [];
-    const reused = session?.names.reused ?? [];
+    const finished = opts?.reuse?.last;
+    const lowered = finished?.names.lowered ?? [];
+    const reused = finished?.names.reused ?? [];
     console.error(
-      `[incremental] lowered ${session?.stats.lowered ?? 0} reused ${session?.stats.reused ?? 0} fellBack ${session?.stats.fellBack ?? 0}${lowered.length > 0 ? ` lowered=${JSON.stringify(lowered)}` : ""}${reused.length > 0 ? ` reused=${JSON.stringify(reused)}` : ""}`,
+      `[incremental] lowered ${finished?.stats.lowered ?? 0} reused ${finished?.stats.reused ?? 0} fellBack ${finished?.stats.fellBack ?? 0}${lowered.length > 0 ? ` lowered=${JSON.stringify(lowered)}` : ""}${reused.length > 0 ? ` reused=${JSON.stringify(reused)}` : ""}`,
     );
   }
   // The canonical-flat thunk doors (canonical.ts): the flat wire form's
@@ -1612,7 +1612,7 @@ export { parse } from "./parser.js";
 // and passes it as `ProjectOptions.reuse`; the lowering stage re-lowers only
 // the functions whose lowering inputs moved and replays the rest, verified.
 export { FunctionReuseCache, reuseOptionsKey } from "./incremental.js";
-export type { ReuseFile, ReuseLowerOptions, ReuseStats, ReuseNameTrace } from "./incremental.js";
+export type { ReuseBuildSummary, ReuseFile, ReuseLowerOptions, ReuseStats, ReuseNameTrace } from "./incremental.js";
 export type { ParseResult };
 export { format, formatResult, formatConstDefault, formatConstArgExpr } from "./format.js";
 export type { FormatResult } from "./format.js";

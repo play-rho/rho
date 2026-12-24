@@ -1734,7 +1734,7 @@
      "counts.sourcemapAssembly.walls.ratioNewOverOldMin"
     ]
    },
-   "note": "the four compiler churn cures' A/B (00b7d738d, lane perfhot: checker definite-assignment snapshots -> restore journal, rc mention queries -> per-kind membership switch, extern class queries -> def-keyed index, sourcemap assembly -> file-table binary search + pre-sized URL buffer): the record's channel words demand the ratio shape \u2014 its loadCaveat says ABSOLUTE walls are noise at loadavg 5.4 and only the per-entry interleaved ratios are the verdict (check 0.999/1.009, rc 0.985/0.973, sourcemap builders 0.382, median-of-ratio over the 27 timed entries), so the headlines are the ratio aggregates and the minMs columns ride along unnamed, while the counts block is load-independent and the driver re-derives it every run; the retake rides the committed driver and the refreshed record is the driver's own --json shape; the old side is the untracked pristine build at lab/.perfhot-old-dist/dist (gitignored) \u2014 the driver's header documents its rebuild from era 80a117a7a (a worktree serves; the compiler dist copied over the snapshot) and the per-entry byte-identity legs exit 1 on a stale snapshot, so the retake cannot compare against the wrong pass; that rebuild is the row's operator pre-step (the driver's old-dist path is fixed, so the era machinery cannot hand it the era build), and the driver's walls leg gates itself on tools/load-gate.mjs \u2014 a loaded machine skips the walls honestly instead of taking loaded numbers"
+   "note": "the four compiler churn cures' A/B (00b7d738d, lane perfhot: checker definite-assignment snapshots -> restore journal, rc mention queries -> per-kind membership switch, extern class queries -> def-keyed index, sourcemap assembly -> file-table binary search + pre-sized URL buffer): the record's channel words demand the ratio shape — its loadCaveat says ABSOLUTE walls are noise at loadavg 5.4 and only the per-entry interleaved ratios are the verdict (check 0.999/1.009, rc 0.985/0.973, sourcemap builders 0.382, median-of-ratio over the 27 timed entries), so the headlines are the ratio aggregates and the minMs columns ride along unnamed, while the counts block is load-independent and the driver re-derives it every run; the retake rides the committed driver and the refreshed record is the driver's own --json shape; the old side is the untracked pristine build at lab/.perfhot-old-dist/dist (gitignored) — the driver's header documents its rebuild from era 80a117a7a (a worktree serves; the compiler dist copied over the snapshot) and the per-entry byte-identity legs exit 1 on a stale snapshot, so the retake cannot compare against the wrong pass; that rebuild is the row's operator pre-step (the driver's old-dist path is fixed, so the era machinery cannot hand it the era build), and the driver's walls leg gates itself on tools/load-gate.mjs — a loaded machine skips the walls honestly instead of taking loaded numbers"
   },
   {
    "record": "strength-rescan-ab.json",
@@ -1767,7 +1767,7 @@
     "out": "results/walls-retake/strength-rescan-payload.json",
     "headlines": []
    },
-   "note": "the strength pass's per-site rescan cure's A/B (b52976688, lane perfstrength: DCE victims mark-and-compact once per touched list, the driver walk hands processLoop its own index, the domination span finds its start write by a bounded backward walk, register placements record during the walk and land in one rebuild per touched list): the record's method says ratios only, never absolutes \u2014 the exploratory scans saw load swing 6 to 115 and every verdict is a within-process interleaved pair, so the retake rides the committed driver; the era materializes eb8c5440c \u2014 the cure rides strength.ts only, so the era dist's built strength.js is the pristine pre-fix pass verbatim \u2014 and the prep copy lands it at dist/src/strength-old.js (the driver header's own regeneration recipe); the recipe-pairs run (--rounds 6, the committed recipe's rounds) is the captured command, the sweep re-run (--sweep --rounds 4) is the companion leg and the payload-to-record assembly the operator's step (the opcodes precedent); the differential corpus's byte identity exits the driver 1 on any mismatch, the payload's gc field names whether --expose-gc rode (the row carries it where the driver's usage line writes it, between node and the script path, and the harness replays the line verbatim under its own node \u2014 the gc() before each timed run is the committed recipe, never optional at retake time), and the scaling pin rides packages/compiler/test/strength.test.ts (the record's pin.home)"
+   "note": "the strength pass's per-site rescan cure's A/B (b52976688, lane perfstrength: DCE victims mark-and-compact once per touched list, the driver walk hands processLoop its own index, the domination span finds its start write by a bounded backward walk, register placements record during the walk and land in one rebuild per touched list): the record's method says ratios only, never absolutes — the exploratory scans saw load swing 6 to 115 and every verdict is a within-process interleaved pair, so the retake rides the committed driver; the era materializes eb8c5440c — the cure rides strength.ts only, so the era dist's built strength.js is the pristine pre-fix pass verbatim — and the prep copy lands it at dist/src/strength-old.js (the driver header's own regeneration recipe); the recipe-pairs run (--rounds 6, the committed recipe's rounds) is the captured command, the sweep re-run (--sweep --rounds 4) is the companion leg and the payload-to-record assembly the operator's step (the opcodes precedent); the differential corpus's byte identity exits the driver 1 on any mismatch, the payload's gc field names whether --expose-gc rode (the row carries it where the driver's usage line writes it, between node and the script path, and the harness replays the line verbatim under its own node — the gc() before each timed run is the committed recipe, never optional at retake time), and the scaling pin rides packages/compiler/test/strength.test.ts (the record's pin.home)"
   },
   {
    "record": "lsp-analysis-reuse.json",
@@ -1792,7 +1792,7 @@
      "retention_new_bytes"
     ]
    },
-   "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall \u2014 the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
+   "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall — the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
   },
   {
    "record": "lsp-parsecache-ab.json",
@@ -1818,7 +1818,7 @@
      "cache_mass_bytes"
     ]
    },
-   "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules \u2014 the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes \u2014 the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side \u2014 the bounded cache's own mass riding the session \u2014 so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist \u2014 the lsp-analysis-ab pattern \u2014 so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
+   "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules — the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes — the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side — the bounded cache's own mass riding the session — so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist — the lsp-analysis-ab pattern — so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
   },
   {
    "record": "crypto-sha-tables.json",
@@ -1844,15 +1844,88 @@
      "kernels.hmac256-64.ratio_min"
     ]
    },
-   "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants \u2014 the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED \u2014 on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity \u2014 name the session's load beside every retake's absolute walls)"
+   "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants — the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity — name the session's load beside every retake's absolute walls)"
   },
   {
    "record": "lib-cursors.json",
    "kind": "ab-eras",
    "harness": "lab/perfstd-ab.mjs",
    "engines": "rho bench on V8 (the builtin engine), one CLI binary driving both legs; std/bench's monotonic clock, 5 timed rounds of 5 batches per kernel per leg, 24 interleaved pairs with the first leg alternating",
-   "note": "the lib-perf lane's three unit rewrites A/B'd over two checkouts with one fixture: the base side is a detached worktree at the lane's base commit carrying the bench fixture and node_modules links pointing into itself, the lane side is the tree, and both legs are compiled and run by the lane's own CLI so the compiler is held constant and the library sources are the only variable. Before any wall: src/parity.rho's checksum block must agree across the legs and every bench file's module SHA-256 must differ per leg (the identity block) \u2014 a routing mistake that gave both legs one tree's sources voids the run. The committed run measured past the quiet gate with --force under a sibling suite's load (load_1m 57-107 named per invocation in the record); the claim is the median of the 24 paired per-round ratios, which hold their bands across the whole span (protocol 0.155-0.176, xml 0.778-0.865, windows 0.712-0.836), never an absolute wall. The record's diagnosis block carries the xml lever's tuple-return shape probe (a (i32,i32)-returning call at 55x an inlined scalar call) that the packed-i64 decode and the damage cursor cured.",
-   "reason": "the refresh is the driver itself on a quiet window with the era worktree materialized per the driver header's recipe (worktree add --detach at the base commit, the fixture copied in, the three node_modules links): node lab/perfstd-ab.mjs --rounds 24 --out results/walls-retake/lib-cursors.json \u2014 without --force, so the quiet gate's refusal stands as the recipe's guard and a refreshed record carries its own .quiet.json sidecar"
+   "note": "the lib-perf lane's three unit rewrites A/B'd over two checkouts with one fixture: the base side is a detached worktree at the lane's base commit carrying the bench fixture and node_modules links pointing into itself, the lane side is the tree, and both legs are compiled and run by the lane's own CLI so the compiler is held constant and the library sources are the only variable. Before any wall: src/parity.rho's checksum block must agree across the legs and every bench file's module SHA-256 must differ per leg (the identity block) — a routing mistake that gave both legs one tree's sources voids the run. The committed run measured past the quiet gate with --force under a sibling suite's load (load_1m 57-107 named per invocation in the record); the claim is the median of the 24 paired per-round ratios, which hold their bands across the whole span (protocol 0.155-0.176, xml 0.778-0.865, windows 0.712-0.836), never an absolute wall. The record's diagnosis block carries the xml lever's tuple-return shape probe (a (i32,i32)-returning call at 55x an inlined scalar call) that the packed-i64 decode and the damage cursor cured.",
+   "reason": "the refresh is the driver itself on a quiet window with the era worktree materialized per the driver header's recipe (worktree add --detach at the base commit, the fixture copied in, the three node_modules links): node lab/perfstd-ab.mjs --rounds 24 --out results/walls-retake/lib-cursors.json — without --force, so the quiet gate's refusal stands as the recipe's guard and a refreshed record carries its own .quiet.json sidecar"
+  },
+  {
+   "record": "lsp-autoimport-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-autoimport-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-index handlers.ts and the index one run side by side over one built dist, both driven through textDocument/completion over one 2000-unit vendored dependency; the legs are allocation-asymmetric, so each repetition pairs an old-only phase against a new-only phase with a gc between them and the phase order flips — the verdict is the median of the paired phase ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-autoimport-ab.mjs",
+     "--old-ref",
+     "1e03f14fb"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-autoimport-payload.json",
+    "headlines": [
+     "sets[0].median_pair_ratio",
+     "sets[1].median_pair_ratio",
+     "sets[2].median_pair_ratio"
+    ]
+   },
+   "note": "the completion auto-import tier's dependency walk A/B (the pre-index commit 1e03f14fb: every completion request walked every dependency root and consulted each walked .rho file — one readdir per directory, one existsSync ambiguity check plus one statSync per file, a full parse past the 256-entry FIFO parse cache; a 2000-unit vendored dependency paid ~760 ms per keystroke at the none prefix). The cure builds a pub-export name index (lowercased name -> files, in walk order) once per dependency-tree version: the version stamp is the walked directories' mtimes — one statSync per known directory per request detects every structural change (a file added, removed or renamed moves its containing directory's mtime) — and a routed file whose own mtime moved since the build (a content-only edit) rebuilds too; the request consults the index by prefix and routes only the matched files through the same per-file checks and the same mtime-validated parse cache, so the surfaced names, kinds and details stay the files' current parse. Measured: none 762 -> 6.3 ms, a ~110-unit prefix 539 -> 6.4 ms, the every-unit prefix (the index's worst routing cost) 905 -> 452 ms, median paired phase ratios at a 1-minute load of 112; the legs answer identical item fingerprints per set, and a unit added on disk surfaces on the next completion. The record's method field carries the full law; the harness is lab/lsp-autoimport-ab.mjs."
+  },
+  {
+   "record": "memreuse-retention.json",
+   "kind": "census",
+   "harness": "lab/memreuse-retention.mjs",
+   "engines": "V8 heap retention, gc'd deltas (node --expose-gc): the pre-cut incremental.ts and the cut one run side by side in one process over one built dist, the pre-cut cache instances driven through the built compileProject's unchanged session interface, the leg order alternated across four measured rounds after an unmeasured warm-up session apiece, the medians the record",
+   "note": "the watch session's function-reuse retention census (the pre-cut commit 1e03f14fb: the host-held cache pinned the finished build's whole graph twice — `last` held the session whose constructor properties retained the CheckResult, the ResolutionIndex, the fingerprint memo and the per-build closure maps, and the recorded entries were never pruned for renamed or deleted functions). The cuts: finishBuild prunes the entries to the finished build's own function set (a checkout move keeps every name and every entry) and records a stats-and-names summary as `last`, so the session's inputs die with the compile that built them; the webpack loader keys its caches by the compiler instance, the vite plugin clears at dev-server close, and the bundler plugins drop caches whose entry file is gone. Measured over a three-build session (entry importing std/json plus four local units, forty functions, a deleting edit between builds): 18.24 MiB -> 6.90 MiB (-62%), the old mass 12.73 MiB in the session pin and 5.76 MiB in the recorded units plus dirty-law state, 363 -> 359 entries; retention is heap, not wall, so this row carries no retake headlines — the driver reruns as-is.",
+   "reason": "the driver reruns as-is (lab/memreuse-retention.mjs over the standing pre-cut commit pin) and the record refreshes itself in place; the measurement is a gc'd heap census, not a wall, so there is no quiet-window retake to take"
+  },
+  {
+   "record": "cache-hit-stat.json",
+   "kind": "ab-eras",
+   "harness": "lab/cache-hit-ab.mjs",
+   "engines": "rho CLI cache A/B on V8 in one process (the content-hash-only lookup law at the pristine master build 6f5ba5b1c against the stat fast path), interleaved pairs, the medians and the hit-wall spread the record carries",
+   "retake": {
+    "command": [
+     "node",
+     "lab/cache-hit-ab.mjs"
+    ],
+    "cwd": "repo",
+    "note": "the era side is the untracked pristine build the driver header names (lab/.cachestat-old-dist, master 6f5ba5b1c's cli dist with std and rho-libs copied over); the driver refuses to run without it, and the header recipe documents the rebuild",
+    "out": "results/walls-retake/cache-hit-stat.json"
+   },
+   "headlines": [
+    "priming_ms.hit.old",
+    "priming_ms.hit.new",
+    "priming_ms.dts.old",
+    "priming_ms.dts.new"
+   ],
+   "note": "the compile cache's stat fast path (the lookup re-read and re-hashed the whole import closure per hit — readHit did per-unit readFileSync + UTF-8 decode + sha256 on every lookup, amplified by the declaration pass's overlapping std closures; the cure records beside each unit's content hash the (mtimeMs, size, ctimeMs) stat the entry write verified, and a lookup whose fresh stat still matches trusts the unit without reading or hashing it, every other shape falling to the full content hash; the ctime leg keeps the identity unforgable — mtime and size are userland-settable, the kernel moves ctime on every write and no userland call sets it). The record's own validity block names the gates; the ledger row exists so the classifier's coverage check holds."
+  },
+  {
+   "record": "inflate-bitreader.json",
+   "kind": "ab-eras",
+   "harness": "lab/inflate-bits-ab.mjs",
+   "engines": "rho on V8, interleaved rounds over the built dist (decode and encode legs, the public BitR/BitW shape against the inflate-private register loops; the stdout-hash identity gate pins both legs byte-identical)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/inflate-bits-ab.mjs"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/inflate-bitreader.json"
+   },
+   "headlines": [
+    "legs.decode.ratioMedianAfterOverBefore",
+    "legs.encode.ratioMedianAfterOverBefore"
+   ],
+   "note": "the binary library's inflate legs measured both spellings and the hot loops stood restored: the fold onto the public objects was built, run and measured (3.65x slower decompression, 1.14x slower compression over the committed fixture), so the private register loops keep their places with the measured reason stated at each site; the decision rule and the identity law live in the record and its harness."
   }
  ]
 }
