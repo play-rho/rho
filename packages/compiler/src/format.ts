@@ -517,8 +517,10 @@ export function formatConstDefault(expr: Expr): string {
       return `${formatConstDefault(expr.callee)}${tyArgs}(${expr.args.map(formatConstDefault).join(", ")})`;
     }
     default:
-      // Unreachable for a checked module (E0200 refuses every other shape);
-      // the span's source text is the honest fallback for recovery parses.
+      // Unreachable for a checked module (E0200 refuses every other shape).
+      // A recovery parse that reaches this arm prints the <error> marker,
+      // which cannot re-parse — formatResult's safety net answers the source
+      // untouched, so the never-lose-a-comment law holds by that bail.
       return "<error>";
   }
 }

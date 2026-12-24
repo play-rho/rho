@@ -79,7 +79,20 @@
 //           shape, `const NAME: T = comptime f(args);` evaluated at
 //           compile time), and the `for a, b in xs, ys` zip form (plain,
 //           labeled, mixed string/array, a slice root beside a sibling
-//           array)
+//           array) — plus the combination families, the surfaces only
+//           compositions reach: value slices through generic functions
+//           beside `Slice[dyn Trait]` views (window/firstOf/foldAt over
+//           i32, string and a value struct, an indexed for and an element
+//           method call through the trait-object view), the threads tier's
+//           cfg(threads)/cfg(not(threads)) dual-arm file with the
+//           attribute marks stacked beside it (export(worker) on the
+//           dropped pub worker, repr(packed) on the struct the kept arm
+//           reads, a doc run, a second cfg(target) pair) and the const
+//           pool read from both arms, and the mixed nests (a match per
+//           element in a while walk, a while-let drain inside one arm, an
+//           if / else-if-let charAt chain inside another, a second match
+//           with a const-reading guard and an if-let inside a tuple
+//           match's arm)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources — one draw in
@@ -3252,6 +3265,23 @@ function genValueStructProgram(r) {
     main += `  x0 += w.v * 100 + nested.v.v + wn.v.v;\n`;
     x0 += wv0 * 100 + wv0 + wv0 + wnK;
   }
+  // A const parameter beside the fixed arrays: `const C: i32` in the head,
+  // the value slot in `[T; C]` and the struct's argument list, the body
+  // reading it as a value. The constant is never inferred — every call
+  // spells its value.
+  if (r.chance(0.4)) {
+    const cn = r.int(2, 4);
+    const cells = Array.from({ length: cn }, () => r.int(1, 9));
+    const more = Array.from({ length: cn + 1 }, () => r.int(1, 9));
+    s += `struct RowV[const C: i32, T] {\n  cells: [T; C],\n}\n`;
+    s += `fn foldN[const N: i32](xs: [i32; N]) -> i32 {\n  let mut acc = 0;\n  for v in xs {\n    acc += v * N;\n  }\n  acc\n}\n`;
+    main += `  let fa: [i32; ${cn + 1}] = [${more.join(", ")}];\n`;
+    main += `  x0 += foldN[${cn + 1}](fa);\n`;
+    x0 += more.reduce((t, v) => t + v * (cn + 1), 0);
+    main += `  let row = RowV[${cn}, i32] { cells: [${cells.join(", ")}] };\n`;
+    main += `  let mut rt = 0;\n  for v in row.cells {\n    rt += v;\n  }\n  x0 += rt * 2 + row.cells[0];\n`;
+    x0 += cells.reduce((t, v) => t + v, 0) * 2 + cells[0];
+  }
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, s + main), expect: x0 };
 }
@@ -3872,6 +3902,228 @@ function genConstComptimeProgram(r) {
   return { src: sprinkleComment(r, s + main), expect: x0 };
 }
 
+// ---------- combination families ----------
+// Three families for what only COMPOSITIONS reach. The slice family's views
+// are concrete-typed and its dyn shapes never ride a view; the generic
+// family's [T] never takes a Slice[T]. The attribute decorator never stacks
+// a cfg drop beside an export mark on one decl, and the threads tier's
+// dual-arm file shape exists only in examples/. The focused match/if-let/
+// while-let generators emit one construct per shape — the nest laws (every
+// arm exhaustive over a refutable scrutinee, a while-let drain inside a
+// match arm's block, a guard reading a const) only bite when the constructs
+// compose. Every shape here was verified against the real checker, is total
+// by construction, and carries the exact JS mirror the focused families do.
+
+/**
+ * genSliceGenericProgram: value slices through generic functions beside
+ * trait-object views. `window[T]` re-slices through [T], `firstOf[T]`
+ * reads a head, `foldAt[T]` folds with a first-class closure over three
+ * instantiations (i32, string, a value struct), and `Slice[dyn Area]`
+ * carries the trait objects through the same view laws — an indexed for
+ * over the boxes, a re-slice passed to the same helper, an element method
+ * call through the view. Slices are picked in range, so the program
+ * terminates and the mirror pins main() exactly.
+ */
+function genSliceGenericProgram(r) {
+  const n = r.int(4, 6);
+  const xs = Array.from({ length: n }, () => r.int(0, 20));
+  const lo = r.int(0, n - 2);
+  const hi = r.int(lo + 1, n);
+  const mult = r.int(1, 3);
+  let s = "";
+  s += `value struct Vec2 {\n  x: f64,\n  y: f64,\n}\n\n`;
+  s += `trait Area {\n  fn area(self) -> i32;\n}\n\n`;
+  s += `struct Circle {\n  radius: i32,\n}\n\nimpl Area for Circle {\n  fn area(self) -> i32 {\n    3 * self.radius * self.radius\n  }\n}\n\n`;
+  s += `struct Square {\n  side: i32,\n}\n\nimpl Area for Square {\n  fn area(self) -> i32 {\n    self.side * self.side\n  }\n}\n\n`;
+  s += `fn window[T](s: Slice[T], lo: i32, hi: i32) -> Slice[T] {\n  s[lo..hi]\n}\n\n`;
+  s += `fn firstOf[T](s: Slice[T]) -> T {\n  s[0]\n}\n\n`;
+  s += `fn foldAt[T](s: Slice[T], init: i32, f: (T, i32) -> i32) -> i32 {\n  let mut acc = init;\n  for v in s {\n    acc = f(v, acc);\n  }\n  acc\n}\n\n`;
+  s += `fn totalViews(v: Slice[dyn Area]) -> i32 {\n  let mut t = 0;\n  for i, sh in v {\n    t += sh.area() * (i + 1);\n  }\n  t\n}\n\n`;
+  let main = `fn main() -> i32 {\n  let mut acc = 0;\n`;
+  // The i32 instantiation: the root view, a [T] window off it, the indexed
+  // walk and the closure fold.
+  main += `  let mut xs: Array[i32] = Array.new();\n`;
+  for (const v of xs) main += `  xs.push(${v});\n`;
+  main += `  let root = xs[0..xs.len()];\n`;
+  main += `  let mid = window(root, ${lo}, ${hi});\n`;
+  main += `  acc += mid[0] + mid.len() * ${mult};\n`;
+  main += `  for i, v in mid {\n    acc += i * v;\n  }\n`;
+  const init = r.int(0, 5);
+  main += `  acc += foldAt(mid, ${init}, fn(v: i32, a: i32) -> i32 {\n    a + v * ${mult}\n  });\n`;
+  const midVals = xs.slice(lo, hi);
+  let acc = midVals[0] + midVals.length * mult;
+  midVals.forEach((v, i) => { acc += i * v; });
+  acc += init + midVals.reduce((a, v) => a + v * mult, 0);
+  // The string instantiation: a head read and a len-weighted fold.
+  const words = Array.from({ length: 3 }, () => "w".repeat(r.int(1, 4)));
+  main += `  let mut ws: Array[string] = Array.new();\n`;
+  for (const w of words) main += `  ws.push("${w}");\n`;
+  main += `  let wt = window(ws[0..ws.len()], 1, 3);\n`;
+  main += `  acc += firstOf(wt).len();\n`;
+  main += `  acc += foldAt(wt, 0, fn(t: string, a: i32) -> i32 {\n    a + t.len() * 10\n  });\n`;
+  acc += words[1].length + (words[1].length + words[2].length) * 10;
+  // The value-struct instantiation: a f64 field read through a [T] window.
+  const vx = r.pick([0.5, 1.5, 2.5]);
+  main += `  let v0 = Vec2 { x: ${vx}, y: 2.0 };\n  let mut vs: Array[Vec2] = Array.new();\n  vs.push(v0);\n  vs.push(v0);\n  let vw = window(vs[0..vs.len()], 0, 1);\n`;
+  main += `  acc += (vw[0].x * 2.0) as i32 + vw.len() * 10;\n`;
+  acc += Math.trunc(vx * 2) + 10;
+  // The dyn views: the whole array behind one view, a [T] window of it
+  // through the same helper, an element method call through the view.
+  const rad = r.int(1, 3);
+  const side = r.int(1, 5);
+  const rad2 = r.int(1, 3);
+  const areaOf = (kind, k) => (kind === "c" ? 3 * k * k : k * k);
+  const elems = [`Circle { radius: ${rad} }`, `Square { side: ${side} }`, `Circle { radius: ${rad2} }`];
+  main += `  let shapes: Array[dyn Area] = [${elems.join(", ")}];\n`;
+  main += `  let sroot = shapes[0..shapes.len()];\n`;
+  main += `  acc += totalViews(sroot);\n`;
+  const dlo = r.int(0, 1);
+  const dhi = dlo + r.int(1, 2);
+  main += `  acc += totalViews(window(sroot, ${dlo}, ${dhi}));\n`;
+  const dk = r.int(0, 2);
+  main += `  acc += sroot[${dk}].area();\n`;
+  const areas = [areaOf("c", rad), areaOf("s", side), areaOf("c", rad2)];
+  const wsum = (from, to) => areas.slice(from, to).reduce((a, v, i) => a + v * (i + 1), 0);
+  acc += wsum(0, 3) + wsum(dlo, dhi) + areas[dk];
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: acc };
+}
+
+/**
+ * genCfgArmProgram: the threads tier's dual-arm file beside the attribute
+ * marks and the const pool. One decl name carries BOTH arms — the
+ * `#[cfg(threads)]` shape over the shared region (dropped under the
+ * default build, so the atomic calls never run) and the
+ * `#[cfg(not(threads))]` shape main actually runs — and the marks stack
+ * beside them: `#[export(worker)]` on the dropped pub worker, `#[repr(packed)]`
+ * on the struct the kept arm reads, a doc run above the marks, and a
+ * second kept/dropped pair steered by `cfg(target(wasm))` /
+ * `cfg(target(node))`. The consts both arms read are the pool's scalars and
+ * aggregates. The mirror is the kept arm only — the dropped arm's absence
+ * is exactly what the default build's drop law states.
+ */
+function genCfgArmProgram(r) {
+  const steps = r.int(2, 5);
+  const mult = r.int(1, 4);
+  const tbl = Array.from({ length: r.int(2, 4) }, () => r.int(1, 9));
+  const k0 = r.int(1, 255);
+  const v0 = r.int(1, 9);
+  const withTag = r.chance(0.5);
+  const tag = r.pick(["ok", "run", "sum"]);
+  const withDoc = r.chance(0.3);
+  const withWorker = r.chance(0.5);
+  const withPrep = r.chance(0.4);
+  const prepVal = r.int(3, 9);
+  let s = `import "../atomic";\n\n`;
+  s += `const STEPS: i32 = ${steps};\n`;
+  s += `const MULT: i32 = ${mult};\n`;
+  s += `const TBL: Array[i32] = [${tbl.join(", ")}];\n`;
+  if (withTag) s += `const TAG: string = "${tag}";\n`;
+  s += `\n#[repr(packed)]\nstruct Slot {\n  k: byte,\n  v: i64,\n}\n\n`;
+  if (withDoc) s += `/// the worker half of the pair\n`;
+  if (withWorker) s += `#[export(worker)]\n`;
+  s += `#[cfg(threads)]\npub fn workerMain(workerId: i32) -> i32 {\n  let db = atomic.regionBase();\n  atomic.addI32(db, workerId * MULT);\n  atomic.loadI32(db)\n}\n\n`;
+  s += `#[cfg(threads)]\nfn run() -> i32 {\n  let db = atomic.regionBase();\n  let mut i = 0;\n  while i < STEPS {\n    atomic.addI32(db, TBL[i % ${tbl.length}]);\n    i += 1;\n  }\n  atomic.loadI32(db)\n}\n\n`;
+  s += `#[cfg(not(threads))]\nfn run() -> i32 {\n  let slot = Slot { k: ${k0}, v: ${v0} };\n  let mut acc = slot.k as i32 + slot.v as i32;\n  let mut i = 0;\n  while i < STEPS {\n    acc += TBL[i % ${tbl.length}] * MULT;\n    i += 1;\n  }\n`;
+  if (withPrep) s += `  acc += prep();\n`;
+  if (withTag) s += `  acc += TAG.len();\n`;
+  s += `  acc\n}\n\n`;
+  if (withPrep) {
+    s += `#[cfg(target(wasm))]\nfn prep() -> i32 {\n  ${prepVal}\n}\n\n`;
+    s += `#[cfg(target(node))]\nfn prep() -> i32 {\n  0\n}\n\n`;
+  }
+  s += `fn main() -> i32 {\n  run()\n}\n`;
+  let acc = k0 + v0;
+  for (let i = 0; i < steps; i++) acc += tbl[i % tbl.length] * mult;
+  if (withPrep) acc += prepVal;
+  if (withTag) acc += tag.length;
+  return { src: sprinkleComment(r, s), expect: acc, std: ["atomic"] };
+}
+
+/**
+ * genMixedNestProgram: match, if-let and while-let nested so each
+ * construct's body carries the next — a match per element inside a while
+ * walk, whose Num arm drains a while-let, whose Name arm chains an if /
+ * else-if-let over charAt inside a while-let, whose End arm matches again
+ * (literal arm, guard arm reading a const, wildcard) with an if-let in the
+ * guard arm's block; main adds a tuple-scrutinee match with an if-let in
+ * one arm. Every arm set is exhaustive over its own scrutinee, user variant
+ * paths are qualified, and the helpers are total — the mirror simulates
+ * the whole nest and pins main() exactly.
+ */
+function genMixedNestProgram(r) {
+  const eName = r.pick(["Tok", "Sym", "Mark"]);
+  const nums = Array.from({ length: r.int(2, 3) }, () => r.pick([2, 4, 7, 11, 42, 60]));
+  const words = Array.from({ length: r.int(1, 2) }, () =>
+    Array.from({ length: r.int(3, 5) }, () => r.pick(["a", "b", "z", "q"])).join(""));
+  const cut = r.int(3, 7);
+  const liftAt = r.int(1, 3);
+  let helpers = `fn halve(k: i32) -> Option[i32] {\n  if k >= 2 {\n    Some(k / 2)\n  } else {\n    None\n  }\n}\n\n`;
+  helpers += `fn mirror(c: char) -> Option[char] {\n  if c == 'z' {\n    None\n  } else {\n    Some('q')\n  }\n}\n\n`;
+  helpers += `fn lift(x: i32) -> Option[i32] {\n  if x > ${liftAt} {\n    Some(x * 2)\n  } else {\n    None\n  }\n}\n\n`;
+  helpers += `const CUT: i32 = ${cut};\n\n`;
+  let s = `enum ${eName} {\n  Num(i32),\n  Name(string),\n  End,\n}\n\n`;
+  s += helpers;
+  let drain = `fn drain(toks: Array[${eName}]) -> i32 {\n  let mut acc = 0;\n  let mut it = 0;\n  while it < toks.len() {\n    match toks[it] {\n`;
+  drain += `      ${eName}.Num(n) => {\n        acc += n;\n        let mut k = n;\n        while let Some(d) = halve(k) {\n          acc += d;\n          k = d;\n        }\n      }\n`;
+  drain += `      ${eName}.Name(w) => {\n        let mut t = 0;\n        while let Some(c) = w.charAt(t) {\n          if c == 'a' {\n            acc += 1;\n          } else if let Some(u) = mirror(c) {\n            acc += u as i32;\n          } else {\n            acc += 2;\n          }\n          t += 1;\n        }\n      }\n`;
+  drain += `      ${eName}.End => {\n        match acc {\n          0 => {\n            acc = 1;\n          }\n          x if x < CUT => {\n            let w = lift(x);\n            if let Some(v) = w {\n              acc += v;\n            }\n          }\n          _ => {\n            acc += 3;\n          }\n        }\n      }\n`;
+  drain += `    }\n    it += 1;\n  }\n  acc\n}\n\n`;
+  let main = `fn main() -> i32 {\n  let toks: Array[${eName}] = [`;
+  let acc = 0;
+  const elems = nums.map((n) => `${eName}.Num(${n})`).concat(words.map((w) => `${eName}.Name("${w}")`));
+  elems.push(`${eName}.End`);
+  main += elems.join(", ");
+  main += `];\n  let mut acc = drain(toks);\n`;
+  const sim = (list) => {
+    let acc = 0;
+    for (const el of list) {
+      if (el.kind === "num") {
+        acc += el.n;
+        let k = el.n;
+        while (k >= 2) {
+          k = Math.floor(k / 2);
+          acc += k;
+        }
+      } else if (el.kind === "name") {
+        for (const c of el.w) {
+          if (c === "a") acc += 1;
+          else if (c !== "z") acc += "q".charCodeAt(0);
+          else acc += 2;
+        }
+      } else {
+        if (acc === 0) acc = 1;
+        else if (acc < cut) {
+          if (acc > liftAt) acc += acc * 2;
+        } else acc += 3;
+      }
+    }
+    return acc;
+  };
+  const list = [];
+  for (const n of nums) list.push({ kind: "num", n });
+  for (const w of words) list.push({ kind: "name", w });
+  list.push({ kind: "end" });
+  acc += sim(list);
+  // The tuple match with an if-let in one arm: every shape exhaustive.
+  const px = r.pick([0, 3, 6]);
+  const py = r.pick([0, 2, 5]);
+  main += `  let pair = (${px}, ${py});\n  match pair {\n    (0, y) => {\n      acc += y;\n    }\n    (x, 0) => {\n      if let Some(d) = halve(x) {\n        acc += d;\n      }\n    }\n    (x, y) => {\n      acc += x - y;\n      if x > y {\n        acc += 1;\n      }\n    }\n  }\n`;
+  if (px === 0) acc += py;
+  else if (py === 0) {
+    let d = px;
+    if (d >= 2) {
+      d = Math.floor(d / 2);
+      acc += d;
+    }
+  } else {
+    acc += px - py;
+    if (px > py) acc += 1;
+  }
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, s + drain + main), expect: acc };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per surface.
 // Weights are of the gen-mode slice only, out of 129. The 2025-2026 surface
 // generators (if let / while let / Result main / Option-Result methods /
@@ -3896,60 +4148,71 @@ function genConstComptimeProgram(r) {
 // constants + comptime 3) are funded one point each from classic, capture,
 // string, ifLet, whileLet and optMethods — whose laws the std and capture
 // families still hammer — keeping the total 129 and the wall time flat; the
-// zip form rides the labeled-loop family's sites, costing it nothing.
+// zip form rides the labeled-loop family's sites, costing it nothing. The
+// combination families (slice-through-generics with dyn views 2, the cfg
+// dual-arm file 2, the mixed match/if-let/while-let nests 2) are funded one
+// point each from match, question, generic, slice, dynClosure and
+// pubExport — whose laws the new families share (the nests hammer match
+// arms and refutable Option patterns, the slice-generic family hammers
+// generic instantiation and slice views and dyn dispatch, the cfg family
+// hammers the export marks) — keeping the total 129 and the wall time flat.
 function genProgram(r) {
   const roll = r.f() * 129;
   if (roll < 3) return { src: genClassicProgram(r) };
   if (roll < 6) return genCollectionLiteralProgram(r);
   if (roll < 10) return genBoundsProgram(r);
   if (roll < 14) return genBoundsRefusalProgram(r);
-  if (roll < 18) return { src: genMatchProgram(r) };
-  if (roll < 22) return { src: genGenericProgram(r) };
-  if (roll < 26) return { src: genWeakProgram(r) };
-  if (roll < 30) return { src: genBytesProgram(r) };
-  if (roll < 32) return { src: genCaptureProgram(r) };
-  if (roll < 34) return { src: genStringProgram(r) };
-  if (roll < 38) return { src: genCastProgram(r) };
-  if (roll < 42) return { src: genQuestionProgram(r) };
-  if (roll < 46) return { src: genCharProgram(r) };
-  if (roll < 49) return { src: genPubExportProgram(r) };
-  if (roll < 52) return { src: genTupleProgram(r) };
-  if (roll < 55) return genDeferredInitProgram(r);
-  if (roll < 59) return genLabeledLoopProgram(r);
+  if (roll < 17) return { src: genMatchProgram(r) };
+  if (roll < 20) return { src: genGenericProgram(r) };
+  if (roll < 24) return { src: genWeakProgram(r) };
+  if (roll < 28) return { src: genBytesProgram(r) };
+  if (roll < 30) return { src: genCaptureProgram(r) };
+  if (roll < 32) return { src: genStringProgram(r) };
+  if (roll < 36) return { src: genCastProgram(r) };
+  if (roll < 39) return { src: genQuestionProgram(r) };
+  if (roll < 43) return { src: genCharProgram(r) };
+  if (roll < 45) return { src: genPubExportProgram(r) };
+  if (roll < 48) return { src: genTupleProgram(r) };
+  if (roll < 51) return genDeferredInitProgram(r);
+  if (roll < 55) return genLabeledLoopProgram(r);
   // The deepened new-surface generators: one focused shape each, every
   // program mirror-checked.
-  if (roll < 61) return genIfLetProgram(r);
-  if (roll < 63) return genWhileLetProgram(r);
-  if (roll < 67) return genResultMainProgram(r);
-  if (roll < 69) return genOptMethodsProgram(r);
-  if (roll < 72) return genStructUpdateProgram(r);
-  if (roll < 75) return genCharStringProgram(r);
-  if (roll < 76) return genMathProgram(r);
+  if (roll < 57) return genIfLetProgram(r);
+  if (roll < 59) return genWhileLetProgram(r);
+  if (roll < 63) return genResultMainProgram(r);
+  if (roll < 65) return genOptMethodsProgram(r);
+  if (roll < 68) return genStructUpdateProgram(r);
+  if (roll < 71) return genCharStringProgram(r);
+  if (roll < 72) return genMathProgram(r);
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 79) return genSimdProgram(r);
+  if (roll < 75) return genSimdProgram(r);
   // The cov7 families: the post-12-17 surfaces, three (or two) points each.
-  if (roll < 82) return genSliceProgram(r);
-  if (roll < 85) return genShowUserProgram(r);
-  if (roll < 88) return genMutSelfProgram(r);
-  if (roll < 91) return genFromChainProgram(r);
-  if (roll < 94) return genLightClosureProgram(r);
-  if (roll < 96) return genIndexedWriteProgram(r);
-  if (roll < 99) return genPunningProgram(r);
-  if (roll < 102) return genOverloadProgram(r);
+  if (roll < 77) return genSliceProgram(r);
+  if (roll < 80) return genShowUserProgram(r);
+  if (roll < 83) return genMutSelfProgram(r);
+  if (roll < 86) return genFromChainProgram(r);
+  if (roll < 89) return genLightClosureProgram(r);
+  if (roll < 91) return genIndexedWriteProgram(r);
+  if (roll < 94) return genPunningProgram(r);
+  if (roll < 97) return genOverloadProgram(r);
   // The cov8 families: format specs, `loop`, and the std call surface.
-  if (roll < 106) return genFormatSpecProgram(r);
-  if (roll < 109) return genLoopProgram(r);
-  if (roll < 113) return genStdProgram(r);
+  if (roll < 101) return genFormatSpecProgram(r);
+  if (roll < 104) return genLoopProgram(r);
+  if (roll < 108) return genStdProgram(r);
   // The cov9 families: the data-layout trio's other ships, dyn closures,
   // sugar, cross-call slice aliasing.
-  if (roll < 116) return genValueStructProgram(r);
-  if (roll < 118) return genDynClosureProgram(r);
-  if (roll < 121) return genSugarProgram(r);
-  if (roll < 123) return genSliceAliasProgram(r);
+  if (roll < 111) return genValueStructProgram(r);
+  if (roll < 112) return genDynClosureProgram(r);
+  if (roll < 115) return genSugarProgram(r);
+  if (roll < 117) return genSliceAliasProgram(r);
   // The fallible-conversion and constant families.
-  if (roll < 126) return genAsTryProgram(r);
-  return genConstComptimeProgram(r);
+  if (roll < 120) return genAsTryProgram(r);
+  if (roll < 123) return genConstComptimeProgram(r);
+  // The combination families: the surfaces only compositions reach.
+  if (roll < 125) return genSliceGenericProgram(r);
+  if (roll < 127) return genCfgArmProgram(r);
+  return genMixedNestProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -5308,7 +5571,7 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
  * enumerates. The lookup strips only the leading climb, so both shapes
  * answer and no two units' entries can collide.
  */
-const STD_GEN_UNITS = ["math", "arrays", "iter", "text", "sort"];
+const STD_GEN_UNITS = ["math", "arrays", "iter", "text", "sort", "atomic"];
 let stdGenCache;
 function stdResolver() {
   if (stdGenCache === undefined) {
@@ -5494,6 +5757,15 @@ const SURFACE_CHECKS = [
   ["const item", (s) => /^const [A-Z]\w*:/m.test(s)],
   ["comptime const", (s) => /= comptime /.test(s)],
   ["zip for", (s) => /\bfor [a-z]\w*, [a-z]\w* in [^;\n{]+, [^;\n{]+\{/.test(s)],
+  // The combination families: each names the generator family that emits
+  // it, so a family that stops firing shows up here as a zero rate.
+  ["Slice[T] generic helper", (s) => /fn \w+\[[^\]]*\]\([^)]*Slice\[[A-Z]\]/.test(s)],
+  ["Slice[dyn Trait] view", (s) => /Slice\[dyn [A-Z]/.test(s)],
+  ["cfg threads dual-arm", (s) => s.includes("#[cfg(threads)]") && s.includes("#[cfg(not(threads))]")],
+  ["export(worker) mark", (s) => /#\[export\([^)]*worker[^)]*\)\]/.test(s)],
+  ["repr(packed) mark", (s) => /#\[repr\(packed\)\]/.test(s)],
+  ["match arm block let", (s) => /=> \{[^}]*\b(?:if|while) let\b/.test(s)],
+  ["const generic param", (s) => /\[const [A-Z]\w*: (?:i32|i64|byte)\]/.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
