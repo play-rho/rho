@@ -8,7 +8,7 @@ import type { IrModule } from "../src/ir.js";
  * non-heap type and whose widest variant fits a tag word plus two payload
  * words is represented INLINE — a tag word plus payload words in plain
  * wasm locals, copied by value, never counted by the reference-counter —
- * while an enum carrying any heap payload keeps today's boxed layout (a
+ * while an enum carrying any heap payload keeps the boxed layout (a
  * pointer to an RC-managed object) byte-for-byte. The pins cover the
  * acceptance set: a `find` answering `Option[i32]` allocates nothing over
  * 100 000 calls, the match/`?`/method surface behaves identically on both

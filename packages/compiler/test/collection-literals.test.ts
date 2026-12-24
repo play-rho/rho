@@ -315,8 +315,8 @@ describe("set literals", () => {
 
 describe("brace literals vs blocks: the statement law", () => {
   it("statement-leading braces stay a block", async () => {
-    // A scoped block with a binding and a tail, exactly as before the
-    // literals existed: the statement loop never enters literal mode.
+    // A scoped block with a binding and a tail: the statement loop never
+    // enters literal mode.
     await runMain(
       `
       fn main() -> i32 {
