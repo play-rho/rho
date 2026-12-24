@@ -1,0 +1,92 @@
+// The lab's sample conversion library: the shape a JS/TS consumer installs.
+// Scalars, strings, Bytes and typed arrays cross the generated boundary;
+// toGray is the realistic conversion kernel (RGBA8 frame in, grayscale out,
+// the lab luma kernel's BT.601 integer weights).
+
+pub struct FrameStats {
+  w: i32,
+  h: i32,
+  sum: i64,
+}
+
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn mix(a: f64, b: f64) -> f64 {
+  a * 2.0 + b
+}
+
+pub fn shout(s: string) -> string {
+  s + "!"
+}
+
+pub fn count(s: string) -> i32 {
+  s.len() as i32
+}
+
+// Pass-through shapes: the boundary's own cost, no kernel work inside.
+pub fn echoBytes(data: Bytes) -> Bytes {
+  let n = data.len();
+  let mut out: Bytes = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(data.get(i));
+    i += 1;
+  }
+  out
+}
+
+pub fn echoF32(data: Array[f32]) -> Array[f32] {
+  let n = data.len();
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(data.get(i));
+    i += 1;
+  }
+  out
+}
+
+pub fn frameStats(data: Bytes, w: i32, h: i32) -> FrameStats {
+  let mut sum: i64 = 0;
+  let pixels = w * h;
+  let mut p = 0;
+  while p < pixels {
+    let base = p * 4;
+    sum += data.get(base) as i64;
+    sum += data.get(base + 1) as i64;
+    sum += data.get(base + 2) as i64;
+    sum += data.get(base + 3) as i64;
+    p += 1;
+  }
+  FrameStats { w: w, h: h, sum: sum }
+}
+
+// The conversion kernel: RGBA8 (4*w*h bytes) -> grayscale (w*h bytes),
+// luma = (r*299 + g*587 + b*114) / 1000 — the lab luma kernel's weights.
+pub fn toGray(data: Bytes, w: i32, h: i32) -> Bytes {
+  let pixels = w * h;
+  let mut out: Bytes = Bytes.new(pixels);
+  let mut p = 0;
+  while p < pixels {
+    let base = p * 4;
+    let r = data.get(base) as i32;
+    let g = data.get(base + 1) as i32;
+    let b = data.get(base + 2) as i32;
+    out.push(((r * 299 + g * 587 + b * 114) / 1000) as byte);
+    p += 1;
+  }
+  out
+}
+
+pub fn sumBytes(data: Bytes) -> i64 {
+  let n = data.len();
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    sum += data.get(i) as i64;
+    i += 1;
+  }
+  sum
+}
