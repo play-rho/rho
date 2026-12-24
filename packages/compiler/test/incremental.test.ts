@@ -81,12 +81,12 @@ const SIDE_V2 = `pub fn moduleValue(x: i32) -> i32 { return x * 20; }
  * CLI's project law spells), and every compile names its own entry's path.
  * The caller removes the tree when the scenario ends.
  */
-function makeTree(chain: string, side: string = SIDE): { entry: string; opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> }; cleanup: () => void } {
+function makeTree(chain: string, side: string = SIDE, chainFile: string = "chain", root: string = ROOT): { entry: string; opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> }; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "rho-incremental-"));
-  writeFileSync(join(dir, "main.rho"), ROOT);
+  writeFileSync(join(dir, "main.rho"), root);
   const lib = join(dir, "lib");
   mkdirSync(lib);
-  writeFileSync(join(lib, "chain.rho"), chain);
+  writeFileSync(join(lib, `${chainFile}.rho`), chain);
   writeFileSync(join(lib, "side.rho"), side);
   const entry = join(dir, "main.rho");
   const opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> } = {
@@ -410,6 +410,44 @@ fn main() -> i32 {
       } finally {
         moved.cleanup();
       }
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
+  it("a module rename dirties the moved module and its importers (the place rides the file hash)", () => {
+    // The counterpart of the checkout-move pin above: a checkout move
+    // keeps every record because the PLACE strings (path relative to the
+    // root file's directory) survive it; renaming one module moves that
+    // module's place and the importer's import spelling, so both files'
+    // content hashes must move and both must re-fingerprint — never replay.
+    // The moved module's function text is byte-identical across the two
+    // builds: only the file identity and main's import moved.
+    const renamedRoot = `import "lib/chain2";
+import "lib/side";
+fn main() -> i32 {
+  let a = chain2.caller(3);
+  let b = side.moduleValue(4);
+  return a + b;
+}
+`;
+    const v1 = makeTree(CHAIN_V1);
+    const v2 = makeTree(CHAIN_V1, SIDE, "chain2", renamedRoot);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...v1.opts, reuse: cache });
+      const warm = compileOk({ ...v2.opts, reuse: cache });
+      assert.deepEqual(
+        [...(cache.last?.names.lowered ?? [])].sort(),
+        ["chain2.caller", "chain2.leaf", "main"],
+        "the renamed module's functions and main must re-lower; leaf's text did not change",
+      );
+      assert.ok((cache.last?.names.reused ?? []).includes("side.moduleValue"), "the untouched module must still replay");
+      assert.equal(cache.last?.stats.fingerprintsComputed, 3, `the rename must fingerprint the dirty files' functions only; computed ${cache.last?.stats.fingerprintsComputed}`);
+      const fresh = compileOk(v2.opts);
+      assert.ok(Buffer.from(warm).equals(Buffer.from(fresh)), "a stale replay of the old module's bodies must never happen");
     } finally {
       v1.cleanup();
       v2.cleanup();
