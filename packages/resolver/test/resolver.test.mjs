@@ -225,6 +225,36 @@ describe("route resolution", () => {
       assert.equal(resolved.readonly, true);
     }));
 
+  it("a workspace link onto a manifest-less tree keeps the root as its source root, off the link's spelling", () =>
+    inScratch((dir) => {
+      // The authored tree the link points at is a plain source tree: no
+      // rho.toml — the files are their own declaration.
+      const authored = join(dir, "packages", "plain");
+      put(authored, "unit.rho", "pub fn two() -> i32 { 2 }\n");
+      mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
+      symlinkSync(authored, join(dir, "app", "node_modules", "plain"), "dir");
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "plain",
+        route: "plain",
+        kind: "registry",
+        spelling: "package",
+        packageName: "plain",
+        version: "^1.0.0",
+      });
+      const authoredReal = realpathSync(authored).split("\\").join("/");
+      assert.equal(resolved.origin, "workspace");
+      assert.equal(resolved.canonicalRoot, authoredReal);
+      // The two laws compose: the manifest-less tree's root is its source
+      // root, and that root hangs off `root` — the link's spelling, the
+      // one the consuming host passes to the compiler — while the
+      // canonical root stays the identity the origin law compares against.
+      assert.equal(resolved.source, ".");
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/node_modules/plain`);
+      assert.equal(resolved.readonly, true);
+    }));
+
   it("a store link inside the node_modules tree stays registry material, not workspace", () =>
     inScratch((dir) => {
       // A pnpm-style layout: the package's bits sit in a store that is still

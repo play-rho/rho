@@ -124,6 +124,41 @@ describe("rho pack — the publication projection", () => {
       assert.equal(existsSync(join(dir, "elsewhere", "target")), false, "the build tree never rides the projection");
     }));
 
+  it("a named source root stages its whole tree, and the tarball carries rho.toml beside it (never src)", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(join(project, "rho"), { recursive: true });
+      put(project, "rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\nsource = "rho"\n');
+      put(project, "rho/main.rho", "pub fn one() -> i32 { 1 }\n");
+      put(project, "rho/util.rho", "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+      // A tree the manifest does not name: it must stay out of the
+      // projection entirely — a named root copies its own directory, and
+      // nothing beside it is swept in.
+      put(project, "src/decoy.rho", "pub fn decoy() -> i32 { 0 }\n");
+
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const staging = join(project, "target", "pack");
+      const doc = JSON.parse(readFileSync(join(staging, "package.json"), "utf8"));
+      assert.deepEqual(doc.files, ["rho.toml", "rho"]);
+      assert.deepEqual(readdirSync(staging).sort(), ["package.json", "rho", "rho.toml"], "the named root crossed whole, the sibling src stayed behind");
+      assert.equal(readFileSync(join(staging, "rho", "main.rho"), "utf8"), "pub fn one() -> i32 { 1 }\n");
+      assert.equal(readFileSync(join(staging, "rho", "util.rho"), "utf8"), "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+
+      // The published artifact: npm packs exactly the projected file list —
+      // the manifest and the named root's tree, no src anywhere in it.
+      const packed = spawnSync("npm", ["pack", "--pack-destination", dir], {
+        cwd: staging,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(dir, "npm-cache") },
+      });
+      assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
+      const listing = spawnSync("tar", ["-tzf", join(dir, "app-0.1.0.tgz")], { encoding: "utf8" });
+      assert.equal(listing.status, 0, listing.stderr);
+      const entries = listing.stdout.split("\n").filter((line) => line !== "").sort();
+      assert.deepEqual(entries, ["package/package.json", "package/rho.toml", "package/rho/main.rho", "package/rho/util.rho"]);
+    }));
+
   it("refuses ranges that disagree for one package mapped by several routes", () =>
     inScratch((dir) => {
       const project = join(dir, "app");
