@@ -4559,16 +4559,22 @@ export function generateGlue(
       `  // RhoError: the checked trap text under the shadow call stack, the`,
     );
     emit(`  // record's source offset resolved to its file:line:col in the at`);
-    emit(`  // field; an error the compiler did not instrument (kind 0, a`);
-    emit(`  // TypeError, an extern throw) passes through unwrapped.`);
+    emit(`  // field. The message carries the trace's frames under the trap`);
+    emit(`  // line — a consumer printing the error reads the whole render —`);
+    emit(`  // and the frames ride the structured stack beside it; an error`);
+    emit(`  // the compiler did not instrument (kind 0, a TypeError, an`);
+    emit(`  // extern throw) passes through unwrapped.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
     emit(`    const trap = __TRAP();`);
     emit(`    if (trap === null) return err;`);
+    emit(`    const trace = __TRACE();`);
     emit(
       `    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`,
     );
-    emit(`    throw new __rhoTrapError(what, __TRACE(), trap.at);`);
+    emit(
+      `    throw new __rhoTrapError(trace === undefined ? what : what + "\\n" + trace, trace, trap.at);`,
+    );
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(
