@@ -4,7 +4,7 @@ import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../a
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
 import { BOUNDARY_REGION_SIZE, DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
 import { EmitOptions, EmitReport, ReportDataBlock, ReportFunction } from "./options.js";
-import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
+import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_GC_DISPOSE_ONE, FN_RHO_RAW_ALLOC, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { WithUnwind } from "./fe-unwind.js";
@@ -12,7 +12,7 @@ import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENT
 import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_CONST, OP_I64_SHR_U, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
 import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_ENTRY_BYTES, CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES, CORE_TYPE_ID_BASE, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
-import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { BUMP_PATH_ORDS, RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
 import { COMPONENT_RUNTIME_SEEDS } from "./componentruntime.js";
@@ -1206,15 +1206,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // disposal tombstones the leak-report entry too, so the table keeps
     // counting exactly what `__rho_live_objects` counts.
     if (allocLogEmit && ord === FN_RHO_GC_DISPOSE_ONE) out.push(FN_RHO_ALLOCLOG_REMOVE);
-    // In trap OOM mode every body with a bump path (the two allocators, the
-    // drop-stack reservation, the trace-stack reservation and the alloc-log
-    // table's growth) reports through `__rho_trap`.
-    if (
-      oomEmit === "trap" &&
-      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH ||
-        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT || ord === FN_RHO_GC_PUSH ||
-        ord === FN_RHO_STATS_ALLOC)
-    ) {
+    // In trap OOM mode every body with a bump path (the shared
+    // `BUMP_PATH_ORDS` list) reports through `__rho_trap`; hook mode reports
+    // through the `rho.oom` import instead (see `wantsOom` below).
+    if (oomEmit === "trap" && BUMP_PATH_ORDS.includes(ord)) {
       out.push(FN_RHO_TRAP);
     }
     return out;
@@ -1269,14 +1264,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // quiet unit-main program imports nothing at all.
   const wantsProcExit =
     mainFunc !== undefined && (mainFunc.wasmRet === "i32" || mainFunc.wasmRet === "i64");
-  // The shadow-stack push counts as allocation-reachable too: its region
-  // grow is a bump path, and in hook mode it reports through the same
-  // `rho.oom` import the allocators use — a debug module whose only bump
-  // path is the trace region still needs the import (or the helper would
-  // reference a function index the module never imported).
-  const wantsOom =
-    oomEmit === "hook" &&
-    (called.has("rho_alloc") || called.has("rho_raw_alloc") || called.has("__rho_trace_push"));
+  // In hook OOM mode the `rho.oom` import joins the module exactly when some
+  // bump-path body is included (the shared `BUMP_PATH_ORDS` list — the same
+  // set trap mode's fixed-graph closure covers with `__rho_trap`): every one
+  // of those bodies calls the import from its refused-grow path, so an
+  // inclusion without the import would leave the body calling a function
+  // index the module never imported. A module with no bump path at all (no
+  // allocator, no stack or table or region reservation) imports nothing.
+  const wantsOom = oomEmit === "hook" && BUMP_PATH_ORDS.some((ord) => called.has(runtimeDefs[ord]![0]));
   // The import section's entries (the shapes live in threads.ts): the
   // fixed function imports, the externs, a threads build's shared memory last.
   const imports: WasmImport[] = [];

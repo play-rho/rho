@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile } from "../src/index.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { compile, compileProject } from "../src/index.js";
+import { scanBodyCalls } from "../src/wasm/scan.js";
+import { diskModuleResolver } from "./disk-module-resolver.js";
 
 /**
  * The wide-slot, borrowed-receiver, snapshot and text runtime helpers are
@@ -311,5 +315,144 @@ describe("emit: demanded runtime helpers materialize", () => {
       () => compile(source, { build: { initialPages: 1 } }),
       /initialPages 1 cannot hold this module's static data.*needs 2 pages/,
     );
+  });
+});
+
+/** The toolchain's real std tree, served through the module law's whole-tree answer. */
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const resolveStd = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/"));
+const STD_SCOPES = [
+  { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },
+  { dir: STD_ROOT, dependencies: [] },
+];
+
+/**
+ * The binary's function-index facts, read off the sections: how many
+ * functions the import section declares (the index space's head) and every
+ * defined function's raw body bytes (locals declaration included —
+ * `scanBodyCalls` reads it), in code-section order, which is the name
+ * section's order too.
+ */
+function moduleBodies(wasm: Uint8Array): { importedFuncs: number; bodies: Uint8Array[] } {
+  const readU32 = (b: Uint8Array, p: number): [number, number] => {
+    let r = 0;
+    let s = 0;
+    for (;;) {
+      const x = b[p++]!;
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  let p = 8;
+  let importedFuncs = 0;
+  const bodies: Uint8Array[] = [];
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const [size, payload] = readU32(wasm, p);
+    const sectionEnd = payload + size;
+    p = payload;
+    if (id === 2) {
+      // Import section: per entry two names, then the kind byte; kind 0x00
+      // is a function (its type index LEB follows), the other kinds carry
+      // no function index.
+      const [count, q1] = readU32(wasm, p);
+      let q = q1;
+      for (let i = 0; i < count; i++) {
+        const [nl, a] = readU32(wasm, q);
+        const [fl, c] = readU32(wasm, a + nl);
+        q = c + fl;
+        const kind = wasm[q++]!;
+        if (kind === 0x00) {
+          importedFuncs += 1;
+          const [, after] = readU32(wasm, q);
+          q = after;
+        } else if (kind === 0x01) {
+          q += 1; // the table's element type
+          const lim = wasm[q++]!;
+          if (lim === 0x01) q += 2; // min + max
+          else q += 1; // min
+        } else if (kind === 0x02) {
+          const lim = wasm[q++]!;
+          if (lim === 0x01) q += 2;
+          else q += 1;
+        } else if (kind === 0x03) {
+          q += 2; // valtype + mutability
+        } else if (kind === 0x04) {
+          q += 2; // attribute byte + type index (the tag)
+        }
+      }
+    } else if (id === 10) {
+      const [count, q1] = readU32(wasm, p);
+      let q = q1;
+      for (let i = 0; i < count; i++) {
+        const [size, start] = readU32(wasm, q);
+        bodies.push(wasm.slice(start, start + size));
+        q = start + size;
+      }
+    }
+    p = sectionEnd;
+  }
+  return { importedFuncs, bodies };
+}
+
+describe("emit: hook-mode OOM coverage reaches every included bump-path helper", () => {
+  // A string print drops the literal's borrow, so the text helper's edge
+  // pulls `rho_drop`, and `rho_drop` pulls the disposal walk's stack push —
+  // a bump-path body. The literal itself is static data, so no allocator
+  // rides in. The mode law: every included bump-path body's refused-grow
+  // path has its report target — hook mode answers it with the `rho.oom`
+  // import exactly as trap mode answers it with the `__rho_trap` edge — so
+  // the body never calls a function index the module does not carry.
+  it("a manifest project importing std compiles with the OOM hook on a bump-path body and no allocator", () => {
+    const project = compileProject(
+      `import "std/json";\n\nfn main() -> i32 {\n  println("hi");\n  0\n}\n`,
+      {
+        path: "/proj/src/main.rho",
+        resolve: resolveStd,
+        scopes: STD_SCOPES,
+        build: { oom: "hook" },
+      },
+    );
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+    );
+    const wasm = project.result.wasm!;
+    const names = funcNames(wasm);
+    // The inclusion shape under test: the walk's push is in, the allocator is not.
+    assert.ok(names.includes("__rho_drop_push"), `the drop-stack push expected: ${names.join(", ")}`);
+    assert.ok(!names.includes("rho_alloc"), "the literal print must not pull the allocator");
+    // The import section answers the push's report: rho.oom comes first.
+    const imports = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice())).map(
+      (i) => `${i.module}.${i.name}`,
+    );
+    assert.equal(imports[0], "rho.oom", `rho.oom must lead the import section: ${imports.join(", ")}`);
+    // Every call in the push's body names a function the module actually has.
+    // The name section names imports too, so the body slot is the absolute
+    // index minus the import count.
+    const { importedFuncs, bodies } = moduleBodies(wasm);
+    const pushBody = bodies[names.indexOf("__rho_drop_push") - importedFuncs]!;
+    const calls = scanBodyCalls(pushBody);
+    assert.ok(calls.length > 0, "the push body carries its refused-grow report call");
+    for (const target of calls) {
+      assert.ok(
+        target < importedFuncs + names.length,
+        `the push body calls #${target}, outside the module's ${importedFuncs + names.length} functions`,
+      );
+    }
+    // The trap-mode twin of the same shape stays import-free: the report is
+    // the `__rho_trap` edge instead, and the module binds with WASI alone.
+    const plain = compileProject(
+      `import "std/json";\n\nfn main() -> i32 {\n  println("hi");\n  0\n}\n`,
+      { path: "/proj/src/main.rho", resolve: resolveStd, scopes: STD_SCOPES },
+    );
+    assert.equal(plain.result.ok, true);
+    const plainImports = WebAssembly.Module.imports(new WebAssembly.Module(plain.result.wasm!.slice())).map(
+      (i) => `${i.module}.${i.name}`,
+    );
+    assert.ok(!plainImports.includes("rho.oom"), `trap mode imports no rho.oom: ${plainImports.join(", ")}`);
   });
 });

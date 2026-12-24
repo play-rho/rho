@@ -1,7 +1,7 @@
 // The fixed runtime's definition tables — signatures (runtimeDefs), the text/wide/borrow/inline-enum helper families, the call graph (RUNTIME_DEPS) and the fixed body list — held behind builders so emitWasm's table locals stay table locals.
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
-import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
+import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH, FN_RHO_DROP_PUSH, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH } from "./ordinals.js";
 import { emitAsyncPushBody, emitAsyncTakeBody } from "./asyncrt.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
@@ -1017,6 +1017,28 @@ export const STATS_EXPORT_NAMES: ReadonlyArray<string> = [
   "__rho_stats_high_water",
   "__rho_stats_pages",
   "__rho_stats_hist",
+];
+
+/**
+ * The fixed helpers whose bodies carry a bump path — an allocation grow that
+ * can be refused: the two allocators, the disposal walk's stack push, the
+ * debug trace stack's push, the alloc-log table's growth, the gc work stack's
+ * push and the stats region's first-call reservation. The refused-grow report
+ * travels with the OOM mode, and both spellings read this one list: in trap
+ * mode the report is `__rho_trap` (an inclusion edge the fixed graph closure
+ * adds for exactly these ordinals), in hook mode it is the imported
+ * `rho.oom` (the import joins the module whenever any of these helpers is
+ * included). One list, so a helper that gains a bump path joins both modes'
+ * coverage at once and neither mode can drift from the other.
+ */
+export const BUMP_PATH_ORDS: ReadonlyArray<number> = [
+  FN_RHO_ALLOC,
+  FN_RHO_RAW_ALLOC,
+  FN_RHO_DROP_PUSH,
+  FN_RHO_TRACE_PUSH,
+  FN_RHO_ALLOCLOG_PUT,
+  FN_RHO_GC_PUSH,
+  FN_RHO_STATS_ALLOC,
 ];
 
 export const RUNTIME_DEPS: number[][] = [
