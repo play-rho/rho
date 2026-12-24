@@ -1,8 +1,8 @@
 /// io — the byte-cursor objects: a `Reader` whose source is a `Bytes`, an
 /// `Array[byte]` or any pull function, and a `Writer` over a growable
 /// `Bytes`. Written in rho; the endian byte-twiddling stays in std/bytesio
-/// (one home per function), this unit adds the cursor the caller no longer
-/// carries. The module is PURE: no `extern` declaration, no host group —
+/// (one home per function), this unit adds the cursor the caller does not
+/// carry. The module is PURE: no `extern` declaration, no host group —
 /// a host stream enters through the reader's pull seam, and the host-facing
 /// host-facing sources enter through the trait seam: `overReader(r)` reads
 /// through any `std/io` `Reader` — the standard streams, a file, a

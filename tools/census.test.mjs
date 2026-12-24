@@ -25,9 +25,9 @@
  *
  * Scope: every `packages/<pkg>/src` and `packages/<pkg>/test`, the
  * packages' own `.rho` sources (`std/`, `packages/std`,
- * `packages/cli/rho-libs`, `packages/core`), `tools/`, `spec/`, `docs/`
- * and `lab/notes/` — text files only, `node_modules`/`dist`/`.rho-cache`
- * always skipped.
+ * `packages/rho-libs`, `packages/cli/rho-libs`, `packages/core`),
+ * `tools/`, `spec/`, `docs/` and `lab/notes/` — text files only,
+ * `node_modules`/`dist`/`.rho-cache` always skipped.
  */
 
 import { describe, it } from "node:test";
@@ -92,7 +92,7 @@ function scopeFiles() {
     if (!pkg.isDirectory()) continue;
     roots.push(join("packages", pkg.name, "src"));
     roots.push(join("packages", pkg.name, "test"));
-    if (pkg.name === "std" || pkg.name === "core") roots.push(join("packages", pkg.name));
+    if (pkg.name === "std" || pkg.name === "core" || pkg.name === "rho-libs") roots.push(join("packages", pkg.name));
     if (pkg.name === "cli") roots.push(join("packages", pkg.name, "rho-libs"));
   }
   const files = [];
