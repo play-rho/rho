@@ -183,10 +183,10 @@ Three facts the first runs surfaced, each one the guard law doing its job:
    at 30.50ms = 0.99x of the same bar and flagged nothing. The quiet
    run's full verdict: every judgable row across the four families sits
    at 0.88x-1.07x of its committed bar — 0 flags, exit 0.
-2. **Faster-than-bar rows are how landed levers show up, not noise.**
+2. **Faster-than-bar rows are how cures show up, not noise.**
    `rcborrow`'s structChurn@2M reads 0.03x of its bar (fresh 0.57ms vs
-   the committed on-side 20.95ms): that bar predates the
-   escape-promotion landing, and the shape it measured — a struct
+   the committed on-side 20.95ms): that bar predates escape promotion,
+   and the shape it measured — a struct
    rebuilt every iteration for 2M iterations — is exactly the shape the
    pass dissolves. The tool only flags slower-than-bar, so a bar left
    behind by a later lever reads as a wide green band; the notes of the
