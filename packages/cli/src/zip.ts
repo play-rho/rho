@@ -18,14 +18,32 @@ export interface ZipEntry {
   data: Uint8Array;
 }
 
+/**
+ * The CRC-32 (IEEE 802.3) lookup table: `table[n]` is the CRC of the byte
+ * `n` through the polynomial 0xedb88320, computed once at module init so a
+ * data byte costs one table index and one shift instead of the bit loop's
+ * eight shift/xor iterations. The table arithmetic is the bit loop unrolled
+ * by construction — every entry is the same recurrence the per-byte loop
+ * ran — so the checksum is unchanged, byte for byte (pinned by the archive
+ * tests' determinism rows).
+ */
+const CRC32_TABLE = /* @__PURE__ */ (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let bit = 0; bit < 8; bit++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c;
+  }
+  return table;
+})();
+
 /** CRC-32 (IEEE 802.3), the checksum ZIP local headers carry. */
 function crc32(data: Uint8Array): number {
   let crc = 0xffffffff;
   for (let i = 0; i < data.length; i++) {
-    crc ^= data[i]!;
-    for (let bit = 0; bit < 8; bit++) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
+    crc = CRC32_TABLE[(crc ^ data[i]!) & 0xff]! ^ (crc >>> 8);
   }
   return (crc ^ 0xffffffff) >>> 0;
 }
