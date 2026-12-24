@@ -184,8 +184,10 @@ export class DapServer {
             : lines;
         this.pendingLines = entries.map((entry) => (typeof entry === "number" ? entry : entry.line));
         // Breakpoints can be (re)set before or during a pause; the live
-        // set applies at the next resume. Before configurationDone the
-        // pending set is what start() arms.
+        // set applies at the next resume. A set that lands after launch
+        // (the client's configuration phase) is what start() arms — a set
+        // before launch resolves against no compiled section, every line
+        // answers unverified, and the client re-sends after launch.
         const resolved = this.session.setBreakpoints(entries);
         return this.respond(request, true, {
           breakpoints: resolved.map((bp) => this.breakpointBody(bp)),
@@ -285,6 +287,10 @@ export class DapServer {
       case "disconnect":
       case "terminate": {
         this.session.dispose();
+        // Terminate is the adapter's own kill: the client that asked for it
+        // waits for the terminated event to learn the debuggee is gone (a
+        // disconnect needs no such event — the client drove the end itself).
+        if (request.command === "terminate") this.event("terminated", {});
         return this.respond(request, true, {});
       }
       default:

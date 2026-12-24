@@ -358,6 +358,11 @@ export class DebugSession {
     this.section = undefined;
     this.runner = undefined;
     this.compiledWasm = undefined;
+    // One session debugs one program: the armed (frame, stmt) pairs and the
+    // condition texts of a program this session replaced spell the OLD
+    // module's sites and must never carry into the new one.
+    this.breakpoints.clear();
+    this.conditions.clear();
     const section = readDebugSection(wasm);
     if (section === undefined || section.frames.length === 0) {
       // A program with no statement boundaries has nothing to stop at: it

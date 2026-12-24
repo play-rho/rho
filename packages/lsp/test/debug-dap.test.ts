@@ -1,10 +1,16 @@
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { compile, type Diagnostic } from "@play-rho/compiler";
 import { DapServer, type DapEvent, type DapMessage, type DapRequest, type DapResponse } from "../src/debug/dap.js";
 import { DebugSession } from "../src/debug/session.js";
 import { offsetToPosition } from "../src/debug/section.js";
 import { WorkerRunner } from "../src/debug/runner.js";
+import { startDapServer } from "../src/debug/main.js";
 
 /**
  * The DAP adapter's protocol law, driven the way VS Code drives it — a
@@ -36,26 +42,36 @@ function formatDiagnostics(diagnostics: Diagnostic[], source: string): string {
     .join("\n");
 }
 
+/** Every stub's session lands here so a test that fails mid-flow cannot
+ * leave a parked debuggee worker holding the process open. */
+const liveSessions: DebugSession[] = [];
+
 /** A DAP client stub: sends requests, collects everything that arrives. */
 class DapClientStub {
   readonly messages: DapMessage[] = [];
   private seq = 100;
   private readonly waiters: ((msg: DapMessage) => void)[] = [];
+  readonly session: DebugSession;
+  readonly server: DapServer;
 
-  readonly server = new DapServer(new DebugSession(() => new WorkerRunner(), {
-    compile: (source, path) => {
-      const compiled = compile(source, {
-        ...(path !== undefined ? { path } : {}),
-        build: { debug: "full" },
-      });
-      return compiled.ok && compiled.wasm !== undefined
-        ? { ok: true, wasm: compiled.wasm }
-        : { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
-    },
-  }), (msg) => {
-    this.messages.push(msg);
-    for (const waiter of [...this.waiters]) waiter(msg);
-  }, {});
+  constructor(opts: { readFile?: (path: string) => Promise<string> } = {}) {
+    this.session = new DebugSession(() => new WorkerRunner(), {
+      compile: (source, path) => {
+        const compiled = compile(source, {
+          ...(path !== undefined ? { path } : {}),
+          build: { debug: "full" },
+        });
+        return compiled.ok && compiled.wasm !== undefined
+          ? { ok: true, wasm: compiled.wasm }
+          : { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
+      },
+    });
+    this.server = new DapServer(this.session, (msg) => {
+      this.messages.push(msg);
+      for (const waiter of [...this.waiters]) waiter(msg);
+    }, opts);
+    liveSessions.push(this.session);
+  }
 
   request(command: string, args?: Record<string, unknown>): Promise<DapResponse> {
     const request: DapRequest = { seq: this.seq++, type: "request", command, ...(args !== undefined ? { arguments: args } : {}) };
@@ -128,6 +144,58 @@ const LOOP_PROGRAM = `fn main() -> i32 {
   total
 }`;
 
+const SHAPES_PROGRAM = `enum Shape {
+  Dot,
+  Line(i32, i32),
+}
+struct Order {
+  id: i32,
+  cents: i32,
+}
+fn main() -> i32 {
+  let n: i32 = 42;
+  let big: i64 = 7;
+  let f: f64 = 1.5;
+  let flag: bool = true;
+  let c: char = 'x';
+  let s: string = "hi";
+  let mut a: Array[i32] = Array.new();
+  a.push(1);
+  a.push(2);
+  let m: Map[string, i32] = { "k": 5 };
+  let sh: Shape = Shape.Line(3, 4);
+  let o: Order = Order { id: 7, cents: 2000 };
+  let t: (i32, string) = (1, "two");
+  println("mark");
+  n + big as i32 + f as i32 + a.len() + m.len() + o.id + o.cents
+}`;
+
+const TRAP_PROGRAM = `fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  a.push(0);
+  let i = 99;
+  a[i]
+}`;
+
+const NEG_EXIT_PROGRAM = `fn main() -> i32 {
+  println("bye");
+  return -1;
+}`;
+
+const STDERR_PROGRAM = `fn main() -> i32 {
+  println("to stdout");
+  eprintln("to stderr");
+  0
+}`;
+
+const LONG_PROGRAM = `fn main() -> i32 {
+  let mut i = 0;
+  while i < 1000000 {
+    i += 1;
+  }
+  i
+}`;
+
 /** The 1-based line of the first occurrence of a source fragment. */
 function lineOf(source: string, fragment: string): number {
   const idx = source.indexOf(fragment);
@@ -148,6 +216,10 @@ async function localsSorted(client: DapClientStub): Promise<[string, string][]> 
 }
 
 describe("the rho-dap adapter over a DAP client stub", () => {
+  afterEach(() => {
+    for (const session of liveSessions.splice(0)) session.dispose();
+  });
+
   it("stops at a breakpoint, shows locals, steps, evaluates, and finishes", async () => {
     const client = new DapClientStub();
     const init = await client.request("initialize", { adapterID: "rho" });
@@ -499,5 +571,494 @@ fn main() -> i32 {
     await client3.waitEvent("exited");
     assert.equal(client3.events("stopped").length, 1);
     await client3.request("disconnect", {});
+  });
+
+  it("refuses a launch without a program or source, a readerless program launch, and a missing program file, and keeps serving", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const noArgs = await client.request("launch", {});
+    assert.equal(noArgs.success, false);
+    assert.match(noArgs.message ?? "", /launch needs 'program' or 'source'/);
+    const noReader = await client.request("launch", { program: "app.rho" });
+    assert.equal(noReader.success, false);
+    assert.match(noReader.message ?? "", /needs a file reader/);
+
+    // A launch by program through the real reader: the missing file turns
+    // into the failed response (the read's error text names the path), the
+    // request never hangs.
+    const disk = new DapClientStub({ readFile: async (p) => readFileSync(p, "utf8") });
+    await disk.request("initialize", {});
+    const missing = await disk.request("launch", { program: "/nonexistent-dir-for-dap/app.rho" });
+    assert.equal(missing.success, false);
+    assert.match(missing.message ?? "", /app\.rho/);
+    // The server is unharmed: the next requests are answered, and a good
+    // launch still starts a run.
+    const after = await disk.request("threads", {});
+    assert.equal(after.success, true);
+    const launch = await disk.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(launch.success, true);
+    await disk.request("disconnect", {});
+  });
+
+  it("launches by program path: the frame's source names the file and carries the path", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "rho-dap-"));
+    const program = join(dir, "launch.rho");
+    await writeFile(program, LOOP_PROGRAM, "utf8");
+    try {
+      const client = new DapClientStub({ readFile: async (p) => readFileSync(p, "utf8") });
+      await client.request("initialize", {});
+      const launch = await client.request("launch", { program });
+      assert.equal(launch.success, true, `launch: ${launch.message ?? ""}`);
+      const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+      await client.request("setBreakpoints", { lines: [bpLine] });
+      await client.request("configurationDone");
+      await client.waitEvent("stopped");
+      const trace = await client.request("stackTrace", { threadId: 1 });
+      const frame = (trace.body as { stackFrames: { source: { name?: string; path?: string; sourceReference: number } }[] }).stackFrames[0]!;
+      assert.equal(frame.source.name, "launch.rho", "the source name is the path's basename");
+      assert.equal(frame.source.path, program);
+      assert.equal(frame.source.sourceReference, 0);
+      await client.request("disconnect", {});
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("names the source program.rho and drops the path field when the launch carries no path", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const launch = await client.request("launch", { source: LOOP_PROGRAM });
+    assert.equal(launch.success, true);
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    await client.request("setBreakpoints", { lines: [bpLine] });
+    await client.request("configurationDone");
+    await client.waitEvent("stopped");
+    const trace = await client.request("stackTrace", { threadId: 1 });
+    const frame = (trace.body as { stackFrames: { source: { name?: string; path?: string } }[] }).stackFrames[0]!;
+    assert.equal(frame.source.name, "program.rho");
+    assert.equal(frame.source.path, undefined);
+    await client.request("disconnect", {});
+  });
+
+  it("stops on entry at main's first statement, before any of it runs", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const launch = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho", stopOnEntry: true });
+    assert.equal(launch.success, true);
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    await client.request("setBreakpoints", { lines: [bpLine] });
+    await client.request("configurationDone");
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "the entry stop fires");
+    assert.equal((stopped!.body as { reason: string }).reason, "breakpoint");
+    assert.equal((stopped!.body as { description: string }).description, "paused at main");
+    assert.equal((stopped!.body as { allThreadsStopped: boolean }).allThreadsStopped, true);
+    const trace = await client.request("stackTrace", { threadId: 1 });
+    const frame = (trace.body as { stackFrames: { line: number; column: number }[] }).stackFrames[0]!;
+    // Main's first statement site is `let mut total = 0;`, whose head sits
+    // at column 3.
+    assert.equal(frame.line, lineOf(LOOP_PROGRAM, "let mut total = 0;"));
+    assert.equal(frame.column, 3);
+    // The boundary precedes the statement: nothing is live yet.
+    assert.deepEqual(await localsSorted(client), []);
+    // The resume lands on the armed breakpoint — which fires at EVERY loop
+    // iteration — and the last continue finishes the run.
+    await client.request("continue", { threadId: 1 });
+    const firstBreak = await client.waitEventCount("stopped", 2);
+    assert.ok(firstBreak !== undefined, "the breakpoint fires after the entry stop");
+    assert.deepEqual(await localsSorted(client), [
+      ["i", "0"],
+      ["total", "0"],
+    ]);
+    await client.request("continue", { threadId: 1 });
+    const secondBreak = await client.waitEventCount("stopped", 3);
+    assert.ok(secondBreak !== undefined, "the breakpoint fires on the second iteration");
+    assert.deepEqual(await localsSorted(client), [
+      ["i", "1"],
+      ["total", "0"],
+    ]);
+    await client.request("continue", { threadId: 1 });
+    const thirdBreak = await client.waitEventCount("stopped", 4);
+    assert.ok(thirdBreak !== undefined, "the breakpoint fires on the third iteration");
+    assert.deepEqual(await localsSorted(client), [
+      ["i", "2"],
+      ["total", "10"],
+    ]);
+    await client.request("continue", { threadId: 1 });
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined);
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 30);
+    await client.request("disconnect", {});
+  });
+
+  it("answers threads everywhere, keeps stackTrace empty without a stop, and refuses frame work while nothing is paused", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    // Before any launch: one main thread, no frames, no paused-frame work.
+    const threads = await client.request("threads", {});
+    assert.deepEqual(threads.body, { threads: [{ id: 1, name: "main" }] });
+    const trace = await client.request("stackTrace", { threadId: 1 });
+    assert.deepEqual(trace.body, { stackFrames: [], totalFrames: 0 });
+    const scopes = await client.request("scopes", { frameId: 0 });
+    assert.equal(scopes.success, false);
+    assert.match(scopes.message ?? "", /no paused frame/);
+    const cont = await client.request("continue", { threadId: 1 });
+    assert.equal(cont.success, false);
+    assert.match(cont.message ?? "", /cannot continue/);
+    const step = await client.request("next", { threadId: 1 });
+    assert.equal(step.success, false);
+    assert.match(step.message ?? "", /cannot next/);
+    const evalNoFrame = await client.request("evaluate", { expression: "x" });
+    assert.equal(evalNoFrame.success, false);
+    assert.match(evalNoFrame.message ?? "", /needs a paused frame/);
+
+    // Run a program to exit with no breakpoints: the same laws hold after
+    // the run, and the refusal names the exit.
+    await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined);
+    const threadsAfter = await client.request("threads", {});
+    assert.deepEqual(threadsAfter.body, { threads: [{ id: 1, name: "main" }] });
+    const traceAfter = await client.request("stackTrace", { threadId: 1 });
+    assert.deepEqual(traceAfter.body, { stackFrames: [], totalFrames: 0 });
+    const contAfter = await client.request("continue", { threadId: 1 });
+    assert.equal(contAfter.success, false);
+    assert.match(contAfter.message ?? "", /running or exited/);
+    // The exception-breakpoint upload is a no-op success.
+    const exc = await client.request("setExceptionBreakpoints", { filters: ["all"] });
+    assert.equal(exc.success, true);
+    assert.deepEqual(exc.body, { breakpoints: [] });
+    await client.request("disconnect", {});
+  });
+
+  it("answers unverified for a breakpoint set before launch; the re-sent set is what arms", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    // Before any launch there is no compiled section: every line answers
+    // unverified and arms nothing — the client re-sends after launch.
+    const early = await client.request("setBreakpoints", { lines: [bpLine, 9999] });
+    assert.equal(early.success, true);
+    const earlyBody = early.body as { breakpoints: { verified: boolean; line: number }[] };
+    assert.deepEqual(
+      earlyBody.breakpoints.map((b) => [b.verified, b.line]),
+      [[false, bpLine], [false, 9999]],
+    );
+    assert.equal(client.server.pendingBreakpointLines.length, 2);
+    assert.equal(client.server.isRunning, false);
+
+    const launch = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(launch.success, true);
+    assert.equal(client.server.isRunning, false, "launch alone does not run the debuggee");
+    const again = await client.request("setBreakpoints", { lines: [bpLine] });
+    const againBody = again.body as { breakpoints: { verified: boolean; line: number }[] };
+    assert.deepEqual([againBody.breakpoints[0]!.verified, againBody.breakpoints[0]!.line], [true, bpLine]);
+    await client.request("configurationDone");
+    assert.equal(client.server.isRunning, true);
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "the re-sent breakpoint arms and fires");
+
+    // An upload with neither field clears the set: the run finishes with
+    // no further stop.
+    const cleared = await client.request("setBreakpoints", {});
+    assert.equal(cleared.success, true);
+    assert.deepEqual(cleared.body, { breakpoints: [] });
+    assert.equal(client.server.pendingBreakpointLines.length, 0);
+    await client.request("continue", { threadId: 1 });
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined);
+    assert.equal(client.events("stopped").length, 1);
+    await client.request("disconnect", {});
+  });
+
+  it("renders every spilled shape: scalars plain, strings and chars quoted, collections and structs summarized", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    const launch = await client.request("launch", { source: SHAPES_PROGRAM, path: "shapes.rho" });
+    assert.equal(launch.success, true, `launch: ${launch.message ?? ""}`);
+    const bpLine = lineOf(SHAPES_PROGRAM, 'println("mark");');
+    const bps = await client.request("setBreakpoints", { lines: [bpLine] });
+    assert.equal((bps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
+    await client.request("configurationDone");
+    await client.waitEvent("stopped");
+
+    const scopes = await client.request("scopes", { frameId: 0 });
+    const ref = (scopes.body as { scopes: { variablesReference: number }[] }).scopes[0]!.variablesReference;
+    const vars = await client.request("variables", { variablesReference: ref });
+    const variables = (vars.body as { variables: { name: string; value: string; variablesReference: number }[] }).variables;
+    const byName = new Map(variables.map((v) => [v.name, v]));
+    // The spill's order is the panel's order (declaration order here).
+    assert.deepEqual(variables.map((v) => v.name), ["n", "big", "f", "flag", "c", "s", "a", "m", "o", "t"]);
+    // Scalars read plain, an i64 carries its suffix, a float round-trips,
+    // a bool spells true/false.
+    assert.equal(byName.get("n")!.value, "42");
+    assert.equal(byName.get("big")!.value, "7i64");
+    assert.equal(byName.get("f")!.value, "1.5");
+    assert.equal(byName.get("flag")!.value, "true");
+    // Chars and strings render JSON-quoted.
+    assert.equal(byName.get("c")!.value, '"x"');
+    assert.equal(byName.get("s")!.value, '"hi"');
+    // Collections, structs and tuples summarize as `<type> @<address>`:
+    // the section carries no field layouts, so there is nothing to expand.
+    assert.match(byName.get("a")!.value, /^Array\[i32\] @[0-9]+$/);
+    assert.match(byName.get("m")!.value, /^Map\[string, i32\] @[0-9]+$/);
+    assert.match(byName.get("o")!.value, /^Order @[0-9]+$/);
+    assert.match(byName.get("t")!.value, /^\(i32, string\) @[0-9]+$/);
+    for (const v of variables) assert.equal(v.variablesReference, 0, `${v.name} is a leaf`);
+    // An enum-typed local is not spilled at all: the panel cannot show it.
+    assert.equal(byName.has("sh"), false);
+
+    // Evaluate agrees with the panel for the shapes it answers, trims the
+    // expression, and refuses anything that is not a bare visible name.
+    const evalString = await client.request("evaluate", { frameId: 0, expression: "s" });
+    assert.equal((evalString.body as { result: string }).result, '"hi"');
+    const evalI64 = await client.request("evaluate", { frameId: 0, expression: "big" });
+    assert.equal((evalI64.body as { result: string }).result, "7i64");
+    const evalBool = await client.request("evaluate", { frameId: 0, expression: "flag" });
+    assert.equal((evalBool.body as { result: string }).result, "true");
+    const evalCollection = await client.request("evaluate", { frameId: 0, expression: "a" });
+    assert.match((evalCollection.body as { result: string }).result, /^Array\[i32\] @[0-9]+$/);
+    const evalExpr = await client.request("evaluate", { frameId: 0, expression: "n + 1" });
+    assert.equal(evalExpr.success, false);
+    assert.match(evalExpr.message ?? "", /does not resolve/);
+    const evalTrimmed = await client.request("evaluate", { frameId: 0, expression: "  n  " });
+    assert.equal((evalTrimmed.body as { result: string }).result, "42");
+    await client.request("disconnect", {});
+  });
+
+  it("a trapping run exits without a stop, and the frames are gone afterwards", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const launch = await client.request("launch", { source: TRAP_PROGRAM, path: "trap.rho" });
+    assert.equal(launch.success, true);
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the trap surfaces as the exit pair");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 1);
+    assert.equal(client.events("stopped").length, 0, "a trap is not a stop: no stopped event");
+    const terminated = await client.waitEvent("terminated");
+    assert.ok(terminated !== undefined);
+    const trace = await client.request("stackTrace", { threadId: 1 });
+    assert.deepEqual(trace.body, { stackFrames: [], totalFrames: 0 });
+    await client.request("disconnect", {});
+  });
+
+  it("main's negative return wraps into the exit code's low byte", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.request("launch", { source: NEG_EXIT_PROGRAM, path: "neg.rho" });
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined);
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 255);
+    const terminated = await client.waitEvent("terminated");
+    assert.ok(terminated !== undefined);
+    await client.request("disconnect", {});
+  });
+
+  it("output events carry both print channels under the stdout category, and all precede the exit pair", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.request("launch", { source: STDERR_PROGRAM, path: "fd.rho" });
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined);
+    const terminated = await client.waitEvent("terminated");
+    assert.ok(terminated !== undefined);
+    // The adapter's single output channel carries stdout and stderr alike,
+    // every event under the stdout category.
+    const outputs = client.events("output");
+    assert.ok(outputs.length >= 4, `both writes arrived: ${outputs.length}`);
+    for (const o of outputs) assert.equal((o.body as { category: string }).category, "stdout");
+    const text = outputs.map((o) => (o.body as { output: string }).output).join("");
+    assert.equal(text, "to stdout\nto stderr\n");
+    // Ordering: every output precedes the exited event, exited precedes
+    // terminated.
+    const kinds = client.messages.map((m) => (m.type === "event" ? `event:${m.event}` : m.type));
+    const lastOutput = kinds.lastIndexOf("event:output");
+    const exitedAt = kinds.indexOf("event:exited");
+    const terminatedAt = kinds.indexOf("event:terminated");
+    assert.ok(lastOutput !== -1 && lastOutput < exitedAt, "the output completes before the exit");
+    assert.ok(exitedAt < terminatedAt, "exited precedes terminated");
+    await client.request("disconnect", {});
+  });
+
+  it("sequences every outgoing message and answers initialize before the initialized event", async () => {
+    const client = new DapClientStub();
+    const init = await client.request("initialize", { adapterID: "rho" });
+    // The response lands first; the initialized event follows it.
+    assert.equal(client.messages[0]!.type, "response");
+    assert.equal((client.messages[0] as DapResponse).request_seq, init.request_seq);
+    assert.equal((client.messages[0] as DapResponse).command, "initialize");
+    assert.equal(client.messages[1]!.type, "event");
+    assert.equal((client.messages[1] as DapEvent).event, "initialized");
+    // Across a whole session every outgoing message carries the next
+    // sequence number.
+    await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    await client.request("setBreakpoints", { lines: [2] });
+    await client.request("configurationDone");
+    await client.waitEvent("stopped");
+    await client.request("disconnect", {});
+    let expected = 1;
+    for (const msg of client.messages) {
+      assert.equal(msg.seq, expected, "sequence numbers increase by one");
+      expected += 1;
+    }
+  });
+
+  it("configurationDone before a launch answers success and starts nothing until the one after the launch", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const early = await client.request("configurationDone");
+    assert.equal(early.success, true);
+    const launch = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(launch.success, true);
+    // Nothing runs: the start waits for the configurationDone that follows
+    // the launch.
+    assert.equal(client.events("exited").length, 0);
+    assert.equal(client.events("stopped").length, 0);
+    const started = await client.request("configurationDone");
+    assert.equal(started.success, true);
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the configurationDone after the launch starts the run");
+    await client.request("disconnect", {});
+  });
+
+  it("a relaunch runs free of the previous run's breakpoints", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    const launch = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(launch.success, true);
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    await client.request("setBreakpoints", { lines: [bpLine] });
+    await client.request("configurationDone");
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "the first run stops at the breakpoint");
+    // The client launches the same program again without re-sending
+    // breakpoints: the rerun inherits nothing from the run it replaced.
+    const relaunch = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(relaunch.success, true);
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the rerun exits clean");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 30);
+    assert.equal(client.events("stopped").length, 1, "the rerun never stops: no breakpoint carried over");
+    await client.request("disconnect", {});
+  });
+
+  it("disconnect mid-run tears the debuggee down and keeps the server serving; terminate signals the death", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const launch = await client.request("launch", { source: LONG_PROGRAM, path: "long.rho" });
+    assert.equal(launch.success, true);
+    await client.request("configurationDone");
+    // The run is live: the disconnect kills the debuggee where it stands.
+    const off = await client.request("disconnect", {});
+    assert.equal(off.success, true);
+    const after = await client.request("threads", {});
+    assert.equal(after.success, true, "the server answers past the disconnect");
+    const again = await client.request("disconnect", {});
+    assert.equal(again.success, true, "a second disconnect is a no-op success");
+
+    // Terminate is the same teardown plus the terminated event the client
+    // waits for.
+    const client2 = new DapClientStub();
+    await client2.request("initialize", {});
+    await client2.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    await client2.request("setBreakpoints", { lines: [bpLine] });
+    await client2.request("configurationDone");
+    await client2.waitEvent("stopped");
+    assert.equal(client2.events("terminated").length, 0);
+    const term = await client2.request("terminate", {});
+    assert.equal(term.success, true);
+    const terminated = await client2.waitEvent("terminated");
+    assert.ok(terminated !== undefined, "terminate reports the debuggee's death");
+    const cont = await client2.request("continue", { threadId: 1 });
+    assert.equal(cont.success, false, "nothing resumes after the teardown");
+    await client2.request("disconnect", {});
+  });
+
+  it("answers malformed requests with failures or empty successes and keeps serving", async () => {
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    // A garbage variablesReference answers an empty success, not an error.
+    const vars = await client.request("variables", { variablesReference: "garbage" });
+    assert.equal(vars.success, true);
+    assert.deepEqual(vars.body, { variables: [] });
+    // An evaluate without an expression is still an evaluate: the
+    // paused-frame guard answers before the expression ever resolves.
+    const evalEmpty = await client.request("evaluate", {});
+    assert.equal(evalEmpty.success, false);
+    assert.match(evalEmpty.message ?? "", /needs a paused frame/);
+    // A scopes request without a frame id is refused like any other
+    // no-paused-frame ask.
+    const scopes = await client.request("scopes", {});
+    assert.equal(scopes.success, false);
+    // The server is unharmed: a full session still runs to a stop.
+    await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    const bpLine = lineOf(LOOP_PROGRAM, "total += i * 10;");
+    await client.request("setBreakpoints", { lines: [bpLine] });
+    await client.request("configurationDone");
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "the session works after the malformed traffic");
+    await client.request("disconnect", {});
+  });
+});
+
+describe("the rho-dap stdio framing", () => {
+  it("frames responses with Content-Length, skips a garbage body, and keeps serving", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const done = new Promise<void>((resolve) => startDapServer(input, output, resolve));
+    const send = (body: string): void => {
+      input.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    };
+    send(JSON.stringify({ seq: 0, type: "request", command: "initialize", arguments: { adapterID: "rho" } }));
+    // A framed message whose JSON does not parse is skipped: no response,
+    // no crash. The next request arrives split across two writes (header
+    // and body) and must still be reassembled and answered.
+    const garbage = '{"broken":oup';
+    input.write(`Content-Length: ${Buffer.byteLength(garbage)}\r\n\r\n${garbage}`);
+    input.write(`Content-Length: ${Buffer.byteLength('{"seq":1,"type":"request","command":"threads"}')}\r\n\r\n`);
+    input.write('{"seq":1,"type":"request","command":"threads"}');
+
+    // Walk the outgoing frames back until the threads response arrives;
+    // the walk itself is the Content-Length check (a wrong length would
+    // desync the parse).
+    const frames: Record<string, unknown>[] = [];
+    const deadline = Date.now() + 10000;
+    for (;;) {
+      let buf = Buffer.concat(chunks);
+      const parsed: Record<string, unknown>[] = [];
+      for (;;) {
+        const head = buf.indexOf("\r\n\r\n");
+        if (head === -1) break;
+        const header = buf.subarray(0, head).toString("utf8");
+        const length = Number(/Content-Length: (\d+)/.exec(header)?.[1]);
+        if (!Number.isInteger(length) || head + 4 + length > buf.length) break;
+        parsed.push(JSON.parse(buf.subarray(head + 4, head + 4 + length).toString("utf8")) as Record<string, unknown>);
+        buf = buf.subarray(head + 4 + length);
+      }
+      frames.length = 0;
+      frames.push(...parsed);
+      if (frames.some((f) => f.type === "response" && f.command === "threads")) break;
+      if (Date.now() > deadline) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.ok(frames.length >= 2, "the initialize pair and the threads response all arrived framed");
+    assert.equal(frames[0]!.type, "response");
+    assert.equal((frames[0] as { command: string }).command, "initialize");
+    assert.equal(frames[1]!.type, "event");
+    assert.equal((frames[1] as { event: string }).event, "initialized");
+    const threads = frames.find((f) => f.type === "response" && f.command === "threads");
+    assert.ok(threads !== undefined, "the request after the garbage body is answered");
+    input.end();
+    await done;
   });
 });
