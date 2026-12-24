@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64",
+    "cores": 12,
+    "load_1m_start": 80.2,
+    "load_1m_end": 80.2
+  },
+  "method": "One textDocument/references request over N candidate importers is run on fresh real servers (worker analysis on) per interleaved round; the heap the request retains around a gc pair is the candidate-check memo's mass, and the request's wall pairs with the other leg's. Legs: master's whole server (handlers, analysis job, worker — git show, transpiled beside the built dist with the old handlers' imports re-pointed at the old files) against the built server. Fixture: lib.rho declares the target fn, main.rho is open, 8 sibling importers use it, and every file imports the five std units, so each candidate's project check loads the 31-file std closure. The fingerprint check pins the legs to identical reference lists before and during the measurement; medians over the interleaved rounds are the numbers, absolute walls under load are floors.",
+  "fixture": "tmp project: lib.rho + main.rho (open) + 8 importers, each importing lib + std/json",
+  "importer_count": 8,
+  "references_count": 11,
+  "retained_old_bytes": 84627428,
+  "retained_new_bytes": 84448064,
+  "retained_delta_pct": -0.21,
+  "memo_old_bytes": 50909911,
+  "memo_new_bytes": 41726097,
+  "memo_delta_pct": -18.04,
+  "wall_old_median_ms": 593.4,
+  "wall_new_median_ms": 757.4,
+  "wall_median_pair_ratio": 1.001,
+  "retained_samples_old": [
+    86239544,
+    85031544,
+    82794936,
+    84223312
+  ],
+  "retained_samples_new": [
+    84478288,
+    84460608,
+    84435520,
+    84409792
+  ],
+  "memo_samples_old": [
+    50909656,
+    50909920,
+    50909902,
+    50909934
+  ],
+  "memo_samples_new": [
+    41726094,
+    41726066,
+    41726100,
+    41726112
+  ],
+  "wall_samples_old_ms": [
+    576.6,
+    588.7,
+    598,
+    1190.9
+  ],
+  "wall_samples_new_ms": [
+    582.6,
+    584.3,
+    930.5,
+    974.7
+  ],
+  "verdict": "a references walk over 8 importers (each candidate's check loading the 31-file std closure) retains the walks' rows — the module list and the query-surface tables — instead of the whole ProjectCheck: the memo's own mass falls 50909911 -> 41726097 bytes (-18.04%, 10 entries: the composite source string, the root file's second unshifted parse and the lowering-only tables leave, per entry, roughly the closure's text), and the gc'd heap delta around the request moves 84627428 -> 84448064 bytes under this session's load (samples recorded; the load swings that number by more than the composite mass, which is why the memo's own bytes are the verdict). The retained mass that remains is the walk's own read-set: the merged program's AST and the node-keyed tables the reverse resolution consults — the premise that a reverse walk reads only paths and span rows does not hold for the fn/const/struct/enum shapes, whose candidate document resolves every occurrence through those tables. The request's wall moves to 1.001x the old (median paired ratio, 593.4 -> 757.4 ms)."
+}

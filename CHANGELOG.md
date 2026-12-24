@@ -1986,6 +1986,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the LSP's worker universe lives across its jobs and every analysis
+  state is cut to the query surface** — the worker dispatch re-cloned
+  the whole project file universe per attempt (the initial post and
+  every `need` round), and the ok answer carried the full
+  checker tables plus a second copy of every imported diagnostic
+  group's source. The universe now lives in the worker thread for its
+  life: the server keeps a mirror of what the thread holds, revalidates
+  the live set per dispatch (every path an open document's last check
+  served, through the overlay and the mtime-keyed read cache — the
+  same walk the memo gate runs), and posts only the delta — moved
+  buffers, moved disk files, need-round fills, and the paths no open
+  document serves anymore. The freshness law is unchanged: text
+  reaches the worker only through a read the server validated at post
+  time, and a fresh thread repopulates through the existing need loop.
+  The analysis job's returned state keeps exactly the tables the
+  editor queries read (name-keyed and node-keyed resolutions, flow,
+  context) and drops the lowering-only tables in inline and worker
+  mode alike. Over a 31-file root importing five std units the
+  per-keystroke outbound clone falls 919 KiB -> 3 KiB (a cold thread's
+  one-time first dispatch posts the whole live set once), the inbound
+  answer sheds its generator tables, and the full round's wall moves
+  to 1.005x the old (median paired ratio; the analysis dominates) —
+  the record `lab/results/lsp-worker-universe.json`.
+
+- **the references walk's candidate memo retains the rows the walks
+  read, not the whole check** — the reverse walk (references, rename,
+  call hierarchy's disk documents) memoized each candidate importer's
+  full `ProjectCheck`: the composite source string, the root file's
+  second unshifted parse, and every checker table. The memo now
+  retains the module list (paths, bases, sources, per-file ASTs) and
+  the merged program's query-surface tables; cap and validity laws
+  unchanged. A references walk over eight importers whose checks load
+  the 31-file std closure holds the memo at 0.82x its old mass (50.9
+  -> 41.7 MB, ten entries — the mass that left is, per entry, roughly
+  the closure's own text; the AST and node-keyed tables remain because
+  the walk's occurrence resolution genuinely reads them — the record
+  `lab/results/lsp-candidatecheck.json`).
+
+- **a revived worker state shares its served text with the session** —
+  each document state arrived over the thread boundary carrying its
+  own clone of every served file's text, so K open documents of one
+  project held K equal copies of the closure's sources. Revival routes
+  each module's source through a session intern table keyed by path
+  (and the document's own text through the live layer's string), so a
+  path's text is retained once. Six open documents retain 102.5 ->
+  97.2 MiB (the closure's ~0.9 MB of text held once instead of six
+  times, plus the slimming above); the graphs themselves stay per
+  root by construction — the merged program is the root's own items
+  plus its import closure, and every query answers from that program —
+  so the store's comment states the boundary: what shares soundly is
+  the parse supply per thread, the served text per session, the
+  query-surface tables per state (the record
+  `lab/results/lsp-documents.json`).
+
 - **std/bits carries the reader its writer always mirrored, and both
   surfaces move onto impl methods** — the writer's free puts retire into
   `impl BitW`: `put`/`put64` write in the writer's own order (the mask
