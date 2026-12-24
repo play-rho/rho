@@ -200,6 +200,16 @@ gatedDescribe("std/text", () => {
       "[x,,y]",
       "1",
       "1",
+      // The many-piece cut: 400 driver-built lines, first/mid/last intact
+      // with their multibyte char, and the pieces joined back plus the
+      // trailing newline restoring the input exactly.
+      "400 line 0 é line 199 é line 399 é",
+      "roundtrip=1",
+      // The many-token cut: 300 tokens out of the edge-whitespace soup,
+      // first/mid/last intact, and join→re-split answering the same
+      // sequence.
+      "300 t0 t150 t299",
+      "glue=1",
       // replaceFirst: the first hit splices and the scan stops there — a
       // `to` containing `from` changes nothing further (aaa/aaa/aaa),
       // a miss answers s, an empty needle never splices, the empty
