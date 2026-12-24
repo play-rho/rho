@@ -1423,7 +1423,12 @@ export function flattenWasmParams(types: RhoType[]): WasmVal[] {
  * call's answers into the destination group's consecutive locals in the same
  * order — both ends read this one list, so they can never disagree. Every
  * other type answers one wasm value (or none for unit and the empty group):
- * a heap struct's result list stays `[i32]`.
+ * a heap struct's result list stays `[i32]`. A tuple's result list stays
+ * `[i32]` too — a tuple is a heap struct in every lowering pass (same
+ * allocation, same RC, same drop dispatch, only the anonymous name differs),
+ * so a tuple return costs exactly what the same-shaped struct return costs
+ * and never flattens; the multi-value return ABI is the value-struct groups'
+ * alone.
  */
 export function flattenWasmResults(type: RhoType): WasmVal[] {
   // A group (a value struct or fixed array, or an inline enum) flattens to

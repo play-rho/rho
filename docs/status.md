@@ -75,6 +75,48 @@ registry disagree, so the page cannot drift from the probes.
 - `for/array`
 - `for/array-strings-no-leak`
 - `for/break-continue`
+- `for/temp-literal`
+- `for/temp-map`
+- `for/temp-map-break`
+- `for/temp-map-continue`
+- `for/temp-map-return`
+- `for/temp-map-strings`
+- `for/temp-map-strings-break`
+- `for/temp-map-strings-return`
+- `for/temp-slice`
+- `for/temp-slice-strings-break`
+- `for/temp-chain`
+- `for/temp-chain-break`
+- `for/temp-filter`
+- `for/temp-nested`
+- `for/temp-while`
+- `for/temp-clone`
+- `for/temp-fn-array`
+- `for/temp-concat`
+- `for/temp-string-break`
+- `for/temp-string-return`
+- `for/temp-bytes-break`
+- `for/temp-bytes-return`
+- `for/temp-struct-field`
+- `for/temp-mutcall`
+- `for/temp-map-snap`
+- `for/temp-set`
+- `for/temp-range-call`
+- `for/temp-lazy-collect`
+- `for/temp-lazy-windows`
+- `for/temp-lazy-chain`
+- `for/temp-lazy-zip`
+- `for/temp-option-elem`
+- `for/temp-tuple-elem`
+- `for/temp-struct-elem`
+- `for/temp-array-elem`
+- `for/temp-array-elem-break`
+- `for/temp-closure-body`
+- `for/temp-in-closure`
+- `for/temp-labeled-break`
+- `for/temp-defer`
+- `for/temp-defer-try`
+- `for/temp-recursive`
 
 ## bit
 
@@ -198,6 +240,7 @@ registry disagree, so the page cannot drift from the probes.
 ## str
 
 - `str/from-bytes-strict`
+- `str/from-bytes-boundaries`
 - `str/from-bytes-lossy`
 - `str/into-bytes-roundtrip`
 

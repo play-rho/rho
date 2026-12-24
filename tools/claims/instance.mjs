@@ -237,6 +237,17 @@ const ITER_OUT = [
   "lazyflat-take=1 2 3", // take bounds the PIECES, not the inner elements
   "lazyflat-empty=0",
   "lazyflat-filter=1 2", // a filter on the pieces selects whole rows
+  // the free producers' inference pins: every parameter unifies from the
+  // call alone, no annotation anywhere (the driver spells them bare)
+  "zipinfer-map=30:a 10:b 40:c 10:d",
+  "zipinfer-relazy=5 3 9",
+  "zipinfer-nested=4:9 2:7",
+  "zipinfer-deep=3 3 a",
+  "zipinfer-generic=4:1 2:2",
+  "flatinfer-map=3 4 1 2 4 5 1 2 5 6 2 3 8 9",
+  "flatinfer-chain=4 5 2 3",
+  "flatinfer-zip=4 1 2 1 8 1",
+  "flatinfer-generic=10 20 30",
   "producer-input=3 1 4 1 5 2 8", // the root untouched by every producer
 ];
 

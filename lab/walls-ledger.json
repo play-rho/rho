@@ -1794,6 +1794,30 @@
    },
    "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall \u2014 the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
   },
+{
+   "record": "cache-hit-stat.json",
+   "kind": "ab-eras",
+   "harness": "lab/cache-hit-ab.mjs",
+   "engines": "the compile-cache hit path on V8 (both sides interleaved, the sides alternating which runs first per round; the old side is the pristine cli build of master 6f5ba5b1c at lab/.cachestat-old-dist riding the working tree's compiler dist, the new side the working tree; hit and declaration-walk legs run in one process, the run leg spawns the two CLIs)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/cache-hit-ab.mjs",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/cache-hit-stat.json",
+    "headlines": [
+     "hit_wall.median_pair_ratio",
+     "dts_wall.median_pair_ratio",
+     "run_wall.median_pair_ratio",
+     "hit_wall.before_median_ms",
+     "hit_wall.after_median_ms"
+    ]
+   },
+   "note": "the compile-cache stat fast path A/B (the hit path validated the whole import closure by read+hash per lookup; the cure records a write-time-verified (mtimeMs, size, ctimeMs) side-record per closure file, trusts a matching stat without reading, and serves the unit texts lazily): hit lookups over the 57-file std closure 2.38 -> 0.27 ms per lookup (median pair ratio 0.128, 60 pairs), declaration-pass walks over 13 closure-pulling units 75.2 -> 30.8 ms per walk (0.401, 20 pairs), warm rho run spawns flat within churn (491 -> 500 ms, 1.017, 12 pairs — the ~2 ms lookup saving sits inside node boot). Every leg rides deterministic gates (per-side rhoCacheStats hit counters, each side's served wasm held to its priming bytes, unit layouts and materialized sources agreed across the sides, .d.ts bytes identical, run stdout identical). The committed session ran at 1-minute load ~123-150 on 12 cores with parallel lanes running; two confirmation sessions agreed (hit 0.123/0.124, dts 0.446/0.506), so the ratios are the claim and the walls are loaded-machine floors. The era snapshot is a build artifact outside the tree, re-creatable from the base commit per the harness header recipe, so the re-take owes that rebuild first, and the quiet re-take is owed the next time the machine sits under its saturation bar"
+  },
   {
    "record": "lsp-parsecache-ab.json",
    "kind": "ab-eras",
