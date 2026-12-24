@@ -41,46 +41,45 @@ pub struct Lazy[T, U] {
   hoisted to locals. Zero heap traffic per element (the answers ride
   registers/scalars); `collect` allocates its answer array because the caller
   asked for one.
-- the cross-type projection was the free function `iter.lazyMap[T, U, V]`
-  because the fluent form was refused (see the boundaries); the fluent
-  `.map[V]` has since landed and `lazyMap` is retired — the wrap still
-  allocates its closure and the composed stage's dormant identity call
-  rides along, which is the shape this note's numbers measured.
+- the cross-type projection rode the free function `iter.lazyMap[T, U, V]`
+  (the fluent form was refused at measurement time — see the walls below);
+  the fluent `.map[V]` is what std/iter spells today and `lazyMap` is
+  retired — the wrap still allocates its closure and the composed stage's
+  dormant identity call rides along, which is the shape this note's numbers
+  measured.
 
 Stage laws: `.filter` ALWAYS tests the raw element (the `T` of `Lazy[T, U]`),
 even after a map; `.map` composes in written order; `.take` bounds the first n
 elements that PASS the filters. The view obeys the eager unit's order and
 vacuous laws, and the driver pins every lazy answer beside an eager twin.
 
-## What the language could NOT express (the compiler-roadmap feed)
+## The walls the measurement routed around
 
-Four walls as they stood when the view landed, each with the exact
-diagnostic — walls 1, 2 and 4 have since come down (the generic-methods item:
-methods with type parameters of their own, partial impls, generic fns as
-values; spec/reference/generics.md), and this section records what the
-measurement had to route around:
+Five walls, each with the exact diagnostic — walls 1, 2 and 4 are down
+today (methods with type parameters of their own, partial impls, generic
+fns as values; `spec/reference/generics.md`), and each wall's standing
+follows its statement:
 
-1. **Generic methods are refused.** `methods of a generic impl cannot declare
-   their own type parameters` — so `impl Lazy[T, U] { pub fn map[V](self, g:
-   (U) -> V) -> Lazy[T, V] }` cannot be written, and the cross-type projection
-   had to become the free function `iter.lazyMap[T, U, V]`. The fluent chain
-   breaks exactly at the one stage that changes the element type.
-   HAS SINCE LANDED: the fluent `fn map[V]` is legal and is what std/iter
-   spells now — `iter.lazyMap` is retired, the cross-type chain composes
+1. **Generic methods.** The wall's diagnostic: `methods of a generic impl
+   cannot declare their own type parameters` — the cross-type projection
+   rode the free function `iter.lazyMap[T, U, V]`, and the fluent chain
+   broke exactly at the one stage that changes the element type. Down
+   today: the fluent `fn map[V]` is legal and is what std/iter spells —
+   `iter.lazyMap` is retired, the cross-type chain composes
    again (the composed stage's dormant identity call of wall 3 rides along;
    std/iter/lazy.rho's block comment owns that cost).
-2. **Partial impl instantiation is refused.** `impl blocks for generic type
-   'Lazy' must be parameterized by its type parameters; write 'impl Lazy[T,
-   U]'` — so there is no `impl Lazy[T, i32] { fn sum() }` to pin the sums'
-   element type. The landed shape puts `sum`/`sumI64`/`sumF64` inside the
-   generic impl and leans on spec/overview.md's "checked when first needed":
+2. **Partial impl instantiation.** The wall's diagnostic: `impl blocks for
+   generic type 'Lazy' must be parameterized by its type parameters; write
+   'impl Lazy[T, U]'` — no `impl Lazy[T, i32] { fn sum() }` to pin the sums'
+   element type, so the sums sat inside the generic impl leaning on
+   spec/overview.md's "checked when first needed":
    each body's arithmetic monomorphizes per element type, and calling `.sum()`
    on a non-i32 view refuses AT THE CALL SITE (`operator '+' requires numeric
-   operands, found 'i32' and 'string'`), naming the operation. Honest, but the
-   error's shape is accidental — a pinned-impl form would make it deliberate.
-   HAS SINCE LANDED: `impl Lazy[T, i32]` beside the all-parameter impl is
+   operands, found 'i32' and 'string'`), naming the operation — honest, but the
+   error's shape is accidental. Down
+   today: `impl Lazy[T, i32]` beside the all-parameter impl is
    legal and the most-specific law picks it on `i32` instances — the pinned
-   form this section asked for is exactly the landed one.
+   form is exactly what std spells.
 3. **The terminal's pass-through branch is inexpressible.** Inside a generic
    terminal, `y = if hasMap { f(x) } else { x }` mixes `U` and `T` — refused
    (`operator ... requires ...`, the branch-merge type law). The invariant
@@ -92,11 +91,12 @@ measurement had to route around:
    element that a dependent-type-free checker cannot see is the identity. The
    wraps CAN branch on the flags (both branches are fn values of the same
    type), which is what keeps depth-1 pipelines at the hand-rolled call floor.
-4. **Generic fns are not values.** A generic identity (`fn id[T](x: T) -> T`)
+4. **Generic fns are not values.** The wall: a generic identity
+   (`fn id[T](x: T) -> T`)
    cannot be passed as `f: id[T]` — the type-argument list is a call-position
    form — so the dormant slot needs a locally-written closure rather than one
-   shared spelling.
-   HAS SINCE LANDED: `id[T]` spelled with its type arguments is a fn value,
+   shared spelling. Down
+   today: `id[T]` spelled with its type arguments is a fn value,
    and an expected fn type infers the instantiation where it binds every
    parameter (`spec/reference/generics.md`, the generic-fns-as-values
    section).
@@ -112,21 +112,21 @@ And the one that shapes the measured numbers, not the API:
    fields. Compiler lever, precisely: field-respecting devirtualization (or
    closure-constant propagation) would collapse the view's fused loop toward
    the direct-call loop. Nothing in the std design can do this from inside.
-   The lever's SAME-FRAME half has since landed:
-   `src/devirt.ts` (right after the inliner) rewrites a `callIndirect` whose
+   The lever's SAME-FRAME half is
+   `src/devirt.ts` (right after the inliner): rewrites a `callIndirect` whose
    callee is provably a same-frame `allocClosure` object into a direct call
    of the hoisted body (loop-stability fixpoint, +12 written-once soundness
-   law, CHANGELOG under Changed). It fires on the eager spelling's inlined
+   law). It fires on the eager spelling's inlined
    loops (its two per-element indirect calls become direct calls the engine
    inlines; eager wall -40% on the interleaved A/B, eager/loop 2.85 ->
    1.78, record `lab/results/devirt-trio.json`) and on every
-   create-and-call shape a call boundary had hidden; it does NOT touch this
+   create-and-call shape a call boundary hides; it does NOT touch this
    note's measured gap — the view's fused loop reads its stages from struct
    FIELDS of a parameter inside the terminal, so the callee's identity is
    interprocedural and stays indirect (lazy/loop 2.25 -> 2.14, the residue
    being load noise, module bytes identical).
-   The interprocedural half (`src/devirt-inter.ts`, after the same-frame
-   pass) takes that gap: per-call-site
+   The INTERPROCEDURAL half rides beside it
+   (`src/devirt-inter.ts`, after the same-frame pass): per-call-site
    SPECIALIZATION rather than hidden parameters — the pass proves each
    direct call site's argument identities caller-side (the inliner has
    flattened the view's construction into the caller by then, so the same
@@ -136,7 +136,7 @@ And the one that shapes the measured numbers, not the API:
    machinery over the clone; the composed stage closure clones the same way
    on its capture facts, so the fused loop's two per-element
    `call_indirect`s become direct calls and the second inline round (the
-   pipeline's new pass-adjacent round, riding the borrowed-env site law)
+   pipeline's pass-adjacent round, riding the borrowed-env site law)
    splices the stage bodies into the loop outright. The census is the
    firing proof (`lab/results/interdevirt-trio.json`): the lazy module's
    `call_indirect` count 6 -> 4 — the two survivors are the dead

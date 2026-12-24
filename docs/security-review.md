@@ -1203,6 +1203,79 @@ to how imports, traps or memory growth behave, a change to the
 branch, or the door decode laws' mode pair (the keepable-value law the
 doors' value crossings and the callback results read as copies under).
 
+## The auto-core loader path (2026-12-24)
+
+The shared library flavor adds a loader path with no caller-supplied
+core: a load whose `options.core` is omitted acquires the default core —
+the runtime package's `createCore()` instantiating the `core.wasm` asset
+that package's own build produced. The review question is what the new
+path adds to the trust base, and the answer is: no new authority.
+
+**The acquired core is toolchain bytes, not caller input.** The glue's
+auto-acquire passes exactly two things from the call — the already
+defaults-bound `write`/`read` sinks (`options.write ?? noop`,
+`options.read ?? null`), the same values the module's own WASI shims
+bind — and nothing else. The bytes come from the runtime package's
+shipped asset; no field of the caller's options object reaches the
+core's import object. `createCore(options)` itself takes `bytes`,
+`write`, `read`, `imports` and `memory`, and every one of them binds
+under the laws the compiler host's loader keeps: the caller's `imports`
+merge UNDER the built WASI shims per namespace with a named pair taking
+the caller's (the escape hatch every rho loader grants its own host),
+`memory` is refused outright for a core that defines its own memory (a
+knob that silently did nothing would be a typo wearing a name), and a
+bytes build that is not a provider build is refused by name on the
+surface check (memory, `g_heap_ptr`, the identity export) before any
+loader sees it.
+
+**The version gate is the same gate.** The auto-acquired core rides the
+identical validation path an explicit `options.core` takes — the
+identity export, the packed version pair against the module's section
+(the major equal, the minor at least), the exact `rho.core` field set,
+the grow, the heap aim. The shipped bytes answer the toolchain's own
+pair, so the check cannot fire on the default path — which is the point:
+the check exists for the override, and the override keeps it whole. A
+foreign core with a wrong major/minor is refused naming both sides
+exactly as before (pinned through the shared loader).
+
+**The asset read adds the sibling-file law, nothing more.** Node reads
+`core.wasm` from beside the built runtime module through
+`process.getBuiltinModule` (no top-level `node:` import for a bundler to
+stub); the browser fetches the same sibling URL. Both are the same
+trust position every generated library glue has always kept for its own
+`.wasm` — a same-origin or same-directory asset — and a failed read
+refuses with a named error before anything instantiates, never a
+partial load. The bytes are read and compiled once per realm and the
+compiled module is shared; a second `createCore` call answers a fresh
+instance over the same module object, so one asset cannot be swapped
+mid-session by a second read.
+
+**The dependency declaration is npm's ordinary graph.** The shared
+package skeleton declaring `@play-rho/runtime` makes the loader's
+bare-specifier import resolve in a fresh consumer's install; the
+installed package is subject to exactly the supply-chain trust any
+npm dependency carries, and the package's `rho` marker (abi pair, core
+pair, `shared`) is what the build-time gates read — a runtime package
+whose pairs do not meet the module's refuses at the loader (and, in a
+bundler build, at the plugin's build-time ABI check) rather than
+corrupting a shared heap.
+
+**The composition law is unchanged, and it is the security law too.**
+The bump heap raises and never rewinds, the static windows are
+build-checked disjoint, and the acquired-per-library default cannot
+alias another library's heap (each load without a core instantiates its
+own core instance; only a caller who hands the SAME core to several
+loaders shares one heap, and that caller owns the composition decision
+exactly as an explicit-`options.core` host always has).
+
+What would reopen it: the core provider gaining a start section or any
+executing-on-instantiate behavior, the auto-acquire growing past
+`{ write, read }` (anything else the caller could inject into the core
+re-enters this review), the asset read gaining a resolution step beyond
+the sibling URL, or the threads-built core's shared-memory import
+landing (the `memory` option's binding path is spelled but unexercised
+until a core that imports its memory exists).
+
 ## Accepted risks
 
 

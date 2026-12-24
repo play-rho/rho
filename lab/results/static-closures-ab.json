@@ -1,5 +1,5 @@
 {
- "record": "static closures A/B: the non-capturing creation's allocation and wall cost, off vs on, lane era vs master era",
+ "record": "static closures A/B: the non-capturing creation's allocation and wall cost, off vs on, the lever era vs the master era",
  "date": "2026-12-21",
  "machine": {
   "node": "v26.15.0",
@@ -16,7 +16,7 @@
    "live objects == 0 after every run (asserted)",
    "the two eras' off builds are byte-identical per kernel (asserted once)"
   ],
-  "allocations": "EmitOptions.counters builds: the per-function allocation words summed over one main() run, lane era"
+  "allocations": "EmitOptions.counters builds: the per-function allocation words summed over one main() run, the lever era"
  },
  "kernels": {
   "sortNocap": {

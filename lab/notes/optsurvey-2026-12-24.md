@@ -1,9 +1,9 @@
-# Optimization-space survey — 2026-12-24
+# Optimization-space survey
 
-The standing follow-up category's survey lane: memory footprint, algorithmic
+The standing follow-up category's survey: memory footprint, algorithmic
 complexity, language-feature use, and startup/compile latency — surveyed for
 what the prior art leaves OPEN, not what it settled. Read-only for source
-code; the lane's deliverables are this note, one page-delta probe
+code; the deliverables are this note and one page-delta probe
 (`lab/optsurvey-wide-drop.mjs` → `lab/results/wide-drop-strand.json`, ledger
 row added), and nothing else.
 
@@ -20,9 +20,9 @@ Prior art cross-checked before ranking: `lab/notes/mem-survey.md`,
 `mem-levers.md`, `escape-analysis.md`, `escape.md`, `stdalg-census.md`,
 `receiver-length-tracking.md`, `strhash-map.md`, `std-iter-lazy.md`,
 `loop-unswitching.md`, `tierbudget.md`, `engines.md`, `arena.md`,
-`complexity-survey-2026-12-23.json`, `git log -40` (the devirtfix locals
-ceiling, simd96 widening, handles81, link52p5, lspdeg120 all landed at or
-just before the fork point 05e43203).
+`complexity-survey-2026-12-23.json`, and the tree's recent levers (the
+devirtualization locals ceiling, the simd widening, the handle glue, the
+link door maps, the lsp degradation work).
 
 ## Ranked findings (win/risk order)
 
@@ -35,7 +35,7 @@ just before the fork point 05e43203).
 | 5 | `std/regex` builds a fresh `Scratch` per public call (`mod.rho:238,247,264,371`; `newScratch` at `vm.rho:20-55`) | Every `isMatch`/`find`/`findAll` allocates `caps = plen x nslots` i32 plus five more arrays and zero-fills them; a per-document loop over `find` re-pays it each call (no measurement taken — churn shape, not a wall claim) | Carry the scratch on the matcher (a `Matcher` value holding `Regex` + `Scratch`, or scratch fields on `Regex` itself) — `findAll` already proves reuse across scans is sound (one scratch, many `scanOnce`) | Allocation churn for repeated regex calls | Low: rho-side std change; the generation stamps already make reuse across scans sound |
 | 6 | `pruneLinkedModule` assembles the rewritten module as `number[]` pushed one byte at a time (`link.ts` out/codeOut/dataOut) | ~8 bytes of heap per module byte plus the final `Uint8Array` copy — a multi-MB dependency links with a several-x module-size transient (named and left open by `complexity-survey-2026-12-23.json` retention row; not fixed there) | A chunked writer (grow-a-`Uint8Array`-by-doubling, or a segment list copied once) | Host-side link memory transient (CLI-side linking, not compile) | Low: byte-identity is the pin (`link.test` + the byte-identity laws) |
 | 7 | Core type registry intern is a linear scan (`wasm/emit/module.ts:2051-2060`) over a fixed 2048-entry region (`dynamiccore.ts:70`) | O(entries) per registration; a link chain filling the table pays ~2M entry checks at instantiation — bounded by the documented capacity wall, so the absolute cost stays small | The repo's own slot-hash/probe law (`strhash-map.md`) applied to the registry region | Instantiation latency, only near the 2048-entry wall | Low, and only worth taking alongside another registry change |
-| 8 | Dogfooding census (weighted LOW per the lane's law) | The paying sites already exist: `packages/core/builtins/mod.rho` is rho compiled through the real pipeline; all of `std/` is rho; every pin is a rho test; `std/regex` itself is a Pike VM written in rho | None new — see the dogfooding section below for the two candidates examined and refused | — | — |
+| 8 | Dogfooding census (weighted LOW per the survey's law) | The paying sites already exist: `packages/core/builtins/mod.rho` is rho compiled through the real pipeline; all of `std/` is rho; every pin is a rho test; `std/regex` itself is a Pike VM written in rho | None new — see the dogfooding section below for the two candidates examined and refused | — | — |
 
 ## 1. The wide-array drop strand (measured)
 
@@ -168,7 +168,7 @@ the gate would hold the lever honest.
 
 ## 5. std/regex: the Pike VM is clean; the scratch is per call
 
-`std/regex` (landed 2026-12-22; the stdalg census's text never names it —
+`std/regex` (the stdalg census's text never names it —
 the census's unit walk predates the regex unit's arrival, so this unit was
 re-read here rather than trusted to the census). The matcher is a Pike VM:
 lock-free thread lists with generation stamps,
@@ -191,7 +191,7 @@ answers.
 
 ## 6. Host-side inventory — what the survey checked and cleared
 
-- **Runtime live-handle table** (the handles81 landing): the generated
+- **Runtime live-handle table**: the generated
   glue keeps `__handles` as a per-TYPE Map (struct name → accept/wrap
   pair, `glue.ts:3423`) — one entry per HANDLE-exported struct, not
   per instance. Instances register with a `FinalizationRegistry`
@@ -219,32 +219,32 @@ answers.
 - **`complexity-survey` acquittals stand** on this tree: the survey's
   fixed-and-proven sites (strpool/constpool flush runs, link door maps,
   diagnostics registry, escape merge recognition) are all in master at the
-  fork point; the spot-checks this lane added (inline.ts rebuilds its
+  fork point; the spot-checks added here (inline.ts rebuilds its
   output list in one pass — no splice-quadratic; coalesce's veto query is
-  the landed binary search) found nothing new.
+  the binary search) found nothing new.
 
 ## 7. Memory model recap — what the prior surveys settled, so no one re-proposes
 
-Settled by `mem-survey.md` + `mem-levers.md` + `strgrow.json` + `strhash-map.md`,
-all landed on master: the 12-byte header, the fine-band size classes (32
+Settled by `mem-survey.md` + `mem-levers.md` + `strgrow.json` + `strhash-map.md`:
+the 12-byte header, the fine-band size classes (32
 classes, worst-case waste 18.75% at ≤256 B), the string grow-to-class law,
 the slot-hash probe tables, the free-list laws (LIFO exact-class, no-split,
 zeroing). Refused with measured reasons and NOT re-opened here: lazy
 map/set tables and empty-array starter trims (no beneficiary workload),
 growth-law and grow-slack changes (the wall-time law on every kernel for a
 peak-pages win churn already claws back). The standing NAMED-but-unbuilt
-memory lever remains the escape lane's stack-allocation design
-(`escape-analysis.md` §"Design", scalar replacement landed as its narrower
+memory lever remains the escape prototype's stack-allocation design
+(`escape-analysis.md` §"Design", scalar replacement being its narrower
 sibling): for qualified non-escaping structs it removes the alloc/drop
 cycle and, in its second cut, the 12-byte header per object — the
 `live-struct3-50k`-class footprint rows are its ready-made probes. That is
 prior art's lever, listed here only so the ranking names it as the
-footprint lever above #6/#7 for any lane choosing by win size.
+footprint lever above #6/#7 for any pass choosing by win size.
 
 ## 8. Dogfooding census (weighted LOW)
 
-The lane's law: flag only sites where using the in-repo rho language pays.
-The paying sites exist and are landed — `packages/core/builtins/mod.rho`
+The survey's law: flag only sites where using the in-repo rho language pays.
+The paying sites exist — `packages/core/builtins/mod.rho`
 (the builtin method surface as rho source, compiled through the real
 pipeline), all of `std/` and `rho-libs` (regex's Pike VM included), every
 test pin as a rho program, every showcased claim through `examples/`. Two
@@ -274,4 +274,5 @@ is exactly the right tool.
   `complexity-survey-2026-12-23.json`, `engine-startup.json` (engine-side
   startup sub-3 ms per kernel — the run-path fixed cost is compile, not
   instantiate), `stdalg.json`, and the notes listed in the header.
-- Tree: 05e43203 (master tip at fork).
+- Tree: master at the survey's fork point (the wide-drop probe's record
+  carries the run).

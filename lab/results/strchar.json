@@ -2,7 +2,7 @@
  "record": "strchar A/B: constant-time character access — the side-index layout (one pointer word at +20, data at +24; 4 bytes per scalar, built once) measured against master's walk-from-zero charAt",
  "date": "2026-12-23",
  "lever": "every string carries an optional side index mapping scalar positions to byte offsets: non-ASCII literals get theirs at build time (pool bytes, patched into the slot by the section loader), heap strings build at most once on the first non-ASCII indexed read, ASCII strings never build (the cap word's bit 31 answers every read), in-place += growth frees-and-clears the slot, the drop walk releases the buffer with the string. The consumers are charAt, the charsCount-relative reads, and the new charIndexAt (binary search over the strictly increasing offsets)",
- "provenance": "the side index landed in the tree on lane-characc64 (worktree characc64); the before side is master's tip f9d88c92 checked out at /tmp/characc64-base with its own dist build, so both sides are the same tree's compilers differing in the item, compiled and run in one process with sides interleaved per round",
+ "provenance": "the before side is master's tip f9d88c92 checked out at /tmp/characc64-base with its own dist build; the after side is the same tree with the side-index change, so both sides are the same tree's compilers differing in the item, compiled and run in one process with sides interleaved per round",
  "machine": {
   "node": "v26.15.0",
   "platform": "darwin arm64",

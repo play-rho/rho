@@ -1,8 +1,8 @@
 {
-  "record": "opcodes A/B: item 96's instruction coverage \u2014 part one, the emitter shapes (the signed narrow reductions, the enum-match switch dispatch, the constant splat's v128.const, the temp-IR diet's adjacent stack ride), and part two, the SIMD families remainder (f64x2, i16x8, i8x16, i64x2, the compares + bitselect, the convert/trunc_sat/rounding families, the extended loads, i32x4.dot_i16x8_s) with the auto-vectorizer's widening to the families the loop's lane types name",
+  "record": "opcodes A/B: the instruction coverage \u2014 part one, the emitter shapes (the signed narrow reductions, the enum-match switch dispatch, the constant splat's v128.const, the temp-IR diet's adjacent stack ride), and part two, the SIMD families remainder (f64x2, i16x8, i8x16, i64x2, the compares + bitselect, the convert/trunc_sat/rounding families, the extended loads, i32x4.dot_i16x8_s) with the auto-vectorizer's widening to the families the loop's lane types name",
   "date": "2026-12-23",
-  "lever": "PART ONE: four emit shapes (the narrow reductions' one extend per signed narrow site, the contiguous payload-free match dispatch's one br_table, the constant splat's one literal, the diet's adjacent stack ride). PART TWO: roughly one hundred twenty method names end to end \u2014 one intrinsic per op through checker/surfaces.ts's method tables, the lowering's shape dispatch (bin/shift/un/extract/replace/select/shuffle), the emitter's 0xFD encodings keyed on the IR's snake-case op names, the std/simd wrappers with their determinism notes, the census pins in instruction-coverage.test.ts (bytes and runs, one kernel per family), and the vectorizer's new flavors (f64 over Array[f64] onto the f64x2 windows at stride 2, i64 over Array[i64] onto the i64x2 windows, and the Bytes wrap ops' exact i8x16 map for the day item 99's push-built length tracking lands)",
-  "provenance": "part one landed on lane-instrcov96 (commits 039de239, 3d651bc7); part two lands on lane-simd96. Both A/Bs are intra-compiler: both sides of every row compile through ONE built compiler in ONE process (part one through a scratch build disabling the four law bodies; part two through the scalar twin versus the family twin of each kernel), measured in one session on one machine",
+  "lever": "PART ONE: four emit shapes (the narrow reductions' one extend per signed narrow site, the contiguous payload-free match dispatch's one br_table, the constant splat's one literal, the diet's adjacent stack ride). PART TWO: roughly one hundred twenty method names end to end \u2014 one intrinsic per op through checker/surfaces.ts's method tables, the lowering's shape dispatch (bin/shift/un/extract/replace/select/shuffle), the emitter's 0xFD encodings keyed on the IR's snake-case op names, the std/simd wrappers with their determinism notes, the census pins in instruction-coverage.test.ts (bytes and runs, one kernel per family), and the vectorizer's new flavors (f64 over Array[f64] onto the f64x2 windows at stride 2, i64 over Array[i64] onto the i64x2 windows, and the Bytes wrap ops' exact i8x16 map, ready for the day push-built length tracking lands)",
+  "provenance": "Both A/Bs are intra-compiler: both sides of every row compile through ONE built compiler in ONE process (part one through a scratch build disabling the four law bodies; part two through the scalar twin versus the family twin of each kernel), measured in one session on one machine",
   "machine": {
     "node": "v26.15.0",
     "platform": "darwin arm64",
@@ -13,7 +13,7 @@
   "method": "each kernel compiled through the same compiler in one process; every module's code section decoded op-by-op (the scanner's immediate discipline: LEB consts and memargs, lane immediates, br_table label vectors, v128.const's sixteen raw payload bytes, i8x16.shuffle's sixteen lane bytes, the 0xFE atomic space) and the family's sub-opcodes counted; every family row's twins run through instantiateRho and answer the same stdout byte-for-byte (each pair is bit-identical by std/simd's per-lane laws: the integer families wrap/clamp like the scalar ops of the lane width, the f64 row keeps the IEEE op order, the dot row's values stay in the range where the pair sums fit i32); the emit/run pins live in packages/compiler/test/instruction-coverage.test.ts and the wrappers' flatten/leak pins in simd.test.ts",
   "kernels": {
     "dispatch-six-arm": {
-      "what": "a six-arm payload-free enum match (the item's own probe shape) driven 200 times through an inlined apply() \u2014 the match dispatch's family",
+      "what": "a six-arm payload-free enum match (the probe's own shape) driven 200 times through an inlined apply() \u2014 the match dispatch's family",
       "before": {
         "bytes": 6269,
         "if": 111,
@@ -28,10 +28,10 @@
         "local.get": 585,
         "br_table": 1
       },
-      "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the item's six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree \u2014 the after tree's dispatch is the one br_table and the arms' own bodies)"
+      "delta": "bytes -185 (-3.0%); the chain's per-arm test ifs -12; the diet's adjacent ride takes the set/get pairs with it (-23 sets, -22 gets); one br_table replaces the flag chain (the six-arm probe counted 16 if / 34 local.set for the chain in the pre-diet tree \u2014 the after tree's dispatch is the one br_table and the arms' own bodies)"
     },
     "fir-tap-narrow": {
-      "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) \u2014 the narrowing family's kernel, the item's named shape",
+      "what": "an i16 FIR tap loop (64 taps, i16 coefficients and samples, byte-truncated sign check per output) \u2014 the narrowing family's kernel, the probe's named shape",
       "before": {
         "bytes": 6027,
         "extend8_s": 0,
@@ -285,7 +285,7 @@
       "nndot": "one i32x4.dot_i16x8_s + 2 window loads + 4 lane extracts replace the scalar product loop; bytes -436; the lane extracts widen the four i32 pair-sums into the i64 accumulator in lane order \u2014 the scalar loop's own order; min 0.3 vs 0.2 ms (sanity)"
     },
     "vectorizerWidening": {
-      "what": "the pass now recognizes the f64 flavor (Array[f64] element loops map onto the f64x2 windows at stride 2: add/sub/mul/div/min/max and abs/neg/sqrt) and the i64 flavor (Array[i64] loops onto the i64x2 windows: add/sub/mul and the lane-blind bitwise ops); the Bytes wrap ops gained their exact lane map (i8x16_add/sub wrap at 8 bits per lane, exactly the scalar byte op) but the Bytes candidates keep refusing on the push-built length law \u2014 item 99's widening, not this one's",
+      "what": "the pass recognizes the f64 flavor (Array[f64] element loops map onto the f64x2 windows at stride 2: add/sub/mul/div/min/max and abs/neg/sqrt) and the i64 flavor (Array[i64] loops onto the i64x2 windows: add/sub/mul and the lane-blind bitwise ops); the Bytes wrap ops gained their exact lane map (i8x16_add/sub wrap at 8 bits per lane, exactly the scalar byte op) but the Bytes candidates keep refusing on the push-built length law \u2014 the widening strand's subject, not this one's",
       "pins": "vec.test.ts: the f64x2 and i64x2 fire pins (rho_simd_load_f64x2_unchecked_b / store twins, i64x2 twins) and the 1..257 exactness sweeps for the f64 add/mul and i64 add/xor bodies (bad=0 on every size, the tail included); the byte-add refusal pin stays, re-reasoned: the refusal is the push-built length law, not the lane law",
       "buildLaw": "the fill-chase law widened to the slot twins: rho_array_fill_val8/8f join BUILD_FILL so Array.new(n, fill) proves the wide-slot receivers exactly as the word-slot ones"
     }

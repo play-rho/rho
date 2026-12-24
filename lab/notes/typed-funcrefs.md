@@ -1,12 +1,12 @@
 # Typed function references: the probe, the representation wall, the measured ceiling
 
-Item 20's emitter lever — function references as typed `(functionref $sig)`
+The emitter lever — function references as typed `(functionref $sig)`
 values instead of integer table slots — is the staged follow-up of the
-borrowed-env landing (`lab/notes/noncapturing-closures.md`): the SORT and ARG
+borrowed-env lever (`lab/notes/noncapturing-closures.md`): the SORT and ARG
 residuals there (1.5 and 0.4 ns/call) are the indirect dispatch itself, the
 env+12 slot load plus the signature-checked `call_indirect` standing in front
-of a body the engine can no longer see through. This lane probed the lever on
-the repo's two engines and measured what it would do to those two kernels,
+of a body the engine cannot see through. The probe covers the lever on
+the repo's two engines and measures what it would do to those two kernels,
 without touching the compiler: it rewrites the real compiled modules at the
 byte level into the flavor the emitter would produce under a
 function-references target. The verdict is a measured staged finding, not an

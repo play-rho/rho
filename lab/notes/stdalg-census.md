@@ -1,12 +1,12 @@
-# std-algorithms census — the super-linear sites that survive the prior landings
+# std-algorithms census — the super-linear sites that survive the prior optimization rounds
 
-Lane-stdalg re-censused all 57 std units for super-linear shapes in the hot
-paths after the earlier landings (the byte-cursor json parse, the big-match
+The census re-walked all 57 std units for super-linear shapes in the hot
+paths after the earlier cures (the byte-cursor json parse, the big-match
 find, the string-append amortization law). One site earned a fix; two more
 carry measured growth curves and honest refuse verdicts. Kernels and the
 committed numbers: `lab/stdalg/run.mjs` and `lab/results/stdalg.json`.
-(The ordered-map landing later lifted the rule that kept ini's section
-scan a keep — the plan gained a field — and the section index landed
+(The ordered-map work later lifted the rule that kept ini's section
+scan a keep — the plan gained a field — and the section index rides
 under the same kernels; the ini section below carries the A/B.)
 
 ## Method
@@ -70,12 +70,12 @@ single-member edge (ms4), and `get` over the closed large object (ms6);
 the driver's goldens in `tools/std-tests-core.test.mjs` carry the exact
 lines.
 
-### Fixed after the aggregate-constants landing: the per-call table/blob rebuilds (unicode, hyphen, case)
+### Cured: the per-call table/blob rebuilds (unicode, hyphen, case)
 
 The census refused this family "honestly": rho 0.1 had no aggregate
 constants (`ConstDecl`'s initializer was scalar-literal-only by law) and no
 module-level state, so no function body could carry a table across calls,
-and the fix was named a compiler lever. The lever landed — a `const` whose
+and the fix was named a compiler lever. The lever is a `const` whose
 initializer is a literal (nested) or a constant expression folds once in
 the checker and lowers to a static data segment below the heap start
 (every mention reads the segment; an unused constant emits nothing) — and
@@ -112,8 +112,8 @@ under load (best pass of eight interleaved, so the ratio travels).
 The census examined and kept `findSection`'s per-header linear `rangeEq`
 walk — O(S^2) per file, the before kernel's slope 1.6x at S=200 rising to
 3.4–3.5x per doubling by S=800..1600, 10.7 ms at S=1600 — because the fix
-that answers needed a new `IniPlan` field, which that lane's
-function-bodies-only rule forbids. The ordered-map landing relaxed exactly that: the
+that answers needed a new `IniPlan` field, which the census's
+function-bodies-only rule forbids. The ordered-map work relaxed exactly that: the
 plan now carries `secIndex`, a `Map[Bytes, i32]` the parser fills as it
 goes (the name's bytes hashed once per header; the value the section's
 FIRST position, so a reopen is insert-if-absent and the insertion-order
@@ -172,7 +172,7 @@ inputs.
   snapshot) or the current tree per kernel variant.
 - `lab/stdalg/before-json.rho` — the pre-fix json.rho the A/B compiles
   against (a byte copy of the fork point's file, kept so the before side
-  stays compilable after the lane merges).
+  stays compilable).
 - `lab/results/stdalg.json` — the committed record.
 
 The aggregate-constants additions:

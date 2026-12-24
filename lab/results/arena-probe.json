@@ -1,6 +1,6 @@
 {
   "date": "2026-12-21",
-  "lever": "item 20's Layout row — arena scopes that reset per frame: the prize probe (escaping-but-frame-bounded allocation measured through today's pipeline BEFORE any lever, with the bump-allocator cost model hand-simulated beside it)",
+  "lever": "arena scopes that reset per frame: the prize probe (escaping-but-frame-bounded allocation measured through today's pipeline BEFORE any lever, with the bump-allocator cost model hand-simulated beside it)",
   "base": "this worktree's compiler (no arena lever exists yet; single-compiler probe)",
   "machine": {
     "node": "v26.15.0",

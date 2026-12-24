@@ -4,9 +4,9 @@ The relaxed-SIMD tier carries its own
 warning: "relaxed SIMD as a default — trades a pillar for speed." The
 pillar is determinism: the relaxed instructions leave
 implementation-defined results where the core SIMD proposal pins them, so
-a program's answers could differ ACROSS ENGINES. This lane probed before
-touching anything, on the tail-call/funcref lanes' discipline
-(hand-assembled modules, no external assembler), and the verdict came out
+a program's answers could differ ACROSS ENGINES. The probe ran on the
+reserved-tier probes' discipline (hand-assembled modules, no external
+assembler), and the verdict came out
 with an unusual shape: **the engines agree on everything probed, and the
 tier still does not ship** — the blocker is the spec, not these engines,
 and the census found nothing to land the ops into. The record and this
@@ -172,19 +172,19 @@ exist.
   three test programs.
 - The cfg(simd)/cfg(not(simd)) PAIRS the capabilities page names —
   graphics/image's `copyRow16`/`addPrevRow16` and nn's kernels — are
-  stage-8 platform-library units that are **not landed**. There is no
+  stage-8 platform-library units that are **not built**. There is no
   std kernel today whose calls could move to a relaxed op.
 - The capabilities page's E0213 story (`import std/simd` under a build
   without the `simd` feature) is about the existing surface, unchanged
-  by this lane.
+  by this probe.
 
-So reading (b) of the todo's verdict space — "engines agree on
+So the reading "engines agree on
 everything std would use -> land the ops std's proven kernels can use" —
 has an empty operand: there are no std kernels that would use them. The
 GO branch's precondition (proven consumers) is unmet, independent of the
 spec question.
 
-## 6. The verdict: NO-GO — the tier stays reserved, the record is the landing
+## 6. The verdict: NO-GO — the tier stays reserved, the record is the deliverable
 
 1. **Spec**: relaxed instructions are implementation-defined by law.
    The probe's own madd construction demonstrates two legal answers
@@ -194,10 +194,9 @@ spec question.
    example of a tier that gives up bit-identity — the probe confirmed it
    instead of disproving it.
 2. **Consumers**: zero std kernels would clear a delta; the units the
-   capabilities page names as simd consumers are not landed. Landing a
-   tier with no consumer would be machinery without a user — the
-   tail-call tier landed because the pipeline already had shapes that
-   needed it.
+   capabilities page names as simd consumers are not built. Landing a
+   tier with no consumer would be machinery without a user — a tier
+   pays for itself when the pipeline already has shapes that need it.
 3. **The not-to-do stands**: as a default, relaxed SIMD trades the
    pillar; as an opt-in tier it is unneeded today. `features.ts` keeps
    `relaxed-simd` in the reserved list, its probe keeps answering per
@@ -205,7 +204,7 @@ spec question.
    the `rho_abi` recording accept the name) — that machinery was already
    in place and is unchanged.
 
-**The GO criteria, written down for the lane that revisits this** (each
+**The GO criteria for the tier's revisit** (each
 is a precondition, and all four must hold):
 
 1. A std (or project-level) kernel with a proven relaxed call — the
@@ -217,7 +216,7 @@ is a precondition, and all four must hold):
    bit-identity per the tier law (or excluded from the tier's std
    surface), and the per-op bit-exactness pinned across engines in the
    drivers the way this probe pins it.
-3. An opt-in tier landing shaped like the tail-call precedent: the
+3. An opt-in tier shaped like the tail-call tier's: the
    reserved row moves to a codegen tier in `features.ts`, `#[cfg]` gates
    the std arms, the off build stays byte-identical (pinned), and
    undeclared builds stay baseline-clean.
@@ -228,15 +227,15 @@ is a precondition, and all four must hold):
 
 ## 7. What is deliberately not here
 
-- A Chrome behavior leg: the task named node's V8 and wasmtime 40; the
+- A Chrome behavior leg: the probe covers node's V8 and wasmtime 40; the
   browser row's behavior (same V8 family as node, plus Safari/Firefox)
-  is unmeasured by this probe and stays unclaimed. The probe harness's
+  is unmeasured and stays unclaimed. The probe harness's
   module builder is engine-agnostic — the browser leg lands with the
   tier's GO, riding `tools/browser-contract.test.mjs`'s Chrome pool.
 - Any change to `features.ts`, the emitter, or std: the reserved tier's
   registration, probe bytes and manifest vocabulary were already in
-  place; this lane found no reason to move them.
+  place; the probe found no reason to move them.
 - A claimcheck probe: the claims here are engine-behavior claims probed
-  outside the rho pipeline (the funcref lane's precedent —
+  outside the rho pipeline (the funcref probe's precedent —
   `lab/results/funcref-probe.json`); no language claim changed, so the
   claim registry is untouched.
