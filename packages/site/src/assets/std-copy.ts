@@ -74,7 +74,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 transfer and gamut mapping, scene-referred float frames. The OKLab bridge exists; the encodings wait for a display that asks.",
     "std.deferred.tiles.t": "Parallel tiles",
     "std.deferred.tiles.d":
-      "Tiled image processing over the shared region — it waits for the work-scheduling surface the threads tier does not carry yet.",
+      "Tiled image processing over the shared region — the deterministic split and chunk primitives landed with std/parallel; the unit waits for the image program that needs it.",
     "std.deferred.skinning.t": "Skinning",
     "std.deferred.skinning.d":
       "Matrix-palette vertex skinning beside the mesh generators. Waits for an animated character program; the GPU path is where it lands.",
@@ -86,7 +86,7 @@ export const STD_COPY: Copy = {
       "Dropout and discontinuity detection over the block stream. Waits for a capture/monitoring program.",
     "std.deferred.workers.t": "Worker pipelines with backpressure",
     "std.deferred.workers.d":
-      "Off-thread decode/process/encode with bounded queues. Waits for the threads tier's worker story and a program long enough to need it.",
+      "Off-thread decode/process/encode with bounded queues — the bounded ring and the pool handshake landed with std/parallel; what waits is the codec host seam.",
     "std.deferred.capture.t": "Camera and screen capture",
     "std.deferred.capture.d":
       "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs is not landed; the recorded-transcript replay does not cover live devices.",
@@ -236,7 +236,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 传递函数与色域映射，场景参照的浮点帧。OKLab 桥已在；编码等一块开口要的屏幕。",
     "std.deferred.tiles.t": "并行分块",
     "std.deferred.tiles.d":
-      "共享区之上的分块图像处理——等 threads 层先具备它需要的工作调度面。",
+      "共享区之上的分块图像处理——确定性切分与分块原语已随 std/parallel 落地；该单元等的是需要它的图像程序。",
     "std.deferred.skinning.t": "蒙皮",
     "std.deferred.skinning.d":
       "矩阵调色板顶点蒙皮，与网格生成器并列。等一个动画角色程序；它落点在 GPU 通路。",
@@ -247,10 +247,10 @@ export const STD_COPY: Copy = {
     "std.deferred.glitch.d": "块流上的丢帧与不连续检测。等一个采集/监控程序。",
     "std.deferred.workers.t": "带背压的 worker 管线",
     "std.deferred.workers.d":
-      "离线程的解码/处理/编码，配有界队列。等 threads 层的 worker 故事与一个长到需要它的程序。",
+      "离线程的解码/处理/编码，配有界队列——有界环与线程池握手已随 std/parallel 落地；等待的是编解码器宿主缝。",
     "std.deferred.capture.t": "摄像头与屏幕捕获",
     "std.deferred.capture.d":
-      "经异步宿主缝的 getUserMedia/getDisplayMedia。它需要的异步 extern 层是 83 号条目；录制回放不覆盖实时设备。",
+      "经异步宿主缝的 getUserMedia/getDisplayMedia。它需要的实时设备宿主缝尚未落地；录制回放不覆盖实时设备。",
     "std.deferred.avsync.t": "音画同轨",
     "std.deferred.avsync.d":
       "架在 webcodecs 帧与块之上的复用/解复用缝。等一个产出成品文件而非流的程序。",

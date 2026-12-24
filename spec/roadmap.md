@@ -274,10 +274,15 @@ everything it calls, allocates nothing and grows nothing; the checker proves
 the contract or refuses it before the program runs
 (`spec/reference/realtime.md`); the threads tier — a build declaring
 `[build].features = ["threads"]` gets an imported shared memory with the
-shared region reserved below the heap, `std/atomic`'s typed operations over
-raw i32/i64 words at raw addresses (each one wasm atomic instruction,
-sequentially consistent — the proposal's whole ordering,
-`spec/reference/atomics.md`), the law that reference-counted heap values
+shared region reserved below the heap, the atomic operations as public
+core builtins callable bare in any source behind the build's `threads`
+feature alone (E0213 at the refused call sites, the SIMD tier's voice;
+`std/atomic`'s typed operations the documented wrapper over them), each
+one wasm atomic instruction over raw i32/i64 words at raw addresses,
+sequentially consistent — the proposal's whole ordering
+(`spec/reference/atomics.md`) — with the memory statistics' readers
+public builtins the same way (`std/memory` the wrapper), the law that
+reference-counted heap values
 never cross a thread, `#[cfg(threads)]` gating the unit code with the off
 build byte-identical, and `std/parallel`'s data-parallel lanes over the
 shared region — the deterministic split, the chunk handshake, the fold in
