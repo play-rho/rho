@@ -23,7 +23,7 @@
  */
 
 import { parentPort, workerData } from "node:worker_threads";
-import { RhoExit } from "@play-rho/compiler";
+import { RhoExit } from "@play-rho/compiler/host";
 
 /** One worker task's payload, posted as workerData. */
 interface RunWorkerTask {

@@ -1408,14 +1408,14 @@
    "record": "wide-drop-strand.json",
    "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the flat i32 twin) — there is no wall to re-take, and no leaf key names time (elemsPerArray embeds the letters only); the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (818 pages stranded per 20k create+fill+drop on the pre-fix walk, 0 on the flat i32 twin) \u2014 there is no wall to re-take, and no leaf key names time (elemsPerArray embeds the letters only); the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
    "note": "the wide-array drop strand: the measured page-delta proof (the fix is cdf861d4e, the disposal walk recycling every array's element buffer by the width its tag names), so a tree carrying it retakes at 0 pages both sides and the probe's shape-did-not-fire verdict line is the fixed walk's correct reading"
   },
   {
    "record": "wide-drop-cure.json",
    "kind": "census",
    "harness": "lab/optsurvey-wide-drop.mjs",
-   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (0 pages grown on the cured walk beside the flat i32 twin, live_objects 0 both sides) — there is no wall to re-take, and no leaf key names time; the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
+   "reason": "page-delta census: the record's own channel line says the numbers are load-independent counts (0 pages grown on the cured walk beside the flat i32 twin, live_objects 0 both sides) \u2014 there is no wall to re-take, and no leaf key names time; the probe itself re-verifies the channel on any tree: node lab/optsurvey-wide-drop.mjs --out <record>",
    "note": "the wide-array drop strand's cure record (lane widedrop): the same probe run on the fixed walk (cdf861d4e states each buffer at the width its header tag names), paired with wide-drop-strand.json's pre-fix proof"
   },
   {
@@ -1630,13 +1630,13 @@
      "costs.text_route_us"
     ]
    },
-   "note": "the JSON-shaped host value's boundary costs (the cheaper answer's record): the flat table route and the text route's per-crossing microseconds are walls of its own under keys the substring law never read (direct_table_us, text_route_us — us words, not ms); the two payloads are different shapes by design, so the gap reads as each route's own cost, not a same-payload A/B (the record's costs note says so); taken on a shared machine as the min of 5 interleaved rounds, the quiet re-take precedes quoting absolutes"
+   "note": "the JSON-shaped host value's boundary costs (the cheaper answer's record): the flat table route and the text route's per-crossing microseconds are walls of its own under keys the substring law never read (direct_table_us, text_route_us \u2014 us words, not ms); the two payloads are different shapes by design, so the gap reads as each route's own cost, not a same-payload A/B (the record's costs note says so); taken on a shared machine as the min of 5 interleaved rounds, the quiet re-take precedes quoting absolutes"
   },
   {
    "record": "registry-hash.json",
    "kind": "ab-eras",
-   "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) — loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
-   "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel — a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
+   "reason": "the pair's producing script was session tooling never committed (the base build rode a /tmp git-archive of f26a83e1c, not the worktree recipe), so no retake plan exists; the count channel is a load-independent simulation (2.1M entry checks vs 66.5K slot tests, ratio 31.5) and the wall channel's two windows name their own load in their keys (window1_load1m_20, window2_load1m_54) \u2014 loaded-window readings whose 3.2-4.5x ratios are the hygiene lever's evidence; the lever's landed behavior is pinned by packages/compiler/test/link.test.ts's type-registry describe (registration-order identity, wall refusal, forced-collision shapes)",
+   "note": "the core type registry intern's slot-hash cure (801068d8e, lane regcure): both intern bodies simulated over the same region layout on the count channel, the real provider modules of each build timed on the wall channel \u2014 a chain maxing the registry saves ~1-2 ms against a documented refusal no real chain reaches"
   },
   {
    "record": "opcodes.json",
@@ -1674,13 +1674,13 @@
      "delta.trunc_ratio"
     ]
    },
-   "note": "the relaxed-SIMD tier probe (per-opcode engine acceptance, per-case bit-exactness, the madd/trunc wall pair): the wall pair rides the delta block's mins_ms / all_walls_ms tables and its wall-derived ratios madd_ratio / trunc_ratio name time to the segment law; the record's own note says the machine-shared run makes only the within-record interleaved ratios claims and a quiet re-take precedes quoting absolute walls — this row is that re-take"
+   "note": "the relaxed-SIMD tier probe (per-opcode engine acceptance, per-case bit-exactness, the madd/trunc wall pair): the wall pair rides the delta block's mins_ms / all_walls_ms tables and its wall-derived ratios madd_ratio / trunc_ratio name time to the segment law; the record's own note says the machine-shared run makes only the within-record interleaved ratios claims and a quiet re-take precedes quoting absolute walls \u2014 this row is that re-take"
   },
   {
    "record": "run-cache.json",
    "kind": "absolute",
    "harness": "lab/run-cache-ab.mjs",
-   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
+   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ \u2014 the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
    "reason": "the record's wall arrays sit under the wall_ms / wall_medians / cli_verbose_ms tables whose leaves the coverage law's timing-key test does not count, so no retake row may ride it; the refresh is the driver itself, run on any window: `node lab/run-cache-ab.mjs` (it rewrites the record beside its shape's own evidence lines)"
   },
   {
@@ -1706,6 +1706,13 @@
     ]
    },
    "note": "the watch path's fingerprint-driven dirty set (lane incrdirty): one leaf edit in a 2000-file project re-lowers 3 functions byte-identical to the full recompile and the no-edit tick computes 0 fingerprints (22002 -> 12 -> 0); the committed walls are LOADED-MACHINE floors (the record's load note says so, loadavg ~2 sampled either side of every leg) \u2014 the fingerprint phase's own share and the between-legs ratios are the load-fair readings and the regression gate over the layer lives in the compiler's suite (test/incremental.test.ts, load-immune); the retake is the driver itself on a quiet window"
+  },
+  {
+   "record": "cliboot-lazycli.json",
+   "kind": "absolute",
+   "harness": "lab/cliboot-ab.mjs",
+   "note": "the CLI bootstrap lever (optsurvey-2026-12-24 finding #1, lane perfcli): the compile pipeline loads only where a command compiles \u2014 the interleaved two-binary A/B (the before root is the pre-change cli+compiler dist snapshot resolved through a shadow node_modules, the after side the live build) times rho --version and the warm showcase run per round with a rotating first side, and probes the in-process import costs beside them; the identity evidence is deterministic (a 13-command behavior battery with stdout/stderr/exit compared, timing digits normalized, and every timed run leg's stdout hashing to one digest), so only the ratios are the wall claim and the load caveat rides the record (one full session at 1-minute load ~16 measured version 202->151 ms, warm run 320->270 ms; a second session under a compile storm at load 104-111 shows the same direction at 61%/90% \u2014 both recorded)",
+   "reason": "the refresh is the driver itself, run on any quiet window with the snapshot in place: RHO_CLIBOOT_BEFORE_ROOT=<before root> node lab/cliboot-ab.mjs \u2014 the before root is the pre-change dist snapshot (a build artifact outside the tree, re-creatable from the base commit), so no retake row may ride it; the wall arrays sit under wall_ms / wall_medians tables whose leaves the timing-key test does not count, and the record's own load note names the sessions"
   }
  ]
 }

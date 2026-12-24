@@ -46,6 +46,22 @@
       "types": "./dist/src/calibration.d.ts",
       "import": "./dist/src/calibration.js"
     },
+    "./constants": {
+      "types": "./dist/src/constants.d.ts",
+      "import": "./dist/src/constants.js"
+    },
+    "./features": {
+      "types": "./dist/src/features.d.ts",
+      "import": "./dist/src/features.js"
+    },
+    "./capabilities": {
+      "types": "./dist/src/capabilities.d.ts",
+      "import": "./dist/src/capabilities.js"
+    },
+    "./host": {
+      "types": "./dist/src/host.d.ts",
+      "import": "./dist/src/host.js"
+    },
     "./node": {
       "types": "./dist/src/node/resolution.d.ts",
       "import": "./dist/src/node/resolution.js"

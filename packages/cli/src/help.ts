@@ -16,7 +16,10 @@
  *   compiler's own table, never spelled here.
  */
 
-import { VERSION, WASM_FEATURES, wasmFeatureTier } from "@play-rho/compiler";
+// Help text reads the version and the feature list off the light entries:
+// `rho --help` and `rho --version` must never load the compile pipeline.
+import { VERSION } from "@play-rho/compiler/constants";
+import { WASM_FEATURES, wasmFeatureTier } from "@play-rho/compiler/features";
 
 /** One row of a page's Options list: the flag (or argument) and what it does. */
 interface HelpOption {

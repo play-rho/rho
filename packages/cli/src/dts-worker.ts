@@ -40,7 +40,7 @@ const task = workerData as DtsWorkerTask;
 const outcomes: DtsWorkerOutcome[] = [];
 for (const file of task.files) {
   const before = existsSync(`${file}.d.ts`);
-  writeStandaloneDeclarations(file, task.opts);
+  await writeStandaloneDeclarations(file, task.opts);
   const written = existsSync(`${file}.d.ts`);
   outcomes.push({ file, written, fresh: written && !before });
 }
