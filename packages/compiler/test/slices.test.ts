@@ -456,6 +456,39 @@ describe("slices: the move law", () => {
     assert.equal(liveGet, 0);
   });
 
+  it("a write through an immutable view binding refuses with the mutability law's own voice", async () => {
+    // The view is a place whose element writes go through the caller's
+    // object, so the write law is the mutability law: the view BINDING must
+    // be `let mut` for any element write, compound or plain — the owner's
+    // mutability never lends the view one. The refusal names the binding
+    // and the fix, exactly as an array's index write does.
+    const immutable = "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n";
+    expectError(
+      immutable + "  s[0] = 7;\n  return 0;\n}",
+      "E0218",
+      "receiver of an index write must be a mutable place: 's' is immutable",
+    );
+    expectError(
+      immutable + "  s[0] += 7;\n  return 0;\n}",
+      "E0218",
+      "receiver of an index write must be a mutable place: 's' is immutable",
+    );
+    expectError(
+      immutable + "  s.setUnchecked(0, 7);\n  return 0;\n}",
+      "E0218",
+      "'setUnchecked' writes through the caller's object",
+    );
+    // The same write through a `let mut` view binding stays the legal shape
+    // (the move law's positive above holds it end to end); the owner may
+    // even be an immutable binding — the view's own binding is the one the
+    // write reads.
+    const { ret, liveObjects } = await run(
+      "fn main() -> i32 {\n  let xs: Array[i32] = [10, 20];\n  let mut s = xs[0..2];\n  s[0] = 7;\n  return s[0];\n}",
+    );
+    assert.equal(ret, 7);
+    assert.equal(liveObjects, 0);
+  });
+
   it("a fresh view of an outer binding inside a loop refuses; the root-slice idiom compiles", () => {
     expectE0216(
       "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let mut n = 0;\n  while n < 3 {\n    let s = xs[0..1];\n    n += s.len();\n  }\n  return n;\n}",

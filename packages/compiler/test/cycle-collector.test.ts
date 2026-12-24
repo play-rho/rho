@@ -28,7 +28,15 @@ import { compile, instantiateRho } from "../src/index.js";
  *   compiles byte-identical to the default and to the explicit-false shape
  *   (the off-build law);
  * - a gc build runs the program with the plain build's semantics (same
- *   output, same result).
+ *   output, same result);
+ * - the `panic = "unwind"` build's boundary wrapper answers every wrapped
+ *   plumbing body a host may drive: the zero-parameter bodies (the
+ *   collector, the reset) and the parametered ones (the boundary drop, the
+ *   allocators, the table doors) instantiate, answer, free and trap
+ *   exactly as the abort builds do — the scratch slots sit after the
+ *   body's parameters, the typed catch lands a trap's record at the
+ *   boundary's landing, and the plumbing never consumes the record a
+ *   clean entry owns.
  */
 
 interface GcInstance {
@@ -628,4 +636,51 @@ describe("cycle collector: the gc build runs the plain semantics", () => {
     });
   });
 
+  describe("the unwind wrapper over a PARAMETERED plumbing body", () => {
+    // The wrapper's six scratch slots sit after the body's parameters AND
+    // its declared locals — wasm numbers the parameters ahead of the
+    // declaration, so a wrapper that counted the declared locals alone
+    // laid its landing slots over the body's own window: `rho_abi_table_insert`
+    // (six i32 parameters, a declared run with an i64 inside it) emitted a
+    // module no engine accepted — any unwind build whose boundary carries a
+    // Map or a Set refused to instantiate. The doors below drive the cured
+    // wrapper: the module instantiates, the happy doors answer, and the
+    // boundary drop keeps the host's allocation law exact.
+    const BOUNDARY = `pub fn shout(s: string) -> string { s }\npub fn make() -> Map[string, i32] { Map.new() }\nfn main() -> i32 { 0 }`;
+
+    async function buildUnwind(): Promise<WebAssembly.Instance> {
+      const result = compile(BOUNDARY, { path: "boundary.rho", build: { panic: "unwind" } });
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      return instantiateRho(result.wasm!.slice(), () => {});
+    }
+
+    it("a Map/Set boundary instantiates under unwind and the doors answer", async () => {
+      const instance = await buildUnwind();
+      const tableNew = instance.exports["rho_abi_table_new"] as ((tag: number, wide: number) => number) | undefined;
+      const tableInsert = instance.exports["rho_abi_table_insert"] as ((obj: number, kLo: number, kHi: number, vLo: number, vHi: number, kStr: number) => number) | undefined;
+      assert.ok(tableNew, "the table door must exist for a Map signature");
+      assert.ok(tableInsert, "the insert door must exist for a Map signature");
+      const table = tableNew(4, 0);
+      assert.ok(table > 0, "the fresh table door answers a real pointer");
+      // The insert door is the cured wrapper itself: it drives without
+      // invalidating the module (the engine validated every body at
+      // instantiate — this call proves the entry the name section names).
+      tableInsert(table, 0, 0, 41, 0, 0);
+      assert.equal((instance.exports["main"] as () => number)(), 0);
+    });
+
+    it("the boundary drop frees exactly the host's allocation", async () => {
+      const instance = await buildUnwind();
+      const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+      const free = instance.exports["rho_abi_free"] as (ptr: number) => void;
+      const live = instance.exports["__rho_live_objects"] as () => number;
+      const ptr = alloc(4, 1);
+      assert.ok(ptr > 0, "the host allocation answers");
+      assert.equal(live(), 1, "the host holds exactly one object");
+      // rho_drop under its boundary name: the one-param void body the
+      // wrapper wraps with the smallest parametered window.
+      free(ptr);
+      assert.equal(live(), 0, "the boundary drop released the host's object");
+    });
+  });
 });

@@ -2114,6 +2114,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cycle-collector suite pins the collector's and the reset's own laws
   through an unwind build (the exact counts the abort builds answer,
   instantiation included).
+- **The unwind boundary wrapper's scratch slots sit after the wrapped
+  body's parameters** — the wrapper counted its six record slots from
+  the body's declared locals alone, but wasm numbers the parameters
+  ahead of the declaration, so a parametered body's landing window slid
+  up over the body's own locals: `rho_abi_table_insert` (six i32
+  parameters, a declared run with an i64 inside it) emitted a module no
+  engine accepted — `rho build` with `panic = "unwind"` beside any
+  export signature carrying a `Map` or a `Set` failed validation at
+  instantiate. Bodies whose miscomputed window happened to land on i32
+  slots only were silently wrong the other way — the landing clobbered
+  the body's parameters and read the record back from the same wrong
+  slots, so the record survived by accident while the parameters lay
+  clobbered under it. The wrapper now takes the parameter count
+  off the defs row beside the result valtypes, and the pins hold the
+  cured wrapper at all three faces: the Map/Set boundary instantiates
+  under unwind and the table doors drive, a trap raised inside a
+  wrapped door lands its record exact at the boundary's landing (the
+  invalid-span kind 13 with its index and bound words, the allocator's
+  out-of-memory kind 2 with the length readable — the plumbing leaves a
+  pending record alone, a clean export entry clears it), and the
+  boundary drop frees exactly the host-held allocation.
+- **A write through an immutable slice view keeps the mutability law's
+  own refusal** — an element write, compound write or `setUnchecked`
+  through a view binding declared `let` refuses with the index-write
+  and mut-call diagnostics naming the view binding and its `let mut`
+  fix, the owner's mutability never lending the view one; the pin holds
+  the refusals beside the legal shape (a `let mut` view over an
+  immutable owner writes through and leaks nothing).
 - **The `[package].source` root answers its filesystem law at the
   manifest load** — a source root that names a file, or names nothing,
   now refuses where every consumer reads rho.toml, with the same
