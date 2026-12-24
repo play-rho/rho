@@ -68,7 +68,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
     usage:
-      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--out dist/]",
+      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared|--both] [--out dist/]",
     summary: "Compile to a WebAssembly binary — a file, a project, or the --lib library set",
     options: [
       {
@@ -79,6 +79,14 @@ const COMMAND_MANUALS: CommandManual[] = [
       {
         flag: "--lib",
         text: "build the publishable library set into --out <dir> (default dist/): <name>.wasm, the glue, .d.ts, a package.json skeleton; refuses -o, --web, --dts, --report, --compare",
+      },
+      {
+        flag: "--shared",
+        text: "with --lib: the auto-core shared flavor — the loader's options.core turns optional and a load without one creates the default core through the @play-rho/runtime package; the skeleton declares that dependency and names shared: true in its rho marker",
+      },
+      {
+        flag: "--both",
+        text: "with --lib: the shared flavor at exports '.' AND the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },

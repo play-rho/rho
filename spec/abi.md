@@ -1725,6 +1725,37 @@ and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,
 no rho package on the page.
 
+**The shared library (`rho build --lib --shared`, and `--both`).** The
+shared build writes the same dynamic module — the shape above is the ABI's
+and does not move — and a loader whose `core` option is OPTIONAL: a load
+that omits it creates the default core first, through the `@play-rho/runtime`
+package the loader imports (`createCore()` instantiates the core provider
+wasm that package ships, binding the caller's `write`/`read` so a print a
+core helper formats lands on the caller's sink, and compiling those bytes
+once per JavaScript realm), and then runs the same law an explicit core
+takes — identity, version pair, the module's exact `rho.core` field set,
+the grow, the heap aim. An `options.core` a host hands is still honored in
+full: the host-managed core is the way several independently built
+libraries share one heap (the composition law above), while libraries
+loaded without one default to a core instance per library, every instance
+served by the same compiled core bytes. The package skeleton declares the
+`@play-rho/runtime` dependency (the loader's import resolves in a fresh
+consumer's install), names `shared: true` beside the required core pair in
+its `rho` marker, and the version pair the loader refuses on is the pair
+that marker names — a foreign core with a different major, or a minor
+below the module's requirement, is refused naming both sides exactly as
+the explicit path refuses it. `--lib --both` writes the auto-core loader
+at the package's main entry AND the explicit-core loader beside it (the
+`./core` subpath), over one wasm and one `abi.json`: the zero-configuration
+reading is the default one, the host-managed core the spelled-out
+alternative. The runtime package is the integration surface for hosts that
+own the runtime: `createCore(options?)`/`loadCore()` build a core with
+injectable `bytes`/`write`/`read`/`imports`/`memory`,
+`coreVersionOf()` reads the identity pair back, and the core provider wasm
+ships as the package's `core.wasm` asset — a host can provision its own
+core and hand it to every loader's `options.core` without any generated
+file knowing.
+
 **The link path (case (b)'s mechanics).** An application build that
 binds a binary dependency — a dependency root carrying `<name>.wasm`
 beside its `<name>.abi.json` and no rho sources — compiles against a
