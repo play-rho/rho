@@ -28,8 +28,8 @@ flags (`-W function-references=y`, plus `-W gc=y` for the GC shape):
 | bare `ref.func` + `call_ref`, table-free | **runs natively** | **refused** | runs | runs |
 | funcref in a GC struct field + `struct.get` + `call_ref` | runs | refused | refused | runs |
 
-Node's staged V8 flag (`--experimental-wasm-typed-funcref`) no longer
-exists — typed function references ship in V8's wasm core, no opt-in. The
+Node's staged V8 flag (`--experimental-wasm-typed-funcref`) does not
+exist — typed function references ship in V8's wasm core, no opt-in. The
 `--wasm-staging` build also takes every shape. wasmtime 40 keeps
 function-references off by default; the plain invocation answers "failed to
 parse WebAssembly module", and the ABI's native recipe pins that plain

@@ -30,13 +30,13 @@ the tally below is the pre-sweep tree):
 
 | category | pattern | matches |
 | --- | --- | --- |
-| itemSpace | `/\bitems?\s+[0-9]+[a-z]?\b/gi` — "item 104", "items 65", "item 87b", "item 104's" | 383 |
-| itemDash | `/\bitem-[0-9]+[a-z]?\b/gi` — "the item-63 capture law" | 70 |
-| todoBare | `/\btodos?\s+[0-9]+\b/gi` — "todo 42's phases 2-3" | 55 |
+| itemSpace | `/\bitems?\s+[0-9]+[a-z]?\b/gi` — an "item NN" pointer, bare or suffixed or possessive | 383 |
+| itemDash | `/\bitem-[0-9]+[a-z]?\b/gi` — "the item-NN capture law" | 70 |
+| todoBare | `/\btodos?\s+[0-9]+\b/gi` — "todo NN's phases" | 55 |
 | lanePlan | `/\blanes?\b/gi` hits on lines outside the vector sense (the line must not match the script's `VECTOR_LEXICON`, and the file must not match `VECTOR_FILES` — std/simd.rho, the compiler's vector/checker/wasm sources, the vector tests, tests/syntax/v128, spec/reference/types.md, the site's spec port) | 338 |
 | phaseWave | `/\b(?:phases?|waves?)\s+[0-9]+\b/gi` — "phase 1", "wave 4" | 51 |
 | waveNoun | lowercase `/\bwaves?\b/g` on lines not matching the script's `WAVE_LEXICON` — "the handle wave", "the wave gate" (the format spelling WAVE never matches) | 27 |
-| notes | `/\b(?:TODO\|FIXME\|XXX\|HACK)\b/g` | 12 |
+| notes | the uppercase work-marker token family, word-bounded (stated verbatim in the script's header) | 12 |
 | narrSub | `/\b(?:previously\|used to\|no longer\|the old shape\|historically)\b/gi` | 216 |
 
 Context figures, not counted in the total: `laneRaw` 1459 (every lane
