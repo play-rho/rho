@@ -2871,11 +2871,12 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload. The
-    // threads tier's two examples, the file seam's three tools (the cards'
-    // sources and their seeded roots riding the same payload) and the
-    // index-and-conversions example ride it with their own groups
-    // (measures 169.25; 172 records it).
-    assert.ok(gzipKb("examples") < 172, "examples grew past its budget");
+    // threads tier's three examples, the file seam's three tools (the cards'
+    // sources and their seeded roots riding the same payload), the
+    // index-and-conversions example and the primitives' method-sugar,
+    // slice-walk and CAS-lock cards ride it with their own groups (measures
+    // 191.46; 196 records it).
+    assert.ok(gzipKb("examples") < 196, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards;

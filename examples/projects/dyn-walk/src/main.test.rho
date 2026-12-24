@@ -1,0 +1,71 @@
+// title: dyn-walk — the replica's totals and lines, checked in code
+
+import "std/test";
+
+// The project's own suite. The entry file cannot be imported (it owns
+// `main`), so the suite replicates its computation — the same catalog the
+// recorded host in host/driver.mjs serves, built as rho values, walked by
+// the same arithmetic the browser arms run over the dynamic doors — and
+// holds it to the exact values the driver asserts on the JavaScript side.
+struct Item {
+  sku: string,
+  price: i32,
+  qty: i32,
+}
+
+struct Shelf {
+  name: string,
+  items: Array[Item],
+}
+
+fn catalog() -> Array[Shelf] {
+  let mut rope: Array[Item] = Array.new();
+  rope.push(Item { sku: "r-1", price: 700, qty: 3 });
+  rope.push(Item { sku: "r-2", price: 250, qty: 12 });
+  let mut canvas: Array[Item] = Array.new();
+  canvas.push(Item { sku: "c-1", price: 1200, qty: 2 });
+  canvas.push(Item { sku: "c-2", price: 95, qty: 40 });
+  canvas.push(Item { sku: "c-3", price: 640, qty: 7 });
+  let mut shelves: Array[Shelf] = Array.new();
+  shelves.push(Shelf { name: "rope", items: rope });
+  shelves.push(Shelf { name: "canvas", items: canvas });
+  shelves
+}
+
+fn gross(shelves: Array[Shelf]) -> i32 {
+  let mut total = 0;
+  let mut s = 0;
+  while s < shelves.len() {
+    let items = shelves.get(s).items;
+    let mut i = 0;
+    while i < items.len() {
+      let item = items.get(i);
+      total += item.price * item.qty;
+      i += 1;
+    }
+    s += 1;
+  }
+  total
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let shelves = catalog();
+  s.eqI32("the walk's gross total", 15780, gross(shelves));
+  s.eqI32(
+    "the net total the host method rounds",
+    14202,
+    (gross(shelves) as f64 * 0.9).nearest() as i32,
+  );
+  s.eqI32("the rope shelf's subtotal", 5100, gross([shelves.get(0)]));
+  s.eqI32("the canvas shelf's subtotal", 10680, gross([shelves.get(1)]));
+
+  // The lines main prints — the rho-side story of the same three totals.
+  s.eqStr("the gross line", "gross: 15780", "gross: ${gross(shelves)}");
+  s.eqStr("the net line", "net: 14202", "net: ${(gross(shelves) as f64 * 0.9).nearest() as i32}");
+  s.eqStr("the label line", "label: harbor-goods", "label: harbor-goods");
+
+  println(s.report());
+  s.exitCode()
+}

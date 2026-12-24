@@ -304,7 +304,7 @@ it("93-async-timeout.rho: the recorded fetch wins the first race, the clock wins
 });
 
 describe("showcased threads examples (the pool legs)", () => {
-  const THREAD_EXAMPLES = ["90-parallel-filter.rho", "91-ring-pipeline.rho"];
+  const THREAD_EXAMPLES = ["90-parallel-filter.rho", "91-ring-pipeline.rho", "100-atomic-ledger.rho"];
 
   for (const file of THREAD_EXAMPLES) {
     it(`${file}: the pool answers the serial arm's exact bytes at workers 1 and 4`, async () => {
@@ -527,6 +527,7 @@ const BOUNDARY_DRIVERS = [
   { name: "counter-handle", driver: "host/driver.mjs" },
   { name: "async-weather", driver: "host/driver.mjs" },
   { name: "parse-results", driver: "host/driver.mjs" },
+  { name: "dyn-walk", driver: "host/driver.mjs" },
 ];
 
 describe("the boundary showcase projects' JS drivers (examples/projects/*/host)", () => {
