@@ -10,7 +10,7 @@
  * reported, never asserted, by the pins.
  */
 
-import { DIAGNOSTIC_CODES, errorsUrl, type DiagnosticCodeInfo } from "@play-rho/compiler";
+import { DIAGNOSTIC_CODES, errorsUrl, type DiagnosticCodeInfo } from "@play-rho/compiler/diagnostics";
 
 /** Per-file statement coverage, as `rho test --coverage` reads it out. */
 export interface TestCoverageFile {

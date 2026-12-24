@@ -30,7 +30,11 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, rhoTsPrefix, WASM_FEATURES } from "@play-rho/compiler";
+// The manifest reader's compiler faces are the light entries only: reading
+// a manifest must never load the compile pipeline.
+import { BUILD_TARGETS, isWasiSettingName } from "@play-rho/compiler/capabilities";
+import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler/features";
+import { rhoTsPrefix } from "@play-rho/compiler/host";
 import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import {
   defaultEntry,
