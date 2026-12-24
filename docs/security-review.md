@@ -1085,6 +1085,30 @@ its garbage pool (numbers, bigints, symbols, objects, functions, null,
 undefined, `-0`, `NaN`) rides load → get → bounce → release with
 `Object.is` identity and zero live objects after, across 200 seeds.
 
+**The doors' rho values cross out as keepable copies.** A rich rho value
+the module sends through the dynamic doors — a set's value, a call's
+argument — crosses as a JS value the host KEEPS: Bytes and the typed
+scalar arrays answer fresh copies (the codec's `"copy"` mode), the
+composites ride `readObj`'s element-by-element copy, a string is its own
+immutable value. The law is the export results' own: a value the host
+stores outlives the call, so module memory never backs it — a borrow in
+that position reads freed, reused bytes as data (a `[7, 8, 9]` array
+stored through a borrow view answered `[0, 4124, 0]` after later calls
+re-tenanted its block, silently). The plain import wrappers keep their
+own documented borrow — the host reads the parameter for the call only —
+and a callback's Bytes result reads as a copy for the same keepable
+reason: the wrapper frees the result block the moment the answer
+crosses, so a returned view would hang over freed memory. Every
+iteration-law kind crosses in a face JS's own protocols iterate (typed
+arrays, arrays, strings, Maps, Sets). Pinned:
+`packages/cli/test/web-dynamic.test.mjs`'s keepable legs (the stored
+values survive a 200-round churn, the export results iterate beside
+them), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+copies intact across interleaved free-and-reuse, zero live after), the
+codec suite's copy-mode pin (a held copy reads its own bytes after its
+block's free and reuse), and `packages/cli/test/web-closures.test.mjs`'s
+Bytes-answer leg.
+
 **The checker holds the door; the composites stay out.** The bare name
 `dynamic` resolves with no declaration; the surface is method-shaped
 (get/has/index/set/call), `.clone()` refuses with the capability law
@@ -1111,11 +1135,13 @@ resumes.
 **The leak law holds across the dynamic kind.** Zero live objects
 after: the nested get chain, the method call, the index read, the set
 round-trip, every pass-through (parameter in, result out — F12's fix),
-every fuzz seed's poison drive and recovery call. Pinned:
-`packages/cli/test/web-dynamic.test.mjs` (nine legs, each ending at
+every fuzz seed's poison drive and recovery call, every push seed's
+stored-copy checks. Pinned:
+`packages/cli/test/web-dynamic.test.mjs` (twelve legs, each ending at
 the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
 canonical pin before and after, the materialization leg, the 200-seed
-leg per seed, the walk and JSON-form edges), and
+leg per seed, the walk and JSON-form edges, the keepable-copy push
+leg), and
 `packages/compiler/test/dynamic.test.ts` (the checker's laws, the
 section's rows, the byte identity).
 

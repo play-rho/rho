@@ -8,6 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The dynamic doors' rho values cross out as keepable JS iterables**
+  (item 132's JS-iterables slice) — the rich rho values the module sends
+  through the dynamic surface (a set's value, a call's arguments) and the
+  values an export returns cross as values the host KEEPS: Bytes and the
+  typed scalar arrays answer fresh copies (the codec's `readBytes` gains
+  the `"view"`/`"copy"` mode pair — the live borrow a plain import
+  wrapper hands over stays read-for-the-call-only; the doors and a
+  callback's Bytes answer read as copies, because a stored value outlives
+  the call and module memory never backs it — a borrow in that position
+  read freed, reused bytes as data, a `[7, 8, 9]` array answering
+  `[0, 4124, 0]` after later calls re-tenanted its block), the composites
+  ride the element walk's own deep copy, and every iteration-law kind
+  arrives in the face JS's own protocols iterate (typed arrays, arrays,
+  strings, Maps, Sets — a JS consumer's `for...of` walks a rho array,
+  Bytes, string, Map or Set held past the crossing). Pinned:
+  `packages/cli/test/web-dynamic.test.mjs`'s three new legs (the stored
+  collections surviving a 200-round churn, the call argument, the export
+  faces), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+  copies intact across interleaved free-and-reuse), the codec suite's
+  copy-mode pin, and `packages/cli/test/web-closures.test.mjs`'s
+  Bytes-answer leg (the wrapper frees the result block as the answer
+  crosses — the held copy reads its own bytes after the churn). The
+  security review's dynamic section states the keepable-value law.
+
 - **The isolated npm-library consumer gate and the third-party library
   publish story** (item 136) — `tools/isolated-consumer.test.mjs`, the
   consumer proof with no repository resolution anywhere in it: the
@@ -1686,8 +1710,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   step, ends on its done flag, and the loop variable is the yielded
   element held opaque — no index binding, no destructure, no zip form
   beside it. The doors keep the leaf read closed still — a cast off a
-  dynamic refuses with the surface voice, the leaf conversion and rho
-  values exposed as JS iterables the remaining slices — and the checker
+  dynamic refuses with the surface voice, the leaf conversion the one
+  remaining slice (rho values crossing out as JS iterables landed — the
+  doors' set/call values and the export results cross as the keepable
+  copies the new bullet above states) — and the checker
   holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section

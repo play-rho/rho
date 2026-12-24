@@ -129,6 +129,58 @@ describe("web glue: closures out", () => {
     });
   });
 
+  it("a closure's Bytes answer crosses as a keepable copy: the host holds it past the result block's free", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        'extern "env" fn fetchChunk(cb: () -> Bytes);',
+        "",
+        "pub fn run() -> i32 {",
+        "  fetchChunk(fn() -> Bytes {",
+        "    let mut b: Bytes = Bytes.new();",
+        "    b.push(4);",
+        "    b.push(5);",
+        "    b.push(6);",
+        "    b",
+        "  });",
+        "  0",
+        "}",
+        "",
+        "pub fn churn() -> i32 {",
+        "  let mut t = 0;",
+        "  let mut i = 0;",
+        "  while i < 200 {",
+        "    let a = [i, i + 1];",
+        "    t += a[0];",
+        "    i += 1;",
+        "  }",
+        "  return t;",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const stored = [];
+      const { app } = await buildAndLoad(dir, source, {
+        imports: {
+          env: {
+            fetchChunk: (cb) => stored.push(cb),
+          },
+        },
+      });
+      assert.equal(app.run(), 0, "the registering call runs");
+      assert.equal(stored.length, 1, "the host holds the callable");
+      const answer = stored[0]();
+      assert.ok(answer instanceof Uint8Array, "the Bytes answer crosses as a Uint8Array");
+      // The wrapper freed the result block the moment the answer crossed;
+      // churn re-tenants those bytes. The keepable-copy law: the held
+      // answer still reads its own bytes — module memory never backs it.
+      app.churn();
+      assert.deepEqual([...answer], [4, 5, 6], "the held answer survives the result block's free and reuse");
+      assert.equal(stored[0].release(), 0, "the release drops the callable's row");
+      assert.equal(app.liveObjects(), 0, "the crossings reclaim cleanly");
+    });
+  });
+
   it("two registrations of the same closure take two rows; the count tracks each release", async () => {
     await inScratch(async (dir) => {
       const stored = [];

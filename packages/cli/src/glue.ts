@@ -3477,7 +3477,7 @@ export function generateGlue(
         // Bytes / Array[byte]: len at +12, byte-packed payload behind the
         // data pointer at +20 — one subarray, a view over module memory.
         if (param.kind === "bytes" || param.kind === "array-byte") {
-          emit(`      const t${i} = __codec.readBytes(${key}, ${arg});`);
+          emit(`      const t${i} = __codec.readBytes(${key}, ${arg}, "view");`);
           callArgs.push(`t${i}`);
           return;
         }
@@ -3928,13 +3928,22 @@ export function generateGlue(
           callArgs.push(`t${i}`);
           return;
         }
+        // The rich rho values cross OUT as values the host KEEPS: a set
+        // stores them into the host object and a call hands them to a
+        // method that may hold them past the call, so module memory never
+        // backs them — the keepable-value law. Bytes and the typed scalar
+        // arrays answer fresh copies (the deep-copy law's flavors); the
+        // composites ride readObj's element-by-element copy below; a string
+        // is its own immutable JS value. A borrow here would back the
+        // stored value with blocks the module frees and reuses — the host
+        // would read freed bytes as data, silently.
         if (param.kind === "bytes" || param.kind === "array-byte") {
-          emit(`      const t${i} = __codec.readBytes(${plainKey}, ${arg});`);
+          emit(`      const t${i} = __codec.readBytes(${plainKey}, ${arg}, "copy");`);
           callArgs.push(`t${i}`);
           return;
         }
         if (isArrayValue(param)) {
-          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "view");`);
+          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "copy");`);
           callArgs.push(`t${i}`);
           return;
         }
@@ -5024,8 +5033,12 @@ export function generateGlue(
     emit(
       `      if (d.r.k === "string") { const p = dv.getUint32(ro, true); const t = __codec.readString("the callback's result", p); FREE(p); return t; }`,
     );
+    emit("      // The result block is the invoke's transient output: the string");
+    emit("      // decodes to its own JS value and the buffer reads as a COPY —");
+    emit("      // the host keeps the answer past the free below, so module");
+    emit("      // memory never backs it (the keepable-value law).");
     emit(
-      `      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p); FREE(p); return b; }`,
+      `      if (d.r.k === "bytes" || d.r.k === "array-byte") { const p = dv.getUint32(ro, true); const b = __codec.readBytes("the callback's result", p, "copy"); FREE(p); return b; }`,
     );
     emit("      switch (d.r.s) {");
     emit(`        case "i64": return dv.getBigInt64(ro, true);`);

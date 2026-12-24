@@ -7,9 +7,13 @@
  * form the Show printer prints, and the iterator-protocol entry/step the
  * `for` streaming walk rides. Values come back to the host either through
  * the `observe` callback (a dynamic parameter decodes to the row's own JS
- * value, identity intact) or as an export's dynamic result. Every leg ends
- * leak-free: the bridge's shells are module objects, and each crossing's
- * release pays them back.
+ * value, identity intact) or as an export's dynamic result. The rich rho
+ * values the module sends OUT through the doors (a set's value, a call's
+ * arguments) and the values an export returns cross as KEEPABLE JS values —
+ * the deep-copy law: module memory never backs them, so the host can hold
+ * and iterate them past the call, under churn that re-tenants the blocks
+ * they crossed from. Every leg ends leak-free: the bridge's shells are
+ * module objects, and each crossing's release pays them back.
  */
 
 import { describe, it } from "node:test";
@@ -106,16 +110,85 @@ const SOURCE = [
   "  return load().json();",
   "}",
   "",
+  "pub fn storeCollections(v: dynamic) -> i32 {",
+  '  v.set("nums", [7, 8, 9]);',
+  "  let mut b: Bytes = Bytes.new();",
+  "  b.push(1);",
+  "  b.push(2);",
+  "  b.push(3);",
+  '  v.set("bytes", b);',
+  '  v.set("words", ["p", "q"]);',
+  '  let m: Map[string, i64] = { "k": 3 };',
+  '  v.set("map", m);',
+  '  let s: Set[string] = { "sv", "sw" };',
+  '  v.set("set", s);',
+  '  v.set("text", "rho");',
+  "  return 0;",
+  "}",
+  "",
+  "pub fn callWithArray(v: dynamic) -> i32 {",
+  '  let answer = v.call("takeArray", [4, 5, 6]);',
+  "  return observe(answer);",
+  "}",
+  "",
+  "pub fn churn() -> i32 {",
+  "  let mut t = 0;",
+  "  let mut i = 0;",
+  "  while i < 200 {",
+  "    let a = [i, i + 1, i + 2];",
+  "    t += a[1];",
+  "    i += 1;",
+  "  }",
+  "  return t;",
+  "}",
+  "",
+  "pub fn giveI32Array() -> Array[i32] {",
+  "  let a = [1, 2, 3];",
+  "  return a;",
+  "}",
+  "",
+  "pub fn giveStrArray() -> Array[string] {",
+  '  let a = ["x", "y"];',
+  "  return a;",
+  "}",
+  "",
+  "pub fn giveBytes() -> Bytes {",
+  "  let mut b: Bytes = Bytes.new();",
+  "  b.push(9);",
+  "  b.push(8);",
+  "  b.push(7);",
+  "  return b;",
+  "}",
+  "",
+  "pub fn giveText() -> string {",
+  '  return "he";',
+  "}",
+  "",
+  "pub fn giveMap() -> Map[string, i64] {",
+  '  let m: Map[string, i64] = { "a": 1, "b": 2 };',
+  "  return m;",
+  "}",
+  "",
+  "pub fn giveSet() -> Set[i32] {",
+  "  let s: Set[i32] = { 5, 6 };",
+  "  return s;",
+  "}",
+  "",
   "fn main() -> i32 { 0 }",
 ].join("\n");
 
 /** A fresh host per leg: `load` answers the object, `observe` records the dynamic parameter. */
 function freshHost() {
   const observed = [];
+  const taken = [];
   const host = {
     user: { name: "Ada" },
     items: [10, 20, 30],
     calc: { add: (a, b) => a + b },
+    takeArray: (a) => {
+      taken.push(a);
+      return 0;
+    },
   };
   const options = {
     imports: {
@@ -128,7 +201,7 @@ function freshHost() {
       },
     },
   };
-  return { host, observed, options };
+  return { host, observed, taken, options };
 }
 
 describe("web glue: the builtin dynamic (item 132)", () => {
@@ -197,6 +270,78 @@ describe("web glue: the builtin dynamic (item 132)", () => {
       assert.equal(app.iterateItems(), 3, "the walk yielded the host array's three elements");
       assert.deepEqual(observed, [10, 20, 30], "each element crossed in order, identity intact");
       assert.equal(app.liveObjects(), 0, "the walk's iterator, wrappers and elements release cleanly");
+    });
+  });
+
+  it("the doors hand rho values the host keeps: every iteration-law kind crosses as a JS iterable, intact past the call", async () => {
+    await inScratch(async (dir) => {
+      const { options } = freshHost();
+      const { app, glueText } = await buildAndLoad(dir, SOURCE, options);
+      const box = {};
+      assert.equal(app.storeCollections(box), 0, "the module stores its collections through the set doors");
+      // Reuse pressure: 200 array allocate/free rounds re-tenant the
+      // blocks the stored values crossed from. A stored BORROW would read
+      // freed memory here; the keepable copies read their own bytes.
+      const churned = app.churn();
+      assert.equal(typeof churned, "number", "the churn drive runs");
+      assert.ok(ArrayBuffer.isView(box.nums) && box.nums instanceof Int32Array, "the i32 array crosses as the typed array class");
+      assert.deepEqual([...box.nums], [7, 8, 9], "the array's elements read intact after the churn");
+      assert.ok(box.bytes instanceof Uint8Array, "Bytes crosses as a Uint8Array");
+      assert.deepEqual([...box.bytes], [1, 2, 3], "the buffer's bytes read intact after the churn");
+      assert.deepEqual(box.words, ["p", "q"], "the string array crosses as a plain array, elements intact");
+      assert.ok(box.map instanceof Map, "a Map crosses as the JS Map");
+      assert.equal(box.map.get("k"), 3n, "the table's i64 value rides the bigint");
+      assert.ok(box.set instanceof Set, "a Set crosses as the JS Set");
+      assert.ok(box.set.has("sv") && box.set.has("sw"), "the set's members survive the churn");
+      assert.equal(box.text, "rho", "the string crosses as itself");
+      for (const name of ["nums", "bytes", "words", "map", "set", "text"]) {
+        assert.equal(typeof box[name]?.[Symbol.iterator] === "function" || typeof box[name] === "string", true, `${name} iterates through JS's own protocol`);
+      }
+      assert.match(glueText, /"copy"\);/, "the door decodes spell the copy mode");
+      assert.equal(app.liveObjects(), 0, "the stores release cleanly");
+    });
+  });
+
+  it("a call argument crosses as a keepable copy: the method's stored answer outlives the call", async () => {
+    await inScratch(async (dir) => {
+      const { host, taken, options } = freshHost();
+      const { app } = await buildAndLoad(dir, SOURCE, options);
+      assert.equal(app.callWithArray(host), 0, "the method dispatches through the call door");
+      assert.equal(taken.length, 1, "the method received one argument");
+      app.churn();
+      assert.ok(taken[0] instanceof Int32Array, "the argument crosses as the typed array class");
+      assert.deepEqual([...taken[0]], [4, 5, 6], "the stored argument reads intact after the churn");
+      assert.equal(app.liveObjects(), 0, "the call's crossings release cleanly");
+    });
+  });
+
+  it("an export result iterates: every iteration-law kind returned across the boundary is its JS iterable", async () => {
+    await inScratch(async (dir) => {
+      const { options } = freshHost();
+      const { app } = await buildAndLoad(dir, SOURCE, options);
+      const nums = app.giveI32Array();
+      assert.ok(nums instanceof Int32Array, "Array[i32] crosses as the typed array");
+      assert.deepEqual([...nums], [1, 2, 3]);
+      const words = app.giveStrArray();
+      assert.deepEqual(words, ["x", "y"], "Array[string] crosses as a plain array");
+      const bytes = app.giveBytes();
+      assert.ok(bytes instanceof Uint8Array, "Bytes crosses as a Uint8Array");
+      assert.deepEqual([...bytes], [9, 8, 7]);
+      assert.equal(app.giveText(), "he", "a string crosses as itself");
+      const map = app.giveMap();
+      assert.ok(map instanceof Map, "a Map crosses as the JS Map");
+      assert.equal(map.get("a"), 1n);
+      assert.equal(map.get("b"), 2n);
+      const set = app.giveSet();
+      assert.ok(set instanceof Set, "a Set crosses as the JS Set");
+      assert.equal(set.size, 2, "the set carries both members");
+      // The copies are keepable: churn re-tenants the blocks they crossed
+      // from, and every held answer still reads its own values.
+      app.churn();
+      assert.deepEqual([...nums], [1, 2, 3], "the held array copy survives the churn");
+      assert.deepEqual([...bytes], [9, 8, 7], "the held buffer copy survives the churn");
+      assert.deepEqual(words, ["x", "y"], "the held string array survives the churn");
+      assert.equal(app.liveObjects(), 0, "the exports release cleanly");
     });
   });
 

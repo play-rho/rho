@@ -1102,6 +1102,17 @@ const DYNAMIC_MODULE_SOURCE = [
   "pub fn showLoad() -> i32 {",
   "  return takeText(load().json());",
   "}",
+  "pub fn pushMix(v: dynamic) -> i32 {",
+  '  v.set("nums", [11, 22, 33, 44]);',
+  "  let mut b: Bytes = Bytes.new();",
+  "  b.push(5);",
+  "  b.push(6);",
+  '  v.set("buf", b);',
+  '  v.set("word", "mix");',
+  '  let s: Set[string] = { "sv", "sw" };',
+  '  v.set("members", s);',
+  "  return 0;",
+  "}",
   "fn main() -> i32 { 0 }",
   "",
 ].join("\n");
@@ -1290,6 +1301,48 @@ describe("boundary fuzz: the dynamic doors' materialization under seeded garbage
     dynamicOverride.value = undefined;
     assert.equal(dm.liveObjects(), 0, "the drives leave nothing live");
     assertDynamicCanonical("after walk");
+  });
+
+  it("seeds 1..200: the doors' rich rho values cross as keepable copies — stored values survive interleaved free-and-reuse", () => {
+    assertDynamicCanonical("before push");
+    const t0 = Date.now();
+    let calls = 0;
+    const stored = {};
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // The set doors hand the host KEEPABLE values (the deep-copy law):
+      // every push stores fresh copies, then the interleaved poison drive
+      // frees and re-tenants module blocks around them. A stored borrow
+      // would read freed bytes as data — the corruption the copy law
+      // refuses, checked here per seed.
+      for (const k of Object.keys(stored)) delete stored[k];
+      calls++;
+      assert.equal(dm.pushMix(stored), 0, `seed ${seed}: the push drives the set doors`);
+      dynamicOverride.value = { name: r.pick(DYNAMIC_GARBAGE) };
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: the interleaved drive runs`);
+      assert.ok(Object.is(dynamicObserved[0], dynamicOverride.value.name), `seed ${seed}: the poison rides opaque`);
+      // The stored copies read exactly what the module sent, and each is
+      // the JS iterable its kind crosses as.
+      assert.ok(stored.nums instanceof Int32Array, `seed ${seed}: the array crosses as the typed array`);
+      assert.deepEqual([...stored.nums], [11, 22, 33, 44], `seed ${seed}: the array reads intact after the interleaved drive`);
+      assert.ok(stored.buf instanceof Uint8Array, `seed ${seed}: Bytes crosses as a Uint8Array`);
+      assert.deepEqual([...stored.buf], [5, 6], `seed ${seed}: the buffer reads intact after the interleaved drive`);
+      assert.equal(stored.word, "mix", `seed ${seed}: the string crosses as itself`);
+      assert.ok(stored.members instanceof Set, `seed ${seed}: the set crosses as the JS Set`);
+      assert.equal(stored.members.size, 2, `seed ${seed}: the set's members ride intact`);
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: the stores and drives release cleanly`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after push");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC PUSH FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
   });
 });
 
