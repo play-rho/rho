@@ -30,7 +30,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, rhoTsPrefix, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
@@ -1870,6 +1870,159 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "",
     ].join("\n"),
     ".gitignore": "/target\n",
+  };
+}
+
+/**
+ * The library scaffold's files (`rho init --lib`), as a map from
+ * manifest-relative path to content. A library is a project whose entry
+ * module has no `main`: its `pub fn`s are the wasm exports the
+ * `rho build --lib` artifact set ships, so the manifest names the entry
+ * explicitly, the module carries a small public API, and the std/test
+ * suite beside it is what `rho test` runs. The npm dev harness
+ * (`package.json`) spells the author's three commands — `npm test`,
+ * `npm run build`, `npm run pack` — every one runnable as it stands, with
+ * the `rho` command on PATH the only prerequisite. Exported so the tests
+ * can assert the exact bytes and pin docs/libraries.md's rho fences to
+ * them.
+ */
+export function scaffoldLibFiles(projectName: string): Record<string, string> {
+  // The names the emitted rho and JS code spell: the module's qualified
+  // name is a rho identifier (a bare `import "<name>";` refuses a name the
+  // path's last segment cannot borrow — E0210 names the `as` cure), and
+  // the loader name is the generated declarations' own (rhoTsPrefix, the
+  // same mapper the artifact set's .d.ts uses), so a scaffold of any
+  // manifest-legal name spells names that resolve.
+  const tsPrefix = rhoTsPrefix(projectName);
+  const moduleQual = tsPrefix.charAt(0).toLowerCase() + tsPrefix.slice(1);
+  const importLine = moduleQual === projectName ? `import "${projectName}";` : `import "${projectName}" as ${moduleQual};`;
+  return {
+    "rho.toml": [
+      "[package]",
+      `name = "${projectName}"`,
+      'version = "0.1.0"',
+      "",
+      "# The library's entry module: its pub fns are the wasm exports the",
+      "# 'rho build --lib' artifact set ships. There is no main — a library",
+      "# exports functions, it does not run; 'rho test' runs the *.test.rho",
+      "# files beside the module. The manifest's full key reference ([build],",
+      "# [profiles], [dependencies]) is documented in the program scaffold",
+      "# ('rho init') and in docs/libraries.md.",
+      `entry = "src/${projectName}.rho"`,
+      "",
+    ].join("\n"),
+    [join("src", `${projectName}.rho`)]: [
+      `// ${projectName} — the library scaffold's public module. The \`pub fn\`s below are`,
+      "// the whole host surface: `rho build --lib` roots the wasm's exports on",
+      "// them, and everything without `pub` stays private (unused private code",
+      "// is tree-shaken out of the build). There is no `main`: a library",
+      "// exports functions, it does not run — `rho test` runs the *.test.rho",
+      "// files beside this module.",
+      "",
+      "/// Double an integer — the boundary carries it out as a JS number.",
+      "pub fn twice(x: i32) -> i32 {",
+      "  x * 2",
+      "}",
+      "",
+      "/// Greet one name; the boundary carries the string out as a JS string.",
+      "pub fn greet(name: string) -> string {",
+      '  "hello, ${name}!"',
+      "}",
+      "",
+    ].join("\n"),
+    [join("src", `${projectName}.test.rho`)]: [
+      `// title: ${projectName} — the scaffold's test suite`,
+      "",
+      importLine,
+      'import "std/test";',
+      "",
+      "// The suite records every check, and main returns its exit code — 0 only",
+      "// when every check passed. Expectations live in code, never in comments.",
+      "fn main() -> i32 {",
+      "  let s = test.suiteNew();",
+      `  let s = test.eqI32(s, "twice", 42, ${moduleQual}.twice(21));`,
+      `  let s = test.eqStr(s, "greet", "hello, world!", ${moduleQual}.greet("world"));`,
+      "  if test.failed(s) {",
+      "    println(test.report(s));",
+      "  }",
+      "  test.exitCode(s)",
+      "}",
+      "",
+    ].join("\n"),
+    "package.json":
+      JSON.stringify(
+        {
+          name: `${projectName}-dev`,
+          private: true,
+          scripts: {
+            test: "rho test",
+            build: "rho build --lib --out dist",
+            pack: "rho build --lib --out dist && npm pack ./dist --pack-destination dist",
+          },
+        },
+        null,
+        2,
+      ) + "\n",
+    "README.md": [
+      `# ${projectName}`,
+      "",
+      "A rho library: `src/" + projectName + '.rho` is the public module — its `pub fn`s are the',
+      "wasm exports the artifact set ships — and `src/" + projectName + ".test.rho` holds the",
+      "std/test suite. There is no `main`: a library exports functions, it does not",
+      "run, so `rho test` and `rho build --lib` are its commands (`rho run` is for",
+      "programs).",
+      "",
+      "From this directory, with the `rho` command on your PATH:",
+      "",
+      "- `npm test` — run the suite (`rho test`)",
+      "- `npm run build` — write the publishable artifact set into `dist/`",
+      "- `npm run pack` — build it and pack the npm tarball into `dist/` (the",
+      "  tarball's name carries the package's version; `npm pack` prints it)",
+      "",
+      "## Try it from rho",
+      "",
+      "A program beside the module imports it by name — save as `src/try.rho`:",
+      "",
+      "```rho",
+      importLine,
+      "",
+      "fn main() -> i32 {",
+      `  println(${moduleQual}.greet("rho"));`,
+      "  0",
+      "}",
+      "```",
+      "",
+      "Run it with `rho run src/try.rho`.",
+      "",
+      "## Try it from JavaScript or TypeScript",
+      "",
+      "In a fresh directory beside this project — no hand edits, the tarball is",
+      "the whole package:",
+      "",
+      "```sh",
+      "mkdir ../consumer && cd ../consumer",
+      "npm init -y",
+      `npm install ../dist/${projectName}-<version>.tgz`,
+      "node try.mjs",
+      "```",
+      "",
+      "`try.mjs`:",
+      "",
+      "```js",
+      `import { load${tsPrefix} } from "${projectName}";`,
+      "",
+      `const lib = await load${tsPrefix}();`,
+      "console.log(lib.twice(21)); // 42",
+      'console.log(lib.greet("JS")); // hello, JS!',
+      "```",
+      "",
+      "The generated `dist/" + projectName + ".d.ts` is the surface's contract: a program",
+      "importing the package under `tsc --strict` is the acceptance. The authoring",
+      "guide — the two library shapes, versioning, publishing — is",
+      "`docs/libraries.md` in the toolchain checkout.",
+      "",
+    ].join("\n"),
+    ".gitignore": "/target\n/dist\nnode_modules/\n*.tgz\n",
   };
 }
 

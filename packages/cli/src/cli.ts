@@ -164,6 +164,7 @@ import {
   ManifestError,
   packageArchivePath,
   scaffoldFiles,
+  scaffoldLibFiles,
   scaffoldName,
   BuildConfig,
   Manifest,
@@ -8979,13 +8980,18 @@ async function runCommand(): Promise<void> {
     const { input: dirArg, flags } = parseArgs(
       cmd,
       args.slice(1),
-      ["--force"],
-      "accepted flags: --force",
+      ["--force", "--lib"],
+      "accepted flags: --force, --lib",
       [],
       false,
       true,
     );
     const force = flags.has("--force");
+    // --lib scaffolds the library author's project: no main, the pub fns are
+    // the exports, and the npm harness's commands are the workflow (see
+    // scaffoldLibFiles). Everything else — the target's laws, --force's
+    // never-rewrite — is the program scaffold's.
+    const libMode = flags.has("--lib");
     const target = resolve(process.cwd(), dirArg === "" ? "." : dirArg);
 
     let targetIsDir = false;
@@ -9011,7 +9017,7 @@ async function runCommand(): Promise<void> {
     const name = withManifestErrors(() => scaffoldName(target));
     let created = 0;
     let kept = 0;
-    for (const [relPath, content] of Object.entries(scaffoldFiles(name))) {
+    for (const [relPath, content] of Object.entries(libMode ? scaffoldLibFiles(name) : scaffoldFiles(name))) {
       const full = join(target, relPath);
       const display = displayPath(full);
       if (existsSync(full)) {
@@ -9027,6 +9033,10 @@ async function runCommand(): Promise<void> {
     }
     if (created === 0) {
       console.log("nothing to scaffold: every scaffold file already exists");
+    } else if (libMode) {
+      console.log(
+        `scaffolded '${name}' — run 'rho test' inside ${displayPath(target)}, and 'rho build --lib --out dist' for the npm package`,
+      );
     } else {
       console.log(
         `scaffolded '${name}' — run 'rho run' inside ${displayPath(target)} to build and run it`,
