@@ -3,14 +3,18 @@
 // bigint rendered as the decimal text the postMessage crossing carries, an
 // entry calling proc_exit fails with the pool's own named refusal), the
 // shared-memory walk's full import-section traversal (function, table and
-// global imports skipped while the scan hunts the shared memory), and the
+// global imports skipped while the scan hunts the shared memory), the
 // Module-source spawn path's two shapes (the handed-memory requirement,
-// then the checks passing on to the host floor).
+// then the checks passing on to the host floor), and the spawn's own
+// failure paths — a worker script that errors at boot, an abnormal death
+// on a worker that is already up — driven through the embedding double
+// (spawn-double.mjs) so the spawn's onerror dispatch executes on this host.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile } from "@play-rho/compiler";
 import { readSharedMemoryImport, rhoPoolWorkerBody, spawnRhoWorkerPool } from "../dist/index.js";
+import { bounded, installWorkerDouble } from "./spawn-double.mjs";
 
 /** Compile with the threads feature, refusing on failure. */
 function compiledWasm(source) {
@@ -150,6 +154,88 @@ describe("the spawn path's Module-source shapes", () => {
       const pool = spawnRhoWorkerPool({ source: module, workers: 2, memory: handed });
       assert.equal(pool.memory, handed, "the handed memory IS the pool's memory");
       pool.terminate();
+    }
+  });
+});
+
+describe("the pool spawn's script-error and abnormal-death paths, through the embedding double", () => {
+  const POOL_SOURCE = "#[cfg(threads)]\npub fn workerMain(workerId: i32) -> i32 { 42 }\nfn main() -> i32 { 0 }";
+
+  it("a script error at boot rejects ready once, naming the worker id, and every worker still lands a failure verdict", async () => {
+    const wasm = compiledWasm(POOL_SOURCE);
+    const env = installWorkerDouble({ provideSelf: false });
+    try {
+      const pool = spawnRhoWorkerPool({ source: wasm, workers: 2 });
+      const [first, second] = env.spawned;
+      assert.match(
+        first.source ?? "",
+        /self\.onmessage/,
+        "the pool's script crossed a real Blob, its source captured at the object URL",
+      );
+      first.boot();
+      const rejection = await bounded(pool.ready.then(() => "resolved", (err) => err), 2000, "the pool's ready rejection");
+      assert.ok(rejection instanceof Error, "the script error rejected readiness instead of hanging the caller");
+      assert.equal(
+        rejection.message,
+        "spawnRhoWorkerPool: the pool's worker 0 failed to start (the pool worker failed to start (the worker script itself errored))",
+        "the rejection names the worker id and the script error",
+      );
+      // The second engine error arrives with readiness already rejected: it
+      // may only land the verdict — no second rejection, no unhandled error.
+      second.boot();
+      const verdicts = await bounded(pool.joined, 2000, "the pool's joined verdicts after both script errors");
+      assert.deepEqual(
+        verdicts,
+        [
+          { id: 0, ok: false, message: "the pool worker failed to start (the worker script itself errored)" },
+          { id: 1, ok: false, message: "the pool worker failed to start (the worker script itself errored)" },
+        ],
+        "each worker holds exactly one failure verdict",
+      );
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("a ready worker's abnormal death settles joined with the failure twin — no hang — and a late verdict never overwrites it", async () => {
+    const wasm = compiledWasm(POOL_SOURCE);
+    const env = installWorkerDouble({ provideSelf: true });
+    try {
+      const pool = spawnRhoWorkerPool({ source: wasm, workers: 1 });
+      const worker = env.spawned[0];
+      let readyOutcome = "unset";
+      pool.ready.then(
+        () => {
+          readyOutcome = "resolved";
+        },
+        () => {
+          readyOutcome = "rejected";
+        },
+      );
+      // The boot turn runs the real worker body against the posted module:
+      // it readies, runs the entry, and posts its verdict one engine turn
+      // after the ready post.
+      worker.boot();
+      await bounded(pool.ready, 2000, "the pool's readiness");
+      // The death lands in the window after the ready post crossed and
+      // before the verdict post does — the in-flight entry whose fate the
+      // onerror settle twin must decide.
+      worker.crash(new Error("the worker thread died abnormally"));
+      const verdicts = await bounded(pool.joined, 2000, "the pool's joined verdicts after the death");
+      assert.deepEqual(
+        verdicts,
+        [{ id: 0, ok: false, message: "the pool worker failed to start (the worker script itself errored)" }],
+        "the death's failure verdict answered the in-flight entry instead of hanging joined",
+      );
+      assert.equal(readyOutcome, "resolved", "a post-ready death never rejects readiness — the flag was already up");
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(
+        verdicts,
+        [{ id: 0, ok: false, message: "the pool worker failed to start (the worker script itself errored)" }],
+        "the entry's own verdict, arriving after the death, never overwrites the failure twin",
+      );
+    } finally {
+      env.restore();
     }
   });
 });
