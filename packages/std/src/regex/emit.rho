@@ -266,15 +266,11 @@ fn emitRepeat(
           k += 1;
         }
         let mut merged: Array[i32] = Array.new();
-        let mut q = 0;
-        while q < exits.len() {
-          merged.push(exits[q]);
-          q += 1;
+        for e in exits {
+          merged.push(e);
         }
-        q = 0;
-        while q < outs.len() {
-          merged.push(outs[q]);
-          q += 1;
+        for o in outs {
+          merged.push(o);
         }
         Result.Ok(Frag { entry: entry, outs: merged })
       }

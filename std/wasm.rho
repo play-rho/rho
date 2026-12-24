@@ -984,33 +984,24 @@ fn materialize(
     return finalPool.len() - 1;
   }
   let mut fields: Array[AbiField] = Array.new();
-  let mut i = 0;
-  while i < row.fields.len() {
-    let f = row.fields[i];
+  for f in row.fields {
     let resolved = resolveRef(sectionPool, f.typeIndex, active, nodeRows, finalPool);
     if resolved == -1 {
       return -1;
     }
     fields.push(AbiField { name: f.name, offset: f.offset, typeIndex: resolved });
-    i += 1;
   }
   let mut variants: Array[AbiVariant] = Array.new();
-  i = 0;
-  while i < row.variants.len() {
-    let v = row.variants[i];
+  for v in row.variants {
     let mut slots: Array[AbiSlot] = Array.new();
-    let mut j = 0;
-    while j < v.slots.len() {
-      let s = v.slots[j];
+    for s in v.slots {
       let resolved = resolveRef(sectionPool, s.typeIndex, active, nodeRows, finalPool);
       if resolved == -1 {
         return -1;
       }
       slots.push(AbiSlot { offset: s.offset, typeIndex: resolved });
-      j += 1;
     }
     variants.push(AbiVariant { name: v.name, slots: slots });
-    i += 1;
   }
   let mut inner = row.inner;
   if inner != -1 {
