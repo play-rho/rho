@@ -50,6 +50,7 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
   const gate = repro.features !== undefined ? { features: repro.features } : {};
   const build = {
     ...gate,
+    ...(repro.sharedRegionBytes !== undefined ? { sharedRegionBytes: repro.sharedRegionBytes } : {}),
     ...(repro.define !== undefined ? { define: repro.define } : {}),
     ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
@@ -305,9 +306,11 @@ describe("diagnostics code census", () => {
     // the handle capability law (an extern handle is a capability: no
     // clone, no export-side mark) and E0254 the extern class member law
     // (one host door per declared shape), E0255 the async marks' laws
-    // (the async surface's await and registration laws); the next new
-    // family takes E0256.
-    for (let n = 200; n <= 255; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // (the async surface's await and registration laws), E0256 the shared
+    // region's build contract (a shared-region-bytes build without the
+    // threads tier — the manifest loader's deliberate pass-through judged
+    // at the compile boundary); the next new family takes E0257.
+    for (let n = 200; n <= 256; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0214: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

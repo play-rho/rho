@@ -43,6 +43,7 @@ function compileRepro(repro) {
   const gate = repro.features !== undefined ? { features: repro.features } : {};
   const build = {
     ...gate,
+    ...(repro.sharedRegionBytes !== undefined ? { sharedRegionBytes: repro.sharedRegionBytes } : {}),
     ...(repro.define !== undefined ? { define: repro.define } : {}),
     ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),

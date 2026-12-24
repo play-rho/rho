@@ -1701,14 +1701,24 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ...groupDefs.map((h) => h.name),
     ...optionalExternDefs.map((h) => h.name),
   ];
-  const unwindWrapSet = unwindEmit
-    ? new Set(["rho_drop", "rho_abi_alloc", "rho_abi_alloc_obj", "rho_abi_table_new", "rho_abi_table_insert", "rho_abi_reset", "rho_gc_collect"])
-    : new Set<string>();
+  // The wrapped plumbing exports and their result shapes off the defs
+  // table: the boundary's block A and handler region carry the body's
+  // result valtype (a fixed runtime body ends with its result on the
+  // stack — see wrapRuntimeBodyWithBoundary), so every wrapped name that
+  // answers a value needs its defs row beside it.
+  const unwindWrapResults = unwindEmit
+    ? new Map(
+        ["rho_drop", "rho_abi_alloc", "rho_abi_alloc_obj", "rho_abi_table_new", "rho_abi_table_insert", "rho_abi_reset", "rho_gc_collect"].map((name) => [
+          name,
+          runtimeDefs.find(([def]) => def === name)?.[2] ?? [],
+        ]),
+      )
+    : undefined;
   for (let i = 0; i < runtimeBodyEmitters.length; i++) {
     const body = runtimeBodyEmitters[i]!();
-    const wrapTarget = unwindWrapSet.has(runtimeNames[i] ?? "");
-    if (wrapTarget) usedEH = true;
-    bodies.push(wrapTarget ? wrapRuntimeBodyWithBoundary(body, { trapTag: trapTagEmit, trapBlockType: trapBlockTypeEmit }) : body);
+    const results = unwindWrapResults?.get(runtimeNames[i] ?? "");
+    if (results !== undefined) usedEH = true;
+    bodies.push(results !== undefined ? wrapRuntimeBodyWithBoundary(body, { trapTag: trapTagEmit, trapBlockType: trapBlockTypeEmit, results }) : body);
   }
 
   // Validation: every call in every included runtime body (fixed helpers,

@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's intrinsic-module-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0256` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0256 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's intrinsic-module-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws, E0256 the shared region's build contract) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0257` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2223,6 +2223,34 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:11: error[E0255]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
+<a id="E0256"></a>
+
+### E0256 — shared-region-contract
+
+`E0256` · type checker, project driver · the shared region's build contract
+
+a build that spells a shared region (the manifest's `[build].shared-region-bytes`, the host's EmitOptions.sharedRegionBytes) without the threads tier — the region exists only where a shared memory does
+
+**Cause.** the manifest loader accepts the key without the feature on purpose (a profile may layer the feature in), so the pairing is the compile's own contract to judge; the shared region is static data reserved below the heap start of a SHARED linear memory, and a build whose feature list omits "threads" has a plain private memory to reserve it under
+
+**Fix.** add "threads" to the build's features list — in the manifest, the profile, or the host's EmitOptions — or drop shared-region-bytes
+
+**Example message.**
+
+```text
+this build spells a shared region (the manifest's shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build's [build].features list, or drop shared-region-bytes
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:1: error[E0256]: this build spells a shared region (the manifest's shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build's [build].features list, or drop shared-region-bytes
 ```
 
 <a id="E0900"></a>

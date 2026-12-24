@@ -97,6 +97,11 @@ export interface DiagnosticRepro {
    */
   features?: string[];
   /**
+   * `[build].shared-region-bytes` for the repro's compile (the threads
+   * build's shared-region reservation); absent means the default.
+   */
+  sharedRegionBytes?: number;
+  /**
    * Run the lint voice over the root (`ProjectOptions.lints = { all: true }`),
    * the way `rho lint` compiles — the lints never ride a plain compile.
    * Absent: the compile carries no lint voice.
@@ -1306,6 +1311,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0256",
+    name: "shared-region-contract",
+    phase: "type checker, project driver",
+    family: "the shared region's build contract",
+    summary:
+      "a build that spells a shared region (the manifest's `[build].shared-region-bytes`, the host's EmitOptions.sharedRegionBytes) without the threads tier — the region exists only where a shared memory does",
+    cause:
+      "the manifest loader accepts the key without the feature on purpose (a profile may layer the feature in), so the pairing is the compile's own contract to judge; the shared region is static data reserved below the heap start of a SHARED linear memory, and a build whose feature list omits \"threads\" has a plain private memory to reserve it under",
+    fix:
+      "add \"threads\" to the build's features list — in the manifest, the profile, or the host's EmitOptions — or drop shared-region-bytes",
+    example:
+      'this build spells a shared region (the manifest\'s shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build\'s [build].features list, or drop shared-region-bytes',
+    repro: {
+      source: "fn main() -> i32 { 0 }",
+      sharedRegionBytes: 4096,
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1660,8 +1683,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0254 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's intrinsic-module-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws) and the next checker family takes the table's next code",
-    next: "E0256",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0256 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's intrinsic-module-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family, E0240 the comptime evaluation law, E0241 the binary dependency link surfaces, E0242 the [lib.instantiate] instantiation lists, E0243 the link door boundary, E0244 the const generic arguments family, E0245 the real-time allocation law, E0246-E0248 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0249 the fn-value position family, E0250 the fn invoke set family, E0251 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0252 the worker export's module law, E0253 the handle capability law, E0254 the extern class member law, E0255 the async marks' laws, E0256 the shared region's build contract) and the next checker family takes the table's next code",
+    next: "E0257",
   },
   {
     prefix: "E03",

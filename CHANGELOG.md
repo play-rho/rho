@@ -2075,6 +2075,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`rho build` answers the shared region's orphan build shape with the
+  E0256 diagnostic instead of a raw stack** — the manifest loader accepts
+  `[build].shared-region-bytes` without the `threads` tier on purpose (a
+  profile may layer the feature in), but the pairing was judged only at
+  emit time, by a thrown internal error no CLI layer caught: the build
+  command died printing a JavaScript stack, with no diagnostic, no
+  positioned output and a nonzero exit by accident. The pairing is now
+  the compile's own contract at the check stage in both drivers (the
+  single-file path and the project driver), refusing with the build
+  feature gates' new E0256 (`shared-region-contract`) whose message names
+  the cure — add `"threads"` to the build's features list, or drop the
+  key — and pointing at the module like every other gate; the emitter's
+  refusal stays as the direct-API backstop, and the value-shape backstop
+  (an unaligned or tiny region byte count) keeps its throw because no
+  host path can reach it (the manifest loader refuses those itself). The
+  registry, the spec's diagnostics page and the site's spec page carry
+  the new code; the code census's repro pins it, and the build-gates
+  suite pins the orphan, the paired build and the project path.
+- **A panic-unwind build's boundary wrapper carries the wrapped runtime
+  body's result type** — the wrapper a `panic = "unwind"` build puts
+  around the plumbing exports (`rho_drop`, the boundary allocators, the
+  table doors, `rho_abi_reset`, `rho_gc_collect`) typed its outermost
+  block and its handler region void, but a fixed runtime body ends with
+  its result ON the stack (no trailing `return`, unlike a lowered rho
+  body), so the normal-completion branch handed the value to a block
+  whose end expected none: every wrapped body that answers a value
+  failed wasm validation at instantiate. `rho build` with
+  `cycle-collector = true` (or `heap-reset = true`, or the ABI boundary
+  allocators) beside `panic = "unwind"` produced a module no engine
+  accepted — `Compiling function "rho_gc_collect" failed: expected 0
+  elements on the stack for fallthru, found 1`. The wrapper now types
+  those blocks with the body's result valtype straight off the runtime
+  defs table; a void body keeps the bytes it always had (the abort
+  build's output is unchanged — the wrapper runs in an unwind build
+  only), and a future multi-result wrapped body has no spelling and
+  fails loudly at emit instead of shipping invalid bytes. The
+  cycle-collector suite pins the collector's and the reset's own laws
+  through an unwind build (the exact counts the abort builds answer,
+  instantiation included).
 - **The `[package].source` root answers its filesystem law at the
   manifest load** — a source root that names a file, or names nothing,
   now refuses where every consumer reads rho.toml, with the same

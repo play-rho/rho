@@ -715,10 +715,16 @@ export function emitHookFireFromScratch(
  * entries as the fire sites.
  *
  * The shapes are the same blocks the FuncEmitter writes (see the header):
- * `block A (void) > block C (trap landing, the multi-value blocktype) >
- * block D (result exnref) > try_table { catch trapTag 1, catch_all_ref 0 }`,
- * body, `br 2`, D's landing (drop, unreachable), C's landing (record,
- * unreachable).
+ * `block A (the body's result type) > block C (trap landing, the
+ * multi-value blocktype) > block D (result exnref) > try_table (the body's
+ * result type) { catch trapTag 1, catch_all_ref 0 }`, body, `br 2`, D's
+ * landing (drop, unreachable), C's landing (record, unreachable). The
+ * handler region and block A carry the body's RESULT type — unlike a
+ * FuncEmitter body, a fixed runtime body ends with its result on the stack
+ * (no trailing `return`), so the fallthrough hands the value to the branch
+ * and a void shape would refuse it: every wrapped body that answers a
+ * value (`rho_gc_collect`, `rho_abi_reset`, the boundary allocators) needs
+ * the typed blocks, and a void body keeps the void bytes it always had.
  */
 export function wrapRuntimeBodyWithBoundary(
   body: Uint8Array,
@@ -726,6 +732,12 @@ export function wrapRuntimeBodyWithBoundary(
     trapTag: number;
     /** The interned type index of `() -> (6 x i32)` — block C's blocktype. */
     trapBlockType: number;
+    /**
+     * The wrapped body's result valtypes, straight off the defs table (a
+     * void body's empty list keeps the historical void shapes). A
+     * multi-result body has no wrapped spelling — the wrapper refuses.
+     */
+    results: number[];
   },
 ): Uint8Array {
   // Re-encode the body's locals declaration with the six scratch slots
@@ -757,12 +769,19 @@ export function wrapRuntimeBodyWithBoundary(
   else groups.push({ count: 6, type: ValType.I32 });
   const scratchBase = groups.reduce((n, g) => n + g.count, 0) - 6;
 
+  const aBytes = parts.results.length === 0
+    ? BLOCK_VOID
+    : parts.results.length === 1
+      ? parts.results[0]!
+      : (() => {
+        throw new Error("internal: no boundary-wrapper spelling for a multi-result runtime helper");
+      })();
   const w = new ByteWriter();
   w.raw(encodeLocals(flattenGroups(groups)));
-  w.byte(OP_BLOCK).byte(BLOCK_VOID); // A — the wrapper's outermost block
+  w.byte(OP_BLOCK).byte(aBytes); // A — the wrapper's outermost block: the body's result stack
   w.byte(OP_BLOCK).s32(parts.trapBlockType); // C — the trap landing (6 x i32)
   w.byte(OP_BLOCK).byte(REFTYPE_EXNREF); // D — the foreign-tag landing (exnref)
-  w.byte(OP_TRY_TABLE).byte(BLOCK_VOID);
+  w.byte(OP_TRY_TABLE).byte(aBytes);
   w.u32(2); // the typed trap-tag clause + the catch_all_ref
   w.byte(CATCH_CATCH).u32(parts.trapTag).u32(1); // trap -> C (clause-relative: 1 = C)
   w.byte(CATCH_CATCH_ALL_REF).u32(0); // everything else -> D (clause-relative: 0 = D)

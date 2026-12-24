@@ -34,7 +34,7 @@ import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
 import { injectComponentThunks } from "./componentthunks.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
@@ -269,6 +269,16 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
+    // The shared region's build contract (E0256): the manifest loader
+    // passes `shared-region-bytes` through on purpose (a profile may layer
+    // the feature in), so the check judges the pairing here — the orphan
+    // build refuses before anything type-checks, with the cure named. The
+    // project driver's twin sits in buildProject; the emitter keeps its own
+    // refusal as the direct-API backstop.
+    if (opts?.build?.sharedRegionBytes !== undefined && !features.includes("threads")) {
+      parsed.diagnostics.push(makeError(SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0256"));
+      fileRefused = true;
+    }
     const unmetContractNames: string[] = [];
     for (const attr of parsed.module.attributes ?? []) {
       if (attr.attr !== "requires") continue;
