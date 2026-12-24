@@ -4741,23 +4741,27 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * from two spellings of the same tree, and the types would clash (E0200 on
  * two `random.Xo`s). Null outside such a tree.
  */
-function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
+function repoLibraryRootsFor(absDisplay: string): { std: string; libs: Array<{ name: string; root: string }> } | null {
   // A tree's units sit either directly under the directory (a vendored copy)
   // or under its source root `src/` (a package carrying its own rho.toml) —
   // whichever answers, that is the root the routes take.
   const unitsRoot = (dir: string): string | null => {
-    try {
-      if (readdirSync(dir).some((name) => name.endsWith(".rho"))) return dir;
-    } catch {
-      return null;
-    }
+    // A root carries units when a `.rho` file sits directly under it, or
+    // when one of its children is a directory module (`x/mod.rho`) — the
+    // nn package's whole surface is that shape.
+    const hasUnits = (root: string): boolean => {
+      try {
+        if (readdirSync(root).some((name) => name.endsWith(".rho"))) return true;
+        return readdirSync(root, { withFileTypes: true }).some(
+          (entry) => entry.isDirectory() && existsSync(join(root, entry.name, "mod.rho")),
+        );
+      } catch {
+        return false;
+      }
+    };
+    if (hasUnits(dir)) return dir;
     const src = join(dir, "src");
-    try {
-      if (readdirSync(src).some((name) => name.endsWith(".rho"))) return src;
-    } catch {
-      // Not a units root in either shape.
-    }
-    return null;
+    return hasUnits(src) ? src : null;
   };
   const hasPackages = (libsDir: string): boolean => {
     try {
@@ -4781,9 +4785,15 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
       if (hasPackages(libsDir) && stdRoot !== null) {
         const libs = readdirSync(libsDir, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-          .map((entry) => unitsRoot(join(libsDir, entry.name)))
-          .filter((root): root is string => root !== null)
-          .sort();
+          .flatMap((entry) => {
+            const root = unitsRoot(join(libsDir, entry.name));
+            // The dependency's name is the package directory's — the route
+            // the package's imports spell — not the units root's basename
+            // (the source root is `src/` under the layout the packages law
+            // ships, and every package's root would otherwise name `src`).
+            return root !== null ? [{ name: entry.name, root }] : [];
+          })
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
         return { std: stdRoot, libs };
       }
     }
@@ -4797,7 +4807,7 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
 /** The scope table's dependencies re-rooted at the repo's source trees. */
 function scopesAtRepoLibrary(
   scopes: ProjectScope[],
-  repoLib: { std: string; libs: string[] },
+  repoLib: { std: string; libs: Array<{ name: string; root: string }> },
 ): ProjectScope[] {
   if (scopes.length === 0) return scopes;
   const [project, ...rest] = scopes;
@@ -4808,7 +4818,7 @@ function scopesAtRepoLibrary(
   // library's own sources routes every name at the source tree, once.
   const repoDeps: ProjectDependency[] = [
     { name: "std", root: repoLib.std },
-    ...repoLib.libs.map((root) => ({ name: basename(root), root }) as ProjectDependency),
+    ...repoLib.libs.map(({ name, root }) => ({ name, root }) as ProjectDependency),
   ];
   const repoNames = new Set(repoDeps.map((dep) => dep.name));
   return [
