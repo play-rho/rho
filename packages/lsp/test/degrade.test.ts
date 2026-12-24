@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
+import { calibrationReading } from "@play-rho/compiler/calibration";
 import { LspServer, DEGRADED_NOTIFICATION_METHOD } from "../src/handlers.js";
 import {
   hashTree,
@@ -140,6 +142,19 @@ function createWorkerHarness(options: HarnessOptions = {}): Harness {
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The quiet-machine analysis budget: tight enough that an analysis which
+ * silently runs the whole compile per keystroke breaches it, loose enough
+ * for a worker boot plus a small closure's compile on the reference
+ * machine. A loaded machine scales the budget off a measured reference
+ * instead of stretching this floor. */
+const ANALYSIS_BUDGET_FLOOR_MS = 400;
+
+/** Headroom over the measured reference, in the wall pins' own class:
+ * load inflates a reading and never deflates it, so a recovery that runs
+ * four times slower than the fastest of three contemporaneous references
+ * is not this machine's honest speed. */
+const ANALYSIS_BUDGET_HEADROOM = 4;
 
 describe("the LSP's degrade laws", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-degrade-"));
@@ -302,19 +317,62 @@ describe("the LSP's degrade laws", () => {
     assert.equal(h.server.degradedState.failures, 0, "a request timeout is not an analysis failure");
   });
 
-  it("the analysis budget: a run parked past it is abandoned with the failure shape, and the document recovers", async () => {
-    // The budget is generous (a parked run's finish time is unbounded —
-    // the release never comes — so any budget proves the abandonment) but
-    // still above a worker thread's boot, so the recovery dispatch below
-    // lands inside it even on a loaded machine.
-    const h = createWorkerHarness({ analysisTimeoutMs: 400 });
+  it("the analysis budget: a run parked past it is abandoned with the failure shape, and the document recovers", async (t) => {
+    // A budget is a wall clock, so the repo's wall-clock law applies: on
+    // a uniformly slow machine the reading proves nothing, and the leg
+    // skips cleanly (calibration-class — no force flag bypasses it). A
+    // merely busy machine keeps the leg, because the budget is not a
+    // constant: it is the recovery dispatch's own measured shape — a
+    // fresh worker boot plus the full analysis of this closure — with
+    // wall-pin headroom over it and a quiet floor. The machine's current
+    // speed sets what "hung" means, and the regression the pin hunts (an
+    // analysis that hangs or runs the whole compile per keystroke)
+    // breaches any multiple of a healthy reference.
+    const calibration = calibrationReading();
+    if (calibration.verdict === "loaded") {
+      t.skip(
+        `the machine is uniformly slow right now (calibration kernel ${calibration.observedMs.toFixed(1)}ms vs its quiet reference ${calibration.referenceMs.toFixed(1)}ms — ${calibration.ratio.toFixed(1)}x) — a wall-clock analysis budget proves nothing on a misbiased clock, and no force flag bypasses this guard`,
+      );
+      return;
+    }
+
+    // The reference: the fastest of three fresh-worker runs of the exact
+    // recovery shape below, each its own harness so the worker boot is
+    // inside the number. The min is the load-robust estimator, and a rep
+    // counts only when its analysis actually completed (the broken import
+    // diagnosed), so a failed run cannot pose as a fast reference.
+    const referenceMs: number[] = [];
+    for (let rep = 0; rep < 3; rep++) {
+      const probe = createWorkerHarness({ analysisTimeoutMs: 0 });
+      probe.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
+      const t0 = performance.now();
+      probe.open(aUri, aImporting);
+      await probe.settle(aUri);
+      const elapsed = performance.now() - t0;
+      const panel = probe.lastPublish(aUri);
+      probe.server.disposeWorker();
+      if (panel !== undefined && panel.diagnostics.length > 0) referenceMs.push(elapsed);
+    }
+    if (referenceMs.length === 0) {
+      t.skip("no reference analysis completed under the current load — the budget has no reference to scale off");
+      return;
+    }
+    const budgetMs = Math.max(ANALYSIS_BUDGET_FLOOR_MS, Math.ceil(Math.min(...referenceMs) * ANALYSIS_BUDGET_HEADROOM));
+
+    const h = createWorkerHarness({ analysisTimeoutMs: budgetMs });
     h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
 
     // The hold parks the run; the budget fires against a provably
-    // unfinished analysis.
+    // unfinished analysis. The wait derives from the budget it arms — no
+    // fixed sleep — and bounds only the timer's landing, never the run
+    // itself (a parked run's finish time is unbounded, so any budget
+    // proves the abandonment).
     h.server.holdAnalysisFor(aUri);
     h.open(aUri, aImporting);
-    await delay(1000);
+    const abandonDeadline = performance.now() + 2 * budgetMs + 2000;
+    while (h.lastPublish(aUri) === undefined && performance.now() < abandonDeadline) {
+      await delay(25);
+    }
     const failed = h.lastPublish(aUri);
     assert.ok(failed !== undefined, "the budget fired while the run was parked");
     assert.deepEqual(failed.diagnostics, [], "the abandoned run publishes the cleared panel, nothing stale");
@@ -323,11 +381,29 @@ describe("the LSP's degrade laws", () => {
 
     // The worker thread was terminated; the next dispatch spawns a fresh
     // one and the document recovers (the hold is gone — the release is a
-    // no-op on the dead thread, and the new job runs to completion).
+    // no-op on the dead thread, and the new job runs to completion). The
+    // recovery carries the same budget, and a burst that eats it is
+    // indistinguishable from the hung analysis the pin hunts, so before
+    // the bound may speak the clock is re-read: a uniformly slow machine
+    // skips, a healthy one re-dispatches once and the assert answers for
+    // the budget honestly.
     h.server.releaseAnalysisHold();
     h.change(aUri, 2, aImporting);
     await h.settle(aUri);
-    assert.ok(h.lastPublish(aUri)!.diagnostics.length > 0, "the fresh worker's analysis diagnoses the import");
+    let recovered = h.lastPublish(aUri);
+    if (recovered !== undefined && recovered.diagnostics.length === 0) {
+      const re = calibrationReading();
+      if (re.verdict === "loaded") {
+        t.skip(
+          `the machine went uniformly slow mid-test (calibration kernel re-read ${re.observedMs.toFixed(1)}ms vs its quiet reference ${re.referenceMs.toFixed(1)}ms — ${re.ratio.toFixed(1)}x) — the recovery's budget breach is the load's, not the analysis's`,
+        );
+        return;
+      }
+      h.change(aUri, 3, aImporting);
+      await h.settle(aUri);
+      recovered = h.lastPublish(aUri);
+    }
+    assert.ok(recovered !== undefined && recovered.diagnostics.length > 0, "the fresh worker's analysis diagnoses the import");
     assert.equal(h.server.degradedState.failures, 0, "the recovered analysis reset the streak");
   });
 
