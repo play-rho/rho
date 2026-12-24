@@ -183,6 +183,13 @@ In a `vite build` each package's `.wasm` rides as its own build asset beside
 the chunk; in dev the bytes serve inline. A package whose module declares
 externs needs the same `externs` option a `.rho` import needs.
 
+A package built with `rho build --lib --shared` carries `"shared": true` in
+its marker: its loader's `core` option is optional — a load that omits it
+acquires the default core through `@play-rho/runtime`'s `createCore` (the
+runtime the package declares as a dependency). The plugin reads that marker
+and serves the same auto-core glue in dev and in build; a package without
+the marker keeps the required-core loader.
+
 ## Notes
 
 - Importing a module instantiates it once; nothing runs at import time.

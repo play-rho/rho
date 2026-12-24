@@ -1146,9 +1146,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
    * skeleton `rho build --lib` writes) resolved against the package
    * directory — undefined for anything else, so ordinary JS packages fall
    * through to vite untouched. `abiField` rides along for the build-time
-   * ABI gate.
+   * ABI gate; `shared` (the `rho build --lib --shared` skeleton's
+   * `"rho": { …, "shared": true }`) rides along for the glue flavor: a
+   * marked package's loader acquires its core through the runtime package's
+   * `createCore` when the load omits one, so the same shape dev and build
+   * must serve.
    */
-  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string; abiField: unknown } | undefined {
+  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string; abiField: unknown; shared: boolean } | undefined {
     let dir = path.dirname(file);
     for (;;) {
       let raw: string;
@@ -1160,11 +1164,16 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         dir = parent;
         continue;
       }
-      const manifest = JSON.parse(raw) as { rho?: { module?: string; abi?: unknown } };
+      const manifest = JSON.parse(raw) as { rho?: { module?: string; abi?: unknown; shared?: unknown } };
       const modulePath = manifest.rho?.module;
       if (modulePath !== undefined) {
         const wasmPath = path.resolve(dir, modulePath);
-        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm"), abiField: manifest.rho?.abi };
+        return {
+          wasmPath,
+          moduleName: path.basename(wasmPath, ".wasm"),
+          abiField: manifest.rho?.abi,
+          shared: manifest.rho?.shared === true,
+        };
       }
       // The marker could sit higher (a workspace hoist); keep walking, but a
       // node_modules boundary means the package is an ordinary one.
@@ -1686,10 +1695,16 @@ interface LoadContext {
         // PROVIDED core instance — the version refusal, the memory grow and
         // the heap patch ride inside the same glue the CLI's loader ships —
         // and the caller passes the core through the loader's options
-        // (`load({ core })`), exactly as in plain Node. The dynamic facts
+        // (`load({ core })`), exactly as in plain Node. The shared flavor
+        // (`rho build --lib --shared`, the package manifest's
+        // `"rho": { …, "shared": true }`) serves the auto-core shape
+        // instead: the loader's `core` option turns optional and the glue
+        // acquires the default core through @play-rho/runtime's
+        // `createCore` when a call omits one — dev and build must serve
+        // the same loader flavor the package shipped. The dynamic facts
         // (the required core version pair and the heap constant the loader
         // needs) come from the package's own abi.json, the artifact set's
-        // fourth file.
+        // fourth file; the flavor comes from the manifest marker.
         let dynamicSpec: GlueDynamicSpec | undefined;
         if (declaredImports.some((imp) => imp.module === "rho.core")) {
           const abiJsonPath = wasmPath.replace(/\.wasm$/, ".abi.json");
@@ -1712,6 +1727,7 @@ interface LoadContext {
             coreMinor: parsed.core.minor,
             heapStart: parsed.memory.heapStart,
             poolBase: parsed.memory.staticDataBase ?? 0,
+            ...(pkg?.shared === true ? { shared: true } : {}),
           };
         }
         // The declared externs are every import key beyond the WASI subset,
