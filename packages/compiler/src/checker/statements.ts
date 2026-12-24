@@ -1,4 +1,4 @@
-// The type checker, statement checking: lets, assignments, loops, returns and function bodies — Checker members moved verbatim from checker.ts.
+// The type checker, statement checking: lets, assignments, loops, returns and function bodies.
 
 import {
   ArrayLitExpr,

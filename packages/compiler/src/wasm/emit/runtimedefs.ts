@@ -1,4 +1,4 @@
-// The fixed runtime's definition tables — signatures (runtimeDefs), the text/wide/borrow/inline-enum helper families, the call graph (RUNTIME_DEPS) and the fixed body list — moved verbatim from wasm/emit.ts behind builders so emitWasm's table locals stay table locals.
+// The fixed runtime's definition tables — signatures (runtimeDefs), the text/wide/borrow/inline-enum helper families, the call graph (RUNTIME_DEPS) and the fixed body list — held behind builders so emitWasm's table locals stay table locals.
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitRhoArrayPopBody, emitRhoArrayPushBody, emitRhoBytesCopyBody, emitRhoBytesFillBody, emitRhoFillNewBody, emitRhoFillValBody, emitRhoFillValHeapBody } from "./collections.js";
 import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";

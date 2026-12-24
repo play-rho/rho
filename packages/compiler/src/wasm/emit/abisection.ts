@@ -1,5 +1,4 @@
-// The `rho_abi` custom section's writer — lifted from emitWasm (module.ts) so the
-// emitter's assembly stays inside the split's ceiling: the section is the module's
+// The `rho_abi` custom section's writer. The section is the module's
 // self-description, read back by abi.ts's reader, the declaration generators and the
 // glue.
 

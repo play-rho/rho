@@ -1,4 +1,4 @@
-// The emitter's build options and report shapes — EmitOptions, ReportFunction and EmitReport, moved verbatim from wasm/emit.ts.
+// The emitter's build options and report shapes — EmitOptions, ReportFunction and EmitReport.
 
 import type { WasiSetting } from "../../capabilities.js";
 

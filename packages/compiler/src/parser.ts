@@ -335,7 +335,7 @@ class Parser {
    * The project feature names the manifest's `[features]` table declares,
    * beside the wasm feature tiers in the `#[cfg(...)]` name vocabulary
    * (`undefined`: no manifest context — a `#[cfg]` name outside the tier
-   * table is the pointed unknown-name error, exactly as before). A
+   * table is the pointed unknown-name error). A
    * `#[requires(...)]` name reads the tier table alone: a contract states an
    * engine capability the module's `rho_abi` section records, and a project
    * feature is a source-selection switch no host probes.

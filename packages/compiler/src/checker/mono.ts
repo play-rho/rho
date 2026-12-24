@@ -1,4 +1,4 @@
-// The type checker, monomorphization of user-generic types and functions, plus function/extern signature and constant collection — Checker members moved verbatim from checker.ts.
+// The type checker, monomorphization of user-generic types and functions, plus function/extern signature and constant collection.
 
 import {
   Attribute,

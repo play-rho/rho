@@ -1,4 +1,4 @@
-// The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table — Checker members moved verbatim from checker.ts.
+// The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table.
 
 import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr, PathExpr, StringLitExpr } from "../ast.js";
 import { Span } from "../span.js";

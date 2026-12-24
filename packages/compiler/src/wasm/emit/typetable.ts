@@ -1,4 +1,4 @@
-// The module's type table and the locals encoder, moved verbatim from wasm/emit.ts.
+// The module's type table and the locals encoder.
 
 import { ByteWriter } from "../encoder.js";
 

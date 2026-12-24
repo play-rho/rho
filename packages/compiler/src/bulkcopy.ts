@@ -11,7 +11,7 @@
  *   let mut i = 0;
  *   while i < n { buf[i] = v; i += 1 }                                   (fill)
  *
- * — which today pay one unchecked get + set call pair (or one set) per byte
+ * — which otherwise pay one unchecked get + set call pair (or one set) per byte
  * on top of the loop control, where one bulk-memory instruction does the same
  * move. PNG inflate's per-row copy is the in-repo beneficiary.
  *

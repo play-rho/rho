@@ -1,4 +1,4 @@
-// Shared constants, small helpers and interfaces of the lowering pass — moved verbatim from lower.ts.
+// Shared constants, small helpers and interfaces of the lowering pass.
 
 import {
   AssignOp,

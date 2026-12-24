@@ -1,4 +1,4 @@
-// The lowering pass, user function and method calls — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, user function and method calls.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
 import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";

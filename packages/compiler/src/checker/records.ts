@@ -1,4 +1,4 @@
-// The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
+// The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver.
 
 import {
   AwaitExpr,

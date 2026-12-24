@@ -1,4 +1,4 @@
-// Pattern coverage analysis: unreachable arms, exhaustiveness and the joint matrix decision procedure — moved verbatim from checker.ts.
+// Pattern coverage analysis: unreachable arms, exhaustiveness and the joint matrix decision procedure.
 
 import { BoolLitExpr } from "../ast.js";
 import { EnumDef, RhoType, StructDef, typesEqual } from "../types.js";

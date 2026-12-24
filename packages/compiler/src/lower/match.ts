@@ -1,4 +1,4 @@
-// The lowering pass, match dispatch and the pattern test/bind machinery — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, match dispatch and the pattern test/bind machinery.
 
 import {
   BlockExpr,

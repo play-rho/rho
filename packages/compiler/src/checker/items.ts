@@ -1,4 +1,4 @@
-// The type checker, the Item collection pass: type-item contracts, type names, declaration diagnostics, type-expr validation, bounds, type resolution, placement refusals and type bodies — Checker members moved verbatim from checker.ts.
+// The type checker, the Item collection pass: type-item contracts, type names, declaration diagnostics, type-expr validation, bounds, type resolution, placement refusals and type bodies.
 
 import {
   Attribute,
@@ -534,7 +534,7 @@ return class extends Base {
     if (te.kind === "ArrayTypeExpr") {
       // A constant-expression length validates the names it reads (const
       // items and const parameters in scope); the element keeps the
-      // declaration-time law it always had.
+      // declaration-time law.
       if (te.lengthExpr !== undefined) {
         this.validateConstArgExpr(te.lengthExpr, params, where);
       }
@@ -1135,7 +1135,7 @@ return class extends Base {
       // (`[f64; SIZE * 2]`, `[f64; N]` — folded under the const-argument
       // law). Every spelling lands the value in `length` (the resolved
       // fields the downstream passes read), so the lowering sees the fixed
-      // array it always did. `[T; 0]` is refused here (an inline group of
+      // array. `[T; 0]` is refused here (an inline group of
       // zero elements has no layout to name). The element law is the
       // value-struct eligibility law extended: non-heap T only, checked at
       // EVERY resolution site — declarations, annotations, parameters, and

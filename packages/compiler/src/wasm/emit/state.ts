@@ -1,4 +1,4 @@
-// The emitter's module-level mutable state and index plumbing (fidx, rt, u32LebLength), moved verbatim from wasm/emit.ts. The trailing setters exist because ESM imports are read-only and the one writer, emitWasm, lives in module.ts; every other successor imports the variables directly.
+// The emitter's module-level mutable state and index plumbing (fidx, rt, u32LebLength). This module owns the trailing setters: ESM imports are read-only and the one writer, emitWasm, lives in module.ts; every other consumer imports the variables directly.
 
 import { DEFAULT_STACK_BUDGET } from "./layout.js";
 import { DebugFrameInfo, IrFunc, IrInstr } from "../../ir.js";

@@ -299,8 +299,7 @@ export type IrUnOp =
    * convert pairs (the converting op names both sides — the source family
    * and the destination family), the demote/promote pair, i8x16.popcnt and
    * the i16x8 extends. The plain `sqrt`/`abs`/`neg` names with wasm "v128"
-   * remain the f32x4 readings (the pre-family spellings the emitter keeps
-   * as aliases).
+   * remain the f32x4 readings (the surface's alias spellings).
    */
   | SimdUnOp;
 
@@ -416,7 +415,7 @@ export type IrInstr =
    * `pieceKinds` marks scalar pieces: their value rides the piece slot and is
    * formatted straight into the result buffer (no intermediate heap string,
    * nothing to consume). Absent `pieceKinds` means every piece is a string —
-   * the shape every pre-fast-path lowering produces.
+   * the shape every lowering that tracks no piece kinds produces.
    */
   | {
       k: "concatN";
@@ -587,7 +586,7 @@ export type IrInstr =
    * emitter follows the operation with `i32.const 255; i32.and`.
    *
    * `span` carries the expression's source span when the lowering had one.
-   * Today only the integer division/remainder sites (`/`, `%` and their
+   * Only the integer division/remainder sites (`/`, `%` and their
    * compound spellings on i32/i64/byte operands that the constant-divisor
    * strength reduction did NOT reduce away) set it: the emitter writes the
    * span's start into the trap record's offset when the plain div/rem
@@ -709,7 +708,7 @@ export type IrInstr =
    * Direct call. Every argument transfers to the callee — except when
    * `borrowRecv` is set, which marks a borrowed-receiver call: args[0] is
    * only read, the callee neither takes nor drops the reference, and the
-   * caller keeps the receiver local's ownership unchanged. Set today by two
+   * caller keeps the receiver local's ownership unchanged. Set by two
    * producers: rc-insert's scan-proven rewrite to the `_b` collection
    * variants, and the lowering of a mut call (`c.bump()` — the user method's
    * `mut self` receiver, unconditional by the method's declaration).
@@ -820,7 +819,7 @@ export type IrInstr =
       dst2?: number;
       /**
        * Source span of the call expression, when the lowering carried one.
-       * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
+       * Set on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
        * start offset into the trap record's path when a bounds check fails, so
        * a host can report the failing access as file:line:col. Absent on calls
@@ -899,7 +898,7 @@ export type IrInstr =
    * used again). The static signature (env first) selects the type index.
    *
    * `retWasm` is the single-result view (`"none"` for unit): set for every
-   * call, it keeps the scalar shape every pre-multi-value site produces. A
+   * call, it keeps the scalar shape every single-result site produces. A
    * VALUE-STRUCT result adds `retWasmList` — the flattened member widths
    * (`flattenWasmResults` order), the type index's actual result list, which
    * the emitter collects into the destination group's consecutive locals.
@@ -1210,8 +1209,8 @@ export interface IrFunc {
   declSpan?: Span;
   /**
    * The unwind build's landing-pad facts, carried per function.
-   * All three stay undefined in an abort build (the default) — the bytes
-   * are today's — and in an unwind build for every function without
+   * All three stay undefined in an abort build (the default) — the abort
+   * build's bytes — and in an unwind build for every function without
    * cleanup.
    *
    * `unwindFrames` — rc-insert's ownership frames, in creation order

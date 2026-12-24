@@ -627,8 +627,8 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           const flags = wasm[p++]!;
           const initial = u32();
           if (initial === undefined) return undefined;
-          // Only a SHARED import (flag bit 1 set — which in today's wasm
-          // implies the has-maximum bit too, limits byte 0x03) is the
+          // Only a SHARED import (flag bit 1 set — the format pairs it with
+          // the has-maximum bit, limits byte 0x03) is the
           // threads build's memory; anything else is not ours to create.
           if ((flags & 0x02) === 0) return undefined;
           const maximum = u32();

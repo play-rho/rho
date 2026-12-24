@@ -1,4 +1,4 @@
-// The emitter's assembly: emitWasm moved verbatim from wasm/emit.ts (its five definition tables and the fixed body list lifted to runtimedefs.ts as builders, its state writes going through state.ts's setters), composing the FuncEmitter mixin chain.
+// The emitter's assembly: emitWasm composing the FuncEmitter mixin chain (the definition tables and the fixed body list live as runtimedefs.ts builders, the state writes go through state.ts's setters).
 
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";

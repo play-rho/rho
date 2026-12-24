@@ -1,4 +1,4 @@
-// Wasm opcode bytes and the instruction-encoding picks (loadOp, storeOp, binOpOpcode), moved verbatim from wasm/emit.ts.
+// Wasm opcode bytes and the instruction-encoding picks (loadOp, storeOp, binOpOpcode).
 
 import { IrBinOp, IrUnOp } from "../../ir.js";
 import { WasmVal } from "../../types.js";

@@ -411,7 +411,7 @@ export function fixArrayHelperName(kind: FixArrayHelperKind, members: { wasm: Wa
 /**
  * The family letters one addressed-slot member list speaks: `g` + wasm
  * width letters when every member's byte width IS its wasm slot width (the
- * word-slotted law — every name existing programs name today), `p` + packed
+ * word-slotted law — every name a program names), `p` + packed
  * byte-width letters otherwise (a packed span rode the addressed slot — a
  * 2-byte `u16`, a byte-stepped word). The `_safe` marker rides beside the
  * family: the site proves the addressed addresses aligned statically and

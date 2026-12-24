@@ -1,4 +1,4 @@
-// The type checker, tuple, array, map, set and struct literal checking — Checker members moved verbatim from checker.ts.
+// The type checker, tuple, array, map, set and struct literal checking.
 
 import {
   ArrayLitExpr,

@@ -1,4 +1,4 @@
-// The lowering pass, statements: let/assign/while and their targets — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, statements: let/assign/while and their targets.
 
 import {
   ArrayLitExpr,

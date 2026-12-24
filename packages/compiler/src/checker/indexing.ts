@@ -1,4 +1,4 @@
-// The type checker, index and slice expressions, frozen field paths and their call results — Checker members moved verbatim from checker.ts.
+// The type checker, index and slice expressions, frozen field paths and their call results.
 
 import {
   AssignStmt,

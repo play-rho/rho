@@ -9,7 +9,7 @@
  *   since 2021, the default, and everything rho lowers to unless a build
  *   turns a further tier on. A module built with no feature carries no
  *   bytes beyond the baseline, so it instantiates on any baseline engine.
- * - *SIMD* (`"simd"`) — the fixed-width SIMD proposal (v128). Today's
+ * - *SIMD* (`"simd"`) — the fixed-width SIMD proposal (v128). The
  *   default surface, switchable: a build whose `features` list omits it
  *   rejects every SIMD call at its site (the checker's E0213), which is
  *   what makes a no-features module stay on the baseline even when the
@@ -49,8 +49,8 @@
  *   every target engine measures clean, the default panic mode is abort.
  * - *Reserved* — `"relaxed-simd"`, `"memory64"`,
  *   `"js-promise-integration"`: the manifest and the `rho_abi` section
- *   accept and record the names today, no codegen lowers to them yet, and
- *   each lands with its own codegen path later. A build that spells a
+ *   accept and record the names; no codegen lowers to them. A build that
+ *   spells a
  *   reserved tier declares its run target: the module's section records the
  *   name, so every glue that meets the module probes for it and refuses by
  *   name.
@@ -60,9 +60,9 @@
  * features (`readRhoAbi(..).features`), validates each probe with
  * `WebAssembly.validate`, and refuses the instantiation naming the missing
  * ones — before any real module bytes are compiled. `js-promise-integration`
- * has no probe yet: the proposal is import-shaped (a reserved `wasm:`
- * namespace), validation cannot see it on today's engines, and the probe
- * lands with the tier's codegen — a recorded name with no probe passes the
+ * has no probe: the proposal is import-shaped (a reserved `wasm:`
+ * namespace), invisible to validation on the current engines — a recorded
+ * name with no probe passes the
  * probe step and the engine answers at instantiate.
  *
  * Zero Node-only dependencies for browser compatibility.
@@ -201,8 +201,8 @@ const WASM_FEATURE_PROBES: Readonly<Record<WasmFeatureName, Uint8Array<ArrayBuff
     0x0b,
   ]),
   // js-promise-integration: import-shaped (a reserved `wasm:` namespace),
-  // invisible to validation on today's engines — no probe until the tier's
-  // codegen lands. A recorded name with no probe skips the probe step.
+  // invisible to validation on the current engines — no probe.
+  // A recorded name with no probe skips the probe step.
   "js-promise-integration": undefined,
 };
 

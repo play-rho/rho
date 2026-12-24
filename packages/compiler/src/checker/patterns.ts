@@ -1,4 +1,4 @@
-// The type checker, match expressions and pattern resolution — Checker members moved verbatim from checker.ts.
+// The type checker, match expressions and pattern resolution.
 
 import {
   AtPat,
@@ -231,7 +231,7 @@ return class extends Base {
     // form is O(n^2) in arm count and dominated large integer-dispatch
     // matches). The state keeps the exact split of questions the pairwise
     // form could ask: a top-level `_`/binding arm sets `sawTopTotal` (the
-    // dedicated wording, checked first, exactly as before); an or-pattern
+    // dedicated wording, checked first); an or-pattern
     // with a `_`/binding alternative sets `sawAltTotal` (such a coverer takes
     // every value of any column); an arm that `fieldFullyCovers` the
     // scrutinee sets `sawColumnTotal` (only `_`/binding targets consult

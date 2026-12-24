@@ -34,10 +34,8 @@
  * - `E0008` is phase-wide: it is the truncation note any phase appends when
  *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
- *   checker's warning voice and `W0201` names the naming-style lint (the
- *   first warning family to split out; the deprecation lint that held
- *   `W0202` left with the bare constructor builtins it warned on, and the
- *   block renumbered). The
+ *   checker's warning voice and `W0201` names the naming-style lint, the
+ *   warning block's first family. The
  *   language server's lint voice continues the block append-only —
  *   `W0202`-`W0205` are the server's camelCase, discarded-result,
  *   float-equality and reference-cycle lints, rows in this table like any

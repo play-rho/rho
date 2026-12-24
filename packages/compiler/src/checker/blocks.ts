@@ -1,4 +1,4 @@
-// The type checker, blocks, if and if-let expressions and the bare-None retyping — Checker members moved verbatim from checker.ts.
+// The type checker, blocks, if and if-let expressions and the bare-None retyping.
 
 import { BlockExpr, DeferStmt, DestructurePattern, Expr, IdentExpr, IfExpr, PathExpr } from "../ast.js";
 import { Span } from "../span.js";

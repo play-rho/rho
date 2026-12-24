@@ -1,4 +1,4 @@
-// The debug build's shadow-call-stack push body, moved verbatim from wasm/emit.ts.
+// The debug build's shadow-call-stack push body.
 
 import { BLOCK_VOID, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_LOAD, OP_I32_LT_U, OP_I32_SHL, OP_I32_STORE, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";

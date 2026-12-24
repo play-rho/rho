@@ -1,4 +1,4 @@
-// The type checker, the plain-call dispatcher and overload-independent call resolution — Checker members moved verbatim from checker.ts.
+// The type checker, the plain-call dispatcher and overload-independent call resolution.
 
 import {
   ConstArgTypeExpr,

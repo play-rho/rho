@@ -10,7 +10,7 @@
  *   (`relaxed-simd`, `memory64`, `js-promise-integration`). These are the
  *   names the manifest's `[build].features` list spells, the names
  *   `#[cfg(...)]` and `#[requires(...)]` carry, and the names the
- *   `rho_abi` section records. The body-inferred members today are `simd`
+ *   `rho_abi` section records. The body-inferred members are `simd`
  *   (the emitted v128 bytes say so) and `tail-call` (an emitted
  *   return_call says so); `threads` records when the build declares it
  *   (the shared memory is module-wide) or a `requires` contract states it;
@@ -133,7 +133,7 @@ export function isWasiTierName(name: string): name is WasiTierName {
  * object, and `print` refuses at its call site naming the setting),
  * `streams` (the fd 0/1/2 tier: print, readLine, std/stream), `fs` (the
  * streams tier plus the file functions: std/fs), and `full` (everything
- * preview1's seam declares — today the fs set and the blocking wait; the
+ * preview1's seam declares — the fs set and the blocking wait; the
  * spelling names the whole surface, so a future tier lands without a new
  * word). Absent (the
  * manifest and the compiler options alike): `full`, byte-identical to the
@@ -405,7 +405,7 @@ export function enabledFeatures(build?: { features?: string[]; simd?: boolean })
 
 /**
  * The default feature set a build that spells neither `features` nor the
- * deprecated `simd` alias gets: today's default surface — the SIMD tier on,
+ * deprecated `simd` alias gets: the default surface — the SIMD tier on,
  * every reserved tier off.
  */
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];

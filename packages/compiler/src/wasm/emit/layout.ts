@@ -1,4 +1,4 @@
-// The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout — moved verbatim from wasm/emit.ts.
+// The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout.
 
 import { ALLOC_LOG_STATE_ADDR, STATS_BASE_ADDR, TRAP_ENTRY_LIVE } from "../../ir.js";
 

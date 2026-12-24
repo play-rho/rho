@@ -1,4 +1,4 @@
-// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers — moved verbatim from checker.ts.
+// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers.
 
 import { KEYWORDS } from "../lexer.js";
 

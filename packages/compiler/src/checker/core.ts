@@ -1,5 +1,5 @@
 // The checker's state core: the Checker fields, constructor and diagnostics helpers, the shared
-// state interfaces and the fragment method contract (declaration merging) — moved verbatim from checker.ts.
+// state interfaces and the fragment method contract (declaration merging).
 
 import {
   ArrayLitExpr,
@@ -722,7 +722,7 @@ export class Checker {
    * name). The impl-ownership law's orphan rule reads it: a trait impl is
    * written in the trait's module or the type's. The compiler-provided
    * traits (the operator set, Show, Drop, Clone, the conversion pair) never
-   * enter this table, so their impls keep today's freedom.
+   * enter this table, so their impls sit outside the orphan rule.
    */
   userTraitModules = new Map<string, string>();
   /**
@@ -1106,7 +1106,7 @@ export class Checker {
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
    * precedent): the closure still checks (its error type poisons the refused
-   * call exactly as before), only the redundant wall is withheld.
+   * call the same way), only the redundant wall is withheld.
    */
   openExpectations: { closureSpan: Span; rootCause: number }[] = [];
 

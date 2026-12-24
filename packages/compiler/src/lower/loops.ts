@@ -1,4 +1,4 @@
-// The lowering pass, the for-loop family: slice/string/table/fixed-array/zip — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, the for-loop family: slice/string/table/fixed-array/zip.
 
 import {
   ArrayLitExpr,

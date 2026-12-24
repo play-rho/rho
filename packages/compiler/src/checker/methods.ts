@@ -1,4 +1,4 @@
-// The type checker, method-call resolution: the receiver/arity/mutability law over user, enum and dyn methods — Checker members moved verbatim from checker.ts.
+// The type checker, method-call resolution: the receiver/arity/mutability law over user, enum and dyn methods.
 
 import {
   ArrayLitExpr,

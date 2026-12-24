@@ -535,7 +535,7 @@ function compileChecked(
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
-  // The level law: "speed" (absent) runs every pass — today's release bytes;
+  // The level law: "speed" (absent) runs every pass — the release bytes;
   // "size" keeps the shrink passes and drops the growth passes (the unrolls,
   // the unswitch, the vectorizer) with the inline budgets at half;
   // "none" keeps only the semantically required shape — the lowering, the
@@ -769,7 +769,7 @@ function compileChecked(
   // verifier (the pad's drop walk is the recorded frames' walk; the pad's
   // defer bodies were rc-inserted as a second body) and verified — the
   // composition's own law, E0901. An abort build never reaches this: no
-  // function carries pad facts, and today's bytes stand.
+  // function carries pad facts.
   let unwindPads: UnwindPadResult | undefined;
   if (opts?.build?.panic === "unwind") {
     unwindPads = buildUnwindPads(ir);

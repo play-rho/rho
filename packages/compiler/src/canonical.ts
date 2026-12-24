@@ -39,7 +39,7 @@
 // record keeps for shared runtime helpers.
 //
 // The body keeps its rho name and its heap signature (internal callers
-// keep calling it exactly as before); the thunk takes the export flag,
+// keep calling it by name); the thunk takes the export flag,
 // the `exportName` and a `exportOf` back-reference naming the body — the
 // export surface points the wasm entry at the thunk and reads the
 // boundary SHAPES off the body, so the section keeps describing the

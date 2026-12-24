@@ -1,4 +1,4 @@
-// The type checker, capabilities, name/deprecation lints, scopes, locals and capture bookkeeping — Checker members moved verbatim from checker.ts.
+// The type checker, capabilities, name/deprecation lints, scopes, locals and capture bookkeeping.
 
 import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
@@ -599,8 +599,8 @@ return class extends Base {
     // by further closures) all see the same boxed law.
     // A V128 never boxes and never rides the env object (heap placement), so
     // a capture of one is refused loudly instead. An INLINE GROUP capture (a
-    // value struct, or an inline enum) rides the env object too since the
-    // group-capture law landed: the layout packs the member words into the
+    // value struct, or an inline enum) rides the env object too: the
+    // group-capture layout packs the member words into the
     // capture span (`layoutClosureCaptures` is group-aware — one slot per
     // member under the same alignment rule struct fields keep), the creation
     // stores them member-wise, and every read copies them back out — no heap

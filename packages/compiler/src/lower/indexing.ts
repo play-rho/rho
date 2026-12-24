@@ -1,4 +1,4 @@
-// The lowering pass, slice and index expressions and their assignment targets — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, slice and index expressions and their assignment targets.
 
 import {
   AssignStmt,
