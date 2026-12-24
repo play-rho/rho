@@ -61,7 +61,14 @@ export class FuncEmitter {
    * trap and BEFORE the recovery entry, and no stale record survives into a
    * clean call. Within a call the record is write-on-trap; the boundary
    * plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`, `rho_abi_free`,
-   * `rho_abi_reset`) is not in the entry set and leaves the record alone. */
+   * `rho_abi_reset`) is not in the entry set and leaves the record alone.
+   * A run shape that never re-enters an entry after a trap — the CLI's
+   * worker pool, one call per instance — compiles the reset out
+   * (`EmitOptions.trapRecordReset: false`): the record's cells are global
+   * across the pool's shared memory, and the reset is pure erase-hazard
+   * there. The panic hook's re-arm rides this same block; a pool run's
+   * single call per instance never meets a disarmed hook a prior call left
+   * behind, so the skip is safe in exactly the shapes the option names. */
   readonly resetTrapRecord: boolean;
   /**
    * True for the instance entries — `main` and every root-module `pub fn`

@@ -64,6 +64,28 @@ export interface EmitOptions {
    */
   oom?: "trap" | "hook";
   /**
+   * The export entries' trap-record reset (default true — the shape every
+   * other option spells against): `main` and every `pub fn` export store
+   * kind 0 at their prologues, so a clean call after a trap starts with
+   * nothing pending and a host that reads the record after the trap, before
+   * the recovery entry, sees exactly what the trap wrote (the entry law,
+   * spec/abi.md chapter 3). `false` compiles the reset out, for a run shape
+   * that calls each entry EXACTLY ONCE per instance and never re-enters
+   * after a trap — the CLI's `rho run --workers` pool, where the reset is
+   * pure erase-hazard: every instance instantiates against the SAME shared
+   * memory, so the record's six cells are global, and a sibling instance's
+   * entry-start clear (a plain store the scheduler may land anywhere) can
+   * erase a trapped instance's record in the window between its fill and
+   * its own host's read — the host then answers the engine's raw trap text
+   * instead of the worker's own located failure. With the reset out, the
+   * record's only writers within such a run are the fills themselves, so a
+   * single trap's record survives until its own host reads it: the read
+   * completes or answers nothing (a genuinely unchecked trap), never a torn
+   * answer. The fill sites are unchanged — a trapping body writes the same
+   * record under both spellings.
+   */
+  trapRecordReset?: boolean;
+  /**
    * Initial linear memory in 64 KiB pages. Default: auto-fit — the larger of
    * 1 page and the smallest page count that holds the module's static data
    * (the runtime's low-memory areas, the string literal pool, and the source

@@ -2984,14 +2984,20 @@ type MainRun =
       reason: string;
       instance?: WebAssembly.Instance;
       /**
-       * The trap record each failing worker read AT TRAP TIME from its own
-       * instance (the record the lowering fills before the wasm trap
-       * unwound), carried per worker so the caller's report locates each
-       * failure the way main's traps render. A worker whose trap was not a
-       * checked failure (the engine's own stack overflow, say) carries no
-       * record, and its verdict names the engine's raw text.
+       * The failing workers' verdicts, one entry per failed worker in pool
+       * order: its id, its engine's raw text, and — when the worker read
+       * one AT TRAP TIME — the trap record the lowering filled before the
+       * wasm trap unwound. The caller renders a record-carrying failure
+       * the way main's traps render, located against the compile's sources,
+       * and never pairs it with the raw text: the fallback answers only a
+       * verdict that read nothing (a trap no checked path filled — the
+       * engine's own stack overflow, say), so a report never mixes the
+       * fallback text with a worker record. The pool's run compiles the
+       * entries' trap-record reset out, so within the run the record's only
+       * writers are the fills themselves and a record-carrying verdict is
+       * the shape, not the exception.
        */
-      traps?: { id: number; trap: TrapRecord }[];
+      failures?: WorkerFailure[];
     }
   | {
       ok: false;
@@ -3027,6 +3033,22 @@ interface TrapRecord {
   offset: number;
   /** The pool message a checked failure carries, decoded after the trap (an assertion's own message on kind 5, unwrap's fixed "unwrap on None" on kind 8). */
   msg?: string;
+}
+
+/**
+ * One failed worker's verdict in the pool's answer: its pool id, the raw
+ * text its engine answered (the trap's message, an uncaught error's text,
+ * or the exit-status line a hard kill leaves), and — when the worker read
+ * one at trap time — the trap record its instance filled just before the
+ * wasm trap unwound. A verdict carries EITHER the record (the caller
+ * renders the record's own text, located like main's traps) OR the raw
+ * text (the fallback, for a trap no checked path filled) — never both as
+ * the answer, so a report never mixes the fallback with a worker record.
+ */
+interface WorkerFailure {
+  id: number;
+  message: string;
+  trap?: TrapRecord;
 }
 
 /** Read the module's trap record, or undefined when there is no memory export. */
@@ -4122,23 +4144,23 @@ async function runMainBytes(
     // `trap` field): the caller renders it the way main's traps render,
     // located against the compile's sources. A verdict without a record
     // keeps the engine's raw text — the honest answer for a trap no
-    // checked path filled.
-    const traps = failed.flatMap((v) =>
-      v.trap !== undefined && v.trap.kind !== 0
-        ? [
-            {
-              id: verdicts.indexOf(v),
-              trap: v.trap as TrapRecord,
-            },
-          ]
-        : [],
-    );
+    // checked path filled. The pool's run compiles the entries' trap-record
+    // reset out (the `trapRecordReset: false` shape above), so within the
+    // run the record's only writers are the fills themselves and a trapped
+    // worker's read completes — the scheduler cannot starve the read into
+    // a torn answer the way a sibling instance's entry-start clear could
+    // when the reset rode every entry.
+    const failures: WorkerFailure[] = failed.map((v) => ({
+      id: verdicts.indexOf(v),
+      message: v.message ?? "worker failed",
+      ...(v.trap !== undefined && v.trap.kind !== 0 ? { trap: v.trap as TrapRecord } : {}),
+    }));
     return {
       ok: false,
       kind: "workers",
       reason: failed.map((v) => v.message ?? "worker failed").join("; "),
       instance,
-      ...(traps.length > 0 ? { traps } : {}),
+      failures,
     };
   }
   return mainRun;
@@ -7128,10 +7150,25 @@ async function runCommand(): Promise<void> {
       }
       leakCheckActive = baseOpts.allowLeaks !== true;
       const buildOpts = leakReport || leakCheckActive ? { ...baseOpts, allocLog: true } : baseOpts;
-      const runBuildOpts =
-        wantRunReport
+      const runBuildOpts = {
+        ...(wantRunReport
           ? { ...buildOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
-          : buildOpts;
+          : buildOpts),
+        // The pool's run shape compiles the export entries' trap-record
+        // reset out (EmitOptions.trapRecordReset): every instance — main's
+        // and each worker's — calls its entry exactly once and is never
+        // re-entered after a trap, so the reset is pure erase-hazard. The
+        // record's cells are global across the shared memory, and a sibling
+        // instance's entry-start clear landing between a trapped worker's
+        // fill and its own trap-time read once answered the pool's verdict
+        // with the engine's bare "unreachable" instead of the worker's own
+        // located failure. With the reset out, the record's only writers in
+        // the run are the fills themselves — the read completes or the
+        // fallback is genuinely unchecked, never a torn answer. The option
+        // rides the cache key with the rest of the build (a --workers run
+        // and a plain run of the same file are different entries).
+        ...(workers > 0 ? { trapRecordReset: false } : {}),
+      };
       if (wantRunReport) runReportBuild = runBuildOpts;
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
@@ -7466,17 +7503,28 @@ async function runCommand(): Promise<void> {
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
-        // missing feature, the missing workerMain entry, or the worker's own
-        // trap text — and a worker whose verdict carries its own trap
-        // record renders the way main's traps render, located against the
-        // compile's sources. Nothing else prints — the pool's stdout
-        // discipline is the main thread's, and a failed main already said
-        // its part.
-        const located = (run.traps ?? [])
-          .map(({ id, trap }) => `worker ${id}: ${trapMessage(trap, project, label)}`)
-          .join("\n");
-        const suffix = located !== "" ? `\n${located}` : "";
-        console.error(`error: module '${label}' ${run.reason}${suffix}`);
+        // missing feature, the missing workerMain entry, or — on the
+        // failure path — the workers' own verdicts. A worker whose verdict
+        // carries its trap record renders the way main's traps render,
+        // located against the compile's sources, and its record's text IS
+        // the answer: the engine's raw text never rides beside it, so a
+        // report never mixes the fallback ("unreachable") with a worker
+        // record — the fallback answers only a verdict that read nothing.
+        // A refusal (no failures field) keeps the reason line whole.
+        // Nothing else prints — the pool's stdout discipline is the main
+        // thread's, and a failed main already said its part.
+        const located: string[] = [];
+        const bare: string[] = [];
+        for (const f of run.failures ?? []) {
+          if (f.trap !== undefined && f.trap.kind !== 0) {
+            located.push(`worker ${f.id}: ${trapMessage(f.trap, project, label)}`);
+          } else {
+            bare.push(f.message);
+          }
+        }
+        const head = bare.length > 0 ? bare.join("; ") : located.shift() ?? run.reason;
+        const suffix = located.length > 0 ? `\n${located.join("\n")}` : "";
+        console.error(`error: module '${label}' ${head}${suffix}`);
         if (failedLeak !== undefined) console.error(failedLeak);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no
