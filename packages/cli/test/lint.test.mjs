@@ -264,7 +264,7 @@ describe("rho lint --fix keeps a fixed file really compiling", () => {
 });
 
 describe("rho lint leaves the unfixable untouched", () => {
-  it("a std-tree file missing its module example stays byte-identical and exits 1", async () => {
+  it("a profiled unit missing its module example stays byte-identical and exits 1", async () => {
     await inScratch((dir) => {
       const unitDir = join(dir, "std");
       mkdirSync(unitDir, { recursive: true });
@@ -274,7 +274,7 @@ describe("rho lint leaves the unfixable untouched", () => {
         "/// A unit with no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
         "utf8",
       );
-      const fixed = rhoIn(dir, "lint", "--fix", "std");
+      const fixed = rhoIn(dir, "lint", "--fix", "--std-profile", "std");
       assert.equal(fixed.status, 1, `W0208 has no mechanical fix:\n${fixed.stdout}`);
       assert.match(fixed.stderr, /W0208/);
       assert.match(fixed.stderr, /left unchanged/);
@@ -296,7 +296,7 @@ describe("rho lint leaves the unfixable untouched", () => {
         "pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
         "utf8",
       );
-      const fixed = rhoIn(dir, "lint", "--fix", "std");
+      const fixed = rhoIn(dir, "lint", "--fix", "--std-profile", "std");
       assert.equal(fixed.status, 1);
       assert.match(fixed.stderr, /left unchanged/);
       assert.equal(

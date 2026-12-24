@@ -619,7 +619,7 @@ describe("rho doc --builtins", () => {
       assert.ok(fnSection.includes(fn.detail), `missing signature of ${fn.name}: ${fn.detail}`);
       assert.ok(fnSection.includes(fn.documentation), `missing documentation of ${fn.name}`);
     }
-    assert.equal(RHO_BUILTIN_FUNCTIONS.length, 10, "the visible builtin surface is the ten-name law (the print family, readLine, the checking trio, externBound, setPanicHook)");
+    assert.equal(RHO_BUILTIN_FUNCTIONS.length, 38, "the visible builtin surface is the thirty-eight-name law (the print family, readLine, the checking trio, externBound, setPanicHook, the threads tier's 21 atomic operations, the 7 memory statistics)");
     for (const prim of RHO_PRIMITIVE_FUNCTIONS) {
       assert.ok(!out.includes(`### \`${prim.name}\``), `primitive ${prim.name} must not render on the page`);
     }

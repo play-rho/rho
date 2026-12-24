@@ -339,81 +339,59 @@ describe("never-fired expression diagnostics", () => {
 });
 
 describe("never-fired builtin free-call diagnostics", () => {
-  // The runtime primitives' own arity, receiver and argument contracts,
-  // pinned under the std-rooted compile (the user surface's corresponding
-  // voices are pinned over the camelCase spellings elsewhere).
-  it("array builtins: arity, receiver and argument types", () => {
-    expectDiagInStd("fn main() -> i32 { let a: Array[i32] = Array.new(); array_pop(a, a) }", {
-      message: "array_pop expects 1 argument, found 2",
-      code: "E0205",
-    });
-    expectDiagInStd("fn main() -> i32 { let a: Array[i32] = Array.new(); array_set(a, 0) }", {
-      message: "array_set expects 3 arguments, found 2",
-      code: "E0205",
-    });
-    expectDiagInStd('fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); array_set(a, "s", 1); 0 }', {
-      message: "array_set index: expected 'i32', found 'string'",
-      code: "E0200",
-    });
-    expectDiagInStd('fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); array_set(a, 0, "s"); 0 }', {
-      message: "array_set value: expected 'i32', found 'string'",
-      code: "E0200",
-    });
-    expectDiagInStd("fn main() -> i32 { array_len(5) }", {
-      message: "array_len expects Array[T], found 'i32'",
-      code: "E0205",
-    });
+  // The gated vocabulary refuses at a plain file (and at a std-routed one —
+  // the route grants nothing): the bare snake_case primitives resolve only
+  // through the compiler's reserved intrinsic module, so the free-call law
+  // at user sites is the refusal itself, naming the user-surface twin. The
+  // primitives' own arity and type contracts stay the intrinsic module's
+  // internal vocabulary — its own compile (which every `core/raw` import
+  // carries) checks each wrapper body against them — and a mistyped
+  // qualified call speaks the wrapper's own signature voice.
+  it("the twin-carrying primitives refuse with the twin named, std route or not", () => {
+    for (const [snippet, twin] of [
+      ["array_pop(0)", "a.pop()"],
+      ["map_has(0, 1)", "m.has(k)"],
+      ["set_remove(0, 1)", "s.remove(v)"],
+      ["str_len(0)", "s.len()"],
+    ] as [string, string][]) {
+      const bare = check(`fn main() -> i32 { ${snippet} }`);
+      const hit = bare.diagnostics.find(
+        (d) => d.code === "E0205" && d.message.includes("resolve only through the compiler's 'core/raw' intrinsic module") && d.message.includes(`write '${twin}'`),
+      );
+      assert.ok(hit !== undefined, `${snippet}: ${JSON.stringify(bare.diagnostics.map((d) => d.message))}`);
+    }
+    const inStd = checkInStd("fn main() -> i32 { array_pop(0) }");
+    assert.ok(
+      inStd.some((d) => d.code === "E0205" && d.message.includes("'core/raw'")),
+      `a std-routed file must gain nothing: ${JSON.stringify(inStd.map((d) => d.message))}`,
+    );
   });
 
-  it("map builtins: arity, receiver and key types", () => {
-    expectDiagInStd("fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_has(m) }", {
-      message: "map_has expects 2 arguments, found 1",
-      code: "E0205",
-    });
-    expectDiagInStd("fn main() -> i32 { map_has(5, 1) }", {
-      message: "map_has expects Map[K, V], found 'i32'",
-      code: "E0205",
-    });
-    expectDiagInStd('fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_has(m, "s") }', {
-      message: "map_has key: expected 'i32', found 'string'",
-      code: "E0200",
-    });
-    expectDiagInStd('fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_remove(m, "s") }', {
-      message: "map_remove key: expected 'i32', found 'string'",
-      code: "E0200",
-    });
+  it("the raw operations refuse naming the intrinsic import", () => {
+    for (const snippet of ["raw_load32(0)", "raw_bytes_ptr(Bytes.new())", "rho_alloc(8, 1)"]) {
+      const bare = check(`fn main() -> i32 { ${snippet}; 0 }`);
+      const hit = bare.diagnostics.find(
+        (d) => d.code === "E0205" && d.message.includes("the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module"),
+      );
+      assert.ok(hit !== undefined, `${snippet}: ${JSON.stringify(bare.diagnostics.map((d) => d.message))}`);
+    }
   });
 
-  it("set builtins: arity, receiver and value types", () => {
-    expectDiagInStd("fn main() -> i32 { let s: Set[i32] = Set.new(); set_has(s) }", {
-      message: "set_has expects 2 arguments, found 1",
-      code: "E0205",
-    });
-    expectDiagInStd('fn main() -> i32 { let s: Set[i32] = Set.new(); set_has(s, "x") }', {
-      message: "set_has value: expected 'i32', found 'string'",
-      code: "E0200",
-    });
-    expectDiagInStd('fn main() -> i32 { set_remove("s", 1) }', {
-      message: "set_remove expects Set[T], found 'string'",
-      code: "E0205",
-    });
-  });
-
-  it("string-scan builtins: arity errors, spanned on the whole call", () => {
-    expectDiagInStd('fn main() -> i32 { str_chars("ab", 1) }', {
-      message: "str_chars expects 1 argument, found 2",
-      code: "E0205",
-      start: 19,
-      end: 37,
-    });
-    expectDiagInStd('fn main() -> i32 { str_char_at("ab") }', {
-      message: "str_char_at expects 2 arguments, found 1",
-      code: "E0205",
-    });
-    expectDiagInStd('fn main() -> i32 { str_chars_count("ab", 1) }', {
-      message: "str_chars_count expects 1 argument, found 2",
-      code: "E0205",
-    });
+  it("a mistyped qualified call speaks the wrapper's own signature voice", () => {
+    const diagnostics = check(
+      'import "core/raw";\nfn main() -> i32 { raw.arrayLen(5) }',
+    ).diagnostics;
+    assert.ok(
+      diagnostics.some((d) => d.message.includes("raw.arrayLen") && d.message.includes("Array[...]")),
+      JSON.stringify(diagnostics.map((d) => d.message)),
+    );
+    const bytes = check(
+      'import "core/raw";\nfn main() -> i32 { raw.bytesPtr("s") }',
+    ).diagnostics;
+    assert.ok(
+      bytes.some((d) => d.message.includes("raw.bytesPtr") && d.message.includes("expected 'Bytes', found 'string'")),
+      JSON.stringify(bytes.map((d) => d.message)),
+    );
   });
 });
 
@@ -578,10 +556,13 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
     );
   });
 
-  it("rejects array_pop on a non-array", () => {
-    expectDiagInStd("fn main() -> i32 { array_pop(5) }", {
-      message: "array_pop expects Array[T], found 'i32'",
-      code: "E0205",
+  it("rejects array_pop on a non-array (the wrapper's own signature voice)", () => {
+    // The qualified call names the wrapper's parameter law: the primitive's
+    // receiver contract rides the wrapper's signature, checked before any
+    // body runs.
+    expectDiag('import "core/raw";\nfn main() -> i32 { raw.arrayPop(5) }', {
+      message: "argument 1 of 'raw.arrayPop': expected 'Array[...]', found 'i32'",
+      code: "E0207",
     });
   });
 

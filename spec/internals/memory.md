@@ -309,12 +309,13 @@ to the object ever escapes the frame.
 A threads build (`[build].features = ["threads"]`) reserves one more
 region between the static data and the bump heap: the **shared region**,
 a fixed-size, zero-initialized, immortal block whose first address
-`std/atomic`'s `regionBase()` answers. THE THREADS DESIGN LAW puts it
-there: rho heap objects — strings, structs, closures — are single-threaded
-forever (their RC headers are plain words no second thread may touch), so
-the only bytes that ever cross threads are the RAW scalars a program
-places in this region through std/atomic's primitives and the patterns
-built on them (the handoff, the generation counter, the barrier).
+the atomic operations' `atomic_region_base()` answers. THE THREADS DESIGN
+LAW puts it there: rho heap objects — strings, structs, closures — are
+single-threaded forever (their RC headers are plain words no second thread
+may touch), so the only bytes that ever cross threads are the RAW scalars
+a program places in this region through the atomic operations (the bare
+builtins, `std/atomic`'s typed wrappers, and the patterns built on them —
+the handoff, the generation counter, the barrier).
 Nothing the allocator hands out can overlap it and nothing frees it, so
 an address taken once stays valid for the module's whole life on every
 instance sharing the memory. The default size is 4096 bytes — an address

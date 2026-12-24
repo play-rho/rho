@@ -1043,44 +1043,20 @@ export class Checker {
   readonly moduleHints: ReadonlyMap<string, string> | undefined;
 
   /**
-   * The composite-source ranges (start, end offsets) of the files the project
-   * loader resolved under the `std` dependency — the standard library's own
-   * units. The std-only law (STD_ONLY_PRIMITIVES) consults this: a
-   * snake_case runtime primitive resolves only at a site inside one of these
-   * ranges; everywhere else the name is refused with its camelCase surface
-   * named. Undefined or empty: the compile names no std file (a single user
-   * file, a project that ships no std), and no primitive resolves. The
-   * ranges ride composite coordinates, the same space call spans live in.
-   */
-  readonly stdRanges: readonly { start: number; end: number }[] | undefined;
-
-  /**
-   * The composite-source ranges (start, end offsets) of the files the compile
-   * resolved inside the core route — the runtime's own rho source: the
-   * embedded builtins and no_core modules the loader carries, and the
-   * runtime package's files on disk. The core-only law (CORE_ONLY_PRIMITIVES)
-   * consults this: the raw bootstrap vocabulary (address loads and stores,
-   * the trap record's writer, the RC layer's own entry points) resolves only
-   * at a site inside one of these ranges; everywhere else the name is
-   * unknown. Undefined or empty: the compile names no core file, and no
-   * raw primitive resolves. The ranges ride composite coordinates, the same
+   * The composite-source ranges (start, end offsets) of the files the
+   * loader loaded from the compiler's reserved intrinsic module — core.raw,
+   * the module the reserved `core/raw` import binds (and core.builtins'
+   * eager import of the same module). The raw vocabulary's law
+   * (RAW_PRIMITIVES) consults this: a bare snake_case primitive resolves
+   * only at a site inside one of these ranges — keyed on the load's own
+   * intrinsic mark, never on a path, a route or a file name; everywhere
+   * else the name is refused (E0205), naming the user-surface twin or the
+   * `core/raw` import. Undefined or empty: the compile carries no
+   * intrinsic module (a single user file that imports nothing), and no
+   * primitive resolves. The ranges ride composite coordinates, the same
    * space call spans live in.
    */
-  readonly coreRanges: readonly { start: number; end: number }[] | undefined;
-
-  /**
-   * The composite-source ranges of the WASI seam units — std/stream and
-   * std/fs (preview1's `fd_*` and `path_*` functions, the WASI seam's host
-   * surface), std/clock (the blocking wait `poll_oneoff`, sleep's floor)
-   * and std/net (the `rho_net` socket group's byte spans). The core-only
-   * law's guard extends here: the raw load/store vocabulary and the seam's
-   * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
-   * units can compose iovecs, subscription and event records and result
-   * cells over the scratch buffers they own. No fifth file, no user file:
-   * everywhere else the raw names stay unknown. Undefined or empty: no std
-   * dependency named a seam file.
-   */
-  readonly seamRanges: readonly { start: number; end: number }[] | undefined;
+  readonly rawRanges: readonly { start: number; end: number }[] | undefined;
 
   /**
    * The open-expectation carrier: the frame of the call currently checking
@@ -1149,9 +1125,7 @@ export class Checker {
   constructor(opts?: {
     simdDisabled?: boolean;
     moduleHints?: ReadonlyMap<string, string>;
-    stdRanges?: readonly { start: number; end: number }[];
-    coreRanges?: readonly { start: number; end: number }[];
-    seamRanges?: readonly { start: number; end: number }[];
+    rawRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
     define?: Readonly<Record<string, string>>;
@@ -1168,9 +1142,7 @@ export class Checker {
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
-    this.stdRanges = opts?.stdRanges;
-    this.coreRanges = opts?.coreRanges;
-    this.seamRanges = opts?.seamRanges;
+    this.rawRanges = opts?.rawRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
@@ -1189,43 +1161,16 @@ export class Checker {
   libInstantiateKeys: readonly string[] | undefined;
 
   /**
-   * Whether a call site sits inside a file the project loader resolved under
-   * the `std` dependency — the only place the snake_case runtime primitives
-   * resolve (STD_ONLY_PRIMITIVES). The ranges are few (one per std unit) and
-   * queried once per builtin call, so a linear walk over them is cheap; a
-   * project build carries exactly the units it imported.
+   * Whether a call site sits inside the compiler's reserved intrinsic
+   * module — core.raw, the module the reserved `core/raw` import binds —
+   * the only place the bare implementation vocabulary resolves
+   * (RAW_PRIMITIVES). The ranges are few (one per carried file) and
+   * queried once per builtin call, so a linear walk over them is cheap;
+   * the ranges key on the load's intrinsic mark, never on a path, a route
+   * or a file name.
    */
-  isStdSite(span: Span): boolean {
-    const ranges = this.stdRanges;
-    if (ranges === undefined) return false;
-    for (const r of ranges) {
-      if (span.start >= r.start && span.start < r.end) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Whether a call site sits inside a file of the core route — the runtime's
-   * own rho source (the embedded modules, the runtime package's files). The
-   * only place the raw bootstrap vocabulary resolves (CORE_ONLY_PRIMITIVES),
-   * by the same cheap linear walk `isStdSite` keeps.
-   */
-  isCoreSite(span: Span): boolean {
-    const ranges = this.coreRanges;
-    if (ranges === undefined) return false;
-    for (const r of ranges) {
-      if (span.start >= r.start && span.start < r.end) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Whether a call site sits inside a WASI seam unit — std/stream or
-   * std/fs (see the field's note). The raw bootstrap vocabulary's second
-   * home, by the same cheap linear walk the other two site queries keep.
-   */
-  isSeamSite(span: Span): boolean {
-    const ranges = this.seamRanges;
+  isIntrinsicSite(span: Span): boolean {
+    const ranges = this.rawRanges;
     if (ranges === undefined) return false;
     for (const r of ranges) {
       if (span.start >= r.start && span.start < r.end) return true;

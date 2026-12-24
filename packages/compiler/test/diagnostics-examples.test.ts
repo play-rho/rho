@@ -39,7 +39,12 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
     ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
-  const lints = repro.lint === true ? { all: true } : undefined;
+  const lints =
+    repro.lint === true
+      ? repro.stdProfile === true
+        ? { all: true, stdProfile: [repro.path?.split("/").slice(0, -1).join("/") ?? "."] }
+        : { all: true }
+      : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {
       ...(repro.path !== undefined ? { path: repro.path } : {}),
@@ -156,13 +161,15 @@ const SECONDARY_REPROS: Record<string, DiagnosticRepro> = {
     source: "pub fn shout(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
     lint: true,
   },
-  // The missing-module-example lint with the example's own unit name.
+  // The missing-module-example lint with the example's own unit name,
+  // under the profile the example names.
   W0208: {
     source:
       "/// A tiny unit.\n///\n/// Prose but no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }",
     path: "/rho-std-root/hex.rho",
     scopes: [{ dir: "/rho-work", dependencies: [{ name: "std", root: "/rho-std-root" }] }],
     lint: true,
+    stdProfile: true,
   },
   // The shadowing lint with the example's own module name.
   W0210: {

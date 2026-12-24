@@ -114,7 +114,7 @@ export const STD_COPY: Copy = {
     "std.unit.env":
       "the program's arguments and environment, read through externs: the argv a command line carries, the name/value pairs the host's environment supplies, and the lookups a twelve-factor program builds on them.",
     "std.unit.process":
-      "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name today.",
+      "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name.",
     "std.unit.error":
       "the error context: `Context[E]` wraps one crossing's error with the message naming what the call site was doing, and the chain prints.",
     "std.unit.fmt":

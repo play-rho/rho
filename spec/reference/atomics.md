@@ -2,11 +2,17 @@
 
 The threads tier (`[build].features = ["threads"]`) reserves a shared
 region of linear memory — a fixed, immortal, zero-initialized block the
-compiler lays below the heap start — and `std/atomic` is its only surface:
-typed operations over raw i32 and i64 words at raw addresses inside it,
-each lowering to exactly one wasm atomic instruction at the site. This
-chapter states the memory model those operations carry: the orderings
-everything observes, and the widths the proposal gives.
+compiler lays below the heap start — and the atomic operations are its
+surface: typed operations over raw i32 and i64 words at raw addresses
+inside it, each lowering to exactly one wasm atomic instruction at the
+site. The operations are public core builtins, callable bare in any
+source (`atomic_add_i32(base, 5)`), and `std/atomic` is their typed,
+documented wrapper — nothing about a name, a route or a filename grants
+or gates them; the gate is the build's `threads` feature alone, the same
+E0213 voice the SIMD surface answers (a build whose features list omits
+`threads` refuses every direct atomic call at its site, naming the fix).
+This chapter states the memory model those operations carry: the
+orderings everything observes, and the widths the proposal gives.
 
 ## The ordering: one total order, sequentially consistent
 
@@ -45,9 +51,10 @@ reaches them). What the law means, concretely:
 There are **no fences to spell**: the language carries no fence form, and
 no protocol on the region needs one, because every access is already in the
 one order. A plain (non-atomic) load or store over a shared-region address
-is NOT part of this surface — the region's words move only through
-`std/atomic`'s operations (and `std/parallel`'s copy kernels, which lower
-to these atomics), so a protocol can never accidentally read unordered.
+is NOT part of this surface — the region's words move only through the
+atomic operations (the bare `atomic_*` builtins, `std/atomic`'s typed
+wrappers, and `std/parallel`'s copy kernels, which lower to these
+atomics), so a protocol can never accidentally read unordered.
 
 ## The width matrix
 

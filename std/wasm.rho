@@ -1425,13 +1425,17 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             // The face byte (abi 1.5): 0 the value face, 1 the handle face
             // with its method table (a u32 count, then that many method
             // names, each naming the wasm export whose signature row spells
-            // the method whole). The rho surface does not expose faces, but
-            // the bytes must be consumed — a row read short leaves the
-            // walk's own cursor inside the record and the section refuses.
+            // the method whole). One byte per row — the method names ride
+            // into the handles table below, because the pairing law needs
+            // them after the export rows decode. The rho surface does not
+            // expose faces, but the bytes must be consumed — a row read
+            // short leaves the walk's own cursor inside the record and the
+            // section refuses.
             let face = r.byte();
             if r.failed {
               return Option.None;
             }
+            let mut methods: Array[string] = Array.new();
             if face == 1 {
               let methodCount = r.u32() as i32;
               if r.failed {
@@ -1443,6 +1447,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 if r.failed {
                   return Option.None;
                 }
+                methods.push(methodName);
                 m += 1;
               }
             } else if face != 0 {
@@ -1465,25 +1470,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 return Option.None;
               },
             }
-            let face = r.byte();
-            if r.failed || face != 0 && face != 1 {
-              return Option.None;
-            }
             if face == 1 {
-              let methodCount = r.u32() as i32;
-              if r.failed {
-                return Option.None;
-              }
-              let mut methods: Array[string] = Array.new();
-              let mut m = 0;
-              while m < methodCount {
-                let methodName = r.name();
-                if r.failed {
-                  return Option.None;
-                }
-                methods.push(methodName);
-                m += 1;
-              }
               handles.push(AbiHandle { typeIndex: resolved, methods: methods });
             }
             i += 1;

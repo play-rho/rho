@@ -1,23 +1,28 @@
 /**
- * The std tree's own lint gate: `rho lint std` exits 0. Every style finding
- * the lints raise is either rewritten by the tool (the 2026-12 sweep's
- * hand-verified rewrites, the redundant-cast singles, the unwrap-or matches
- * W0212 rewrote) or recorded as a deliberate keep in `std/lint-keeps.toml` —
- * one [keep.<label>] table per finding the sweep judged and chose to leave,
- * with its reason — the std tree's keeps in `std/lint-keeps.toml`, and each
- * @rho-libs package's in its own `lint-keeps.toml` at the package root (the
- * packages law's one keep home per tree). The run honors the keep files and
- * refuses a stale entry (one whose finding moved or was fixed), so the lists
- * stay every keep's honest home and the exit status is the whole-library
- * verdict — `rho lint std` walks the std tree and every package.
+ * The std tree's own lint gate: `rho lint --std-profile std` exits 0. Every
+ * style finding the lints raise is either rewritten by the tool (the
+ * 2026-12 sweep's hand-verified rewrites, the redundant-cast singles, the
+ * unwrap-or matches W0212 rewrote) or recorded as a deliberate keep in
+ * `std/lint-keeps.toml` — one [keep.<label>] table per finding the sweep
+ * judged and chose to leave, with its reason — the std tree's keeps in
+ * `std/lint-keeps.toml`, and each @rho-libs package's in its own
+ * `lint-keeps.toml` at the package root (the packages law's one keep home
+ * per tree). The run honors the keep files and refuses a stale entry (one
+ * whose finding moved or was fixed), so the lists stay every keep's honest
+ * home and the exit status is the whole-library verdict — the profiled run
+ * walks the std tree and every package.
  *
- * The run is `rho lint std` from the repository root, exactly the command a
- * maintainer types: the files lint as the modules they ship as, under the
- * std root the command detects, so the W0208 law applies. This test reads
- * the same report the human sees and pins the doc lints to zero, the style
- * lints to their keep-backed state, and the keep count non-empty (so the
- * lints' std coverage is proven, never assumed); the count prints on every
- * run without the suite pinning a moving number.
+ * The profile is the module-example law's explicit selection: the run is
+ * `rho lint --std-profile std` from the repository root, exactly the
+ * command std's CI and release tooling passes — the files lint as the
+ * modules they ship as, and the W0208 law applies to the profiled units.
+ * No directory or route name selects the profile: the same tree under a
+ * plain `rho lint std` runs the general lints and no W0208, which this
+ * suite pins beside the gate. This test reads the same report the human
+ * sees and pins the doc lints to zero, the style lints to their keep-backed
+ * state, and the keep count non-empty (so the lints' std coverage is
+ * proven, never assumed); the count prints on every run without the suite
+ * pinning a moving number.
  */
 
 import { describe, it } from "node:test";
@@ -29,8 +34,8 @@ import { join } from "node:path";
 const CLI = join(fileURLToPath(new URL("../../../packages/cli/", import.meta.url)), "dist", "cli.js");
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-function lintStd() {
-  const run = spawnSync(process.execPath, [CLI, "lint", "std"], {
+function lintStd(profiled) {
+  const run = spawnSync(process.execPath, [CLI, "lint", ...(profiled ? ["--std-profile", "std"] : ["std"])], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });
@@ -39,19 +44,36 @@ function lintStd() {
 }
 
 describe("the std tree's lint gate", () => {
-  const run = lintStd();
+  const run = lintStd(true);
+  const unprofiled = lintStd(false);
 
-  it("rho lint std exits 0: every finding is rewritten or a named keep", () => {
+  it("the profiled gate exits 0: every finding is rewritten or a named keep", () => {
     assert.equal(
       run.status,
       0,
-      `rho lint std must pass:\n${run.stdout}\n${run.stderr}`,
+      `rho lint --std-profile std must pass:\n${run.stdout}\n${run.stderr}`,
     );
     assert.match(
       run.stdout,
       /clean \(\d+ files?\)|\d+ keeps? honored/,
       `the lint summary is missing:\n${run.stdout}\n${run.stderr}`,
     );
+  });
+
+  it("the same tree without the profile runs no W0208 and no stale W0208 keep", () => {
+    // No directory or route name selects the profile: `rho lint std` runs
+    // the general lints, and the W0208 keeps are out of that run's scope.
+    assert.equal(
+      unprofiled.status,
+      0,
+      `rho lint std must pass:\n${unprofiled.stdout}\n${unprofiled.stderr}`,
+    );
+    assert.deepEqual(
+      unprofiled.stderr.split("\n").filter((line) => line.includes("warning[W0208]")),
+      [],
+      "the unprofiled run must raise no W0208",
+    );
+    assert.doesNotMatch(unprofiled.stderr, /stale keep.*W0208/);
   });
 
   it("every pub item of every unit carries a /// paragraph (W0207: zero)", () => {

@@ -1,0 +1,360 @@
+/// core.raw — the compiler's reserved intrinsic module: the implementation
+/// vocabulary rho source can reach nowhere else. Every function here wraps
+/// one runtime primitive — the raw address words in linear memory, the
+/// allocator's own entry points, the trap record's writer, the WASI seam's
+/// buffer-address primitive, the container primitives beneath the builtin
+/// method surface, and the exit handoff — and this module is their only
+/// home: the bare primitive names resolve nowhere in rho source outside
+/// this module's own bodies (the compiler carries the source embedded, the
+/// way core.builtins rides it, and no import, route, directory or file name
+/// grants the bare spellings anywhere else). A program that needs the
+/// vocabulary imports this module and calls it qualified:
+///
+/// ```rho
+/// import "core/raw";
+///
+/// fn peek(buf: Bytes) -> i32 {
+///   // The seam's address primitive aims the raw word reads at a heap
+///   // buffer's payload — the same law the WASI seam units compose their
+///   // iovecs over.
+///   raw.load32(raw.bytesPtr(buf))
+/// }
+/// ```
+///
+/// THE PRIVILEGE LAW. Nothing about a package grants this surface: no
+/// dependency route, no module or file name, no manifest entry. The module
+/// exists so a std — the official one, a fork, or a user-written one under
+/// any route — can implement its own library over the same primitives the
+/// official tree uses, and so the compiler's own bootstrap modules spell
+/// their law in rho instead of hand-written wasm. It is unsafe
+/// implementation vocabulary, not a capability: every address is a raw i32
+/// (the caller's discipline — no bounds check, the same law the atomic
+/// primitives state), and raw access stays inside the wasm instance's own
+/// linear memory, while host resources remain controlled by the runtime's
+/// host groups.
+///
+/// THE SURFACE. The functions are one-call wrappers the inliner folds — a
+/// call compiles to exactly the primitive's own instruction or runtime
+/// body, with no frame of its own. The names are this module's own spelling
+/// of the runtime vocabulary (`raw.load32`, `raw.bytesPtr`); the bare
+/// primitive names beneath them (`raw_load32` and kin) are not part of the
+/// language and refuse everywhere else with this module named as the only
+/// route. The atomic operations and the memory statistics' readers are NOT
+/// here: they are public core builtins, callable bare in any source, the
+/// atomics gated on the build's `threads` feature alone.
+///
+/// THE EXIT HANDOFF. `rawExit` is the one host-bound function here: it
+/// lowers to the fixed `rho_process.process.procExitHost` import the
+/// embedders bind, whatever module calls it. The compiler recognizes its
+/// own intrinsic — not the spelling a source wrote — when it converts the
+/// call for the unwind build, so cleanup survives any rho wrapper spelled
+/// around the call. The user surface stays `process.exit` (std/process's
+/// wrapper); this module carries the handoff itself.
+///
+/// THE BOOTSTRAP READERS. The compiler's own embedded modules — the panic
+/// hook's fire path in core.builtins and the bootstrap allocator in
+/// core.no_core — import this module the same way any rho source does, and
+/// their bodies are why the vocabulary resolves inside this module alone:
+/// one home, spelled once, carried by the compiler.
+
+// ------------------------------------------------------------- memory ---
+
+/// Read the i32 word at `addr`. Raw: no bounds check, no alignment law
+/// beyond the engine's own (4 for a word) — the caller's discipline.
+pub fn load32(addr: i32) -> i32 {
+  raw_load32(addr)
+}
+
+/// Read the i64 word at `addr` (8-aligned addresses keep the read
+/// unexceptional).
+pub fn load64(addr: i32) -> i64 {
+  raw_load64(addr)
+}
+
+/// Read the byte at `addr`, zero-extended into the i32 answered.
+pub fn load8(addr: i32) -> i32 {
+  raw_load8(addr)
+}
+
+/// Write the i32 word `v` at `addr`.
+pub fn store32(addr: i32, v: i32) {
+  raw_store32(addr, v)
+}
+
+/// Write the i64 word `v` at `addr`.
+pub fn store64(addr: i32, v: i64) {
+  raw_store64(addr, v)
+}
+
+/// Write the low byte of `v` at `addr`.
+pub fn store8(addr: i32, v: i32) {
+  raw_store8(addr, v)
+}
+
+/// The linear memory's current size, in 64 KiB pages.
+pub fn memSize() -> i32 {
+  raw_mem_size()
+}
+
+/// Grow the linear memory by `pages` pages, answering the previous size in
+/// pages, or -1 when the host refused.
+pub fn memGrow(pages: i32) -> i32 {
+  raw_mem_grow(pages)
+}
+
+/// The payload address of a heap `Bytes` buffer — the data pointer at the
+/// header's fixed offset. The WASI seam's address primitive: the seam units
+/// compose preview1's iovecs and result cells over the scratch buffers they
+/// own, and this is how the raw load/store group aims at them.
+pub fn bytesPtr(buf: Bytes) -> i32 {
+  raw_bytes_ptr(buf)
+}
+
+// --------------------------------------------------------------- trap ---
+
+/// Stage a checked-failure record with the caller's kind and operands,
+/// then trap. The record's shape is the runtime's own (the ABI's trap
+/// chapter); the four operands are the kind's own law.
+pub fn trap(kind: i32, a: i32, b: i32, c: i32) {
+  raw_trap(kind, a, b, c)
+}
+
+// ------------------------------------------------------- panic hook ---
+
+/// Build the string object a TrapInfo field carries, copied from raw
+/// record bytes (pointer, byte length). The panic hook's builder.
+pub fn stringFrom(src: i32, len: i32) -> string {
+  raw_string_from(src, len)
+}
+
+/// Call the registered panic hook (its table slot read from the closure
+/// object) with one heap argument — the TrapInfo the fire path built. The
+/// argument transfers to the hook, the ordinary consumed-parameter law.
+pub fn callHook(hook: i32, info: TrapInfo) {
+  raw_call_hook(hook, info)
+}
+
+// ---------------------------------------------------------- allocator ---
+
+/// Allocate a counted block of `size` bytes (header included, the block
+/// law's own convention) tagged `tag`: the RC layer's own entry point,
+/// callable where the RC pass will not insert it — the bootstrap
+/// allocator's law.
+pub fn alloc(size: i32, tag: i32) -> i32 {
+  rho_alloc(size, tag)
+}
+
+/// Allocate an uncounted raw block of `size` bytes — the raw-buffer shape
+/// the containers' element storage rides.
+pub fn rawAlloc(size: i32) -> i32 {
+  rho_raw_alloc(size)
+}
+
+/// Retain a counted block (the strong count one higher).
+pub fn dup(p: i32) {
+  rho_dup(p)
+}
+
+/// Release a counted block (the strong count one lower; the disposal walk's
+/// own entry point).
+pub fn drop(p: i32) {
+  rho_drop(p)
+}
+
+// ---------------------------------------------------------------- exit ---
+
+// The exit handoff: one status word to the host. Declared by this module,
+// bound by the host — never implemented in rho. The compiler pins the wasm
+// import's field to the ABI spelling every embedder binds
+// (`process.procExitHost`) and marks the declaration as the exit intrinsic,
+// so the unwind build's exit landing recognizes its own handoff by
+// intrinsic identity, never by a name a source happened to spell.
+extern "rho_process" fn procExitHost(code: i32);
+
+/// End the current rho call at once and hand `code` to the host. A process
+/// host exits with the status (truncated to the low byte, the way a WASI
+/// proc_exit truncates); an embedder's caller catches `RhoExit(code)`. This
+/// function never returns: code after a call to it does not run. The user
+/// surface is std/process's `exit` wrapper; in an unwind build the pads run
+/// through every rho wrapper spelled around this call.
+pub fn rawExit(code: i32) {
+  procExitHost(code)
+}
+
+// ---------------------------------------------------------- containers ---
+
+// The container and text primitives beneath the builtin method surface.
+// The methods (`a.push(v)`, `s.len()`, `m.get(k)`, `Weak.new(v)`,
+// `f64.fromBits(b)`) are the user surface and dispatch straight to the
+// runtime bodies everywhere; these are the bare spellings an implementer's
+// own library spells its wrappers over. One wrapper per primitive, the
+// runtime body's own law.
+
+/// The string's byte length (`s.len()`'s primitive).
+pub fn strLen(s: string) -> i32 {
+  str_len(s)
+}
+
+/// The string's characters, as one Array[char] (`s.chars()`'s primitive).
+pub fn strChars(s: string) -> Array[char] {
+  str_chars(s)
+}
+
+/// The character at `i`, as an Option[char] (`s.charAt(i)`'s primitive).
+pub fn strCharAt(s: string, i: i32) -> Option[char] {
+  str_char_at(s, i)
+}
+
+/// The string's character count (`s.charsCount()`'s primitive).
+pub fn strCharsCount(s: string) -> i32 {
+  str_chars_count(s)
+}
+
+/// Decode a Bytes buffer as UTF-8, answering None on an invalid sequence
+/// (`string.fromBytes(b)`'s primitive; the strict RFC 3629 law is the
+/// static's own).
+pub fn strFromBytes(b: Bytes) -> Option[string] {
+  str_from_bytes(b)
+}
+
+/// Decode a Bytes buffer as UTF-8, replacing invalid sequences with the
+/// replacement character (`string.fromBytesLossy(b)`'s primitive).
+pub fn strFromBytesLossy(b: Bytes) -> string {
+  str_from_bytes_lossy(b)
+}
+
+/// Encode a string into a fresh Bytes buffer (`string.intoBytes(s)`'s
+/// primitive).
+pub fn strIntoBytes(s: string) -> Bytes {
+  str_into_bytes(s)
+}
+
+/// Append `v` to the array (`a.push(v)`'s primitive).
+pub fn arrayPush[T](a: Array[T], v: T) {
+  array_push(a, v)
+}
+
+/// Remove and answer the array's last element (`a.pop()`'s primitive).
+pub fn arrayPop[T](a: Array[T]) -> T {
+  array_pop(a)
+}
+
+/// Read the element at `i` (`a.get(i)`'s primitive).
+pub fn arrayGet[T](a: Array[T], i: i32) -> T {
+  array_get(a, i)
+}
+
+/// Write `v` into the element at `i` (`a.set(i, v)`'s primitive).
+pub fn arraySet[T](a: Array[T], i: i32, v: T) {
+  array_set(a, i, v)
+}
+
+/// The array's element count (`a.len()`'s primitive).
+pub fn arrayLen[T](a: Array[T]) -> i32 {
+  array_len(a)
+}
+
+/// Append the byte `v` to the buffer (`b.push(v)`'s primitive; the i32's
+/// low eight bits are what lands).
+pub fn bytesPush(b: Bytes, v: i32) {
+  bytes_push(b, v)
+}
+
+/// Read the byte at `i` (`b.get(i)`'s primitive).
+pub fn bytesGet(b: Bytes, i: i32) -> byte {
+  bytes_get(b, i)
+}
+
+/// Write the low byte of `v` at `i` (`b.set(i, v)`'s primitive).
+pub fn bytesSet(b: Bytes, i: i32, v: i32) {
+  bytes_set(b, i, v)
+}
+
+/// The buffer's byte count (`b.len()`'s primitive).
+pub fn bytesLen(b: Bytes) -> i32 {
+  bytes_len(b)
+}
+
+/// Map `k` to `v` (`m.set(k, v)`'s primitive).
+pub fn mapSet[K, V](m: Map[K, V], k: K, v: V) {
+  map_set(m, k, v)
+}
+
+/// Read `k`'s payload, as an Option[V] (`m.get(k)`'s primitive).
+pub fn mapGet[K, V](m: Map[K, V], k: K) -> Option[V] {
+  map_get(m, k)
+}
+
+/// Read `k`'s payload or `d` (`m.getOr(k, d)`'s primitive).
+pub fn mapGetOr[K, V](m: Map[K, V], k: K, d: V) -> V {
+  map_get_or(m, k, d)
+}
+
+/// Whether `k` is present (`m.has(k)`'s primitive).
+pub fn mapHas[K, V](m: Map[K, V], k: K) -> bool {
+  map_has(m, k)
+}
+
+/// The map's entry count (`m.len()`'s primitive).
+pub fn mapLen[K, V](m: Map[K, V]) -> i32 {
+  map_len(m)
+}
+
+/// Remove `k`, answering whether it was present (`m.remove(k)`'s
+/// primitive).
+pub fn mapRemove[K, V](m: Map[K, V], k: K) -> bool {
+  map_remove(m, k)
+}
+
+/// The keys' snapshot, in slot order (`m.keys()`'s primitive).
+pub fn mapKeys[K, V](m: Map[K, V]) -> Array[K] {
+  map_keys(m)
+}
+
+/// The values' snapshot, in slot order (`m.values()`'s primitive).
+pub fn mapValues[K, V](m: Map[K, V]) -> Array[V] {
+  map_values(m)
+}
+
+/// Add `v` to the set (`s.add(v)`'s primitive).
+pub fn setAdd[T](s: Set[T], v: T) {
+  set_add(s, v)
+}
+
+/// Whether `v` is present (`s.has(v)`'s primitive).
+pub fn setHas[T](s: Set[T], v: T) -> bool {
+  set_has(s, v)
+}
+
+/// The set's element count (`s.len()`'s primitive).
+pub fn setLen[T](s: Set[T]) -> i32 {
+  set_len(s)
+}
+
+/// Remove `v`, answering whether it was present (`s.remove(v)`'s
+/// primitive).
+pub fn setRemove[T](s: Set[T], v: T) -> bool {
+  set_remove(s, v)
+}
+
+/// A weak reference to the heap object `v` (`Weak.new(v)`'s primitive).
+pub fn weakNew[T](v: T) -> Weak[T] {
+  weak_new(v)
+}
+
+/// Upgrade a weak reference, as an Option[T] (`w.upgrade()`'s primitive).
+pub fn weakUpgrade[T](w: Weak[T]) -> Option[T] {
+  weak_upgrade(w)
+}
+
+/// Move the 64-bit pattern `b` into an f64 without conversion
+/// (`f64.fromBits(b)`'s primitive).
+pub fn f64FromBits(b: i64) -> f64 {
+  f64_from_bits(b)
+}
+
+/// Move the 32-bit pattern `b` into an f32 without conversion
+/// (`f32.fromBits(b)`'s primitive).
+pub fn f32FromBits(b: i32) -> f32 {
+  f32_from_bits(b)
+}

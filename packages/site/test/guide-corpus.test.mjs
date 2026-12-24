@@ -500,15 +500,20 @@ fn main() -> i32 {
       );
     }
     {
+      // The unit declares the poll and the registration; the exit handoff
+      // rides the compiler's reserved core/raw intrinsic module, so the
+      // reaching program's import section carries the namespace's third
+      // function from there — the two counts are the two facts.
       const fact = want("modules.processExterns");
       assert.equal(declCount(join(UNITS, "process.rho"), "rho_process"), fact.want, "std/process's rho_process surface drifted");
+      const reach = want("modules.processHostSurface");
       assert.equal(
         await importCount(
           "proc",
           `import "std/process";\nfn main() -> i32 { if process.cancelled() { process.exit(1); } process.onInterrupt(fn() => ()); 0 }`,
           "rho_process",
         ),
-        fact.want,
+        reach.want,
         "a program reaching std/process's whole host surface imports a different count",
       );
     }

@@ -27,7 +27,7 @@
 // flat export carries (a string, Bytes, a scalar array) — the SPAN CHECK:
 // the pointer and the length it names must lie inside linear memory
 // before the first byte moves (`rho_raw_mem_size` names the memory's end
-// through the emitter's raw inline — the core route's own primitive — and
+// through the emitter's raw inline — the intrinsic module's own primitive — and
 // the two-sided unsigned compare is exact at every extreme: a span past
 // the end and a start past `end - len` both refuse, and neither wraps a
 // corrupt length into a pass). Every refusal is the kind-13 "invalid

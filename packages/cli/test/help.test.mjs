@@ -130,6 +130,7 @@ const FLAGS = [
   "--check",
   "--diff",
   "--fix",
+  "--std-profile",
   "--builtins",
   "--capabilities",
   "--force",

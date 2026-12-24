@@ -6,7 +6,8 @@
 import { parse, ParseResult } from "./parser.js";
 import { scanComments } from "./lexer.js";
 import { attachedDocRun } from "./doc-text.js";
-import type { FnDecl, Item } from "./ast.js";
+import { useDeclPath, type FnDecl, type Item } from "./ast.js";
+import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { incrementalDebugLevel } from "./incremental.js";
@@ -152,8 +153,10 @@ export { moduleAtOffset } from "./project.js";
 // the web debug's module table) skip it — it rides the compiler embedded, no
 // file backs it, and until the dispatch flip it contributes no bytes. The
 // source text rides too, for the pins that read the composite's tail.
-export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+export { CORE_RAW_ENTRY, CORE_RAW_FILES, CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 export { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
+export { CORE_RAW_MOD_RHO } from "./core-raw-src.js";
 export { CORE_NO_CORE_ENTRY, CORE_NO_CORE_FILES } from "./core-no-core.js";
 export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
 
@@ -228,6 +231,23 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // exactly as the project driver's parse does (the same selection law,
     // the single-file spelling of it).
     const parsed = parse(source, opts?.unitFeatures?.declared);
+    // The reserved intrinsic module resolves on the single-file path too:
+    // the compiler supplies `core/raw` to every compile shape. A single
+    // file whose imports are all the reserved spelling routes through the
+    // project driver (the loader answers the import from the embedded
+    // source and marks the module), so the same law holds byte-for-byte
+    // with a manifest and without one; every other import keeps the
+    // single-file behavior below untouched.
+    const importPaths = parsed.module.items.flatMap((item) =>
+      item.kind === "ImportDecl"
+        ? [item.path]
+        : item.kind === "UseDecl"
+          ? [useDeclPath(item)]
+          : [],
+    );
+    if (importPaths.length > 0 && importPaths.every((p) => p === CORE_RAW_IMPORT_PATH)) {
+      return buildProject(source, opts).check;
+    }
     // The doc attach pass, the single-file twin of the project driver's
     // (the loader's): each top-level declaration's `///` run rides the AST,
     // so a documented export's doc reaches the section's docs record on
@@ -351,19 +371,11 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // in-memory host that enumerates the std units gets the
     // forgotten-import diagnostic without a resolver.
     const moduleHints = unitImportHints(opts?.dependencyUnits);
-    // The std-only law's reach on the single-file path: a root whose path
-    // sits under a `std` dependency root (a std unit checked directly, an
-    // editor buffer inside the toolchain's library) is a std file, and its
-    // snake_case runtime primitives resolve; every other single file is
-    // user code and the primitives refuse with the camelCase surface named.
-    const stdRoots: string[] = [...(opts?.lints?.stdRoots ?? [])];
-    for (const scope of opts?.scopes ?? []) {
-      for (const dep of scope.dependencies) {
-        if (dep.name === "std" && !stdRoots.includes(dep.root)) stdRoots.push(dep.root);
-      }
-    }
+    // No root path grants anything on this shape either: the primitive
+    // vocabulary resolves only through the reserved `core/raw` import (the
+    // delegation above), and no std root, directory or route name turns a
+    // lint on.
     const path = opts?.path ?? "<root>";
-    const rootIsStd = isUnderAny(path, stdRoots);
     const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       features,
@@ -383,35 +395,37 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       ...(opts?.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
-      ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
     });
-    // The lint voice rides the single-file check the way the project driver
-    // runs it: a caller that asked for lints, or a root that is itself a
-    // std unit, gets the doc lints (and the lint-voice caller the style
-    // lints) over this file. A compile that already failed stays as it is.
+    // The lint voice rides the single-file check exactly as the project
+    // driver runs it: a caller that asked for lints gets the doc lints (and
+    // the lint-voice caller the style lints) over this file, with the std
+    // profile's module-example lint riding the explicit profile roots. A
+    // compile that already failed stays as it is.
     if (
-      (opts?.lints !== undefined || rootIsStd) &&
+      opts?.lints !== undefined &&
       !checked.diagnostics.some((d) => d.severity === "error")
     ) {
-      const voice = lintVoiceFor(
-        opts?.lints,
-        { path, isRoot: true, isDependency: false },
-        rootIsStd,
-      );
+      const voice = lintVoiceFor(opts?.lints, {
+        path,
+        isRoot: true,
+        isDependency: false,
+      });
+      const profileRoots = opts.lints.stdProfile ?? [];
+      const isProfiledUnit = isUnderAny(path, profileRoots);
       checked.diagnostics.push(
         ...lintModule({
           source,
           module: parsed.module,
           base: 0,
           path,
-          isStdUnit: rootIsStd,
-          // The file module `std/<unit>.rho`, or a directory module's entry
-          // `std/<unit>/mod.rho` (the single-file path compiles the entry as
-          // the root, so it IS the module entry) — the same law the project
-          // driver applies.
-          isTopLevelStdUnit:
-            rootIsStd &&
-            stdRoots.some(
+          isProfiledUnit,
+          // The file module `<root>/<unit>.rho`, or a directory module's
+          // entry `<root>/<unit>/mod.rho` (the single-file path compiles the
+          // entry as the root, so it IS the module entry) — the same law the
+          // project driver applies.
+          isTopLevelProfiledUnit:
+            isProfiledUnit &&
+            profileRoots.some(
               (root) =>
                 path === `${root}/${stemOf(path)}.rho` ||
                 (path.endsWith("/mod.rho") &&

@@ -13,12 +13,13 @@ import { flattenWasmResults, groupTypeMembers } from "../../types.js";
 import { rt, sharedRegionEmit } from "./state.js";
 
 /**
- * The core route's raw memory inline (the bootstrap vocabulary's address
- * group, `packages/core/no_core`): one plain memory instruction replacing
- * the call. No runtime body exists for any of these names, so the plan never
- * sees the site — the call case looks the lowered name up in `RAW_INLINE`
- * and expands it here. The checker pins the names and their arities (the
- * core route's own law); this type carries only the emission.
+ * The raw memory inline (the intrinsic module's address group,
+ * `packages/core/no_core` spelled over `core/raw`): one plain memory
+ * instruction replacing the call. No runtime body exists for any of these
+ * names, so the plan never sees the site — the call case looks the lowered
+ * name up in `RAW_INLINE` and expands it here. The checker pins the names
+ * and their arities (the intrinsic module's own law); this type carries
+ * only the emission.
  */
 export type RawInlineOp =
   | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte"; offset?: number }

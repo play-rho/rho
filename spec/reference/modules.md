@@ -355,6 +355,18 @@ std units' own imports stay relative (`std/json.rho` imports its siblings by bar
 name) — the units are siblings of one toolchain version, while a relative import in
 your own files always means your project.
 
+One import spelling sits above the whole table: `import "core/raw";` names the
+compiler's reserved intrinsic module, answered inside the compiler itself — no
+manifest entry, no dependency, no file, and never a package route (no
+`[dependencies]` entry or directory can answer or shadow the spelling). It resolves
+identically in a manifest project and a manifest-less single file, and it is the one
+door to the raw implementation vocabulary — the address, allocator, trap and seam
+operations (`spec/internals/primitives.md`, the primitives chapter). Nothing else
+about a name, a route, a directory or a filename grants compiler behavior: the std
+route is a host registration of an ordinary dependency, and every other capability
+(the atomics' threads tier, the memory statistics, the SIMD tiers) gates on the
+build's declared features alone.
+
 ### Runtime failures
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,

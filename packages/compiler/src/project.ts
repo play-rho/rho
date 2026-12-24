@@ -122,7 +122,8 @@ import {
   useDeclPath,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
-import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
+import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+import { CORE_RAW_ENTRY, CORE_RAW_FILES, CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { attachedDocRun } from "./doc-text.js";
@@ -880,6 +881,7 @@ function loadModule(
     consts: new Set(),
     traits: new Set(),
     allModuleNames: new Set(), // filled once the whole project is loaded
+    intrinsic: entryPath === CORE_RAW_ENTRY,
   };
   const record: ModuleRecord = {
     name,
@@ -1090,6 +1092,58 @@ function loadModuleFile(
       ...(decl.alias !== undefined ? { alias: decl.alias } : {}),
     };
     info.imports.push(importInfo);
+
+    // The reserved intrinsic module: the one import spelling the loader
+    // answers from the compiler's own embedded source, before any lookup or
+    // host notification — no local file, no dependency route, no link
+    // dependency serves or shadows it (its import root is never a package
+    // route), and no host import-path callback fires (nothing on disk or in
+    // a dependency answers it, so no host watches for it). The loaded
+    // module carries the intrinsic mark, which is what lets its own bodies
+    // spell the bare primitive vocabulary — a right that rides the mark,
+    // never the path, the route or the file name a source wrote. The
+    // binding obeys the same collision law as any module binding: a name
+    // this file already gave a type or trait refuses with the alias fix.
+    if (decl.path === CORE_RAW_IMPORT_PATH) {
+      const typeOrTrait = scope.types.has(localName)
+        ? "type"
+        : scope.traits.has(localName)
+          ? "trait"
+          : undefined;
+      if (typeOrTrait !== undefined) {
+        errorAt(
+          state.diagnostics,
+          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${localName}' collides with a top-level ${typeOrTrait} of this file — a name cannot be both a module and a type; bind it under an alias — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${localName}Mod` : `import "${decl.path}" as ${localName}Mod`}`,
+          decl.span,
+        );
+        fileScope.failedImports.add(localName);
+        continue;
+      }
+      const child = loadModule(
+        state,
+        stemOf(decl.path),
+        CORE_RAW_ENTRY,
+        CORE_RAW_FILES,
+        decl,
+        role.rootImportSpan ?? decl.span,
+      );
+      if (child !== undefined) {
+        const earlier = bound.get(localName);
+        if (earlier !== undefined && earlier.module !== child.name) {
+          errorAt(
+            state.diagnostics,
+            `two imports of this file both bind the module name '${localName}' (line ${lineOf(earlier.decl.span)} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
+            decl.span,
+          );
+          fileScope.failedImports.add(localName);
+          continue;
+        }
+        fileScope.imports.set(localName, child.name);
+        importInfo.module = child.name;
+        if (earlier === undefined) bound.set(localName, { module: child.name, decl });
+      }
+      continue;
+    }
 
     state.options.onPath?.(displayPath, decl.path);
 
@@ -1591,6 +1645,15 @@ interface ModuleScope {
   traits: Set<string>;
   /** Every module stem loaded anywhere in the project (the not-imported hint). */
   allModuleNames: Set<string>;
+  /**
+   * True only for the compiler's reserved intrinsic module (core.raw, the
+   * module loaded from `CORE_RAW_ENTRY`): the mark that lets its own bodies
+   * spell the bare primitive vocabulary and that pins its exit handoff's
+   * ABI field. No other module carries it, and no path, route or file name
+   * produces it — the mark is the load's, keyed on the compiler-owned
+   * entry constant no resolver answers.
+   */
+  intrinsic: boolean;
 }
 
 /** Per-file names the rewriter needs: what this file's imports bind. */
@@ -1676,8 +1739,17 @@ function rewriteModule(
       // instead of colliding on one.
       // preview1's namespace binds by the plain declared name (the fixed
       // vocabulary wasmtime carries natively); every other module keeps the
-      // unit-qualified field the rho_* groups are bound by.
+      // unit-qualified field the rho_* groups are bound by. The intrinsic
+      // module's exit handoff is the one exception: the compiler pins the
+      // field to the ABI spelling every embedder binds
+      // (`process.procExitHost`) and marks the declaration as the exit
+      // intrinsic — the emitter finds the unwind build's exit landing by
+      // that mark, never by a name a source spelling would derive.
       if (item.module === "wasi_snapshot_preview1") item.wasmName = item.name;
+      if (ctx.mod.intrinsic && item.module === "rho_process") {
+        item.wasmName = "process.procExitHost";
+        item.intrinsicExit = true;
+      }
       if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       for (const param of item.params) rewriteTypeExpr(param.type, ctx);
       if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
@@ -2787,69 +2859,26 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   // The unit hints ride with them: the checker's forgotten-import diagnostic
   // ("std/text exists but is not imported") reads the table built below.
   const moduleHints = unitImportHints(options.dependencyUnits);
-  // The std-only law's reach: every dependency named `std` (the toolchain's
-  // builtin route or a project-declared replacement) marks the files the
-  // loader resolved under it, and the checker resolves the snake_case
-  // runtime primitives only inside those files. The ranges ride composite
-  // coordinates — each module's base and source length — so a call span
-  // reads its own file's std-ness directly.
-  const stdRoots: string[] = [...(options.lints?.stdRoots ?? [])];
+  // The dependency roots (for the lint voice's isDependency split). No
+  // dependency NAME confers anything: a dependency named `std` marks no
+  // files and grants no primitives — the only primitive vocabulary the
+  // checker resolves from rho source is the intrinsic module's, reached by
+  // the reserved `core/raw` import, never by a route or a root.
   const depRoots: string[] = [];
   for (const scope of state.projectScopes) {
     for (const dep of scope.dependencies) {
       depRoots.push(dep.root);
-      if (dep.name === "std" && !stdRoots.includes(dep.root)) stdRoots.push(dep.root);
     }
   }
-  const stdRanges: { start: number; end: number }[] = [];
-  if (stdRoots.length > 0) {
-    for (const info of state.order) {
-      if (isUnderAny(info.path, stdRoots)) {
-        stdRanges.push({ start: info.base, end: info.base + info.source.length });
-      }
-    }
-  }
-  // The core route's reach: the files inside the runtime's own rho source
-  // (the embedded builtins module this compile carries, the embedded
-  // bootstrap module's synthetic path, and the runtime package's files on
-  // disk). The checker resolves the raw bootstrap vocabulary only inside
-  // these ranges — the core-only law's answer to the std-only law.
-  const coreRanges: { start: number; end: number }[] = [];
+  // The intrinsic module's reach: the files the loader loaded from the
+  // compiler's own embedded source (the reserved `core/raw` import, and
+  // core.builtins' eager import of the same module). The checker resolves
+  // the bare implementation vocabulary only inside these ranges — keyed on
+  // the load's own mark, never on a path, a route or a file name.
+  const rawRanges: { start: number; end: number }[] = [];
   for (const info of state.order) {
-    if (isCoreRoutePath(info.path)) {
-      coreRanges.push({ start: info.base, end: info.base + info.source.length });
-    }
-  }
-  // The WASI seam's reach: the std files whose sources declare preview1's
-  // fd and path functions (the WASI seam's host surface) and the blocking
-  // wait's own unit. The checker resolves the raw bootstrap vocabulary at
-  // these sites too, so the seam units compose iovecs, subscription and
-  // event records and result cells over their own scratch buffers. Only
-  // those names, only under a std root: a user file of the same basename
-  // resolves nothing raw.
-  const seamRanges: { start: number; end: number }[] = [];
-  if (stdRoots.length > 0) {
-    for (const info of state.order) {
-      // The seam file names, under a directory the std root names —
-      // matched by SUFFIX so the display spelling's shape (absolute,
-      // relative, or through a node_modules symlink) cannot hide the file:
-      // the roots normalize to their own basename, and the file must carry
-      // `std/<name>.rho` as its tail. A user file of the same basename
-      // under a `std`-named folder of its own resolves nothing raw — the
-      // seam law's reach is the std tree's four seam units.
-      const p = info.path.replace(/\\/g, "/");
-      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho") || p.endsWith("/clock.rho") || p.endsWith("/net.rho")
-        ? p.slice(p.lastIndexOf("/") + 1)
-        : undefined;
-      if (seamFile === undefined) continue;
-      const underStd = isUnderAny(info.path, stdRoots) ||
-        stdRoots.some((r) => {
-          const base = r.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
-          return base !== "" && p.endsWith(`/${base}/${seamFile}`);
-        });
-      if (underStd) {
-        seamRanges.push({ start: info.base, end: info.base + info.source.length });
-      }
+    if (state.moduleOf.get(info)?.scope.intrinsic === true) {
+      rawRanges.push({ start: info.base, end: info.base + info.source.length });
     }
   }
   const checked = checkModule(module, state.diagnostics, {
@@ -2872,48 +2901,49 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     ...(options.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
-    ...(stdRanges.length > 0 ? { stdRanges } : {}),
-    ...(coreRanges.length > 0 ? { coreRanges } : {}),
-    ...(seamRanges.length > 0 ? { seamRanges } : {}),
+    ...(rawRanges.length > 0 ? { rawRanges } : {}),
   });
   // The lint voice: the documentation and style lints over the modules the
-  // caller asked for (rho lint's per-file targets, the whole-compile voice,
-  // or a root that is itself a std unit). A compile that already failed
-  // stays as it is — a broken file's recovered AST is no lint target.
-  const rootIsStd = isUnderAny(state.order[0]!.path, stdRoots);
-  if ((options.lints !== undefined || rootIsStd) && !checked.diagnostics.some((d) => d.severity === "error")) {
+  // caller asked for (rho lint's per-file targets or the whole-compile
+  // voice). A compile that already failed stays as it is — a broken file's
+  // recovered AST is no lint target. Nothing about a root's own path turns
+  // the lints on: the std profile's module-example lint rides the explicit
+  // profile roots the lint command passes (`rho lint --std-profile`), and
+  // no directory or route name selects a lint by itself.
+  if (options.lints !== undefined && !checked.diagnostics.some((d) => d.severity === "error")) {
+    const profileRoots = options.lints.stdProfile ?? [];
     for (let i = 0; i < state.order.length; i++) {
       const info = state.order[i]!;
       const isDependency = isUnderAny(info.path, depRoots);
-      const isStdUnit = isUnderAny(info.path, stdRoots);
-      // A top-level std unit is the FILE module `std/<unit>.rho` — or the
-      // DIRECTORY module `std/<unit>/` through its entry: the entry's own
-      // header run is the module doc the W0208 law reads (the module doc's
-      // law puts the doc on the entry, so the law follows it). A sibling
-      // unit's file never carries the unit's example law, and a nested
-      // directory (`std/tests/...`) stays outside: the segment above the
-      // entry names the unit, exactly one below the root.
-      const isTopLevelStdUnit =
-        isStdUnit &&
-        stdRoots.some(
+      // A profiled top-level unit is the FILE module `<root>/<unit>.rho` —
+      // or the DIRECTORY module `<root>/<unit>/` through its entry: the
+      // entry's own header run is the module doc the W0208 law reads (the
+      // module doc's law puts the doc on the entry, so the law follows it).
+      // A sibling unit's file never carries the unit's example law, and a
+      // nested directory (`<root>/tests/...`) stays outside: the segment
+      // above the entry names the unit, exactly one below the profile root.
+      const isProfiledUnit = isUnderAny(info.path, profileRoots);
+      const isTopLevelProfiledUnit =
+        isProfiledUnit &&
+        profileRoots.some(
           (root) =>
             info.path === `${root}/${stemOfPath(info.path)}.rho` ||
             (info.isModuleEntry === true &&
               info.path === `${root}/${dirSegmentAbove(info.path)}/mod.rho`),
         );
-      const voice = lintVoiceFor(
-        options.lints,
-        { path: info.path, isRoot: i === 0, isDependency },
-        isStdUnit,
-      );
+      const voice = lintVoiceFor(options.lints, {
+        path: info.path,
+        isRoot: i === 0,
+        isDependency,
+      });
       checked.diagnostics.push(
         ...lintModule({
           source: info.source,
           module: info.ast,
           base: info.base,
           path: info.path,
-          isStdUnit,
-          isTopLevelStdUnit,
+          isProfiledUnit,
+          isTopLevelProfiledUnit,
           voice,
         }),
       );

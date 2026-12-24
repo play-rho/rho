@@ -650,6 +650,15 @@ export interface ExternDecl {
    * signature and the emitter's import section.
    */
   wasmName?: string;
+  /**
+   * The exit intrinsic's mark, set at the merge for the compiler-owned
+   * intrinsic module's `rho_process` extern: the one declaration whose
+   * import is the process exit handoff. The emitter finds the unwind
+   * build's exit landing by this mark — intrinsic identity, never the
+   * import field a source spelling would derive — while the module law
+   * keeps every other extern's field derived from its declaring unit.
+   */
+  intrinsicExit?: boolean;
   nameSpan: Span;
   /**
    * Type parameters, when the declaration wrongly carries them. They are

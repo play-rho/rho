@@ -147,12 +147,14 @@ describe("compileProjectProgram", () => {
     assert.ok((outcome.outcome.wasm?.length ?? 0) > 0);
     assert.deepEqual(outcome.outcome.diagnostics, []);
     // The composite text is the root first, then the import after a
-    // newline — and core.builtins rides every compile appended last, so
-    // the import is a middle file, not the tail: the
-    // composite ends with the embedded module's own source.
+    // newline — and the embedded modules ride every compile appended last
+    // (core.builtins, then the core/raw intrinsic module its eager import
+    // pulls behind it), so the import is a middle file, not the tail: the
+    // composite ends with the intrinsic module's own source.
     assert.ok(outcome.composite.startsWith(MAIN));
     assert.ok(outcome.composite.includes(`\n${VEC}`));
-    assert.ok(outcome.composite.endsWith(api.CORE_BUILTINS_MOD_RHO));
+    assert.ok(outcome.composite.includes(api.CORE_BUILTINS_MOD_RHO));
+    assert.ok(outcome.composite.endsWith(api.CORE_RAW_MOD_RHO));
   });
 
   it("a compile error in the root file compiles nothing and reports locally", () => {
@@ -237,11 +239,19 @@ describe("the std layer", () => {
     assert.equal(outcome.ok, true, JSON.stringify(outcome.main));
     assert.deepEqual(outcome.main, []);
     // The unit loaded (its name rides the module infos) without joining the
-    // project's file map. Two non-root modules ride the infos: the unit and
-    // core.builtins, which the loader appends to every compile.
+    // project's file map. Three non-root modules ride the infos: the unit,
+    // core.builtins, and the core/raw intrinsic module core.builtins'
+    // eager import pulls behind it — the embedded pair every compile carries.
     assert.equal(outcome.infos.some((info) => info.path === "std/unit.rho"), true);
     assert.equal(
-      [...outcome.infos.filter((info) => info.path !== "main.rho" && info.path !== api.CORE_BUILTINS_ENTRY)].length,
+      [
+        ...outcome.infos.filter(
+          (info) =>
+            info.path !== "main.rho" &&
+            info.path !== api.CORE_BUILTINS_ENTRY &&
+            info.path !== api.CORE_RAW_ENTRY,
+        ),
+      ].length,
       1,
     );
   });

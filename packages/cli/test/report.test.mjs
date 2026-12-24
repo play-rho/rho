@@ -220,8 +220,20 @@ describe("rho build --report: the report's bytes sum to the module the command w
       assert.match(rows.inner.chain, /inner \(called by outer\)$/);
       // The core unit's panic-hook fire path loads with every compile
       // (panichook65) and no registration roots it here, so the shaker
-      // names it beside the program's own dead pair.
-      assert.match(text, /^tree-shaken 3: builtins.panicHookFire, deadA, deadB$/m, "the unused pair is named as gone");
+      // names it beside the program's own dead pair — beside the
+      // intrinsic module's wrappers too: the reserved core/raw vocabulary
+      // is concrete bodies the reach walk drops whole when nothing calls
+      // it.
+      const shaken = text.match(/^tree-shaken (\d+): (.+)$/m);
+      assert.ok(shaken, "the report carries the tree-shaken census");
+      const shakenNames = shaken[2].split(", ");
+      assert.deepEqual(
+        shakenNames.filter((n) => n === "deadA" || n === "deadB"),
+        ["deadA", "deadB"],
+        "the unused pair is named as gone",
+      );
+      assert.ok(shakenNames.includes("builtins.panicHookFire"), "the unregistered fire path rides the census");
+      assert.ok(shakenNames.includes("raw.rawExit"), "the unreachable exit intrinsic rides the census");
       assert.ok(!rows.deadA && !rows.deadB, "the tree-shaken functions have no fn lines");
     });
   });
@@ -244,8 +256,22 @@ describe("rho build --report: the report's bytes sum to the module the command w
       assert.ok(!names.includes("extra.unusedThing"), "the unused pub fn is tree-shaken (module pub fns are not roots)");
       assert.ok(!names.includes("extra.unusedHelper"), "its helper went with it");
       // The unregistered panic-hook fire path (panichook65's core-unit
-      // source) joins the program's own three dead names in the list.
-      assert.match(text, /^tree-shaken 4: builtins.panicHookFire, extra.unusedHelper, extra.unusedThing, usedFn$/m);
+      // source) joins the program's own three dead names in the list,
+      // beside the intrinsic module's wrappers: the reserved core/raw
+      // module's functions are concrete bodies the reach walk drops whole
+      // when nothing calls them, so an ordinary build tree-shakes the
+      // vocabulary with the rest (the census sorts the names).
+      const shaken = text.match(/^tree-shaken (\d+): (.+)$/m);
+      assert.ok(shaken, "the report carries the tree-shaken census");
+      const shakenNames = shaken[2].split(", ");
+      assert.deepEqual(
+        shakenNames.filter((n) => n.startsWith("extra.") || n === "usedFn"),
+        ["extra.unusedHelper", "extra.unusedThing", "usedFn"],
+        "the program's own dead names ride the census",
+      );
+      assert.ok(shakenNames.includes("builtins.panicHookFire"), "the unregistered fire path rides the census");
+      assert.ok(shakenNames.includes("raw.rawExit"), "the unreachable exit intrinsic rides the census");
+      assert.ok(shakenNames.some((n) => n.startsWith("raw.")), "the intrinsic module's dropped wrappers ride the census");
       assert.ok(!names.includes("usedFn"), "the root file's own uncalled function is tree-shaken too");
       // The per-unit split names both files with their own bodies' bytes.
       assert.match(text, /^units \(user code only\) 2$/m);

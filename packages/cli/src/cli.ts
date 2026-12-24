@@ -109,6 +109,7 @@ import {
   ALLOC_LOG_ENTRY_SIZE,
   VERSION,
   CORE_BUILTINS_ENTRY,
+  CORE_RAW_ENTRY,
   DIAGNOSTIC_BLOCKS,
   DIAGNOSTIC_CODES,
   Diagnostic,
@@ -6674,7 +6675,7 @@ async function runCommand(): Promise<void> {
       const webDebug = buildOpts.debug !== undefined && buildOpts.debug !== false
         ? {
             modules: (compiled?.modules ?? [])
-              .filter((module) => module.path !== CORE_BUILTINS_ENTRY)
+              .filter((module) => module.path !== CORE_BUILTINS_ENTRY && module.path !== CORE_RAW_ENTRY)
               .map((module) => ({
                 name: displayPath(module.path),
                 base: module.base,
@@ -6738,7 +6739,7 @@ async function runCommand(): Promise<void> {
         }
         comparison = renderComparison(comparePath, prevText, report);
       }
-      const modules = compiled?.modules?.filter((m) => m.path !== CORE_BUILTINS_ENTRY);
+      const modules = compiled?.modules?.filter((m) => m.path !== CORE_BUILTINS_ENTRY && m.path !== CORE_RAW_ENTRY);
       const text = renderBuildReport(report, {
         source: modules !== undefined ? displayPath(modules[0]!.path) : displayPath(input),
         output,
@@ -8804,9 +8805,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values } = parseArgs(
       "lint",
       args.slice(1),
-      ["--fix", "--list", "--format"],
-      "accepted flags: --fix, --list, --format <human|sarif|json>",
-      ["--format"],
+      ["--fix", "--list", "--std-profile", "--format"],
+      "accepted flags: --fix, --list, --std-profile <root>, --format <human|sarif|json>",
+      ["--format", "--std-profile"],
       true,
       true,
     );
@@ -8838,13 +8839,37 @@ async function runCommand(): Promise<void> {
       process.exit(0);
     }
 
+    // The std profile, when the run asked for it: `--std-profile <root>`
+    // names the tree whose units the module-example lint (W0208) judges —
+    // the spelling std's CI and release tooling passes. The root joins the
+    // lint inputs, and a bare `rho lint --std-profile std` lints the
+    // profiled tree alone; no directory or route name selects the profile
+    // by itself.
+    const stdProfileValue = values.get("--std-profile");
+    const stdProfileRoots: string[] = [];
+    let profileInput: string | undefined;
+    if (stdProfileValue !== undefined) {
+      let profileRoot: string;
+      try {
+        profileRoot = realpathSync(stdProfileValue);
+      } catch {
+        console.error(`error: '--std-profile' names '${stdProfileValue}', which does not exist`);
+        process.exit(USAGE_EXIT);
+      }
+      const slashed = profileRoot.split(sep).join("/");
+      if (!stdProfileRoots.includes(slashed)) stdProfileRoots.push(slashed);
+      profileInput = profileRoot;
+    }
+
     // The files to lint: each path given is one file, or a directory
     // searched for *.rho the way `rho test` and `rho fmt` search; with no
-    // paths the working directory is searched. Roots go through realpath
+    // paths the working directory is searched (the profiled tree excepted —
+    // the flag above supplies the input then). Roots go through realpath
     // the same way, so a path spelled through a symlink dedupes identically.
     let hadDirectory = false;
     const files = new Set<string>();
-    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+    const walkInputs = inputs.length > 0 ? inputs : stdProfileValue !== undefined ? [profileInput!] : [process.cwd()];
+    for (const root of walkInputs) {
       let stats;
       try {
         stats = statSync(root);
@@ -8881,30 +8906,6 @@ async function runCommand(): Promise<void> {
     }
     const fixMode = flags.has("--fix");
 
-    // The std trees the user is developing, as display-path roots: a lint
-    // input that is a directory named `std` (the toolchain's own tree, a
-    // vendored copy — the layout the std route already reserves), or a
-    // file whose parent directory is one. Files under such a root carry
-    // the std unit's doc lints (W0208 among them) wherever they compile;
-    // every other compile keeps the std tree out of its lint voice.
-    const stdRoots: string[] = [];
-    for (const root of inputs.length > 0 ? inputs : []) {
-      let resolved: string;
-      let isDir = false;
-      try {
-        resolved = realpathSync(root);
-        isDir = statSync(resolved).isDirectory();
-      } catch {
-        continue;
-      }
-      const slashed = resolved.split(sep).join("/");
-      if (isDir) {
-        if (slashed.split("/").pop() === "std" && !stdRoots.includes(slashed)) stdRoots.push(slashed);
-      } else {
-        const parent = slashed.slice(0, slashed.lastIndexOf("/"));
-        if (parent.split("/").pop() === "std" && !stdRoots.includes(parent)) stdRoots.push(parent);
-      }
-    }
 
     let findings = 0;
     let findingFiles = 0;
@@ -9017,7 +9018,7 @@ async function runCommand(): Promise<void> {
           dependencyUnits: dependencyUnitsFor(scopes),
           lints: {
             targets: [absDisplay],
-            ...(stdRoots.length > 0 ? { stdRoots } : {}),
+            ...(stdProfileRoots.length > 0 ? { stdProfile: stdProfileRoots } : {}),
           },
         });
       } catch (err) {
@@ -9152,7 +9153,7 @@ async function runCommand(): Promise<void> {
             dependencyUnits: dependencyUnitsFor(scopes),
             lints: {
               targets: [absDisplay],
-              ...(stdRoots.length > 0 ? { stdRoots } : {}),
+              ...(stdProfileRoots.length > 0 ? { stdProfile: stdProfileRoots } : {}),
             },
           });
           const recheckOwn = recheck.diagnostics
@@ -9193,10 +9194,15 @@ async function runCommand(): Promise<void> {
     // finding this run. An entry whose finding moved or was fixed is named
     // with its file and its recorded position, and the run fails — the keep
     // list stays a list of real, audited findings or the gate stays red.
+    // One scope carve-out: the module-example keeps (W0208) are the std
+    // profile's own — a run without `--std-profile` never judges that law,
+    // so its keeps are out of this run's scope, not stale (the profiled run
+    // consumes them exactly as before).
     let staleKeeps = 0;
     for (const keepFile of keepFilesSeen.values()) {
       for (const entry of keepFile.entries) {
         if (consumedKeeps.has(entry)) continue;
+        if (entry.code === "W0208" && stdProfileRoots.length === 0) continue;
         staleKeeps += 1;
         const at = `${entry.path}:${entry.line}${entry.col !== undefined ? `:${entry.col}` : ""}`;
         console.error(
@@ -9398,9 +9404,10 @@ async function runCommand(): Promise<void> {
       stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
-      // core.builtins rides the compiler embedded — no file backs it, and
-      // the archive ships the project's sources, not the toolchain's.
-      if (module.path === CORE_BUILTINS_ENTRY) continue;
+      // core.builtins and the core/raw intrinsic module ride the compiler
+      // embedded — no file backs either, and the archive ships the
+      // project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;
@@ -9426,9 +9433,10 @@ async function runCommand(): Promise<void> {
       }
     }
     for (const module of project.modules) {
-      // core.builtins rides the compiler embedded — no file backs it, and
-      // the archive ships the project's sources, not the toolchain's.
-      if (module.path === CORE_BUILTINS_ENTRY) continue;
+      // core.builtins and the core/raw intrinsic module ride the compiler
+      // embedded — no file backs either, and the archive ships the
+      // project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;

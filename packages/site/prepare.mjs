@@ -786,6 +786,10 @@ function checkStdCards(html, pageLabel) {
         dir.split(sep).join("/"),
       )?.[1];
       for (const imported of importsOf(source)) {
+        // The compiler's reserved `core/raw` spelling is answered inside
+        // the compiler itself — no unit ships it, and a card whose Run
+        // needs the vocabulary needs nothing the page must carry.
+        if (imported === "core/raw") continue;
         const unit = stdUnitName(imported);
         const isStd = isStdUnit(unit);
         const lib = libUnitPath(imported);

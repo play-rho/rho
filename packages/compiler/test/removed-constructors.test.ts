@@ -145,13 +145,12 @@ describe("removed bare constructors: the laws around them", () => {
     assert.equal(naming.length, 1, JSON.stringify(result.diagnostics));
   });
 
-  it("the other bare primitives still resolve inside std, silent", () => {
-    const result = checkInStd(
-      'fn main() -> i32 {\n  let s = str_len("abcd");\n  let mut a: Array[i32] = [1];\n  array_push(a, 2);\n  let n = a.len();\n  return s + n;\n}',
+  it("the other bare primitives resolve through the intrinsic module, silent", () => {
+    const result = check(
+      'import "core/raw";\nfn main() -> i32 {\n  let s = raw.strLen("abcd");\n  let mut a: Array[i32] = [1];\n  raw.arrayPush(a, 2);\n  let n = a.len();\n  return s + n;\n}',
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    const noise = result.diagnostics.filter((d) => d.code !== "W0208");
-    assert.deepEqual(noise, [], JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
   });
 
   it("a bare call next to a real error reports both diagnostics", () => {

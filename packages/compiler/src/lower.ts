@@ -171,6 +171,7 @@ function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
       module: externField.module,
       name: externField.name,
       ...(externField.wasmName !== undefined ? { wasmName: externField.wasmName } : {}),
+      ...(externField.exitHandoff === true ? { exitHandoff: true } : {}),
       ...(optional !== undefined ? { optional } : {}),
       ...(externField.throws === true ? { throws: true } : {}),
       ...(isAsync ? { asyncResolve: { ordinal: externField.ordinal, declaredResult: sig.returnType } } : {}),

@@ -743,11 +743,13 @@ describe("a user declaration shadows the builtin of the same name", () => {
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     assert.ok(project.result.wasm, "expected wasm output");
-    // 3, not 2: core.builtins rides every compile (the
-    // loader's eager load appends core/builtins/mod.rho after the imports,
-    // and the emitted bytes are unchanged because nothing monomorphizes),
-    // so the loaded set is the root, lib.rho, and the builtins module.
-    assert.equal(project.modules.length, 3, "the project has the root, lib.rho, and the core.builtins module");
+    // 4, not 2: core.builtins rides every compile (the
+    // loader's eager load appends core/builtins/mod.rho after the imports),
+    // and core.builtins imports the reserved intrinsic module, so
+    // core.raw rides behind it — both byte-invisible in the emitted module
+    // (nothing monomorphizes, nothing is reached), so the loaded set is
+    // the root, lib.rho, and the two embedded modules.
+    assert.equal(project.modules.length, 4, "the project has the root, lib.rho, and the two embedded modules");
   });
 
   it("a generic fn named like a builtin wins over it (generic templates shadow too)", () => {
@@ -760,62 +762,47 @@ describe("a user declaration shadows the builtin of the same name", () => {
     assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
   });
 
-  it("a trait method named like a builtin does not break builtin dispatch elsewhere", () => {
-    // Impl methods register under mangled names, so the bare call keeps
-    // reaching the builtin while the receiver-shaped call hits the trait.
-    // The std-rooted compile is where the std-only law lets the dispatch
-    // resolve, and the run answers the builtin's dispatch exactly.
+  it("a trait method named like a primitive does not break the intrinsic dispatch elsewhere", () => {
+    // Impl methods register under mangled names, so the qualified call
+    // keeps reaching the intrinsic module while the receiver-shaped call
+    // hits the trait.
     const res = check(`
+      import "core/raw";
+
       trait Op {
-        fn array_len(self) -> i32;
+        fn arrayLen(self) -> i32;
       }
       struct Unit { n: i32 }
       impl Op for Unit {
-        fn array_len(self) -> i32 { return self.n; }
+        fn arrayLen(self) -> i32 { return self.n; }
       }
       fn main() -> i32 {
         let u = Unit { n: 7 };
         let mut a: Array[i32] = Array.new();
         a.push(1);
-        return u.array_len() * 10 + array_len(a);
+        return u.arrayLen() * 10 + raw.arrayLen(a);
       }
-    `, {
-      path: "/toolchain/std/unit.rho",
-      scopes: [
-        {
-          dir: "/toolchain",
-          dependencies: [{ name: "std", root: "/toolchain/std" }],
-        },
-      ],
-    });
+    `);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    const noise = res.diagnostics.filter((d) => d.code !== "W0208");
-    assert.deepEqual(noise, [], JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
   });
 
-  it("a parameter named like a builtin does not break builtin dispatch elsewhere", () => {
-    // A parameter named `array_len` lives in probe's scope only, so main's
-    // bare call still dispatches to the builtin (the std-rooted compile is
-    // where the dispatch resolves) and the run answers through it.
+  it("a parameter named like a primitive does not break the intrinsic dispatch elsewhere", () => {
+    // A parameter named `arrayLen` lives in probe's scope only, so main's
+    // qualified call still dispatches to the intrinsic module and the run
+    // answers through it.
     const res = check(`
-      fn probe(array_len: i32) -> i32 { return array_len; }
+      import "core/raw";
+
+      fn probe(arrayLen: i32) -> i32 { return arrayLen; }
       fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
         a.push(probe(5));
-        return a[0] + array_len(a) + probe(3);
+        return a[0] + raw.arrayLen(a) + probe(3);
       }
-    `, {
-      path: "/toolchain/std/unit.rho",
-      scopes: [
-        {
-          dir: "/toolchain",
-          dependencies: [{ name: "std", root: "/toolchain/std" }],
-        },
-      ],
-    });
+    `);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    const noise = res.diagnostics.filter((d) => d.code !== "W0208");
-    assert.deepEqual(noise, [], JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
   });
 
   it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
@@ -1217,60 +1204,43 @@ function expectCheckerError(source: string, message: string, code = "E0200"): vo
 }
 
 describe("checker: builtin call signatures are pinned", () => {
-  // The runtime primitives' own arity contract, checked where the std-only
-  // law lets them resolve: the block compiles each probe against a
-  // std-rooted path, the one place the snake_case spellings resolve. The
-  // user surface's arity laws are pinned separately over the camelCase
-  // spellings (Array.new's overload family in collection-literals.test.ts,
-  // the Weak surface in primitive-surface.test.ts).
-  const stdCompile = (source: string) =>
-    check(source, {
-      path: "/toolchain/std/unit.rho",
-      scopes: [
-        {
-          dir: "/toolchain",
-          dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
-        },
-      ],
-    });
-  // [builtin, argCount, snippet]
-  const argCounts: [string, number, string][] = [
-    ["array_push", 2, "array_push(a);"],
-    ["array_pop", 1, "array_pop();"],
-    ["array_get", 2, "array_get(a);"],
-    ["array_set", 3, "array_set(a, 0);"],
-    ["array_len", 1, "array_len();"],
-    ["bytes_push", 2, "bytes_push(b);"],
-    ["bytes_get", 2, "bytes_get(b);"],
-    ["bytes_len", 1, "bytes_len();"],
-    ["map_set", 3, "map_set(m, 1);"],
-    ["map_get", 2, "map_get(m);"],
-    ["map_has", 2, "map_has(m);"],
-    ["map_len", 1, "map_len();"],
-    ["map_remove", 2, "map_remove(m);"],
-    ["map_keys", 1, "map_keys();"],
-    ["map_values", 1, "map_values();"],
-    ["set_add", 2, "set_add(s);"],
-    ["set_has", 2, "set_has(s);"],
-    ["set_len", 1, "set_len();"],
-    ["set_remove", 2, "set_remove(s);"],
-    ["str_len", 1, "str_len();"],
-    ["weak_new", 1, "weak_new();"],
-    ["weak_upgrade", 1, "weak_upgrade();"],
-    ["readLine", 0, "readLine(1);"],
+  // The gated vocabulary's law at a plain file: every snake_case primitive
+  // refuses with its user-surface twin named (E0205), whatever its
+  // arguments — the gate is the vocabulary's own, and the intrinsic
+  // module's compile (which every core/raw import carries) exercises each
+  // primitive's arity and type contract inside the checker itself. The
+  // user surface's arity laws are pinned over the camelCase spellings
+  // (Array.new's overload family in collection-literals.test.ts, the Weak
+  // surface in primitive-surface.test.ts), and the public primitives'
+  // signatures below.
+  const gatedTwin: [string, string][] = [
+    ["array_push", "a.push(v)"],
+    ["array_pop", "a.pop()"],
+    ["array_get", "a.get(i)"],
+    ["array_set", "a.set(i, v)"],
+    ["array_len", "a.len()"],
+    ["bytes_push", "b.push(v)"],
+    ["bytes_get", "b.get(i)"],
+    ["bytes_len", "b.len()"],
+    ["map_set", "m.set(k, v)"],
+    ["map_get", "m.get(k)"],
+    ["map_has", "m.has(k)"],
+    ["map_len", "m.len()"],
+    ["map_remove", "m.remove(k)"],
+    ["map_keys", "m.keys()"],
+    ["map_values", "m.values()"],
+    ["set_add", "s.add(v)"],
+    ["set_has", "s.has(v)"],
+    ["set_len", "s.len()"],
+    ["set_remove", "s.remove(v)"],
+    ["str_len", "s.len()"],
+    ["weak_new", "Weak.new(v)"],
+    ["weak_upgrade", "w.upgrade()"],
   ];
-  for (const [name, arity, snippet] of argCounts) {
-    const argWord = arity === 1 ? "argument" : "arguments";
-    const found = arity === 0 ? 1 : arity - 1;
-    const decl =
-      name.startsWith("array") ? "let mut a: Array[i32] = Array.new();"
-        : name.startsWith("bytes") ? "let mut b = Bytes.new();"
-          : name.startsWith("map") ? "let mut m: Map[i32, i32] = Map.new();"
-            : name.startsWith("set") ? "let mut s: Set[i32] = Set.new();"
-              : "";
-    it(`${name} reports its signature when called with the wrong number of arguments`, () => {
-      const result = stdCompile(`fn main() {\n${decl}${snippet}\n}`);
-      const message = `${name} expects ${arity} ${argWord}, found ${found}`;
+  for (const [name, twin] of gatedTwin) {
+    it(`${name} refuses outside the intrinsic module, naming the twin`, () => {
+      const result = check(`fn main() {\n${name}(0);\n}`);
+      const message = `unknown function '${name}' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write '${twin}'`;
       const hit = result.diagnostics.find((d) => d.message === message);
       assert.ok(
         hit !== undefined,
@@ -1280,28 +1250,48 @@ describe("checker: builtin call signatures are pinned", () => {
     });
   }
 
-  const receivers: [string, string, string][] = [
-    ["array_push", "array_push(5, 1);", "Array[T]"],
-    ["array_pop", "array_pop(5);", "Array[T]"],
-    ["array_get", "array_get(5, 0);", "Array[T]"],
-    ["array_set", "array_set(5, 0, 1);", "Array[T]"],
-    ["array_len", "array_len(5);", "Array[T]"],
-    ["map_set", "map_set(5, 1, 2);", "Map[K, V]"],
-    ["map_get", "map_get(5, 1);", "Map[K, V]"],
-    ["map_has", "map_has(5, 1);", "Map[K, V]"],
-    ["map_len", "map_len(5);", "Map[K, V]"],
-    ["map_remove", "map_remove(5, 1);", "Map[K, V]"],
-    ["map_keys", "map_keys(5);", "Map[K, V]"],
-    ["map_values", "map_values(5);", "Map[K, V]"],
-    ["set_add", "set_add(5, 1);", "Set[T]"],
-    ["set_has", "set_has(5, 1);", "Set[T]"],
-    ["set_len", "set_len(5);", "Set[T]"],
-    ["set_remove", "set_remove(5, 1);", "Set[T]"],
+  // A std-routed file gains nothing: the std tree's units import core/raw
+  // like any other source, and a bare spelling under a std path refuses
+  // the same way.
+  it("the primitives refuse at a std-routed site too; the route grants nothing", () => {
+    const result = check("fn main() {\narray_push(0, 1);\n}", {
+      path: "/toolchain/std/unit.rho",
+      scopes: [
+        {
+          dir: "/toolchain",
+          dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        },
+      ],
+    });
+    const hit = result.diagnostics.find((d) => d.code === "E0205" && d.message.includes("'core/raw'"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
+  });
+
+  // The public primitives' own arity contracts, callable bare anywhere:
+  // the reader, the atomic operations and the statistics' readers.
+  const publicArity: [string, number, string][] = [
+    ["readLine", 0, "readLine(1);"],
+    ["atomic_region_base", 0, "atomic_region_base(1);"],
+    ["atomic_load_i32", 1, "atomic_load_i32();"],
+    ["atomic_store_i32", 2, "atomic_store_i32(0);"],
+    ["atomic_add_i64", 2, "atomic_add_i64(0);"],
+    ["atomic_cas_i32", 3, "atomic_cas_i32(0, 1);"],
+    ["atomic_poll_i64", 2, "atomic_poll_i64(0);"],
+    ["atomic_notify_i32", 2, "atomic_notify_i32(0);"],
+    ["mem_stats_live_objects", 0, "mem_stats_live_objects(1);"],
+    ["mem_stats_allocs", 0, "mem_stats_allocs(1);"],
+    ["mem_stats_hist", 1, "mem_stats_hist();"],
   ];
-  for (const [name, snippet, shape] of receivers) {
-    it(`${name} reports the receiver type it needs`, () => {
-      const result = stdCompile(`fn main() {\n${snippet}\n}`);
-      const message = `${name} expects ${shape}, found 'i32'`;
+  for (const [name, arity, snippet] of publicArity) {
+    const argWord = arity === 1 ? "argument" : "arguments";
+    const found = arity === 0 ? 1 : arity - 1;
+    it(`${name} reports its signature when called with the wrong number of arguments`, () => {
+      const result = check(`fn main() {\n${snippet}\n}`, {
+        // An atomic's own signature speaks under a threads-on build; the
+        // threads-off refusal is its own pin below.
+        ...(name.startsWith("atomic_") ? { build: { features: ["threads"] } } : {}),
+      });
+      const message = `${name} expects ${arity} ${argWord}, found ${found}`;
       const hit = result.diagnostics.find((d) => d.message === message);
       assert.ok(
         hit !== undefined,

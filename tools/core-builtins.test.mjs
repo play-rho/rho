@@ -22,7 +22,8 @@ const GENERATED_PATH = join(ROOT, "packages", "compiler", "src", "core-builtins-
  *    of truth; a stale generated copy is a red here, with the cure in the
  *    message).
  * 2. THE PLACEMENT PROOF — the module compiles through the real pipeline
- *    with no std dependency, no import and no manifest: it rides the
+ *    with no std dependency and no manifest (its one import is the
+ *    compiler's own `core/raw`): it rides the
  *    compiler embedded, which is the law `std = false` rests on.
  * 3. THE SUITE — the module's functions compute what their doc comments
  *    state: `tests/core-builtins/core-builtins.test.rho` concatenated
@@ -45,7 +46,7 @@ function generateFrom(source) {
 // core.builtins rides the compiler embedded: this
 // string is the module every compile loads after the root, so the browser
 // compiler carries it without any filesystem. See
-// spec/internals/core-builtins.md for the census and the dispatch-flip plan.
+// spec/internals/core-builtins.md for the census.
 
 /**
  * The module's source text, verbatim from the .rho file.
@@ -73,7 +74,7 @@ describe("core.builtins — the builtin method surface in rho (packages/core/bui
     );
   });
 
-  it("the module compiles with no std, no import and no manifest (the placement law)", () => {
+  it("the module compiles with no std and no manifest, over the compiler's own import (the placement law)", () => {
     const compiled = compileProject(modSource, { path: "packages/core/builtins/mod.rho" });
     assert.equal(
       compiled.result.ok,
@@ -95,13 +96,13 @@ describe("core.builtins — the builtin method surface in rho (packages/core/bui
     // One namespace: the module's source, then the suite's — the shape the
     // dispatch flip will call through, and the reason the suite needs no
     // import (the functions are module-internal until the flip).
-    // The declared path is the module's own: the checker's core-only law
-    // resolves the raw bootstrap vocabulary the module's source spells
-    // (raw_load32, raw_string_from, raw_call_hook) only inside a core-route
-    // range, keyed on the declared path — the suite text appended after it
-    // calls none of them, so the whole concat answers as the runtime's own
-    // source under the module's real path (the same spelling subtest 2
-    // compiles the module under).
+    // The declared path is the module's own: the raw bootstrap vocabulary
+    // the module's source spells (raw.load32, raw.stringFrom, raw.callHook)
+    // resolves through the `core/raw` import the module itself spells —
+    // the one door the vocabulary has, no path involved — and the suite
+    // text appended after it calls none of it, so the whole concat answers
+    // as the runtime's own source under the module's real path (the same
+    // spelling subtest 2 compiles the module under).
     const concat = `${modSource}\n${suiteSource}`;
     const compiled = compileProject(concat, { path: "packages/core/builtins/mod.rho" });
     assert.equal(
