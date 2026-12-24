@@ -46,6 +46,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome), the Electron desktop-demo smoke (`pnpm test:electron`, which skips cleanly without an Electron binary) and the compile-scaling soak pins (`pnpm test:soak`). |
 | `pack` | gate | `node --test tools/publish.test.mjs` | Each of the eleven public packages (`@play-rho/compiler`, `runtime`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
+| `isolated-consumer` | gate | `node --test tools/isolated-consumer.test.mjs` | The truly isolated consumer proof: a packed rho library installs into a consumer created under the OS temp dir — never under the repository, so Node's upward resolution walk cannot reach any workspace `node_modules` — with an empty `NODE_PATH`, a fresh npm cache and offline installs. The tarball alone installs and typechecks strict; the shared variant (the author-filled package with the packed `@play-rho/runtime` tarball installed alongside) runs under Node with pinned values, bundles with esbuild and runs the bundle, and its module graph carries zero undeclared imports. The single-tarball run legs activate when `--lib` emits a package whose glue imports nothing outside its own tarball — the gate names today's state in its own skip message. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
 | `freeze` | gate | `node tools/freeze-check.mjs` | The legacy release-calm check the runner still executes: the changelog's `[Unreleased]` section free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). Its third leg is `node tools/release-gate.mjs` green. This 14-day rule predates the current open release scope: it is not a committed 0.1.0 or 1.0 freeze policy, and the gate should be reviewed with the first real release decision rather than treated as a settled version law. |
@@ -54,7 +55,10 @@ Every entry is one of three classes, and the class decides what a red means:
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 `master` and every pull request —
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
-`lab/bench-run.mjs`. The machine reporters have their own CI leg
+`lab/bench-run.mjs`. The `isolated-consumer` gate rides the fast suite
+(its npm/tsc spawn legs cost seconds and skip with a named line on a
+saturated machine — the load gate the other spawn-heavy tool files pay).
+The machine reporters have their own CI leg
 (`.github/workflows/reporters.yml`, the same triggers): it runs the
 compiled CLI over the repo's own surfaces — the example project's test
 suite, its files under lint — writing the JUnit and JSON test documents
@@ -138,17 +142,18 @@ header is the per-release checklist):
    run above should be green (`node tools/release-gate.mjs`); no 0.1.0/1.0
    freeze date or 14-day calm rule is currently a committed policy — the
    legacy `freeze` gate is only a checklist item pending review.
-2. The changelog move and the version bump across every public package and
-   the compiler's `VERSION` (the release workflow verifies the manifests it
-   knows against the tag and stops on any mismatch; its manifest list does
-   not yet name every public package — the publish gate below holds the
-   authoritative list).
-3. Tag and push; the Release workflow currently publishes eight npm
+2. The changelog move and the version bump across every version-locked
+   manifest and the compiler's `VERSION` (the release workflow verifies the
+   whole set against the tag and stops on any mismatch; the set is
+   `tools/versions.test.mjs`'s `PACKAGES`, and the workflow's verify list
+   equals it — pinned by `tools/release-workflow.test.mjs`).
+3. Tag and push; the Release workflow publishes the eleven public npm
    packages with `pnpm publish` (which substitutes the `workspace:^` ranges —
    plain `npm pack` does not, so release tarballs are always pnpm-built;
-   that is the law `tools/publish.test.mjs` pins). It must not be treated as
-   complete while `runtime`, `webpack-plugin` and `prettier-plugin-rho` are
-   missing from its publish/pack/version lists. The workflow also packages
+   that is the law `tools/publish.test.mjs` pins). Its publish and pack
+   lists equal `tools/public-packages.mjs`'s public list — the same eleven
+   packages `tools/publish.test.mjs` packs and audits — and that equality is
+   pinned by `tools/release-workflow.test.mjs`. The workflow also packages
    the VS Code extension as a `.vsix` and attaches the artifacts to the
    GitHub Release.
 4. The VS Code Marketplace publish of the `.vsix`.
@@ -159,10 +164,11 @@ header is the per-release checklist):
 
 ## The publishing runbooks
 
-Three artifacts publish, each with its own runbook. Every step names the
+Four artifacts publish, each with its own runbook. Every step names the
 workflow or command that runs it — the steps here are the ones
-`.github/workflows/release.yml` executes, not a parallel fiction. The gate
-run (`node tools/release-gate.mjs`) precedes all three; its `pack` and
+`.github/workflows/release.yml` executes (for the toolchain) or the ones
+the gates prove (for a library), not a parallel fiction. The gate
+run (`node tools/release-gate.mjs`) precedes all four; its `pack` and
 `consumer` rows are the tarball laws these runbooks cite.
 
 ### Runbook 1 — a program: `rho package`'s zip
@@ -193,11 +199,16 @@ intermediate form ships) is the library artifact set's runbook:
 the generated glue; the artifact set's proof is the `consumer` gate
 (`node --test tools/libpack.test.mjs`) — two sets packed and installed
 together, accepted by `tsc --strict`, run by Node with values crossing both
-boundaries. Today `--lib` is the dynamic-core shape and its loader requires
-`options.core`; the self-contained default npm package, the published core
-runtime/shared shape, the isolated fresh-directory consumer gate and the
-third-party library publishing runbook are the planned work in `todo.md`'s
-working list, not current guarantees.
+boundaries. Today `--lib` is the dynamic-core shape: its loader requires
+`options.core` (the consumer provisions a core instance), and its glue
+imports `@play-rho/runtime` — a dependency the author must declare when
+filling the manifest in (Runbook 4's rule; the `isolated-consumer` gate
+exists because a repo-roofed scratch hides an undeclared import). The
+publish path a third-party library takes is Runbook 4; the self-contained
+default package (one tarball carrying everything) and the shared/dynamic
+build split remain open library-packaging work — the `isolated-consumer`
+gate's tarball-alone legs name that state in their skip message and
+activate when the shape lands.
 
 The *component* distribution is the third artifact set: `rho build
 --component` (or `[build] component = true`) writes the component pair —
@@ -216,35 +227,37 @@ facts are the security review's component section. Two builds of one
 module are byte-identical (the pair's pin,
 `packages/cli/test/component.test.mjs`).
 
-### Runbook 2 — the toolchain: the npm packages (workflow alignment pending)
+### Runbook 2 — the toolchain: the npm packages
 
 The npm publication is `.github/workflows/release.yml`, and it runs on the
-tag push. This runbook describes what the workflow does today and where it
-still lags the public package list; release cadence and dist-tags are open
-owner decisions in `spec/versions.md`, not fixed law.
+tag push. Release cadence and dist-tags are open owner decisions in
+`spec/versions.md`, not fixed law; the mechanics below are what the
+workflow does, and `tools/release-workflow.test.mjs` keeps its lists in
+lockstep with the package catalogs.
 
 1. The workflow builds and tests the tagged tree on the supported Node
    lines (`pnpm build`, `pnpm typecheck`, `pnpm test`,
-   `node tools/claimcheck.mjs`), then the publish job verifies the
-   package.json versions it lists and the compiler's `VERSION` against the
-   tag. The version check currently misses several public packages and reads
-   a stale compiler source path — a known defect tracked in `todo.md` item
-   136, not a working guarantee.
+   `node tools/claimcheck.mjs`), then the publish job verifies every
+   version-locked manifest and the compiler's `VERSION` — read from
+   `packages/compiler/src/version.ts`, the single source of truth — against
+   the tag, and stops on any mismatch. The verify list equals
+   `tools/versions.test.mjs`'s `PACKAGES` (the eleven public packages plus
+   `core`, `vscode`, `site` and `realhw` — the manifests that ride the
+   one-version law without riding the registry).
 2. The workflow derives a dist-tag from the version: a prerelease version
    publishes under `--tag alpha`, a plain version under npm's default
    `latest`. That is an implementation choice in the workflow today, not a
    committed policy; nothing is on npm yet.
-3. **Eight packages are currently wired to publish** (`@play-rho/compiler`,
-   `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`,
-   `esbuild-plugin`). The authoritative public list is
-   `tools/publish.test.mjs`: it adds `runtime`, `webpack-plugin` and
-   `prettier-plugin-rho`. Because generated glue imports
-   `@play-rho/runtime`, publishing a rho library before the workflow
-   includes `runtime` produces a package its consumers cannot install
-   successfully. Aligning version check, publish and pack lists across
-   every public package is required before any real publication. pnpm substitutes the
-   `workspace:^` ranges — plain `npm pack` does not, so release tarballs are
-   always pnpm-built; that is the `pack` gate's law
+3. **Eleven packages are wired to publish** (`@play-rho/compiler`,
+   `runtime`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`,
+   `register`, `esbuild-plugin`, `webpack-plugin`,
+   `prettier-plugin-rho`) — exactly `tools/public-packages.mjs`'s `PUBLIC`
+   list, the same eleven `tools/publish.test.mjs` packs and audits; the
+   workflow's publish list, its pack list and that catalog are asserted
+   equal by `tools/release-workflow.test.mjs`. The private packages
+   (`site`, `vscode`, `realhw`) stay out of both lists. pnpm substitutes
+   the `workspace:^` ranges — plain `npm pack` does not, so release
+   tarballs are always pnpm-built; that is the `pack` gate's law
    (`node --test tools/publish.test.mjs`): published semver, no
    `workspace:` surviving, resolvable `exports`/`bin`, README and LICENSE
    aboard, and a tarball install into a bare prefix serving the shipped
@@ -278,6 +291,74 @@ registry). The flow:
    version published to the Marketplace is the tag's version — the same
    one-version law the workflow verifies — and the extension's version
    moves with the toolchain's on every release.
+
+### Runbook 4 — a third-party rho library: the npm package
+
+For a rho *library* — yours, not the toolchain's — the artifact is the
+npm package `rho build --lib` writes: the module, the generated glue, the
+declarations, the `abi.json` and the manifest. The mechanical proof of the
+whole story is two gates, and both run the same commands this runbook
+names:
+
+- `node --test tools/isolated-consumer.test.mjs` — the install and run
+  proof: tarballs installed into a consumer under the OS temp dir (never
+  under any repository, so nothing hides behind a workspace
+  `node_modules`), `tsc --strict` accepting and refusing, Node running
+  with pinned values, an esbuild bundle building and running, and zero
+  undeclared imports;
+- `node --test tools/library-publish.test.mjs` — the publish proof:
+  `npm publish` against a local registry fixture (a loopback server that
+  accepts npm's real publish PUTs), then `npm install` of the published
+  package FROM that registry into an empty consumer, runtime dependency
+  resolving and the program running — the full round trip with no network
+  and no real registry.
+
+The steps:
+
+1. **Prerequisites.** A built toolchain (`pnpm build` — the `rho` CLI and
+   the compiler are what generate the artifact set), Node >= 24, npm. The
+   library is a rho project whose `pub` surface is the library's API; no
+   `main` is needed (`--lib` roots the build at the `pub` exports).
+2. **Build.** From the project root: `rho build --lib --out dist` writes
+   the five-file artifact set — `<name>.wasm`, `<name>.js`, `<name>.d.ts`,
+   `<name>.abi.json`, `package.json` (a skeleton asking to be filled in).
+   Today's default is the dynamic-core shape: the loader takes a core
+   instance the consumer provides, and the glue imports `@play-rho/runtime`.
+   The self-contained default (one tarball carrying everything, no
+   consumer-side core) is open library-packaging work; the
+   `isolated-consumer` gate's tarball-alone legs name that state and
+   activate when it lands.
+3. **Fill the manifest in — this is where the package's honesty is
+   decided.** Real name, real version, real description, and **declare the
+   runtime dependency**: `"dependencies": { "@play-rho/runtime":
+   "^<toolchain version>" }` — the generated glue imports it, and an
+   undeclared import is the exact hole the `isolated-consumer` gate exists
+   to catch (a consumer under a repo roof can silently satisfy it; a real
+   one cannot). Version rules: the library versions INDEPENDENTLY of the
+   toolchain — its own semver, its own cadence — while the runtime range
+   anchors at `^` of the toolchain version the glue was generated by; the
+   glue's ABI pair refuses a foreign runtime at load, so a toolchain
+   upgrade means regenerating the glue and re-releasing.
+4. **Verify the install locally (no network).** `npm pack` from the
+   artifact directory, then in an EMPTY consumer outside any repository:
+   `npm install <tarball>`, `tsc --strict` on a bare-specifier import, and
+   run it. This is variant A of the `isolated-consumer` gate — today it
+   typechecks from the tarball alone and names the missing
+   self-containment in its skip message; the shared variant (B) is the
+   gate's full run story: the filled tarball plus the packed
+   `@play-rho/runtime` tarball installed alongside, which is what a real
+   consumer's `npm install` does once the runtime is on the registry.
+5. **Verify the publish locally (no network).** `npm publish --dry-run`
+   prints the tarball details without touching any registry. The full
+   proof is the local-registry round trip
+   (`tools/library-publish.test.mjs`): npm's real publish path against a
+   loopback registry fixture, then the published package installed back
+   out of that registry — the declared runtime dependency resolving
+   through it — and the program running with pinned values.
+6. **Publish.** The owner's step, never a gate's: `npm publish --access
+   public` from the artifact directory, under the author's own account and
+   token. Nothing in the gate runner or these proofs touches the real
+   registry; the runbooks stop at the border the runner does.
 
 ## Maintenance rules
 

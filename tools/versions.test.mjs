@@ -37,7 +37,8 @@ function compilerVersion() {
   return match[1];
 }
 
-const PACKAGES = ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", "site"];
+/** Every manifest locked to the compiler's VERSION — the set the release workflow's verify step re-checks against the tag. */
+const PACKAGES = ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", "site", "realhw"];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
@@ -53,7 +54,7 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
       assert.ok(manifest_.name === `@play-rho/${pkg}` || manifest_.name === `@rho-libs/${pkg.slice("rho-libs/".length)}`, `packages/${pkg}: scope name`);
@@ -83,7 +84,7 @@ describe("release metadata", () => {
             ["dist", "std", "rho-libs", "README.md", "LICENSE", "!**/.rho-cache"]
           : // The bundler/loader integrations build src only, like the CLI;
             // the runtime package builds its flat src the same way.
-            pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "prettier-plugin-rho"
+            pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? ["dist", "README.md", "LICENSE"]
               : pkg === "std"
                 ? // The std package ships sources at the package root (the npm

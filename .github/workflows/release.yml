@@ -17,12 +17,16 @@
 #     every one of these against the tag and fails on any mismatch. A
 #     prerelease cut (spec/versions.md's alpha line) bumps all of them to the
 #     prerelease version — e.g. 0.1.0-alpha.1 under tag v0.1.0-alpha.1:
-#       - packages/compiler/package.json, packages/cli/package.json,
-#         packages/lsp/package.json, packages/playground/package.json,
+#       - every version-locked manifest: packages/compiler/package.json,
+#         packages/runtime/package.json, packages/core/package.json,
+#         packages/cli/package.json, packages/lsp/package.json,
+#         packages/playground/package.json,
+#         packages/prettier-plugin-rho/package.json,
 #         packages/vite-plugin/package.json, packages/register/package.json,
 #         packages/esbuild-plugin/package.json, packages/std/package.json,
-#         packages/vscode/package.json, packages/site/package.json
-#       - packages/compiler/src/index.ts (`export const VERSION = "..."`,
+#         packages/vscode/package.json, packages/site/package.json — the
+#         same set tools/versions.test.mjs pins
+#       - packages/compiler/src/version.ts (`export const VERSION = "..."`,
 #         the single source of truth; tools/versions.test.mjs enforces the
 #         package.json alignment at test time)
 #
@@ -36,13 +40,16 @@
 #     spec/versions.md's "Publication and the dist-tags").
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the eight npm packages
-#     (@play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp,
-#     @play-rho/playground, @play-rho/vite-plugin, @play-rho/register,
-#     @play-rho/esbuild-plugin — the same eight
-#     tools/publish.test.mjs packs and audits), packages the VS Code
-#     extension as a .vsix, packs the npm tarballs, and creates the GitHub
-#     Release with the .vsix and the eight tarballs attached.
+#     verifies the versions against the tag, publishes the eleven public npm
+#     packages (@play-rho/compiler, @play-rho/runtime, @play-rho/cli,
+#     @play-rho/std, @play-rho/lsp, @play-rho/playground,
+#     @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin,
+#     @play-rho/webpack-plugin, @play-rho/prettier-plugin-rho — the same
+#     eleven tools/publish.test.mjs packs and audits; the lists are pinned
+#     to tools/public-packages.mjs by tools/release-workflow.test.mjs),
+#     packages the VS Code extension as a .vsix, packs the npm tarballs,
+#     and creates the GitHub Release with the .vsix and the eleven tarballs
+#     attached.
 #
 # Secrets required (Settings > Secrets and variables > Actions > Secrets):
 #   NPM_TOKEN  npm automation token with publish rights to the @play-rho
@@ -108,8 +115,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Every package.json version and the compiler's VERSION must equal the
-      # tag; a mismatch stops the release before anything is published.
+      # Every version-locked manifest (the set tools/versions.test.mjs
+      # pins) and the compiler's VERSION must equal the tag; a mismatch
+      # stops the release before anything is published. The list, the
+      # VERSION source path, the publish list and the pack list are pinned
+      # to the package catalogs by tools/release-workflow.test.mjs.
       - name: Verify versions match the tag
         env:
           TAG: ${{ github.ref_name }}
@@ -118,11 +128,11 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.TAG.replace(/^v/, "");
             const problems = [];
-            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", "site"]) {
+            for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", "site", "realhw"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
-            const source = readFileSync("packages/compiler/src/index.ts", "utf8");
+            const source = readFileSync("packages/compiler/src/version.ts", "utf8");
             const match = /export const VERSION = "(.+?)";/.exec(source);
             if (!match || match[1] !== tag) problems.push(`compiler VERSION: ${match ? match[1] : "missing"} != ${tag}`);
             if (problems.length > 0) {
@@ -141,7 +151,7 @@ jobs:
       # prerelease version — the hyphen — publishes under the `alpha`
       # dist-tag instead, so a prerelease never becomes a consumer's
       # default install.
-      - name: Publish the eight public packages to npm
+      - name: Publish the eleven public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -150,10 +160,11 @@ jobs:
           case "$TAG" in
             *-*) tag_args="--tag alpha" ;;
           esac
-          pnpm --filter @play-rho/compiler --filter @play-rho/cli \
-            --filter @play-rho/std --filter @play-rho/lsp \
+          pnpm --filter @play-rho/compiler --filter @play-rho/runtime \
+            --filter @play-rho/cli --filter @play-rho/std --filter @play-rho/lsp \
             --filter @play-rho/playground --filter @play-rho/vite-plugin \
             --filter @play-rho/register --filter @play-rho/esbuild-plugin \
+            --filter @play-rho/webpack-plugin --filter @play-rho/prettier-plugin-rho \
             publish --access public --no-git-checks $tag_args
 
       # CI has network, so vsce can be fetched here; --no-dependencies keeps
@@ -168,10 +179,11 @@ jobs:
       - name: Collect the npm tarballs
         run: |
           mkdir -p release-artifacts
-          pnpm --filter @play-rho/compiler --filter @play-rho/cli \
-            --filter @play-rho/std --filter @play-rho/lsp \
+          pnpm --filter @play-rho/compiler --filter @play-rho/runtime \
+            --filter @play-rho/cli --filter @play-rho/std --filter @play-rho/lsp \
             --filter @play-rho/playground --filter @play-rho/vite-plugin \
             --filter @play-rho/register --filter @play-rho/esbuild-plugin \
+            --filter @play-rho/webpack-plugin --filter @play-rho/prettier-plugin-rho \
             pack --pack-destination release-artifacts
 
       - name: Create the GitHub Release
@@ -181,4 +193,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register and @play-rho/esbuild-plugin. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/runtime, @play-rho/cli, @play-rho/std, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin, @play-rho/webpack-plugin and @play-rho/prettier-plugin-rho. The editor extension is the .vsix; see the README for installing it."

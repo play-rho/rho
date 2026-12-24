@@ -1112,18 +1112,41 @@ resumes.
 after: the nested get chain, the method call, the index read, the set
 round-trip, every pass-through (parameter in, result out — F12's fix),
 every fuzz seed's poison drive and recovery call. Pinned:
-`packages/cli/test/web-dynamic.test.mjs` (seven legs, each ending at
+`packages/cli/test/web-dynamic.test.mjs` (nine legs, each ending at
 the zero pin), `tools/boundary-fuzz.test.mjs`'s dynamic battery (the
 canonical pin before and after, the materialization leg, the 200-seed
-leg per seed), and `packages/compiler/test/dynamic.test.ts` (the
-checker's laws, the section's rows, the byte identity).
+leg per seed, the walk and JSON-form edges), and
+`packages/compiler/test/dynamic.test.ts` (the checker's laws, the
+section's rows, the byte identity).
+
+**The iteration doors' return rode this review's rules.** `for` over a
+dynamic re-entered the boundary as the streaming walk: the checker
+mints `dynamic.iter`/`dynamic.next`/`dynamic.doneOf` beside the shared
+`get` door (the door set stays the surface's law — nothing else
+exists), the bridge's `dynamicIteratorOf`/`dynamicNextOf` carry the
+protocol's laws (the iterable bound once at loop entry, each step a
+fresh `{value, done}` wrapper released under the reinit law, `done`
+through the host's ToBoolean, a non-object step refusing by name), and
+the lower's read-ahead walk holds exactly one element and one wrapper
+live past the loop body's own lifetimes. The fuzz battery's
+opaque-carry law extends to the walk: an array and a string cross in
+order with identity intact and zero live after; a non-iterable and a
+broken iterator refuse on fresh instances with the walk's own legs
+ending at the zero pin. `Show`'s JSON form rides the same bridge
+through the `json()` door — the printer and the door spell one text,
+the declined values take the bounded `(<typeof>)` form, and a cyclic
+structure raises the stringify TypeError uncaptured (the host's own
+law). What remains held out is unchanged: the leaf conversion's return
+still re-enters this review whole — F11's corruption is the open
+question it carries — and a cast off a dynamic refuses with the
+surface voice, pinned.
 
 What would reopen it: a new boundary surface (a new shim, a new glue
 flavor, a new value kind), an ABI version bump, an engine-level change
 to how imports, traps or memory growth behave, a change to the
 `[RC][ns][id]` shell's layout, a change to the drop walk's handle
-branch, or the leaf-conversion/iteration doors' return (they re-enter
-this review whole — F11's corruption is the open question they carry).
+branch, or the leaf-conversion door's return (it re-enters this review
+whole — F11's corruption is the open question it carries).
 
 ## Accepted risks
 

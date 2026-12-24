@@ -3,11 +3,13 @@
  * glue: a JavaScript value held opaque — the host hands any value over, the
  * module holds it as the [RC][ns][id] record (the same wire the extern
  * handles ride), and the synthesized `dynamic.*` doors (the runtime's own
- * bridge, never a user binding) carry get/has/index/set/call. Values come
- * back to the host either through the `observe` callback (a dynamic
- * parameter decodes to the row's own JS value, identity intact) or as an
- * export's dynamic result. Every leg ends leak-free: the bridge's shells
- * are module objects, and each crossing's release pays them back.
+ * bridge, never a user binding) carry get/has/index/set/call, the JSON
+ * form the Show printer prints, and the iterator-protocol entry/step the
+ * `for` streaming walk rides. Values come back to the host either through
+ * the `observe` callback (a dynamic parameter decodes to the row's own JS
+ * value, identity intact) or as an export's dynamic result. Every leg ends
+ * leak-free: the bridge's shells are module objects, and each crossing's
+ * release pays them back.
  */
 
 import { describe, it } from "node:test";
@@ -85,6 +87,23 @@ const SOURCE = [
   "",
   "pub fn passThrough(v: dynamic) -> dynamic {",
   "  return v;",
+  "}",
+  "",
+  "pub fn iterateItems() -> i32 {",
+  "  let mut seen = 0;",
+  '  for v in load().get("items") {',
+  "    observe(v);",
+  "    seen += 1;",
+  "  }",
+  "  return seen;",
+  "}",
+  "",
+  "pub fn showForm() -> string {",
+  "  return load().show();",
+  "}",
+  "",
+  "pub fn jsonForm() -> string {",
+  "  return load().json();",
   "}",
   "",
   "fn main() -> i32 { 0 }",
@@ -168,6 +187,28 @@ describe("web glue: the builtin dynamic", () => {
       assert.equal(app.passThrough(obj), obj, "an object crosses as itself, not a copy");
       assert.deepEqual(observed, [], "the pass-through crosses no callback");
       assert.equal(app.liveObjects(), 0, "the parameter crossings release cleanly");
+    });
+  });
+
+  it("a dynamic iterates a host array through the streaming walk", async () => {
+    await inScratch(async (dir) => {
+      const { observed, options } = freshHost();
+      const { app } = await buildAndLoad(dir, SOURCE, options);
+      assert.equal(app.iterateItems(), 3, "the walk yielded the host array's three elements");
+      assert.deepEqual(observed, [10, 20, 30], "each element crossed in order, identity intact");
+      assert.equal(app.liveObjects(), 0, "the walk's iterator, wrappers and elements release cleanly");
+    });
+  });
+
+  it("Show prints the JSON form: the printer and the json() door spell one text", async () => {
+    await inScratch(async (dir) => {
+      const { options } = freshHost();
+      const { app, glueText } = await buildAndLoad(dir, SOURCE, options);
+      const form = '{"user":{"name":"Ada"},"items":[10,20,30],"calc":{}}';
+      assert.equal(app.showForm(), form, "the Show printer prints stringify's own face (a function-valued property drops, its object stays)");
+      assert.equal(app.jsonForm(), form, "the json() door answers the same text");
+      assert.match(glueText, /dynamicJsonOf/, "the glue binds the runtime's JSON spelling");
+      assert.equal(app.liveObjects(), 0, "the reads release cleanly");
     });
   });
 

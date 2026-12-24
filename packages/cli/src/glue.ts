@@ -2979,6 +2979,21 @@ export function generateGlue(
   if (hasBuffers || hasTypeClasses || hasRichFnSlots)
     runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
+  // The dynamic doors' shared semantics: the JSON spelling, the
+  // iterator-protocol entry and step — the runtime package's own halves of
+  // the bridge, imported exactly when a door of each shape exists.
+  if (abi.imports.some((imp) => imp.module === "rho_extern_js" && imp.name === "dynamic.json")) {
+    runtimeNames.push("dynamicJsonOf");
+  }
+  if (
+    abi.imports.some(
+      (imp) =>
+        imp.module === "rho_extern_js" &&
+        (imp.name === "dynamic.iter" || imp.name === "dynamic.next"),
+    )
+  ) {
+    runtimeNames.push("dynamicIteratorOf", "dynamicNextOf");
+  }
   if (hasOptionalImports)
     runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   // The trap law's one carrier (declaration polish): every flavor's trap
@@ -3397,6 +3412,11 @@ export function generateGlue(
   if (importByKey.size > 0) {
     emit("  const WRAP = {");
     for (const imp of abi.imports) {
+      // The dynamic doors  are the bridge's own surface: they
+      // bind from DYNAMIC_BRIDGE directly (the binding loop claims the
+      // namespace before any wrap is consulted), so no wrapper row emits
+      // for them — the door's law lives in one place, never two.
+      if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;
       if (!needsImportWrapper(imp)) continue;
       const key = JSON.stringify(`${imp.module}.${imp.name}`);
       const plainKey = `${imp.module}.${imp.name}`;
@@ -3866,6 +3886,11 @@ export function generateGlue(
   // records), operates on the host value the row names, and answers in the
   // row's own result shape.
   const dynamicDoorRows = abi.imports.filter((imp) => imp.module === "rho_extern_js" && imp.name.startsWith("dynamic."));
+  if (dynamicDoorRows.some((imp) => imp.name === "dynamic.json")) {
+    emit("  // The JSON door's spelling law: the runtime's own function, bound once.");
+    emit("  const __dynamicJson = dynamicJsonOf;");
+    emit("");
+  }
   if (dynamicDoorRows.length > 0) {
     emit("  const DYNAMIC_BRIDGE = {");
     for (const imp of dynamicDoorRows) {
@@ -3918,15 +3943,43 @@ export function generateGlue(
         callArgs.push(`t${i}`);
       });
       if (door === "dynamic.get") {
-        emit(`      return __dynamicOut(t0[t1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(t0[t1], ${dynamicOutDesc(imp.result)});`);
       } else if (door === "dynamic.index") {
-        emit(`      return __dynamicOut(t0[arg1], ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(t0[arg1], ${dynamicOutDesc(imp.result)});`);
       } else if (door === "dynamic.has") {
         emit(`      return t0 !== null && t0 !== undefined && Reflect.has(Object(t0), t1) ? 1 : 0;`);
       } else if (door.startsWith("dynamic.set.")) {
         emit(`      t0[t1] = t2;`);
       } else if (door.startsWith("dynamic.call.")) {
-        emit(`      return __dynamicOut(dynCall(t0, t1, [${callArgs.slice(2).join(", ")}]), ${JSON.stringify(dynamicOutDesc(imp.result))});`);
+        emit(`      return __dynamicOut(dynCall(t0, t1, [${callArgs.slice(2).join(", ")}]), ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.json") {
+        // The JSON form: the runtime's spelling law — stringify's own face
+        // where it produces a string, the bounded typeof form where it
+        // declines (a function, a symbol, undefined at the top: no source
+        // text, no host detail beyond the four letters), the cycle's own
+        // TypeError propagating uncaptured.
+        emit(`      return __codec.storeString(${plainKey}, __dynamicJson(t0));`);
+      } else if (door === "dynamic.iter") {
+        // The streaming walk's entry: the value's own [Symbol.iterator]
+        // bound, wrapped as a fresh dynamic row (a module object the drop
+        // walk releases). A value with no iterator is the named refusal —
+        // the same voice `call`'s missing method carries.
+        emit(`      const it = dynamicIteratorOf(t0);`);
+        emit(
+          `      if (it === null) throw new TypeError("dynamic.iter: the value carries no iterator (no [Symbol.iterator])");`,
+        );
+        emit(`      return __dynamicOut(it, ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.next") {
+        // One protocol step, wrapped as the { value, done } object a fresh
+        // dynamic names — the loop reads done through the doneOf door and
+        // the element through get(n, "value"), one discipline for the
+        // object table, the codec and the drop walk.
+        emit(`      const step = dynamicNextOf(t0);`);
+        emit(`      return __dynamicOut({ value: step.value, done: step.done }, ${dynamicOutDesc(imp.result)});`);
+      } else if (door === "dynamic.doneOf") {
+        // The step's done flag, the protocol's own truthiness (the bridge
+        // wrapped it as a boolean at next() time).
+        emit(`      return t0 !== null && t0 !== undefined && t0.done ? 1 : 0;`);
       } else {
         emit(`      return undefined;`);
       }
@@ -4506,16 +4559,22 @@ export function generateGlue(
       `  // RhoError: the checked trap text under the shadow call stack, the`,
     );
     emit(`  // record's source offset resolved to its file:line:col in the at`);
-    emit(`  // field; an error the compiler did not instrument (kind 0, a`);
-    emit(`  // TypeError, an extern throw) passes through unwrapped.`);
+    emit(`  // field. The message carries the trace's frames under the trap`);
+    emit(`  // line — a consumer printing the error reads the whole render —`);
+    emit(`  // and the frames ride the structured stack beside it; an error`);
+    emit(`  // the compiler did not instrument (kind 0, a TypeError, an`);
+    emit(`  // extern throw) passes through unwrapped.`);
     emit(`  const __rhoRethrow = (err) => {`);
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
     emit(`    const trap = __TRAP();`);
     emit(`    if (trap === null) return err;`);
+    emit(`    const trace = __TRACE();`);
     emit(
       `    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`,
     );
-    emit(`    throw new __rhoTrapError(what, __TRACE(), trap.at);`);
+    emit(
+      `    throw new __rhoTrapError(trace === undefined ? what : what + "\\n" + trace, trace, trap.at);`,
+    );
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(

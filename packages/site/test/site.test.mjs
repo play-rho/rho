@@ -697,28 +697,10 @@ describe("built website", () => {
     // the generated api page's doc-fence count — one figure per documented
     // example fence in @play-rho/std's reference (each fenced by
     // tools/doc-examples.test.mjs). The api page renders @play-rho/std's
-    // units alone (the packages cut moved the other packages off this
-    // page), so a package module's doc fences — the web bindings among
+    // units alone, so a package module's doc fences — the web bindings among
     // them — never move this pin; a unit's module-intro fence renders on
     // its unit page, its per-item fences render here. The count moves when
-    // a std unit's per-item doc examples join, leave or re-render: 88
-    // since std/toml joined, 95 since the io90 split and the omap106
-    // landing — io's hostFill per-item fence left with the function (the
-    // host seam moved to std/stream and std/fs, whose doc examples ride
-    // their module intros on the unit pages), and the ordered map's eight
-    // per-item examples joined (its module intro's fence renders on the
-    // unit page) — 101 since numlever100's published std/math re-sync
-    // carried the exact-op family's per-item examples onto the page.
-    // unit page) — then 101 since the numeric-levers landing's std/math
-    // per-item examples joined (this leg rides the Chrome-needing file and
-    // went unrun on that landing; the drift healed here naming the mover),
-    // 102 since browseseam90's clock examples joined (item 90's sleep
-    // floor-law fence rides here per-item, its sibling the unit page;
-    // net's intro fence rides net's own page — the same unrun leg, healed
-    // together), and 110 since the real-time, atomics and cancellation
-    // landings' doc examples joined (std/atomic's orderings fences,
-    // std/parallel's chunk and cancellation fences — the same unrun leg,
-    // healed here naming the mover).
+    // a std unit's per-item doc examples join, leave or re-render.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
     assert.equal(apiFigures.length, 110, "the api page's doc-fence count drifted");
@@ -934,36 +916,16 @@ describe("built website", () => {
     }
     // The unique-payload totals: the landing's, guide's and spec's cards,
     // the gallery, the api fences, the bench kernels and the std fences'
-    // programs, plus one ?std= arrival per shipped std unit — and, since
-    // the libraries' pages landed, one ?std= arrival per
-    // importable library module. The sweep compiled every payload
+    // programs, plus one ?std= arrival per shipped std unit and per
+    // importable library module (a sub-module is not an
+    // importable unit — the namespace law merges a directory module's
+    // sub-modules at the parent — so its page opens no door). The sweep compiled every payload
     // clean above; these totals keep it from quietly asserting nothing.
     // They move when a page's card set moves, a std unit joins, a library
-    // page joins or an example joins the gallery: the recording stood at
-    // 433/39/41 when std/omap was the newest unit (the numeric-levers
-    // landing's math examples joined before that, the file seam's three
-    // tools before it); std/net's page (the browseseam90 lane) then moved
-    // the std arrivals to 40 — the pin rode the Chrome-needing file and
-    // went unrun on that landing, and the drift healed here naming the
-    // mover — this lane's libraries' pages moved the totals to 654/75/
-    // 77: 35 module source-panel arrivals (a sub-module is not an
-    // importable unit — the namespace law merges a directory module's
-    // sub-modules at the parent — so its page opens no door), the pages'
-    // doc fences' programs riding the same unique set, the multi-file
-    // count the arrivals' two-file shape (77 = 2 project cards + 75 ?std=
-    // projects) — and the real-time, atomics and cancellation landings'
-    // fences and cards joined on master after, on the pages' existing
-    // units (no new ?std= arrival): the sweep read 670 on the healer's
-    // union — the merged tree measures 672 (the same unrun-leg drift
-    // class, the pin recorded one union away from the tree it landed on;
-    // healed here against the merged tree), and this lane's interactive
-    // lesson card adds its playground link beside them: 673 records the
-    // merged tree plus the lesson. The ?std= and multi-file counts stand
-    // (75 / 77 — the lesson is a ?code= payload). Item 108's two
-    // modules then joined — binary/protocol and web/midi, two ?std=
-    // arrivals and their multi-file twins: 77 / 79; the pages' doc
-    // fences add their own unique programs beside them — the link set
-    // 686.
+    // page joins or an example joins the gallery: the link set reads 686
+    // unique payloads, the ?std= arrivals 77 (2 project cards + 75 ?std=
+    // projects) and the multi-file arrivals 79 (the pages' doc
+    // fences' programs ride the same unique set beside them).
     assert.equal(stdPayloads, 77, "one ?std= arrival per shipped std unit and importable library module");
     assert.equal(whereOf.size, 686, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 79, "the multi-file arrivals (the project cards + the ?std= projects)");
@@ -2373,15 +2335,15 @@ describe("built website", () => {
     assert.ok(!index.includes("github.com"), "the std index links GitHub");
   });
 
-  it("the libraries' pages exist, are generated from the package sources, and the std index no longer lists the host bindings", () => {
-    // Items 51 and 55: the module tree `rho doc` draws over the @rho-libs
+  it("the libraries' pages exist, are generated from the package sources, and the std index does not list the host bindings", () => {
+    // The module tree `rho doc` draws over the @rho-libs
     // packages renders as real site pages — the packages index, one page
     // per package (the web package page among them), one
     // generated reference page per module and per sub-module, built from
     // the package sources exactly as the std pages' are — and the search
     // index carries the routes (the search test pins vec/png/histogram).
     // The placement's other face: the std index lists no moved unit — the
-    // webgl, webcodecs and webgpu cards live on the web package page now —
+    // webgl, webcodecs and webgpu cards live on the web package page —
     // and no stale std page route survives for a moved unit.
     const pkgDesc = new Map(
       LIBS_MANIFEST.packages.map((pkg) => [
@@ -2519,10 +2481,10 @@ describe("built website", () => {
     }
   });
 
-  it("the std page carries the deferred list with its reason, the items 107/108 records", () => {
+  it("the std page carries the deferred list with its reason, the media cut's recorded deferrals", () => {
     // The first release's media cut ships what every program asks for
     // first; what it defers shows on the std page with the reason each
-    // entry waits (the libs107108 landing's recorded list, restated in
+    // entry waits (the recorded deferral list, restated in
     // STD_COPY both languages). The pin holds the page's card set to the
     // copy layer's key set — a card without a reason, or a reason without
     // a card, fails here.
@@ -2878,22 +2840,14 @@ describe("built website", () => {
     assert.ok(gzipKb("std-units") < 10, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page; the composite's
-    // compiler — the defer walk, the optional externs, the float-fit
-    // checker, the memory-statistics getters — rides it (measured 13.24
-    // before the comptime evaluator, the link records and the
-    // trait-system pieces joined the composite: 16.63 over the earlier
-    // batch's union tree, then the interprocedural devirtualization, the
-    // SIMD method tables, the const-generic argument slots and the
-    // string-pool reachability joined — measures 16.81 on the composite's
-    // union), and item 108's rho_midi replay group joined the composite's
-    // host-binding surface beside the other recorded groups (measures
-    // 19.03 on this lane's pre-merge tree). The formatter's postfix paren
-    // law joins on top — postfixOperandNeedsParens guarding the six
-    // postfix operand sites (the folded negative literal's parentheses,
-    // the seeded fuzz's gen-1613 family) — the union measured 19.44
-    // before lane-tsrho85's extern-handles boundary joined (the
-    // checker's extern-class bodies, landed on master after the last
-    // re-measure) — the union measures 19.90; 20 records it.
+    // compiler rides it — the defer walk, the optional externs, the float-fit
+    // checker, the memory-statistics getters, the interprocedural
+    // devirtualization, the SIMD method tables, the const-generic argument
+    // slots, the string-pool reachability, the rho_midi replay group in the
+    // host-binding surface, the formatter's postfix paren law
+    // (postfixOperandNeedsParens guarding the six postfix operand sites —
+    // the folded negative literal's parentheses) and the extern-handles
+    // boundary's checker bodies. The union measures 19.90; 20 records it.
     assert.ok(gzipKb("core") < 20, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
@@ -2910,36 +2864,26 @@ describe("built website", () => {
     // or sections grow.
     // The guide: its copy dictionary (the landing's tooling section rides
     // here) and every guide card's body, source and playground link — the
-    // honest cost of the affordances, not a byte goal. The args/env
-    // landing's host-group copy entries (EN+zh) moved it past the 82
-    // recording (measures 82.29); the smaps115 debugging guide (EN+zh)
-    // moved it past the 86 recording (measures 86.42 on this lane's
-    // union — a master-side move this lane re-records); the io lesson's
-    // doors and the three quizzes' copy (EN+zh) moved it past this lane's
-    // 88 recording (measures 88.14).
+    // honest cost of the affordances, not a byte goal. The host-group copy
+    // entries, the debugging guide and the io lesson's doors and the three
+    // quizzes' copy (EN+zh) ride it (measures 88.14).
     assert.ok(gzipKb("guide") < 90, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
-    // and their percent-encoded hrefs are the chunk's honest payload.
-    // The threads tier's two examples joined the gallery with their own
-    // group (the filter's and the pipeline's sources plus their encoded
-    // hrefs; measured 162.63 over the union tree), and the file seam's
-    // three tools joined after with their own group — the cards' sources
-    // and their seeded roots riding the same payload (measures 166.22 on
-    // the unionheal gate's composite; 169 records it) — and the index-
-    // and-conversions example joined the types group with its own card
+    // and their percent-encoded hrefs are the chunk's honest payload. The
+    // threads tier's two examples, the file seam's three tools (the cards'
+    // sources and their seeded roots riding the same payload) and the
+    // index-and-conversions example ride it with their own groups
     // (measures 169.25; 172 records it).
     assert.ok(gzipKb("examples") < 172, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
-    // the import-surface law) and the build-time links of its five cards.
-    // The copy grew past the 72 recording under master's unrun browser
-    // leg — 73.85 measured byte-identical on master's own tree and this
-    // lane's (the lane's ABI-law edits ride the separate spec-abi chunk,
-    // 38.56 there); 76 records the composite.
+    // the import-surface law) and the build-time links of its five cards;
+    // the ABI-law edits ride the separate spec-abi chunk. Measures 73.85;
+    // 76 records it.
     assert.ok(gzipKb("spec") < 76, "spec grew past its budget");
-    // The re-record measures 10.11: the spec pages' style chunk grew past
-    // the 10 recording before this lane — the chunk carries no toml bytes.
+    // The spec pages' style chunk measures 10.11 — the chunk carries no
+    // toml bytes.
     assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
     // The docs hub: five cards and their copy, no engine work. The /spec
     // alias ships its own payload chunks beside the canonical ones (each
@@ -2951,30 +2895,15 @@ describe("built website", () => {
     // field-path law, the format-specs knob table, the Show-trait and
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
-    // the lint rows, the widening-law section the widening landing added
-    // to the type-system reference) (spec-alias measures 59.69 over the
-    // union tree — the spec fragment grew from the previous 50.78
-    // recording across the widening landing's type-system sections, then
-    // master's abi52 landing's ABI reference sections carried it past the
-    // 56 budget; the re-record answered 59.32 over the seed's spec body —
-    // the defined-behavior and determinism preambles, the process host
-    // table and the overflow wrap law rode in with their landings; the
-    // chunk carries no toml bytes). The char-access landing's
-    // byte-surface and side-index spec sections moved it to 61.03 beside
-    // the associated-types section, the generic-methods sections (the
-    // four generics.md portings) joined beside them — 63.16 on the
-    // generic-methods union — and the batch's spec chapters joined after
-    // (the trait-system's dyn rows, supertraits and default bodies, the
-    // comptime sections, the path-alias/cfg(target) sections and the
-    // flat-boundary value-struct rows): 68.59 over the earlier batch's
-    // union tree, then the const-generics chapters and the diagnostics
-    // registry's E0244 row joined the copy — measures 71.12 on the
-    // composite's union; 72 records it. The copy grew past that under
-    // master's unrun browser leg — 73.87 measured byte-identical on
-    // master's own tree and this lane's; 76 records the composite. Item
-    // 130's packed-layout sections join (the packed structs, views and
-    // half-float storage section beside the E0251 registry row) — 75.74
-    // measured on the union; the 76 budget holds it.
+    // the lint rows, the widening-law section, the defined-behavior and
+    // determinism preambles, the process host table, the overflow wrap
+    // law, the char-access byte-surface and side-index sections, the
+    // associated-types and generic-methods sections, the trait-system,
+    // comptime, path-alias/cfg(target) and flat-boundary value-struct
+    // chapters, the const-generics chapters, the registry's E0244 row and
+    // the packed structs, views and half-float storage section beside the
+    // E0251 registry row; the chunk carries no toml bytes). Measures
+    // 75.74; the 76 budget holds it.
     assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
@@ -2984,10 +2913,7 @@ describe("built website", () => {
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
-    // tagline grows: memory's entry joined with the item-94 statistics
-    // landing, the parallel entry's tagline grew with the SPSC ring
-    // landing, and the ordered-map landing's std/omap entry joined
-    // (measures 6.69).
+    // tagline grows (measures 6.69).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -3012,22 +2938,14 @@ describe("built website", () => {
     }
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
-    // (the toml landing's composite measured 526.28; the IO landing's
-    // stream and fs units joined, the SPSC ring landing grew parallel's
-    // chunk 12.92 to 18.50, the ordered-map landing's std/omap chunk
-    // joined at 16.31, and the std-side doc landings after the 592
-    // record — the implementations listing, the byte-surface rows, the
-    // Show reference — grew the generated bodies: the union measured
-    // 603.69 on master's own tip; the numeric-levers landing's std/math
-    // growth carried it there, and 608 records that composite). The
-    // browser-seams lane's std/net joined after (its chunk at 5.83),
-    // beside the regex unit's Slot/Cell re-spell and the iter growth the
-    // inline-collections landing rode in with — the union measured
-    // 613.46 over the batch's tree — and the real-time, atomics and
-    // cancellation landings' doc sections joined after (std/atomic's
-    // orderings and width-matrix chapters, std/parallel's MPMC queue and
-    // cancellation sections, beside this lane's std/net arrival): the
-    // union measures 643.24; 650 records it. The library modules'
+    // (the stream and fs units, the SPSC ring's parallel chunk, std/omap,
+    // std/net, the implementations listing, the byte-surface rows, the
+    // Show reference, the numeric-levers' std/math growth, the regex
+    // unit's Slot/Cell re-spell, the iter growth and the real-time,
+    // atomics and cancellation doc sections — std/atomic's orderings and
+    // width-matrix chapters, std/parallel's MPMC queue and cancellation
+    // sections — ride the union): the union measures 643.24; 650 records
+    // it. The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
@@ -3039,19 +2957,17 @@ describe("built website", () => {
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
       // parallel: the threads tier's data-parallel surface, with the
-      // bounded SPSC ring's documented surface and source in the chunk
-      // (was 18.50), then the MPMC queue's chapter and the chunk loop's
-      // cancellation sections joined (the real-time landing's rows; the
-      // union measures 23.74 — the drift healed naming the mover).
+      // bounded SPSC ring's documented surface and source, the MPMC queue's
+      // chapter and the chunk loop's cancellation sections in the chunk
+      // (measures 23.74).
       ["parallel", 26],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns (measures 46.68 — the directory composite's full
       // source rides the chunk since the splits).
       ["text", 48],
-      // unicode: the property/escape tables and the header-run examples of
-      // the lint landing; the aggregate-constants landing then re-spelled
-      // the range blob as a const literal in the source itself, and the
-      // chunk carries the full highlighted source (measures 55.57).
+      // unicode: the property/escape tables and the header-run examples;
+      // the chunk carries the full highlighted source — the range blob is
+      // a const literal in the source itself (measures 55.57).
       ["unicode", 62],
       // json: the parser/writer surface with its law docs, serializeText
       // and obj included (measures 40.82 — the directory composite's full
@@ -3060,17 +2976,16 @@ describe("built website", () => {
       // toml: the parser, writer and equality beside json — the seven-file
       // directory composite's full source rides the chunk (measures 35.69).
       ["toml", 38],
-      // regex: the pattern engine's source and docs; the inline-enums
-      // landing moved its cells onto Slot/Cell, growing the highlighted
-      // source the chunk carries (measures 23.01).
+      // regex: the pattern engine's source and docs; the cells ride
+      // Slot/Cell, the highlighted source the chunk carries
+      // (measures 23.01).
       ["regex", 24],
       // math: the integer-scalar family with its clamp/abs/round law docs
       // plus divFloor's floor-division docs, the implementations listing's
-      // per-impl rows, and the numeric-levers landing's exact-op family
-      // (RoundMode, the exact division and sqrt kernels — ~900 source
-      // lines that grew both the generated body and the highlighted
-      // source this chunk carries; measures 41.19 on that union — the
-      // ceiling's 31 predates the listing).
+      // per-impl rows, and the exact-op family (RoundMode, the exact
+      // division and sqrt kernels — ~900 source lines in both the
+      // generated body and the highlighted source this chunk carries;
+      // measures 41.19).
       ["math", 43],
     ]) {
       assert.ok(
@@ -3085,8 +3000,8 @@ describe("built website", () => {
     // (pkg-<pkg>-<hash>.js) and the /libs index. The same tripwire shape as
     // the std unit chunks: a union over all 43 (the packages' reference
     // costs what publishing it costs), per-chunk ceilings for the
-    // heaviest, and the small frames' own pins. Measured on this lane's
-    // union: the modules total 789.53, image 65.63, linalg 49.46, the
+    // heaviest, and the small frames' own pins. Measured: the modules
+    // total 789.53, image 65.63, linalg 49.46, the
     // package pages 16.05 together, the index 2.10, the per-route copy
     // layer 8.76 (LIB_UNIT_PAGES_COPY's title/meta pairs) and LIBS_COPY's
     // own chunk 7.37. Raise when the libraries' docs or sources grow.
@@ -3107,9 +3022,9 @@ describe("built website", () => {
     // The per-module ceilings resolve each module's chunk from the module's
     // own prerendered page — the page's asset reference is the ground truth
     // of which emitted chunk carries the module's body (the emitted name can
-    // grow a build-graph dedup segment — this lane's union emitted
-    // lib-graphics-linalg-d-<hash>.js for the same 374,315 bytes master's
-    // build emitted as lib-graphics-linalg-<hash>.js — and the name, not the
+    // grow a build-graph dedup segment — the same body may emit as
+    // lib-graphics-linalg-d-<hash>.js where another build spells it
+    // lib-graphics-linalg-<hash>.js — and the name, not the
     // body, would break a name-keyed lookup).
     const moduleChunkOf = (route) => {
       const html = readFileSync(join(DIST, route, "index.html"), "utf8");
@@ -3120,9 +3035,7 @@ describe("built website", () => {
     for (const [route, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
-      // source (measures 65.63). The docs' growth under master's unrun
-      // browser leg carried it past that — 69.37 measured byte-identical
-      // on master's own tree and this lane's; 72 records it.
+      // source (measures 69.37; 72 records it).
       ["libs/graphics/image", 72],
       // linalg: the 3D math surface with its four sub-modules' entries
       // (measures 49.46).
@@ -3151,15 +3064,13 @@ describe("built website", () => {
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders, every documented member
-    // included; decimal and linalg's reference tables and fences joined
-    // since the < 142 recording (measured 154.56), then prim3's
+    // included: decimal and linalg's reference tables and fences, prim3's
     // builtin-primitive registry docs (the Weak.new/upgrade, f64/f32
-    // .fromBits and string.fromBytes twins' doc runs) and canvas plus
-    // fill40b's log/lru/xml fences joined (measures 160.09). Raise when the
+    // .fromBits and string.fromBytes twins' doc runs), canvas's
+    // log/lru/xml fences, serial's api section, and webcodecs', webgl's
+    // and parallel's sections (measures 168.24 for serial's section alone;
+    // the composite re-records in the merge gate). Raise when the
     // documented surface grows.
-    // serial's api section grew the generated data past the 168 recording
-    // (measures 168.24); webcodecs' section joined on master, then webgl's,
-    // then parallel's — re-measured on the composite in this merge's gate.
     assert.ok(gzipKb("api") < 182, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
@@ -3176,36 +3087,8 @@ describe("built website", () => {
     // release-note bullet (bilingual) rides it. The compiler.js budget
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The day's landings' entries moved it past the
-    // 192 recording, the composite's own entries (the SPSC ring, the
-    // canonical-flat boundary, the variadics, the IO traits) landed past
-    // the 200 recording, the ordered-map landing's entry joined (the
-    // union measures 206.37), the untyped-closure inference landing's
-    // Added entry joins after it (the closures union measures 207.62), and
-    // the associated-types, file-seam browser-run, char-access (the
-    // side-index law and the byte surface) and generic-methods landings'
-    // entries join beside the boundary-tuples entry — each measured
-    // independently on its own union (214.40 there, 214.25 on the
-    // char-access union, 213.66 on the unionheal gate's composite), so
-    // the composite of all four sums past those singles — 224 records
-    // the composite; the wave gate re-measures. The item-63 landing's
-    // entry (inline collections: the element, capture and flat-boundary
-    // laws) joined after — the union measures 220.13 — and the batch's
-    // own entries joined beside it (the trait system, comptime, the
-    // link slice, the platform libraries, the browser seams, the path
-    // aliases, scheduling and the index/conversions card): measures
-    // 231.59 over the batch's union tree; 240 records it. The entries the
-    // unrun browser leg carried since (unwinding traps, the LSP's editor
-    // surface, the security policy and the coverage closures among them)
-    // measure 248.25 on master's own tree — the page's release notes
-    // tracking the composite again — and the type registry's entry joins
-    // at +0.75 (249.00 measured on the union); 252 records the composite;
-    // the wave gate re-measures. The wave's own entries joined after it
-    // (the widened vectorizer, the locals ceiling, the LSP degrade laws,
-    // item 130's packed-layout family — the page's first browser-leg
-    // measurement since those entries landed) and the chunk measures
-    // 253.51; 258 records it. Item 126's Unreleased entry joins after
-    // that and the chunk measures 258.6; 262 records it.
+    // version's section. The release notes' composite measures 258.6;
+    // 262 records it.
     assert.ok(gzipKb("changelog") < 262, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
@@ -3241,14 +3124,10 @@ describe("built website", () => {
     // joining moves it by that unit's whole size, and the ceiling keeps
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
-    // memory, the 33rd unit, joined with the item-94 statistics landing,
-    // the IO landing's stream and fs sources joined, the ordered-map
-    // landing's std/omap joined (that union measured 619.65; 650
-    // recorded it), the browser-seams lane's std/net joined after,
-    // beside the math lever family's and regex's source growth, the
-    // platform libraries' first-release surfaces joined beside them (the
-    // graphics tone, resampling and compositing additions, the full DSP
-    // rack, the WebCodecs pipeline, the mesh and color units), and the
+    // every std unit's source rides whole, and the platform libraries'
+    // first-release surfaces ride beside them (the graphics tone,
+    // resampling and compositing additions, the full DSP rack, the
+    // WebCodecs pipeline, the mesh and color units), and the
     // libs pages' sub-module composites (the eight graphics/image/* and
     // graphics/linalg/* routes the libs pages' door opens) ride the same
     // record — the union measures 708.46; 745 records it.
@@ -3260,19 +3139,12 @@ describe("built website", () => {
     // rides the host shim it imports (the validate probe, the named
     // RhoSimdUnsupported error, the validate-before-instantiate gate). The
     // chunk carries the host groups the run paths merge — clock, canvas,
-    // webaudio, the scalar rho_env group the args/env landing added
-    // (measured 9.68 there), and the net and poll seam groups the
-    // browser-seams lane joined (the run paths merge the socket and
-    // blocking-wait shims beside the rest) — measures 16.39; 18 records
-    // it. Item 102's threads phases join after that (the browser
-    // embedding: the worker pool's futex/worker-heap shims the run paths
-    // merge — the first browser-leg measurement since the landing) —
-    // measures 19.40 on master's tree — and item 108's rho_midi replay
-    // group joined the merged set beside the other recorded groups (it
-    // measured 19.31 on this lane's pre-merge tree; the union measured
-    // 19.72 before lane-tsrho85's extern-handles boundary joined (the
-    // checker's extern-class bodies, landed on master after the last
-    // re-measure) — the union measures 20.18; 21 records the union.
+    // webaudio, the scalar rho_env group, the net and poll seam groups
+    // (the run paths merge the socket and blocking-wait shims beside the
+    // rest), the threads browser embedding's worker pool
+    // futex/worker-heap shims and the rho_midi replay group beside the
+    // other recorded groups, and the extern-handles boundary's checker
+    // bodies. The union measures 20.18; 21 records the union.
     assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
@@ -3292,65 +3164,30 @@ describe("built website", () => {
     // included), so nothing dead loads by URL. The bundle carries the
     // whole compiler, so a host group's replay engine or a language
     // service joining moves it — that is the drift class this tripwire
-    // guards. The webcodecs and webgl host groups' replay engines joined,
-    // then the webgpu binding's replay engine merged; the aggregate-
-    // constants landing added the checker's folder and the pool's lowering
-    // and emit passes, and the leak-fail default added the allow-leaks
-    // capability record to the abi reader — the union measured 290.40.
-    // The memory statistics join: the counters' runtime bodies and getters
-    // ride the fixed runtime the emitter spells (measured 296.6 there);
-    // the seed's base without them measured 301.05 — the process and env
-    // host groups, the overflow opt-in, the trap record plumbing and the
-    // synthesized Eq/Cmp/Clone walks — and the composite carries the defer
-    // walk, the optional-externs table and the float-fit checker beside
-    // them (measures 309.06). No toml bytes in the chunk. The untyped-
-    // closure inference walk joins (checker/closure-infer.ts: the
-    // shadow-tracking body walk, the probe frame and the receiver race)
-    // beside the raw-strings lexer/parser surface (the closures union
-    // measured 324.31), the associated-types checker fragment joins after
-    // (checker/assoc.ts, re-measured 336.31 on the unionheal gate's
-    // composite), the char-access landing's emitter side joins on top (the
-    // side-index build/consult bodies, the byte surface's three runtime
-    // functions and their trap staging, the literal pool's build-time
-    // index and the drop walk's release branch — 337.98 on the char-access
-    // union over the same base), and the generic-methods surface joins
-    // beside them (checker/genmethods.ts, the probe-first method dispatch,
-    // the partial-impl and ext collectors, the generic-fn-value
-    // materialization — 343.00 on the generic-methods union; 348 recorded
-    // that composite); the comptime landing's evaluator joins on top
-    // (checker/comptime.ts: the queue drain, the tree-walking evaluator,
-    // the carried builtin surface — 358.00 on its union), the link
-    // landing's compiler-side surface joins beside it (the section's link
-    // and core records, the door planners and the checker's instantiation
-    // seed — 351.95 on the link union), and the trait-system landing's
-    // four pieces join beside both (the supertrait resolution and
-    // impl-law drain, the dyn-to-dyn upcast's compare-and-re-box plan,
-    // the boxed-result object form and the default-body synthesis —
-    // 350.64 on its union). The composite over all the movers measured
-    // 369.45 on the batch's union tree, and the merged tree lands the
-    // lane's fully un-shadowed trait-system and inline-collection bodies
-    // beside master's const-generic, devirtualization and real-time
-    // additions at once — measures 388.27; 392 records it. The batch the
-    // unrun browser leg carried since (the LSP surface, the coverage and
-    // hygiene closures) measured 395.93 on master's own tree, and this
-    // lane's type-registry surface joins on top (+0.30 — registerLinkTypes
-    // beside the link's prune and the registry constants; 396.23 measured
-    // on the union); 400 records that composite. Item 130's packed-layout
-    // lane joins on top — the half-float conversions' inline expansions,
-    // the packed field/layout laws, the zero-copy views' lowering and the
-    // half-array runtime bodies and window entries — and the union
-    // measures 405.14; the formatter's postfix paren law joins after
-    // that (the folded negative literal's parentheses at the six postfix
-    // sites — the seeded fuzz's gen-1613 family) and the union measures
-    // 410.72 on master's tree. Item 108's rho_midi replay group joins the
-    // compiler's host-binding surface beside the other recorded groups
-    // (it measured 401.06 over the 400 base on this lane's pre-merge
-    // tree), and master's const-prop layered-sharing pass joins beside
-    // them (the optsurvey finding 2 lane) — the union measured 412.96
-    // there; lane-tsrho85's extern-handles boundary joins on top (the
-    // checker's extern-class bodies and the release-door lowering,
-    // landed on master after its last re-measure) — the union measures
-    // 418.08; 420 records it; the wave gate re-measures.
+    // guards. The bundle's surface today: the host groups' replay engines
+    // (webcodecs, webgl, the webgpu binding), the checker's folder and the
+    // pool's lowering and emit passes, the allow-leaks capability record,
+    // the memory statistics' runtime bodies and getters, the process and
+    // env host groups, the overflow opt-in, the trap record plumbing, the
+    // synthesized Eq/Cmp/Clone walks, the defer walk, the optional-externs
+    // table and the float-fit checker, the untyped-closure inference walk
+    // (checker/closure-infer.ts), the raw-strings lexer/parser surface,
+    // the associated-types checker fragment (checker/assoc.ts), the
+    // char-access emitter side (the side-index build/consult bodies, the
+    // byte surface's runtime functions and their trap staging, the literal
+    // pool's build-time index and the drop walk's release branch), the
+    // generic-methods surface (checker/genmethods.ts), the comptime
+    // evaluator (checker/comptime.ts), the link section's compiler-side
+    // surface, the trait-system's four pieces, the const-generic,
+    // devirtualization and real-time additions, the LSP surface and the
+    // coverage and hygiene closures, the type-registry surface
+    // (registerLinkTypes), the packed-layout family (the half-float
+    // conversions' inline expansions, the packed field/layout laws, the
+    // zero-copy views' lowering, the half-array runtime bodies and window
+    // entries), the formatter's postfix paren law, the rho_midi replay
+    // group in the host-binding surface, the const-prop layered-sharing
+    // pass and the extern-handles boundary's checker bodies and
+    // release-door lowering. The union measures 418.08; 420 records it.
     assert.ok(gzipKb("compiler") < 420, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
@@ -4214,23 +4051,11 @@ describe("website in a real browser", () => {
       );
       assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
       // Kind headers and entries rendered from the markdown source. The
-      // std/test free-function deprecation opened a second Unreleased
-      // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
-      // deprecation law) after the first Fixed, and the zh twins' removal
-      // opened an Unreleased Removed section after it. The float-fit law's
-      // landing opened a leading Unreleased Changed section, and the
-      // lane-entry-first convention the landings follow kept opening
-      // Added+Changed pairs around it; fixedarr67's Added-lead restructure
-      // finally moved the Unreleased Added section over the Changed lead,
-      // so the list now opens on Added before Changed.
-      // landing had opened a leading Unreleased Changed section for a
-      // window (the language change rides above the additions), and the
-      // later landings restored the Added head (the added-entries-first
-      // convention the CHANGELOG's Added-head merges kept — the Unreleased
-      // head opens on Added again; this leg rides the Chrome-needing file
-      // and went unrun across those landings, so the pin healed here
-      // naming the movers — the Unreleased sections now read Added,
-      // Changed, Added, Changed, Added, Changed).
+      // changelog's Added-entries-first convention (the CHANGELOG's
+      // Added-head merges keep it, per spec/versions.md's deprecation law)
+      // heads each Unreleased section: the Unreleased sections read Added,
+      // Changed, Added, Changed, Added, Changed, with the Deprecated,
+      // Removed and Known limitations sections following.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );

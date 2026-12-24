@@ -1620,6 +1620,7 @@ export interface Checker {
   collectExternTypeSignature(decl: ExternTypeDecl, nextOrdinal: (mangled: string) => number): void;
   // The builtin dynamic surface, declared for the mixin composition.
   checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType;
+  mintDynamicLoopDoors(span: Span): void;
   collectFnSignatures(module: Module): void;
   collectConsts(module: Module): void;
   runComptimeEvals(): void;

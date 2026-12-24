@@ -106,7 +106,8 @@ return class extends Base {
         type.kind === "array" ||
         type.kind === "map" ||
         type.kind === "set" ||
-        type.kind === "bytes")
+        type.kind === "bytes" ||
+        (type.kind === "handle" && type.def.dynamic === true))
     ) {
       if (type.kind === "struct" || type.kind === "enum") {
         sig = this.instantiateGenericTraitMethod(type, "show", span, "Show");
@@ -137,8 +138,11 @@ return class extends Base {
     if (type.kind === "dyn") return type.traitName === "Show";
     if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
     // An opaque handle prints no tree: the id is the host's, not
-    // the value's face — the print gates refuse and name Show.
-    if (type.kind === "handle") return false;
+    // the value's face — the print gates refuse and name Show. The ONE
+    // exception is the builtin `dynamic`: its Show face is the
+    // value's JSON form (the `json()` door's spelling), so a dynamic
+    // prints where every declared handle stays refused.
+    if (type.kind === "handle") return type.def.dynamic === true;
     if (type.kind === "bytes") return true; // the hex printer needs no condition
     if (type.kind === "array") return this.canShow(type.elem, visiting);
     if (type.kind === "map") return this.canShow(type.key, visiting) && this.canShow(type.val, visiting);
@@ -190,7 +194,8 @@ return class extends Base {
       type.kind !== "array" &&
       type.kind !== "map" &&
       type.kind !== "set" &&
-      type.kind !== "bytes"
+      type.kind !== "bytes" &&
+      !(type.kind === "handle" && type.def.dynamic === true)
     ) {
       return undefined;
     }
@@ -426,11 +431,42 @@ return class extends Base {
     };
   }
 
+  /**
+   * The dynamic printer: one door call — the value's JSON form
+   * is exactly what `json()` answers, so the printer is the thinnest body
+   * the machinery synthesizes. The body is ordinary checked rho: the tail
+   * call resolves through the dynamic surface and mints the door import
+   * the first print site needs. The spelling's edges live host-side (the
+   * declined values' bounded typeof form, the cycle's uncaptured
+   * TypeError) — the printer sees one string or the raise.
+   */
+  buildDynamicShowDecl(selfType: RhoType): FnDecl {
+    const z = showZeroSpan();
+    const call: Expr = {
+      kind: "CallExpr",
+      callee: { kind: "FieldExpr", object: { kind: "IdentExpr", name: "self", span: z }, field: "json", fieldSpan: z, span: z },
+      args: [],
+      span: z,
+    };
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name: "dynamic__show",
+      nameSpan: z,
+      params: [this.showSelfParam(selfType)],
+      returnType: { kind: "NamedType", name: "string", typeArgs: [], span: z },
+      body: { kind: "BlockExpr", stmts: [], tail: call, span: z },
+      span: z,
+    };
+  }
+
   /** The synthesized printer declaration for one struct or enum type. */
   buildShowDecl(type: RhoType): FnDecl | undefined {
     switch (type.kind) {
       case "enum":
         return this.buildEnumShowDecl(type);
+      case "handle":
+        return type.def.dynamic === true ? this.buildDynamicShowDecl(type) : undefined;
       case "struct": {
         if (type.def.fixArray !== undefined) {
           return this.buildFixArrayShowDecl(type as FixArrayType);
