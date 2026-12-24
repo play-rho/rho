@@ -395,10 +395,12 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
   };
   // The readiness ledger: one flag per worker, flipped by the readiness
   // message the body posts after its instantiation. A failure that lands
-  // before the flag (the script's own error, an instantiation throw, a
-  // missing entry) rejects `ready` with it — a caller awaiting `ready`
-  // learns the pool cannot run rather than hanging; a failure AFTER the
-  // flag is the entry's own verdict and rides `joined`.
+  // before the flag — the script's own error event, or the body's own
+  // failure verdict (an instantiation throw, a missing entry) — rejects
+  // `ready` with its recorded reason and still lands the verdict in
+  // `joined`: a caller awaiting `ready` learns the pool cannot run rather
+  // than hanging, and the joined tally stays complete. A failure AFTER
+  // the flag is the entry's own verdict and rides `joined` alone.
   const readied: boolean[] = new Array(workers).fill(false);
   let readyResolve: (() => void) | undefined;
   let readyReject: ((reason: Error) => void) | undefined;
@@ -427,6 +429,13 @@ export function spawnRhoWorkerPool(options: RhoWorkerPoolOptions): RhoWorkerPool
         markReady(message.id);
         return;
       }
+      // A failure verdict that lands before its worker's readiness flag is
+      // a start failure (an instantiation throw, a missing entry): it
+      // rejects `ready` with the recorded reason AND lands the verdict in
+      // `joined`. After the flag it is the entry's own verdict and rides
+      // `joined` alone — failReady is a no-op once the flag is up or the
+      // readiness rejection is already spent.
+      if (message.ok === false) failReady(message);
       settle(message);
     };
     worker.onerror = (event) => {
