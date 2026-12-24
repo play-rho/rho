@@ -1,13 +1,13 @@
-# opcode coverage: what the emitter writes now (item 96)
+# opcode coverage: what the emitter writes now
 
-The emitter's instruction vocabulary against the engines' offer, after
-item 96's landed shapes, with each family's state and the remainder's
+The emitter's instruction vocabulary against the engines' offer, with each
+family's state and the remainder's
 floor. The A/B record is `lab/results/opcodes.json`; the emit pins are
 `packages/compiler/test/instruction-coverage.test.ts` (bytes and runs),
 the scan pin re-record (`scan.test.ts`), and the atomic surface's driver
 (`std/tests/atomic_api.rho` through `tools/threads.test.mjs`).
 
-## Landed
+## The families
 
 - **Signed narrow reductions** — `i32.extend8_s`/`i32.extend16_s`
   (0xC0/0xC1), one instruction where `const N; shl; const N; shr_s`
@@ -60,11 +60,11 @@ the scan pin re-record (`scan.test.ts`), and the atomic surface's driver
   unwritten) and `memory.atomic.wait64` (0x02) as `pollI64`/
   `AtomicI64.poll`, so the wide cell parks on the i64 word itself.
 
-## The SIMD families (landed, the item's second half)
+## The SIMD families
 
 The std/simd families — `f64x2`, `i16x8`, `i8x16`, `i64x2`, the
 compare family, `bitselect`, the convert/trunc_sat/rounding families,
-the extended loads, and `i32x4.dot_i16x8_s` — are landed end to end:
+the extended loads, and `i32x4.dot_i16x8_s` — are written end to end:
 one intrinsic name per op through `checker/surfaces.ts`'s method
 tables (~120 names), the lowering's shape dispatch over
 `SIMD_V128_METHODS` (bin/shift/un/extract/replace/select/shuffle), the
@@ -81,9 +81,9 @@ The auto-vectorizer widened where the loop's lane types say so:
 `Array[f64]` element loops map onto the `f64x2` windows (stride 2),
 `Array[i64]` loops onto the `i64x2` windows, and the Bytes wrap ops
 carry their exact `i8x16` lane map (the scalar byte op wraps at 8
-bits, and so does `i8x16.add/sub` per lane) for the day item 99's
-push-built length tracking lands — the Bytes candidates still refuse
-on that law, which is the widened pin's stated reason. The widened
+bits, and so does `i8x16.add/sub` per lane); the Bytes candidates still
+refuse on the push-built length law, which is the widened pin's stated
+reason. The widened
 ops' remainder (the lane-simd96 landing): the shifts — scalar `<<`/
 `>>` over i32 windows ride the `i32x4` shifts and over i64 windows
 the `i64x2` shifts, for a constant or a write-once-local count (the
@@ -100,9 +100,8 @@ and the rewrite stored unmasked words until this law) refuses, pinned
 with the run the masked twin answers (60000 + 10000 stays 4464); and
 a shift count that is the counter or any per-iteration operand
 refuses (no varying-lane shape). The scanned stretch also admits
-`rho_array_get8f` now — its set twin was listed and its get twin was
-not, and the missing call silently kept every later candidate in the
-function scalar. The widened ops' A/B is
+`rho_array_get8f` — the stretch's law is completeness: a missing get or
+set twin silently keeps every later candidate in the function scalar. The widened ops' A/B is
 `lab/results/vec-widened.json` (harness `lab/vec-widened-ab.mjs`, the
 era-free vec-autovec shape: the len-bound spelling fires, the
 const-bound twin refuses, stdout bit-equality on V8 and wasmtime,
@@ -114,7 +113,7 @@ argument's the high); the extended loads widen an 8-byte window into
 the wide lanes (loads only — the proposal has no extended stores); the
 dot pairs the i16 products and sums adjacent pairs into i32 lanes.
 
-Wide arithmetic (`i64.mul_wide_s`) stays deferred, now with its record:
+Wide arithmetic (`i64.mul_wide_s`) stays deferred, with its record:
 `lab/results/wide-arithmetic.json` (harness
 `lab/wide-arithmetic-probe.mjs`) measured the engine census — no tier in
 `features.ts`, Node's V8 refusing every candidate `0xFC` subopcode at

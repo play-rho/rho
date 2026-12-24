@@ -1,27 +1,27 @@
-# fir's scheduling probe: the hand-scheduled tap loop answers no-go (todo 97)
+# fir's scheduling probe: the hand-scheduled tap loop answers no-go
 
-Item 97's mandated probe before any pass: the fir tap loop — fully unrolled
+The mandated probe before any scheduling pass: the fir tap loop — fully unrolled
 by the constant-trip unroll into 32 straight-line tap groups inside the
 sample-loop body — is hand-scheduled the way the pass would schedule it, at
 five depths, and the wall is measured. The verdict is **NO-GO**: the
 emitted instruction order is wall-neutral on every engine and every tier
-the item names, including V8's baseline tier with tier-up disabled, and the
+the pass names, including V8's baseline tier with tier-up disabled, and the
 only measurable scheduling effect is the parking cost a real pass would
-pay. Item 97 closes on this record.
+pay. The question closes on this record.
 
 ## The hand schedule
 
 `lab/sched/run.mjs` compiles `lab/kernels/fir.rho`, finds the tap stream
 (the 32 groups of `[const, get, const, get, mul, add, storeLocal acc]`
 inside the sample loop's while body — the emitted instruction list after
-the whole pipeline), and reorders it exactly as the item's pass would: each
+the whole pipeline), and reorders it exactly as the pass would: each
 tap's two element loads (pure `rho_array_get_unchecked_b` sites on hoisted
 walker pointers, `addrNoIdx`, no store anywhere in the stream) move D tap
 groups ahead of their `mul`/`add` consumers, D in {2, 4, 8, 16, 31}. The
 acc chain's op order is untouched, so the checksum is pinned bit-identical
 by construction and asserted identical at runtime: every variant prints
 `checksum 4483884111405158`, the committed golden. The transform refuses
-shapes outside the item's laws (a store in a moved group would breach the
+shapes outside the pass's laws (a store in a moved group would breach the
 memory law, a trapping binop the trap-parity law) — fir's stream trips
 neither.
 
@@ -65,9 +65,9 @@ agrees with V8's — no sustained win at any depth, and the deep parkings
 because Cranelift faithfully executes the +12-bytes-per-pair set/get
 traffic the parking costs.
 
-**Provenance across the lane's master merge.** The committed records were
-taken at this lane's pre-merge build; the master merge (which brought item
-100's numeric levers) compiles fir to byte-identical modules — the
+**Provenance across the master merge.** The committed records were
+taken at the pre-merge build; the merge (which brought the numeric
+levers) compiles fir to byte-identical modules — the
 post-merge smoke run reproduces the same base bytes (7,753), the same
 per-variant deltas and the same golden checksum, so the records describe
 the merged tree's fir exactly. Post-merge re-runs under the day's deeper
@@ -89,7 +89,7 @@ fir's wall, so the lever targets the dominant share and moves it by 0.0%.
 The gap note's finding ("the remaining tap gap is a codegen-scheduling
 problem", `fir-tap-loop-gap.md:129-134`) was written against the
 pre-fusion compiler: a 19-op body against Rust's 15.5-op one. The
-acc-chain fusion and the walker sharing landed since — the same note's
+acc-chain fusion and the walker sharing are in — the same note's
 re-landing section — and the 2026-12-19 baseline has fir at rho ÷ Rust
 0.60. What the probe adds is the mechanism: the tap loop's body after
 today's pipeline is 224 straight-line instructions with 64 loads that are

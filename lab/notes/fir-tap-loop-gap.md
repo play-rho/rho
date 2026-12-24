@@ -46,14 +46,11 @@ Net emitted shape for the tap loop's group body: 38 ops / 2 taps (was 46):
 condition 5, two taps x 10 (load cs, load xs, mul, get acc, add, set acc),
 counter 4, TWO walker bumps 8, br 1. Module bytes 4953 -> 4875.
 
-## Two reverted transforms — re-landed (2026-12-19)
+## Two transforms on the current pass architecture
 
-The first cut with all four transforms measured 128.5 KB of compiler.js
-gzip, and the site's bundle was pinned below 128 KB at the time, so the
-two smallest transforms came back out to get under that pin. The revert
-reason is retired: module size is not a goal, so both transforms below
-are re-landed on the current pass architecture (the const-at-use reader
-index and the frozen-copy law's strength resolve landed since), with the
+Module size is not a goal, so both transforms below ride
+the current pass architecture (the const-at-use reader
+index and the frozen-copy law's strength resolve included), with the
 unsound-shape laws encoded in the plan scan itself.
 
 1. **Accumulator-chain fusion** (skipStore + producer-less skipGet pairs):
@@ -133,8 +130,9 @@ an instruction-count one. The cheap wins are spent; the next fir lever is
 compiler scheduling quality (or an f32 element slot, which changes the
 representation, not the chain).
 
-**Postscript (2026-12-23, todo 97's probe):** the scheduling lever above
-was measured and answered no-go — the acc-chain fusion and walker sharing
+**The scheduling answer:** the lever above
+measures no-go (`lab/notes/fir-scheduling-probe.md`) — the acc-chain fusion
+and walker sharing
 of this note's re-landing had already spent it (fir's rho ÷ Rust is 0.60
 in the 2026-12-19 baseline), and the hand-scheduled tap loop
 (`lab/notes/fir-scheduling-probe.md`) holds ratio 1.000 at every scheduling
