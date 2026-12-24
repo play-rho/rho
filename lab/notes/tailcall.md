@@ -1,7 +1,7 @@
-# Tail calls to the engine: the `tail-call` tier's codegen (todo 20)
+# Tail calls to the engine: the `tail-call` tier's codegen
 
-Todo item 20's Codegen row — "`return_call` where the engine has tail
-calls (the emitter emits none today)". What the row actually needed turned
+The lever: "`return_call` where the engine has tail
+calls (the emitter emits none today)". What the lever actually needed turned
 out to be narrower than it reads, because the pipeline already carries a
 complete LOOP rewrite for the qualifying shapes: the tail-recursion pass
 (`tailrec.ts`) turns self tail recursion into one `while` and qualified
@@ -18,8 +18,8 @@ mutual components into the hidden `$tco` trampoline (both documented in
 - anything through FUNCTION VALUES (`call` is the pass's only edge;
   dispatches are invisible to it) — trampolines, state machines.
 
-This landing gives those shapes the engine's answer: the `tail-call`
-tier moves out of the reserved list into an opt-in codegen tier, and a
+The tier gives those shapes the engine's answer: `tail-call`
+is an opt-in codegen tier (out of the reserved list), and a
 build that declares it lets the emitter replace the RC pass's adjacent
 `call` + `return` pair with the proposal's `return_call`. The off build
 is byte-identical to the pre-tier emitter (proven, below); the recorded
@@ -107,7 +107,7 @@ every return path pops exactly the entry pushed for it.
 and `return_call_indirect` (0x13: a type index and a table byte) — the
 tier's vocabulary, pinned by the same structural checksum as the rest.
 
-## The wall (what this landing refuses, honestly)
+## The wall (what the tier refuses, honestly)
 
 Every lowered INDIRECT dispatch holds at least one owned reference alive
 at the tail:
@@ -126,8 +126,8 @@ pair is adjacent — which is why the fn-value cycle's bytes DIFFER across
 the gate while its depth wall stands. Lifting the wall needs an
 rc-insert-level tail law (move the frame-end releases of a marked tail
 ahead of the dispatch, provable from the same ownership state rc-insert
-already computes) — its own proposal, its own lane. The indirect
-machinery otherwise stays out of this landing: no lowered shape reaches
+already computes) — its own proposal, its own work. The indirect
+machinery otherwise stays out of the tier: no lowered shape reaches
 `return_call_indirect` today, so the emitter carries only the direct
 form, and the scanner keeps the proposal's opcode decodable.
 
@@ -141,7 +141,7 @@ form, and the scanner keeps the proposal's opcode decodable.
   floor — what a programmer writes today), the QUALIFIED cycle (the
   trampoline loop; identical bytes on both sides of the gate, so no era
   A/B exists for it), and the DISQUALIFIED cycle under the tier (the
-  shape only this landing can carry at depth) — min-of-8 with a
+  shape only the tier can carry at depth) — min-of-8 with a
   calibration kernel per round and a churn re-check;
 - the off-build era identity: five program shapes hex-compared against a
   master-era compiler built at a detached worktree — **all byte-identical**

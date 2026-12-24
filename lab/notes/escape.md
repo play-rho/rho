@@ -1,9 +1,9 @@
-# Escape promotion: the stack-allocation half of item 20's Allocation-and-RC row, landed
+# Escape promotion: the stack-allocation half of the Allocation-and-RC row
 
-The prototype lane's note (`lab/notes/escape-analysis.md`) carried two halves:
-the borrow-sandwich pass (landed, `rcborrow.ts`) and a design for stack
-allocation named as shadow-stack hooks in the emitter. This lane landed the
-stack-allocation half by a different, strictly narrower route: **scalar
+The prototype note (`lab/notes/escape-analysis.md`) carried two halves:
+the borrow-sandwich pass (`rcborrow.ts`) and a design for stack
+allocation named as shadow-stack hooks in the emitter. The
+stack-allocation half rides a different, strictly narrower route: **scalar
 replacement** — the escape analysis qualifies non-escaping struct locals and
 the rewrite dissolves the constructor into plain frame slots, so there is no
 shadow stack pointer, no memory-map band, no boxed-layout duality, no emitter
@@ -13,7 +13,7 @@ ordinary locals; the shadow-stack design stays the widening path for the
 shapes scalar replacement cannot express (boxed enums, structs whose address
 a future feature might need).
 
-## What landed
+## The pass
 
 `packages/compiler/src/escape.ts` — `promoteNonEscapingStructs`, wired in
 `index.ts` after the loop rewrites and immediately before `insertRc`. The
@@ -44,57 +44,57 @@ another object), a closure capture, a whole-struct copy (`let q = p`), a
 mut-method receiver (a plain `borrow` loadLocal) or a borrowed field read
 through the struct (`s.inner.bump()`), a branch-select merge carrier read.
 
-## The positional mirror (the bug the fast suite caught)
+## The positional mirror
 
-The first working draft had a real soundness hole, caught by the fast suite
-(`struct-update.rho` failed the balance verifier with `slot '$esc.name' is
-duplicated after being consumed`). The inliner rewrites an inlined callee's
+The inliner rewrites an inlined callee's
 `return structValue` into a store into a carrier whose allocation sits
 INSIDE the synthesized `blockScope` while the carrier's own declaration sits
-before it. The draft declared the field slots at the allocation, so rc-insert
-homed them in the block's frame and dropped them at its end — before the
-outer reads the carrier served. The landed law is the **positional mirror**:
+before it. Slots declared at the allocation get homed by rc-insert in the
+block's frame and dropped at its end — before the
+outer reads the carrier served — the failure the balance verifier names
+(`slot '$esc.name' is duplicated after being consumed`,
+`struct-update.rho`'s shape). The law is the **positional mirror**:
 every value-carrying mention of the binding (pairing writes AND bare
 deferred declarations) is replaced at the exact same instruction position by
 the matching slot mention, so rc-insert homes the slots in exactly the frame
 the binding lived in and every drop lands where the object's own `rho_drop`
 would have. A refused candidate leaves no trace: the slot locals are appended
 only for survivors (the weak byte-identity pin stays byte-exact, which is
-what caught the orphan-local version of the same mistake during development).
+what catches an orphan-local slip).
 
-## The multi-write carrier (the tex driver's catch)
+## The multi-write carrier
 
-The read-temp model assumed a temp is written once, but the lowerer reuses
+The read-temp model cannot assume a temp is written once: the lowerer reuses
 an if-expression's result slot across arms (`loadLocal 6 <- armValue` down
 the nested match arms — the pattern the tex driver's `contrib` function
-exercises heavily). The first vetting draft indexed each temp to the LAST
-candidate that claimed it, so four of five arm constructors dodged vetting
-and one survived into the rewrite with its carrier write deleted around it —
-the self-check threw (`surviving mention of read temp 6 ... (return)`) and
-the fast suite's std/tex leg caught it. The landed law: a temp may be
+exercises heavily). Vetting that indexes each temp to the LAST
+candidate that claimed it lets an arm constructor survive into the rewrite
+with its carrier write deleted around it —
+the self-check throws (`surviving mention of read temp 6 ... (return)`).
+The law: a temp may be
 claimed by several candidates, a bad mention refuses every claimant, and a
 temp with more than one write refuses all of them — reading a binding into
 a multi-write carrier is a whole-value move the slot shape cannot express
 (the same widening-path shape as `let q = p`). Pinned by the match-select
 refusal in escape.test.ts.
 
-## The scaling fix (the compile-speed leg's catch)
+## The scaling shape
 
-The first linear-enough draft walked the function's body once PER candidate
-(mention collection, read-temp vetting, the self-check) — fine for kernels,
-catastrophic for the inlined many-construction caller the compile-speed leg
+A per-candidate body walk (mention collection, read-temp vetting, the
+self-check) is fine for kernels and catastrophic for the inlined
+many-construction caller the compile-speed leg
 compiles: 2000 six-line functions inline into one `main` carrying ~4000
-constructor pairings, and the draft compiled it 19x slower than master
-(0.57 s -> 10.8 s). The landed pass indexes candidates by local index
+constructor pairings, and a per-candidate walk compiles it 19x slower than
+the indexed shape (0.57 s -> 10.8 s). The pass indexes candidates by local index
 (`mentionedLocals` enumerates each instruction's mentioned locals once, the
 walks look them up in candidate maps) and measures linear: 39/53/100 ms at
 1000/2000/4000 functions, and the committed record's `compile_speed` block
-answers x0.983 of master whole-compile on that shape — parity, under
+answers x0.983 of the era twin's whole-compile on that shape — parity, under
 load-70+ (the era runs interleave, so the ratio is same-load). The same
 shape is the compiler suite's compile-scaling cadence pins, which stay
 green (the load-red rounds they suffered in one chain run were proven
-machine noise by the same A/B: master's own compile of the fixture swings
-4.9-13.6 s under the identical load).
+machine noise by the same A/B: the era twin's own compile of the fixture
+swings 4.9-13.6 s under the identical load).
 
 ## The measurement
 
@@ -120,7 +120,7 @@ machine noise by the same A/B: master's own compile of the fixture swings
   prototype's honest +9.3% regression, whose mechanism analysis named the
   remaining alloc/drop cycle as the cost — loses that cycle entirely.
 
-## The widening path (for a future lane)
+## The widening path
 
 1. **Boxed enums** (`allocEnum`): a tag slot plus per-variant payload slots
    re-rides the same law; the extra work is reproducing the packed type word

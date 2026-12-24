@@ -1,21 +1,20 @@
-# Function references: the probe, the verdict, the landed static-closure lever
+# Function references: the probe, the verdict, the static-closure lever
 
-Todo item 20's codegen row names two levers: "typed function references
+Two levers: "typed function references
 instead of integer table indices" and "non-capturing closures as plain
-function references". This lane probed both on the repo's two engines,
-recorded the verdicts fresh, landed the one lever the engines carry today —
-the static immortal closure pool behind `[build].static-closures` — and
-left the typed-references representation staged, with the measured ceiling
-that decides when to land it.
+function references". The probes cover both on the repo's two engines;
+the static immortal closure pool behind `[build].static-closures` is the
+lever the engines carry today, and the typed-references representation
+stays staged, with the measured ceiling that decides when to land it.
 
 Records: `lab/results/funcref-probe.json` (the fresh engine matrix), the
-prior lane's A/B (`lab/results/funcref-node.json`,
+typed-references A/B (`lab/results/funcref-node.json`,
 `lab/results/funcref-wasmtime.json`, harness `lab/funcref-ab.mjs`), and
-this lane's lever measurement (`lab/results/static-closures-ab.json`,
+the lever measurement (`lab/results/static-closures-ab.json`,
 harness `lab/static-closures-ab.mjs`). Compiler tests:
 `packages/compiler/test/static-closures.test.ts`.
 
-## The probe verdicts (fresh, 2026-12-21)
+## The probe verdicts
 
 One hand-assembled module per representation shape, validated and run on
 plain node (no flag), plain `wasmtime run`, and wasmtime under the proposal
@@ -57,7 +56,7 @@ Two independent reasons, both measured:
    riding typed references cannot ship in the default emitter; it would be
    a feature tier (`features.ts` records the name, hosts probe and refuse
    by name) that V8-only hosts could spell.
-2. **The tier's measured value on V8 does not carry it.** The prior lane's
+2. **The tier's measured value on V8 does not carry it.** The
    byte-level rewrite of real compiled modules into the typed-table flavor
    (`lab/notes/typed-funcrefs.md`) measured ARG +11% (the extra
    `table.get` bounds check costs what the removed signature check saved),
@@ -74,7 +73,7 @@ Re-land rung two when plain `wasmtime run` takes the GC-struct shape (the
 probe above is the watch: `gc_struct` flips to accepted-by-default). Until
 then the honest ceiling stays recorded: C − A = 0.40 ns/dispatch on V8.
 
-## What landed instead: the static immortal closure pool
+## The lever the engines carry: the static immortal closure pool
 
 The non-capturing half of the lever does not need ANY proposal. A
 non-capturing closure's 16-byte heap object carries no per-instance state —
@@ -114,7 +113,7 @@ lever.
 ## What it measured
 
 `lab/results/static-closures-ab.json` (min-of-25 interleaved rounds over
-four legs — lane off/on and master-era off/on, so the off columns are the
+four legs — the lever off/on and the master-era off/on, so the off columns are the
 era-neutral yardstick and the on columns isolate the fold; 8-round churn
 guards green; the two eras' off builds byte-identical per kernel):
 
