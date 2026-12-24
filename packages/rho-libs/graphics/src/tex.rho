@@ -24,9 +24,11 @@
 ///
 /// THE MEASURE. Everything the engine touches is an integer count of
 /// scaled points (1 pt = 65536 sp), TeX's own quantization: a width
-/// crosses once through `spOf` (round-half-up) and stays an exact
-/// integer, so badness, demerits and the pinned positions are stable
-/// run for run. The public geometry answers f64 points.
+/// crosses once through `spOf` (or `spOfUnits`, font units included in
+/// the same multiply) — round-half-up, stated once in `roundSp` — and
+/// stays an exact integer, so badness, demerits and the pinned positions
+/// are stable run for run. The public geometry crosses back through
+/// `ptOf`, the quantum's exact inverse view, and answers f64 points.
 ///
 /// THE BREAKS. The Knuth-Plass dynamic program, implemented faithfully:
 /// badness is tex.web's integer function (r = excess*297/avail,
@@ -182,16 +184,35 @@ pub fn spPerPt() -> i64 {
   65536
 }
 
-/// Points to scaled points, round-half-up — the one quantization a width
-/// crosses on its way into the engine.
-pub fn spOf(pts: f64) -> i64 {
-  let v = pts * spPerPt() as f64;
+// The quantization law, stated once (THE MEASURE): a value entering the
+// engine crosses the pt -> sp boundary exactly once, round-half-up at the
+// scaled-point boundary (a half-quantum remainder rounds up, so a
+// negative value rounds toward positive infinity on the tie).
+// `spOf` converts points; `spOfUnits` folds the font-units division into
+// the same single multiply so its crossing rounds once too — neither
+// composes the other, because two crossings would quantize twice.
+fn roundSp(v: f64) -> i64 {
   let fl = v.floor();
   if v - fl >= 0.5 {
     fl as i64 + 1
   } else {
     fl as i64
   }
+}
+
+/// Points to scaled points, round-half-up — the one quantization a width
+/// crosses on its way into the engine. The exact inverse view is `ptOf`.
+pub fn spOf(pts: f64) -> i64 {
+  roundSp(pts * spPerPt() as f64)
+}
+
+/// Scaled points back to points — `spOf`'s inverse view of the one
+/// quantum: the integer divided by the quantum, exact, no rounding. The
+/// engine computes in scaled points and every published geometry
+/// (`Laid`'s widths, positions, depths and heights) crosses back through
+/// this one spelling.
+pub fn ptOf(sp: i64) -> f64 {
+  sp as f64 / spPerPt() as f64
 }
 
 fn f64abs(v: f64) -> f64 {
@@ -240,16 +261,14 @@ struct TexFont {
   cd: Array[i64],
 }
 
-// Font units to scaled points at this face and size (round-half-up; THE
-// MEASURE's one rounding, applied uniformly).
-fn scaledBy(sizePts: f64, upem: i32, units: f64) -> i64 {
-  let v = units * sizePts * spPerPt() as f64 / upem as f64;
-  let fl = v.floor();
-  if v - fl >= 0.5 {
-    fl as i64 + 1
-  } else {
-    fl as i64
-  }
+/// Font units to scaled points at one face size (`sizePts` points, the
+/// face's `upem` units per em): the division folds into the same single
+/// multiply `spOf` quantizes, so the crossing is one round-half-up
+/// (`roundSp`'s law), never two. The conversion a caller composing raw
+/// node runs uses to carry a face's own `advance`/`kern` numbers into
+/// the engine.
+pub fn spOfUnits(sizePts: f64, upem: i32, units: f64) -> i64 {
+  roundSp(units * sizePts * spPerPt() as f64 / upem as f64)
 }
 
 // The first ASCII slot (space) and the cache index of a codepoint (-1
@@ -297,7 +316,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   // space/3 (cmr10's proportions, THE ASSEMBLY).
   let spaceUnits = font.advance(face, 32);
   let spaceW = if spaceUnits > 0.0 {
-    scaledBy(sizePts, face.unitsPerEm, spaceUnits)
+    spOfUnits(sizePts, face.unitsPerEm, spaceUnits)
   } else {
     emSp / 3
   };
@@ -309,7 +328,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   while cp < asciiBase() + asciiCount() {
     let wUnits = font.advance(face, cp);
     let wSp: i64 = if wUnits > 0.0 {
-      scaledBy(sizePts, face.unitsPerEm, wUnits)
+      spOfUnits(sizePts, face.unitsPerEm, wUnits)
     } else {
       0
     };
@@ -348,12 +367,12 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
       },
     }
     let hSp: i64 = if top > 0.0 {
-      scaledBy(sizePts, face.unitsPerEm, top)
+      spOfUnits(sizePts, face.unitsPerEm, top)
     } else {
       0
     };
     let dSp: i64 = if bot < 0.0 {
-      scaledBy(sizePts, face.unitsPerEm, 0.0 - bot)
+      spOfUnits(sizePts, face.unitsPerEm, 0.0 - bot)
     } else {
       0
     };
@@ -375,7 +394,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
       spaceShrink: spaceW / 3,
       extraSpace: spaceW / 3,
       hyphenW: if hyphenUnits > 0.0 {
-        scaledBy(sizePts, face.unitsPerEm, hyphenUnits)
+        spOfUnits(sizePts, face.unitsPerEm, hyphenUnits)
       } else {
         0
       },
@@ -660,7 +679,7 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
       let nk = cs[i] as i32;
       let kUnits = font.kern(f.face, c, nk);
       if kUnits != 0.0 {
-        let amt = scaledBy(f.sizePts, f.upem, kUnits);
+        let amt = spOfUnits(f.sizePts, f.upem, kUnits);
         if amt != 0 {
           pushNode(nodes, ndKern(), amt, 0, 0, 0, 0, 0);
         }
@@ -1060,13 +1079,9 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     let mut s2: i64 = 0;
     let mut s3: i64 = 0;
     let mut k: i64 = 0;
-    let mut i = start;
-    if start > 0 {
-      // The previous line's breaking node is no line's content: a glue
-      // or kern or penalty vanishes, a disc's post starts this line
-      // (the post is empty — THE MODEL's disc law).
-      i = start + 1;
-    }
+    // The window law (windowStart): the previous line's breaking node is
+    // no line's content, so this line's walk starts past it.
+    let mut i = windowStart(start);
     while i < step {
       // A disc mid-line contributes its replacement; the end disc's
       // replacement is replaced by its pre (already counted above).
@@ -1186,7 +1201,7 @@ fn newLaid(measureSp: i64, total: i64) -> Laid {
     linePage: Array.new(),
     lineY: Array.new(),
     lineDepth: Array.new(),
-    width: measureSp as f64 / spPerPt() as f64,
+    width: ptOf(measureSp),
     height: 0.0,
     totalDemerits: total,
   }
@@ -1205,21 +1220,41 @@ fn interline(leading: i64, prevDepth: i64, height: i64) -> i64 {
   }
 }
 
+// The line-content window's first node — the breaks' offset law, stated
+// once: a break sits ON its node index (`Breaks.at`) and the breaking
+// node belongs to no line. The glue or kern a line breaks at vanishes
+// (TeX's law: the space at a line break is the break), and a disc a line
+// breaks at contributes only its post (the empty part — THE MODEL's disc
+// law), so when a break precedes, the content walk starts one node past
+// it; the first line (start 0) starts at the run's head.
+fn windowStart(start: i32) -> i32 {
+  if start > 0 {
+    start + 1
+  } else {
+    start
+  }
+}
+
+// True when the line ending at `step` breaks at a disc — the line ends at
+// the hyphenation point and hangs the disc's pre (the hyphen character)
+// past its last content node. The `step > start` guard keeps a degenerate
+// empty window from reading past the run.
+fn hangsPre(nodes: Array[i64], start: i32, step: i32) -> bool {
+  step > start && fld(nodes, step, 0) == ndDisc()
+}
+
 // One line's content walk, measuring: the natural width, the four
 // stretch orders, the shrink, and the height/depth maxima. Content runs
-// from after the previous break node to before this one, the disc
-// boundary laws included (THE MODEL): a mid-line disc contributes its
-// replacement, a line ending at a disc hangs its pre (the hyphen) at
-// the end, a line starting after a disc begins with its post (the
-// empty part — THE MODEL's disc law).
+// from `windowStart(start)` to before `step`, the disc boundary laws
+// included (THE MODEL): a mid-line disc contributes its replacement, a
+// line ending at a disc hangs its pre (the hyphen) at the end, a line
+// starting after a disc begins with its post (the empty part — THE
+// MODEL's disc law).
 fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i64, i64) {
   let mut wk = walkZero();
   let mut hMax: i64 = 0;
   let mut dMax: i64 = 0;
-  let mut i = start;
-  if start > 0 {
-    i = start + 1;
-  }
+  let mut i = windowStart(start);
   while i < step {
     let kind = fld(nodes, i, 0);
     if kind == ndChar() {
@@ -1249,7 +1284,7 @@ fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i
     }
     i += 1;
   }
-  if step > start && fld(nodes, step, 0) == ndDisc() {
+  if hangsPre(nodes, start, step) {
     let hy = charBox(t.font, fld(nodes, step, 1) as i32);
     if hy.0 > 0 {
       wk = Walk { w: wk.w + hy.0, s0: wk.s0, s1: wk.s1, s2: wk.s2, s3: wk.s3, k: wk.k };
@@ -1337,16 +1372,13 @@ fn layoutLine(
     }
   }
   let mut pen: i64 = 0;
-  let mut i = start;
-  if start > 0 {
-    i = start + 1;
-  }
+  let mut i = windowStart(start);
   while i < step {
     let kind = fld(nodes, i, 0);
     let delta = glueDelta(nodes, i, r1, r2, r3, rk);
     if kind == ndChar() {
       out.cp.push(fld(nodes, i, 1) as i32);
-      out.x.push((pen + delta) as f64 / spPerPt() as f64);
+      out.x.push(ptOf(pen + delta));
       out.y.push(penY);
       pen += fld(nodes, i, 2) + delta;
     } else {
@@ -1368,11 +1400,11 @@ fn layoutLine(
     }
     i += 1;
   }
-  if step > start && fld(nodes, step, 0) == ndDisc() {
+  if hangsPre(nodes, start, step) {
     let hy = charBox(t.font, fld(nodes, step, 1) as i32);
     if hy.0 > 0 {
       out.cp.push(fld(nodes, step, 1) as i32);
-      out.x.push(pen as f64 / spPerPt() as f64);
+      out.x.push(ptOf(pen));
       out.y.push(penY);
       pen += hy.0;
     }
@@ -1383,7 +1415,7 @@ fn layoutLine(
   out.lineOver.push(over);
   out.linePage.push(page);
   out.lineY.push(penY);
-  out.lineDepth.push(dMax as f64 / spPerPt() as f64);
+  out.lineDepth.push(ptOf(dMax));
   (hMax, dMax)
 }
 
@@ -1419,7 +1451,7 @@ pub fn layout(t: Typeset, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] 
       b.dem[k],
       b.over[k],
       0,
-      realY as f64 / spPerPt() as f64,
+      ptOf(realY),
       out,
     );
     y = realY;
@@ -1432,7 +1464,7 @@ pub fn layout(t: Typeset, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] 
     first = false;
     k += 1;
   }
-  out.height = bottom as f64 / spPerPt() as f64;
+  out.height = ptOf(bottom);
   Result.Ok(out)
 }
 
@@ -1495,7 +1527,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
           b.dem[k],
           b.over[k],
           page,
-          yNew as f64 / spPerPt() as f64,
+          ptOf(yNew),
           out,
         );
         top = yNew;
@@ -1510,7 +1542,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
           b.dem[k],
           b.over[k],
           page,
-          yHere as f64 / spPerPt() as f64,
+          ptOf(yHere),
           out,
         );
         top = yHere;
