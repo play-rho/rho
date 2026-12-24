@@ -57,6 +57,7 @@ import {
   createParsedModuleCache,
   runAnalysis,
   reviveAnalysisState,
+  slimCheckResultForQueries,
   type AnalysisSpec,
   type ImportedGroup,
   type ServedEntry,
@@ -729,12 +730,33 @@ interface ImportedPublished {
  * reach several importers per request). Same validity law as
  * `AnalyzedSnapshot`: the candidate's disk text, its scopes key, and every
  * served file's snapshot entry must still hold, else the check reruns.
+ *
+ * The retained `checked` is the part of the `ProjectCheck` the walks read:
+ * the module list (paths, bases, sources, per-file ASTs) and, over the
+ * merged program, the query-surface tables (`slimCheckResultForQueries`).
+ * The generator-facing rest of a check — the composite source string, the
+ * root file's second unshifted parse, and the lowering-only tables — is
+ * dropped at memoization: the reverse walk answers from the derived rows,
+ * and a request that touches N importers memoizes N of these, so retaining
+ * whole checks would hold N copies of mass no query reads.
  */
 interface CandidateCheck {
   text: string;
   scopesKey: string;
   snapshot: Map<string, SnapshotEntry>;
-  checked: ProjectCheck;
+  checked: CandidateProjectCheck;
+}
+
+/** The query-surface cut of a `ProjectCheck` (see `CandidateCheck`). */
+type CandidateProjectCheck = Pick<ProjectCheck, "module" | "modules" | "check">;
+
+/** The memoized cut of a fresh candidate check (see `CandidateCheck`). */
+function candidateCheckOf(checked: ProjectCheck): CandidateProjectCheck {
+  return {
+    module: checked.module,
+    modules: checked.modules,
+    check: slimCheckResultForQueries(checked.check),
+  };
 }
 
 /**
@@ -4871,7 +4893,7 @@ export class LspServer {
     const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
     const overlayRead = this.overlayReader();
     const cached = this.candidateChecks.get(resolved);
-    let checked: ProjectCheck;
+    let checked: CandidateProjectCheck;
     if (
       cached !== undefined &&
       cached.text === read.text &&
@@ -4882,16 +4904,18 @@ export class LspServer {
     } else {
       const snapshot = new Map<string, SnapshotEntry>();
       try {
-        checked = checkProject(read.text, {
-          path: resolved,
-          resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
-            if (!fromCache && this.onProjectFileRead !== undefined) {
-              this.onProjectFileRead(path);
-            }
-            snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+        checked = candidateCheckOf(
+          checkProject(read.text, {
+            path: resolved,
+            resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+              if (!fromCache && this.onProjectFileRead !== undefined) {
+                this.onProjectFileRead(path);
+              }
+              snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+            }),
+            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
           }),
-          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-        });
+        );
       } catch {
         return undefined;
       }
@@ -5064,7 +5088,7 @@ export class LspServer {
       const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
       const overlayRead = this.overlayReader();
       const cached = this.candidateChecks.get(candidatePath);
-      let checked: ProjectCheck;
+      let checked: CandidateProjectCheck;
       if (
         cached !== undefined &&
         cached.text === read.text &&
@@ -5075,20 +5099,22 @@ export class LspServer {
       } else {
         const snapshot = new Map<string, SnapshotEntry>();
         try {
-          checked = checkProject(read.text, {
-            path: candidatePath,
-            resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
-              if (!fromCache && this.onProjectFileRead !== undefined) {
-                this.onProjectFileRead(path);
-              }
-              snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+          checked = candidateCheckOf(
+            checkProject(read.text, {
+              path: candidatePath,
+              resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+                if (!fromCache && this.onProjectFileRead !== undefined) {
+                  this.onProjectFileRead(path);
+                }
+                snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+              }),
+              ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+              // The std/dependency unit names, matching the open-file check.
+              ...(scopes !== null && scopes.length > 0
+                ? { dependencyUnits: dependencyUnitsFor(scopes) }
+                : {}),
             }),
-            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-            // The std/dependency unit names, matching the open-file check.
-            ...(scopes !== null && scopes.length > 0
-              ? { dependencyUnits: dependencyUnitsFor(scopes) }
-              : {}),
-          });
+          );
         } catch {
           continue;
         }
@@ -5307,7 +5333,9 @@ export class LspServer {
         comments: [],
         module: checked.check.module,
         analysis: checked.check,
-        diagnostics: checked.diagnostics,
+        // The walk reads no diagnostics off this document; the checker's own
+        // list fills the field the AnalysisDoc shape requires.
+        diagnostics: checked.check.diagnostics,
         project: {
           modules: checked.modules,
           functions: checked.check.functions,
