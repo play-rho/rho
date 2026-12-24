@@ -611,7 +611,8 @@ class BodyMapper {
           break;
         case "allocClosure":
           // The funcref-table slot is module-global: mapped bodies keep it,
-          // and emitWasm's table compaction renumbers it as before.
+          // and emitWasm's table compaction renumbers every surviving slot
+          // when it emits the table.
           out.push({
             ...instr,
             dst: this.map.get(instr.dst)!,

@@ -511,8 +511,6 @@ export const HT_LOAD_FACTOR_NUM = 3;
 //   +1036  regData the registration table's block address (0 = never grown;
 //                  the first registration raw-allocates it, growth moves it).
 export const BOUNDARY_REGION_SIZE = 1040;
-export const BOUNDARY_INVOKE_AREA = 0;
-export const BOUNDARY_INVOKE_AREA_BYTES = 512;
 export const BOUNDARY_SAVE_DEPTH = 512;
 export const BOUNDARY_SAVE_STACK = 516;
 export const BOUNDARY_SAVE_SLOTS = 64;

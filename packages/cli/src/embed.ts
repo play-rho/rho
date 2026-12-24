@@ -95,7 +95,7 @@ export class RhoEmbedError extends Error {}
  * leak report's side table), and the whole-heap instruments carry through —
  * the same shape `resolveBuildOptions` produces for the CLI.
  */
-export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
+function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
   const allocLog = build.debug === true || build.debug === "full" || build.allocLog === true;
   return {
     oom: build.oom,
@@ -124,7 +124,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
  * Forward slashes, no trailing separator — the display-path spelling every
  * scope table matches against.
  */
-export function displayDirOf(dir: string): string {
+function displayDirOf(dir: string): string {
   const slashed = dir.split(path.sep).join("/");
   return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
 }
@@ -444,7 +444,7 @@ export function rhoDiagnosticsMessage(file: string, diagnostics: Diagnostic[], m
  * and `endLine`/`endColumn` carry the span's extent; `lineText` is the
  * offending line's text.
  */
-export function rhoDiagnosticLocation(
+function rhoDiagnosticLocation(
   diag: Diagnostic,
   modules: ProjectModuleInfo[],
 ): {
@@ -493,7 +493,7 @@ export function rhoFirstDiagnosticLocation(
 }
 
 /** An ABI version pair, as `package.json#rho.abi` spells it. */
-export interface RhoAbiPair {
+interface RhoAbiPair {
   major: number;
   minor: number;
 }
