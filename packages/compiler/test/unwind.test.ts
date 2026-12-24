@@ -143,10 +143,13 @@ describe("unwind: exit inside a defer-guarded block runs the defers", () => {
     const { join, dirname } = await import("node:path");
     const { fileURLToPath } = await import("node:url");
     const here = dirname(fileURLToPath(import.meta.url));
-    const stdRoot = join(here, "../../../std");
+    // The std dependency root is the canonical package tree (packages/std's
+    // src/ source root), four levels up from the compiled test file; the
+    // probe file stays at the repository root.
+    const stdRoot = join(here, "..", "..", "..", "..", "packages", "std", "src");
     const project = compileProject(source, {
       build: { panic: "unwind" },
-      path: join(stdRoot, "..", "unwind-exit-probe.rho"),
+      path: join(here, "..", "..", "..", "..", "unwind-exit-probe.rho"),
       scopes: [{ dir: dirname(fileURLToPath(import.meta.url)), dependencies: [{ name: "std", root: stdRoot }] }],
       resolve: (p, importingFile) => {
         try {
@@ -359,10 +362,13 @@ async function compileProjectUnwind(source: string) {
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const here = dirname(fileURLToPath(import.meta.url));
-  const stdRoot = join(here, "../../../std");
+  // The std dependency root is the canonical package tree (packages/std's
+  // src/ source root), four levels up from the compiled test file; the
+  // probe file stays at the repository root.
+  const stdRoot = join(here, "..", "..", "..", "..", "packages", "std", "src");
   const project = compileProject(source, {
     build: { panic: "unwind" },
-    path: join(stdRoot, "..", "unwind-edge-probe.rho"),
+    path: join(here, "..", "..", "..", "..", "unwind-edge-probe.rho"),
     scopes: [{ dir: here, dependencies: [{ name: "std", root: stdRoot }] }],
     resolve: (p, importingFile) => {
       try {

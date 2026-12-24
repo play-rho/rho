@@ -8,6 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, compileProject } from "../src/index.js";
 
@@ -477,9 +478,11 @@ describe("real_time: the atomics vocabulary is clean (the worker-law shape)", ()
   // marked body compiles under a threads build. The proof runs over the
   // real std/atomic unit (its surface resolves only through the std
   // module), so the resolve callback answers the repo's own file at the
-  // display path the std-root rule reads.
+  // display path the std-root rule reads. The unit lives in the canonical
+  // package tree (packages/std's src/ source root), four levels up from
+  // the compiled test file.
   const atomicUnit = readFileSync(
-    fileURLToPath(new URL("../../../std/atomic.rho", import.meta.url)),
+    join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..", "packages", "std", "src", "atomic.rho"),
     "utf8",
   );
   const compileWithAtomic = (source: string, threads: boolean) =>
