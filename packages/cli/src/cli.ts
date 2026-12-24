@@ -30,131 +30,152 @@ import { parseWasmSourceMap } from "@play-rho/runtime";
 import { isMainThread, Worker } from "node:worker_threads";
 import { basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// The compiler loads in two faces. The light faces (`/constants`, the
+// `/diagnostics` registry, `/capabilities` and the `/host` run face) hold
+// everything a command can touch without compiling — the version, the ABI
+// pair, the trap layout, the diagnostic registry, the host device groups —
+// a few milliseconds in all. The pipeline (parser, checker, passes,
+// emitter — the main entry, tens of milliseconds) rides the lazy
+// `loadCompiler()` below and loads only where a command actually compiles:
+// `rho --version`, `--help`, `--explain`, the cache arms and every
+// error/usage path stay off it entirely.
+import type {
+  Diagnostic,
+  EmitOptions,
+  EmitReport,
+  EncoderTranscript,
+  IrModule,
+  MidiTranscript,
+  ProjectCompileResult,
+  ProjectDependency,
+  ProjectModuleInfo,
+  ProjectOptions,
+  ProjectScope,
+  RhoEnvSnapshot,
+  SerialTranscript,
+  WasiRead,
+  WebglTranscript,
+  WebgpuTranscript,
+} from "@play-rho/compiler";
 import {
-  checkProject,
-  compileProject,
-  formatTraceLine,
-  readTraceStack,
-  formatDiagnostic,
-  formatResult,
-  generateDeclarations,
-  linkImportModule,
-  pruneLinkedModule,
-  registerLinkTypes,
-  instantiateRho,
-  locateDiagnostic,
-  moduleAtOffset,
-  offsetToLineCol,
-  RhoAbiMismatch,
-  RhoExit,
-  RhoOOM,
-  RhoRefused,
+  ALLOC_LOG_ENTRY_SIZE,
+  ALLOC_LOG_STATE_ADDR,
+  CORE_BUILTINS_ENTRY,
+  CORE_RAW_ENTRY,
+  DYNAMIC_POOL_BASE,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
-  RHO_CANVAS_NAMESPACE,
-  RHO_CLOCK_NAMESPACE,
-  RHO_DEBUG_NAMESPACE,
-  RHO_ENV_NAMESPACE,
-  RHO_PROCESS_NAMESPACE,
-  RHO_MIDI_NAMESPACE,
-  RHO_SERIAL_NAMESPACE,
-  RHO_WEBAUDIO_NAMESPACE,
-  RHO_WEBCODECS_NAMESPACE,
-  RHO_WEBGL_NAMESPACE,
-  RHO_WEBGPU_NAMESPACE,
-  parseMidiTranscript,
-  parseSerialTranscript,
-  parseWebcodecsTranscript,
-  parseWebglTranscript,
-  parseWebgpuTranscript,
-  readRhoAbi,
-  ALLOW_LEAKS_POLICY,
-  rhoCanvasGroupFor,
-  rhoClockGroupFor,
-  rhoClockImports,
-  rhoEnvGroupFor,
-  rhoProcessGroupFor,
-  rhoMidiGroupFor,
-  rhoSerialGroupFor,
-  rhoWebAudioGroupFor,
-  rhoWebcodecsGroupFor,
-  rhoWebglGroupFor,
-  rhoWebgpuGroupFor,
-  replayDeviceMaker,
-  replayDeviceMakerForMidi,
-  replayDeviceMakerForWebgpu,
-  replayEncoderMaker,
-  replayContextMaker,
-  type EncoderTranscript,
-  type MidiTranscript,
-  type RhoEnvSnapshot,
-  type SerialTranscript,
-  type WebglTranscript,
-  type WebgpuTranscript,
-  readMemoryLimits,
-  readSharedMemoryImport,
-  rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN_BOUND,
-  TRAP_KIND_STACK,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
-  TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
-  ALLOC_LOG_STATE_ADDR,
-  ALLOC_LOG_ENTRY_SIZE,
   VERSION,
-  CORE_BUILTINS_ENTRY,
-  CORE_RAW_ENTRY,
-  DIAGNOSTIC_BLOCKS,
-  DIAGNOSTIC_CODES,
-  Diagnostic,
-  EmitOptions,
-  IrModule,
-  ProjectCompileResult,
-  ProjectModuleInfo,
-  ProjectOptions,
-  ProjectScope,
-  ProjectDependency,
-  WasiRead,
-  errorsAnchor,
-  registryEntry,
-  EmitReport,
+} from "@play-rho/compiler/constants";
+import { ALLOW_LEAKS_POLICY } from "@play-rho/compiler/capabilities";
+import { DIAGNOSTIC_BLOCKS, DIAGNOSTIC_CODES, errorsAnchor, registryEntry } from "@play-rho/compiler/diagnostics";
+import {
+  formatDiagnostic,
   generateAbiJson,
+  generateDeclarations,
   generateWit,
-  DYNAMIC_POOL_BASE,
-  compile as compilerCompile,
-} from "@play-rho/compiler";
+  instantiateRho,
+  linkImportModule,
+  locateDiagnostic,
+  moduleAtOffset,
+  offsetToLineCol,
+  parseMidiTranscript,
+  parseSerialTranscript,
+  parseWebcodecsTranscript,
+  parseWebglTranscript,
+  parseWebgpuTranscript,
+  pruneLinkedModule,
+  readMemoryLimits,
+  readRhoAbi,
+  readSharedMemoryImport,
+  registerLinkTypes,
+  replayContextMaker,
+  replayDeviceMaker,
+  replayDeviceMakerForMidi,
+  replayDeviceMakerForWebgpu,
+  replayEncoderMaker,
+  rhoCanvasGroupFor,
+  rhoClockGroupFor,
+  rhoClockImports,
+  rhoEnvGroupFor,
+  rhoMidiGroupFor,
+  rhoProcessGroupFor,
+  rhoSerialGroupFor,
+  rhoTsNames,
+  rhoWebAudioGroupFor,
+  rhoWebcodecsGroupFor,
+  rhoWebglGroupFor,
+  rhoWebgpuGroupFor,
+  RhoAbiMismatch,
+  RhoExit,
+  RhoOOM,
+  RhoRefused,
+  RHO_CANVAS_NAMESPACE,
+  RHO_CLOCK_NAMESPACE,
+  RHO_DEBUG_NAMESPACE,
+  RHO_ENV_NAMESPACE,
+  RHO_MIDI_NAMESPACE,
+  RHO_PROCESS_NAMESPACE,
+  RHO_SERIAL_NAMESPACE,
+  RHO_WEBAUDIO_NAMESPACE,
+  RHO_WEBCODECS_NAMESPACE,
+  RHO_WEBGL_NAMESPACE,
+  RHO_WEBGPU_NAMESPACE,
+} from "@play-rho/compiler/host";
+
+// The compile pipeline: the one compiler graph that stays expensive, loaded
+// on the paths that actually compile (the build/check/fmt/lint/doc/bench/
+// package arms, a cache miss, a run's trap report). Until `loadCompiler()`
+// resolves, these hold nothing — every use site sits behind an await of it.
+let compileProject: (typeof import("@play-rho/compiler"))["compileProject"];
+let checkProject: (typeof import("@play-rho/compiler"))["checkProject"];
+let formatResult: (typeof import("@play-rho/compiler"))["formatResult"];
+let compilerCompile: (typeof import("@play-rho/compiler"))["compile"];
+let formatTraceLine: (typeof import("@play-rho/compiler"))["formatTraceLine"];
+let readTraceStack: (typeof import("@play-rho/compiler"))["readTraceStack"];
+
+let compilerPipeline: Promise<typeof import("@play-rho/compiler")> | undefined;
+
+/**
+ * The compiler's pipeline, loaded on first need and cached for the process.
+ * One awaited import before the command dispatch would put its price on
+ * every invocation, `rho --version` included; the per-arm shape keeps the
+ * load on the arms that compile and leaves the light commands untouched.
+ */
+function loadCompiler(): Promise<typeof import("@play-rho/compiler")> {
+  compilerPipeline ??= import("@play-rho/compiler").then((m) => {
+    compileProject = m.compileProject;
+    checkProject = m.checkProject;
+    formatResult = m.formatResult;
+    compilerCompile = m.compile;
+    formatTraceLine = m.formatTraceLine;
+    readTraceStack = m.readTraceStack;
+    return m;
+  });
+  return compilerPipeline;
+}
 import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
-import { rhoCachedProjectCompile, rhoSourcesUnderRoot, type RhoCacheResult, type TypeTagRecord } from "./cache.js";
+import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot, type RhoCacheResult, type TypeTagRecord } from "./cache.js";
+import type { CapabilitiesUnit } from "./doc.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
 import { manifestTextOf, writeStandaloneDeclarations, type StandaloneDeclarationsOptions } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
 import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
-import {
-  generateApiDoc,
-  generateBuiltinsDoc,
-  inferUnitsCapabilities,
-  moduleFiles,
-  modulesUnder,
-  moduleSummaryOf,
-  moduleTreeSource,
-  renderApiMarkdown,
-  renderBuiltinsMarkdown,
-  renderCapabilitiesMarkdown,
-  renderModuleTreeMarkdown,
-  stemOf,
-  submodulesOf,
-  type CapabilitiesUnit,
-} from "./doc.js";
 import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
 import { libRuntimeBundle, standalonePackageDts, standalonePackageJs } from "./libstandalone.js";
 import { lineStartsOf, refusingStdResolver, RhoEmbedError } from "./embed.js";
@@ -192,7 +213,6 @@ import { applyWasmOpt, WasmOptError, wasmOptLevel } from "./wasmopt.js";
 import { formatHostLine, resolveHostBuild } from "./hostmode.js";
 import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
-import { runWatch } from "./watch.js";
 import {
   renderFmtJson,
   renderLintJson,
@@ -598,6 +618,9 @@ async function loadLinkChain(
   /** Set the moment any chain instance writes to fd 1 (the quiet-status law's chain leg). */
   chainPrinted?: { on: boolean },
 ): Promise<WebAssembly.Imports> {
+  // The link chain compiles an anchor and re-links dependency cores: the
+  // pipeline loads on the first link-shaped call, never at run bootstrap.
+  await loadCompiler();
   // The core provider: the compiler's provider shape over a trivial anchor
   // program — every module-independent fixed helper exports, the four
   // runtime globals, the shared memory and the identity export. Built
@@ -5040,6 +5063,9 @@ export async function runOneTest(
     midiTranscripts?: MidiTranscript[];
   },
 ): Promise<TestOutcome> {
+  // A test lane compiles: the pipeline loads on the first file, never at
+  // the worker's bootstrap.
+  await loadCompiler();
   const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts, midiTranscripts, resolve, unitFeatures } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
@@ -5695,6 +5721,9 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "check") {
+    // This arm compiles (checkProject): the pipeline loads here, once, before any
+    // of the arm's work.
+    await loadCompiler();
     const { input, values } = parseArgs(
       "check",
       args.slice(1),
@@ -5787,6 +5816,23 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "doc") {
+    // The doc generator module (and the pipeline it pulls) loads only on
+    // the doc arm itself.
+    const {
+      generateApiDoc,
+      generateBuiltinsDoc,
+      inferUnitsCapabilities,
+      moduleFiles,
+      modulesUnder,
+      moduleSummaryOf,
+      moduleTreeSource,
+      renderApiMarkdown,
+      renderBuiltinsMarkdown,
+      renderCapabilitiesMarkdown,
+      renderModuleTreeMarkdown,
+      stemOf,
+      submodulesOf,
+    } = await import("./doc.js");
     const { input, flags, values } = parseArgs(
       "doc",
       args.slice(1),
@@ -5999,6 +6045,11 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "build") {
+    // This arm compiles (compileProject): the pipeline loads here, once, before any
+    // of the arm's work. The artifact naming reads doc.js's stem helper; the
+    // module rides the same load.
+    await loadCompiler();
+    const { stemOf } = await import("./doc.js");
     // `--out` is the --lib build's output DIRECTORY, and exists only beside
     // `--lib`: without it the flag is unknown, exactly as it always was (a
     // bare `--out` once silently wrote out.wasm — the parse must keep
@@ -6348,7 +6399,10 @@ async function runCommand(): Promise<void> {
         // re-hashes on every lookup; a hit answers the same bytes the
         // compile would have, from .rho-cache/ beside the manifest.
         const entryAbs = resolve(manifest.dir, manifest.entry);
-        const outcome = rhoCachedProjectCompile({
+        // Lookup first: a hit answers the stored bytes without the compile
+        // pipeline ever loading; a miss loads it, then records the compile
+        // under the same key law as before.
+        const cacheOptions = {
           file: entryAbs,
           // The entry is read through its display spelling — the same words
           // the compile arm's own refusal uses when the file is missing
@@ -6367,16 +6421,23 @@ async function runCommand(): Promise<void> {
           ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
             ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
             : {}),
-          compile: () => {
-            const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
-            return {
-              ok: true,
-              wasm: project.result.wasm,
-              modules: project.modules,
-              ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
-            };
-          },
-        });
+        };
+        let outcome = rhoCacheLookup(cacheOptions);
+        if (outcome === null) {
+          await loadCompiler();
+          outcome = rhoCachedProjectCompile({
+            ...cacheOptions,
+            compile: () => {
+              const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
+              return {
+                ok: true,
+                wasm: project.result.wasm,
+                modules: project.modules,
+                ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
+              };
+            },
+          });
+        }
         if (!outcome.ok) {
           // compileManifestEntry exits on every failure itself; the cache's
           // ok:false spelling is unreachable here, spelled for the type.
@@ -6545,8 +6606,9 @@ async function runCommand(): Promise<void> {
       } else {
         // The shared compile cache: a hit answers the same bytes from
         // .rho-cache/ beside the file (or the manifest above it), a miss
-        // compiles and records.
-        const outcome = rhoCachedProjectCompile({
+        // compiles and records. Lookup first: a hit keeps the compile
+        // pipeline unloaded.
+        const cacheOptions = {
           file: resolve(process.cwd(), input),
           source,
           manifestPath: fileManifestPath,
@@ -6559,26 +6621,33 @@ async function runCommand(): Promise<void> {
           opt: overrides.opt,
           build: buildOpts,
           ...(fileUnitFeatures !== undefined ? { features: fileUnitFeatures.enabled } : {}),
-          compile: () => {
-            const project = runStandalone();
-            // A failed compile exits HERE, with the compiler's own words —
-            // the standalone runner's failure contract, which the cache's
-            // ok:false spelling below only ever spells for the type.
-            if (!project.result.ok || project.result.wasm === undefined) {
-              printProjectDiagnostics(project.result.diagnostics, project.modules, input);
-              if (json === "json") {
-                console.log(projectDiagnosticsJson(project.result.diagnostics, project.modules, input));
+        };
+        let outcome = rhoCacheLookup(cacheOptions);
+        if (outcome === null) {
+          await loadCompiler();
+          outcome = rhoCachedProjectCompile({
+            ...cacheOptions,
+            compile: () => {
+              const project = runStandalone();
+              // A failed compile exits HERE, with the compiler's own words —
+              // the standalone runner's failure contract, which the cache's
+              // ok:false spelling below only ever spells for the type.
+              if (!project.result.ok || project.result.wasm === undefined) {
+                printProjectDiagnostics(project.result.diagnostics, project.modules, input);
+                if (json === "json") {
+                  console.log(projectDiagnosticsJson(project.result.diagnostics, project.modules, input));
+                }
+                process.exit(1);
               }
-              process.exit(1);
-            }
-            return {
-              ok: true,
-              wasm: project.result.wasm,
-              modules: project.modules,
-              ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
-            };
-          },
-        });
+              return {
+                ok: true,
+                wasm: project.result.wasm,
+                modules: project.modules,
+                ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
+              };
+            },
+          });
+        }
         if (!outcome.ok) {
           // The standalone runner exits on every failure itself; the cache's
           // ok:false spelling is unreachable here, spelled for the type.
@@ -7073,6 +7142,9 @@ async function runCommand(): Promise<void> {
       const runBinaryDeps =
         resolveBinaryDeps(manifest).length > 0 || manifest.linkSeparate.length > 0;
       if (wantRunReport || !runUseCache || runBinaryDeps) {
+        // The bypassing shapes compile: the pipeline loads here, on the run
+        // that genuinely needs it.
+        await loadCompiler();
         project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
         logStep(`compiled the project in ${Date.now() - projectCompileStart} ms`);
       } else {
@@ -7082,9 +7154,11 @@ async function runCommand(): Promise<void> {
         // successful compile with warnings prints them on every invocation,
         // and a hit carries none, so a warning-bearing compile is never
         // recorded (the compile answers the run, the memoization is skipped).
+        // Lookup first: a hit keeps the compile pipeline unloaded — the warm
+        // run's whole lever.
         let freshProject: ProjectCompileResult | undefined;
         const entryAbs = resolve(manifest.dir, manifest.entry);
-        const outcome = rhoCachedProjectCompile({
+        const cacheOptions = {
           file: entryAbs,
           source: readSource(displayPath(withManifestErrors(() => entryPath(manifest)))),
           manifestPath: manifest.filePath,
@@ -7099,18 +7173,25 @@ async function runCommand(): Promise<void> {
           ...(enabledUnitFeatures(manifest, featureOverride) !== undefined
             ? { features: enabledUnitFeatures(manifest, featureOverride)!.enabled }
             : {}),
-          compile: () => {
-            const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
-            freshProject = fresh;
-            return {
-              ok: true,
-              wasm: fresh.result.wasm,
-              modules: fresh.modules,
-              typeTags: leakTypeTags(fresh.result.ir),
-              ...(fresh.result.diagnostics.length > 0 ? { noStore: true } : {}),
-            };
-          },
-        });
+        };
+        let outcome = rhoCacheLookup(cacheOptions);
+        if (outcome === null) {
+          await loadCompiler();
+          outcome = rhoCachedProjectCompile({
+            ...cacheOptions,
+            compile: () => {
+              const fresh = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt, featureOverride);
+              freshProject = fresh;
+              return {
+                ok: true,
+                wasm: fresh.result.wasm,
+                modules: fresh.modules,
+                typeTags: leakTypeTags(fresh.result.ir),
+                ...(fresh.result.diagnostics.length > 0 ? { noStore: true } : {}),
+              };
+            },
+          });
+        }
         if (!outcome.ok) {
           // compileManifestEntry exits on every failure itself; the cache's
           // ok:false spelling is unreachable here, spelled for the type.
@@ -7263,6 +7344,9 @@ async function runCommand(): Promise<void> {
       if (wantRunReport || !runUseCache) {
         // A reporting run always compiles (the report is the instrumented
         // build's own product); --no-cache always does, touching no entry.
+        // The bypassing shape compiles: the pipeline loads here, on the run
+        // that genuinely needs it.
+        await loadCompiler();
         project = runFileCompile();
         logStep(`compiled ${input} in ${Date.now() - runFileCompileStart} ms`);
         const result = project.result;
@@ -7280,7 +7364,9 @@ async function runCommand(): Promise<void> {
         // success's diagnostics on every invocation, and a hit carries
         // none, so a warning-bearing compile is never recorded.
         let freshProject: ProjectCompileResult | undefined;
-        const outcome = rhoCachedProjectCompile({
+        // Lookup first: a hit keeps the compile pipeline unloaded — the warm
+        // run's whole lever, the same shape the project arm keeps.
+        const cacheOptions = {
           file: resolve(process.cwd(), input),
           source,
           manifestPath: fileManifestPath,
@@ -7293,28 +7379,35 @@ async function runCommand(): Promise<void> {
           // build arm's key keeps it: a run compiled under one selection
           // must never answer a differently selected run.
           ...(runFileUnitFeatures !== undefined ? { features: runFileUnitFeatures.enabled } : {}),
-          compile: () => {
-            const fresh = runFileCompile();
-            const result = fresh.result;
-            if (result.diagnostics.length > 0) {
-              printProjectDiagnostics(result.diagnostics, fresh.modules, input);
-            }
-            // A failed compile exits HERE, with the compiler's own words —
-            // the standalone runner's failure contract, which the cache's
-            // ok:false spelling below only ever spells for the type.
-            if (!result.ok || result.wasm === undefined) {
-              process.exit(1);
-            }
-            freshProject = fresh;
-            return {
-              ok: true,
-              wasm: result.wasm,
-              modules: fresh.modules,
-              typeTags: leakTypeTags(result.ir),
-              ...(result.diagnostics.length > 0 ? { noStore: true } : {}),
-            };
-          },
-        });
+        };
+        let outcome = rhoCacheLookup(cacheOptions);
+        if (outcome === null) {
+          await loadCompiler();
+          outcome = rhoCachedProjectCompile({
+            ...cacheOptions,
+            compile: () => {
+              const fresh = runFileCompile();
+              const result = fresh.result;
+              if (result.diagnostics.length > 0) {
+                printProjectDiagnostics(result.diagnostics, fresh.modules, input);
+              }
+              // A failed compile exits HERE, with the compiler's own words —
+              // the standalone runner's failure contract, which the cache's
+              // ok:false spelling below only ever spells for the type.
+              if (!result.ok || result.wasm === undefined) {
+                process.exit(1);
+              }
+              freshProject = fresh;
+              return {
+                ok: true,
+                wasm: result.wasm,
+                modules: fresh.modules,
+                typeTags: leakTypeTags(result.ir),
+                ...(result.diagnostics.length > 0 ? { noStore: true } : {}),
+              };
+            },
+          });
+        }
         if (!outcome.ok) {
           // The standalone runner exits on every failure itself; the cache's
           // ok:false spelling is unreachable here, spelled for the type.
@@ -7538,6 +7631,9 @@ async function runCommand(): Promise<void> {
         // Under it, the debug build's shadow call stack: the frames that were
         // in flight when the trap fired, innermost first. A release module
         // pushes no entries, so ordinary runs print nothing here.
+        // The trap report reads the shadow stack through the compiler's
+        // pipeline helpers: load on the failing path only.
+        await loadCompiler();
         const trace = traceLine(run.instance, project, label);
         if (trace !== undefined) {
           console.error(trace);
@@ -7552,6 +7648,9 @@ async function runCommand(): Promise<void> {
         // kept.
         const oomTrap: TrapRecord = { kind: TRAP_KIND_OOM, index: run.bytes ?? 0, length: 0, offset: run.site ?? 0 };
         console.error(`error: ${trapMessage(oomTrap, project, label, run.reason)}${oomPagesSuffix(run.instance, memLimits)}`);
+        // The trap report reads the shadow stack through the compiler's
+        // pipeline helpers: load on the failing path only.
+        await loadCompiler();
         const trace = traceLine(run.instance, project, label);
         if (trace !== undefined) {
           console.error(trace);
@@ -7694,6 +7793,9 @@ async function runCommand(): Promise<void> {
       readSource(input); // proves the file readable, with the clean errors
       watchInput = real(resolve(process.cwd(), input));
     }
+    // The watch module (and the pipeline it pulls) loads only on the watch
+    // arm itself.
+    const { runWatch } = await import("./watch.js");
     process.exit(
       await runWatch({ input: watchInput, kind, cwd: process.cwd(), run: runIt }, fileURLToPath(import.meta.url)),
     );
@@ -8122,6 +8224,9 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "bench") {
+    // This arm compiles (compileProject): the pipeline loads here, once, before any
+    // of the arm's work.
+    await loadCompiler();
     const { inputs, flags, values } = parseArgs(
       "bench",
       args.slice(1),
@@ -8646,6 +8751,9 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "fmt") {
+    // This arm compiles (formatResult): the pipeline loads here, once, before any
+    // of the arm's work.
+    await loadCompiler();
     const { inputs, flags, values } = parseArgs(
       "fmt",
       args.slice(1),
@@ -8909,6 +9017,9 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "lint") {
+    // This arm compiles (checkProject/formatResult): the pipeline loads here, once, before any
+    // of the arm's work.
+    await loadCompiler();
     const { inputs, flags, values } = parseArgs(
       "lint",
       args.slice(1),
@@ -9431,6 +9542,9 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "package") {
+    // This arm compiles (compileManifestEntry): the pipeline loads here, once, before any
+    // of the arm's work.
+    await loadCompiler();
     const { input, flags, values } = parseArgs(
       "package",
       args.slice(1),
@@ -9973,7 +10087,7 @@ async function runCommand(): Promise<void> {
     } else {
       for (const file of files) {
         const before = existsSync(`${file}.d.ts`);
-        writeStandaloneDeclarations(file, opts);
+        await writeStandaloneDeclarations(file, opts);
         if (existsSync(`${file}.d.ts`) || before) {
           written++;
           if (!before) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);

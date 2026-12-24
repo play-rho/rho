@@ -133,6 +133,7 @@ import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
+import { locateDiagnostic, moduleAtOffset } from "./host.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
 export interface ProjectOptions {
@@ -2760,16 +2761,6 @@ function selectionTargetMergedName(
   return bound === undefined ? written : `${bound}.${written.slice(cut + 1)}`;
 }
 
-/** Which loaded module contains a composite offset (for diagnostic files). */
-export function moduleAtOffset(modules: ProjectModuleInfo[], offset: number): ProjectModuleInfo {
-  let found = modules[0]!;
-  for (const info of modules) {
-    if (offset >= info.base) found = info;
-    else break;
-  }
-  return found;
-}
-
 /** True when `path` sits inside any of the display-path roots (or equals one). */
 export function isUnderAny(path: string, roots: readonly string[]): boolean {
   return roots.some((root) => root.length > 0 && (path === root || path.startsWith(`${root}/`)));
@@ -2788,24 +2779,11 @@ function stemOfPath(path: string): string {
   return dot > 0 ? stripped.slice(0, dot) : stripped;
 }
 
-/**
- * The module a diagnostic belongs to, and the diagnostic rewritten into that
- * file's own coordinates (root-file diagnostics keep their offsets, since the
- * root sits at composite offset 0). Callers format with
- * `formatDiagnostic(module.source, local, module.path)` to get true per-file
- * line/column numbers and snippets.
- */
-export function locateDiagnostic(
-  diag: Diagnostic,
-  modules: ProjectModuleInfo[],
-): { module: ProjectModuleInfo; local: Diagnostic } {
-  const module = moduleAtOffset(modules, diag.start);
-  const local =
-    module.base === 0
-      ? diag
-      : { ...diag, start: diag.start - module.base, end: diag.end - module.base };
-  return { module, local };
-}
+// `locateDiagnostic` and `moduleAtOffset` live in host.ts (the light host
+// face) so hosts that only run and inspect compiled modules never load this
+// pipeline module for them; the names re-export from here for every
+// existing consumer.
+export { locateDiagnostic, moduleAtOffset };
 
 // ----------------------------------------------------------------------
 // Entry point: load, merge, check
