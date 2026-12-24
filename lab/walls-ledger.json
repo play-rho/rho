@@ -1775,6 +1775,32 @@
    "harness": "lab/lsp-analysis-ab.mjs",
    "note": "the LSP analysis job's one-load-per-keystroke lever (master's perflsp merge, 806e49a24): the query analysis assembles from the project check's own CheckResult instead of re-running the import closure through the compiler — the interleaved 24-pair A/B over a std/json-importing keystroke root reads median-of-pairs 0.515x the old wall, the six-document retention drops 45.3%, the peak keystroke heap 13.1%; the record names the session's load (1-minute 59.5 at both ends), so only the paired ratios and the memory deltas are the verdict, never an absolute wall",
    "reason": "the driver's old leg transpiles `git show HEAD:packages/lsp/src/analysisJob.ts` beside the running tree's built dist, so a retake on any tree where the cure is HEAD compares the cure against itself and answers 1.0x; the honest retake needs HEAD at the pre-cure commit while the dist holds the cure — a materialization the driver does not carry (its old-job path is hardcoded to HEAD, so even the perfhot row's operator-pre-step pattern has nothing fixed to rebuild into) — the row therefore states this reason and the record stands as the merge's dated evidence"
+  },
+  {
+   "record": "crypto-sha-tables.json",
+   "kind": "absolute",
+   "harness": "lab/crypto-sha-tables-ab.mjs",
+   "engines": "rho on V8 (the in-process engine), min-of-24 interleaved rounds per shape, the median beside it; one compiler, the BEFORE side reads the unit's per-call-builder source from git at --rev, the AFTER side the worktree's const-table source",
+   "retake": {
+    "command": [
+     "node",
+     "lab/crypto-sha-tables-ab.mjs",
+     "--rev",
+     "6f5ba5b1cd3ffda74fb5d97188b6cf8be439b87b",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/crypto-sha-tables.json",
+    "headlines": [
+     "kernels.sha256-64.ratio_min",
+     "kernels.sha512-64.ratio_min",
+     "kernels.sha256-8k.ratio_min",
+     "kernels.sha512-8k.ratio_min",
+     "kernels.hmac256-64.ratio_min"
+    ]
+   },
+   "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants — the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity — name the session's load beside every retake's absolute walls)"
   }
  ]
 }
