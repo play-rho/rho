@@ -106,35 +106,31 @@ fn simdEx53() -> i32 {
 // --- 54-bits.rho: 3+12+1 bit fields, both bit orders ---
 
 fn msbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits.readBitsMSB(b, pos, n) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => -1,
-  }
+  let mut r = bits.readerMSBat(b, pos);
+  r.read(n).unwrapOr(-1)
 }
 
 fn lsbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits.readBitsLSB(b, pos, n) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => -1,
-  }
+  let mut r = bits.readerLSBat(b, pos);
+  r.read(n).unwrapOr(-1)
 }
 
 // The example's exact printed lines, built the same way its main builds them.
 fn bitsLinesEx54() -> string {
   let mut w = bits.writerMSB();
-  w = bits.putBitsMSB(w, 5, 3);
-  w = bits.putBitsMSB(w, 300, 12);
-  w = bits.putBitsMSB(w, 1, 1);
-  let msb = bits.flushBits(w);
+  w.put(5, 3);
+  w.put(300, 12);
+  w.put(1, 1);
+  let msb = w.flush();
   let mut out = "msb wire: ${msb[0] as i32} ${msb[1] as i32} (${msb.len()} bytes)";
   out += "\nmsb reads at 0, 3, 15: ${msbAtEx54(msb, 0, 3)} ${msbAtEx54(msb, 3, 12)} ${msbAtEx54(msb, 15, 1)}";
   let gone = msbAtEx54(msb, 16, 1);
   out += "\nread past the end: ${gone}, ${bits.bitRemaining(msb, 8)} bits left at position 8";
   let mut l = bits.writerLSB();
-  l = bits.putBitsLSB(l, 5, 3);
-  l = bits.putBitsLSB(l, 300, 12);
-  l = bits.putBitsLSB(l, 1, 1);
-  let lsb = bits.flushBits(l);
+  l.put(5, 3);
+  l.put(300, 12);
+  l.put(1, 1);
+  let lsb = l.flush();
   out += "\nlsb wire: ${lsb[0] as i32} ${lsb[1] as i32} (${lsb.len()} bytes)";
   out += "\nlsb reads at 0, 3, 15: ${lsbAtEx54(lsb, 0, 3)} ${lsbAtEx54(lsb, 3, 12)} ${lsbAtEx54(lsb, 15, 1)}";
   out
@@ -142,10 +138,10 @@ fn bitsLinesEx54() -> string {
 
 fn bitsEx54() -> i32 {
   let mut w = bits.writerMSB();
-  w = bits.putBitsMSB(w, 5, 3);
-  w = bits.putBitsMSB(w, 300, 12);
-  w = bits.putBitsMSB(w, 1, 1);
-  let msb = bits.flushBits(w);
+  w.put(5, 3);
+  w.put(300, 12);
+  w.put(1, 1);
+  let msb = w.flush();
   let gone = msbAtEx54(msb, 16, 1);
   let ok = gone == -1 && msbAtEx54(msb, 0, 3) == 5 && msbAtEx54(msb, 3, 12) == 300 &&
     msbAtEx54(msb, 15, 1) == 1 &&

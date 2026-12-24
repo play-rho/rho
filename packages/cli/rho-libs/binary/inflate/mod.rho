@@ -136,6 +136,12 @@ pub struct InflateErr {
 // ever pending, so `acc` stays a small positive i64); `pos` is the index of
 // the next UNREAD byte; `bad` latches "input exhausted" and short-circuits
 // every later read.
+//
+// This walk stays a private register rather than std/bits' public reader
+// because the puff walk reads one bit per step and the fold measured 3.7x
+// slower decompression — each public read pays a call boundary and a
+// Result the flat register walk does not (the interleaved measurement
+// lives in lab/results/inflate-bitreader.json).
 struct BitR {
   b: Bytes,
   pos: i32,

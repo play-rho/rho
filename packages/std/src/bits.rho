@@ -9,27 +9,46 @@
 /// in ascending byte index, so a buffer written MSB-first reads back
 /// identically LSB-first only if every field width adds up to whole bytes.
 ///
-/// READER. The cursor is an explicit `bitPos: i32` (the bit index from the
-/// start of the buffer; bit 0 is the first bit of byte 0), the same
-/// caller-carries law as std/bytesio. Every read returns the value AND the
-/// position after it (`Result[(i64, i32), BioErr]` tuples; the i32-narrow
-/// readers are `Result[(i32, i32), BioErr]`), errors reuse bytesio's
-/// `BioErr { msg, pos }` with `pos` = the bitPos the failed read was asked
-/// at. No function traps: a read that would touch a bit at or past
-/// `8 * len(buf)` — or a negative width, or a negative cursor — fails with
-/// "exhausted". Because the cursor arithmetic runs in i32, the validated
-/// domain is buffers under 2^28 bytes (8 * len must fit i32).
+/// THE OBJECTS. The writer is a small value struct `BitW` holding the
+/// output buffer plus a pending-bit register; the reader is its mirror
+/// `BitR` holding the input buffer, the same kind of register, and the
+/// index of the input's next unread byte. The order is chosen at
+/// construction (`writerMSB`/`writerLSB`, `readerMSB`/`readerLSB`, each
+/// with an `At` twin that starts at a bit offset), and the `impl` methods
+/// are the whole surface: the mutating ones (`put`/`put64`/`flush`,
+/// `read`/`read64`/`align`) take `mut self` and advance the object in
+/// place — the receiver roots in a `let mut` binding — and the plain
+/// readers (`tell`, `spill`, `remaining`) only read. A binding copied
+/// before a mutation is another view of the SAME object — one register,
+/// one cursor — not a snapshot. Both registers hold the bits not yet in a
+/// whole byte, the writer spilling them to its output as they fill and the
+/// reader filling them from its input as they run out, so both walk their
+/// bytes strictly in order.
 ///
-/// WRITER. `Bytes` can only append, so a writer is a small value struct
-/// `BitW` holding the output buffer plus a pending-bit register; every
-/// `put` takes the writer BY VALUE and returns the new one, and the output
-/// `Bytes` is shared under the hood (each put appends whole bytes to it as
-/// the register fills). `flushBits` zero-pads the final partial byte —
-/// MSB-first pads the LOW bits of the last byte, LSB-first pads the HIGH
-/// bits — and hands back the buffer. Widths up to 64 bits per put; widths
-/// above 8 spill whole bytes out of a 56-bit register, chunk by chunk, so
-/// a put of any width produces exactly the same byte sequence as one-bit-
-/// at-a-time writing (the round-trip tests pin this).
+/// WRITER. Every `put` writes `v` masked to its low `n` bits (n = 0
+/// writes nothing); widths up to 64 bits per put. Widths above 8 spill
+/// whole bytes out of the register, chunk by chunk, so a put of any width
+/// produces exactly the same byte sequence as one-bit-at-a-time writing
+/// (the round-trip tests pin this). `flush` zero-pads the final partial
+/// byte — MSB-first pads the LOW bits of the last byte, LSB-first pads the
+/// HIGH bits — and hands back the buffer. It is the LAST step: flushing
+/// mid-stream would misalign every later put, so the writer is dropped
+/// afterwards.
+///
+/// READER. Every `read` takes `n` bits (0..=32; `read64` 0..=64) and
+/// answers the value with the cursor advanced exactly `n` bits — or a
+/// bytesio `BioErr { msg, pos }` with the cursor untouched when the bits
+/// are not there ("exhausted" at the position it was asked at) or the
+/// width is out of range. n = 0 reads 0 and touches nothing. A read of
+/// n = 32 returns the full 32-bit pattern as a two's-complement i32;
+/// `read64` handles 33..64. `align` skips the partial bits of the current
+/// byte — a byte boundary is a byte boundary in both orders. `tell` is
+/// the absolute bit position from the start of the buffer and `remaining`
+/// the bits still readable. The value laws hold against the writer:
+/// read(n) of what put(n) wrote returns the same value, and a failed read
+/// never moves the cursor. Because the cursor arithmetic runs in i32, the
+/// validated domain is buffers under 2^28 bytes (8 * len must fit i32).
+/// No function traps.
 ///
 /// # Example
 ///
@@ -38,44 +57,43 @@
 ///
 /// fn main() -> i32 {
 ///   // Three fields packed MSB-first — 3 bits, then 5, then a byte —
-///   // one register, one flush, and the reader walks them back whole.
-///   let w = bits.putBitsMSB(bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 19, 5), 200, 8);
-///   let out = bits.flushBits(w);
-///   let r1 = bits.readBitsMSB(out, 0, 3);
-///   let r2 = bits.readBitsMSB(out, 3, 5);
-///   let r3 = bits.readBitsMSB(out, 8, 8);
-///   if let Result.Ok((a, _)) = r1 {
-///     if let Result.Ok((b, _)) = r2 {
-///       if let Result.Ok((c, _)) = r3 {
-///         if a == 5 && b == 19 && c == 200 {
-///           return 0;
-///         }
+///   // one writer, one flush, and a reader walks them back at the same
+///   // widths; tell lands on 16, the whole buffer consumed.
+///   let mut w = bits.writerMSB();
+///   w.put(5, 3);
+///   w.put(19, 5);
+///   w.put(200, 8);
+///   let out = w.flush();
+///   let mut r = bits.readerMSB(out);
+///   let mut line = "";
+///   match r.read(3) {
+///     Result.Ok(a) => {
+///       match r.read(5) {
+///         Result.Ok(b) => {
+///           match r.read(8) {
+///             Result.Ok(c) => {
+///               line = "${a} ${b} ${c} at ${r.tell()}";
+///             },
+///             Result.Err(e) => {
+///               line = e.msg;
+///             },
+///           }
+///         },
+///         Result.Err(e) => {
+///           line = e.msg;
+///         },
 ///       }
-///     }
+///     },
+///     Result.Err(e) => {
+///       line = e.msg;
+///     },
 ///   }
-///   return 1;
+///   println(line);
+///   0
 /// }
 /// ```
 ///
-/// Value laws, both orders: readBits(n) of what putBits(n) wrote returns
-/// the same value; the value written is `v` masked to its low `n` bits
-/// (n = 0 writes nothing and reads 0). Reads of n = 32 return the full
-/// 32-bit pattern as a two's-complement i32; readBits64 handles 33..64.
-///
-/// UNSIGNED VIEWS. The unsigned word types carry the bit-pattern readings
-/// themselves now: `u32` is an i32 word the `/ % >> < <= > >=` instructions
-/// read unsigned, `u64` the i64 twin. A value read as a bit pattern (a CRC,
-/// a hash, a length word) orders and divides through the unsigned types —
-/// cast with `as` and use the plain operators: `(0 - 1i32) as u32 > 0` is
-/// true where the bare signed `<` says -1 < 0. This module keeps the
-/// unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a bit
-/// pattern as its 2^32/2^64 complement value — the pair std/hash's
-/// preamble describes as missing when every emulation was inlined by hand.
-
-/// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
-/// must not contain direct calls to module-level functions — the import
-/// flattener does not rewrite tuple elements — so such values are bound to
-/// locals first.
+/// Prints `5 19 200 at 16` — the fields read back whole, the cursor on the byte edge.
 ///
 /// # Example
 ///
@@ -85,15 +103,19 @@
 /// fn main() -> i32 {
 ///   // LSB-first packs bit 0 first — the DEFLATE order: 3 in three bits,
 ///   // then 31 in five, fills exactly one byte (3 | 31 << 3 = 251).
-///   // bitTell counts pending bits too; flushBits pads the rest out to
-///   // the byte edge.
-///   let w = bits.putBitsLSB(bits.putBitsLSB(bits.writerLSB(), 3, 3), 31, 5);
-///   println(bits.bitTell(w));
-///   let b = bits.flushBits(w);
+///   // tell counts pending bits too; flush pads the rest out to the
+///   // byte edge.
+///   let mut w = bits.writerLSB();
+///   w.put(3, 3);
+///   w.put(31, 5);
+///   println(w.tell());
+///   let b = w.flush();
 ///   println(b[0]);
 ///   0
 /// }
 /// ```
+///
+/// Prints `8`, then `251` — `3 | 31 << 3`, exactly one byte.
 
 import "bytesio";
 
@@ -102,9 +124,9 @@ import "bytesio";
 /// A bit writer: `out` accumulates whole bytes, `acc`/`n` are the pending
 /// bits not yet in `out` — MSB-first they sit in the HIGH `n` bits of
 /// `acc`, LSB-first in the LOW `n` bits — and `msb` remembers the order so
-/// `flushBits` can emit the final partial byte. Treat the fields as
-/// private; build one with `writerMSB`/`writerLSB` and change it only
-/// through the `put` functions.
+/// `flush` can emit the final partial byte. Treat the fields as private;
+/// build one with `writerMSB`/`writerLSB` and change it only through the
+/// `impl` methods.
 pub struct BitW {
   out: Bytes,
   acc: i64,
@@ -122,39 +144,6 @@ pub fn writerLSB() -> BitW {
   BitW { out: Bytes.new(), acc: 0, n: 0, msb: false }
 }
 
-/// Total bits written so far, pending bits included: 8 * len(out) + n.
-pub fn bitTell(w: BitW) -> i32 {
-  8 * w.out.len() + w.n
-}
-
-/// Bits written but not yet flushed into whole bytes (0..8).
-pub fn spillBits(w: BitW) -> i32 {
-  w.n
-}
-
-// The output so far, with the pending partial byte emitted and zero-padded
-// (MSB-first: the pending bits are the HIGH bits of the last byte and the
-// low side pads; LSB-first: they are the LOW bits and the high side pads).
-// Flushing mid-stream would misalign every later put — this is the LAST
-// step; it returns the buffer and the writer should be dropped.
-/// The output so far, with the pending partial byte emitted and zero-padded
-/// on the pad side (MSB- or LSB-first). The LAST step: flushing mid-stream
-/// would misalign every later put, so the writer is dropped afterwards.
-///
-/// # Example
-///
-/// Prints `8` pending bits, then `251` — `3 | 31 << 3`, exactly one byte.
-pub fn flushBits(mut w: BitW) -> Bytes {
-  if w.n > 0 {
-    let mut byte = w.acc & 0xFFi64;
-    if w.msb {
-      byte = w.acc << 8 - w.n & 0xFFi64;
-    }
-    w.out.push(byte as i32);
-  }
-  w.out
-}
-
 // Low `k` bits of an i64, all ones for k = 64.
 fn mask64(k: i32) -> i64 {
   if k >= 64 {
@@ -164,117 +153,207 @@ fn mask64(k: i32) -> i64 {
   }
 }
 
-/// Put `n` low bits of `v`, MSB-first: bit n-1 of the masked value is the
-/// first bit written. n in 0..=32. Returns the new writer.
-pub fn putBitsMSB(w: BitW, v: i32, n: i32) -> BitW {
-  put64MSB(w, v, n)
-}
-
-/// Put `n` low bits of `v`, LSB-first: bit 0 of the masked value is the
-/// first bit written. n in 0..=32.
-pub fn putBitsLSB(w: BitW, v: i32, n: i32) -> BitW {
-  put64LSB(w, v, n)
-}
-
-/// Put `n` low bits of `v`, MSB-first, n in 0..=64.
-pub fn putBits64MSB(mut w: BitW, v: i64, n: i32) -> BitW {
-  put64MSB(w, v, n)
-}
-
-/// Put `n` low bits of `v`, LSB-first, n in 0..=64.
-pub fn putBits64LSB(mut w: BitW, v: i64, n: i32) -> BitW {
-  put64LSB(w, v, n)
-}
-
-// Shared MSB put: chunks the value through a register capped at 56 bits,
-// spilling whole bytes whenever at least 8 bits are pending. Spilling the
-// TOP 8 bits of the register first is what makes the order MSB-first.
-fn put64MSB(mut w: BitW, v: i64, n: i32) -> BitW {
-  let mut acc = w.acc;
-  let mut nb = w.n;
-  let mut left = n;
-  let mut val = v;
-  if left > 64 {
-    left = 64;
+/// The writer's method surface: `put`/`put64` advance the register in the
+/// writer's own order, `tell`/`spill` read the accounting, `flush` emits
+/// the final partial byte — the mutating receivers root in a `let mut`
+/// binding (the mut-self law).
+impl BitW {
+  /// Total bits written so far, pending bits included: 8 * len(out) + n.
+  ///
+  /// # Returns
+  ///
+  /// - the bit count from the start of the stream
+  pub fn tell(self) -> i32 {
+    8 * self.out.len() + self.n
   }
-  if left < 0 {
-    left = 0;
+
+  /// Bits written but not yet flushed into whole bytes (0..8).
+  ///
+  /// # Returns
+  ///
+  /// - the pending-bit count of the register
+  pub fn spill(self) -> i32 {
+    self.n
   }
-  if left < 64 {
-    val = val & mask64(left);
+
+  /// The output so far, with the pending partial byte emitted and
+  /// zero-padded on the pad side (MSB-first pads the LOW bits of the last
+  /// byte, LSB-first the HIGH bits). The LAST step: flushing mid-stream
+  /// would misalign every later put, so the writer is dropped afterwards.
+  ///
+  /// # Returns
+  ///
+  /// - the accumulated output bytes, final partial byte included
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/bits";
+  ///
+  /// fn main() -> i32 {
+  ///   // A 5-bit MSB field pads on the LOW side of the last byte: the
+  ///   // five bits sit in the byte's high half and the low three read 0.
+  ///   let mut w = bits.writerMSB();
+  ///   w.put(0b10110, 5);
+  ///   let b = w.flush();
+  ///   println(b[0]);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `176` — `0b10110 << 3`, the partial byte padded low.
+  pub fn flush(mut self) -> Bytes {
+    if self.n > 0 {
+      let mut byte = self.acc & 0xFFi64;
+      if self.msb {
+        byte = self.acc << 8 - self.n & 0xFFi64;
+      }
+      self.out.push(byte as i32);
+    }
+    self.out
   }
-  while nb >= 8 {
-    let byte = acc >> nb - 8 & 0xFFi64;
-    w.out.push(byte as i32);
-    nb -= 8;
+
+  /// Put `n` low bits of `v`, in the writer's own order: MSB-first bit n-1
+  /// of the masked value goes first, LSB-first bit 0. n in 0..=32. The
+  /// receiver must root in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - v: the value, masked to its low `n` bits
+  /// - n: the field width in bits, 0..=32 (0 writes nothing)
+  pub fn put(mut self, v: i32, n: i32) {
+    self.put64(v, n);
   }
-  while left > 0 {
-    let room = 56 - nb;
-    let take = if left < room {
-      left
+
+  /// Put `n` low bits of `v`, n in 0..=64, the order law of `put` over the
+  /// wide widths. The receiver must root in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - v: the value, masked to its low `n` bits
+  /// - n: the field width in bits, 0..=64 (0 writes nothing)
+  pub fn put64(mut self, v: i64, n: i32) {
+    let mut left = n;
+    if left > 64 {
+      left = 64;
+    }
+    if left < 0 {
+      left = 0;
+    }
+    let mut val = v;
+    if left < 64 {
+      val = val & mask64(left);
+    }
+    if self.msb {
+      self.putMSB(val, left);
     } else {
-      room
-    };
-    let chunk = val >> left - take & mask64(take);
-    acc = acc << take | chunk;
-    nb += take;
-    left -= take;
-    while nb >= 8 {
-      let byte2 = acc >> nb - 8 & 0xFFi64;
-      w.out.push(byte2 as i32);
-      nb -= 8;
+      self.putLSB(val, left);
     }
   }
-  BitW { out: w.out, acc, n: nb, msb: w.msb }
-}
 
-// Shared LSB put: low bits first, spilling the BOTTOM 8 bits of the
-// register whenever at least 8 are pending.
-fn put64LSB(mut w: BitW, v: i64, n: i32) -> BitW {
-  let mut acc = w.acc;
-  let mut nb = w.n;
-  let mut left = n;
-  let mut val = v;
-  if left > 64 {
-    left = 64;
-  }
-  if left < 0 {
-    left = 0;
-  }
-  if left < 64 {
-    val = val & mask64(left);
-  }
-  while nb >= 8 {
-    let byte = acc & 0xFFi64;
-    w.out.push(byte as i32);
-    acc = acc >> 8;
-    nb -= 8;
-  }
-  while left > 0 {
-    let room = 56 - nb;
-    let take = if left < room {
-      left
-    } else {
-      room
-    };
-    acc = acc | (val & mask64(take)) << nb;
-    nb += take;
-    val = val >> take;
-    left -= take;
-    while nb >= 8 {
-      let byte2 = acc & 0xFFi64;
-      w.out.push(byte2 as i32);
-      acc = acc >> 8;
-      nb -= 8;
+  // The MSB put: chunks the value through a register capped at 56 bits,
+  // spilling whole bytes whenever at least 8 bits are pending. Spilling
+  // the TOP 8 bits of the register first is what makes the order
+  // MSB-first.
+  fn putMSB(mut self, mut val: i64, mut left: i32) {
+    while self.n >= 8 {
+      self.out.push((self.acc >> self.n - 8 & 0xFFi64) as i32);
+      self.n -= 8;
+    }
+    while left > 0 {
+      let room = 56 - self.n;
+      let take = if left < room {
+        left
+      } else {
+        room
+      };
+      let chunk = val >> left - take & mask64(take);
+      self.acc = self.acc << take | chunk;
+      self.n += take;
+      left -= take;
+      while self.n >= 8 {
+        self.out.push((self.acc >> self.n - 8 & 0xFFi64) as i32);
+        self.n -= 8;
+      }
     }
   }
-  BitW { out: w.out, acc, n: nb, msb: w.msb }
+
+  // The LSB put: low bits first, spilling the BOTTOM 8 bits of the
+  // register whenever at least 8 are pending.
+  fn putLSB(mut self, mut val: i64, mut left: i32) {
+    while self.n >= 8 {
+      self.out.push((self.acc & 0xFFi64) as i32);
+      self.acc = self.acc >> 8;
+      self.n -= 8;
+    }
+    while left > 0 {
+      let room = 56 - self.n;
+      let take = if left < room {
+        left
+      } else {
+        room
+      };
+      self.acc = self.acc | (val & mask64(take)) << self.n;
+      self.n += take;
+      val = val >> take;
+      left -= take;
+      while self.n >= 8 {
+        self.out.push((self.acc & 0xFFi64) as i32);
+        self.acc = self.acc >> 8;
+        self.n -= 8;
+      }
+    }
+  }
 }
 
 // ------------------------------------------------------------- reader --
 
+/// A bit reader: `b` is the input, `pos` the index of the next UNREAD
+/// byte, `acc`/`cnt` the pending bits already loaded from `b` but not yet
+/// consumed — MSB-first they sit in the HIGH `cnt` bits of `acc`, LSB-first
+/// in the LOW `cnt` bits (never more than one byte's worth of partial bits:
+/// a completed read always leaves `cnt` under 8) — and `msb` remembers the
+/// order. Treat the fields as private; build one with `readerMSB`/
+/// `readerLSB` (or their `At` twins for a mid-buffer start) and change it
+/// only through the `impl` methods.
+pub struct BitR {
+  b: Bytes,
+  pos: i32,
+  acc: i64,
+  cnt: i32,
+  msb: bool,
+}
+
+/// An MSB-first reader over `b` from bit 0 (the first bit of byte 0).
+pub fn readerMSB(b: Bytes) -> BitR {
+  BitR { b: b, pos: 0, acc: 0, cnt: 0, msb: true }
+}
+
+/// An LSB-first reader over `b` from bit 0, same shape.
+pub fn readerLSB(b: Bytes) -> BitR {
+  BitR { b: b, pos: 0, acc: 0, cnt: 0, msb: false }
+}
+
+/// An MSB-first reader starting at bit `bitPos` from the start of `b` —
+/// the free cursor spelling. A negative `bitPos` starts at bit 0; one past
+/// the end starts at the end (every read then fails exhausted).
+pub fn readerMSBat(b: Bytes, bitPos: i32) -> BitR {
+  let mut r = readerMSB(b);
+  r.seek(bitPos);
+  r
+}
+
+/// An LSB-first reader starting at bit `bitPos` from the start of `b`.
+pub fn readerLSBat(b: Bytes, bitPos: i32) -> BitR {
+  let mut r = readerLSB(b);
+  r.seek(bitPos);
+  r
+}
+
 /// Bits still readable from `bitPos`: 8 * len - bitPos, clamped at zero.
-/// Bit positions past the end (or negative) read as nothing left.
+/// Bit positions past the end (or negative) read as nothing left. The
+/// cursor-arithmetic twin of the reader's `remaining` for positions that
+/// never built a reader.
 pub fn bitRemaining(b: Bytes, bitPos: i32) -> i32 {
   let total = 8 * b.len();
   let left = total - bitPos;
@@ -300,124 +379,222 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
   }
 }
 
-/// Read `n` bits MSB-first (n in 0..=32): the first bit read becomes bit 31
-/// of the window, so the returned i32 holds the bits as a big-endian field
-/// value (two's complement when n = 32). Advances the cursor to
-/// bitPos + n on success; fails without touching it otherwise.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/bits";
-///
-/// fn main() -> i32 {
-///   // 0xB4 is 1011 0100: the first three bits read 5 and leave the
-///   // cursor on bit 3, the next five read the remaining 10100 = 20. A
-///   // read past the end fails with "exhausted" at the asked position.
-///   let mut b = Bytes.new();
-///   b.push(0xB4);
-///   if let Result.Ok((v, next)) = bits.readBitsMSB(b, 0, 3) {
-///     println("${v} at ${next}");
-///     if let Result.Ok((v2, next2)) = bits.readBitsMSB(b, next, 5) {
-///       println("${v2} at ${next2}");
-///     }
-///   }
-///   if let Result.Err(e) = bits.readBitsMSB(b, 5, 4) {
-///     println("${e.msg} at ${e.pos}");
-///   }
-///   0
-/// }
-/// ```
-///
-/// Prints `5 at 3`, `20 at 8`, then `exhausted at 5` — the read past the end fails at the asked position.
-pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio.BioErr] {
-  if n < 0 || n > 32 {
-    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
+/// The reader's method surface: `read`/`read64` take `n` bits in the
+/// reader's own order and advance the cursor exactly `n` — or fail with
+/// the cursor untouched — `align` skips to the byte edge, `tell`/
+/// `remaining` read the cursor; the mutating receivers root in a
+/// `let mut` binding (the mut-self law).
+impl BitR {
+  /// The absolute bit position of the cursor: the bits consumed so far,
+  /// from the start of the buffer. tell lands on a multiple of 8 exactly
+  /// when the cursor is byte-aligned (after `align`, or never having left
+  /// one).
+  ///
+  /// # Returns
+  ///
+  /// - the bit index from the start of the buffer
+  pub fn tell(self) -> i32 {
+    8 * self.pos - self.cnt
   }
-  let (v, next) = read64MSB(b, bitPos, n)?;
-  Result.Ok((v as i32, next))
-}
 
-/// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
-/// value, so the returned i32 holds the bits as a little-endian field value.
-pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio.BioErr] {
-  if n < 0 || n > 32 {
-    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
+  /// Bits still readable: 8 * len - tell.
+  ///
+  /// # Returns
+  ///
+  /// - the unread-bit count from the cursor to the end of the buffer
+  pub fn remaining(self) -> i32 {
+    8 * self.b.len() - self.tell()
   }
-  let (v, next) = read64LSB(b, bitPos, n)?;
-  Result.Ok((v as i32, next))
-}
 
-/// Read `n` bits MSB-first as i64 (n in 0..=64).
-pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
-  read64MSB(b, bitPos, n)
-}
-
-/// Read `n` bits LSB-first as i64 (n in 0..=64).
-pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
-  read64LSB(b, bitPos, n)
-}
-
-// Cursor validation shared by every read: width in range, cursor
-// non-negative, and the whole field inside the buffer. Returns the total
-// bit count on success (the callers recompute nothing).
-fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio.BioErr] {
-  if n < 0 || n > max {
-    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
+  /// Skip the partial bits of the current byte, moving the cursor to the
+  /// next byte boundary — the reader-side twin of the writer's flush
+  /// padding. The register never holds more than the current byte's
+  /// partial bits, so the skip is the whole register and `tell` comes back
+  /// a multiple of 8.
+  pub fn align(mut self) {
+    self.skipBits(self.cnt);
   }
-  let total = 8 * b.len();
-  if bitPos < 0 || total - n < bitPos {
-    return Result.Err(bytesio.BioErr { msg: "exhausted", pos: bitPos });
-  }
-  Result.Ok(total)
-}
 
-// The MSB read. Widths up to 39 bits fit one five-byte big-endian load;
-// wider reads split into a high part and a 32-bit low part (one recursion
-// deep, never more).
-fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
-  let _ = checkRange(b, bitPos, n, 64)?;
-  if n > 39 {
-    let (hi, mid) = read64MSB(b, bitPos, n - 32)?;
-    let (lo, next) = read64MSB(b, mid, 32)?;
-    Result.Ok((hi << 32 | lo, next))
-  } else {
-    let off = bitPos & 7;
-    let first = bitPos >> 3;
-    // Whole bytes touched by the field, clamped to the buffer (the load
-    // helper indexes pos..pos+n strictly in range).
-    let need = (off + n + 7) / 8;
-    let count = if first + need > b.len() {
-      b.len() - first
+  /// Read `n` bits in the reader's own order (n in 0..=32): MSB-first the
+  /// first bit read becomes bit n-1 of the value, LSB-first bit 0 — the
+  /// field spellings of the matching writer puts. Answers the value with
+  /// the cursor advanced exactly `n` bits, or `BioErr` with the cursor
+  /// untouched ("exhausted" at the cursor the read was asked at, or "bit
+  /// width out of range"). A read of n = 32 returns the full 32-bit
+  /// pattern as a two's-complement i32. The receiver must root in a
+  /// `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - n: the field width in bits, 0..=32 (0 reads 0 and moves nothing)
+  ///
+  /// # Returns
+  ///
+  /// - the field value, or the error that left the cursor untouched
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/bits";
+  ///
+  /// fn main() -> i32 {
+  ///   // 0xB4 is 1011 0100: the first three bits read 5 and leave the
+  ///   // cursor on bit 3, the next five read the remaining 10100 = 20. A
+  ///   // read past the end fails with "exhausted" at the cursor it was
+  ///   // asked at, the cursor untouched.
+  ///   let mut b = Bytes.new();
+  ///   b.push(0xB4);
+  ///   let mut r = bits.readerMSB(b);
+  ///   let mut line = "";
+  ///   match r.read(3) {
+  ///     Result.Ok(v) => {
+  ///       line = "${v} at ${r.tell()}";
+  ///     },
+  ///     Result.Err(e) => {
+  ///       line = "${e.msg} at ${e.pos}";
+  ///     },
+  ///   }
+  ///   println(line);
+  ///   match r.read(5) {
+  ///     Result.Ok(v) => {
+  ///       line = "${v} at ${r.tell()}";
+  ///     },
+  ///     Result.Err(e) => {
+  ///       line = "${e.msg} at ${e.pos}";
+  ///     },
+  ///   }
+  ///   println(line);
+  ///   match r.read(4) {
+  ///     Result.Ok(v) => {
+  ///       line = "ok ${v} at ${r.tell()}";
+  ///     },
+  ///     Result.Err(e) => {
+  ///       line = "${e.msg} at ${e.pos} after ${r.tell()}";
+  ///     },
+  ///   }
+  ///   println(line);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `5 at 3`, `20 at 8`, then `exhausted at 8 after 8` — the failed read names its cursor and leaves it.
+  pub fn read(mut self, n: i32) -> Result[i32, bytesio.BioErr] {
+    match self.readBits(n, 32) {
+      Result.Ok(v) => Result.Ok(v as i32),
+      Result.Err(e) => Result.Err(e),
+    }
+  }
+
+  /// Read `n` bits as i64 (n in 0..=64), the width law of `read` over the
+  /// wide widths. The receiver must root in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - n: the field width in bits, 0..=64 (0 reads 0 and moves nothing)
+  ///
+  /// # Returns
+  ///
+  /// - the field value, or the error that left the cursor untouched
+  pub fn read64(mut self, n: i32) -> Result[i64, bytesio.BioErr] {
+    self.readBits(n, 64)
+  }
+
+  // The shared read: validate the width, confirm the bits are there
+  // WITHOUT touching anything, then consume them chunk by chunk (the
+  // register is capped at 56 bits, so the widest reads split). The
+  // availability check up front is what keeps the failure law honest: a
+  // read that cannot complete consumes nothing at all.
+  fn readBits(mut self, n: i32, max: i32) -> Result[i64, bytesio.BioErr] {
+    if n < 0 || n > max {
+      return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: self.tell() });
+    }
+    if n == 0 {
+      return Result.Ok(0);
+    }
+    let have = (self.b.len() - self.pos) * 8 + self.cnt;
+    if n > have {
+      return Result.Err(bytesio.BioErr { msg: "exhausted", pos: self.tell() });
+    }
+    let mut v: i64 = 0;
+    let mut left = n;
+    while left > 0 {
+      let target = if left < 56 {
+        left
+      } else {
+        56
+      };
+      self.fill(target);
+      let takeNow = if left < self.cnt {
+        left
+      } else {
+        self.cnt
+      };
+      let chunk = self.take(takeNow);
+      if self.msb {
+        v = v << takeNow | chunk;
+      } else {
+        v = v | chunk << n - left;
+      }
+      left -= takeNow;
+    }
+    Result.Ok(v)
+  }
+
+  // Load whole bytes while fewer than `target` bits are pending. MSB-first
+  // the byte joins the register at the back (its high bit becomes the
+  // front-most of the new bits); LSB-first at the front of the appendage.
+  fn fill(mut self, target: i32) {
+    while self.cnt < target && self.pos < self.b.len() {
+      if self.msb {
+        self.acc = self.acc << 8 | self.b[self.pos] as i64;
+      } else {
+        self.acc = self.acc | self.b[self.pos] as i64 << self.cnt;
+      }
+      self.pos += 1;
+      self.cnt += 8;
+    }
+  }
+
+  // Take `n` pending bits (n <= cnt) as an integer, MSB-first from the
+  // register's front, LSB-first from its low end, and consume them.
+  fn take(mut self, n: i32) -> i64 {
+    let v = if self.msb {
+      self.acc >> self.cnt - n & mask64(n)
     } else {
-      need
+      self.acc & mask64(n)
     };
-    let v = bytesio.loadBE(b, first, count);
-    let shifted = v >> count * 8 - off - n & mask64(n);
-    Result.Ok((shifted, bitPos + n))
+    self.skipBits(n);
+    v
   }
-}
 
-// The LSB read. Symmetric: up to 39 bits from one five-byte little-endian
-// load, wider reads split into a 32-bit low part and a high part.
-fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
-  let _ = checkRange(b, bitPos, n, 64)?;
-  if n > 39 {
-    let (lo, mid) = read64LSB(b, bitPos, 32)?;
-    let (hi, next) = read64LSB(b, mid, n - 32)?;
-    Result.Ok((lo | hi << 32, next))
-  } else {
-    let off = bitPos & 7;
-    let first = bitPos >> 3;
-    let need = (off + n + 7) / 8;
-    let count = if first + need > b.len() {
-      b.len() - first
+  // Consume `k` pending bits without answering them (k <= cnt).
+  fn skipBits(mut self, k: i32) {
+    if self.msb {
+      self.acc = self.acc & mask64(self.cnt - k);
     } else {
-      need
-    };
-    let v = bytesio.loadLE(b, first, count);
-    let shifted = v >> off & mask64(n);
-    Result.Ok((shifted, bitPos + n))
+      self.acc = self.acc >> k;
+    }
+    self.cnt = self.cnt - k;
+  }
+
+  // Move the cursor to `bitPos` (a fresh reader's constructor helper): the
+  // whole-byte span jumps, a mid-byte offset loads the byte and drops its
+  // already-passed bits, so `tell` answers `bitPos` exactly.
+  fn seek(mut self, bitPos: i32) {
+    let mut at = bitPos;
+    if at < 0 {
+      at = 0;
+    }
+    let total = 8 * self.b.len();
+    if at > total {
+      at = total;
+    }
+    self.pos = at / 8;
+    let off = at % 8;
+    if off > 0 {
+      self.fill(1);
+      self.skipBits(off);
+    }
   }
 }
 
