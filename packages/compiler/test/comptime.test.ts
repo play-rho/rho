@@ -16,7 +16,11 @@ import {
 // - PURITY: the callee is a function this compile holds the source of, and
 //   everything it reaches stays inside that world — no extern (the
 //   binary-package law), no I/O, no clocks;
-// - BUDGET: `[build.comptime]` max-steps / max-depth (defaults 4,000,000 / 256);
+// - BUDGET: `[build.comptime]` max-steps / max-depth (defaults 4,000,000 / 128;
+//   the depth default is the measured honest ceiling — see
+//   COMPTIME_DEFAULT_MAX_DEPTH's comment — and where the host's stack runs
+//   out before any budget, the drain answers the standard E0240 instead of
+//   crashing);
 // - DETERMINISM: the wrap semantics and the IEEE float semantics match the
 //   runtime's, and every trap-shaped failure refuses at compile time.
 //
@@ -484,6 +488,89 @@ fn main() -> i32 { 0 }`,
       [{ code: "E0240", fragment: "exceeded the call-depth budget" }],
       { maxDepth: 64 },
     );
+  });
+});
+
+// The depth budget's honest default. One rho call frame costs about ten
+// host frames to evaluate, and a default Node/V8 stack dies between 226 and
+// 230 such frames in a cold process — the once-nominal 256 let
+// `comptime count(230)` die with an uncaught RangeError before any budget
+// fired. The default is now 128 (the measured ceiling with margin), and a
+// program that outgrows the host's stack anyway — an operator-raised depth
+// budget, or the depth-x-nesting multiplication no pair of independent
+// budgets can bound — gets the standard E0240 from the drain's RangeError
+// conversion, never an escaping crash.
+describe("comptime: the depth budget's honest default", () => {
+  const recur = (n: number, main = "0"): string => `fn count(n: i32) -> i32 {
+  if n == 0 {
+    0
+  } else {
+    count(n - 1) + 1
+  }
+}
+const D: i32 = comptime count(${n});
+fn main() -> i32 { ${main} }`;
+
+  it("the default budget refuses at its boundary, naming the ceiling", () => {
+    expectDiags(recur(128), [{ code: "E0240", fragment: "exceeded the call-depth budget (128 frames" }]);
+  });
+
+  it("just under the boundary the recursion answers", async () => {
+    await expectMain(recur(127, "D"), 127);
+  });
+
+  it("the depth past which the host stack dies refuses named at the budget", () => {
+    // 230 frames crashed with an uncaught RangeError under the old nominal
+    // default; the honest budget refuses the same program at frame 129,
+    // far inside what any host carries.
+    expectDiags(recur(230), [{ code: "E0240", fragment: "exceeded the call-depth budget (128 frames" }]);
+  });
+
+  it("an operator-raised budget past the host's stack still refuses named, never crashing", () => {
+    // Depth 20,000 costs ~200,000 host frames — no host carries the walk,
+    // whatever its stack, so the drain's RangeError conversion answers on
+    // every host the same way.
+    expectDiags(recur(20000), [{ code: "E0240", fragment: "exceeded the comptime evaluation depth budget" }], {
+      maxDepth: 1_000_000,
+    });
+  });
+
+  it("deep nesting under deep recursion refuses named through the same conversion", () => {
+    // The shape no call-depth budget can bound: each frame walks a
+    // 100-deep right-nested chain with the call at its bottom, so the live
+    // host cost is depth x nesting (30 such frames already outgrew a
+    // default stack). Recursion 3,000 deep is past every host; the refusal
+    // is the standard E0240.
+    let expr = "f(n - 1)";
+    for (let i = 0; i < 100; i++) expr = `1 + (${expr})`;
+    expectDiags(
+      `fn f(n: i32) -> i32 {
+  if n == 0 {
+    0
+  } else {
+    ${expr}
+  }
+}
+const D: i32 = comptime f(3000);
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "exceeded the comptime evaluation depth budget" }],
+      { maxDepth: 1_000_000 },
+    );
+  });
+
+  it("pure deep nesting — no recursion — still compiles", () => {
+    // The cure tightens nothing the host carries: an expression chain deep
+    // enough to sit well inside the parser's own nesting budget but far
+    // from any stack risk walks and answers as before.
+    let expr = "0";
+    for (let i = 0; i < 180; i++) expr = `if 1 == 1 { 1 } else { ${expr} }`;
+    const source = `fn f() -> i32 {
+  ${expr}
+}
+const D: i32 = comptime f();
+fn main() -> i32 { D }`;
+    const result = check(source, {});
+    assert.equal(result.ok, true, `expected the deep chain to compile: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
   });
 });
 

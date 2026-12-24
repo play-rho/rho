@@ -205,7 +205,7 @@ export interface BuildConfig {
    * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
    * its call frames — exceeding either is the compile error E0239 naming
    * the budget and the raise. Absent: the compiler's defaults apply
-   * (4,000,000 steps, 256 frames).
+   * (4,000,000 steps, 128 frames).
    */
   comptime?: { maxSteps?: number; maxDepth?: number };
   /**
