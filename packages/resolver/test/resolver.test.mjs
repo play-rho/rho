@@ -133,6 +133,14 @@ describe("the authoring grammar", () => {
       () => normalizePackageSource("rho.toml", "../out"),
       (err) => err instanceof ManifestError && /must not climb out of the package/.test(err.message),
     );
+    // The empty spelling: the refusal's cure names the default.
+    assert.throws(
+      () => normalizePackageSource("rho.toml", ""),
+      (err) =>
+        err instanceof ManifestError &&
+        err.message ===
+          'rho.toml: invalid source \'\' — the source root is a directory inside the package, relative to rho.toml (the default is "src")',
+    );
     assert.throws(
       () => normalizePackageSource("rho.toml", 5),
       (err) => err instanceof ManifestError && /must be a quoted relative directory/.test(err.message),
@@ -159,6 +167,9 @@ describe("the authoring grammar", () => {
           "",
         ].join("\n"),
       );
+      // The manifest is well-formed: the configured source root exists as
+      // the directory the entry names.
+      put(dir, "rho/main.rho", "fn main() -> i32 { 0 }\n");
       const manifest = loadAuthoringManifest(join(dir, "rho.toml"));
       assert.equal(manifest.pkg.name, "app");
       assert.equal(manifest.pkg.version, "0.2.0");

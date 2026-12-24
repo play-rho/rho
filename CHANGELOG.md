@@ -1967,6 +1967,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The `[package].source` root answers its filesystem law at the
+  manifest load** — a source root that names a file, or names nothing,
+  now refuses where every consumer reads rho.toml, with the same
+  pointed discipline as the absolute-path and `..`-climb refusals: the
+  message names the manifest and the key and states the directory law.
+  The misfires this closes: `source = "main.rho"` compiled nothing yet
+  `rho pack` staged the file as the source tree, and
+  `source = "nosuch"` let `rho sync` materialize a projection whose
+  `files` named a directory that is not there — both exiting 0. The
+  pack staging's own source-root check remains the backstop for the
+  default root's absence (a manifest with no `source` key and no `src/`
+  tree still serves `rho test`'s files and refuses at the staging,
+  whose check is pinned now), and the empty spelling's refusal — the
+  one that names the default in its cure — is pinned beside its
+  siblings at both the shared grammar and the CLI.
+
 - **The vite plugin's hot-reload leg failed for three real plugin
   defects, none environmental** — the failure the per-flavor
   bare-specifier landing had named environmental was three layered
