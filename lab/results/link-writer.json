@@ -1,0 +1,423 @@
+{
+ "machine": {
+  "takenAt": "2026-12-24T10:30:51.058Z",
+  "stage": "after-tip",
+  "provenance": "lane-linkwriter tip 2d3675159 — the ByteWriter prune was already merged to master (906755f31, lane perfopts2, A/B record lab/results/linkbuf-ab.json); this lane re-verifies byte identity at the tip and re-takes the heap A/B, the BEFORE side being the committed counter-instrumented verbatim copy of master 18a215630's number[] implementation",
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpuModel": "Apple M4 Pro",
+  "cores": 12,
+  "calibration": {
+   "verdict": "healthy",
+   "observedMs": 7.286457999999996,
+   "referenceMs": 8,
+   "ratio": 0.9108072499999995
+  },
+  "loadavg1mStart": 4.92919921875,
+  "wallRounds": 9,
+  "note": "the walls are interleaved min/p50 over alternating rounds (baseline then dist each round); only ratios and deltas are the verdict when the machine carries parallel jobs — the counters and the heap-cap bisection are the load-independent channels",
+  "loadavg1mEnd": 4.359375
+ },
+ "cases": {
+  "small": {
+   "moduleBytes": 7218,
+   "doors": [
+    "$shout",
+    "$twice"
+   ],
+   "byteIdentity": true,
+   "prunedFuncs": 15,
+   "droppedSegments": 0,
+   "resultBytes": 6077,
+   "baselineCounters": {
+    "elementWrites": 11467,
+    "bodySliceBytes": 4213,
+    "bodySpreadElements": 4213,
+    "recordPayloadBytes": 190,
+    "peakElements": 11277,
+    "finalCopyBytes": 6077,
+    "builderLens": {
+     "out": 6077,
+     "codeOut": 4291,
+     "dataOut": 86,
+     "abiOut": 823
+    }
+   },
+   "baselineArithmetic": {
+    "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+    "elementWrites": 11467,
+    "elementWritesPerModuleByte": 1.588667220836797
+   },
+   "wall": {
+    "rounds": 9,
+    "baselineMinMs": 0.32937499999999886,
+    "baselineP50Ms": 0.3718340000000069,
+    "afterMinMs": 0.05916700000000219,
+    "afterP50Ms": 0.06970800000001987,
+    "firstRoundBaselineMs": 1.1637499999999932,
+    "firstRoundAfterMs": 0.4599580000000003
+   },
+   "heapDelta": {
+    "unit": "bytes of process.memoryUsage().heapUsed moved by one prune call, sampled immediately around it; gc() before every run; min and max over the runs (the min cuts noise, a GC inside the call window can undercount it — the heapCap bisection is the peak read)",
+    "runs": 9,
+    "baseline": {
+     "minDeltaBytes": 1201688,
+     "maxDeltaBytes": 1429472,
+     "floorBytes": 26996528,
+     "deltas": [
+      1429472,
+      1228120,
+      1214368,
+      1215096,
+      1204064,
+      1203152,
+      1201688,
+      1201688,
+      1214232
+     ]
+    },
+    "after": {
+     "minDeltaBytes": 131984,
+     "maxDeltaBytes": 773192,
+     "floorBytes": 26996464,
+     "deltas": [
+      773192,
+      188560,
+      157896,
+      168704,
+      167856,
+      167208,
+      148168,
+      163936,
+      131984
+     ]
+    }
+   },
+   "heapCap": {
+    "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+    "baseline": 32,
+    "after": 32
+   }
+  },
+  "forty": {
+   "moduleBytes": 15637,
+   "doors": [
+    "$f1",
+    "$s1"
+   ],
+   "byteIdentity": true,
+   "prunedFuncs": 57,
+   "droppedSegments": 1,
+   "resultBytes": 4535,
+   "baselineCounters": {
+    "elementWrites": 8437,
+    "bodySliceBytes": 251,
+    "bodySpreadElements": 251,
+    "recordPayloadBytes": 745,
+    "peakElements": 7692,
+    "finalCopyBytes": 4535,
+    "builderLens": {
+     "out": 4535,
+     "codeOut": 483,
+     "dataOut": 667,
+     "abiOut": 2007
+    }
+   },
+   "baselineArithmetic": {
+    "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+    "elementWrites": 8437,
+    "elementWritesPerModuleByte": 0.539553622817676
+   },
+   "wall": {
+    "rounds": 9,
+    "baselineMinMs": 0.21129199999995762,
+    "baselineP50Ms": 0.28412500000013097,
+    "afterMinMs": 0.09429200000067794,
+    "afterP50Ms": 0.12129099999947357,
+    "firstRoundBaselineMs": 0.3906669999996666,
+    "firstRoundAfterMs": 0.16979199999968841
+   },
+   "heapDelta": {
+    "unit": "bytes of process.memoryUsage().heapUsed moved by one prune call, sampled immediately around it; gc() before every run; min and max over the runs (the min cuts noise, a GC inside the call window can undercount it — the heapCap bisection is the peak read)",
+    "runs": 9,
+    "baseline": {
+     "minDeltaBytes": 957104,
+     "maxDeltaBytes": 1203616,
+     "floorBytes": 27007760,
+     "deltas": [
+      1203616,
+      1022120,
+      1002304,
+      996264,
+      974904,
+      984888,
+      981464,
+      960960,
+      957104
+     ]
+    },
+    "after": {
+     "minDeltaBytes": 419080,
+     "maxDeltaBytes": 634032,
+     "floorBytes": 27007760,
+     "deltas": [
+      634032,
+      452080,
+      428448,
+      422016,
+      423600,
+      432608,
+      419688,
+      419080,
+      455768
+     ]
+    }
+   },
+   "heapCap": {
+    "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+    "baseline": 30,
+    "after": 30
+   }
+  },
+  "wide": {
+   "moduleBytes": 2631988,
+   "doors": [
+    "$f1",
+    "$s1"
+   ],
+   "byteIdentity": true,
+   "prunedFuncs": 257,
+   "droppedSegments": 1,
+   "resultBytes": 33006,
+   "baselineCounters": {
+    "elementWrites": 64837,
+    "bodySliceBytes": 251,
+    "bodySpreadElements": 251,
+    "recordPayloadBytes": 4409,
+    "peakElements": 60428,
+    "finalCopyBytes": 33006,
+    "builderLens": {
+     "out": 33006,
+     "codeOut": 1284,
+     "dataOut": 16026,
+     "abiOut": 10112
+    }
+   },
+   "baselineArithmetic": {
+    "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+    "elementWrites": 64837,
+    "elementWritesPerModuleByte": 0.024634230855155873
+   },
+   "wall": {
+    "rounds": 9,
+    "baselineMinMs": 0.8075420000004669,
+    "baselineP50Ms": 0.9022499999991851,
+    "afterMinMs": 0.5597500000003492,
+    "afterP50Ms": 0.6419580000001588,
+    "firstRoundBaselineMs": 1.3547920000000886,
+    "firstRoundAfterMs": 0.6712499999994179
+   },
+   "heapDelta": {
+    "unit": "bytes of process.memoryUsage().heapUsed moved by one prune call, sampled immediately around it; gc() before every run; min and max over the runs (the min cuts noise, a GC inside the call window can undercount it — the heapCap bisection is the peak read)",
+    "runs": 9,
+    "baseline": {
+     "minDeltaBytes": 6466472,
+     "maxDeltaBytes": 6512336,
+     "floorBytes": 30496320,
+     "deltas": [
+      6504328,
+      6512336,
+      6509184,
+      6474272,
+      6487464,
+      6501448,
+      6472656,
+      6466472,
+      6486952
+     ]
+    },
+    "after": {
+     "minDeltaBytes": 1934544,
+     "maxDeltaBytes": 2075520,
+     "floorBytes": 30496320,
+     "deltas": [
+      2028376,
+      2075520,
+      2059240,
+      2027808,
+      2048768,
+      2006024,
+      2021728,
+      2021728,
+      1934544
+     ]
+    }
+   },
+   "heapCap": {
+    "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+    "baseline": 33,
+    "after": 31
+   }
+  },
+  "widekept": {
+   "moduleBytes": 2631992,
+   "doors": [
+    "$f1",
+    "$s1",
+    "$c1",
+    "$c2",
+    "$c3",
+    "$c4",
+    "$c5",
+    "$c6",
+    "$c7",
+    "$c8",
+    "$c9",
+    "$c10",
+    "$c11",
+    "$c12",
+    "$c13",
+    "$c14",
+    "$c15",
+    "$c16",
+    "$c17",
+    "$c18",
+    "$c19",
+    "$c20",
+    "$c21",
+    "$c22",
+    "$c23",
+    "$c24",
+    "$c25",
+    "$c26",
+    "$c27",
+    "$c28",
+    "$c29",
+    "$c30",
+    "$c31",
+    "$c32",
+    "$c33",
+    "$c34",
+    "$c35",
+    "$c36",
+    "$c37",
+    "$c38",
+    "$c39",
+    "$c40",
+    "$c41",
+    "$c42",
+    "$c43",
+    "$c44",
+    "$c45",
+    "$c46",
+    "$c47",
+    "$c48",
+    "$c49",
+    "$c50",
+    "$c51",
+    "$c52",
+    "$c53",
+    "$c54",
+    "$c55",
+    "$c56",
+    "$c57",
+    "$c58",
+    "$c59",
+    "$c60",
+    "$c61",
+    "$c62",
+    "$c63",
+    "$c64",
+    "$c65",
+    "$c66",
+    "$c67",
+    "$c68",
+    "$c69",
+    "$c70",
+    "$c71",
+    "$c72",
+    "$c73",
+    "$c74",
+    "$c75",
+    "$c76",
+    "$c77",
+    "$c78",
+    "$c79",
+    "$c80"
+   ],
+   "byteIdentity": true,
+   "prunedFuncs": 171,
+   "droppedSegments": 0,
+   "resultBytes": 2615501,
+   "baselineCounters": {
+    "elementWrites": 5229904,
+    "bodySliceBytes": 20905,
+    "bodySpreadElements": 20905,
+    "recordPayloadBytes": 4489,
+    "peakElements": 5225415,
+    "finalCopyBytes": 2615501,
+    "builderLens": {
+     "out": 2615501,
+     "codeOut": 21762,
+     "dataOut": 2577960,
+     "abiOut": 10192
+    }
+   },
+   "baselineArithmetic": {
+    "note": "each number[] element is one tagged slot (4 B under V8 pointer compression for the SMI byte values); the recorded counts are the load-independent shape, the heap-cap bisection below measures the heap directly",
+    "elementWrites": 5229904,
+    "elementWritesPerModuleByte": 1.9870516323757823
+   },
+   "wall": {
+    "rounds": 9,
+    "baselineMinMs": 26.296167000000423,
+    "baselineP50Ms": 46.2410830000008,
+    "afterMinMs": 0.879917000002024,
+    "afterP50Ms": 1.0056250000016007,
+    "firstRoundBaselineMs": 58.32037499999933,
+    "firstRoundAfterMs": 1.2637500000018917
+   },
+   "heapDelta": {
+    "unit": "bytes of process.memoryUsage().heapUsed moved by one prune call, sampled immediately around it; gc() before every run; min and max over the runs (the min cuts noise, a GC inside the call window can undercount it — the heapCap bisection is the peak read)",
+    "runs": 9,
+    "baseline": {
+     "minDeltaBytes": 103367152,
+     "maxDeltaBytes": 129455896,
+     "floorBytes": 30498944,
+     "deltas": [
+      104637696,
+      128861536,
+      109305736,
+      129455896,
+      129015568,
+      109328680,
+      103367152,
+      109182248,
+      103432848
+     ]
+    },
+    "after": {
+     "minDeltaBytes": 2029968,
+     "maxDeltaBytes": 2154312,
+     "floorBytes": 30498888,
+     "deltas": [
+      2102320,
+      2154312,
+      2137888,
+      2106728,
+      2119720,
+      2089224,
+      2100648,
+      2104480,
+      2029968
+     ]
+    }
+   },
+   "heapCap": {
+    "unit": "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+    "baseline": 69,
+    "after": 31
+   }
+  }
+ }
+}
