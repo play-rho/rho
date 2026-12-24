@@ -68,7 +68,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
     usage:
-      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--out dist/]",
+      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared] [--out dist/]",
     summary: "Compile to a WebAssembly binary — a file, a project, or the --lib library set",
     options: [
       {
@@ -78,11 +78,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "-o <out.wasm>", text: "where the module lands (in a project: target/<name>/<name>.wasm)" },
       {
         flag: "--lib",
-        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export, the runtime machinery carried in the file), <name>.d.ts, abi.json, and a complete package.json from the [package] table; refuses -o, --web, --dts, --report, --compare",
-      },
-      {
-        flag: "--shared",
-        text: "beside --lib: build the dynamic-core shape instead — the module imports the shared rho.core surface and the loader instantiates against a provided core instance (load<Name>({ core }))",
+        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export), <name>.d.ts, abi.json, a complete package.json from the [package] table; --shared builds the dynamic-core shape instead (the loader takes a core instance); refuses -o, --web, --dts, --report, --compare",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
