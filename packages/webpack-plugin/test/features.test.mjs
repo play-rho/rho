@@ -2,12 +2,12 @@
  * The feature gates through a real webpack build: the browserslist auto
  * mapping (the same one @play-rho/cli/browserslist exports and the vite
  * plugin applies), the explicit `features` override over the browserslist
- * AND the manifest, the deprecated `simd` spelling, and the law that with
- * no opinion anywhere the manifest's own `[build] features` stands (a
- * webpack build has a manifest channel; an absent opinion must not clobber
- * it). The decision table's edges are pinned in the vite plugin's suite;
- * these tests pin the webpack wiring — the diagnostics and INFO lines are
- * the ones a user would see.
+ * AND the manifest, the refusal of the removed `simd` spelling, and the law
+ * that with no opinion anywhere the manifest's own `[build] features` stands
+ * (a webpack build has a manifest channel; an absent opinion must not
+ * clobber it). The decision table's edges are pinned in the vite plugin's
+ * suite; these tests pin the webpack wiring — the diagnostics and INFO
+ * lines are the ones a user would see.
  */
 
 import { describe, it } from "node:test";
@@ -111,19 +111,16 @@ describe("@play-rho/webpack-plugin, the feature gates", () => {
     }
   });
 
-  it("the deprecated simd: false feeds the same gate and logs the deprecation", async () => {
-    const out = outDir("deprecated");
-    try {
-      const entry = simdApp(join(out, "src"));
-      const json = await webpackBuild(entry, out, { simd: false });
-      assert.ok(json.errors.length > 0, "the build carries the gate refusal");
-      assert.match(json.errors.map((e) => e.message).join("\n"), /E0213/);
-      const lines = rhoLogLines(json).join("\n");
-      assert.match(lines, /rhoWebpackPlugin\(\{ simd \}\) is deprecated/);
-      assert.match(lines, /spell rhoWebpackPlugin\(\{ features \}\)/);
-    } finally {
-      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
-    }
+  it("the removed simd option is refused with the cure named", () => {
+    assert.throws(
+      () => rhoWebpackPlugin({ simd: false }),
+      /unknown rhoWebpackPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ simd: true }),
+      /simd: false is features: \[\], simd: true is features: \["simd"\]/,
+      "the refusal spells both mappings of the old value",
+    );
   });
 
   it("an unknown feature name is a configuration error naming the known set", () => {

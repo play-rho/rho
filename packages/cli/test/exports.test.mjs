@@ -352,9 +352,12 @@ describe("cli: generateGlueDeclarations", () => {
       // The integration's own list rides last, like a CLI flag.
       const override = rhoHostContextForFile(file, { ...decision, features: [] });
       assert.deepEqual(override.projectOptions.build?.features, []);
-      // The deprecated simd spelling maps onto the same gate.
-      const deprecated = rhoHostContextForFile(file, { ...decision, simd: false });
-      assert.equal(deprecated.projectOptions.build?.simd, false);
+      // The removed simd spelling is refused with the cure named — a JS
+      // host passing the old boolean must not have it silently ignored.
+      assert.throws(
+        () => rhoHostContextForFile(file, { ...decision, simd: false }),
+        /removed: it was the deprecated spelling of 'features'/,
+      );
       // With no manifest and no opinion, no gate rides at all (a second
       // scratch dir: the walk from `dir` finds the manifest written above).
       const bareDir = mkdtempSync(join(tmpdir(), "rho-embed-bare-"));

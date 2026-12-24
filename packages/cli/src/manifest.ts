@@ -116,10 +116,7 @@ export interface BuildConfig {
    * probes the recorded features before instantiating and refuses naming
    * the missing ones (the reserved tiers have no codegen yet; the docs mark
    * them "reserved"). Absent: the compiler's default applies (the SIMD
-   * surface available, everything else baseline). The old bare `simd = …`
-   * key is a deprecated alias for one release: `simd = false` is
-   * `features = []`, `simd = true` is `features = ["simd"]`, with a
-   * deprecation warning printed at load.
+   * surface available, everything else baseline).
    */
   features?: string[];
   /**
@@ -1097,11 +1094,6 @@ function parseBuildTable(
   const build: BuildConfig = { oom: "trap", fixedMemory: false };
   const spelled: string[] = [];
   let maxPages: number | undefined;
-  // The deprecated `simd = …` key, held until the table ends: a table that
-  // also spells `features` is refused (spell one), and the deprecation
-  // warning prints only for a table that maps cleanly.
-  let simdAlias: boolean | undefined;
-  let featuresKey: string[] | undefined;
   for (const key of Object.keys(table)) {
     const value = table[key];
     spelled.push(key);
@@ -1200,19 +1192,15 @@ function parseBuildTable(
         }
         seen.add(name);
       }
-      featuresKey = names;
       build.features = names;
     } else if (key === "simd") {
-      if (typeof value !== "boolean") {
-        throw new ManifestError(
-          `${disp(filePath)}: 'simd' must be true or false, found ${typeName(value)}`,
-        );
-      }
-      // The deprecated alias for the features list, kept one release: the
-      // value maps onto the same gate (`false` is the baseline build, `true`
-      // is the default), with the pointed deprecation warning printed at
-      // the end of the table so a conflict below silences it.
-      simdAlias = value;
+      // The bare boolean key is refused with the features-list cure named.
+      // The parse runs on the light face, so the refusal fires before any
+      // compiler graph loads; a retired spelling has no accepted form.
+      throw new ManifestError(
+        `${disp(filePath)}: 'simd' was the deprecated spelling of 'features' and the alias is gone — ` +
+          `spell the features list instead (simd = false is features = [], simd = true is features = ["simd"])`,
+      );
     } else if (key === "debug") {
       if (typeof value !== "boolean" && value !== "full") {
         throw new ManifestError(
@@ -1361,26 +1349,9 @@ function parseBuildTable(
       }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
-  }
-  // The `simd`/`features` pair: one build, one spelling. A table that spells
-  // both is refused (the alias never overrides the real key); a table that
-  // spells only the alias maps onto the features list and prints the
-  // deprecation warning once.
-  if (simdAlias !== undefined && featuresKey !== undefined) {
-    throw new ManifestError(
-      `${disp(filePath)}: 'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from ${where} and keep features = ${JSON.stringify(featuresKey)}`,
-    );
-  }
-  if (simdAlias !== undefined) {
-    build.features = simdAlias ? ["simd"] : [];
-    console.error(
-      `${disp(filePath)}: warning: 'simd' is deprecated — spell 'features' instead ` +
-        `(simd = false is features = [], simd = true is features = ["simd"]); ` +
-        `the bare key stops being accepted in a later release`,
-    );
   }
   // With no explicit initial-pages the compiler auto-fits and validates the
   // maximum against the effective initial itself; these cross-key laws only

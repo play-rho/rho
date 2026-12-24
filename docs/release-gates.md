@@ -94,7 +94,8 @@ page are the sources of truth.
   engines the committed record actually exercised (Node/V8 and wasmtime,
   versions as recorded), and the WebAssembly feature surface rho's output
   requires, with the SIMD floor the compiler itself documents and builds
-  around (`simd: false` for engines below it). The Firefox, Safari and JSC
+  around (a features list omitting `"simd"` for engines below it). The
+  Firefox, Safari and JSC
   legs are not measured yet (open roadmap work, tracked in
   `spec/roadmap.md`); the matrix honestly reports them unmeasured rather
   than borrowing numbers. A "stated bound on the other engines" is still

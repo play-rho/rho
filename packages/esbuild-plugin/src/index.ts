@@ -148,22 +148,15 @@ export interface RhoEsbuildPluginOptions {
    */
   std?: boolean;
   /**
-   * The wasm feature tiers the build declares, spelled exactly — the
-   * generalization of the old `simd` option. The list is handed to the
-   * compiler as `build.features`: omitting `"simd"` rejects every SIMD call
-   * at its site with a pointed E0213 diagnostic. Unknown names are a build
-   * error naming the known set (`WASM_FEATURES`). Unlike the vite plugin
-   * there is no browserslist reading here: absent, the manifest's
-   * `[build] features` (or the compiler's default) applies — features never
-   * vary by mode.
+   * The wasm feature tiers the build declares, spelled exactly. The list is
+   * handed to the compiler as `build.features`: omitting `"simd"` rejects
+   * every SIMD call at its site with a pointed E0213 diagnostic. Unknown
+   * names are a build error naming the known set (`WASM_FEATURES`). Unlike
+   * the vite plugin there is no browserslist reading here: absent, the
+   * manifest's `[build] features` (or the compiler's default) applies —
+   * features never vary by mode.
    */
   features?: string[];
-  /**
-   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
-   * `features` instead (`simd: false` is `features: []`, `simd: true` is
-   * `features: ["simd"]`). When both options appear, `features` wins.
-   */
-  simd?: boolean;
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm linking the
    * table spells). Validated here, carried for the linking the manifest
@@ -198,7 +191,7 @@ export interface RhoEsbuildPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "link", "define", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -233,6 +226,12 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
       throw new Error(
         "unknown rhoEsbuildPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by " +
           "a path dependency in rho.toml); pass rhoEsbuildPlugin({ std: false }) to compile without std",
+      );
+    }
+    if (key === "simd") {
+      throw new Error(
+        "unknown rhoEsbuildPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
+          'pass rhoEsbuildPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
       );
     }
     if (!KNOWN_KEYS.includes(key)) {
@@ -385,7 +384,6 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             stdSetting: "rhoEsbuildPlugin({ std: false })",
             alwaysLogDecision: true,
             ...(options.features !== undefined ? { features: options.features } : {}),
-            ...(options.simd !== undefined ? { simd: options.simd } : {}),
             ...(options.strict !== undefined ? { strict: options.strict } : {}),
             ...(options.define !== undefined ? { define: options.define } : {}),
           });

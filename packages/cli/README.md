@@ -206,12 +206,12 @@ The optional `[profiles.<name>]` tables name whole build shapes and a
 command selects one with `--profile <name>` (`rho build`, `rho run`,
 `rho test`, `rho package`). A profile carries the same keys as `[build]` —
 `oom`, `initial-pages`, `max-pages`, `fixed-memory`, `stack-budget`,
-`module-name`, `dts`, `simd`, `debug`, `overflow` — where `simd = false` rejects every
-SIMD call at its site with E0213 (for engines without wasm SIMD support)
-and `debug = true` compiles the `debug_assert` checks. `overflow = "trap"`
-keeps the `i32`/`i64` `+`/`-`/`*` overflow traps in a release build (the
-default `"wrap"` is the wasm wrapping law). The precedence law
-is one chain, each
+`module-name`, `dts`, `features`, `debug`, `overflow` — where `features = []`
+rejects every SIMD call at its site with E0213 (for engines without wasm
+SIMD support) and `debug = true` compiles the `debug_assert` checks.
+`overflow = "trap"` keeps the `i32`/`i64` `+`/`-`/`*` overflow traps in a
+release build (the default `"wrap"` is the wasm wrapping law). The
+precedence law is one chain, each
 layer overriding the previous: the compiler defaults, then `[build]`, then
 the selected profile (only the keys it spells), then the command's flags.
 Without `--profile` the `[build]` section applies as is.
@@ -219,7 +219,7 @@ Without `--profile` the `[build]` section applies as is.
 Not every combination is safe to enable together, and the compatibility
 matrix rejects the unsafe ones: `fixed-memory` with an explicit
 `max-pages` (in one table, or across `[build]` and a profile — a flag
-stays an override), `oom = "hook"` under `--wasmtime`, and `simd = false`
+stays an override), `oom = "hook"` under `--wasmtime`, and `features = []`
 against a program that calls a SIMD builtin. The CLI's `--help` spells the
 whole law, and the [guide's Build profiles
 section](https://play-rho.github.io/rho/docs/guide/) shows an example.
