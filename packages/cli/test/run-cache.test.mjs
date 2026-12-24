@@ -19,7 +19,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -669,6 +669,113 @@ describe("the run's cache laws observed directly: the verbose hit line, the mani
       assert.equal(back.status, 0, back.stderr);
       assert.equal(back.stdout, "42\n");
       assert.match(back.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the recorded entry survived the report run and still answers");
+    });
+  });
+});
+
+describe("the hit path's stat fast path", { skip: loadSkip }, () => {
+  it("a stat-matching closure file is trusted without being read: a warm run serves with the file unreadable", async () => {
+    if (typeof process.getuid === "function" && process.getuid() === 0) {
+      return; // root reads through any permission bit — the probe needs the denial
+    }
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      // The entry records the closure file's stat, verified against the
+      // content at write time. Strip the file's read permission: the stat
+      // still answers (permission bits are not stat fields), so the hit
+      // path must trust the record and serve — the content-validated law
+      // this replaces would have tried to read and missed into a failing
+      // recompile.
+      const lib = join(project, "src", "lib.rho");
+      chmodSync(lib, 0o000);
+      try {
+        const warm = rhoIn(project, "run", "--verbose");
+        assert.equal(warm.status, 0, warm.stderr);
+        assert.equal(warm.stdout, "42\n", "the stat-validated hit served without reading the file");
+        assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+      } finally {
+        chmodSync(lib, 0o644);
+      }
+      // The restored file answers as itself again.
+      const back = rhoIn(project, "run");
+      assert.equal(back.status, 0, back.stderr);
+      assert.equal(back.stdout, "42\n");
+    });
+  });
+
+  it("the fast-path identity is the recorded stat: a stat-matching unit is served with no content check", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const first = rhoIn(project, "run");
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(first.stdout, "42\n");
+      // The boundary shape, pinned as the site law names it: the lookup
+      // trusts (mtimeMs, size) equality and never re-hashes a matching
+      // unit — here the lib unit's content changed while the entry's
+      // recorded stat was updated to the file's new stat, so identity
+      // holds and the pre-edit bytes answer. In natural operation this
+      // shape needs a filesystem whose mtime granularity hides an edit
+      // (the entry write verified stat against content, and every natural
+      // edit moves the mtime) — the residual risk is real only there, and
+      // the root source and the manifest stay content-exact through the
+      // key on every filesystem.
+      const cacheFile = readdirSync(join(project, ".rho-cache")).find((f) => f.endsWith(".json"));
+      const entryPath = join(project, ".rho-cache", cacheFile);
+      const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+      const lib = join(project, "src", "lib.rho");
+      writeFileSync(lib, LIB.replace("n * 2", "n * 3"));
+      const fresh = (() => {
+        // A minimal stat read for the forged record: the same two fields
+        // the fast path compares.
+        const st = statSync(lib);
+        return { m: st.mtimeMs, s: st.size };
+      })();
+      for (const unit of entry.units) {
+        if (typeof unit.path === "string" && unit.path.endsWith("lib.rho")) unit.stat = fresh;
+      }
+      writeFileSync(entryPath, JSON.stringify(entry));
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.equal(warm.stdout, "42\n", "the stat identity held, so the entry answered");
+      // Breaking the identity — a natural edit that moves the mtime —
+      // refuses the entry and answers the edited program.
+      writeFileSync(lib, LIB.replace("n * 2", "n * 4"));
+      const edited = rhoIn(project, "run");
+      assert.equal(edited.status, 0, edited.stderr);
+      assert.equal(edited.stdout, "84\n", "a moved mtime misses into the recompile");
+    });
+  });
+
+  it("a trap past a non-ASCII imported unit reports identically fresh and from the cache (the recorded lengths, not bytes)", async () => {
+    await inScratch(async (dir) => {
+      // The hit path derives the composite base offsets from the recorded
+      // character lengths; a wide unit before the trapping one is the
+      // discriminator — byte arithmetic would shift the offset and
+      // misrender (or lose) the position.
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        'import "wide" as w;\nimport "boomer" as b;\n\nfn main() -> i32 {\n  println(w.label());\n  b.boom()\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "wide.rho"),
+        'pub fn label() -> string {\n  "héllo → wasm → 世界 🌍 → more text here to pad the unit"\n}\n',
+      );
+      writeFileSync(
+        join(project, "src", "boomer.rho"),
+        "pub fn boom() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.get(7)\n}\n",
+      );
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 1);
+      assert.match(cold.stderr, /error: index 7 out of bounds \(length 1\) at src\/boomer\.rho:4:3\n/);
+      const warm = rhoIn(project, "run");
+      assert.equal(warm.status, 1);
+      assert.equal(warm.stderr, cold.stderr, "the fast path's recorded lengths lay the composite out identically");
     });
   });
 });

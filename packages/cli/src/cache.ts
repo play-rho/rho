@@ -11,11 +11,13 @@
  *
  * A cache entry stores the compiled wasm plus the compile's input list —
  * every module file the project loaded, in load order, each with its
- * content hash. A lookup hashes the cheap identity inputs into a key,
- * reads that key's entry, and re-hashes every recorded input: any edit
- * anywhere in the closure (the root, an imported unit, a std unit, a
- * path dependency) misses, and so does an added or removed import
- * (the root's hash moves). What a hit returns is therefore what the
+ * content hash and, for the files, the (mtimeMs, size) stat the entry was
+ * written under. A lookup hashes the cheap identity inputs into a key,
+ * reads that key's entry, and validates every recorded input — by stat
+ * where the recorded stat still matches the file, by content everywhere
+ * else: any edit anywhere in the closure (the root, an imported unit, a
+ * std unit, a path dependency) misses, and so does an added or removed
+ * import (the root's hash moves). What a hit returns is therefore what the
  * same compile would have answered — byte-identical by construction,
  * and pinned by a test that compares a cold build against a warm one.
  *
@@ -38,7 +40,17 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Dirent } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  type Dirent,
+  type Stats,
+} from "node:fs";
 import path from "node:path";
 
 import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
@@ -81,11 +93,27 @@ function stableStringify(value: unknown): string {
  * A synthetic module (the compiler's own runtime core, whose display path
  * names no file on disk) rides with its source stored — it re-hashes
  * against the stored text, not a file.
+ *
+ * `stat` is the side-record the lookup's fast path reads: the file's
+ * (mtimeMs, size) observed at entry-write time, recorded only after the
+ * file's current bytes were re-read and hashed equal to `sha` — so a
+ * recorded stat attests "the hashed content was on disk under this stat".
+ * A lookup whose fresh stat equals the recorded one trusts the content
+ * without re-reading or re-hashing it; every other shape (no stat
+ * recorded, a stat field, a stat error) falls to the content hash.
+ *
+ * `n` is the unit's character length, recorded beside the stat: the hit
+ * path derives every unit's composite base offset from the predecessors'
+ * lengths (the same arithmetic the project loader ran), which on the fast
+ * path must not read the texts. A fast-path unit always rides a recorded
+ * `n` — the same entry write put both there.
  */
 interface CacheUnit {
   path: string;
   sha: string;
   source?: string;
+  stat?: { m: number; s: number };
+  n?: number;
 }
 
 /**
@@ -327,10 +355,13 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
         // The compiler's own runtime modules (core.builtins and the
         // core/raw intrinsic module) answer synthetic display paths — no
         // file backs either; their sources ride the entry so the composite
-        // reconstruction and the validation both see them.
+        // reconstruction and the validation both see them. Every file unit
+        // records its character length (`n`): the hit path derives the
+        // composite base offsets from the predecessors' lengths, which the
+        // stat fast path must not read the texts to know.
         module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY
           ? { path: module.path, sha: sha256(module.source), source: module.source }
-          : { path: module.path, sha: sha256(module.source) },
+          : { path: module.path, sha: sha256(module.source), n: module.source.length },
       ),
       ...(project.sourceMap !== undefined ? { map: true } : {}),
       ...(project.typeTags !== undefined ? { tags: project.typeTags } : {}),
@@ -415,10 +446,104 @@ function readOrNull(file: string): Buffer | null {
   }
 }
 
+/** Stat a file or null; existence is not assumed. */
+function statOrNull(file: string): Stats | null {
+  try {
+    return statSync(file);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The hit path: read the entry, re-hash every recorded input, and answer
- * the stored wasm with the re-read unit list. Null on any mismatch — a
- * changed, missing or unreadable file, or a corrupt record.
+ * A not-yet-read file's text, materializing on the first call and holding
+ * there. The stat fast path trusted the file without reading it, so the
+ * read waits for a consumer that actually names the text (a trap report's
+ * composite, a debug build's source table); the consumers that read only
+ * paths and offsets (the watch graph, the per-unit declaration pass, the
+ * report's unit table) never pay it. A file that vanishes between the
+ * lookup's stat and this read answers the empty string — the same degraded
+ * result the offset bounds-checks already spell ("no position named"), not
+ * a throw inside a report the caller cannot retry.
+ */
+function fileTextReader(unitPath: string): () => string {
+  let text: string | undefined;
+  return () => {
+    if (text === undefined) {
+      try {
+        text = readFileSync(unitPath, "utf8");
+      } catch {
+        text = "";
+      }
+    }
+    return text;
+  };
+}
+
+/**
+ * The hit path's served unit list: the composite base offsets derived from
+ * the predecessors' lengths (the recorded `n` on a stat-validated unit,
+ * the in-hand text's own length on a content-validated one — the same
+ * arithmetic the project loader ran), each unit's text materializing on
+ * first access through the served object's own getter.
+ */
+function servedUnits(units: HitUnit[]): RhoCacheUnit[] {
+  let base = 0;
+  return units.map((unit, index) => {
+    const entry = { path: unit.path, base, source: "", isRoot: index === 0 } as RhoCacheUnit;
+    let text: string | undefined = unit.text;
+    Object.defineProperty(entry, "source", {
+      enumerable: true,
+      configurable: true,
+      get(): string {
+        if (text === undefined) text = unit.read !== undefined ? unit.read() : "";
+        return text;
+      },
+    });
+    base += (unit.n ?? (text !== undefined ? text.length : 0)) + (index < units.length - 1 ? 1 : 0);
+    return entry;
+  });
+}
+
+/** One validated input of a hit: its text when content validation read it,
+ * else the deferred reader the stat fast path trusts. */
+interface HitUnit {
+  path: string;
+  text?: string;
+  read?: () => string;
+  n?: number;
+}
+
+/**
+ * The hit path: read the entry, validate every recorded input — by the
+ * recorded stat's (mtimeMs, size) equality where it still matches the
+ * file, by content everywhere else — and answer the stored wasm with the
+ * unit list. Null on any mismatch — a changed, missing or unreadable
+ * file, or a corrupt record.
+ *
+ * The invalidation law, stated at the site: mtime+size equality is the
+ * fast-path identity, and content hashing is the miss law and the drift
+ * check's backbone. The root source and the manifest text never ride the
+ * fast path at all — their hashes are the key itself, checked before any
+ * disk work. A recorded stat is trusted only because the entry write
+ * verified it against the content (stat observed, then bytes read and
+ * hashed equal to the compile's own unit hash), so "stat matches" means
+ * "the hashed content was on disk under this stat at write time". Any
+ * stat difference — either field, or the file gone, or no stat recorded
+ * (old entries, a mid-compile edit at write time) — falls to the full
+ * content hash, the exact law this file always answered by: an edit that
+ * moves mtime or size is caught exactly as before, and a moved or deleted
+ * file stat-errors into the content path, whose failed read misses.
+ * Residual risk, named: on a filesystem whose mtime granularity is
+ * coarser than an edit's completion time (1-second mtime filesystems), a
+ * same-size edit completing within the recorded second slips the fast
+ * path until some other invalidation moves — sub-millisecond-granularity
+ * filesystems (APFS, ext4) cannot produce it, because an edit completing
+ * after the write-time verification carries a strictly later mtime. The
+ * LSP's mtime-keyed read cache carries the same law (handlers.ts'
+ * readProjectFile), with size joined here and the key-hashed root and
+ * manifest — the two inputs whose staleness would actually change the
+ * program — kept exact.
  */
 function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }> | null {
   const raw = readOrNull(path.join(dir, `${key}.json`));
@@ -430,18 +555,37 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
     return null;
   }
   if (entry?.key !== key || !Array.isArray(entry.units) || entry.units.length === 0) return null;
-  const units: Array<{ path: string; source: string }> = [];
+  const units: HitUnit[] = [];
   for (const unit of entry.units) {
     if (typeof unit?.path !== "string") return null;
     if (typeof unit.source === "string") {
       // A synthetic module: re-hash the stored source, never a file.
       if (sha256(unit.source) !== unit.sha) return null;
-      units.push({ path: unit.path, source: unit.source });
+      units.push({ path: unit.path, text: unit.source });
+      continue;
+    }
+    // The stat fast path: the recorded (mtimeMs, size) still observed on
+    // the file is the entry's own write-time attestation that the hashed
+    // content sits there — trust it and defer the read. A fast-path unit
+    // always rides its recorded length (the same write put both there); a
+    // stat-matching unit without one is a shape this law does not trust,
+    // and it falls to the content hash below.
+    const recorded = unit.stat;
+    const fresh = recorded !== undefined && typeof unit.n === "number" ? statOrNull(unit.path) : null;
+    if (
+      fresh !== null &&
+      typeof recorded?.m === "number" &&
+      typeof recorded.s === "number" &&
+      fresh.mtimeMs === recorded.m &&
+      fresh.size === recorded.s
+    ) {
+      const n = unit.n;
+      units.push({ path: unit.path, read: fileTextReader(unit.path), ...(typeof n === "number" ? { n } : {}) });
       continue;
     }
     const bytes = readOrNull(unit.path);
     if (bytes === null || sha256(bytes.toString("utf8")) !== unit.sha) return null;
-    units.push({ path: unit.path, source: bytes.toString("utf8") });
+    units.push({ path: unit.path, text: bytes.toString("utf8") });
   }
   const wasmFile = path.join(dir, `${key}.wasm`);
   const wasmBytes = readOrNull(wasmFile);
@@ -455,7 +599,7 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
   return {
     ok: true,
     wasm: new Uint8Array(wasmBytes),
-    units: unitsWithBases(units),
+    units: servedUnits(units),
     hit: true,
     wasmPath: wasmFile,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
@@ -463,9 +607,37 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
   };
 }
 
+/**
+ * The stat side-record for one file unit, taken at entry-write time: stat
+ * FIRST, then re-read the bytes and hash them, and name the stat only when
+ * the hash equals the compile's own — so a recorded stat attests "the
+ * hashed content was on disk under this stat at write time". The order is
+ * the law: an edit landing between the stat and the read moves the content
+ * (hash mismatch — no stat recorded, the content law governs the unit), and
+ * an edit landing after the read moves the mtime past the recorded one
+ * (the lookup's fast path refuses, the content hash answers). A unit whose
+ * file is unreadable at write time records no stat.
+ */
+function verifiedStatRecord(unitPath: string, sha: string): { m: number; s: number } | undefined {
+  const st = statOrNull(unitPath);
+  if (st === null) return undefined;
+  const bytes = readOrNull(unitPath);
+  if (bytes === null || sha256(bytes.toString("utf8")) !== sha) return undefined;
+  return { m: st.mtimeMs, s: st.size };
+}
+
 /** Write one entry (record + bytes + the build's map, when it asked for one). */
 function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Array, sourceMap?: string): void {
   try {
+    // The stat side-records ride the same swallow-everything window as the
+    // write itself: a stat or read failure costs the unit its fast path,
+    // never the entry.
+    for (const unit of entry.units) {
+      if (typeof unit.source !== "string") {
+        const stat = verifiedStatRecord(unit.path, unit.sha);
+        if (stat !== undefined) unit.stat = stat;
+      }
+    }
     mkdirSync(dir, { recursive: true });
     const jsonTmp = path.join(dir, `${key}.${process.pid}.json.tmp`);
     writeFileSync(jsonTmp, JSON.stringify(entry));
