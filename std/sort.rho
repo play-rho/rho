@@ -64,7 +64,15 @@
 // covers the array.
 /// Sort `a` into a NEW array, ordered by `less`, with the stable bottom-up
 /// merge sort. Stability law: on ties the left half's element goes first,
-/// so equal elements keep their relative input order.
+/// so equal elements keep their relative input order. The two buffers are
+/// allocated ONCE and their roles swap every pass (ping-pong): each pass
+/// merges the whole picture from `src` into `out`, so this pass's
+/// destination IS the next pass's snapshot — the old per-pass fresh array
+/// (one allocation plus one full push copy per width, log2(n) times over)
+/// bought nothing the swap doesn't. The pass count is known before the
+/// first merge (the smallest p with 2^p >= n) and the starting roles come
+/// from its parity, so the final pass always writes the answer into `out`
+/// and no copy-back pass exists.
 ///
 /// # Example
 ///
@@ -72,8 +80,7 @@
 pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   let n = a.len();
   // Both fills below push exactly n entries, so the reservation serves each
-  // fill loop with no intermediate growth (the merge pass rebuilds `src`
-  // every width, where the growth chain would compound).
+  // fill loop with no intermediate growth.
   let mut out: Array[T] = Array.new(n);
   let mut i = 0;
   while i < n {
@@ -83,17 +90,44 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   if n < 2 {
     return out;
   }
-  let mut width = 1;
-  while width < n {
-    // Snapshot the current picture into `src`, then merge each adjacent run
-    // pair from `src` back into `out`. Every merge reads its input only, so
-    // the pass is stable.
-    let mut src: Array[T] = Array.new(n);
+  // The pass count: the smallest p with 2^p >= n (the width doubles exactly
+  // p times). An ODD count ends with the picture in the buffer that started
+  // as the destination, so for an odd p the roles start swapped: `a`'s copy
+  // (in `out`) becomes the first pass's source. Both buffers end filled to
+  // n slots either way — a merge writes `out[w] = ...` by index, which
+  // needs the length already there — so the whole sort is exactly two
+  // n-slot allocations and 2n pushes, whatever the pass count.
+  let mut passes = 0;
+  let mut w2 = 1;
+  while w2 < n {
+    w2 *= 2;
+    passes += 1;
+  }
+  let mut src: Array[T] = Array.new(n);
+  if passes % 2 == 1 {
+    let held = out;
+    out = src;
+    src = held;
+  }
+  // Exactly one buffer is still empty (the odd-parity swap moved `a`'s copy
+  // across); fill it from the one that is not.
+  if src.len() == 0 {
     let mut k = 0;
     while k < n {
       src.push(out[k]);
       k += 1;
     }
+  } else {
+    let mut k = 0;
+    while k < n {
+      out.push(src[k]);
+      k += 1;
+    }
+  }
+  let mut width = 1;
+  while width < n {
+    // Merge each adjacent run pair from `src` into `out`. Every merge reads
+    // its input only, so the pass is stable.
     let mut lo = 0;
     while lo < n {
       let mid = if lo + width < n {
@@ -133,8 +167,19 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
       }
       lo += 2 * width;
     }
+    // Ping-pong: this pass's destination now holds the whole merged picture
+    // and becomes the next pass's source. The swap rebinds two references —
+    // no element moves here.
+    let held = src;
+    src = out;
+    out = held;
     width *= 2;
   }
+  // The last pass's own swap named its picture `src`; one more reference
+  // swap hands the answer back to `out` for the return.
+  let held = src;
+  src = out;
+  out = held;
   out
 }
 
@@ -265,7 +310,9 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
 /// exactly when it is the first of its run, kept elements in input order.
 /// Equality is the caller's `eq`, defined per call site.
 pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
-  let mut out: Array[T] = Array.new();
+  // The kept count is at most the input length: the reservation covers the
+  // no-duplicates walk, and a truncated result just leaves slack slots.
+  let mut out: Array[T] = Array.new(a.len());
   let n = a.len();
   let mut i = 0;
   while i < n {
@@ -284,7 +331,8 @@ pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
 
 /// Elements of `a` in reverse order, as a NEW array. Exact.
 pub fn reverse[T](mut a: Array[T]) -> Array[T] {
-  let mut out: Array[T] = Array.new();
+  // Exactly a.len() pushes follow: the reservation skips the growth chain.
+  let mut out: Array[T] = Array.new(a.len());
   let mut i = a.len();
   while i > 0 {
     i -= 1;

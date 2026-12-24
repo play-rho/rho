@@ -71,6 +71,19 @@ describe("toWitName", () => {
     assert.equal(toWitName("x"), "x");
   });
 
+  it("rides a `-` through as the kebab fixed point the component face re-spells", () => {
+    // The component face's world walk feeds this function the ALREADY-kebab
+    // name its own core exports carry (`pkg/api#live-count` unwraps to
+    // `live-count`), so an existing kebab spelling must survive whole —
+    // collapsing runs and trimming the edges, exactly as the contract
+    // spells. A rho identifier never carries `-`, so no source-named item
+    // spells differently for the pass-through.
+    assert.equal(toWitName("live-count"), "live-count");
+    assert.equal(toWitName("a--b"), "a-b");
+    assert.equal(toWitName("-x-"), "x");
+    assert.equal(toWitName("-"), "");
+  });
+
   it("spells nothing for names that cannot spell", () => {
     assert.equal(toWitName(""), "");
     assert.equal(toWitName("___"), "");
@@ -253,7 +266,7 @@ describe("generateWit — the world text", () => {
       /t: func\(v: tuple<s32, string>\) -> tuple<string, f64>;/,
     );
     // The 0.1.0 adapter set refuses maps and sets with the kind named (the
-    // pair-list mapping is the documented lift wave's spelling — pinned
+    // pair-list mapping is the documented lift's spelling — pinned
     // below through the reached struct's own field).
     assert.deepEqual(
       generated.omitted.filter((o) => o.name === "m" || o.name === "s"),
@@ -329,6 +342,31 @@ describe("generateWit — the world text", () => {
 });
 
 describe("generateWit — the naming laws", () => {
+  it("keeps a camelCase export on the component face's world: the core export's kebab unwraps to itself", () => {
+    // The CLI's component build spells every lifted export as the full
+    // component core name (`pkg/api#kebab`); the world walk unwraps the row
+    // and re-spells it. A camelCase name's kebab spelling must survive that
+    // re-spelling — the world keeps the function, the embed lifts it, and a
+    // host calls it by the same name the interface spells.
+    const result = compile("pub fn liveCount() -> i32 {\n  7\n}\n", {
+      build: {
+        component: true,
+        componentPackageId: "acme:demo@1.0.0",
+        componentInterface: "api",
+      },
+    });
+    assert.equal(result.ok, true, `compile failed: ${result.diagnostics.map((d) => d.message).join("; ")}`);
+    const generated = generateWit(result.wasm!, {
+      packageId: "acme:demo@1.0.0",
+      worldName: "demo",
+      interfaceName: "api",
+    });
+    assert.ok(generated);
+    assert.deepEqual(generated.omitted, [], `nothing omitted: ${JSON.stringify(generated.omitted)}`);
+    assert.deepEqual(generated.functions, ["live-count"]);
+    assert.match(generated.text, /live-count: func\(\) -> s32;/);
+  });
+
   it("refuses a function name that lands on a WIT keyword", () => {
     const generated = witOf(
       "pub fn list() -> i32 { 1 }\npub fn ok() -> i32 { 2 }\n",

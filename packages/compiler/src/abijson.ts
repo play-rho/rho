@@ -16,9 +16,7 @@
  *
  * Zero Node-only dependencies for browser compatibility. The file is data,
  * not a loader: a consumer reads it to know what a module needs and what it
- * offers before touching the wasm (the dynamic path's next consumer — the
- * consumer's compiler reading a dependency's abi.json to emit its own
- * imports — is the cross-module wave's work).
+ * offers before touching the wasm.
  */
 
 import { readRhoAbi } from "./abi.js";

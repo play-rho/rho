@@ -198,7 +198,7 @@ export function generateModuleDeclarations(
     ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
     ...(opts?.asyncMain === true ? { asyncMain: true } : {}),
     generator: opts?.generator ?? "@play-rho/vite-plugin",
-    // The lazy runtime's shape (item 104): the wasm loads on the first
+    // The lazy runtime's shape: the wasm loads on the first
     // wrapper used, so every export answers a promise — the declarations
     // the plugin writes must type the calls the wrappers actually honor.
     lazy: true,
@@ -255,7 +255,7 @@ export interface RhoPluginOptions {
    * the shadow call stack; "full": the instrumented debugger build, which a
    * debugger requests — never a mode — and which warns here; false:
    * explicit off). When spelled it beats the manifest and every
-   * `[profiles.<mode>]` layer — item 53's precedence, explicit option
+   * `[profiles.<mode>]` layer — the precedence, explicit option
    * first. Undefined: the manifest's resolved shape stands.
    */
   debug?: boolean | "full";
@@ -265,8 +265,7 @@ export interface RhoPluginOptions {
    * CLI package bundles, and an explicit `[dependencies] std = …` manifest
    * entry wins over both. `false` removes the builtin AND refuses `import
    * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot`; the option was removed with item 53's
-   * option shrink).
+   * root (there is no `stdRoot` option).
    */
   std?: boolean;
   /**
@@ -630,7 +629,7 @@ function embedGlue(
 
 /**
  * The epilogue a BUILD module ends with: one memoized instance promise and
- * one wrapper per export — the bundler-shakeable shape (item 104). The
+ * one wrapper per export — the bundler-shakeable shape. The
  * wasm fetches and instantiates on the FIRST WRAPPER USED, not on import:
  * a module whose every imported binding shakes away (a type-only import,
  * a re-export nothing calls) ships no fetch, and the wrappers' shared
@@ -807,7 +806,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
-  // died with item 53's option shrink (std is the @play-rho/std dependency,
+  // is refused (std is the @play-rho/std dependency,
   // or a path dependency in rho.toml), and `manifest` never existed here.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
@@ -957,7 +956,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
       generator: "@play-rho/vite-plugin",
-      // The lazy runtime's shape (item 104): the written declarations type
+      // The lazy runtime's shape: the written declarations type
       // the promise-returning wrappers the served modules actually are.
       lazy: true,
     };
@@ -1501,7 +1500,7 @@ interface LoadContext {
       // assetsDir prefix is what puts it beside the wasm asset — the
       // section's relative URL resolves against the wasm's own URL.
       buildAssetsDir = (config.build.assetsDir ?? "assets").replace(/^\/+|\/+$/g, "");
-      // The MODE, decided once per build (item 53's detection law): an
+      // The MODE, decided once per build (the detection law): an
       // explicit option first, then NODE_ENV, then config.command — with
       // vite's own config.mode string carried for the [profiles.<mode>]
       // lookup (staging). The decision logs its mode, its signal and its
@@ -1721,7 +1720,7 @@ interface LoadContext {
         // keys, not the source's extern namespaces — chapter 6's table) —
         // and beyond the system-service groups the runtime binds by default
         // (std/clock, std/securerandom, std/log): a library using those
-        // loads with no externs configuration at all (item 78).
+        // loads with no externs configuration at all.
         const externPairs = declaredImports.filter(
           (imp) =>
             imp.module !== "wasi_snapshot_preview1" &&

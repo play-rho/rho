@@ -80,10 +80,6 @@
 /// asking whether a name is HTML-vs-XML legal are parsers' work and live
 /// nowhere yet. No tree is built here — the flat stream is the product.
 ///
-/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
-/// reorganization (todo item 33) will move it to `std/data/xml.rho` with
-/// its import path becoming `import "std/data/xml";`.
-///
 /// Deterministic behavior: every token, position and recovery is a pure
 /// function of the input; the same input always yields the same stream;
 /// no input traps, however hostile, and every run ends at zero live

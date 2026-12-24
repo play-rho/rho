@@ -1,5 +1,5 @@
-// The shared drivers and oracles for the std library tests, split out of
-// tools/std.test.mjs (todo 54): every std-tests-*.test.mjs file compiles
+// The shared drivers and oracles for the std library tests: every
+// std-tests-*.test.mjs file compiles
 // and runs its drivers through the real pipeline (multi-file projects
 // importing the std sources and the @rho-libs packages through the full
 // package dependency table — a driver's `import "binary/codec";` routes

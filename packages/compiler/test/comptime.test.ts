@@ -10,7 +10,7 @@ import {
 } from "../src/index.js";
 
 // The opt-in compile-time evaluation: `const NAME: T = comptime f(args);`
-// (item 76). The wrapped call evaluates after every function body has
+// The wrapped call evaluates after every function body has
 // checked, under the build's stated budgets (steps and call depth); the
 // laws, each refused by name with E0240:
 // - PURITY: the callee is a function this compile holds the source of, and
@@ -574,9 +574,6 @@ fn table() -> [Cell; 4] {
 `;
 
   it("the built table lands in the constant and reads back member-wise", async () => {
-    // Regression: the fixed-array index read and write used to leave the
-    // index expression unchecked, so the evaluator hit an internal type
-    // gap on the first integer literal it read.
     await expectMain(
       `${CELLS}
 const T: [Cell; 4] = comptime table();
@@ -597,9 +594,6 @@ fn main() -> i32 { T[0] * 10 + T[3] }`,
   });
 
   it("the evaluator copies a fixed array at every binding, exactly the runtime's law", async () => {
-    // Regression: the evaluator used to share the fixed array where the
-    // runtime copies it member-wise, so the comptime answer diverged from
-    // the same source function's runtime answer.
     await expectMain(
       `fn build() -> i32 {
   let mut a: [i32; 4] = [1, 2, 3, 4];

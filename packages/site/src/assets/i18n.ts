@@ -39,21 +39,21 @@ export type Copy = Record<Lang, Readonly<Record<string, string>>>;
 export const SHARED_COPY: Copy = {
   en: {
     "nav.sections": "Sections",
-    // NAV2 lane: the nav's four stable categories. The groups live in one
+    // The nav's stable categories. The groups live in one
     // chrome-level structure (topbar.tsx's NAV_GROUPS) whose members are
     // identical on every page; these are the disclosure buttons' labels.
-    // The DOCSIA lane renames the categories to the plan's five
+    // The categories name the docs section's five
     // destinations: Docs (the hub's dropdown: guide, spec, style, interop,
     // examples), Lib (the reference: std, api, bench), with Playground,
     // Changelog and Repo as the top bar's direct links.
     "nav.group.docs": "Docs",
     "nav.group.lib": "Lib",
     "nav.guide": "Guide",
-    // DOCS50 lane: the cookbook and the FAQ join the docs group after the
-    // guide (the section's reading order is the nav's order).
+    // The cookbook and the FAQ follow the guide in the docs group
+    // (the section's reading order is the nav's order).
     "nav.cookbook": "Cookbook",
     "nav.faq": "FAQ",
-    // DOCS50 lane: the migration guides and the cheat sheet complete the
+    // The migration guides and the cheat sheet complete the
     // docs section (guide, migration, cookbook, faq, cheatsheet, spec,
     // style, interop, examples — the section's reading order).
     "nav.migration": "Migrating",
@@ -61,7 +61,7 @@ export const SHARED_COPY: Copy = {
     "nav.interop": "Interop",
     "nav.examples": "Examples",
     "nav.style": "Style",
-    // ABI52 lane: the ABI spec page joins the docs panel after style.
+    // The ABI spec page follows style in the docs panel.
     "nav.abi": "ABI",
     "nav.std": "Std",
     // The @rho-libs packages' pages join the Lib group after std (the
@@ -69,20 +69,18 @@ export const SHARED_COPY: Copy = {
     "nav.libs": "Libs",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
-    // SITEDOCS lane: the two keys below were appended as one contiguous block
-    // (en and zh) for the new spec and changelog pages.
     "nav.spec": "Spec",
     "nav.changelog": "Changelog",
-    // DOC lane: the API reference page joins the shared nav after std.
+    // The API reference page follows std in the shared nav.
     "nav.api": "API",
-    // BENCHFLOW lane: the benchmarks page (the lab's committed measurement,
-    // generated from lab/results/baseline.json) joins after api.
+    // The benchmarks page (the lab's committed measurement,
+    // generated from lab/results/baseline.json) follows api.
     "nav.bench": "Benchmarks",
 
-    // DOCSIA lane: the docs section's shared chrome — the sidebar TOC, the
+    // The docs section's shared chrome — the sidebar TOC, the
     // prev/next pager, the breadcrumbs (the section and page names reuse
     // the nav keys so every surface spells a page identically) and the
-    // skip-to-content link (the a11y debt the rewrite plan names).
+    // skip-to-content link.
     "docs.toc.aria": "On this page",
     "docs.pager.aria": "More in the docs",
     "docs.pager.prev": "Previous",
@@ -110,7 +108,7 @@ export const SHARED_COPY: Copy = {
     "card.cap.compile": "Stopped: compiling took longer than the {seconds}-second ceiling, so the run did not start.",
     "card.noCompile": "The program did not compile.",
     "card.compilerError": "The compiler could not be loaded: {error}",
-    // SITECODE lane: the cards' playground affordance (the build-time link's
+    // The cards' playground affordance (the build-time link's
     // label, so the language switch rewrites it like every other string) and
     // the copy button the engines attach at mount.
     "card.playground": "Run in playground",
@@ -141,7 +139,7 @@ export const SHARED_COPY: Copy = {
     "pg.running": "Running…",
     "pg.panel.exports": "Exports",
 
-    // SITEI18N lane: the api reference's unit sections label each unit's
+    // The api reference's unit sections label each unit's
     // link to its own generated /std/<unit> page with this shared word (the
     // api page's copy layer is page-specific, and one key may live in only
     // one layer).
@@ -150,39 +148,29 @@ export const SHARED_COPY: Copy = {
 
   zh: {
     "nav.sections": "页面导航",
-    // NAV2 lane: appended as one contiguous block, matching the en keys above.
-    // The DOCSIA lane renames the categories to the plan's five destinations.
     "nav.group.docs": "文档",
     "nav.group.lib": "参考库",
     "nav.guide": "语言指南",
-    // DOCS50 lane: appended to match the en keys above (the section's
-    // reading order is the nav's order).
     "nav.cookbook": "实战菜谱",
     "nav.faq": "常见问题",
-    // DOCS50 lane: appended to match the en keys above (the section's
-    // reading order is the nav's order).
     "nav.migration": "迁移指南",
     "nav.cheatsheet": "速查表",
     "nav.interop": "互通",
     "nav.examples": "示例",
     "nav.style": "风格指南",
-    // ABI52 lane: appended as one contiguous block, matching the en key above.
     "nav.abi": "ABI 规范",
     "nav.std": "标准库",
-    // SITEPLACE lane: appended as one contiguous block, matching the en key above.
     "nav.libs": "扩展库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
-    // SITEDOCS lane: appended as one contiguous block, matching the en keys above.
     "nav.spec": "语言规范",
     "nav.changelog": "更新日志",
-    // DOC lane: the API reference page joins the shared nav after std.
+    // The API reference page follows std in the shared nav.
     "nav.api": "API",
-    // BENCHFLOW lane: the benchmarks page (the lab's committed measurement,
-    // generated from lab/results/baseline.json) joins after api.
+    // The benchmarks page (the lab's committed measurement,
+    // generated from lab/results/baseline.json) follows api.
     "nav.bench": "基准测试",
 
-    // DOCSIA lane: appended as one contiguous block, matching the en keys above.
     "docs.toc.aria": "本页目录",
     "docs.pager.aria": "文档的更多页面",
     "docs.pager.prev": "上一篇",
@@ -209,7 +197,7 @@ export const SHARED_COPY: Copy = {
     "card.cap.compile": "已停止：编译时间超过 {seconds} 秒上限，运行未开始。",
     "card.noCompile": "程序没有编译通过。",
     "card.compilerError": "无法加载编译器：{error}",
-    // SITECODE lane: appended as one contiguous block, matching the en keys above.
+    // The cards' playground affordance, zh mirror of the en keys above.
     "card.playground": "在演练场运行",
     "card.playground.title": "在演练场中打开这个程序",
     "card.playground.open": "在演练场打开",
@@ -233,7 +221,7 @@ export const SHARED_COPY: Copy = {
     "pg.running": "运行中…",
     "pg.panel.exports": "导出",
 
-    // SITEI18N lane: appended as one contiguous block, matching the en key above.
+    // The api reference's unit sections' shared link word, zh mirror of the en key above.
     "std.source.link": "单元页 ↗",
   },
 };

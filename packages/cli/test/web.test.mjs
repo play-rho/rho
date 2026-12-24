@@ -834,7 +834,7 @@ describe("web glue: zero-copy view mode", () => {
       const text = readFileSync(join(dir, "out.js"), "utf8");
       assert.ok(text.includes("const out = new Uint8Array(MEM.buffer, data, len);"), "the Array[byte] view shape");
       assert.ok(text.includes("new Uint8Array(MEM.buffer, data, len)"), "the Bytes view shape");
-      // The view cache is the runtime's (item 78): the growth law
+      // The view cache is the runtime's: the growth law
       // (identity AND byte length) is pinned in the runtime package's own
       // suite, and the glue binds it once per instance.
       assert.ok(text.includes("const V = makeViews(MEM);"), "the glue binds the runtime's view cache");

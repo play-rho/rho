@@ -1,4 +1,4 @@
-// The canonical-flat boundary (item 125 slice 2): under
+// The canonical-flat boundary: under
 // `EmitOptions.canonical === "flat"` every root-module export whose
 // signature carries a flat-eligible composite gets a THUNK door — an
 // ordinary IR function injected after lowering and before the pass chain

@@ -1,5 +1,5 @@
 /**
- * The prettier plugin's repository-level contracts (todo 113) — the legs
+ * The prettier plugin's repository-level contracts — the legs
  * that live at the repo, not inside the plugin package:
  *
  * 1. The repository's own `.prettierrc` runs the plugin on `examples/`:

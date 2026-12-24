@@ -1,7 +1,7 @@
 /**
  * The scratch root the glue tests build and import under: INSIDE the
  * workspace, not under the system temp dir. A generated glue imports its
- * machinery from `@play-rho/runtime` (item 78), and Node resolves that
+ * machinery from `@play-rho/runtime`, and Node resolves that
  * bare specifier by walking `node_modules` upward from the importing file
  * — a walk that starts under the system temp dir leaves the repo and never
  * finds the workspace link. A scratch under the repo root resolves the

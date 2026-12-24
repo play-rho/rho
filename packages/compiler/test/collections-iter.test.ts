@@ -1006,7 +1006,7 @@ describe("collections: iteration compiles to balanced RC", () => {
   });
 
   it("a for loop over a Set in a unit-returning function verifies statically", () => {
-    // Unit functions with loops were historically where RC balance broke
+    // Unit functions with loops are where RC balance breaks first, so the
     // first, so the snapshot path gets the same scrutiny here.
     const src = `
       fn walk(s: Set[string]) {

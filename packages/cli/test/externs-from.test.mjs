@@ -1,10 +1,10 @@
 /**
- * `rho externs from` (item 85): the TypeScript → rho declaration generator.
+ * `rho externs from`: the TypeScript → rho declaration generator.
  * Each test starts the built CLI the way a user does, against a recorded
  * `.d.ts` in a scratch directory.
  *
  * Pinned here: the generated declarations compile and the members round-trip
- * against the item-80 test host (the typed externs layer instantiates the
+ * against the typed test host (the typed externs layer instantiates the
  * compiled module, the binding implements the doors the generated file
  * spells — constructor, methods, accessors, a static, a callback crossing
  * in, handles crossing both ways, leak-free); a member the boundary mapping
@@ -114,7 +114,7 @@ describe("rho externs from", () => {
       assert.equal(fmt.status, 0, `fmt --check refused the generated file:\n${fmt.stdout}\n${fmt.stderr}`);
     }));
 
-  it("the generated declarations compile and the members round-trip against the item-80 test host, leak-free", async () =>
+  it("the generated declarations compile and the members round-trip against the typed test host, leak-free", async () =>
     inScratch(async (dir) => {
       scaffoldProject(dir);
       writeFileSync(join(dir, "demo.d.ts"), DEMO_DTS);
@@ -145,7 +145,7 @@ fn main() -> i32 {
       const { compile, run } = await import("@play-rho/compiler");
       const compiled = compile(program);
       assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
-      // The test host (item 80's): the objects live in a Map, the binding
+      // The test host: the objects live in a Map, the binding
       // implements exactly the doors the generated file spells, and the
       // typed externs layer marshals every crossing. The host-side callback
       // invocations record what the rho side answered.

@@ -59,7 +59,7 @@ return class extends Base {
       return;
     }
 
-    // An extern class member call (item 80): constructor/static (no
+    // An extern class member call: constructor/static (no
     // receiver) or method (receiver borrowed first), lowered exactly like
     // the extern call path — the arguments borrow for the call, an fn
     // parameter keeps its two-word crossing, and the checker's resolution
@@ -176,7 +176,7 @@ return class extends Base {
         // call `borrowRecv` anyway: the callee reads the receiver without
         // dropping it, and the temp's own release stays with the caller (its
         // last mention) — the transfer would leak the reference the callee
-        // no longer owns.
+        // does not own.
         const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
         const handleRecv = sig.boundarySelf === true;
         if (dst !== undefined && dst.wasm !== "none") {
@@ -455,7 +455,7 @@ return class extends Base {
     // needs a slot to test (the closure path does the same for the same
     // reason).
     const isExtern = sig.extern !== undefined;
-    // The closures-out crossing (the item-80 law): an fn-typed parameter of
+    // The closures-out crossing: an fn-typed parameter of
     // an extern crosses as TWO i32 words — the boundary thunk's table slot
     // (a constant for the signature) and the closure object pointer. The
     // keep-alive runs first: one strong reference into the module-side
@@ -584,7 +584,7 @@ return class extends Base {
   }
 
   /**
-   * One extern class member call (item 80): a method's receiver evaluates
+   * One extern class member call: a method's receiver evaluates
    * as a BORROWED place (the host reads the handle for the call; the
    * caller's binding stays owned and usable), every argument borrows
    * exactly like a free extern call's (`borrowArgs` — the RC pass keeps

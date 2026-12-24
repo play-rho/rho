@@ -31,9 +31,9 @@
 ///   the interruption that works in a page: nothing can stop a running
 ///   kernel from outside, so the loop's own poll is the stop.
 /// - `onInterrupt(f)`: refused by name on every host today, at the call —
-///   calling a rho handler back needs the core handler slot (the
-///   panic-hook machinery, todo 65/80). The error names the function and
-///   the alternative: poll `cancelled()` and end with `exit(code)`.
+///   calling a rho handler back needs the core handler slot. The error
+///   names the function and the alternative: poll `cancelled()` and end
+///   with `exit(code)`.
 ///
 /// THE POLL CADENCE. `cancelled()` is one host call per poll — cheap, not
 /// free, and the only thing that can stop a long loop the host wants

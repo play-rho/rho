@@ -57,14 +57,14 @@ const EXEMPT_OK_REFERENCE_SECTIONS = ["modules.md", "formatting.md"];
 const REFERENCE_DIR = fileURLToPath(new URL("../spec/reference/", import.meta.url));
 
 /**
- * The syntax index (todo item 0): one small rho program per language
+ * The syntax index: one small rho program per language
  * construct under `tests/syntax/`, each compiled, run and leak-checked by
  * this test, and each held against the prose that documents it. The three
- * laws, in the item's own words:
+ * laws:
  *
  * (a) every index file compiles and runs through the real pipeline (its
  *     `std/test` suite answers 0, the run leaks nothing, the source is in
- *     canonical format) — a construct the language no longer carries fails
+ *     canonical format) — a construct the language drops fails
  *     here first, as a compile error;
  * (b) every file's keywords (the construct's spellings, carried by this
  *     inventory and named in the file's `// title:` line) must appear in the
@@ -91,8 +91,8 @@ const REFERENCE_DIR = fileURLToPath(new URL("../spec/reference/", import.meta.ur
  * the internals, the process pages. `readme` keywords must appear in
  * README.md — set for the constructs the README showcases in its fenced
  * programs (keyed by the same distinctive markers `tools/readme.test.mjs`
- * pins) or names in its prose. The README is the landing page (todo item
- * 16): the full showcase lives in the spec and the site's docs, so the
+ * pins) or names in its prose. The README is the landing page: the full
+ * showcase lives in the spec and the site's docs, so the
  * readme set covers only what it actually carries. The first `spec`
  * keyword is the primary: it must appear in the file's `// title:` line,
  * tying the title, the inventory and the spec wording together. `sections`
@@ -249,7 +249,7 @@ describe("syntax index (tests/syntax/*.rho)", () => {
     for (const entry of INDEX) {
       for (const keyword of entry.readme ?? []) {
         if (!README_TEXT.includes(normKeyword(keyword))) {
-          failures.push(`${entry.file}: README no longer carries '${keyword}' — the showcased construct or the Status summary lost its mention`);
+          failures.push(`${entry.file}: README does not carry '${keyword}' — the showcased construct or the Status summary lost its mention`);
         }
       }
     }
@@ -294,7 +294,7 @@ describe("syntax index (tests/syntax/*.rho)", () => {
     }
     for (const heading of EXEMPT_SECTIONS.keys()) {
       if (!present.has(heading)) {
-        failures.push(`exempt section '${heading}' is no longer a reference heading — drop the exemption`);
+        failures.push(`exempt section '${heading}' is not a reference heading — drop the exemption`);
       }
     }
     assert.deepEqual(failures, []);

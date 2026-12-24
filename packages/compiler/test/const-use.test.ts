@@ -236,12 +236,12 @@ describe("const-at-use: the measured size pin", () => {
     // +42 on the record grammar's reshaping; +87 more on the trap-law
     // composite (the OOM-site comment above names the pin's earlier movers,
     // and the trap law's own entry is the same shape every module carries)
-    // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // +166 on the `rho_trap` specification export: the specification
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry). +101 on the constant-time character access
     // landing: rho_drop's string branch (the side-index slot's raw buffer
-    // release) rides every module's disposal walk; -9 more on item 100's
+    // release) rides every module's disposal walk; -9 more on the
     // division-verdict landing (5879 → 5870 on its union): the
     // multiply-high constant-divisor reduction kept only its power-of-two
     // window (it measured 1.1-2.0x slower than the native division; see
@@ -267,14 +267,14 @@ describe("const-at-use: the measured size pin", () => {
 });
 
 /**
- * Set/setBytes value reposition (the perfcoal3 lane): the store's value
+ * Set/setBytes value reposition: the store's value
  * operand is the tip of a straight-line single-use value chain (the mask
  * `and` -> byte-cast chain feeding a store8, an arithmetic chain feeding a
  * word set, the f32 tap chain feeding an f32-bits set). The whole chain
  * re-emits inside the store expansion at the value operand position,
  * AFTER the address push — the store pops [address, value] with the value
- * on top, exactly where the chain's tip lands. The perf11 lane widened the
- * chain walk: whole pure one-push sibling segments (the other channels'
+ * on top, exactly where the chain's tip lands. The widened chain walk
+ * takes whole pure one-push sibling segments (the other channels'
  * LCG chains, whose `local.set`s still run) and unchecked element stores
  * (self-contained expansions the chain passes under) are transparent mids,
  * so the recurrence's producer chain rides whole into each store's
@@ -296,7 +296,7 @@ describe("set-value reposition: the repositioned shapes answer exactly", () => {
     // LCG state — the shift is arithmetic, the mask keeps the low byte.
     // JS twin: buf = [158,243,39,121,240,11,247,36], sum 1095, ret
     // 1095*1000 + 158. This shape fires the reposition (the checked
-    // stores elide): 3491 -> 3487 module bytes master-vs-lane.
+    // stores elide): 3491 -> 3487 module bytes.
     const ret = await runI32(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -391,7 +391,7 @@ describe("set-value reposition: the repositioned shapes answer exactly", () => {
   it("an arithmetic chain stores through a Bytes set with the byte masking law intact", async () => {
     // setBytes sites reposition the same way; the byte masking law still
     // applies where the chain produces a byte (k * 111 + 44 -> 44, 155).
-    // Fires the reposition: 3392 -> 3388 module bytes master-vs-lane.
+    // Fires the reposition: 3392 -> 3388 module bytes.
     const ret = await runI32(`
       fn fill(len: i32) -> i32 {
         let mut b: Bytes = Bytes.new();
@@ -546,10 +546,10 @@ describe("set-value reposition: the measured size pin", () => {
     `);
     // +42 on the record grammar's reshaping, +87 more on the trap-law
     // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    // +166 on item 125 slice 2 chunk 1's `rho_trap` (the same shape the
+    // +166 on the `rho_trap` specification export (the same shape the
     // luma pin's note names). +101 on the constant-time character access
     // landing (the same drop-walk string branch the luma pin's note
-    // names); -6 more on item 100's division-verdict landing (5555 → 5549
+    // names); -6 more on the division-verdict landing (5555 → 5549
     // on its union), the same mover as the luma pin above: the probe's
     // non-power-of-two constant divisors ride the plain `div_s` since the
     // magic reduction's removal; +13 more on the [host] wasi recording
@@ -561,7 +561,7 @@ describe("set-value reposition: the measured size pin", () => {
     // counter itself now — the trap unwinds the whole wasm stack without
     // running any return path, so the helper restores the clean state the
     // next entry assumes (`i32.const 0` + `global.set g_stack`, the same
-    // mover the luma pin above carries). Item 130's half-array disposal
+    // mover the luma pin above carries). The half-array disposal
     // branch then added its +85 (the tag compare-and-push every
     // walk-carrying module carries, Array[f16]/Array[bf16] recycling at
     // cap * 2). The wide-array strand's heal added its +82 (the same

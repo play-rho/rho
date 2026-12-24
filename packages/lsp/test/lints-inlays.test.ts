@@ -630,10 +630,9 @@ describe("the lint codes' allocation law", () => {
     // free code, W0211, the manual-unwrap-or style lint took W0212, the
     // build-define override's unknown-key warning took the next free
     // code, W0213, the server's too-large-document skip (the degrade
-    // law's one diagnostic) took the next free code, W0214, and the worker
-    // mark's discarded-output warning took the next free code, W0215 (the
-    // #[export(worker)] landing), and the async wave's future-never-awaited
-    // warning took the next free code, W0216 (the async landing).
+    // law's one diagnostic) takes the next free code, W0214, and the worker
+    // mark's discarded-output warning takes W0215, and the async face's
+    // future-never-awaited warning takes W0216.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));

@@ -1,5 +1,5 @@
 /**
- * Tests of the host's MODE law (todo item 53) at the webpack plugin:
+ * Tests of the host's MODE law at the webpack plugin:
  * compiler.options.mode decides the mode ("production" → release,
  * "development" → dev), a raw mode string naming a `[profiles.<mode>]`
  * table selects it, the mode maps the manifest's table over `[build]`, an
@@ -84,7 +84,7 @@ function rhoLogLines(json) {
   return (group?.entries ?? []).map((entry) => entry.message ?? "");
 }
 
-describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", () => {
+describe("@play-rho/webpack-plugin: the host's mode decides debug", () => {
   it("mode development selects [profiles.dev]: the bundle traps with the rendered trace; the decision line names mode, signal and profile", async () => {
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-devprof-"));
     try {
@@ -101,7 +101,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", ()
           /integer overflow at .*src\/app\.rho:44:3/.test(err.message) &&
           // The one-typed-error law's debug carrier (declaration polish
           // slice 4): the SHADOW STACK rides the error's stack, beside the
-          // structured `at` — no longer folded into the message text.
+          // structured `at` — not folded into the message text.
           err instanceof Error && /at overflow \(/.test(err.stack ?? ""),
         "the bundle traps with the trap text on the message and the shadow stack on the error's stack",
       );

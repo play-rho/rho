@@ -947,15 +947,23 @@ return class extends Base {
       return { kind: "error" };
     }
 
-    // A cast off a dynamic refuses with the surface voice: the surface IS
-    // its door set, and no door builds a rho value out of the host tree —
-    // the doors answer dynamics, strings, bools and units only. A typed
-    // leaf comes off a host value through the host's own typed boundary
-    // (an `extern "host"` fn declaring the return type), not through a
-    // cast of the opaque value.
+    // A cast off a dynamic: the fallible spelling to a boundary LEAF is the
+    // surface's leaf conversion — the `dynamic.as.<T>` door answers
+    // Result[T, JsError], the throws law carrying the host's mismatch as
+    // the Err arm's two facts. The infallible spelling (and the fallible
+    // spelling to anything but a leaf) refuses with the surface voice: the
+    // surface IS its door set, and no door hands the host tree over as a
+    // rho composite.
     if (fromType.kind === "handle" && fromType.def.dynamic === true) {
+      if (expr.fallible === true && this.dynamicAsLeaf(targetType) !== undefined) {
+        return this.checkDynamicAsDoor(expr, fromType, targetType);
+      }
+      const leafVoice =
+        expr.fallible === true
+          ? `'as?' off a dynamic converts a boundary leaf only (i32, i64, f32, f64, byte, bool, char, string, Bytes) — '${typeName(targetType)}' is not one: read the field through the doors and convert the leaf it answers`
+          : `the dynamic surface answers through its doors only (get, has, index, set, call, json, as?) and none hands out a '${typeName(targetType)}' — spell 'as?' to a boundary leaf (i32, i64, f32, f64, byte, bool, char, string, Bytes) for the Result[T, JsError] conversion, declare a typed boundary function that returns '${typeName(targetType)}', or keep the value opaque and read through the doors`;
       this.error(
-        `cannot cast 'dynamic' to '${typeName(targetType)}' — the dynamic surface answers through its doors only (get, has, index, set, call, json) and none returns a '${typeName(targetType)}': declare a typed boundary function that returns '${typeName(targetType)}' and call it, or keep the value opaque and read through the doors`,
+        `cannot cast 'dynamic' to '${typeName(targetType)}' — ${leafVoice}`,
         expr.span,
         "E0202",
       );

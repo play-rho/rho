@@ -476,8 +476,8 @@ export function emitRhoStrConcatBody(): Uint8Array {
  * every piece and returns one string holding them in order. One pass computes
  * the total size, one allocation, one copy per piece (static immortal pieces
  * are copied as plain bytes — their header makes rho_drop a no-op), then each
- * piece is released. This replaces the left fold of `rho_str_concat` calls
- * string interpolation used to lower to, which allocated once per fold step.
+ * piece is released. This avoids the left fold of `rho_str_concat` calls,
+ * which allocates once per fold step.
  */
 /**
  * The shared emit context for the piece-formatting laws below: the writer,

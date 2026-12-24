@@ -341,7 +341,7 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // plus the length-framed records), +87 more on the trap-law composite
     // (the __rho_trap_leaked export entry, its name-section entry and body,
     // and main's live-count store); then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    // +172 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // +172 on the `rho_trap` specification export: the specification
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
@@ -356,7 +356,7 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // landing (5603 → 5607): the entry-context law saves and restores per
     // entry depth, and the entry wrapper now clears the boundary region's
     // save-state store — four bytes in the `_start` body every module
-    // carries. Item 130's half-array disposal branch then added its +85
+    // carries. The half-array disposal branch then added its +85
     // (the tag compare-and-push every walk-carrying module carries,
     // Array[f16]/Array[bf16] recycling at cap * 2). The wide-array
     // strand's heal added its +82 (the same compare-and-push shape, the

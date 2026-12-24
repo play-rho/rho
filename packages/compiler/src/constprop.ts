@@ -1049,7 +1049,7 @@ class Layer {
 
   /**
    * Kill a local the join KNOWS this layer holds (the arm deltas prove
-   * it: the local was inherited and the arm paths no longer carry it
+   * it: the local was inherited and the arm paths do not carry it
    * unchanged). The own-binding cases keep the base entry dead through
    * `killed`; the fresh case never re-exposes anything.
    */
@@ -1705,7 +1705,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       // - a local the then-arm REWROTE is decided against the else-arm;
       // - a local the then-arm KILLED joins as killed (the flat walk's
       //   keptInThen second loop: absence from the then table means the
-      //   then path no longer holds the value — the digit-class bug below);
+      //   then path does not hold the value — the digit-class bug below);
       // - a local only the else-arm rewrote or killed is decided against
       //   the then-arm's inherited value.
       // Deleting instead of minting a fresh token per disagreement
@@ -1745,7 +1745,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       // effective domain, so the loop above never visits it and the
       // parent's stale value would silently survive the join. Every parent
       // binding was cloned into both arms at the split, so absence from the
-      // then path means the then path no longer holds that value: the join
+      // then path means the then path does not hold that value: the join
       // forgets it too (the digit-class bug: a stale `let mut c = 0`
       // binding folded a later `c * 100` to 0 even though the arm had
       // assigned it — the printed sums were folded constants built on the

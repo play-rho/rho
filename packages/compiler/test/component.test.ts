@@ -375,14 +375,18 @@ describe("component face: variants, options and results", () => {
       ),
     );
     const some = d.call(core("maybe"), 1, 0, 0) as number;
-    assert.equal(d.view.getUint8(some), 0, "Some is the option's first case");
+    // The canonical option law (the one variant family whose orders
+    // disagree with rho's): the disc spells none=0/some=1, whatever the rho
+    // object numbers its own arms. A wasmtime-class host reads exactly
+    // these numbers off the area.
+    assert.equal(d.view.getUint8(some), 1, "the canonical disc spells some=1");
     const sp = d.view.getInt32(some + 4, true);
     const sl = d.view.getInt32(some + 8, true);
     assert.equal(new TextDecoder().decode(d.bytes(sp, sl)), "yes");
     d.call("cabi_post_return_maybe", some);
 
     const none = d.call(core("maybe"), 0, 0, 0) as number;
-    assert.equal(d.view.getUint8(none), 1, "None is the option's second case");
+    assert.equal(d.view.getUint8(none), 0, "the canonical disc spells none=0");
     d.call("cabi_post_return_maybe", none);
 
     const ok = d.call(core("divide"), 4) as number;
@@ -454,10 +458,10 @@ describe("component face: refusals and the run door", () => {
   });
 
   it("an export whose signature carries a handle omits with the kind named, and the world never spells its record", async () => {
-    // The handle face's class crossing (item 81) passes the live pointer;
+    // The handle face's class crossing passes the live pointer;
     // the section's by-value shape would spell the record — spelling it
     // handed a host the pointer rendered as its first field, so the face
-    // refuses (todo 126's law) and the export stays a plain rho export.
+    // refuses (the component face's law) and the export stays a plain rho export.
     const wasm = compileComponent(
       [
         "#[export(handle)]",
@@ -539,7 +543,7 @@ describe("component face: refusals and the run door", () => {
     // A handle wraps its value shape; an fn value carries the invoke area;
     // a type-ref is the cyclic-shape escape. Real compiles refuse these
     // earlier (the checker's own laws), so the kinds are pinned at the
-    // planner — the boundary fuzz (item 88's law) walks the same answers.
+    // planner — the boundary fuzz walks the same answers.
     assert.equal(componentRefusal({ kind: "handle", type: { kind: "scalar", name: "i32" } }), "handle");
     assert.equal(componentRefusal({ kind: "fn", area: 0, slots: [] }), "closure");
     assert.equal(componentRefusal({ kind: "type-ref", node: 1 }), "cyclic shape");

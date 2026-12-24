@@ -137,7 +137,7 @@ return class extends Base {
       this.lookupLocal((callee.object as IdentExpr).name) === undefined
     ) {
       const head = (callee.object as IdentExpr).name;
-      // An extern class's companion calls (item 80): `Element.new(...)`
+      // An extern class's companion calls: `Element.new(...)`
       // builds the host object, `Element.create(...)` names a static —
       // the class's own doors, checked before the builtin sugar (a class
       // name never collides with the builtin vocabulary; the resolution
@@ -182,7 +182,7 @@ return class extends Base {
       return recvType;
     }
 
-    // An extern handle's method (item 80): the class's declared doors —
+    // An extern handle's method: the class's declared doors —
     // resolved by name and arity here, recorded for the lowerer's extern
     // call path. The receiver rides borrowed (the host reads it for the
     // call), the arguments exactly like a free extern's.
@@ -191,7 +191,7 @@ return class extends Base {
       if (cls !== undefined) {
         return this.checkHandleMethodCall(expr, callee, cls, recvType, expected);
       }
-      // The builtin `dynamic` (item 132): no class stands behind the
+      // The builtin `dynamic`: no class stands behind the
       // receiver — the surface is the language's own door set, resolved by
       // name and shape here (the same extern-call lowering the class
       // members ride). `.show()` resolves BEFORE the surface walk: the
@@ -245,7 +245,7 @@ return class extends Base {
 
     // The one mutability law: a builtin mutator is a WRITE through the
     // binding — the same law a `mut self` call already obeys, extended to
-    // the methods that ignore it no longer. A receiver whose root binding is
+    // the methods that ignore the `mut` marker. A receiver whose root binding is
     // a `let` (or a non-binding temporary the write would be lost in)
     // refuses with the mut-self voice, the method named; readers of the same
     // surfaces never reach this gate.
@@ -914,7 +914,7 @@ return class extends Base {
     // by sign (min(+0,-0) = -0, max(+0,-0) = +0); `copysign(y)` is
     // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
     // receiver's bits without conversion (f64 -> i64, f32 -> i32).
-    // The 16-bit float storage types' conversion surface (item 130): no
+    // The 16-bit float storage types' conversion surface: no
     // arithmetic, no ordering — storage and conversion only. `toF32()` is
     // exact (a binary16 value is a binary32 value); `fromF32` is the
     // static twin rounding to nearest even; `toBits()`/`fromBits()` move
@@ -2280,7 +2280,7 @@ return class extends Base {
   }
 
   // -------------------------------------------------------------- //
-  // The extern class doors (item 80). The resolution law is the language's
+  // The extern class doors. The resolution law is the language's
   // own: a member name may carry overloads at distinct arities, the call's
   // argument count picks the member, and a miss names the surface.
 
@@ -2417,7 +2417,7 @@ return class extends Base {
    * other name names the surface.
    */
   checkHandleGetter(expr: FieldExpr, recvType: RhoType): RhoType {
-    // The builtin `dynamic` (item 132) carries no property surface — every
+    // The builtin `dynamic` carries no property surface — every
     // read goes through `get`, and the refusal names it.
     if (recvType.kind === "handle" && recvType.def.dynamic === true) {
       this.error(

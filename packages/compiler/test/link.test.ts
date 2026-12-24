@@ -1,11 +1,11 @@
 /**
- * The link (item 125's slice 3): the `$name` doors a library build records,
+ * The link: the `$name` doors a library build records,
  * the signature content hashes that key them, the `[lib.instantiate]`
  * instantiation doors, the consumer's link-time pruning over the record's
  * per-function callee and segment lists, and the link-time door
  * verification. The section is the truth — every pin here reads a real
  * compiled module through the one reader, never a hand-built one. The type
- * registry's legs (item 52 phase 5) instantiate a real core provider and
+ * registry's legs instantiate a real core provider and
  * resolve two separately compiled modules' shared shapes to one id.
  */
 import { describe, it } from "node:test";

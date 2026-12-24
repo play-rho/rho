@@ -273,7 +273,7 @@ describe("devirt: behavior", () => {
 
   it("passing the closure as an argument kills the proof without breaking later calls", async () => {
     // apply() calls its parameter indirectly; main's local has escaped (moved),
-    // so a later same-named call site can no longer be direct.
+    // so a later same-named call site cannot be direct.
     const { value } = await runMain(`
       fn apply(f: (i32) -> i32, v: i32) -> i32 {
         return f(v);

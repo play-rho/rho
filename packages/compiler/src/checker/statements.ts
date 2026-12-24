@@ -1137,7 +1137,7 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
-    // An extern handle's property write (item 80): the class's declared
+    // An extern handle's property write: the class's declared
     // setters — resolved and recorded for the lowerer's extern path, the
     // write carrying the receiver borrowed and the value moved.
     if (objectType.kind === "handle") {
@@ -1437,7 +1437,7 @@ return class extends Base {
       return iterType.def.slice.elem;
     }
     if (iterType.kind === "handle" && iterType.def.dynamic === true) {
-      // `for v in d` over a dynamic (item 132): the streaming walk. The
+      // `for v in d` over a dynamic: the streaming walk. The
       // loop binds the bridge's iterator once (`dynamic.iter`), then per
       // iteration pulls one step (`dynamic.next` — the { value, done }
       // wrapper as a fresh dynamic), ends on `dynamic.doneOf`, and binds
@@ -1509,7 +1509,7 @@ return class extends Base {
       }
     } else {
       varType = this.collectionElemType(stmt.iterable.expr, zipping ? 1 : 0);
-      // The streaming walk's doors mint at the check (item 132): the
+      // The streaming walk's doors mint at the check: the
       // lowerer's loop shape calls them directly, and no written call site
       // records them — the import rows must exist by lowering time.
       if (varType.kind === "handle" && varType.def.dynamic === true && stmt.second === undefined) {
@@ -1567,7 +1567,7 @@ return class extends Base {
    * items`), which is an immutable i32 over collection iterables only.
    */
   declareForBindings(stmt: ForStmt, varType: RhoType): void {
-    // The dynamic stream binds the element alone (item 132): the yielded
+    // The dynamic stream binds the element alone: the yielded
     // JS value crosses as one opaque `dynamic`, with no index the walk
     // counts and no pair shape a pattern could split — an entry pair is
     // the HOST's own two-element array, read through `v.index(0)` /

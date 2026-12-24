@@ -176,9 +176,9 @@ export const CYCLE_LINT_CODE = "W0206";
 /**
  * The removed bare constructor spellings, each mapped to the `Type.new()`
  * constructor spelling that replaces it. The four legacy aliases
- * (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language with
- * the deprecation lint that used to warn on them — the pre-release has
- * nothing published, so there was nothing to carry — and the name now
+ * (`array_new`, `map_new`, `set_new`, `bytes_new`) are not the language's —
+ * no deprecation lint warns on them — the pre-release has
+ * nothing published, so there is nothing to carry — and the name
  * refuses everywhere (the checker's dispatch answers it with this map's
  * fix). The spellings' own methods (`a.push(v)` and friends) are the
  * current surface and untouched.

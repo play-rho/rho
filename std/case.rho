@@ -898,6 +898,11 @@ pub fn upper(s: string) -> string {
   let mut out = "";
   let keys = UP_KEYS;
   let vals = UP_VALS;
+  // The value table decoded ONCE: a mapped character reads its answer
+  // from this snapshot (an O(1) array read), where a per-character
+  // `vals.substring(idx, idx + 1)` would re-snapshot the whole table for
+  // every mapped character — quadratic over the run.
+  let vc = vals.chars();
   let mut i = 0;
   let n = cs.len();
   while i < n {
@@ -912,7 +917,7 @@ pub fn upper(s: string) -> string {
         if v >= 0xB5 {
           let idx = find(keys, v);
           if idx >= 0 {
-            out += vals.substring(idx, idx + 1);
+            out += "${vc[idx]}";
           } else {
             out += "${c}";
           }
@@ -955,6 +960,9 @@ pub fn lower(s: string) -> string {
   let mut out = "";
   let keys = LOW_KEYS;
   let vals = LOW_VALS;
+  // The value table decoded ONCE — upper's own law (the per-character
+  // substring would re-snapshot the whole table per mapped character).
+  let vc = vals.chars();
   let mut i = 0;
   let n = cs.len();
   while i < n {
@@ -969,7 +977,7 @@ pub fn lower(s: string) -> string {
         if v >= 0xB5 {
           let idx = find(keys, v);
           if idx >= 0 {
-            out += vals.substring(idx, idx + 1);
+            out += "${vc[idx]}";
           } else {
             out += "${c}";
           }

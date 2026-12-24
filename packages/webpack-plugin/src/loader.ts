@@ -324,7 +324,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     const { declaredImports, hasMain, methods } = rhoModuleSurface(wasm, displayPathOf(file), options.externs !== undefined, {
       remedy: "rhoWebpackPlugin({ externs: ... })",
     });
-    // What debug carries (item 53): a debug build's glue renders the trap
+    // What debug carries: a debug build's glue renders the trap
     // record and the shadow call stack under a runtime error. A webpack
     // build has no page-unload story of its own — the leak report rides
     // the vite dev path.

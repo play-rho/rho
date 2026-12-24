@@ -372,7 +372,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
     w.byte(OP_END);
   }
 
-  // The handle defs (item 80): one branch per declaration — the dying
+  // The handle defs: one branch per declaration — the dying
   // object's id word crosses back through the module's `rho.js_release`
   // import (the host decrements the entry's module-side count, drops its
   // strong reference at zero). No slots to walk: the object holds no

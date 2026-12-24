@@ -1,6 +1,6 @@
 // title: language — the json tree ↔ types laws through the real pipeline
 //
-// In-code pins for the synthesized ToJson/FromJson impls (todo 32 + 37), in
+// In-code pins for the synthesized ToJson/FromJson impls, in
 // the std/test form whose exit status is the verdict: every shape the
 // compiler writes rides the tree and lands on its own bytes again (the
 // toJson → fromJson → toJson fixed point), Option is nullable, payload-less

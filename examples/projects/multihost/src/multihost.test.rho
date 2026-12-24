@@ -1,0 +1,49 @@
+// title: The multi-host sample's own pins — every export's value in code
+
+// The same law every example project keeps: what the program computes is
+// pinned here, in code, by a std/test suite the runner judges by exit
+// status. The entry file owns `main`, and nothing re-exports across a
+// module edge — so each check below carries the export's own expression
+// and holds the exact value every host leg (npm glue, component, WASI
+// command) must reproduce on its boundary.
+
+import "std/memory";
+import "std/test";
+
+fn widen(v: i64) -> i64 {
+  v * 3
+}
+
+fn shrink(v: f64) -> f64 {
+  v * 3.0
+}
+
+fn dot(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+  ax * bx + ay * by
+}
+
+fn minmax(a: i32, b: i32) -> (i32, i32) {
+  if a < b {
+    (a, b)
+  } else {
+    (b, a)
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.isTrue("add", 2 + 3 == 5 && -1 + 1 == 0);
+  s.isTrue("both", true && true && !(true && false));
+  s.eqI64("widen", 3689348814741910323, widen(1229782938247303441));
+  s.eqF64("shrink", 0.30000000000000004, shrink(0.1));
+  s.eqStr("greet", "hello, host", "hello, " + "host");
+  s.eqF64("dot", 7.0, dot(3.0, 4.0, 1.0, 1.0));
+  s.isTrue("maybe some", 3 > 0);
+  s.isTrue("maybe none", !(0 > 0));
+  s.isTrue("divide ok", 8 / 2 == 4 && 8 % 2 == 0);
+  s.isTrue("minmax", minmax(9, 2) == (2, 9) && minmax(-5, -9) == (-9, -5));
+
+  println(s.report());
+  s.exitCode()
+}

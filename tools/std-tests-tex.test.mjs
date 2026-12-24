@@ -1,8 +1,8 @@
 // the document pipeline: font (the parse/oracle/kerning laws and the
 // real system fonts when present), pdf (the write/extract twins and
 // the external validators), tex (the golden corpus, the layout laws)
-// and the hyphen edges. Split out of tools/std.test.mjs (todo 54); the
-// shared drivers and oracles live in tools/std-test-shared.mjs.
+// and the hyphen edges. The shared drivers and oracles live in
+// tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

@@ -3,7 +3,7 @@
  * read by two consumers:
  *
  * - `tools/syntax-index.test.mjs` compiles and runs every file and holds the
- *   keywords against the prose that documents them (todo item 0's law);
+ *   keywords against the prose that documents them;
  * - the site build (`packages/site/prepare.mjs`) generates the cheat sheet's
  *   syntax section from it, and `tools/gen-syntax-reference.mjs` generates
  *   `spec/reference/syntax.md` — one row per entry, grouped — so a construct

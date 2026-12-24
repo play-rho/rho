@@ -1,15 +1,15 @@
 /**
  * The import-boundary codec: the decode/encode halves of the rich-extern
  * wrappers. A rich parameter arrives DECODED (a string per the non-fatal
- * decode law, a buffer as a live Uint8Array view over module memory — the
- * borrow law: the module owns the object, the host reads it for the call
- * only, a growth detaches it); a rich result is validated, allocated through
- * the module's own `rho_abi_alloc`, filled, and handed over as the pointer
- * the module owns from the call on — with `null`/`undefined` crossing as 0,
- * the allocation-failure report. The typed scalar arrays join the same law
- * through `readArray`: a VIEW (the exact class over the data region, the
- * borrow the buffer views live by) or a COPY (a fresh typed array the host
- * owns), per the wrapper's mode.
+ * decode law, a buffer under the mode its crossing keeps — the live borrow
+ * a plain import wrapper hands the host reads for the call only, the fresh
+ * copy a crossing that hands the host a value it keeps answers); a rich
+ * result is validated, allocated through the module's own `rho_abi_alloc`,
+ * filled, and handed over as the pointer the module owns from the call on —
+ * with `null`/`undefined` crossing as 0, the allocation-failure report. The
+ * typed scalar arrays join the same law through `readArray`: a VIEW (the
+ * exact class over the data region, the borrow the buffer views live by) or
+ * a COPY (a fresh typed array the host owns), per the caller's mode.
  */
 
 import { checkSpan, isByteView, bytesOfView, byteViewBufferIsDetached, BYTE_VIEW_EXPECTED, BYTE_VIEW_LIVE, ARRAY_INFO } from "./walk.js";
@@ -27,8 +27,22 @@ export interface ImportCodecEnv {
 export interface ImportCodec {
   /** Decode the string an import parameter carries (inline at ptr+20, length in the header at +12). */
   readString(who: string, ptr: number): string;
-  /** Borrow the buffer an import parameter carries (byte-packed behind the data pointer at obj+20). */
-  readBytes(who: string, ptr: number): Uint8Array;
+  /**
+   * Read the buffer an import parameter carries (byte-packed behind the data
+   * pointer at obj+20), under the mode its crossing keeps:
+   *
+   * - `"view"` answers the live borrow — a subarray over module memory,
+   *   detached by a growth and dead the moment the module frees the object.
+   *   The plain import wrappers' law: the host consumes the parameter during
+   *   the call, and nothing it keeps outlives the borrow.
+   * - `"copy"` answers a fresh Uint8Array the host keeps — the deep-copy
+   *   law's byte flavor. The law of every crossing that hands the host a
+   *   value it stores (the dynamic doors' set/call arguments, a callback's
+   *   Bytes result read before its block frees): a stored value backed by
+   *   module memory reads freed, reused bytes — the corruption the copy law
+   *   refuses, never silently.
+   */
+  readBytes(who: string, ptr: number, mode: "view" | "copy"): Uint8Array;
   /**
    * Read the typed scalar array an import parameter carries: a live view of
    * the exact class over the data region (`mode: "view"` — the borrow the
@@ -66,13 +80,14 @@ export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
       checkSpan(size, ptr + 24, len, who + ": the borrowed string at " + ptr);
       return DECODER.decode(bytes.subarray(ptr + 24, ptr + 24 + len));
     },
-    readBytes(who: string, ptr: number): Uint8Array {
+    readBytes(who: string, ptr: number, mode: "view" | "copy"): Uint8Array {
       const { view, bytes, size } = views();
       checkSpan(size, ptr, 24, who + ": the borrowed buffer at " + ptr);
       const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
       checkSpan(size, data, len, who + ": the borrowed buffer at " + ptr);
-      return bytes.subarray(data, data + len);
+      const borrowed = bytes.subarray(data, data + len);
+      return mode === "copy" ? borrowed.slice() : borrowed;
     },
     readArray(kind: string, ptr: number, mode: "view" | "copy"): unknown {
       const row = ARRAY_INFO[kind];

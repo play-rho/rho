@@ -37,13 +37,13 @@
  * (`xs[1]`, `t.0`) and table position (`#N.key`, `#N`), wrong table classes,
  * lying `size` properties, always through the same JS mirror that predicts
  * the exact `parameter 'p…path'` message (the ABI v2 source label). The
- * throws battery (item 82) extends the import module with a `throws` extern
+ * throws battery extends the import module with a `throws` extern
  * and hammers the catch law: the Err arm's two facts (the constructor name
  * and the message text; a non-Error throw rides `typeof`/`String`), the Ok
  * arm, and the poisoned Ok arm's refusal naming the import and the Ok arm
  * over an in-code-audited garbage pool (the rich-result garbage with its
  * valid-i32 entries removed), on fresh instances — the raising call takes
- * the trap unwind. The value-mode battery (item 82) builds a PROJECT (the
+ * the trap unwind. The value-mode battery builds a PROJECT (the
  * `[web.results]` manifest table is project-shaped) and pins the law the
  * mode must not have changed: every argument still checked before anything
  * crosses, both arms answering as values, the leak law on both.
@@ -644,13 +644,13 @@ const IMPORT_MODULE_SOURCE = [
   'extern "env" fn rows() -> Array[byte];',
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
-  // The `throws` extern (item 82): the boundary's catch law. The wrapper
+  // The `throws` extern: the boundary's catch law. The wrapper
   // catches the host's exception and answers the auto `Result[i32, JsError]`
   // — the Ok arm the declared return, the Err arm `JsError { name, message }`
   // built from the thrown value. `probeParse` is the export the battery
   // drives: it observes both arms as a string the harness pins.
   'extern "dom" throws fn parse(s: string) -> i32;',
-  // The extern-handle doors (item 80): one materializing door (twin — the
+  // The extern-handle doors: one materializing door (twin — the
   // binding answers with its own object), one identity door (adopt — the
   // handle crosses back, the same host object answers), one plain door.
   'extern "dom" class Panel {',
@@ -775,7 +775,7 @@ try {
 }
 
 // ---------------------------------------------------------------------------
-// The [web.results] value mode (item 82): a per-export Result mode spelled in
+// The [web.results] value mode: a per-export Result mode spelled in
 // the manifest's table, so this battery builds a PROJECT (rho.toml +
 // src/main.rho) — the manifest is project-shaped. The named export answers
 // `{ ok: true, value } | { ok: false, error }` on the Err tag instead of
@@ -968,7 +968,7 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
 });
 
 // ---------------------------------------------------------------------------
-// The extern-handle doors (item 80): the materialization law under seeded
+// The extern-handle doors: the materialization law under seeded
 // garbage. The binding's answer to a materializing door (twin) is the
 // host's OWN object — anything reference-shaped is a legal answer (the
 // object's face is the host's; the SAME object answers identity when the
@@ -1071,7 +1071,7 @@ describe("boundary fuzz: the extern-handle doors' materialization under seeded g
 });
 
 // ---------------------------------------------------------------------------
-// The builtin dynamic's doors (item 132): the materialization law under
+// The builtin dynamic's doors: the materialization law under
 // seeded garbage. The dynamic result's binding accepts ANY JavaScript
 // value — primitives included (a dynamic is "held opaque", not "held
 // reference-shaped", the one law that separates it from the extern
@@ -1101,6 +1101,33 @@ const DYNAMIC_MODULE_SOURCE = [
   "}",
   "pub fn showLoad() -> i32 {",
   "  return takeText(load().json());",
+  "}",
+  "pub fn asI32() -> i32 {",
+  "  let d = load();",
+  '  let r = d.get("v") as? i32;',
+  "  match r {",
+  '    Result.Ok(v) => { d.set("seen", v); return 1; }',
+  '    Result.Err(e) => { d.set("seen", e.message); return 2; }',
+  "  }",
+  "}",
+  "pub fn asText() -> i32 {",
+  "  let d = load();",
+  '  let r = d.get("v") as? string;',
+  "  match r {",
+  '    Result.Ok(v) => { d.set("seen", v); return 1; }',
+  '    Result.Err(e) => { d.set("seen", e.message); return 2; }',
+  "  }",
+  "}",
+  "pub fn pushMix(v: dynamic) -> i32 {",
+  '  v.set("nums", [11, 22, 33, 44]);',
+  "  let mut b: Bytes = Bytes.new();",
+  "  b.push(5);",
+  "  b.push(6);",
+  '  v.set("buf", b);',
+  '  v.set("word", "mix");',
+  '  let s: Set[string] = { "sv", "sw" };',
+  '  v.set("members", s);',
+  "  return 0;",
   "}",
   "fn main() -> i32 { 0 }",
   "",
@@ -1291,10 +1318,126 @@ describe("boundary fuzz: the dynamic doors' materialization under seeded garbage
     assert.equal(dm.liveObjects(), 0, "the drives leave nothing live");
     assertDynamicCanonical("after walk");
   });
+
+  it("seeds 1..200: the doors' rich rho values cross as keepable copies — stored values survive interleaved free-and-reuse", () => {
+    assertDynamicCanonical("before push");
+    const t0 = Date.now();
+    let calls = 0;
+    const stored = {};
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // The set doors hand the host KEEPABLE values (the deep-copy law):
+      // every push stores fresh copies, then the interleaved poison drive
+      // frees and re-tenants module blocks around them. A stored borrow
+      // would read freed bytes as data — the corruption the copy law
+      // refuses, checked here per seed.
+      for (const k of Object.keys(stored)) delete stored[k];
+      calls++;
+      assert.equal(dm.pushMix(stored), 0, `seed ${seed}: the push drives the set doors`);
+      dynamicOverride.value = { name: r.pick(DYNAMIC_GARBAGE) };
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: the interleaved drive runs`);
+      assert.ok(Object.is(dynamicObserved[0], dynamicOverride.value.name), `seed ${seed}: the poison rides opaque`);
+      // The stored copies read exactly what the module sent, and each is
+      // the JS iterable its kind crosses as.
+      assert.ok(stored.nums instanceof Int32Array, `seed ${seed}: the array crosses as the typed array`);
+      assert.deepEqual([...stored.nums], [11, 22, 33, 44], `seed ${seed}: the array reads intact after the interleaved drive`);
+      assert.ok(stored.buf instanceof Uint8Array, `seed ${seed}: Bytes crosses as a Uint8Array`);
+      assert.deepEqual([...stored.buf], [5, 6], `seed ${seed}: the buffer reads intact after the interleaved drive`);
+      assert.equal(stored.word, "mix", `seed ${seed}: the string crosses as itself`);
+      assert.ok(stored.members instanceof Set, `seed ${seed}: the set crosses as the JS Set`);
+      assert.equal(stored.members.size, 2, `seed ${seed}: the set's members ride intact`);
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: the stores and drives release cleanly`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after push");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC PUSH FUZZ OK — 200 seeds, ${calls} door calls, ${seconds}s`);
+  });
+
+  it("seeds 1..200: the leaf conversion under seeded garbage — the check-first Err arm holds, order and shape varied", async () => {
+    assertDynamicCanonical("before cast");
+    const t0 = Date.now();
+    let calls = 0;
+    // The leaf law each door checks, mirroring the boundary walk's own
+    // element checks exactly.
+    const isI32 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647;
+    const isText = (v) => typeof v === "string";
+    const probeArm = (leaf, v) => (leaf === "i32" ? isI32(v) : isText(v)) ? 1 : 2;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // Order varied per seed: which door runs first, then the other. The
+      // Err arm builds through the same walk the Ok arm builds through —
+      // the throws rows' catch law — so both arms' trees allocate and drop
+      // under the battery's poison cycling, balanced per call.
+      const doors = r.pick([["asI32", "asText"], ["asText", "asI32"]]);
+      const poison = r.pick(DYNAMIC_GARBAGE);
+      for (const doorName of doors) {
+        const leaf = doorName === "asI32" ? "i32" : "string";
+        dynamicOverride.value = { v: poison };
+        dynamicObserved.length = 0;
+        calls++;
+        let arm;
+        try {
+          arm = dm[doorName]();
+        } catch (e) {
+          assert.fail(`seed ${seed}: the ${doorName} door must convert or refuse, not raise: ${e}`);
+        }
+        assert.equal(arm, probeArm(leaf, poison), `seed ${seed}: the ${doorName} door answers the leaf law's arm for ${String(poison)}`);
+        const seen = dynamicOverride.value.seen;
+        if (arm === 1) {
+          if (leaf === "string") {
+            assert.equal(seen, poison, `seed ${seed}: the Ok arm hands the host string back as itself`);
+          } else {
+            // The i32 leaf crosses as its word: -0 normalizes to 0 the
+            // same law every i32 crossing keeps (a scalar carries no
+            // signed zero), so the answer compares by value.
+            if (poison === 0) {
+              // The i32 leaf crosses as its word: -0 normalizes to +0, the
+              // same law every i32 crossing keeps (a scalar carries no
+              // signed zero).
+              assert.ok(seen === 0 && Object.is(seen, 0), `seed ${seed}: the -0 leaf crosses as its +0 word (seen ${String(seen)})`);
+            } else {
+            assert.equal(seen, poison, `seed ${seed}: the Ok arm hands the number's word back (seen ${String(seen)} typeof ${typeof seen}, poison ${String(poison)} typeof ${typeof poison})`);
+            }
+          }
+        } else {
+          assert.equal(typeof seen, "string", `seed ${seed}: the Err arm carries the message text`);
+          assert.match(seen, /must be/, `seed ${seed}: the Err arm carries the boundary's own phrase`);
+        }
+        assert.equal(dm.liveObjects(), 0, `seed ${seed}: the conversion tree releases cleanly`);
+      }
+      dynamicOverride.value = undefined;
+      dynamicObserved.length = 0;
+      calls++;
+      assert.equal(dm.readName(), 0, `seed ${seed}: recovery call`);
+      assert.equal(dynamicObserved[0], "ada", `seed ${seed}: recovery reads the honest host`);
+      assert.equal(dm.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      // Fresh instances carry the raising-law legs: a fresh instance per
+      // handful of seeds answers the same arms.
+      if (seed % 20 === 0) {
+        const fresh = await freshDynamic();
+        dynamicOverride.value = { v: poison };
+        calls++;
+        assert.equal(fresh.asI32(), probeArm("i32", poison), `seed ${seed}: the fresh instance answers the same arm`);
+        assert.equal(fresh.liveObjects(), 0, `seed ${seed}: the fresh instance stays balanced`);
+      }
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertDynamicCanonical("after cast");
+    const castSeconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`DYNAMIC CAST FUZZ OK — 200 seeds, ${calls} door calls, ${castSeconds}s`);
+  });
 });
 
 // ---------------------------------------------------------------------------
-// The `throws` extern (item 82): the boundary's catch law under seeded
+// The `throws` extern: the boundary's catch law under seeded
 // garbage. The wrapper catches the host's exception and answers the auto
 // `Result[i32, JsError]` — the module never sees the throw, only the Err
 // arm's two facts (the constructor name and the message text; a non-Error
@@ -2729,7 +2872,7 @@ describe("boundary fuzz: the fn-value callables' invoke validation under seeded 
 });
 
 
-// --- The handle face (item 81) -------------------------------------------
+// --- The handle face ------------------------------------------------------
 //
 // The handle module: one `#[export(handle)]` struct whose `pub` methods
 // carry the boundary's arg kinds the face's methods cross (an i32, an i64,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One-shot codemod for todo.md item 1: the `.` path separator replaces the
+ * One-shot codemod: the `.` path separator replaces the
  * double colon everywhere rho source is spelled.
  *
  * The rewrite rule is deliberately narrow: an identifier character must sit

@@ -11,10 +11,9 @@ import { readDebugSection } from "../src/debug/section.js";
  * — an unknown version, a truncated or inconsistent table, a string or
  * live-range index past its list, an unknown width, trailing bytes —
  * answers undefined, never a throw and never a partial section (the shape
- * the DAP adapter and the session already treat as "no debug tables"). A
- * seeded mutation lane rides a real instrumented compile's own payload and
- * holds the same law over arbitrary corrupt bytes: the decoder never
- * throws.
+ * the DAP adapter and the session treat as "no debug tables"). A seeded
+ * mutation battery holds the same law over arbitrary corrupt bytes: the
+ * decoder never throws.
  *
  * Expectations live in the code; every compared value is the reader's own
  * answer to a payload this test spelled by the format law.
@@ -290,7 +289,7 @@ describe("readDebugSection: every inconsistency answers undefined", () => {
   });
 });
 
-describe("readDebugSection: the seeded mutation lane", () => {
+describe("readDebugSection: the seeded mutation battery", () => {
   // mulberry32 — the same seeded PRNG shape tools/fuzz.mjs rides.
   function mulberry32(seed: number): () => number {
     let a = seed | 0;

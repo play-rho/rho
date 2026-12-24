@@ -57,7 +57,7 @@
  * `callIndirect borrowRecv` callee): rc-insert skips the consumption and the
  * verifier requires a live reference, so the consumption enumeration here
  * mirrors that law — a window source riding an indirect callee is a read and
- * no longer refuses the window. The window TEMP side refuses `callIndirect`
+ * does not refuse the window. The window TEMP side refuses `callIndirect`
  * outright (see `allMentionsAreBorrow`): the lowering never dups a callee
  * temp, so the shape cannot occur, and the refusal keeps the rewrite case
  * set exact. The `cfnref$` owned-env thunk family keeps the consumed law —

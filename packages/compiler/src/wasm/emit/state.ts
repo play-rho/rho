@@ -217,7 +217,7 @@ export let gcEmit = false;
  */
 export let hookEmit = false;
 /**
- * The panic mode of the module currently being emitted (item 129):
+ * The panic mode of the module currently being emitted:
  * `EmitOptions.panic === "unwind"`. An unwind build lowers `__rho_trap` to
  * a `throw` of the module's trap tag, wraps every cleanup-carrying function
  * in a `try_table` landing pad, converts the `std/process` exit import's

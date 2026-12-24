@@ -202,7 +202,7 @@ export function lowerModule(
     poolBase?: number;
     /**
      * The unwind build's panic mode (`EmitOptions.panic === "unwind"`,
-     * item 129): allocates the `defer` registrations' pad flags and records
+     * unwind): allocates the `defer` registrations' pad flags and records
      * the landing-pad facts the emitter's `try_table` wrapper reads.
      */
     panic?: boolean;
@@ -258,7 +258,7 @@ export function lowerModule(
     // lowering carries the statement spans, the emitter collects them.
     opts?.sourcemap === true,
     // The panic mode's lowering switch (`EmitOptions.panic === "unwind"`,
-    // item 129): the defer registrations' pad flags and the recorded pad
+    // unwind): the defer registrations' pad flags and the recorded pad
     // facts. An abort build passes false — today's lowering, today's bytes.
     opts?.panic === true,
   );
@@ -372,7 +372,7 @@ export function lowerModule(
   // per spillable local, block per frame. A program with no statement
   // boundaries collects no frames, records no stub and no debug info — the
   // build stays byte-identical to the plain debug build (the invariant
-  // todo 42 pins).
+  // this file pins).
   let debugInfo: IrModule["debugInfo"] = undefined;
   if (debugFull && lowerer.stepFrames.length > 0) {
     // The step extern: the synthetic stub joins the funcs and the emitter
@@ -446,7 +446,7 @@ export function lowerModule(
   // heap-shaped constant builds no pool and keeps the exact no-pool layout.
   const constPool = buildConstPool(lowerer);
 
-  // The handle defs (item 80): the namespace table ranks here — the sorted
+  // The handle defs: the namespace table ranks here — the sorted
   // set of the module's handle namespaces decides each object's namespace
   // word and the section's edge ranks. A module with no handle declaration
   // carries no rows.

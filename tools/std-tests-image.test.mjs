@@ -2,8 +2,7 @@
 // cross-check against Node's zlib, then the generated 512x512 raster
 // through the real encode/decode pipeline (the scale run, pinned byte
 // for byte). The Adler-32 oracle the encoder is held to lives here.
-// Split out of tools/std.test.mjs (todo 54); the shared drivers and
-// oracles live in tools/std-test-shared.mjs.
+// The shared drivers and oracles live in tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

@@ -682,6 +682,11 @@ pub fn mkdirAll(path: string) -> Result[unit, io.IoError] {
 /// cut — wasmtime writes header-plus-as-many-name-bytes-as-fit — is left
 /// for the next batch, which re-emits it whole; a shim that only writes
 /// whole records answers the same entries through the same cookie).
+/// `path` opens as the host's `path_open` decides: a directory it opens
+/// directly lists that directory; a symlink some hosts resolve to the
+/// target and some refuse — listing through a link is the one behavior
+/// the hosts do not share, and a portable walk opens the directory's own
+/// path.
 pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let scratch = io.buffer(16);
   let fd = openDirRaw(path, scratch);

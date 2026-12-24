@@ -144,9 +144,9 @@ describe("parser limits and edges", () => {
  * The fuzz campaign's malformed-source seeds, pinned end to end. Each seed's
  * two lines are rejected cleanly apart; combined, the parser's recovery
  * assembles a struct whose field names its own struct (`Vec2 { b: Vec2 }`,
- * `V { r: V }`) — and the boundary walk used to overflow on that
- * self-referential type with a bare RangeError, so `rho check` crashed
- * WITHOUT printing a single diagnostic. Both layers are pinned here: the
+ * `V { r: V }`) — and a bare RangeError from the boundary walk on that
+ * self-referential type would crash `rho check`
+ * without printing a single diagnostic. Both layers are pinned here: the
  * parser's recovery must terminate with E0100s (every recovery step consumes
  * input, so no recovery shape can recurse without progress), and the
  * checker's boundary machinery never recurses forever on the recovered

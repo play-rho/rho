@@ -268,8 +268,8 @@ describe("web results: the value mode over a throws extern", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The export Result's hostile-module doors — the security review's probes
-// (item 88). The wrappers above drive modules the real compiler built, whose
+// The export Result's hostile-module doors — the security review's probes.
+// The wrappers above drive modules the real compiler built, whose
 // Result tag word is always exactly Ok (0) or Err (1); a module that LIES —
 // the same-version foreign pair accepted risk 2 names — meets two doors in
 // the wrapper before any payload moves: the span law (the pointer the module

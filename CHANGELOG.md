@@ -8,6 +8,96 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The multi-host acceptance: one sample source, every artifact path, one
+  set of values** (item 137) — `examples/projects/multihost` is one
+  `rho.toml` project whose single entry module exports every boundary kind
+  the component ABI carries (scalars, bool, string, a record, a variant,
+  an option, a result, a tuple) plus the allocator's live count, and one
+  harness (`tools/multihost.test.mjs`) builds it ONCE into the three
+  artifact sets the CLI writes and drives each on its own host: the npm
+  library package packed, installed by bare specifier, accepted by
+  `tsc --strict` (and refused on a mis-typed call), and run by Node with
+  every value pinned and `liveObjects() === 0`; the same package consumed
+  by vite (through the plugin's installed-package path — the `rho` marker,
+  the build-time ABI gate, the shipped wasm emitted as the build's own
+  asset), esbuild and webpack, each bundle run in Node AND in headless
+  Chrome off one static server (skipped by name when no Chrome answers,
+  `RHO_BROWSER`); the component artifact (`rho build --component`) driven
+  by wasmtime through the WAVE syntax — scalars, bool, string, record by
+  value, the variant's payload, the option's and result's canonical arms,
+  the tuple, and the i64/f64 crossings bit-exact past 2^53 — with the leak
+  probe riding the api face itself (`live-count()` after calls, the
+  command door's run calling the exports and reading the probe before it
+  answers Ok), skipped by name when no wasmtime answers (`RHO_WASMTIME`,
+  the engine legs' shared discovery) or when the wasm-tools embed resolves
+  nothing; and the WASI command's documented exit status read both under
+  wasmtime and through the Node shim over the built bytes. The spawn-heavy
+  file rides the load gate like the other CLI-spawning legs. The doc side
+  is `docs/hosts.md` — the host matrix and the exact commands, the sample
+  named beside each claim. The sample pins itself the corpus's own way:
+  `src/multihost.test.rho`, a `std/test` suite the examples law compiles
+  and runs.
+
+- **`docs/hosts.md` — the host matrix** — which artifact path answers to
+  which host (npm library: Node, browser, the three bundlers; component:
+  wasmtime and the component hosts; WASI command: wasmtime and the WASI
+  engines, the Node shim), the exact commands for each, the ABI laws the
+  paths keep (the package marker, the build-time ABI gate, the canonical
+  option disc, the leak probe on the api face), and the multihost sample
+  named beside every claim.
+
+- **The dynamic surface's leaf conversion** (item 132's last slice) —
+  the fallible cast `d as? T` to a boundary leaf (the scalars i32, i64,
+  f32, f64, byte, bool, char, plus string and Bytes) answers
+  `Result[T, JsError]`: one `dynamic.as.<T>` door per leaf shape, the
+  section row spelling the auto `Result` composite and the throws cell,
+  the bridge arm applying the throws wrapper's own discipline verbatim
+  (`checkV` validates the host value as the leaf before anything
+  allocates, the catch builds the Err arm's two facts — constructor
+  name, message text — through the same walk's `buildV`, the module
+  owns the tree from the return). The security review's F11 closes with
+  it: the first cut's corruption (allocator OOB under the Err-arm
+  build, stranded live objects, an id word zeroed) rode the dirty
+  tree's unrecorded changes beyond the door — the record's
+  re-derivation holds under the same battery extended to the
+  conversion (200 seeds, both arms in varied order, fresh instances,
+  zero live after every call; 900+ door calls, the leaf law's arm per
+  shape), and the door lands with the law pinned. Beside it, the set
+  door's scalar value now binds its slot word (a set of a number
+  crashed with a ReferenceError — `t0[t1] = t2` with no `t2`; the
+  fuzz's set legs pin numbers, bools and i64s beside the pinned
+  strings). Every other cast spelling off a dynamic refuses with the
+  surface voice naming the leaf set (E0202); a cast off anything else
+  keeps its own law. Suites: compiler dynamic 13/0, web-dynamic
+  recorded-host 14/0 (the Ok/Err conversion legs and the
+  twenty-five-tree loop leg new), boundary-fuzz 21/0 (the
+  leaf-conversion leg new), capabilities and abi-conformance green at
+  the same build.
+
+- **The dynamic doors' rho values cross out as keepable JS iterables**
+  (item 132's JS-iterables slice) — the rich rho values the module sends
+  through the dynamic surface (a set's value, a call's arguments) and the
+  values an export returns cross as values the host KEEPS: Bytes and the
+  typed scalar arrays answer fresh copies (the codec's `readBytes` gains
+  the `"view"`/`"copy"` mode pair — the live borrow a plain import
+  wrapper hands over stays read-for-the-call-only; the doors and a
+  callback's Bytes answer read as copies, because a stored value outlives
+  the call and module memory never backs it — a borrow in that position
+  read freed, reused bytes as data, a `[7, 8, 9]` array answering
+  `[0, 4124, 0]` after later calls re-tenanted its block), the composites
+  ride the element walk's own deep copy, and every iteration-law kind
+  arrives in the face JS's own protocols iterate (typed arrays, arrays,
+  strings, Maps, Sets — a JS consumer's `for...of` walks a rho array,
+  Bytes, string, Map or Set held past the crossing). Pinned:
+  `packages/cli/test/web-dynamic.test.mjs`'s three new legs (the stored
+  collections surviving a 200-round churn, the call argument, the export
+  faces), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+  copies intact across interleaved free-and-reuse), the codec suite's
+  copy-mode pin, and `packages/cli/test/web-closures.test.mjs`'s
+  Bytes-answer leg (the wrapper frees the result block as the answer
+  crosses — the held copy reads its own bytes after the churn). The
+  security review's dynamic section states the keepable-value law.
+
 - **The isolated npm-library consumer gate and the third-party library
   publish story** (item 136) — `tools/isolated-consumer.test.mjs`, the
   consumer proof with no repository resolution anywhere in it: the
@@ -1685,9 +1775,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   loop binds the iterator once, pulls one `{ value, done }` wrapper per
   step, ends on its done flag, and the loop variable is the yielded
   element held opaque — no index binding, no destructure, no zip form
-  beside it. The doors keep the leaf read closed still — a cast off a
-  dynamic refuses with the surface voice, the leaf conversion and rho
-  values exposed as JS iterables the remaining slices — and the checker
+  beside it. The leaf read is open now — the fallible cast `d as? T` to a
+  boundary leaf converts through the `dynamic.as.<T>` door (the next
+  bullet), and every other cast spelling refuses with the surface
+  voice — and the checker
   holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section
@@ -1702,6 +1793,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   export-result shell drop fixed).
 
 ### Fixed
+
+- **The component face dropped every camelCase-named export from the WIT
+  world, and wrote the option discriminant in rho's own numbering where
+  the canonical ABI spells none=0/some=1 — the two breaks the multi-host
+  acceptance's wasmtime leg exposed** (item 137). The first: the world
+  walk unwraps each lifted export's component core name
+  (`pkg/api#read-line` → `read-line`) and re-spells it through the kebab
+  mapper, whose loop answered "" for a `-` — so `pub fn liveCount` lifted
+  onto the core module and vanished from the world (the embed then never
+  lifted it, and a host's call named no such export). The mapper now
+  carries its own documented contract: a `-` rides through, runs collapse,
+  edges trim — a rho identifier never carries one, so no source-named item
+  spells differently, and the component face's already-kebab names are
+  fixed points. The second: the option is the one variant family whose
+  rho numbering (Some=0/None=1) disagrees with the canonical ABI's
+  (none=0/some=1) — an enum's declaration order and Result's ok/err pair
+  match on both sides, which is why every variant and Result crossing was
+  correct while `Option[string]` answered swapped arms (`maybe(3)` read
+  `none`, `maybe(0)` read `some("")`). The adapter now spells the mapping
+  in exactly one helper (`canonicalCase`) applied at the three crossings —
+  the result area's disc store, the parameter's arm chain and the
+  post-return's freeing walk — so the canonical boundary reads and writes
+  canonical numbers and the rho arm chains keep their own. Pinned at both
+  layers: the compiler's component suite drives the canonical wire's
+  areas (the disc law named), and the multi-host harness's wasmtime leg
+  calls the real component — `maybe(3)` reads `some("positive")`,
+  `maybe(0)` reads `none`, `live-count()` is a world export again. The
+  compile cache's key bumps to v6: the emitted adapter and world bytes
+  changed under the standing ABI pair, so a pre-fix component build must
+  not answer a fixed one.
 
 - **`std/fs`'s `FileKind` answered a different kind per host — the same
   file was `File` under `rho run` and `Other` under wasmtime — and a

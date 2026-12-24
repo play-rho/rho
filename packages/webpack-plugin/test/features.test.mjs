@@ -152,7 +152,7 @@ describe("@play-rho/webpack-plugin, the feature gates", () => {
       assert.ok(json.errors.length > 0, "the manifest's gate refused the SIMD calls");
       assert.match(json.errors.map((e) => e.message).join("\n"), /E0213/);
       // No FEATURE opinion to log — but the automatic mode decision always
-      // speaks (item 53): its mode, its signal, its profile.
+      // speaks: its mode, its signal, its profile.
       assert.deepEqual(rhoLogLines(json), [
         'rho: webpack: mode release (compiler.options.mode "none"); profile none ([build])',
       ]);

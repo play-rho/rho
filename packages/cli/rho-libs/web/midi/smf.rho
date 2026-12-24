@@ -151,6 +151,8 @@ pub struct Event {
   body: Bytes,
 }
 
+/// The event's read side: the delta clock, the typed kind, and the
+/// body's exact bytes.
 impl Event {
   /// The delta time — the ticks since the previous event, on this
   /// track's clock.
@@ -181,6 +183,8 @@ pub fn track() -> Track {
   Track { evs: Array.new() }
 }
 
+/// The track's read side: the events in file order and the byte length
+/// they encode to.
 impl Track {
   /// Append an event: `delta` ticks after the previous one, `kind` the
   /// typed shape — the body encodes canonically (channel messages with
@@ -247,6 +251,8 @@ pub fn newFile(format: i32, division: i32) -> Smf {
   Smf { fmt: format, division: division, trks: Array.new() }
 }
 
+/// The file's read side: the tracks in order and the header's own
+/// format and division words.
 impl Smf {
   /// Append a track.
   pub fn addTrack(mut self, t: Track) {

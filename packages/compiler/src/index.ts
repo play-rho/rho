@@ -147,7 +147,7 @@ export { locateDiagnostic, unitImportHints };
 export { sha256Hex, sha256BytesHex } from "./sha256.js";
 export { moduleAtOffset } from "./project.js";
 // core.builtins' display path: the one synthetic module the loader appends to
-// every compile (todo 52 phase 3). Consumers that turn the loaded-module set
+// every compile. Consumers that turn the loaded-module set
 // into disk paths (the archive, the watch set, the build report's unit list,
 // the web debug's module table) skip it — it rides the compiler embedded, no
 // file backs it, and until the dispatch flip it contributes no bytes. The
@@ -566,7 +566,7 @@ function compileChecked(
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
     ...(opts?.build?.overflow !== undefined ? { overflow: opts.build.overflow } : {}),
     ...(opts?.build?.sourcemap !== undefined ? { sourcemap: true } : {}),
-    // The panic mode (item 129): the unwind build allocates the defer
+    // The panic mode: the unwind build allocates the defer
     // registrations' pad flags and records the landing-pad facts. Abort
     // (the default) lowers exactly as before.
     ...(opts?.build?.panic === "unwind" ? { panic: true as const } : {}),
@@ -774,7 +774,7 @@ function compileChecked(
     };
   }
 
-  // The unwind build's landing pads (item 129): composed after the balance
+  // The unwind build's landing pads: composed after the balance
   // verifier (the pad's drop walk is the recorded frames' walk; the pad's
   // defer bodies were rc-inserted as a second body) and verified — the
   // composition's own law, E0901. An abort build never reaches this: no
@@ -1590,7 +1590,7 @@ export {
 } from "./lexer.js";
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
-// The incremental-lowering cache (item 117): a host holds one across rebuilds
+// The incremental-lowering cache: a host holds one across rebuilds
 // and passes it as `ProjectOptions.reuse`; the lowering stage re-lowers only
 // the functions whose lowering inputs moved and replays the rest, verified.
 export { FunctionReuseCache, reuseOptionsKey } from "./incremental.js";

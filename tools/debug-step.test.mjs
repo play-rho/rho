@@ -4,8 +4,8 @@ import { compile, compileProject, run, RHO_DEBUG_NAMESPACE } from "../packages/c
 import { readDebugSection } from "../packages/lsp/dist/src/debug/section.js";
 
 /**
- * The instrumented build's step-hook law (`debug = "full"`, todo 42's
- * phase-2 leg the DAP adapter stands on), through the real pipeline:
+ * The instrumented build's step-hook law (`debug = "full"`, the leg the
+ * DAP adapter stands on), through the real pipeline:
  *
  * - every statement boundary executes one `rho_debug.step` import call
  *   carrying the (frame, stmt) ids, and the site's visible locals are

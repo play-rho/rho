@@ -1,6 +1,6 @@
 /**
- * Black-box tests of the build-time constants and the build identity (todo
- * item 86): `rho build --set NAME=value`, the manifest's `[build.define]`
+ * Black-box tests of the build-time constants and the build identity:
+ * `rho build --set NAME=value`, the manifest's `[build.define]`
  * table, `--build-id <none|content|hash|string>` into the module's `rho_abi`
  * section, and `rho run --build-info` printing it. Each run starts the built
  * CLI as a new process, exactly the way a user does.

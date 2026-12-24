@@ -151,7 +151,7 @@ export interface TailRecResult {
 /**
  * Whether normal control flow through `list` always terminates (return, break,
  * continue, unreachable, or an `if` whose branches all terminate). `while` and
- * plain statements fall through. Used to decide whether the instruction suffix
+ * plain statements fall through. Decides whether the instruction suffix
  * after an `if` (the carrier moves and the trailing `return`) is still
  * reachable after tail calls inside the branches became `continue`s.
  */

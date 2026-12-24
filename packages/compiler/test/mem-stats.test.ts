@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
 
 /**
- * The memory statistics (item 94's statistics half): the counters the
+ * The memory statistics: the counters the
  * allocator keeps beside its free lists and the specification exports every
  * module carries (`__rho_stats_allocs`, `__rho_stats_frees`,
  * `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`,

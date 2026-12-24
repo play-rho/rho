@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compile, EnumDef, instantiateRho } from "../src/index.js";
 
 /**
- * The enum tag-packing audit's probe net (lane packaudit). The packing law:
+ * The enum tag-packing audit's probe net. The packing law:
  * an enum's variant rides the type-tag word's high half — the +8 word reads
  * `typeId | (variant << 16)` — and payload slots pack from +12 (an 8-byte
  * payload keeps its 8-alignment at +16; see ENUM_VARIANT_SHIFT, types.ts).

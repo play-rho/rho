@@ -37,7 +37,7 @@ export class FuncEmitter {
   usesReturnCall = false;
   /**
    * True once the body emitted inside a `try_table` wrapper (an unwind
-   * build only, item 129) — the emitter's per-byte mark the `rho_abi`
+   * build only) — the emitter's per-byte mark the `rho_abi`
    * section's feature recording reads (the `exception-handling` tier, like
    * `usesReturnCall`'s tail-call mark). The fixed runtime's wrapped bodies
    * are counted beside this in module.ts.
@@ -537,7 +537,7 @@ export class FuncEmitter {
         // carries no fn value has no save stack (nothing can ever re-enter
         // through rho_invoke), so the plain reset stands — byte-identical
         // to the pre-slice law. The unwind build saves the counter FIRST
-        // (item 129): the entry's boundary restores THIS value when its
+        // first: the entry's boundary restores THIS value when its
         // unwinding terminates — the pre-entry counter, whose surviving
         // callers' exit discharges still count on their own charges — not 0
         // (see ENTRY_SAVED_STACK). One straight-line store, unwind builds
@@ -577,7 +577,7 @@ export class FuncEmitter {
       this.w.byte(OP_I32_ADD);
       this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
     }
-    // The unwind build's landing pads (item 129): an instance entry always
+    // The unwind build's landing pads: an instance entry always
     // carries the boundary wrapper (its landings terminate the unwinding —
     // record write + the ordinary `unreachable`, the exit's host handoff);
     // every other function wraps only when its pad exists (it carries
