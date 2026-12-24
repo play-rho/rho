@@ -26,17 +26,27 @@
  *    processes: the smallest `--max-old-space-size` (1 MB granularity) the
  *    prune completes under, per side per case — a heap cap either holds or
  *    throws RangeError, no wall clock in the measurement.
+ * 2b. HEAP DELTA (`--heap`, the linkwriter lane's tip re-run channel): each
+ *    side runs in an `--expose-gc` child that samples
+ *    `process.memoryUsage().heapUsed` immediately around the prune call,
+ *    `gc()` before every run, the min AND max delta over the runs recorded.
+ *    The min cuts run-to-run noise but can undercount a true peak (a GC
+ *    landing inside the call window reclaims early transients); the
+ *    heap-cap bisection of channel 2 stays the load-independent peak read.
  * 3. WALL (interleaved, quiet clock named): min/p50 of alternating rounds
  *    baseline-then-dist, the calibration reading and the 1-minute load
  *    average recorded beside the numbers, per the walls-ledger law.
  *
  *   node lab/perfopts2-linkbuf.mjs [--out lab/results/linkbuf-ab.json]
- *         [--stage before|after] [--wall-rounds 25] [--bisect]
+ *         [--stage before|after] [--wall-rounds 25] [--bisect] [--heap]
+ *         [--heap-runs 9] [--provenance <text>]
  *
  * `--stage` tags the record (the before run happened on master's dist, the
  * after run on the lane's ByteWriter dist); both records merge into the
  * canonical lab/results/linkbuf-ab.json. `--bisect` runs the child-process
- * heap bisection (off by default so a rerun is cheap).
+ * heap bisection and `--heap` the heapUsed-delta children (both off by
+ * default so a rerun is cheap). `--provenance` names the tree the run
+ * measured, recorded verbatim in the record's machine block.
  */
 
 import { performance } from "node:perf_hooks";
@@ -60,6 +70,9 @@ const OUT = argOf("--out", "lab/results/linkbuf-ab.json");
 const STAGE = argOf("--stage", "after");
 const WALL_ROUNDS = Number(argOf("--wall-rounds", "25"));
 const DO_BISECT = args.includes("--bisect");
+const DO_HEAP = args.includes("--heap");
+const HEAP_RUNS = Number(argOf("--heap-runs", "9"));
+const PROVENANCE = argOf("--provenance", "");
 
 // ---------------------------------------------------------------------------
 // The corpus shapes (real rho sources, compiled through the real pipeline).
@@ -571,6 +584,47 @@ function runChild(mode, caseFile, capMB) {
   return { ok: false, err: (proc.stderr || "").split("\n").filter((l) => l.length > 0).slice(0, 2).join(" | ") || `status ${proc.status}` };
 }
 
+/** The child-mode heap sample: `--heap-child <baseline|dist> <caseJson>
+ * <runs>`. Samples `process.memoryUsage().heapUsed` immediately around one
+ * prune call, `gc()` before the sample and again after, over `runs` rounds,
+ * and reports every delta plus the min and the max. The min is the stable
+ * floor read (run-to-run noise averages out), the max the
+ * uncollected-transient upper read; a GC landing INSIDE the call window
+ * reclaims early transients and shrinks that round's delta, so the min can
+ * undercount a true peak — the heap-cap bisection is the channel that sees
+ * the peak (a cap either holds or throws). */
+function childHeap(mode, caseFile, runs) {
+  const gc = globalThis.gc;
+  if (typeof gc !== "function") throw new Error("the heap child needs --expose-gc");
+  const raw = JSON.parse(readFileSync(caseFile, "utf8"));
+  const wasm = Uint8Array.from(Buffer.from(raw.wasm, "base64"));
+  const deltas = [];
+  let floorBytes = Infinity;
+  for (let i = 0; i < runs; i++) {
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    if (mode === "baseline") pruneLinkedModuleBaseline(wasm, raw.doors, makeBaselineCounters());
+    else pruneLinkedModuleDist(wasm, raw.doors);
+    deltas.push(process.memoryUsage().heapUsed - before);
+    floorBytes = Math.min(floorBytes, before);
+    gc();
+  }
+  return { mode, runs, deltas, minDeltaBytes: Math.min(...deltas), maxDeltaBytes: Math.max(...deltas), floorBytes };
+}
+
+/** The parent's spawn for `--heap-child`: a generous heap (the default —
+ * neither side should OOM here, the bisection is the cap channel) and
+ * `--expose-gc`. */
+function runHeapChild(mode, caseFile, runs) {
+  const proc = spawnSync(
+    process.execPath,
+    ["--expose-gc", fileURLToPath(import.meta.url), "--heap-child", mode, caseFile, String(runs)],
+    { encoding: "utf8", timeout: 120000 },
+  );
+  if (proc.status !== 0) throw new Error(`the heap child (${mode}) failed: ${(proc.stderr || "").split("\n")[0] || `status ${proc.status}`}`);
+  return JSON.parse(proc.stdout);
+}
+
 /** The cap "holds" when the child passes `times` consecutive runs (GC timing
  * near a knife-edge cap is jittery; a three-pass floor is stable). */
 function holdsAt(mode, caseFile, capMB, times) {
@@ -581,7 +635,11 @@ function holdsAt(mode, caseFile, capMB, times) {
 }
 
 /** Bisect the smallest heap cap (MB) the prune completes under — the floor
- * confirmed with three consecutive passes before it is reported. */
+ * confirmed with three consecutive passes before it is reported. A
+ * knife-edge floor can jitter on a loaded machine (GC timing inside the
+ * child): the confirmation walks UP in 2 MB steps, bounded, before it
+ * gives up — and the caller records a bounded give-up as the case's named
+ * skip, never a dead run. */
 function bisectHeap(mode, caseFile) {
   let lo = 8; // known-fail bound (below any node heap that reads the case)
   let hi = 256;
@@ -595,8 +653,13 @@ function bisectHeap(mode, caseFile) {
     else lo = mid;
   }
   if (!holdsAt(mode, caseFile, hi, 3)) {
-    hi += 2;
-    if (!holdsAt(mode, caseFile, hi, 3)) throw new Error(`heap floor ${hi} MB did not confirm for ${mode}`);
+    let confirmed = false;
+    const floorAt = hi;
+    for (let step = 0; step < 8 && !confirmed; step++) {
+      hi += 2;
+      confirmed = holdsAt(mode, caseFile, hi, 3);
+    }
+    if (!confirmed) throw new Error(`no confirming heap floor within +16 MB of ${floorAt} MB for ${mode} (loaded machine?)`);
   }
   return hi;
 }
@@ -615,11 +678,16 @@ async function main() {
     process.stdout.write(String(len));
     return;
   }
+  if (args[0] === "--heap-child") {
+    process.stdout.write(JSON.stringify(childHeap(args[1], args[2], Number(args[3] ?? HEAP_RUNS))));
+    return;
+  }
 
   const calibration = calibrationReading();
   const machine = {
     takenAt: new Date().toISOString(),
     stage: STAGE,
+    provenance: PROVENANCE === "" ? undefined : PROVENANCE,
     node: process.version,
     platform: `${process.platform} ${process.arch}`,
     cpuModel: (() => {
@@ -703,19 +771,38 @@ async function main() {
         firstRoundAfterMs: tAfter0,
       };
 
-      // -- the heap-cap bisection (load-independent transient) ----------------
-      if (DO_BISECT) {
+      // -- the heap channels (child processes; the case rides a temp file) ---
+      if (DO_BISECT || DO_HEAP) {
         const caseFile = join(scratch, `${c.name}.json`);
         writeFileSync(caseFile, JSON.stringify({ wasm: Buffer.from(c.wasm).toString("base64"), doors: c.doors }));
-        row.heapCap = {
-          unit: "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
-          baseline: bisectHeap("baseline", caseFile),
-          after: bisectHeap("after", caseFile),
-        };
+        if (DO_HEAP) {
+          const baseHeap = runHeapChild("baseline", caseFile, HEAP_RUNS);
+          const afterHeap = runHeapChild("dist", caseFile, HEAP_RUNS);
+          row.heapDelta = {
+            unit: "bytes of process.memoryUsage().heapUsed moved by one prune call, sampled immediately around it; gc() before every run; min and max over the runs (the min cuts noise, a GC inside the call window can undercount it — the heapCap bisection is the peak read)",
+            runs: HEAP_RUNS,
+            baseline: { minDeltaBytes: baseHeap.minDeltaBytes, maxDeltaBytes: baseHeap.maxDeltaBytes, floorBytes: baseHeap.floorBytes, deltas: baseHeap.deltas },
+            after: { minDeltaBytes: afterHeap.minDeltaBytes, maxDeltaBytes: afterHeap.maxDeltaBytes, floorBytes: afterHeap.floorBytes, deltas: afterHeap.deltas },
+          };
+        }
+        if (DO_BISECT) {
+          try {
+            row.heapCap = {
+              unit: "MB of --max-old-space-size, the smallest cap the prune completes under (1 MB bisection, floor confirmed on a second run)",
+              baseline: bisectHeap("baseline", caseFile),
+              after: bisectHeap("after", caseFile),
+            };
+          } catch (err) {
+            // The named skip, never a dead run: the identity, counters,
+            // heapDelta and walls above all measured; only the cap read
+            // failed to confirm (a knife-edge floor on a loaded machine).
+            row.heapCap = { skipped: String((err && err.message) || err) };
+          }
+        }
       }
       cases[c.name] = row;
       process.stdout.write(
-        `${c.name}: identity=${row.byteIdentity} module=${c.moduleBytes}B writes=${counters.elementWrites} wall base=${row.wall.baselineMinMs.toFixed(1)}ms after=${row.wall.afterMinMs.toFixed(1)}ms${row.heapCap ? ` heapCap base=${row.heapCap.baseline}MB after=${row.heapCap.after}MB` : ""}\n`,
+        `${c.name}: identity=${row.byteIdentity} module=${c.moduleBytes}B writes=${counters.elementWrites} wall base=${row.wall.baselineMinMs.toFixed(1)}ms after=${row.wall.afterMinMs.toFixed(1)}ms${row.heapDelta ? ` heapDelta base=${(row.heapDelta.baseline.minDeltaBytes / 1048576).toFixed(1)}-${(row.heapDelta.baseline.maxDeltaBytes / 1048576).toFixed(1)}MB after=${(row.heapDelta.after.minDeltaBytes / 1048576).toFixed(1)}-${(row.heapDelta.after.maxDeltaBytes / 1048576).toFixed(1)}MB` : ""}${row.heapCap ? (row.heapCap.skipped !== undefined ? ` heapCap SKIPPED (${row.heapCap.skipped})` : ` heapCap base=${row.heapCap.baseline}MB after=${row.heapCap.after}MB`) : ""}\n`,
       );
     }
   } finally {

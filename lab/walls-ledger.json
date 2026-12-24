@@ -1457,6 +1457,40 @@
    "note": "the link byte-assembly A/B (the optsurvey's row 6): the counters and the heap-cap bisection are the load-independent channels (element writes 5.23M -> 0 on the 2.63 MB retain shape; the smallest heap cap 73 -> 31 MB), the walls are the interleaved context with the calibration and 1-minute load named beside every number; byte identity is asserted per case every run and the link pins (compiler link.test.ts, cli link.test.mjs) hold the same law structurally"
   },
   {
+   "record": "link-writer.json",
+   "kind": "ab-eras",
+   "harness": "lab/perfopts2-linkbuf.mjs",
+   "engines": "host-side JS (the CLI's link step), node on V8 \u2014 both sides in one interleaved run: the committed verbatim copy of master's number[] builders (18a215630) vs the dist's ByteWriter implementation",
+   "retake": {
+    "command": [
+     "node",
+     "lab/perfopts2-linkbuf.mjs",
+     "--stage",
+     "retake",
+     "--heap",
+     "--bisect",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "eras": [
+     {
+      "name": "linkbuf-before",
+      "commit": "18a215630",
+      "note": "the era side is the probe's own committed counter-instrumented copy of master's pruneLinkedModule/rewriteAbiSection/encodeLinkRecord, not an era checkout \u2014 the probe is self-contained"
+     }
+    ],
+    "out": "results/walls-retake/link-writer.json",
+    "headlines": [
+     "cases.widekept.heapDelta.baseline.minDeltaBytes",
+     "cases.widekept.heapDelta.after.minDeltaBytes",
+     "cases.widekept.heapCap.baseline",
+     "cases.widekept.heapCap.after"
+    ]
+   },
+   "note": "the link byte-assembly A/B re-taken at the lane-linkwriter tip (2d3675159), the lever itself already merged (linkbuf-ab.json holds the original before/after pair and the stage provenance): the added channel is the heapUsed delta sampled immediately around one prune call in an --expose-gc child (gc before every run, min over the runs named beside the max \u2014 a GC landing inside the call window can undercount the min, the cap bisection stays the peak read), 98.6 MB -> 1.9 MB per prune on the 2.63 MB retain shape (max 123.5 -> 2.1), beside the same cap bisection as the original record (69 -> 31 MB) and the element-write counters (5,229,904 -> 0); byte identity asserted per case every run, all four true at the tip"
+  },
+  {
    "record": "registry-intern-scale.json",
    "kind": "absolute",
    "harness": "lab/perfopts2-registry-intern.mjs",
