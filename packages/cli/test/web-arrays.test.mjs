@@ -662,10 +662,10 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       const wasm = readFileSync(join(dir, "mod.wasm"));
       // A typed scalar-array value is viewable: the same opt-in surface the
       // byte kinds use names it, and the resolution carries the result kind.
-      assert.doesNotThrow(() => generateGlue(wasm, [], { views: { sum: { arg0: true }, ramp: { result: true } } }));
+      assert.doesNotThrow(() => generateGlue(wasm, [], { moduleName: "mod", views: { sum: { arg0: true }, ramp: { result: true } } }));
       // Array[bool] cannot cross as a view: the refusal names the law.
       assert.throws(
-        () => generateGlue(wasm, [], { views: { echo: { result: true } } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { echo: { result: true } } }),
         (e) =>
           /web\.views\.echo\.result: Array\[bool\] has no JavaScript typed array — a boolean\[\] cannot alias module memory, so a bool result cannot cross as a view/.test(
             e.message,
@@ -673,7 +673,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         "a bool result view is refused, naming why",
       );
       assert.throws(
-        () => generateGlue(wasm, [], { views: { flags: { arg0: true } } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { flags: { arg0: true } } }),
         (e) =>
           /web\.views\.flags\.arg0: parameter 0 is Array\[bool\] — bool has no JavaScript typed array, so it cannot cross as a view/.test(
             e.message,
@@ -683,7 +683,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       // Bare `true` on an export whose ONLY values are bool arrays: refused,
       // the export-level message carrying the same law.
       assert.throws(
-        () => generateGlue(wasm, [], { views: { echo: true } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { echo: true } }),
         (e) =>
           /web\.views\.echo: the export has no value that can cross as a view .*Array\[bool\] has no JavaScript typed array/.test(
             e.message,
@@ -691,7 +691,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         "bare true over a bool-only export is refused, naming why",
       );
       assert.throws(
-        () => generateGlue(wasm, [], { chars: { codePoints: "string" } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", chars: { codePoints: "string" } }),
         (e) => /web\.chars\.codePoints: the export has no char parameter or result to map/.test(e.message),
         "the char mapping is a top-level scalar configuration",
       );
@@ -708,20 +708,20 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       const wasm = readFileSync(join(dir, "mod.wasm"));
       // A spec that is neither `true` nor a table names its own type.
       assert.throws(
-        () => generateGlue(wasm, [], { views: { sum: "yes" } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { sum: "yes" } }),
         (e) =>
           /web\.views\.sum: must be true or a table keyed arg0\.\.\.\/result, found string/.test(e.message),
         "a string spec is refused, naming the found type",
       );
       assert.throws(
-        () => generateGlue(wasm, [], { views: { ramp: 7 } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { ramp: 7 } }),
         (e) =>
           /web\.views\.ramp: must be true or a table keyed arg0\.\.\.\/result, found number/.test(e.message),
         "a numeric spec is refused the same way",
       );
       // An empty table names no value.
       assert.throws(
-        () => generateGlue(wasm, [], { views: { sum: {} } }),
+        () => generateGlue(wasm, [], { moduleName: "mod", views: { sum: {} } }),
         (e) =>
           /web\.views\.sum: names no value — set true, or list arg0\.\.\.\/result keys/.test(e.message),
         "the empty table is refused by name",

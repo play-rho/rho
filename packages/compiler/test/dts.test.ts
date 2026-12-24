@@ -72,14 +72,16 @@ const SCALARS = [
 
 describe("dts: generateDeclarations", () => {
   it("spells the exact text, ABI order, every scalar mapped", () => {
-    const generated = generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!;
+    const generated = generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!;
     assert.equal(generated.exports, 8);
     assert.deepEqual(generated.skipped, []);
     // The full file: the header carries the compiler version passed via
-    // EmitOptions.compilerVersion; the declarations follow the ABI's order
-    // (memory, __rho_live_objects, main and _start are never declared);
-    // parameters spell their ABI v2 SOURCE names; i64 is
-    // bigint, byte is number, bool is boolean, the unit result is void.
+    // EmitOptions.compilerVersion and the module's name (the source of the
+    // type names' prefix, the cross-module naming law stated beside it); the
+    // declarations follow the ABI's order (memory, __rho_live_objects, main
+    // and _start are never declared); parameters spell their ABI v2 SOURCE
+    // names; i64 is bigint, byte is number, bool is boolean, the unit result
+    // is void.
     assert.equal(
       generated.text,
       [
@@ -87,6 +89,8 @@ describe("dts: generateDeclarations", () => {
         `// rho ABI ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}.`,
         "// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.",
         "// A `?` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.",
+        "// Module: gadget.",
+        "// This file's type names (GadgetRhoImports) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.",
         "",
         "export declare function add(a: number, b: number): number;",
         "export declare function widen(v: number): bigint;",
@@ -101,7 +105,7 @@ describe("dts: generateDeclarations", () => {
   });
 
   it("a library module (no main) declares exactly its pub fns", () => {
-    const generated = generateDeclarations(compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n"))!;
+    const generated = generateDeclarations(compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n"), { moduleName: "gadget" })!;
     assert.equal(generated.exports, 1);
     assert.deepEqual(generated.skipped, []);
     assert.equal(
@@ -111,6 +115,8 @@ describe("dts: generateDeclarations", () => {
         `// rho ABI ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}.`,
         "// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.",
         "// A `?` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.",
+        "// Module: gadget.",
+        "// This file's type names (GadgetRhoImports) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.",
         "",
         "export declare function one(x: number): number;",
       ].join("\n") + "\n",
@@ -130,19 +136,20 @@ describe("dts: generateDeclarations", () => {
     );
     // A module with no externs declares no import interface; the module
     // name rides the header and would prefix the interface's name when one
-    // exists — see the extern-surface tests.
-    const plain = generateDeclarations(wasm)!;
-    const stripped = named.text
-      .split("\n")
-      .filter((line) => !line.startsWith("// Module:") && !line.startsWith("// This file's type names"))
-      .join("\n");
-    assert.equal(stripped, plain.text);
+    // exists — see the extern-surface tests. A second module's file differs
+    // ONLY in its header lines: the name is the whole delta.
+    const other = generateDeclarations(wasm, { moduleName: "other" })!;
+    const stripped = (text: string): string =>
+      text
+        .split("\n")
+        .filter((line) => !line.startsWith("// Module:") && !line.startsWith("// This file's type names"))
+        .join("\n");
+    assert.equal(stripped(named.text), stripped(other.text));
+    assert.notEqual(named.text, other.text, "two modules' headers carry their own names");
   });
 
   it("the module's name prefixes the imports interface: two modules' files cannot collide", () => {
     const wasm = compileOk('extern "env" fn f(x: i32) -> i32;\nfn main() -> i32 { f(1) }\n')!;
-    const plain = generateDeclarations(wasm)!;
-    assert.ok(plain.text.includes("export interface RhoImports {"), "an unnamed module keeps the bare spelling");
     const named = generateDeclarations(wasm, { moduleName: "gadget" })!;
     assert.ok(named.text.includes("export interface GadgetRhoImports {"), "the interface carries the module's prefix");
     assert.ok(!named.text.includes("export interface RhoImports {"), "no bare spelling beside the prefixed one");
@@ -173,10 +180,10 @@ describe("dts: generateDeclarations", () => {
       resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop2(a: Array[byte]) { drop_one(a); }\n' : null),
     });
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
-    const generated = generateDeclarations(project.result.wasm!)!;
+    const generated = generateDeclarations(project.result.wasm!, { moduleName: "shop" })!;
     assert.equal(generated.exports, 0);
     assert.equal(generated.imports, 6, "every reachable extern declared");
-    assert.ok(generated.text.includes("export interface RhoImports {"), "the interface exists");
+    assert.ok(generated.text.includes("export interface ShopRhoImports {"), "the interface exists");
     // The pointer law's spelling: a rich value is a number, never the JS row;
     // the extern's own parameter names ride the ABI v2 section.
     assert.ok(generated.text.includes('    "fetch"(b: number): number;'), "rich result: pointer in, pointer out");
@@ -192,11 +199,11 @@ describe("dts: generateDeclarations", () => {
   });
 
   it("a scalar-only module declares no import interface at all", () => {
-    const generated = generateDeclarations(compileOk('extern "env" fn f(x: i32) -> i32;\nfn main() -> i32 { f(1) }\n'))!;
+    const generated = generateDeclarations(compileOk('extern "env" fn f(x: i32) -> i32;\nfn main() -> i32 { f(1) }\n'), { moduleName: "gadget" })!;
     // Scalar externs are declared too: the section records them, and the
     // wasm signature alone cannot spell the char/byte rows.
     assert.equal(generated.imports, 1);
-    assert.ok(generated.text.includes("export interface RhoImports {"), "scalar externs are declared too");
+    assert.ok(generated.text.includes("export interface GadgetRhoImports {"), "scalar externs are declared too");
     assert.ok(generated.text.includes('    "f"(x: number): number;'));
   });
 
@@ -216,7 +223,7 @@ describe("dts: generateDeclarations", () => {
       { resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn noop(c: char) -> char;\nfn noop2(c: char) -> char { noop(c) }\n' : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
-    const generated = generateDeclarations(project.result.wasm!)!;
+    const generated = generateDeclarations(project.result.wasm!, { moduleName: "demo" })!;
     assert.equal(generated.imports, 3);
     // The dotted module name is one quoted group key, never split; the char
     // row rides the scalar table (the default code-point mapping), and a
@@ -229,20 +236,20 @@ describe("dts: generateDeclarations", () => {
 
   it("returns undefined for a module without a readable rho_abi section", () => {
     // A hand-trimmed wasm: header only, no sections at all.
-    assert.equal(generateDeclarations(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])), undefined);
+    assert.equal(generateDeclarations(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]), { moduleName: "none" }), undefined);
   });
 
   it("declares nothing for a module whose only exports are the module's own", () => {
     // A main-only module: the ABI carries memory, the leak counter, main and
     // _start — all internal, so there is nothing to declare and nothing
     // reported as skipped.
-    const generated = generateDeclarations(compileOk("fn main() -> i32 {\n  0\n}\n"))!;
+    const generated = generateDeclarations(compileOk("fn main() -> i32 {\n  0\n}\n"), { moduleName: "gadget" })!;
     assert.equal(generated.exports, 0);
     assert.deepEqual(generated.skipped, []);
     // Header only: no blank line, no declarations.
     assert.equal(
       generated.text,
-      `// Generated by rho from the module's rho_abi section — do not edit.\n// rho ABI ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}.\n// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.\n// A ` + "`?`" + ` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.\n`,
+      `// Generated by rho from the module's rho_abi section — do not edit.\n// rho ABI ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}.\n// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.\n// A ` + "`?`" + ` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.\n// Module: gadget.\n// This file's type names (GadgetRhoImports) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.\n`,
     );
   });
 
@@ -325,7 +332,7 @@ describe("dts: generateDeclarations", () => {
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
       0x00, ...sizeBytes, ...section,
     ]);
-    const generated = generateDeclarations(wasm)!;
+    const generated = generateDeclarations(wasm, { moduleName: "gadget" })!;
     assert.equal(generated.exports, 2);
     assert.deepEqual(generated.skipped, ["class", "ok"]);
     assert.ok(generated.text.includes("export declare function ok(arg0: number): number;"));
@@ -333,8 +340,8 @@ describe("dts: generateDeclarations", () => {
   });
 
   it("is byte-identical across compilations", () => {
-    const first = generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!;
-    const second = generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!;
+    const first = generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!;
+    const second = generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!;
     assert.equal(first.text, second.text);
     assert.deepEqual(first.skipped, second.skipped);
   });
@@ -373,14 +380,14 @@ describe("dts: generateDeclarations", () => {
       "  0",
       "}",
       "",
-    ].join("\n")))!;
+    ].join("\n")), { moduleName: "gadget" })!;
     assert.equal(generated.exports, 4);
     assert.deepEqual(generated.skipped, []);
     assert.ok(generated.text.includes("export declare function greet(name: number): number;"));
     assert.ok(generated.text.includes("export declare function round(b: number): number;"));
     assert.ok(generated.text.includes("export declare function rows(a: number): number;"));
     assert.ok(generated.text.includes("export declare function wide(v: bigint): bigint;"));
-    assert.ok(!generated.text.includes("RhoImports"), "no externs, no import interface");
+    assert.ok(!generated.text.includes("export interface"), "no externs, no import interface");
     // The JS row never leaks into the raw flavor — not on the export side,
     // not on the import side, not in a result position.
     assert.ok(!generated.text.includes("Uint8Array"), "the raw flavor never spells the JS row");
@@ -413,7 +420,7 @@ describe("dts: generateDeclarations", () => {
         "  0",
         "}",
         "",
-      ].join("\n")))!.text);
+      ].join("\n")), { moduleName: "gadget" })!.text);
       const bad = join(dir, "bad.mts");
       writeFileSync(bad, [
         'import { greet } from "./module.js";',
@@ -468,13 +475,13 @@ describe("dts: generateDeclarations", () => {
       resolve: () => null,
     });
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
-    const generated = generateDeclarations(project.result.wasm!)!;
+    const generated = generateDeclarations(project.result.wasm!, { moduleName: "gadget" })!;
     assert.equal(generated.exports, 1);
     assert.equal(generated.imports, 1);
     // Exports first, the import interface after; the i64 row rides bigint
     // on BOTH sides of the boundary.
     const exportAt = generated.text.indexOf("export declare function use_ping(v: bigint): bigint;");
-    const interfaceAt = generated.text.indexOf("export interface RhoImports {");
+    const interfaceAt = generated.text.indexOf("export interface GadgetRhoImports {");
     assert.ok(exportAt !== -1 && interfaceAt !== -1, "both sides present");
     assert.ok(exportAt < interfaceAt, "the export declarations come before the import interface");
     assert.ok(generated.text.includes('    "ping"(n: bigint): bigint;'));
@@ -498,7 +505,7 @@ describe("dts: generateDeclarations", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-dts-neg-"));
     try {
       const decl = join(dir, "module.d.ts");
-      writeFileSync(decl, generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!.text);
+      writeFileSync(decl, generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!.text);
       const bad = join(dir, "bad.ts");
       writeFileSync(bad, [
         'import { add, mix } from "./module.js";',
@@ -558,7 +565,7 @@ describe("dts: generateDeclarations", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-dts-"));
     try {
       const file = join(dir, "module.d.ts");
-      writeFileSync(file, generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!.text);
+      writeFileSync(file, generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!.text);
       // A d.ts is module code, always strict; es2020 keeps the lib surface
       // the workspace targets. The temp dir is the working directory so the
       // compiler sees no ambient @types packages — the declaration must
@@ -634,7 +641,7 @@ describe("dts: walkDeclarableMethods", () => {
     // The raw flavor re-derives its texts from the raw values through the
     // scalar table: a direct wasm host passes what the engine takes, and the
     // engine's i64 row stays the exact bigint.
-    const raw = generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!;
+    const raw = generateDeclarations(compileOk(SCALARS, "9.9.9-test"), { moduleName: "gadget" })!;
     assert.ok(
       raw.text.includes("export declare function mix(i: number, l: bigint"),
       `the raw declarations keep the engine's bigint row:\n${raw.text}`,
@@ -696,7 +703,7 @@ describe("dts: the attached doc run reaches the declarations as JSDoc (abi 1.4's
     // renders.
     assert.equal(add.doc, "Adds two numbers, exactly.\n\n# Params\n- a: the first addend\n- b: the second");
     assert.equal(abi.exports.find((e) => e.name === "undocumented")?.doc, undefined);
-    const generated = generateDeclarations(compileOk(DOCUMENTED))!;
+    const generated = generateDeclarations(compileOk(DOCUMENTED), { moduleName: "gadget" })!;
     const text = generated.text;
     assert.ok(
       text.includes("/**\n * Adds two numbers, exactly.\n *\n * # Params\n * - a: the first addend\n * - b: the second\n */\nexport declare function add(a: number, b: number): number;"),

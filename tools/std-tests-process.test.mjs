@@ -222,7 +222,7 @@ fn main() -> i32 {
       name: imp.name,
       kind: imp.kind,
     }));
-    const generated = generateGlue(wasm, imports);
+    const generated = generateGlue(wasm, imports, { moduleName: "process-demo" });
     assert.ok(generated !== undefined, "the glue generates");
     // The glue is the browser build's exact bytes; Node loads it from a
     // file beside the workspace — the bare "@play-rho/runtime" import
@@ -234,7 +234,7 @@ fn main() -> i32 {
     let glue;
     try {
       glue = await import(pathToFileURL(gluePath).href);
-      const mod = await glue.load(wasm.slice());
+      const mod = await glue.loadProcessDemo(wasm.slice());
     // Exit: the caller catches RhoExit with .code; the instance keeps.
     assert.throws(() => mod.quit(), (err) => err.name === "RhoExit" && err.code === 9);
     assert.equal(mod.check(), 41, "the next export call runs after the exit");

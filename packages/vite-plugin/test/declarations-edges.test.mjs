@@ -32,15 +32,11 @@ describe("generateModuleDeclarations: edge shapes", () => {
     assert.ok(dts.includes("export declare function setWrite(write: (text: string, fd: number) => void): void;"));
   });
 
-  it("the import hint spells the module's own name, with the default spelling too", () => {
+  it("the import hint spells the module's own name", () => {
     const named = declarationsOf("pub fn two() -> i32 {\n  2\n}\n", "app");
     assert.ok(named.includes('import { fn } from "./app.rho";'), "the hint names the configured module");
-    const unnamed = (() => {
-      const project = compileProject("pub fn two() -> i32 {\n  2\n}\n", { path: "app.rho" });
-      assert.equal(project.result.ok, true);
-      return generateModuleDeclarations(project.result.wasm);
-    })();
-    assert.ok(unnamed.includes('import { fn } from "./module.rho";'), "the default module name is 'module'");
+    const other = declarationsOf("pub fn two() -> i32 {\n  2\n}\n", "widget");
+    assert.ok(other.includes('import { fn } from "./widget.rho";'), "the hint follows the module's name");
   });
 
   it("a module with only an unexported main still declares main", () => {

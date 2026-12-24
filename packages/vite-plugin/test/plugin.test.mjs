@@ -569,7 +569,7 @@ describe("@play-rho/vite-plugin", () => {
       "the file written beside the source is exactly what the generator produces",
     );
     // A module with no readable rho_abi section has no declarations.
-    assert.equal(generateModuleDeclarations(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0, 0, 0])), undefined);
+    assert.equal(generateModuleDeclarations(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0, 0, 0]), { moduleName: "app" }), undefined);
   });
 
   it("the externs wrapper surfaces a missing host function at instantiation", async () => {

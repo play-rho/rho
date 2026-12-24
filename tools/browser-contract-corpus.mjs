@@ -671,7 +671,7 @@ window.runContract = ${SYNC_RUNNER};
 // Runtime.evaluate's awaitPromise and the WebDriver legs through
 // execute/async — never through execute/sync.
 export const GLUE_RUNNER = `
-  async (glueText, wasmB64, runtimeB64) => {
+  async (glueText, wasmB64, runtimeB64, loadName) => {
     const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
     // The glue imports its machinery from the bare "@play-rho/runtime"
     // specifier; a blob module has no node_modules to walk, so the page
@@ -685,7 +685,11 @@ export const GLUE_RUNNER = `
     try {
       const mod = await import(url);
       const seen = { text: null };
-      const m = await mod.load(bytes, {
+      // The glue's entry is module-named (loadApp for module app — the
+      // cross-module naming law); the 4th argument carries it, defaulting
+      // to the bare spelling for a caller still generating unnamed.
+      const load = mod[loadName ?? "load"];
+      const m = await load(bytes, {
         imports: {
           env: {
             shout: (s) => {
@@ -706,7 +710,7 @@ export const GLUE_RUNNER = `
 `;
 
 export const VARIADIC_GLUE_RUNNER = `
-  async (glueText, wasmB64, runtimeB64) => {
+  async (glueText, wasmB64, runtimeB64, loadName) => {
     const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
     const runtimeUrl = URL.createObjectURL(
       new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
@@ -715,7 +719,8 @@ export const VARIADIC_GLUE_RUNNER = `
     const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
     try {
       const mod = await import(url);
-      const m = await mod.load(bytes, { imports: {} });
+      const load = mod[loadName ?? "load"];
+      const m = await load(bytes, { imports: {} });
       const fixed = m.total(10, 1, 2, 3);
       const empty = m.total(10);
       const typed = m.total(100, ...Int32Array.of(2, 4));
