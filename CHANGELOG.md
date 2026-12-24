@@ -8,6 +8,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The isolated npm-library consumer gate and the third-party library
+  publish story** (item 136) — `tools/isolated-consumer.test.mjs`, the
+  consumer proof with no repository resolution anywhere in it: the
+  consumer is created under the OS temp dir (never under the repo, so
+  Node's upward resolution walk cannot reach any workspace `node_modules`
+  — the hole that let the generated glue's undeclared `@play-rho/runtime`
+  import resolve unnoticed), the environment is clean (empty `NODE_PATH`,
+  a fresh npm cache per run, offline installs), and the zero-undeclared-
+  imports law rests on two honest signals: the run itself
+  (`ERR_MODULE_NOT_FOUND` is the nonzero answer any unresolvable import
+  earns) and a static scan of the consumer's module graph where every bare
+  specifier must be a Node builtin or a package present in the consumer's
+  own `node_modules`. Two variants: the tarball alone installs and
+  typechecks `tsc --strict` from the raw artifact set, with the run legs
+  activating when `--lib` emits a self-contained package (today's glue
+  imports the runtime, so the gate names that state in its own skip
+  message); the shared variant — the author-filled package (the library's
+  own version, the runtime declared at `^` of the generating toolchain)
+  with the packed `@play-rho/runtime` tarball installed alongside — runs
+  end to end: strict accept and mis-typed refusal, Node with pinned
+  values and `live=0`, an esbuild bundle that builds and runs with the
+  `.wasm` beside it, zero undeclared imports. Wired into the release gates
+  as the fast `isolated-consumer` row (`docs/release-gates.md` and
+  `tools/release-gate.mjs` in the same change), riding the fast suite with
+  the house load gate's named-skip law. Beside it,
+  `tools/library-publish.test.mjs` — the publish proof that requires no
+  network: `npm publish` against a local registry fixture (a loopback
+  server answering npm's real publish PUTs), then `npm install` of the
+  published package FROM that registry into an empty consumer, the
+  declared runtime dependency resolving through the same fixture, and the
+  program running with pinned values — the fixture and the spawns share
+  one process, so every npm call there is an async spawn (a synchronous
+  spawn deadlocks the event loop both sides wait on). And
+  `docs/release-gates.md`'s Runbook 4 — a third-party rho library's npm
+  release: prerequisites, the standalone default and the shared variant,
+  the author fill-in rules (name, version, the runtime dependency — the
+  undeclared-import law), pack/install/publish verification, the version
+  rules, and the statement that publishing itself stays the owner's step.
+
+- **The release workflow's lockstep with the package catalogs** (item
+  136) — `tools/release-workflow.test.mjs`, the pin that keeps
+  `.github/workflows/release.yml`'s lists equal to what the tests audit:
+  the publish list and the pack list equal `tools/public-packages.mjs`'s
+  `PUBLIC` (the new shared catalog `tools/publish.test.mjs` imports —
+  eleven packages, `runtime`, `webpack-plugin` and `prettier-plugin-rho`
+  now riding the workflow beside the eight it published before), the
+  version-verification list equals `tools/versions.test.mjs`'s
+  version-locked `PACKAGES` (which itself grew `webpack-plugin` and
+  `realhw` — the drift the lockstep surfaced), the `VERSION` source is the
+  compiler's leaf module `packages/compiler/src/version.ts` (the workflow
+  read a stale `index.ts` path whose regex matched nothing), the dist-tag
+  law (a prerelease publishes under `alpha`, never `latest`) stays
+  documented at the publish step that implements it, the GitHub Release
+  notes name every published package, and no private package appears in a
+  publish or pack list.
+
 - **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
   walked path** — the two questions every rho programmer asks, each
   answered with the CLI's own tools against real programs whose sources
