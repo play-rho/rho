@@ -61,6 +61,40 @@ import { LoopBreakRecord, moduleOfName } from "./records.js";
 
 export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
+  /**
+   * The definite-assignment restore journals, one per loop whose body is
+   * currently checking (outermost first). A loop's law is that its body's
+   * assignments never survive past it: instead of snapshotting the whole
+   * set at entry (an O(assigned-name-count) copy per loop), the entry set is
+   * kept as-is and the body's real additions are journaled here — the exit
+   * retracts exactly those (O(body changes), never O(set size)). Nested
+   * control flow inside the body replaces `assignedFlow` with merged sets,
+   * so an entry only records an id when the addition lands while the entry
+   * set is live AND the id was not already in it (an id the entry state
+   * already had must survive the restore).
+   */
+  readonly assignedFlowJournals: { entry: Set<number>; ids: number[] }[] = [];
+
+  /**
+   * Open a restore journal over the current `assignedFlow` (the loop's entry
+   * state). Paired with `popAssignedFlowJournal` at the loop's exit.
+   */
+  pushAssignedFlowJournal(): void {
+    this.assignedFlowJournals.push({ entry: this.assignedFlow, ids: [] });
+  }
+
+  /**
+   * Close the innermost restore journal: retract the body's journaled
+   * additions from the entry set (the journal holds only ids the entry state
+   * lacked) and make the entry state the live flow again.
+   */
+  popAssignedFlowJournal(): void {
+    const frame = this.assignedFlowJournals.pop()!;
+    const entry = frame.entry;
+    for (let i = frame.ids.length - 1; i >= 0; i--) entry.delete(frame.ids[i]!);
+    this.assignedFlow = entry;
+  }
+
   // ------------------------------------------------------------------
   // Statement checking
   // ------------------------------------------------------------------
@@ -910,7 +944,18 @@ return class extends Base {
         // assigned: this very statement is the initialization the later
         // reads lean on.
         if (local.deferred) this.flow.record(stmt.target.span.start, true);
-        this.assignedFlow.add(local.id);
+        // The one add to the live flow set. Under a loop's restore journal the
+        // addition is journaled too — but only when it is real (the set lacked
+        // the id) AND fresh (the loop's entry state lacked it): a body
+        // assignment of an already-assigned binding must not retract the
+        // entry state's own mark at the restore.
+        const journal = this.assignedFlowJournals[this.assignedFlowJournals.length - 1];
+        if (journal !== undefined && !this.assignedFlow.has(local.id) && !journal.entry.has(local.id)) {
+          this.assignedFlow.add(local.id);
+          journal.ids.push(local.id);
+        } else {
+          this.assignedFlow.add(local.id);
+        }
         return this.ctx.unit;
       }
       // Compound assignment: the value type follows the binary operator's rule,
@@ -1220,8 +1265,10 @@ return class extends Base {
     // Definite assignment: the body runs one or more times, but the loop has
     // no exit but break/return — when it CAN exit, it exits on an arbitrary
     // iteration, so the pre-loop flow state is what survives at the exits
-    // (conservative by design, the same law the other loops check).
-    const flowBefore = new Set(this.assignedFlow);
+    // (conservative by design, the same law the other loops check). The
+    // restore journal retracts the body's own additions at the exit instead
+    // of snapshotting the whole set here.
+    this.pushAssignedFlowJournal();
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.fnCtx.loopStack.push(expr);
@@ -1231,7 +1278,7 @@ return class extends Base {
     } else {
       this.checkBlock(expr.body, this.ctx.unit, "loop body");
     }
-    this.assignedFlow = flowBefore;
+    this.popAssignedFlowJournal();
     this.popLoopLabel(expr);
     this.loopScopes.pop();
     this.popScope();
@@ -1260,8 +1307,10 @@ return class extends Base {
     this.pushLoopLabel(stmt);
     // Definite assignment: the body runs zero or more times, so an
     // initialization inside it is never definite at the loop's exit — the
-    // pre-loop flow state is what survives (conservative by design).
-    const flowBefore = new Set(this.assignedFlow);
+    // pre-loop flow state is what survives (conservative by design). The
+    // restore journal retracts the body's own additions at the exit instead
+    // of snapshotting the whole set here.
+    this.pushAssignedFlowJournal();
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.fnCtx.loopStack.push(stmt);
@@ -1271,7 +1320,7 @@ return class extends Base {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
-    this.assignedFlow = flowBefore;
+    this.popAssignedFlowJournal();
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
@@ -1325,8 +1374,10 @@ return class extends Base {
     this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
     // Definite assignment: the body runs zero or more times, so an
     // initialization inside it is never definite at the loop's exit — the
-    // pre-loop flow state is what survives (conservative by design).
-    const flowBefore = new Set(this.assignedFlow);
+    // pre-loop flow state is what survives (conservative by design). The
+    // restore journal retracts the body's own additions at the exit instead
+    // of snapshotting the whole set here.
+    this.pushAssignedFlowJournal();
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.fnCtx.loopStack.push(stmt);
@@ -1336,7 +1387,7 @@ return class extends Base {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
-    this.assignedFlow = flowBefore;
+    this.popAssignedFlowJournal();
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
@@ -1543,8 +1594,10 @@ return class extends Base {
     this.pushLoopLabel(stmt);
     this.declareForBindings(stmt, varType);
     // Definite assignment: same law as the while loop — assignments inside
-    // the body never count as definite at the loop's exit.
-    const flowBefore = new Set(this.assignedFlow);
+    // the body never count as definite at the loop's exit. The restore
+    // journal retracts the body's own additions at the exit instead of
+    // snapshotting the whole set here.
+    this.pushAssignedFlowJournal();
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.fnCtx.loopStack.push(stmt);
@@ -1554,7 +1607,7 @@ return class extends Base {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
-    this.assignedFlow = flowBefore;
+    this.popAssignedFlowJournal();
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();

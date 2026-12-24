@@ -411,10 +411,133 @@ function isScalarPiece(instr: Extract<IrInstr, { k: "concatN" }>, i: number): bo
 /**
  * Whether the instruction mentions `local` in any operand position. The
  * per-kind mention list is `instrLocalMentions`'s exactly; this is its
- * membership test.
+ * membership test, spelled as a per-kind switch so a query allocates no
+ * list (`instrLocalMentions` stays for the walkers that want the whole
+ * list) — the two must move together, every role one lists the other
+ * tests.
  */
 function instrMentions(instr: IrInstr, local: number): boolean {
-  return instrLocalMentions(instr).includes(local);
+  switch (instr.k) {
+    case "loadPacked":
+      return instr.dst === local || instr.addr === local;
+    case "storePacked":
+      return instr.addr === local || instr.src === local;
+    case "const":
+      return instr.dst === local;
+    case "closureKeepAlive":
+      return instr.src === local;
+    case "loadStaticString":
+    case "constAddr":
+      return instr.dst === local;
+    case "convertInt":
+    case "convert":
+    case "reinterpret":
+    case "unop":
+      return instr.dst === local || instr.src === local;
+    case "concatN": {
+      if (instr.dst === local) return true;
+      const pieces = instr.pieces;
+      for (let i = 0; i < pieces.length; i++) {
+        if (pieces[i] === local) return true;
+      }
+      return false;
+    }
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+      return instr.dst === local || instr.src === local;
+    case "declareLocal":
+      return instr.local === local || (instr.init !== undefined && instr.init === local);
+    case "binop":
+      return instr.dst === local || instr.lhs === local || instr.rhs === local;
+    case "simdSplat":
+    case "simdExtractLane":
+      return instr.dst === local || instr.src === local;
+    case "simdReplaceLane":
+      return instr.dst === local || instr.src === local || instr.value === local;
+    case "simdBitSelect":
+      return instr.dst === local || instr.a === local || instr.b === local || instr.mask === local;
+    case "simdShuffle":
+      return instr.dst === local || instr.a === local || instr.b === local;
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+      return instr.dst === local || instr.local === local;
+    case "storeField":
+      return instr.local === local || instr.src === local;
+    case "dupReg":
+      return instr.reg === local;
+    case "drop":
+    case "dropField":
+      return instr.local === local;
+    case "call": {
+      if (instr.dst !== undefined && instr.dst === local) return true;
+      const args = instr.args;
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === local) return true;
+      }
+      return false;
+    }
+    case "callIndirect": {
+      if (instr.dst !== undefined && instr.dst === local) return true;
+      if (instr.callee === local) return true;
+      const args = instr.args;
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === local) return true;
+      }
+      return false;
+    }
+    case "allocEnum":
+    case "enumInit": {
+      if (instr.dst === local) return true;
+      const payloads = instr.payloads;
+      for (let i = 0; i < payloads.length; i++) {
+        if (payloads[i]!.src === local) return true;
+      }
+      return false;
+    }
+    case "allocStruct": {
+      if (instr.dst === local) return true;
+      const fields = instr.fields;
+      for (let i = 0; i < fields.length; i++) {
+        if (fields[i]!.src === local) return true;
+      }
+      return false;
+    }
+    case "allocClosure": {
+      if (instr.dst === local) return true;
+      const captures = instr.captures;
+      for (let i = 0; i < captures.length; i++) {
+        if (captures[i]!.src === local) return true;
+      }
+      return false;
+    }
+    case "allocDyn":
+      return instr.dst === local || instr.payload === local;
+    case "groupInit": {
+      if (instr.dst === local) return true;
+      const fields = instr.fields;
+      for (let i = 0; i < fields.length; i++) {
+        if (fields[i]!.src === local) return true;
+      }
+      return false;
+    }
+    case "groupGet":
+    case "groupSet":
+      return instr.dst === local || instr.src === local;
+    case "if":
+    case "while":
+    case "switch":
+      return instr.cond === local;
+    case "return":
+      return instr.src !== undefined && instr.src === local;
+    case "brk":
+    case "continue":
+    case "unreachable":
+    case "blockScope":
+    case "leaveBlock":
+      return false;
+  }
 }
 
 /**

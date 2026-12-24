@@ -71,6 +71,33 @@ import { simdLaneCount } from "../types.js";
 export function WithMethods<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
+   * The extern classes indexed by their handle type's def — the
+   * `externClassOfType` answer map. Built lazily over `externClasses` and
+   * rebuilt only when the declaration side has registered more rows (the
+   * registrations are append-only: a class registers once, under its own
+   * name, and rows are never removed or replaced), so a handle-typed field
+   * read or method call answers with one Map lookup instead of spreading
+   * the whole declaration table per query. The build keeps each def's
+   * FIRST row in insertion order — the scan's `find` answered the same way.
+   */
+  externClassByDef: Map<ExternClassInfo["type"]["def"], ExternClassInfo> | undefined;
+  externClassByDefStamp = -1;
+
+  /** The def-keyed extern class index, built or refreshed on demand. */
+  externClassIndex(): Map<ExternClassInfo["type"]["def"], ExternClassInfo> {
+    const stamp = this.externClasses.size;
+    if (this.externClassByDef === undefined || this.externClassByDefStamp !== stamp) {
+      const index = new Map<ExternClassInfo["type"]["def"], ExternClassInfo>();
+      for (const cls of this.externClasses.values()) {
+        if (!index.has(cls.type.def)) index.set(cls.type.def, cls);
+      }
+      this.externClassByDef = index;
+      this.externClassByDefStamp = stamp;
+    }
+    return this.externClassByDef;
+  }
+
+  /**
    * Whether a method call on a frozen-path value is an OBSERVING READ — the
    * one use a live view allows through the path. On an `Array`/`Bytes`
    * receiver the read surface is `len()` / `get` / `getUnchecked` (the same
@@ -187,7 +214,7 @@ return class extends Base {
     // call path. The receiver rides borrowed (the host reads it for the
     // call), the arguments exactly like a free extern's.
     if (recvType.kind === "handle") {
-      const cls = [...this.externClasses.values()].find((c) => c.type.def === recvType.def);
+      const cls = this.externClassIndex().get(recvType.def);
       if (cls !== undefined) {
         return this.checkHandleMethodCall(expr, callee, cls, recvType, expected);
       }
@@ -2285,7 +2312,7 @@ return class extends Base {
   /** The class whose handle type `type` is, or undefined. */
   externClassOfType(type: RhoType): ExternClassInfo | undefined {
     if (type.kind !== "handle") return undefined;
-    return [...this.externClasses.values()].find((c) => c.type.def === type.def);
+    return this.externClassIndex().get(type.def);
   }
 
   /**
