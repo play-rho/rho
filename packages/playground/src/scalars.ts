@@ -134,7 +134,7 @@ export function scalarInputKind(type: string): ScalarInputKind {
     case "bool":
       return "boolean";
     default:
-      // The checker refuses non-scalar signatures at the boundary today; a
+      // The checker refuses non-scalar signatures at the boundary; a
       // future one would arrive here only from an ABI a newer compiler wrote.
       return "unsupported";
   }

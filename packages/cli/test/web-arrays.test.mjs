@@ -1176,7 +1176,7 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
 });
 
 describe("web glue: a JS callback driving a rho sort (the extern direction)", () => {
-  // The callback direction that crosses TODAY, end to end: rho's exported
+  // The callback direction that crosses the boundary, end to end: rho's exported
   // sort calls a host-supplied JS comparator N times mid-call through a
   // scalar extern (scalars pass through the glue's import machinery
   // unwrapped, so the JS function is the comparator verbatim). The

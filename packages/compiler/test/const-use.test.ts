@@ -180,29 +180,13 @@ describe("const-at-use: the refused shapes keep today's exact behavior", () => {
 
 describe("const-at-use: the measured size pin", () => {
   it("the luma-fill-shaped probe compiles to exactly its measured byte count", () => {
-    // Fixed 2026-12-19 with const-at-use landed: 3996 bytes. The pre-lever
-    // shape measured 4028 — each re-materialized const round-trip
+    // 6155 bytes. Each re-materialized const round-trip
     // (const + local.set + local.get) costs ~6-8 bytes here, so a
     // regression that loses the fold jumps the number loudly. The program
     // is the luma fill loop's exact shape: one LCG state, four byte
     // channels per group, shift-amount and mask constants per channel.
     // The same program returns 7756 with live 0 on both sides (the value
     // pins above cover the law; this pin owns the size).
-    // 3989 since the accumulator-chain fusion and the while-condition
-    // inversion landed: the sum loop's 2x-unrolled s/j chains fuse (their
-    // intermediate set/get round-trips delete) and the loop tests drop
-    // their `i32.eqz`. 4031 since the stack-budget check replaced the
-    // call-depth check: every prologue charges its frame's bytes against
-    // the global, and every return path discharges them. 4032 since the
-    // rho_abi section records the module's wasm feature set (ABI v5): an
-    // empty set is one count byte. 4642 on the aggregate-constants
-    // landing (4444 + 198, measured on the ABI v8 composite): the
-    // allocator's static-immortal guard — a pointer below the heap base
-    // never enters the free lists — is one compare per push body, and
-    // this module's sixteen pushes carry it. +101 on the constant-time
-    // character access landing: rho_drop's string branch (the side-index
-    // slot's raw buffer release) rides every module's disposal walk, this
-    // string-free one included.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -229,39 +213,26 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    // +9 on the OOM-site landing (4642 → 4651), the same law the set-fill
-    // probe's note carries: the universal site argument rides every
-    // rho_alloc call, and the push/get bodies this module pulls carry the
-    // extra constant.
-    // +42 on the record grammar's reshaping; +87 more on the trap-law
-    // composite (the OOM-site comment above names the pin's earlier movers,
-    // and the trap law's own entry is the same shape every module carries)
-    // +166 on the `rho_trap` specification export: the specification
-    // export joins every module at ordinal 95 (its export entry, its
+    // The composition the count carries: the fixed runtime's push/get
+    // bodies, the universal allocation-site argument at every `rho_alloc`
+    // call, the `rho_trap` specification export (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
-    // main and _start carry). +101 on the constant-time character access
-    // landing: rho_drop's string branch (the side-index slot's raw buffer
-    // release) rides every module's disposal walk; -9 more on the
-    // division-verdict landing (5879 → 5870 on its union): the
-    // multiply-high constant-divisor reduction kept only its power-of-two
-    // window (it measured 1.1-2.0x slower than the native division; see
-    // lab/results/i64-div-strength.json), so this probe's non-power-of-two
-    // constant divisors ride the plain `div_s` — one instruction where the
-    // magic sequence had ten; +13 more on the [host] wasi recording
-    // (5980 → 5993 on its union): the capability list records the tiers
-    // the import section carries, and this module's status main carries
-    // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name. +4 more on the closures-out slice's
-    // trap reset (5984 → 5988): `__rho_trap` zeroes the frame-budget
-    // counter itself now — the trap unwinds the whole wasm stack without
-    // running any return path, so the helper restores the clean state the
-    // next entry assumes (`i32.const 0` + `global.set g_stack`). Item
-    // 130's half-array disposal branch then added its +85 (the tag
-    // compare-and-push every walk-carrying module carries,
-    // Array[f16]/Array[bf16] recycling at cap * 2). The wide-array
-    // strand's heal added its +82 (the same compare-and-push shape, the
-    // wide tag recycling Array[i64]/Array[u64]/Array[f64] buffers at
-    // cap * 8).
+    // main and _start carry), the capability list's tier recording (this
+    // module's status main carries the `_start` wrapper's `proc_exit` —
+    // one count byte plus the 12-char `wasi-streams` name),
+    // `__rho_trap`'s frame-budget reset (the trap unwinds the whole wasm
+    // stack without running any return path, so the helper restores the
+    // clean state the next entry assumes: `i32.const 0` +
+    // `global.set g_stack`), and the disposal walk's branches — the
+    // string branch (the side-index slot's raw buffer release), the
+    // half-array branch (Array[f16]/Array[bf16] recycling at cap * 2)
+    // and the wide-array branch (Array[i64]/Array[u64]/Array[f64]
+    // recycling at cap * 8), each one tag compare-and-push every
+    // walk-carrying module carries. The constant-divisor reduction keeps
+    // its power-of-two window (it measured 1.1-2.0x slower than the
+    // native division; see lab/results/i64-div-strength.json), so this
+    // probe's non-power-of-two constant divisors ride the plain `div_s`
+    // — one instruction where the magic sequence had ten.
     assert.equal(wasm.length, 6155);
   });
 });
@@ -498,30 +469,10 @@ describe("set-value reposition: the measured size pin", () => {
   it("the set-fill probe compiles to exactly its measured byte count", () => {
     // The luma fill loop's exact store shape (pre-sized buffer, one LCG
     // state, four byte channels per group) with `set` instead of `push`:
-    // fixed 2026-12-19 with the reposition + the chain walk's widened
-    // window (perf11) at 3680 bytes; the pre-widening shape measured 3692
-    // and the pre-reposition shape 3716 — each re-materialized chain link
-    // (local.set + local.get) costs ~4 bytes per channel, so a regression
-    // that loses the reposition or the crossing walk jumps the number
-    // loudly. The program returns 7756 (the same LCG math as the
-    // push-shaped pin above).
-    // 3671 since the accumulator-chain fusion and the while-condition
-    // inversion landed: the sum loop's fused boundary deletes one
-    // set/get round-trip and every loop test drops its `i32.eqz`. 3715
-    // since the ABI v5 feature-set byte joined the rho_abi section (an
-    // empty set is one count byte), +1 over the 3713 the fusion measured;
-    // +1 again for ABI v6's empty capability list (this program is pure).
-    // +187 of allocator-guard bytes on the aggregate-constants landing,
-    // measured on the ABI v8 composite (4126 → 4313): the static-immortal
-    // guard (a pointer below the heap base never enters the free lists —
-    // one compare per push) rides the push and drop bodies this module
-    // pulls. +9 on the OOM-site landing (4313 → 4322): rho_alloc's site
-    // argument becomes universal — one more i32.const at every call site,
-    // and the push/get bodies this module pulls carry the extra constant.
-    // +939 on the memory-statistics landing (4322 → 5261): the counting
-    // helpers and the six getters join the fixed runtime (this module
-    // allocates, pushes and drops), plus the count call in rho_alloc's
-    // tail and the drop walk's recycle call.
+    // each re-materialized chain link (local.set + local.get) costs ~4
+    // bytes per channel, so a regression that loses the reposition or the
+    // crossing walk jumps the number loudly. The program returns 7756
+    // (the same LCG math as the push-shaped pin above).
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -544,29 +495,14 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    // +42 on the record grammar's reshaping, +87 more on the trap-law
-    // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    // +166 on the `rho_trap` specification export (the same shape the
-    // luma pin's note names). +101 on the constant-time character access
-    // landing (the same drop-walk string branch the luma pin's note
-    // names); -6 more on the division-verdict landing (5555 → 5549
-    // on its union), the same mover as the luma pin above: the probe's
-    // non-power-of-two constant divisors ride the plain `div_s` since the
-    // magic reduction's removal; +13 more on the [host] wasi recording
-    // (5656 → 5669 on its union): the capability list records the tiers
-    // the import section carries, and this module's status main carries
-    // the `_start` wrapper's `proc_exit` — one count byte plus the
-    // 12-char `wasi-streams` name. +4 more on the closures-out slice's
-    // trap reset (5663 → 5667): `__rho_trap` zeroes the frame-budget
-    // counter itself now — the trap unwinds the whole wasm stack without
-    // running any return path, so the helper restores the clean state the
-    // next entry assumes (`i32.const 0` + `global.set g_stack`, the same
-    // mover the luma pin above carries). The half-array disposal
-    // branch then added its +85 (the tag compare-and-push every
-    // walk-carrying module carries, Array[f16]/Array[bf16] recycling at
-    // cap * 2). The wide-array strand's heal added its +82 (the same
-    // compare-and-push shape, the wide tag recycling
-    // Array[i64]/Array[u64]/Array[f64] buffers at cap * 8).
+    // The composition the count carries: the fixed runtime's
+    // push/set/get bodies, the memory statistics' counting helpers and
+    // six getters with the count call in `rho_alloc`'s tail and the drop
+    // walk's recycle call, the `rho_trap` specification export, the
+    // drop-walk string branch, the capability list's tier recording, and
+    // `__rho_trap`'s frame-budget reset — the same composition the luma
+    // pin above names. The probe's non-power-of-two constant divisors
+    // ride the plain `div_s`.
     assert.equal(wasm.length, 5834);
   });
 });

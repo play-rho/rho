@@ -1246,7 +1246,7 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
  * intra-SCC edge a validated tail call becomes one trampoline loop), then the
  * per-function self rewrite over everything the component pass left alone —
  * including disqualified components' members, whose own self-recursion still
- * eliminates exactly as before. Mutates function bodies in place and appends
+ * takes the per-function path. Mutates function bodies in place and appends
  * one trampoline per eliminated component, like `insertRc`. Must run BEFORE
  * `insertRc` (the re-binding stores and back-edge drops are RC-relevant, and
  * the pass requires the pre-RC instruction shape).
@@ -1270,7 +1270,7 @@ export function eliminateTailRecursion(module: IrModule): TailRecResult {
 
   for (const scc of stronglyConnectedComponents(names, edges)) {
     // A component of one is self-recursion: the per-function path below owns
-    // it, exactly as before. Components of two or more go through the
+    // it. Components of two or more go through the
     // trampoline rewrite; a disqualification falls through to that path too.
     if (scc.length < 2) continue;
     const members = scc

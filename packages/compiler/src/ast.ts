@@ -18,7 +18,7 @@ export interface Module {
   kind: "Module";
   /**
    * The `#![...]` attributes spelled at the top of the file, before the
-   * first item — today exactly the module-level contract form
+   * first item — exactly the module-level contract form
    * `#![requires(name)]`. The project driver evaluates them against the
    * build's features before anything else runs.
    */
@@ -470,7 +470,7 @@ export interface ImplDecl {
   traitNameSpan?: Span;
   /**
    * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`).
-   * Only the `From` conversion impl carries one today; other traits take no
+   * Only the `From` conversion impl carries one; other traits take no
    * type arguments on the impl header, so the checker refuses the spelling.
    */
   traitTypeArgs?: TypeExpr[];

@@ -219,7 +219,7 @@ export interface RhoWebpackPluginOptions {
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm linking the
    * table spells). Validated here, carried for the linking the manifest
-   * table grows; a `[link]` section today has nothing to override.
+   * table grows; a `[link]` section has nothing for it to override.
    */
   link?: { separate?: string[] };
   /**

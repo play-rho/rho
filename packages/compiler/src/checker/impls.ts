@@ -1,4 +1,4 @@
-// The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks — Checker members moved verbatim from checker.ts.
+// The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks.
 
 import { ConstParamDecl, ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
@@ -550,7 +550,7 @@ return class extends Base {
     // - a trait impl of a user trait only in the trait's module or the
     //   type's (the orphan rule) — the compiler-provided traits (the
     //   operator set, Show, Drop, Clone, the conversion pair) have no module
-    //   and keep today's freedom;
+    //   and answer to no orphan rule;
     // - coherence: a second impl of one trait for one type never registers.
     //   Two concrete impls of the pair refuse here, naming both blocks, and
     //   a concrete-instantiation impl under an existing template
@@ -821,7 +821,7 @@ return class extends Base {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      // A slice return is legal on an INHERENT method since the phase-2 law
+      // A slice return is legal on an INHERENT method under the slice-return law
       // (the body enforces the parameter rule); a trait impl's method keeps
       // the refusal — a trait requirement never spells one (E0216), because
       // the view would cross the dyn vtable, whose indirect call carries no

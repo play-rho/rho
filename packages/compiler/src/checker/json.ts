@@ -1,4 +1,4 @@
-// The type checker, the synthesized ToJson/FromJson impls: decode walks and body builders — Checker members moved verbatim from checker.ts.
+// The type checker, the synthesized ToJson/FromJson impls: decode walks and body builders.
 
 import {
   AssignStmt,

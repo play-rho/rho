@@ -24,7 +24,7 @@ import type { IrInstr } from "../src/index.js";
  *  - the refusals: every escaping use — a return, a collection store, a
  *    closure capture, a whole-value move whose source or target cannot
  *    dissolve, the direct mut-method receiver, a user `Drop` hook, a weak
- *    field, a group-typed field, a whole enum copy — keeps today's heap
+ *    field, a group-typed field, a whole enum copy — keeps the heap
  *    path, so no future widening can silently weaken the law;
  *  - the run law: every promoted program answers the same values leak-free
  *    (`__rho_live_objects() == 0`), and the promoted death points (scope

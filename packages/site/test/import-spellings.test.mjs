@@ -5,11 +5,11 @@
  * hand-written pages' fallbacks, or the syntax inventory whose spellings
  * the cheat sheet and the generated reference render.
  *
- * This is the fast witness for the drift class the browser leg caught after
- * the module law landed: the shipped HTML moved to the extension-less
- * spelling while the copy layer's dictionary (guide-copy's `guide.modules.body`,
- * std-copy's `std.try.lede`) still carried `import "geometry.rho"` /
- * `import "json.rho"` — invisible to every fast gate, red only in Chrome.
+ * This is the fast witness for the drift class the browser leg caught:
+ * the shipped HTML spells imports extension-less, and the copy layer's
+ * dictionary (guide-copy's `guide.modules.body`, std-copy's `std.try.lede`)
+ * must spell the same — a `import "geometry.rho"` / `import "json.rho"`
+ * left in a dictionary is invisible to every fast gate, red only in Chrome.
  * The scan reads the SOURCES the shipped pages are generated from, so the
  * drift fails before the build, not after it.
  *

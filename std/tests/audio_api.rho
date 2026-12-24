@@ -328,7 +328,7 @@ fn meterLine() -> string {
 // holds because the next source frame would fall past the end); a zero
 // rate is a BadParams, and so is a call whose TRUE output length would
 // leave the i32 frame domain: 3 frames at rate 1 -> 1431655766 is
-// 4294967298 frames of work, which the plain i32 cast used to wrap to +2,
+// 4294967298 frames of work — the plain i32 cast would wrap it to +2 —
 // and the 2^31 boundary itself (2 frames -> 1073741824) is refused too,
 // while a legal upscale of the same shape answers real frames.
 fn resampleLine() -> string {

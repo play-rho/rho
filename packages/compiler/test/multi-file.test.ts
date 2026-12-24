@@ -368,11 +368,10 @@ describe("multi-file: pub marks the module's surface", () => {
 
 describe("a std unit checked as a root file", () => {
   // `rho check std/bits.rho` outside a project reads the unit as the ROOT:
-  // its pub fns take the export roles and every pub item must check without
-  // the old "'pub' on a struct is not supported yet" refusal. std/bits.rho
-  // carries a pub struct (`BitW`, the writer state crossing the export
-  // boundary inside the pub fns' signatures), so this is exactly the shape
-  // the old law broke.
+  // its pub fns take the export roles and every pub item must check
+  // clean. std/bits.rho carries a pub struct (`BitW`, the writer state
+  // crossing the export boundary inside the pub fns' signatures), so this
+  // is exactly that shape.
   it("std/bits.rho checks clean with its pub items and export-shaped pub fns", () => {
     const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
     const path = `${stdDir}bits.rho`;

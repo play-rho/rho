@@ -1,4 +1,4 @@
-// The allocator and its side tables: size-class free lists, the class ladder, the bump path, the RC header tail, the drop-stack push and the alloc-log (the leak report's window on the heap) — moved verbatim from wasm/emit.ts.
+// The allocator and its side tables: size-class free lists, the class ladder, the bump path, the RC header tail, the drop-stack push and the alloc-log (the leak report's window on the heap).
 
 import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_INIT_CAP, ALLOC_LOG_MAX_LOAD_DEN, ALLOC_LOG_MAX_LOAD_NUM, ALLOC_LOG_TOMB, ALLOC_LOG_TOMBSTONE, ALLOC_LOG_USED, DROP_STACK_BASE, DROP_STACK_CAP, DROP_STACK_INIT_CAP, DROP_STACK_TOP, FREE_HEADS, FREE_LIST_CLASSES, GC_REG_BYTES, GC_STATE_DEAD, GC_STATE_LIVE, GLOBAL_HEAP_PTR, GLOBAL_LIVE_OBJECTS, HT_CAP, HT_CTRLS, HT_CTRL_LIVE, HT_DATA, HT_GROUP, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_SIZE_FIELD, HT_SLOT_VAL } from "./layout.js";
 import { ALLOC_LOG_ENTRY_SIZE, TRAP_KIND_OOM } from "../../ir.js";

@@ -1,4 +1,4 @@
-// The lowering pass: Lowerer state, construction and shared emit helpers, plus the fragment method contract — moved verbatim from lower.ts.
+// The lowering pass: Lowerer state, construction and shared emit helpers, plus the fragment method contract.
 
 import {
   ArrayLitExpr,
@@ -390,8 +390,7 @@ export class Lowerer {
      * unwind): the lowering allocates a pad-flag local per `defer`
      * registration, emits its store, and records the registration so
      * `lowerFunction` can build the trap landing pad's guarded replays.
-     * False (the default) in every abort build — no pad, no flags, today's
-     * bytes.
+     * False (the default) in every abort build — no pad, no flags.
      */
     unwindMode = false,
   ) {

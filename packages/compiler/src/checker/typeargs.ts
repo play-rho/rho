@@ -1,4 +1,4 @@
-// The type checker, explicit type arguments at call sites and the typed enum-ctor calls — Checker members moved verbatim from checker.ts.
+// The type checker, explicit type arguments at call sites and the typed enum-ctor calls.
 
 import { CallExpr } from "../ast.js";
 import { Span, mergeSpans } from "../span.js";

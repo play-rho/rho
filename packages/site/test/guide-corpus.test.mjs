@@ -34,7 +34,7 @@ function stdScopes() {
 }
 
 /** The host groups a run binds when the module declares them: the same
- * three the examples' harness binds (the guide's cards declare none today;
+ * three the examples' harness binds (the guide's cards declare none;
  * the binding is here so a card that starts reading the clock or the
  * environment still runs like `rho run` runs it). */
 function hostGroups(wasm) {

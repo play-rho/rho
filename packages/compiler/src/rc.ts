@@ -900,7 +900,7 @@ class RcInserter {
  *    its rich parameters, so the argument keeps its own reference and the
  *    move (which hands ownership over) would strand it unowned;
  *  - a position named by `resultBorrowsArg` vetoes the move: the call's
- *    returned slice view borrows the argument's region (the phase-2
+ *    returned slice view borrows the argument's region (the
  *    slice-return law), so the caller's binding must keep its own reference
  *    across the call — the callee's frame-end drop of its parameter copy
  *    would otherwise free the region the returned view points into.
@@ -959,7 +959,7 @@ class RcInserter {
         if (BORROW_ARGS.has(instr.func)) return false; // the two-operand borrow owns it
         if (instr.argConv?.[pos] !== undefined) return false; // operand-encoding rewrite
         // The returned slice view borrows this argument's region (the
-        // phase-2 slice-return law): the caller's binding keeps its own
+        // slice-return law): the caller's binding keeps its own
         // reference, because the callee's frame-end drop of its parameter
         // copy must not free the region the view points into.
         if (instr.resultBorrowsArg?.includes(pos)) return false;
@@ -1428,7 +1428,7 @@ class RcInserter {
             // When the proof does not hold (uninit/consumed source, receiver
             // temp written by another instruction, a consumed expression temp
             // — which never matches this load pattern), the dup + owned call
-            // stay exactly as before.
+            // stay in place.
             const target = this.findBorrowTarget(instrs, i, instr.dst, instr.src);
             if (target !== -1) {
               const srcState = state.get(instr.src) ?? "uninit";

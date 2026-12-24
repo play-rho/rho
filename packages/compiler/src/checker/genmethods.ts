@@ -3,7 +3,7 @@
 // shape in an ext block), the partial inherent impls' most-specific
 // resolution, and the ext blocks' per-instantiation materialization. The
 // collection laws live in impls.ts; this module answers call sites —
-// Checker members moved verbatim from checker.ts.
+// 
 
 import {
   CallExpr,

@@ -166,7 +166,7 @@ import {
 } from "./transport.js";
 
 // Re-exported for the tests and for any client that wants the whole surface
-// from the server module, as it did before the analysis split.
+// from the server module.
 export {
   CAMELCASE_LINT_CODE,
   CYCLE_LINT_CODE,
@@ -5744,7 +5744,7 @@ export class LspServer {
    * for a file under the `geom` dependency's root). Two dependency roots
    * exporting the same name refuse — an ambiguous or redundant import is not
    * a mechanical fix — and outside any rho.toml project the directory scan is
-   * the whole search, exactly as before.
+   * the whole search.
    */
   private missingImportFix(
     doc: DocumentState,
@@ -6268,7 +6268,7 @@ function dependencyExporters(
   // one of those routes: it rides along in every project automatically, so
   // its generic names (normalize, trim, sort, ...) would turn every one-answer
   // suggestion that collides with it into a refusal. Explicit std imports
-  // still resolve exactly as before, and a project declaring its own `std`
+  // still resolve the same way, and a project declaring its own `std`
   // keeps full participation (the builtin is never double-added).
   for (const dep of scopes[0]!.dependencies) {
     if (dep.builtin === true) continue;

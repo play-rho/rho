@@ -1,4 +1,4 @@
-// The reachability scans feeding emitWasm's demand-driven inclusion, moved verbatim from wasm/emit.ts.
+// The reachability scans feeding emitWasm's demand-driven inclusion.
 
 import { InlineAccess } from "./plan.js";
 import { InterpPieceKind, IrFunc, IrInstr } from "../../ir.js";

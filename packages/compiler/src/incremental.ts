@@ -62,7 +62,7 @@
  *   another file can change this file's resolved view without this file
  *   changing). A dependency that cannot be attributed to a file marks its
  *   consumer dirty unconditionally. Dirty files re-fingerprint every function
- *   exactly as before, re-recording their dependency sets; clean files keep
+ *   , re-recording their dependency sets; clean files keep
  *   the recorded ones (their inputs — and therefore their dependencies — are
  *   proven unchanged). Over-approximating dirtiness costs only time; the
  *   soundness direction is never to under-approximate.

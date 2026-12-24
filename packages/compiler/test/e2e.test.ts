@@ -2915,8 +2915,8 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
 
   it("byte's range is 0..255 spelled -0..255, and the wrap is arithmetic", async () => {
     // The fold makes `-0` a byte literal, but the domain holds no negative
-    // value: `-1` is out of range, and the wrap the old spelling showed is
-    // the ARITHMETIC law (byte + byte masks), which keeps the same value
+    // value: `-1` is out of range, and byte arithmetic wraps — the
+    // ARITHMETIC law (byte + byte masks) — which keeps the same value
     // reachable.
     const rejected = compile("fn main() -> i32 { let b: byte = -1; return 0; }");
     assert.equal(rejected.ok, false);

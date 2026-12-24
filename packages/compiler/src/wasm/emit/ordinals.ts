@@ -1,4 +1,4 @@
-// The fixed runtime function ordinals (FN_*), moved verbatim from wasm/emit.ts.
+// The fixed runtime function ordinals (FN_*).
 
 // Fixed runtime function indices
 export const FN_RHO_ALLOC = 0;

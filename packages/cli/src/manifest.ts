@@ -229,7 +229,7 @@ export interface BuildConfig {
    * pool's law — so the creation is one `i32.const`: no allocation, no
    * free-list traffic, no per-instance drop work, and the value is the
    * function's own identity. Capturing closures and trait objects keep
-   * today's heap objects (their captures are real state), and identity is
+   * the heap (their captures are real state), and identity is
    * unobservable either way (the checker refuses fn equality, hashing, show
    * and serialization). false (the compiler's default) emits no pool —
    * byte-identical to the plain shape. Absent: the compiler's default
@@ -646,7 +646,7 @@ export function loadManifest(filePath: string): Manifest {
   }
 
   // The `[abi]` table: the boundary's own knobs (the build keys shape the
-  // module's code; these shape its WIRE). Today one key: `canonical`, the
+  // module's code; these shape its WIRE). One key: `canonical`, the
   // composite crossings' form — "off" (the default, the heap form) or
   // "flat" (the multi-value wire with the wasm-side thunk door validating
   // tags, ranges and spans; the module records the `canonical-flat`
@@ -720,7 +720,7 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[lib]` table: the library build's own knobs — today one sub-table,
+  // The `[lib]` table: the library build's own knobs — one sub-table,
   // `[lib.instantiate]`, whose KEYS are the generic instantiations the
   // package offers over the link (`dup[i32]`): each listed instantiation is
   // compiled into the module and owns a `$name` door in the section's link
@@ -757,7 +757,7 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
-  // The `[link]` table: the application build's link shape — today one key,
+  // The `[link]` table: the application build's link shape — one key,
   // `separate`, the list of dependencies (or own-project units) compiled as
   // separate modules linked through the doors instead of merged into the
   // program's module.
@@ -1207,7 +1207,7 @@ function parseBuildTable(
       }
       // The deprecated alias for the features list, kept one release: the
       // value maps onto the same gate (`false` is the baseline build, `true`
-      // is today's default), with the pointed deprecation warning printed at
+      // is the default), with the pointed deprecation warning printed at
       // the end of the table so a conflict below silences it.
       simdAlias = value;
     } else if (key === "debug") {

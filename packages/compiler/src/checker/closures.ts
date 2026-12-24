@@ -1,4 +1,4 @@
-// The type checker, closure expressions: full and light closures, their bodies and expected signatures — Checker members moved verbatim from checker.ts.
+// The type checker, closure expressions: full and light closures, their bodies and expected signatures.
 
 import {
   BreakStmt,

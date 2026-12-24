@@ -157,15 +157,14 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     // x;` — the quoted `import`'s twin), wired at item position like `import`.
     use: "Use",
     comptime: "Comptime",
-    // Reserved, not yet wired: one keyword per roadmap construct the tree
-    // has not grown yet, each carried by the lexer so the word cannot
-    // drift into use as an identifier before its construct lands — the
-    // parser refuses every other position with the reserved-word message
-    // naming the pin. `derive` pins the future `#[derive]` attribute (the
-    // spelling that will pin a synthesized impl — `Eq`, `Cmp`, `Show`, the
-    // json pair — to its type); `ext` the future `ext` extension impl
+    // Reserved words: each names a construct the grammar does not spell; the
+    // lexer holds the word so it cannot drift into use as an identifier —
+    // the parser refuses every other position with the reserved-word message
+    // naming the pin. `derive` is the `#[derive]` attribute's word (the
+    // spelling that pins a synthesized impl — `Eq`, `Cmp`, `Show`, the
+    // json pair — to its type); `ext` the extension impl
     // (methods added to a type another module owns); `async` and `await`
-    // the future asynchronous-call forms.
+    // the asynchronous-call forms.
     derive: "Derive",
     ext: "Ext",
     async: "Async",

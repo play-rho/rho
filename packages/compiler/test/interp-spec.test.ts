@@ -281,8 +281,8 @@ describe("interpolation format specs: refusals", () => {
   });
 
   it("a fixed array prints through its Show printer, the piece riding the composite law", () => {
-    // The fixed-array printer landed (the runtime-index item): the array
-    // renders through its own Show default, and the spec's scalar knobs stay
+    // The fixed-array printer: the array renders through its own Show
+    // default, and the spec's scalar knobs stay
     // their own law — a composite piece takes only the refusals the type
     // words name, so a precision passes and prints unchanged.
     const r = compile('fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let s = "${a}"; println(s); return 0; }');

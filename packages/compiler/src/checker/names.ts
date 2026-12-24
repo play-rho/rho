@@ -1,4 +1,4 @@
-// Name-resolution prose: suggestion clauses, not-a-type diagnostics and reserved-name restrictions — moved verbatim from checker.ts.
+// Name-resolution prose: suggestion clauses, not-a-type diagnostics and reserved-name restrictions.
 
 import { TraitDecl } from "../ast.js";
 import { Span, closestName } from "../span.js";

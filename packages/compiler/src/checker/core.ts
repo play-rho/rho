@@ -1,5 +1,5 @@
 // The checker's state core: the Checker fields, constructor and diagnostics helpers, the shared
-// state interfaces and the fragment method contract (declaration merging) — moved verbatim from checker.ts.
+// state interfaces and the fragment method contract (declaration merging).
 
 import {
   ArrayLitExpr,
@@ -170,7 +170,7 @@ export interface LocalVar {
   /**
    * For a slice-typed binding: the ROOT OWNER binding the view chain was
    * taken over — the `Array`/`Bytes`/struct binding a direct or field-path
-   * view roots at, inherited through re-slices and copies. The phase-2
+   * view roots at, inherited through re-slices and copies. The
    * slice-return law reads this at `return`: the view a function returns
    * must root at one of the function's PARAMETERS (the caller's argument
    * owns the region); a view over a local refuses (E0216). Undefined when
@@ -249,7 +249,7 @@ export interface FnContext {
   loopStack: (WhileStmt | LoopExpr | ForStmt)[];
   /**
    * Present only while a slice-returning FUNCTION's body is being checked
-   * (the phase-2 slice-return law; closures never set it — a slice-typed
+   * (the slice-return law; closures never set it — a slice-typed
    * closure signature is refused before the body runs). `paramIndexById`
    * maps each parameter's binding id to its parameter index, and
    * `ownerParams` collects the indices of the parameters that are the ROOT
@@ -376,7 +376,7 @@ export class Checker {
   /**
    * The ROOT OWNER binding of each slice view expression — the
    * `Array`/`Bytes` binding a direct view was taken of, the struct binding a
-   * field-path view roots at, inherited through every re-slice. The phase-2
+   * field-path view roots at, inherited through every re-slice. The
    * slice-return law reads this at `return`: a returned view must root at
    * one of the returning function's parameters (E0216 names a local root).
    */
@@ -722,7 +722,7 @@ export class Checker {
    * name). The impl-ownership law's orphan rule reads it: a trait impl is
    * written in the trait's module or the type's. The compiler-provided
    * traits (the operator set, Show, Drop, Clone, the conversion pair) never
-   * enter this table, so their impls keep today's freedom.
+   * enter this table, so their impls sit outside the orphan rule.
    */
   userTraitModules = new Map<string, string>();
   /**
@@ -1106,7 +1106,7 @@ export class Checker {
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
    * precedent): the closure still checks (its error type poisons the refused
-   * call exactly as before), only the redundant wall is withheld.
+   * call the same way), only the redundant wall is withheld.
    */
   openExpectations: { closureSpan: Span; rootCause: number }[] = [];
 

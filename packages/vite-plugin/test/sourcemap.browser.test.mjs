@@ -21,7 +21,7 @@
  * 4. The release glue's trap path: the resumed run throws `RhoError`, and
  *    its stack carries the `.rho` frames — the trapping frame and the
  *    entry frame, each with its line:column — exactly the rendering the
- *    unit pins in Node, now read out of the page the glue runs in.
+ *    unit pins in Node, read out of the page the glue runs in.
  *
  * Like the rest of the browser legs: without a Chrome or Chromium on the
  * machine (RHO_BROWSER selects one) the test skips, visibly in the summary.

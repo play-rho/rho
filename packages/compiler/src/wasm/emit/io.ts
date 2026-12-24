@@ -1,4 +1,4 @@
-// The WASI I/O bodies (print, printInt, printChar, readLine), the leak counter and the _start wrapper, moved verbatim from wasm/emit.ts.
+// The WASI I/O bodies (print, printInt, printChar, readLine), the leak counter and the _start wrapper.
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_DIV_U, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_REM_U, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_DIV_U, OP_I64_EQZ, OP_I64_LT_S, OP_I64_REM_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN, OP_UNREACHABLE } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";

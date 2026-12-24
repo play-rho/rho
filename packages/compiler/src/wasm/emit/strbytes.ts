@@ -1,5 +1,5 @@
 // The string/bytes boundary bodies (decodeAt, charAt, charsCount, the side
-// index's build and readers, byteAt, sliceBytes, fromBytes, intoBytes), moved verbatim from wasm/emit.ts.
+// index's build and readers, byteAt, sliceBytes, fromBytes, intoBytes).
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_OFFSET } from "../../types.js";

@@ -1,4 +1,4 @@
-// Builtin method surfaces: SIMD lanes, slice/builtin method name tables, float/checked/int-bit op surfaces — moved verbatim from checker.ts.
+// Builtin method surfaces: SIMD lanes, slice/builtin method name tables, float/checked/int-bit op surfaces.
 
 import { Expr, IntLitExpr } from "../ast.js";
 import { SimdLanes, simdLaneCount } from "../types.js";
@@ -343,9 +343,8 @@ export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLa
 
 /**
  * The element type an array (or element-view) window method answers: the
- * family's own lane scalar. `loadF32x4` on Array[i32] refuses exactly as it
- * does today; the new families add Array[f64] to loadF64x2 and Array[i64]
- * to loadI64x2. The i16x8/i8x16 families have NO array spelling (an
+ * family's own lane scalar. `loadF32x4` on Array[i32] refuses; `loadF64x2`
+ * accepts Array[f64] and `loadI64x2` accepts Array[i64]. The i16x8/i8x16 families have NO array spelling (an
  * Array[i16]/Array[i8] element rides a 4-byte slot, so eight or sixteen
  * lanes are not contiguous memory) — they are Bytes/byte-view windows only.
  */

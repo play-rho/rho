@@ -1,4 +1,4 @@
-// The type checker, the synthesized composite-key hash/eq/clone walks — Checker members moved verbatim from checker.ts.
+// The type checker, the synthesized composite-key hash/eq/clone walks.
 
 import {
   AssignStmt,

@@ -1,4 +1,4 @@
-// The type checker, overload resolution over same-named free functions — Checker members moved verbatim from checker.ts.
+// The type checker, overload resolution over same-named free functions.
 
 import {
   ArrayLitExpr,

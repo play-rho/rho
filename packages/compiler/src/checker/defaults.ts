@@ -1,4 +1,4 @@
-// The type checker, default parameter values: validation and constant folding — Checker members moved verbatim from checker.ts.
+// The type checker, default parameter values: validation and constant folding.
 
 import {
   BoolLitExpr,

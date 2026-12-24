@@ -308,7 +308,7 @@ function printDiagnostics(source: string, diagnostics: Diagnostic[], filename: s
  * error (`Diagnostic.downstream`), the header splits the count — `4 errors in
  * 2 files (1 root, 3 downstream)` — so one root cause stops reading as a wall
  * of unrelated bugs; every diagnostic is still counted, in its own file's
- * line, exactly as before. Stderr, so stdout stays the diagnostics' channel.
+ * line. Stderr, so stdout stays the diagnostics' channel.
  */
 function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[], rootLabel: string): void {
   const order: string[] = [];
@@ -1316,7 +1316,7 @@ function buildIdFlagValue(values: Map<string, string>): string | undefined {
  * `none` skips every optimizing IR pass (the level a compiler bug is
  * debugged against), `size` runs the shrink passes with the unrolls off and
  * the inline budgets at half, `speed` (the default when the flag is absent)
- * is today's release pipeline. Orthogonal to `--profile`/`--debug`, which
+ * is the full release pipeline. Orthogonal to `--profile`/`--debug`, which
  * shape what the passes emit, not which of them run.
  */
 function optLevelFlagValue(values: Map<string, string>): "none" | "size" | "speed" | undefined {
@@ -2741,7 +2741,7 @@ function parseArgs(
     }
   }
   if (positional.length === 0 && !multipleInputs && !allowNoInput) {
-    // Dormant today (every command either names a project fallback or takes a
+    // Dormant (every command either names a project fallback or takes a
     // path list), but kept in the house voice should a command ever reach it.
     console.error("error: missing input file");
     console.error(hintSpelled);
@@ -2781,8 +2781,8 @@ const STDIN_CHUNK = 64 * 1024;
  * views over one reused buffer: the consuming shim copies bytes into the
  * module's memory and asks for more only once the previous chunk is fully
  * consumed, so the reuse never clobbers unread data. Reading one chunk past
- * end-of-input returns null; a stdin that cannot be read at all behaves as
- * empty, exactly as before.
+ * end-of-input returns null; a stdin that cannot be read at all behaves
+ * as empty.
  */
 function stdinSource(): () => Uint8Array | null {
   const scratch = new Uint8Array(STDIN_CHUNK);
@@ -3423,7 +3423,7 @@ function callModuleMain(
       return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
     }
     // A host-side refusal at the call (the process group's interrupt
-    // registration is the one today): the message names the surface and the
+    // registration is the only one): the message names the surface and the
     // alternative, no trap record was written, and the instance stays.
     if (err instanceof RhoRefused) {
       return { ok: false, kind: "refused", reason: err.message, instance };
@@ -6097,7 +6097,8 @@ async function runCommand(): Promise<void> {
       if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
         // A reporting build compares emission facts the cache does not
         // carry — it always compiles. A link build reads the dependency's
-        // current bytes (the link verification wants today's artifact, not
+        // current bytes (the link verification wants the dependency's
+        // current artifact, not
         // a cached compile's), so it always compiles too.
         compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
       } else {
@@ -6185,8 +6186,8 @@ async function runCommand(): Promise<void> {
       // A single-file build honors the manifest found walking up from the
       // file (the file-mode law): its [build], with the mode-mapped
       // profile over it, shapes the compile, and the decision line says so.
-      // Without one the file builds alone, silently — exactly as before —
-      // and --profile stays a manifest-concept error.
+      // Without one the file builds alone, silently, and --profile stays
+      // a manifest-concept error.
       const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
       const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let buildScopes: ProjectScope[];
@@ -6922,8 +6923,8 @@ async function runCommand(): Promise<void> {
       // 53's file-mode law): its [build] — with the dev-mode profile over
       // it, run being a dev-defaulting command — and its [dependencies]
       // scopes shape the compile, and the decision line names the manifest.
-      // Without one the file compiles as it always did: standalone, with
-      // the builtin std, silently.
+      // Without one the file compiles standalone: with the builtin std,
+      // silently.
       const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
       const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let baseOpts: EmitOptions;
@@ -8173,7 +8174,7 @@ async function runCommand(): Promise<void> {
       // The start-up columns ride the warm-up run: its instantiation is the
       // file's one instantiation-from-nothing and its main() call the
       // process's first — the time-to-first-result the record keeps, named
-      // per engine (the built-in engine today; --wasmtime is not a bench
+      // per engine (the built-in engine; --wasmtime is not a bench
       // engine). Each timed round re-instantiates fresh and reports its own
       // timings into its own sink; only the warm-up's are kept.
       startupRows.push({

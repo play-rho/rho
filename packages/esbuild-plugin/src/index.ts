@@ -167,7 +167,7 @@ export interface RhoEsbuildPluginOptions {
   /**
    * Overrides the manifest's `[link]` table (the separate-wasm linking the
    * table spells). Validated here, carried for the linking the manifest
-   * table grows; a `[link]` section today has nothing to override.
+   * table grows; a `[link]` section has nothing for it to override.
    */
   link?: { separate?: string[] };
   /**
@@ -459,7 +459,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             },
           });
           if (!outcome.ok) {
-            // The refusal keeps today's formatted text and gains the
+            // The refusal keeps the formatted text and gains the
             // structured location: the offending .rho file, the 1-based
             // line, the 0-based column and the line's own text — the
             // editor's problem list points at the rho source.

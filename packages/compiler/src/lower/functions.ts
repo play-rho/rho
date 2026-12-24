@@ -1,4 +1,4 @@
-// The lowering pass, functions and closures/function values — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, functions and closures/function values.
 
 import {
   BlockExpr,

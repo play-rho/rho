@@ -45,10 +45,7 @@
 /// unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a bit
 /// pattern as its 2^32/2^64 complement value — the pair std/hash's
 /// preamble describes as missing when every emulation was inlined by hand.
-/// (The old emulations died twice over: first with the `udiv`-family
-/// builtins they anticipated, then with those builtins themselves when the
-/// unsigned types landed.)
-///
+
 /// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
 /// must not contain direct calls to module-level functions — the import
 /// flattener does not rewrite tuple elements — so such values are bound to
@@ -400,10 +397,8 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr
 
 // ----------------------------------------------------- unsigned views --
 //
-// Ordering is the unsigned word types' own law now (`u32`/`u64` order with
-// the plain `< <= > >=` operators, their words read unsigned) — the views
-// this module used to emulate by hand (`cmpU32`/`cmpU64`, the XOR-bias
-// trick) and the `u`-prefix method family that replaced them both retired.
+// Ordering is the unsigned word types' own law (`u32`/`u64` order with
+// the plain `< <= > >=` operators, their words read unsigned).
 // What remains here is the PRINTING half: the unsigned decimal spellings
 // below, the one thing the language's signed interpolation still cannot
 // give.

@@ -1,4 +1,4 @@
-// The cycle collector's bodies (push, pop, trailer, child, walk, dispose, collect, reset), moved verbatim from wasm/emit.ts.
+// The cycle collector's bodies (push, pop, trailer, child, walk, dispose, collect, reset).
 
 import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_TOMB, ALLOC_LOG_USED, DROP_STACK_BASE, DROP_STACK_CAP, DROP_STACK_TOP, FREE_HEADS, FREE_LIST_CLASSES, GC_COLOR_BLACK, GC_COLOR_GRAY, GC_KIND_ENUM, GC_KIND_PLAIN, GC_REG_BYTES, GC_STATE_DEAD, GC_STATE_UNLINKED, GC_WORK_INIT_CAP, GLOBAL_HEAP_PTR, GLOBAL_LIVE_OBJECTS, HT_CAP, HT_CTRL_LIVE, HT_DATA, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_SIZE_FIELD, HT_SLOT_VAL, STATS_BASE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT, TRAP_ENTRY_LIVE, TRAP_RECORD_ADDR } from "../../ir.js";

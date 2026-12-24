@@ -36,7 +36,7 @@
  * cross-origin-isolated page (COOP/COEP response headers; meta tags do not
  * count in Chromium). A page served without them disables the debugger —
  * the honest message names the requirement — and every other playground
- * path runs exactly as before.
+ * path runs unchanged.
  */
 
 import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from "@codemirror/view";

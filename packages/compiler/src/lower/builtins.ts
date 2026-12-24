@@ -1,4 +1,4 @@
-// The lowering pass, lowerBuiltinCall: the shared argument/emit closures and the non-collection cases — Lowerer members moved verbatim from lower.ts.
+// The lowering pass, lowerBuiltinCall: the shared argument/emit closures and the non-collection cases.
 
 import {
   CallExpr,

@@ -163,7 +163,7 @@ export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
  * With `opts.resolve` the source is compiled as a multi-file project:
  * `import "vector";` declarations resolve through the callback and the
  * modules are checked together (see `compileProject`). Without it the source
- * is checked as a single file, exactly as before — imports are rejected.
+ * is checked as a single file — imports are rejected.
  */
 /**
  * The name a single-file selection decision keys: the item's declared name
@@ -438,7 +438,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
  *
  * With `opts.resolve` imports resolve through the callback and the whole
  * project compiles (see `compileProject`); without `opts` the source is a
- * single file, exactly as before.
+ * single file.
  */
 export function compile(source: string, opts?: ProjectOptions): CompileResult {
   const checked = check(source, opts);
@@ -544,7 +544,7 @@ function compileChecked(
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
-  // The level law: "speed" (absent) runs every pass — today's release bytes;
+  // The level law: "speed" (absent) runs every pass — the release bytes;
   // "size" keeps the shrink passes and drops the growth passes (the unrolls,
   // the unswitch, the vectorizer) with the inline budgets at half;
   // "none" keeps only the semantically required shape — the lowering, the
@@ -568,7 +568,7 @@ function compileChecked(
     ...(opts?.build?.sourcemap !== undefined ? { sourcemap: true } : {}),
     // The panic mode: the unwind build allocates the defer
     // registrations' pad flags and records the landing-pad facts. Abort
-    // (the default) lowers exactly as before.
+    // (the default) carries no pad facts.
     ...(opts?.build?.panic === "unwind" ? { panic: true as const } : {}),
     // The static data's base: the dynamic-core shape's relocated pool rides
     // the same build options the emitter reads — one value, two sides (the
@@ -778,7 +778,7 @@ function compileChecked(
   // verifier (the pad's drop walk is the recorded frames' walk; the pad's
   // defer bodies were rc-inserted as a second body) and verified — the
   // composition's own law, E0901. An abort build never reaches this: no
-  // function carries pad facts, and today's bytes stand.
+  // function carries pad facts.
   let unwindPads: UnwindPadResult | undefined;
   if (opts?.build?.panic === "unwind") {
     unwindPads = buildUnwindPads(ir);

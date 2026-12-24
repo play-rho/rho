@@ -211,7 +211,7 @@ export function lowerModule(
      * the host's function-reuse cache, the loaded files' composite layout,
      * and the lowering options the fingerprints bind. Present only when the
      * host holds a cache across rebuilds; absent, every compile lowers
-     * everything, exactly as before.
+     * everything.
      */
     reuse?: FunctionReuseCache;
     files?: ReuseFile[];
@@ -259,7 +259,7 @@ export function lowerModule(
     opts?.sourcemap === true,
     // The panic mode's lowering switch (`EmitOptions.panic === "unwind"`,
     // unwind): the defer registrations' pad flags and the recorded pad
-    // facts. An abort build passes false — today's lowering, today's bytes.
+    // facts. An abort build passes false — no pad flags, no pad bytes.
     opts?.panic === true,
   );
   session?.attach(lowerer);

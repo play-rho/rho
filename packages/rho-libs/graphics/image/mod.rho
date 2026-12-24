@@ -57,7 +57,7 @@
 /// misplaced or duplicate tRNS is the chunk walk's own refusal, a length
 /// past the palette's is a Corrupt). tRNS is a KNOWN chunk only for the
 /// palette type here and in `decodePng` it stays an unknown ancillary to
-/// skip, exactly as before; the grayscale and truecolor tRNS forms are not
+/// skip; the grayscale and truecolor tRNS forms are not
 /// honored — their images answer fully opaque, the honest boundary.
 /// `encodePngRgba` writes color type 6 back under the encoder's own laws.
 ///

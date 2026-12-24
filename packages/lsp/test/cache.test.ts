@@ -316,7 +316,7 @@ describe("the per-document analysis memo", () => {
       assert.deepEqual(fresh, [], `the created import resolves: ${JSON.stringify(fresh)}`);
       assert.equal(h.readCount(libPath), 1, "the created file is read exactly once");
 
-      // The memo now rides the created file's real mtime: another same-text
+      // The memo rides the created file's real mtime: another same-text
       // publish answers from the memo and stays clean.
       h.change(mainUri, 4, main);
       assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "the memo hit stays clean");

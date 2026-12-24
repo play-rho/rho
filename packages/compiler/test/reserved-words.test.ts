@@ -69,9 +69,9 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   }
 
   it("the wired construct: `ext` parses as the extension block and its methods dispatch", () => {
-    // `ext` left the reserved set when the extension blocks landed: the
-    // block header carries the methods added to a type from any module, and
-    // the plain spelling compiles.
+    // `ext` is the extension block's word: the block header carries the
+    // methods added to a type from any module, and the plain spelling
+    // compiles.
     const result = check(
       "struct Pt { x: i32 }\next Pt {\n  fn x3(self) -> i32 { self.x * 3 }\n}\nfn main() -> i32 {\n  let p = Pt { x: 4 };\n  return p.x3();\n}",
     );
@@ -79,8 +79,8 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   });
 
   it("the wired statement: `defer` parses and checks as the deferred action", () => {
-    // `defer` left the reserved set when its statement landed: the word
-    // carries the block-scoped action now, and the plain spelling compiles.
+    // `defer` is the deferred statement's word: the word carries the
+    // block-scoped action, and the plain spelling compiles.
     const result = check(
       "fn log() {}\nfn main() -> i32 {\n  defer log();\n  return 0;\n}",
     );
@@ -88,8 +88,8 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   });
 
   it("the wired declaration: `use` parses as the dotted module binding", () => {
-    // `use` left the reserved set when its declaration landed: the parser
-    // accepts the dotted path and the alias, and the single-file check's
+    // `use` is the dotted module binding's word: the parser accepts the
+    // dotted path and the alias, and the single-file check's
     // one refusal is the resolution-path law (E0209) — the declaration
     // itself parsed clean.
     const parsed = check("use graphics.linalg.transform as xf;\nfn main() -> i32 { 0 }");
@@ -106,9 +106,9 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   });
 
   it("the wired declaration: `async fn` parses and `await` checks in its body", () => {
-    // `async` and `await` left the reserved set when their constructs
-    // landed: the parser accepts the async fn declaration and the await
-    // prefix expression, and the position law holds them inside async fn
+    // `async` and `await` are the asynchronous forms' words: the parser
+    // accepts the async fn declaration and the await prefix expression,
+    // and the position law holds them inside async fn
     // bodies only — outside one the refusal names the enclosing function
     // (E0255), not a reserved-word pin.
     const outside = check('extern "env" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); return 0; }');
