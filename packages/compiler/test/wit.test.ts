@@ -266,7 +266,7 @@ describe("generateWit — the world text", () => {
       /t: func\(v: tuple<s32, string>\) -> tuple<string, f64>;/,
     );
     // The 0.1.0 adapter set refuses maps and sets with the kind named (the
-    // pair-list mapping is the documented lift wave's spelling — pinned
+    // pair-list mapping is the documented lift's spelling — pinned
     // below through the reached struct's own field).
     assert.deepEqual(
       generated.omitted.filter((o) => o.name === "m" || o.name === "s"),

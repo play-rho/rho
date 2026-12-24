@@ -5255,7 +5255,7 @@ export class LspServer {
     // unit is an importer, and for a dependency unit (std/text) the user
     // files that import it are knowable only here — no walk from the std
     // source reaches them. When the declaring unit IS the open document the
-    // set deduplicates against it, exactly the old shape.
+    // set deduplicates against it.
     for (const uri of this.documents.keys()) {
       const path = uriToFilePath(uri);
       if (path !== null) consider(path);
@@ -5323,7 +5323,7 @@ export class LspServer {
       else seen.add(resolved);
     };
     // The session's open documents first, unfiltered: their editor buffers
-    // are fresher than disk, so a disk text that no longer spells the name
+    // are fresher than disk, so a disk text that does not spell the name
     // says nothing about what the buffer holds.
     for (const uri of this.documents.keys()) {
       const path = uriToFilePath(uri);

@@ -24,9 +24,8 @@
  * the `handle` kind named. What cannot cross the component face at all: a
  * `handle` position (the class face's method receiver — the dotted
  * `Type.method` rows the walk never reads), a closure (`fn` value), a
- * `map` or a `set` (the 0.1.0 face's carried set —
- * the pair-list spelling below is the documented mapping for the wave that
- * lifts the refusal), a cyclic shape (the section's `type-ref` leaf) and an
+ * `map` or a `set` (the 0.1.0 face's carried set; the pair-list spelling
+ * below documents the mapping), a cyclic shape (the section's `type-ref` leaf) and an
  * unknown pool kind — each omits its export from the world with the kind
  * named, the core module keeping every export it built. The refusal walk is
  * the one truth for this generator and the adapter synthesis both

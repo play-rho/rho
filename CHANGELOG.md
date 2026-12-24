@@ -46,6 +46,132 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   option disc, the leak probe on the api face), and the multihost sample
   named beside every claim.
 
+- **The dynamic surface's leaf conversion** (item 132's last slice) —
+  the fallible cast `d as? T` to a boundary leaf (the scalars i32, i64,
+  f32, f64, byte, bool, char, plus string and Bytes) answers
+  `Result[T, JsError]`: one `dynamic.as.<T>` door per leaf shape, the
+  section row spelling the auto `Result` composite and the throws cell,
+  the bridge arm applying the throws wrapper's own discipline verbatim
+  (`checkV` validates the host value as the leaf before anything
+  allocates, the catch builds the Err arm's two facts — constructor
+  name, message text — through the same walk's `buildV`, the module
+  owns the tree from the return). The security review's F11 closes with
+  it: the first cut's corruption (allocator OOB under the Err-arm
+  build, stranded live objects, an id word zeroed) rode the dirty
+  tree's unrecorded changes beyond the door — the record's
+  re-derivation holds under the same battery extended to the
+  conversion (200 seeds, both arms in varied order, fresh instances,
+  zero live after every call; 900+ door calls, the leaf law's arm per
+  shape), and the door lands with the law pinned. Beside it, the set
+  door's scalar value now binds its slot word (a set of a number
+  crashed with a ReferenceError — `t0[t1] = t2` with no `t2`; the
+  fuzz's set legs pin numbers, bools and i64s beside the pinned
+  strings). Every other cast spelling off a dynamic refuses with the
+  surface voice naming the leaf set (E0202); a cast off anything else
+  keeps its own law. Suites: compiler dynamic 13/0, web-dynamic
+  recorded-host 14/0 (the Ok/Err conversion legs and the
+  twenty-five-tree loop leg new), boundary-fuzz 21/0 (the
+  leaf-conversion leg new), capabilities and abi-conformance green at
+  the same build.
+
+- **The dynamic doors' rho values cross out as keepable JS iterables**
+  (item 132's JS-iterables slice) — the rich rho values the module sends
+  through the dynamic surface (a set's value, a call's arguments) and the
+  values an export returns cross as values the host KEEPS: Bytes and the
+  typed scalar arrays answer fresh copies (the codec's `readBytes` gains
+  the `"view"`/`"copy"` mode pair — the live borrow a plain import
+  wrapper hands over stays read-for-the-call-only; the doors and a
+  callback's Bytes answer read as copies, because a stored value outlives
+  the call and module memory never backs it — a borrow in that position
+  read freed, reused bytes as data, a `[7, 8, 9]` array answering
+  `[0, 4124, 0]` after later calls re-tenanted its block), the composites
+  ride the element walk's own deep copy, and every iteration-law kind
+  arrives in the face JS's own protocols iterate (typed arrays, arrays,
+  strings, Maps, Sets — a JS consumer's `for...of` walks a rho array,
+  Bytes, string, Map or Set held past the crossing). Pinned:
+  `packages/cli/test/web-dynamic.test.mjs`'s three new legs (the stored
+  collections surviving a 200-round churn, the call argument, the export
+  faces), `tools/boundary-fuzz.test.mjs`'s push leg (200 seeds: stored
+  copies intact across interleaved free-and-reuse), the codec suite's
+  copy-mode pin, and `packages/cli/test/web-closures.test.mjs`'s
+  Bytes-answer leg (the wrapper frees the result block as the answer
+  crosses — the held copy reads its own bytes after the churn). The
+  security review's dynamic section states the keepable-value law.
+
+- **The isolated npm-library consumer gate and the third-party library
+  publish story** (item 136) — `tools/isolated-consumer.test.mjs`, the
+  consumer proof with no repository resolution anywhere in it: the
+  consumer is created under the OS temp dir (never under the repo, so
+  Node's upward resolution walk cannot reach any workspace `node_modules`
+  — the hole that let the generated glue's undeclared `@play-rho/runtime`
+  import resolve unnoticed), the environment is clean (empty `NODE_PATH`,
+  a fresh npm cache per run, offline installs), and the zero-undeclared-
+  imports law rests on two honest signals: the run itself
+  (`ERR_MODULE_NOT_FOUND` is the nonzero answer any unresolvable import
+  earns) and a static scan of the consumer's module graph where every bare
+  specifier must be a Node builtin or a package present in the consumer's
+  own `node_modules`. Two variants: the tarball alone installs and
+  typechecks `tsc --strict` from the raw artifact set, with the run legs
+  activating when `--lib` emits a self-contained package (today's glue
+  imports the runtime, so the gate names that state in its own skip
+  message); the shared variant — the author-filled package (the library's
+  own version, the runtime declared at `^` of the generating toolchain)
+  with the packed `@play-rho/runtime` tarball installed alongside — runs
+  end to end: strict accept and mis-typed refusal, Node with pinned
+  values and `live=0`, an esbuild bundle that builds and runs with the
+  `.wasm` beside it, zero undeclared imports. Wired into the release gates
+  as the fast `isolated-consumer` row (`docs/release-gates.md` and
+  `tools/release-gate.mjs` in the same change), riding the fast suite with
+  the house load gate's named-skip law. Beside it,
+  `tools/library-publish.test.mjs` — the publish proof that requires no
+  network: `npm publish` against a local registry fixture (a loopback
+  server answering npm's real publish PUTs), then `npm install` of the
+  published package FROM that registry into an empty consumer, the
+  declared runtime dependency resolving through the same fixture, and the
+  program running with pinned values — the fixture and the spawns share
+  one process, so every npm call there is an async spawn (a synchronous
+  spawn deadlocks the event loop both sides wait on). And
+  `docs/release-gates.md`'s Runbook 4 — a third-party rho library's npm
+  release: prerequisites, the standalone default and the shared variant,
+  the author fill-in rules (name, version, the runtime dependency — the
+  undeclared-import law), pack/install/publish verification, the version
+  rules, and the statement that publishing itself stays the owner's step.
+
+- **The release workflow's lockstep with the package catalogs** (item
+  136) — `tools/release-workflow.test.mjs`, the pin that keeps
+  `.github/workflows/release.yml`'s lists equal to what the tests audit:
+  the publish list and the pack list equal `tools/public-packages.mjs`'s
+  `PUBLIC` (the new shared catalog `tools/publish.test.mjs` imports —
+  eleven packages, `runtime`, `webpack-plugin` and `prettier-plugin-rho`
+  now riding the workflow beside the eight it published before), the
+  version-verification list equals `tools/versions.test.mjs`'s
+  version-locked `PACKAGES` (which itself grew `webpack-plugin` and
+  `realhw` — the drift the lockstep surfaced), the `VERSION` source is the
+  compiler's leaf module `packages/compiler/src/version.ts` (the workflow
+  read a stale `index.ts` path whose regex matched nothing), the dist-tag
+  law (a prerelease publishes under `alpha`, never `latest`) stays
+  documented at the publish step that implements it, the GitHub Release
+  notes name every published package, and no private package appears in a
+  publish or pack list.
+
+- **`rho init --lib` / `rho new --lib`, the library-author scaffold, and
+  `docs/libraries.md`** (item 135) — `rho init --lib <dir>` writes the
+  library project whole: a rho.toml naming the library entry (no `main` —
+  the module's `pub fn`s are the wasm exports), `src/<name>.rho` with a
+  small public API, its `std/test` suite, the npm dev harness
+  (`npm test`, `npm run build` = `rho build --lib --out dist`,
+  `npm run pack` = build and pack the tarball into `dist/`), a README
+  carrying the rho-side and JS/TS try-it sections, and a `.gitignore` for
+  `target/`, `dist/` and the npm droppings. The scaffold pins the
+  workflow: the fresh project is green under `rho test` and
+  formatter-clean, the artifact set builds, every harness script runs as
+  it stands, and the packed tarball installs into a fresh consumer that
+  calls the library from strict TypeScript and Node (the CLI suite pins
+  the emitted bytes, the README's rho fence runs beside the module, and
+  docs/libraries.md's rho fences are held byte-for-byte to the scaffold's
+  own sources — the guide walks the two library shapes, versioning,
+  publishing, and the consumer call).
+
 - **`docs/perf-walkthrough.md` — "why is my module slow or large?" as a
   walked path** — the two questions every rho programmer asks, each
   answered with the CLI's own tools against real programs whose sources
@@ -1630,24 +1756,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   addition over the async face's 1.8),
   materialized through the same object table and released through the same
   `rho.js_release` law, and the module drives it through the synthesized
-  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`,
-  one import per value shape, implemented by the generated web glue's own
-  bridge (never a user binding; the declarations name no host group and
+  `rho_extern_js` doors — `get`, `has`, `index`, `set.<V>`, `call.<tok>`
+  (one import per value shape), the JSON form's `json`, and the `for`
+  walk's `iter`/`next`/`doneOf` — implemented by the generated web glue's
+  own bridge (never a user binding; the declarations name no host group and
   spell the type `unknown`). The slice's cheaper answer is recorded first:
   `lab/results/jsonvalue-boundary.json` states what the `JsonValue`
   boundary answers (flat homogeneous documents through the element-walking
   kinds, any document through text + `json.parse`) and what only a dynamic
   answers (identity, behavior, non-JSON values, live iteration, the result
-  side). The doors keep the value opaque — a leaf conversion (`to`), `for`
-  iteration, `Show`'s JSON form and rho values as JS iterables are later
-  slices — and the checker holds the surface: clone refuses with the
+  side). `Show` prints the JSON form: the `json()` door answers
+  `JSON.stringify`'s own face — a value stringify declines (a function, a
+  symbol, a top-level `undefined`) spells its bounded `(<typeof>)` form,
+  one it refuses (a cycle, a BigInt) raises the host's own `TypeError`
+  uncaptured — and the synthesized `Show` impl prints exactly that string,
+  the print gates and a written `.show()` alike. A `for` over a dynamic
+  streams the host iterable through the iterator protocol's own doors: the
+  loop binds the iterator once, pulls one `{ value, done }` wrapper per
+  step, ends on its done flag, and the loop variable is the yielded
+  element held opaque — no index binding, no destructure, no zip form
+  beside it. The leaf read is open now — the fallible cast `d as? T` to a
+  boundary leaf converts through the `dynamic.as.<T>` door (the next
+  bullet), and every other cast spelling refuses with the surface
+  voice — and the checker
+  holds the surface: clone refuses with the
   capability law (E0253), composites refuse with the member law (E0228),
   non-boundary set values with the boundary voice (E0202). The section
   records the `dynamic` build policy; a module that never writes the type
   compiles byte-identical. The boundary fuzz's dynamic battery rides the
   kind's type tests (any value materializes, identity intact, no trap,
-  200 seeds) and the 2026-12-24 security-review extension names the kind
-  (F11: the leaf-conversion door cut, not shipped broken; F12: the
+  200 seeds; the walk's opaque elements and the JSON form's edges pinned
+  beside) and the recorded-host web legs answer the nested read, the
+  method call, the array iteration and the printed form, each ending at
+  the zero-live pin; the 2026-12-24 security-review extension names the
+  kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
 ### Fixed

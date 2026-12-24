@@ -536,7 +536,6 @@ describe("help names the new verbs", () => {
     const help = rho("--help");
     assert.ok(help.stdout.includes("rho help"), help.stdout);
     // The pages name every command that has a project mode — check and doc
-    // used to be missing from the shared paragraph.
     assert.match(rho("help", "check").stdout, /checks the entry's import closure/);
     assert.match(rho("help", "doc").stdout, /the enclosing \(or named\) project/);
   });

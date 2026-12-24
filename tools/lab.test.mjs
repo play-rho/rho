@@ -138,7 +138,7 @@ describe("performance lab (lab/)", () => {
   });
 });
 
-// The compute-kernel lane (todo 20's Measurement row): fft, resize, json —
+// The compute kernels: fft, resize, json —
 // two implementations per kernel, the committed record in
 // `lab/results/compute-baseline.json`. Correctness only, like the block
 // above: the checksum goldens and the module size budgets; no wall time is
@@ -189,7 +189,7 @@ async function runRhoComputeSmall(kernel) {
   };
 }
 
-describe("performance lab compute kernels (lab/, todo 20 measurement)", () => {
+describe("performance lab compute kernels (lab/)", () => {
   it("records every compute kernel in the committed record", () => {
     for (const kernel of COMPUTE_KERNELS) {
       assert.ok(computeRecord.kernels[kernel.name], `compute-baseline.json has no entry for ${kernel.name}`);

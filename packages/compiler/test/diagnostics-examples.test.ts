@@ -10,7 +10,7 @@ import type { ProjectScope } from "../src/project.js";
  * The docs-table example census. Every registry row carries an `example` —
  * "a representative message from the family" — and that string is what
  * `rho --explain` prints and `docs/errors.md` renders, so a stale example
- * teaches users a message the compiler no longer produces. This suite holds
+ * teaches users a message the compiler does not produce. This suite holds
  * every example against the real pipeline:
  *
  * - For most rows the row's own reproducer raises the example verbatim, and
@@ -121,7 +121,7 @@ const SECONDARY_REPROS: Record<string, DiagnosticRepro> = {
     features: [],
   },
   // The Map-value refusal with the example's own struct name (the capture
-  // rides the env since the item-63 group-capture lift, so the Map value
+  // rides the env under the group-capture lift, so the Map value
   // side is the voice the example spells).
   E0214: {
     source: "value struct Point { x: i32 }\nfn main() -> i32 {\n  let m: Map[i32, Point] = Map.new();\n  return 0;\n}",

@@ -18,7 +18,7 @@
  * configuration and the `[dependencies]` scope graph; without one the file
  * compiles as a single-file program with the builtin `std` dependency, so
  * `import "std/json";` works the same way it does under `rho run`. The
- * host's mode decides debug (item 53): the register keys on NODE_ENV
+ * host's mode decides debug: the register keys on NODE_ENV
  * ("production" → release, "development" → dev; unset — this is a run path —
  * dev, the signal says so), with `rhoRegister({ mode })` and
  * `rhoRegister({ debug })` overriding. A release build with debug on warns;
@@ -94,7 +94,7 @@ export interface RegisterOptions {
    * shadow call stack; "full": the instrumented debugger build, which a
    * debugger requests — never a mode — and which warns here; false:
    * explicit off). When spelled it beats the manifest and every
-   * `[profiles.<mode>]` layer — item 53's precedence, explicit option first.
+   * `[profiles.<mode>]` layer — the precedence, explicit option first.
    */
   debug?: boolean | "full";
   /**
@@ -145,7 +145,7 @@ export interface RhoHooks {
  * Build the hook pair for one options object. Unknown keys are refused by
  * name — a misspelled option must not silently fall back to defaults, the
  * same law every rho tool applies to its config. The removed spellings are
- * refused with their cure named (stdRoot died with item 53's option shrink).
+ * refused with their cure named (the `stdRoot` spelling is refused).
  */
 export function makeHooks(options: RegisterOptions = {}): RhoHooks {
   if (typeof options !== "object" || options === null) {
@@ -245,7 +245,7 @@ function resolveHook(
   return resolved;
 }
 
-/** The MODE, decided once per options object (item 53's detection law). */
+/** The MODE, decided once per options object (the detection law). */
 function decideMode(options: RegisterOptions): ModeDecision {
   const detected = nodeEnvMode(process.env.NODE_ENV, {
     mode: "dev",
@@ -333,7 +333,7 @@ function loadHook(
       file,
       options.externs !== undefined,
     );
-    // What debug carries (item 53): a debug build's glue renders the trap
+    // What debug carries: a debug build's glue renders the trap
     // record and the shadow call stack under a runtime error. The register
     // is a Node host — no page-unload leak report rides it.
     const debug = hostContext.debugCarry

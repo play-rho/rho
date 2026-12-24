@@ -45,7 +45,7 @@
  * `[profiles.<mode>]` table layered over it), the `[web]` per-export glue
  * configuration, and the `[dependencies]` graph (`import "std/json";` works
  * with no manifest at all — the builtin `std` dependency every host
- * registers). The host's mode decides debug (item 53): esbuild keys on
+ * registers). The host's mode decides debug: esbuild keys on
  * NODE_ENV ("production" → release, "development" → dev, unset — this is a
  * build tool — release, the signal says so); an explicit
  * `rhoEsbuildPlugin({ debug })` beats every manifest layer. A release build
@@ -134,7 +134,7 @@ export interface RhoEsbuildPluginOptions {
    * the shadow call stack; "full": the instrumented debugger build, which a
    * debugger requests — never a mode — and which warns here; false:
    * explicit off). When spelled it beats the manifest and every
-   * `[profiles.<mode>]` layer — item 53's precedence, explicit option
+   * `[profiles.<mode>]` layer — the precedence, explicit option
    * first. Undefined: the manifest's resolved shape stands.
    */
   debug?: boolean | "full";
@@ -144,8 +144,7 @@ export interface RhoEsbuildPluginOptions {
    * CLI package bundles, and an explicit `[dependencies] std = …` manifest
    * entry wins over both. `false` removes the builtin AND refuses `import
    * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot`; the option was removed with item 53's
-   * option shrink).
+   * root (there is no `stdRoot` option).
    */
   std?: boolean;
   /**
@@ -228,7 +227,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
     throw new Error(`rhoEsbuildPlugin options must be an object, found ${typeof options}`);
   }
   // Unknown keys are refused by name; the removed spellings are refused
-  // with their cure named (stdRoot died with item 53's option shrink).
+  // with their cure named (the `stdRoot` spelling is refused).
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
@@ -275,7 +274,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
     name: "@play-rho/esbuild-plugin",
     setup(build) {
       const externs = options.externs;
-      // The MODE, decided once per build (item 53's detection law): an
+      // The MODE, decided once per build (the detection law): an
       // explicit option first, then NODE_ENV — esbuild is a build tool, so
       // with NODE_ENV saying nothing the release shape is the default and
       // the signal names that fallback.
@@ -491,7 +490,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             displayPathOf(file),
             externs !== undefined,
           );
-          // What debug carries (item 53): a debug build's glue renders the
+          // What debug carries: a debug build's glue renders the
           // trap record and the shadow call stack under a runtime error; a
           // dev build prints the leak report to the console on page unload.
           // The source table rides the cache outcome's unit list — the hit

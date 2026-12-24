@@ -2,7 +2,7 @@
  * The host WebGL contexts: the built-in `rho_webgl` group web/webgl wraps,
  * backed by a deterministic replay engine over recorded transcripts — the
  * second host binding on the recorded-data pattern std/serial established
- * (todo 35). The serial precedent, one namespace over: the group is NOT
+ * established. The serial precedent, one namespace over: the group is NOT
  * something the compiler builds into every module — only a source whose
  * reachable externs name `rho_webgl` carries the import, and a host binds
  * the group exactly when the module declares it (`rhoWebglGroupFor`), so a

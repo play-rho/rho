@@ -343,9 +343,14 @@ spellings of one law:
 - `s as? T` is the fallible spelling: it converts through `impl TryFrom[S] for T { fn
   tryFrom(s: S) -> Result[T, E] { ... } }` and answers the impl's own `Result[T, E]` —
   the parse and strict-decode shapes (`impl TryFrom[string] for i32` wrapping the
-  parser, `"42" as? i32` answering `Result`). `as?` never borrows the table: a scalar
-  pair refuses naming the infallible spelling, because the table is total — nothing
-  about it can fail. `as?` binds exactly like `as` (postfix, tighter than every
+  parser, `"42" as? i32` answering `Result`). The one conversion no impl provides is
+  the dynamic surface's own: `d as? T` off a `dynamic` value converts a boundary leaf
+  (the scalars, string, Bytes) through the synthesized `dynamic.as.<T>` door, answering
+  `Result[T, JsError]` — the Err arm carrying the host mismatch's two facts (the
+  boundary's constructor name and message phrase); any other target, and the infallible
+  spelling everywhere, refuses with the surface voice. `as?` never borrows the table: a
+  scalar pair refuses naming the infallible spelling, because the table is total —
+  nothing about it can fail. `as?` binds exactly like `as` (postfix, tighter than every
   operator), and a `?` after it rides the Result the conversion answers:
   `(s as? i32)?` — or without the parentheses, the postfix chain reading left to
   right.

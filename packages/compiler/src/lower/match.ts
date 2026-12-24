@@ -191,7 +191,7 @@ return class extends Base {
     // variant pattern over contiguous tags (no guard), the terminator itself
     // the wildcard fallback (or nothing - a non-exhaustive match's
     // fallthrough). One `br_table` dispatch replaces the per-arm test/flag
-    // chain those matches used to spell (see the chain build below for the
+    // chain (see the chain build below for the
     // shape the general case keeps).
     if (this.tryLowerSwitchDispatch(scrutType, arms, terminator, matchLocal, dst, completedReturns)) {
       return;

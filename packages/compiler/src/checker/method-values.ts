@@ -104,7 +104,7 @@ return class extends Base {
       }
       return field.type;
     }
-    // An extern handle's property read (item 80): the class's declared
+    // An extern handle's property read: the class's declared
     // getters — resolved and recorded for the lowerer's extern path.
     if (objectType.kind === "handle") {
       return this.checkHandleGetter(expr, objectType);

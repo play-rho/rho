@@ -435,7 +435,7 @@ export const instance = [
   // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
   // distinct from the extern wording E0202 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
-  // The feature tiers (item 19): the SIMD tier's kernel runs clean and
+  // The feature tiers: the SIMD tier's kernel runs clean and
   // leak-free under the default build (the section records the v128 need),
   // and the scalar twin answers the SAME value through the baseline surface
   // — the portable fallback path every optional tier must have. The

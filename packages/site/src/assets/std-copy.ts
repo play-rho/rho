@@ -74,7 +74,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 transfer and gamut mapping, scene-referred float frames. The OKLab bridge exists; the encodings wait for a display that asks.",
     "std.deferred.tiles.t": "Parallel tiles",
     "std.deferred.tiles.d":
-      "Tiled image processing over the shared region, after the threads tier's phase 3 lands the scheduling it needs.",
+      "Tiled image processing over the shared region — it waits for the work-scheduling surface the threads tier does not carry yet.",
     "std.deferred.skinning.t": "Skinning",
     "std.deferred.skinning.d":
       "Matrix-palette vertex skinning beside the mesh generators. Waits for an animated character program; the GPU path is where it lands.",
@@ -236,7 +236,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 传递函数与色域映射，场景参照的浮点帧。OKLab 桥已在；编码等一块开口要的屏幕。",
     "std.deferred.tiles.t": "并行分块",
     "std.deferred.tiles.d":
-      "共享区之上的分块图像处理——等 threads 层的 phase 3 先落地它需要的调度。",
+      "共享区之上的分块图像处理——等 threads 层先具备它需要的工作调度面。",
     "std.deferred.skinning.t": "蒙皮",
     "std.deferred.skinning.d":
       "矩阵调色板顶点蒙皮，与网格生成器并列。等一个动画角色程序；它落点在 GPU 通路。",

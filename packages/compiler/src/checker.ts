@@ -350,6 +350,7 @@ export function checkModule(
     userIndexCalls: checker.userIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,
     castCalls: checker.castCalls,
+    dynamicAsCasts: checker.dynamicAsCasts,
     labelTargets: checker.labelTargets,
     forIndexNames: checker.forIndexNames,
     forZipTypes: checker.forZipTypes,

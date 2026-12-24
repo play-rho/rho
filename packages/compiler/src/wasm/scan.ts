@@ -19,7 +19,7 @@ const OP_LOOP = 0x03;
 const OP_IF = 0x04;
 const OP_END = 0x0b;
 /**
- * The exception-handling proposal's opcodes (item 129, an unwind build
+ * The exception-handling proposal's opcodes (an unwind build
  * only): `try_table blocktype vec(catch)` — the handler region; `throw
  * tagidx` — the raise (the trap tag's six record words or the exit tag's
  * status word are the parameters); `throw_ref` — a landing pad's rethrow
@@ -578,7 +578,7 @@ function simdDelta(sub: number): number {
  * (i32/i64) and an i64 timeout for one i32 (−3); fence is height-neutral;
  * the loads pop an address for the value (i32 0, i64 +1); the stores pop
  * value and address (i32 −2, i64 −3); the whole rmw family (add/sub/and/
- * or/xor/xchg — item 96's additions ride the add shape) pops value and
+ * or/xor/xchg — the additions ride the add shape) pops value and
  * address for the OLD value (−1 in both widths); the cmpxchgs pop expected
  * and swap too (−2 in both widths). Everything else throws — the same
  * pinned-vocabulary checksum the SIMD space keeps.
@@ -717,7 +717,7 @@ export function scanBodyMaxStack(
       if (top === undefined) throw new Error("internal: the stack-depth scan met an else with no enclosing block");
       height = top.h;
     } else if (op === OP_TRY_TABLE) {
-      // The unwind build's handler region (item 129): block type + catch
+      // The unwind build's handler region: block type + catch
       // clauses, the same entry/restore law a block's.
       const [v, next] = readS32(b, pc);
       pc = skipTryTableClauses(b, next);

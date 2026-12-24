@@ -219,13 +219,12 @@ describe("LSP documentHighlight across rich expressions", () => {
   });
 });
 
-// Interpolation occurrences were once invisible to the occurrence index
-// (found by the coverage lane, pinned here as a skipped repro and since
-// fixed): a whole interpolated string lexes as one StringLit token, so the
-// token-driven walk never saw the identifier uses a `${...}` part carries —
-// documentHighlight missed the read, rename left the old name inside the
+// Interpolation occurrences are invisible to a token-driven walk: a whole
+// interpolated string lexes as one StringLit token, so the walk never
+// sees the identifier uses a `${...}` part carries —
+// documentHighlight misses the read, rename leaves the old name inside the
 // string, and the renamed program failed `rho check` with
-// `undefined variable 'x'`. These tests pin the fixed behavior across
+// `undefined variable 'x'`. These tests pin the behavior across
 // highlight, rename (the renamed text re-checked by the real checker as a
 // fresh document), definition and hover, from the declaration's caret and
 // from the interpolation's own.

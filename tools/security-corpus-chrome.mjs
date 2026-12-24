@@ -529,7 +529,7 @@ const IMPORT_MODULE_SOURCE = [
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
   'extern "dom" throws fn parse(s: string) -> i32;',
-  // The extern-handle doors (item 80), verbatim with the fuzz's battery:
+  // The extern-handle doors, verbatim with the fuzz's battery:
   // one materializing door (twin), one identity door (adopt), one plain
   // door (label).
   'extern "dom" class Panel {',
@@ -1248,7 +1248,7 @@ function buildImportBattery(calls) {
       audit: "valid",
       expect: ["str", "ok"],
     });
-    // (6) The extern-handle door's poison (item 80): a non-reference-shaped
+    // (6) The extern-handle door's poison: a non-reference-shaped
     // twin answer must raise TypeError naming the door BEFORE anything
     // materializes — the fresh-instance unwind law holds the strand.
     const poison = enc(r.pick(EXTERN_HANDLE_GARBAGE));

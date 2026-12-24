@@ -1,6 +1,6 @@
-// The platform libraries' (item 107) driver laws through the real
-// pipeline: each probe drives one of the exit-code std/tests suites the
-// lane added — the color spaces, the Lanczos-3/area resamplers, the tone
+// The platform libraries' driver laws through the real
+// pipeline: each probe drives one of the exit-code std/tests suites
+// — the color spaces, the Lanczos-3/area resamplers, the tone
 // tools and the Porter-Duff family, the RBJ/FFT/STFT dsp additions, the
 // audio effects, the streaming block interface, and the CPU side of the
 // GPU pipeline (half storage, frustum, mesh). Each suite judges its own

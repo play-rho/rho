@@ -1,5 +1,5 @@
 /**
- * The handle face's compiler-side laws (item 81): the mode spellings
+ * The handle face's compiler-side laws: the mode spellings
  * (`#[export(handle)]` / `#[export(value)]`, the bare mark's explicit-mode
  * default), their refusals, the face's method exports (the dotted names,
  * the handle-kind receiver, the borrowed convention), the `rho_abi`

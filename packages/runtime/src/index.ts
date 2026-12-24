@@ -50,6 +50,7 @@ export { opfsFileRootImports, type OpfsSyncAccessHandle, type OpfsFileHandle, ty
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
 export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";
+export { dynamicJsonOf, dynamicIteratorOf, dynamicNextOf } from "./dynbridge.js";
 export {
   spawnRhoGlueWorker,
   rhoGlueWorkerBody,

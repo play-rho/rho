@@ -539,7 +539,7 @@ describe("code actions", () => {
     const edits = fix.edit.changes[MISSING_DOC_URI]!;
     assert.equal(edits.length, 1);
     const fixed = applyEdits(MISSING_DOC_SOURCE, edits);
-    assert.ok(fixed.includes("/// TODO: describe fn `area`."), fixed);
+    assert.ok(fixed.includes("/// Describe fn `area`."), fixed);
     // The inserted skeleton is a comment: the fixed buffer still compiles,
     // and the lint goes quiet on it.
     const rechecked = check(fixed, { lints: { all: true } });
@@ -883,7 +883,7 @@ describe("code actions", () => {
     );
   });
 
-  it("a stale W0201 diagnostic whose tokens no longer spell the warned name refuses the fix", () => {
+  it("a stale W0201 diagnostic whose tokens do not spell the warned name refuses the fix", () => {
     const h = createHarness();
     const uri = "file:///workspace/naming-stale.rho";
     const source = ["fn main() -> i32 {", "  let other = 1;", "  other", "}", ""].join("\n");

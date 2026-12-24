@@ -943,7 +943,7 @@ return class extends Base {
         });
         return;
       }
-      // The 16-bit float storage types' conversions (item 130). The pattern
+      // The 16-bit float storage types' conversions. The pattern
       // rides the i32 lane everywhere: toBits/fromBits are plain moves, and
       // the f32 conversions expand inline (lower/halffloat.ts) — software
       // bit math, no runtime helper. The one lane crossover sits in the

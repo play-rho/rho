@@ -840,7 +840,7 @@ return class extends Base {
       };
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       if (traitDecl !== undefined) sig.traitName = traitDecl.name;
-      // The handle face (item 81): a handle-exported struct's `pub` inherent
+      // The handle face: a handle-exported struct's `pub` inherent
       // methods join the boundary as the host class's methods — the wasm
       // export under the dotted name (`Decoder.decode`), the receiver riding
       // the borrowed convention (the module's live-handle side holds the

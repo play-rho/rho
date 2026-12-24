@@ -2290,7 +2290,7 @@ ${literalArms(5000, (k) => `${k} * 2`)}
     assert.equal(liveObjects, 0);
   });
 
-  it("matches a 1500-arm match, the shape that previously crashed the lowerer", async () => {
+  it("matches a 1500-arm match", async () => {
     const { value, liveObjects } = await runMain(`
       fn f(n: i32) -> i32 {
         match n {

@@ -290,7 +290,7 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
 
 /**
  * The build-policy name a build whose boundary carries a HANDLE records
- * (item 81's handle wave): an exported struct's handle face is present —
+ * (the handle face): an exported struct's handle face is present —
  * the type's instances cross as live pointers the host class holds across
  * calls, the type's `pub` inherent methods are the boundary's method
  * exports (`Type.method`, the section's method table beside the
@@ -304,12 +304,12 @@ export const FN_VALUES_POLICY: BuildPolicyName = "fn-values";
  */
 export const HANDLES_POLICY: BuildPolicyName = "handles";
 
-/** The component face (item 126): the canonical wire speaks the component model. */
+/** The component face: the canonical wire speaks the component model. */
 export const COMPONENT_POLICY: BuildPolicyName = "component";
 
 /**
  * The build-policy name a build whose boundary carries an EXTERN HANDLE
- * records (item 80's opaque references): an `extern "ns" type/class`
+ * records (the opaque-handle law): an `extern "ns" type/class`
  * declaration's value crosses a signature — the module holds the host's
  * object as a `[RC header][namespace][id]` record, its member calls go
  * through the `rho_extern_<ns>` doors the host binding implements, and the
@@ -323,7 +323,7 @@ export const EXTERN_HANDLES_POLICY: BuildPolicyName = "extern-handles";
 
 /**
  * The build-policy name a build whose boundary carries a DYNAMIC records
- * (item 132): the builtin `dynamic` type crosses a signature — a
+ * — the builtin `dynamic` type crosses a signature — a
  * JavaScript value held opaque, the module holding it as the
  * `[RC header][namespace][id]` record (the same wire the extern handles
  * ride), its doors the synthesized `dynamic.get/set/call/index/as/has`
@@ -578,7 +578,7 @@ export function inferSourceCapabilities(
     if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "V128") {
       features.add("simd");
     }
-    // The builtin `dynamic` (item 132): the same textual law — the written
+    // The builtin `dynamic`: the same textual law — the written
     // name in any type position states the policy (the bridge doors, the
     // release import), exactly like the extern-type declaration states
     // `extern-handles`.
@@ -642,7 +642,7 @@ export function inferSourceCapabilities(
       continue;
     }
     if (item.kind === "StructDecl") {
-      // The handle face (item 81): the export mark on a struct whose
+      // The handle face: the export mark on a struct whose
       // inherent impls carry a `pub` method — or the face spelled directly —
       // rides the handles policy (the method exports, the release door),
       // the same policy the build-shaped section records from its
@@ -673,7 +673,7 @@ export function inferSourceCapabilities(
       continue;
     }
     if (item.kind === "ExternTypeDecl") {
-      // The extern handles (item 80): the declaration itself states the
+      // The extern handles: the declaration itself states the
       // policy — its values cross as the opaque host-object records and the
       // module imports the `rho.js_release` door (see
       // EXTERN_HANDLES_POLICY). The textual walk answers here: the

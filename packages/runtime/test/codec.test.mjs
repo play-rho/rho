@@ -73,7 +73,7 @@ describe("storeBytes: the byte kinds' boundary values", () => {
     assert.equal(isDetached(empty), false, "a fresh zero-length buffer is live");
     const p = codec.storeBytes("m.f", empty, "bytes");
     assert.notEqual(p, 0);
-    const back = codec.readBytes("m.f", p);
+    const back = codec.readBytes("m.f", p, "view");
     assert.equal(back.length, 0);
     instance.exports.rho_abi_free(p);
     assert.equal(instance.exports.__rho_live_objects(), 0);
@@ -84,14 +84,38 @@ describe("storeBytes: the byte kinds' boundary values", () => {
     const whole = new Uint8Array([0, 0, 1, 2, 3, 0, 0]);
     const window = whole.subarray(2, 5);
     const p = codec.storeBytes("m.f", window, "bytes");
-    assert.deepEqual([...codec.readBytes("m.f", p)], [1, 2, 3]);
+    assert.deepEqual([...codec.readBytes("m.f", p, "view")], [1, 2, 3]);
     // The same law over a DataView region: byteOffset 2, byteLength 3.
     const dv = new DataView(whole.buffer, 2, 3);
     const p2 = codec.storeBytes("m.f", dv, "bytes");
-    assert.deepEqual([...codec.readBytes("m.f", p2)], [1, 2, 3]);
+    assert.deepEqual([...codec.readBytes("m.f", p2, "view")], [1, 2, 3]);
     void views;
     instance.exports.rho_abi_free(p);
     instance.exports.rho_abi_free(p2);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+
+  it("the copy mode answers a fresh buffer the host keeps: it survives the block's free and reuse", () => {
+    const { codec, instance } = codecOver(RICH_SOURCE);
+    const p = codec.storeBytes("m.f", new Uint8Array([7, 8, 9]), "bytes");
+    // While the block is live, both modes read the same region.
+    assert.deepEqual([...codec.readBytes("m.f", p, "view")], [7, 8, 9]);
+    const kept = codec.readBytes("m.f", p, "copy");
+    assert.ok(kept instanceof Uint8Array);
+    assert.deepEqual([...kept], [7, 8, 9]);
+    assert.notEqual(kept.buffer, instance.exports.memory.buffer, "the copy answers its own buffer, not a view over module memory");
+    // The block frees and the memory it held is reused by later crossings;
+    // the kept copy reads exactly what it answered — module memory does
+    // not back it (the keepable-value law the dynamic doors and the
+    // callback results ride).
+    instance.exports.rho_abi_free(p);
+    for (let i = 0; i < 8; i++) {
+      const q = codec.storeString("m.f", "reuse pressure " + i + " — a longer payload to retenant the freed block");
+      assert.notEqual(q, 0);
+      codec.readString("m.f", q);
+      instance.exports.rho_abi_free(q);
+    }
+    assert.deepEqual([...kept], [7, 8, 9], "the copy reads its own bytes after free and reuse");
     assert.equal(instance.exports.__rho_live_objects(), 0);
   });
 
@@ -134,10 +158,10 @@ describe("readString/readBytes: the span law's exact refusal shapes", () => {
     // The header itself past the end: the same named refusal, at the +24 span.
     assert.throws(() => codec.readString("m.f", size - 4), /rho boundary read refused: m\.f: the borrowed string/);
     // The borrowed buffer answers the same law under its own name.
-    assert.throws(() => codec.readBytes("m.f", size - 4), /m\.f: the borrowed buffer/);
+    assert.throws(() => codec.readBytes("m.f", size - 4, "view"), /m\.f: the borrowed buffer/);
     v.view.setUint32(scratch + 12, 16, true);
     v.view.setUint32(scratch + 20, size - 4, true); // data pointer near the end
-    assert.throws(() => codec.readBytes("m.f", scratch), /m\.f: the borrowed buffer at \d+ names the span/);
+    assert.throws(() => codec.readBytes("m.f", scratch, "view"), /m\.f: the borrowed buffer at \d+ names the span/);
   });
 });
 

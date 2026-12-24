@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
 
 /**
- * Item 96's emit shapes, end to end: the single instructions the emitter
+ * The emit shapes, end to end: the single instructions the emitter
  * now writes are pinned both by BYTES (the code-section census below
  * decodes with the scanner's immediate discipline) and by RUNS (each
  * kernel executes through the real pipeline and answers an exact value —
@@ -11,7 +11,7 @@ import { compile, instantiateRho } from "../src/index.js";
  * same number an off-tree reimplementation of the kernel produces).
  *
  * - i32.extend8_s / i32.extend16_s (0xC0/0xC1): every signed narrow cast
- *   site emits ONE instruction where the emitter used to spell the shift
+ *   site emits ONE instruction in place of the shift
  *   pair (`i32.const 24; i32.shl; i32.const 24; i32.shr_s`) — four
  *   instructions and five-plus bytes down to two. The pair's byte shape is
  *   asserted absent from the whole code section.
@@ -21,10 +21,10 @@ import { compile, instantiateRho } from "../src/index.js";
  *   answers each arm exactly, and the fallback arm too.
  * - v128.const (0xFD sub 12): a constant splat emits the literal vector —
  *   one instruction whose sixteen payload bytes are the lane value
- *   replicated little-endian — where the emitter used to spell the scalar
+ *   replicated little-endian — in place of the scalar
  *   `i32.const`/`f32.const` push plus the splat op; the run consumes it.
  * - The temp-IR diet's stack ride: an `if` whose condition producer is the
- *   adjacent previous instruction no longer round-trips the condition
+ *   adjacent previous instruction does not round-trip the condition
  *   through its temp (`local.set T; local.get T; if` loses both the set
  *   and the get — the producer's value pushes and the `if` pops it), the
  *   same ride the while-condition fold has always spelled. Pinned on the
@@ -293,7 +293,7 @@ const op = (code: number, imm: number | null = null) => (o: { op: number; imm: n
 
 // ---------------------------------------------------------------- tests --
 
-describe("instruction coverage: the emit shapes (todo 96)", () => {
+describe("instruction coverage: the emit shapes", () => {
   it("a signed narrow cast is one extend instruction, and the shift pair is gone", async () => {
     // The inputs ride an array so the narrow sites are runtime values the
     // constant folder cannot own.
@@ -485,7 +485,7 @@ describe("instruction coverage: the emit shapes (todo 96)", () => {
 
 // ---------------------------------------------------------------- families --
 
-describe("instruction coverage: the SIMD families (todo 96's remainder)", () => {
+describe("instruction coverage: the SIMD families", () => {
   /** Every body's count of one 0xFD sub-opcode, decoded op-by-op. */
   const countSub = (wasm: Uint8Array, sub: number): number =>
     codeBodies(wasm).reduce((n, b) => n + decodeBody(b).filter(op(0xfd, sub)).length, 0);

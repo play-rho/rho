@@ -75,7 +75,7 @@ describe("@play-rho/esbuild-plugin, the Rollup wrapper", () => {
   it("the README's wrapper block is the shipped wrapper file", () => {
     const readme = readFileSync(join(PACKAGE, "README.md"), "utf8");
     const block = [...readme.matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]).find((code) => code.includes("rhoRollupPlugin"));
-    assert.ok(block, "the README no longer shows the Rollup wrapper — rewrite the check");
+    assert.ok(block, "the README does not show the Rollup wrapper — rewrite the check");
     const shipped = readFileSync(join(PACKAGE, "examples", "rollup-wrapper.mjs"), "utf8");
     assert.equal(`${block}\n`, shipped, "the README's wrapper block and examples/rollup-wrapper.mjs drifted apart");
   });

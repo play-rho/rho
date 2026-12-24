@@ -99,13 +99,13 @@
  * holds with the object simply never counted. The allocation counters and
  * the alloc-log leak report see no site because there is no allocation.
  *
- * THE ITEM-99 WIDENINGS. Five shapes the first landing refused, each
+ * THE PROMOTION WIDENINGS. Five shapes the strict form refuses, each
  * re-riding the same clauses with its own mention roles:
  *
  * - **Boxed enums** (`allocEnum`): the candidate kind widens to a boxed
  *   enum binding — a TAG slot plus one payload slot per (offset,
  *   heapness, width) word, the key the loadPayload instructions
- *   themselves carry (item 63's layout record, `spec/abi.md` chapter 4 —
+ *   themselves carry (the layout record, `spec/abi.md` chapter 4 —
  *   referenced, not restated, names the inline group's own). The
  *   partial-variant law seeds every heap payload slot a construction
  *   does not write with a null word at the homing position — the wider
@@ -313,9 +313,8 @@ function enumKey(offset: number, heap: boolean, w: WasmVal): number {
 /**
  * The boxed-enum candidate's static facts: the payload slots keyed by the
  * (offset, heapness, width) word the loadPayload instructions themselves
- * carry. Two slots sharing the key with different WORDS refuse (a word
- * election is a future widening; item 63's layout record names the inline
- * group's own). Weak, group and v128 payloads refuse exactly as a struct
+ * carry. Two slots sharing the key with different WORDS refuse.
+ * Weak, group and v128 payloads refuse exactly as a struct
  * field would.
  *
  * THE PARTIAL-VARIANT LAW: the boxed layout packs every variant's payloads
@@ -574,7 +573,7 @@ interface Promoted {
    */
   readTemps: Set<number>;
   /**
-   * The branch-select merge (the item-99 widening): the bare-declared
+   * The branch-select merge: the bare-declared
    * carrier the arms' allocations write, and the one post-if binding the
    * mirror deletes. Undefined on pairing-driven candidates.
    */
@@ -605,7 +604,7 @@ function promoteFunc(fn: IrFunc): void {
   //    immediately followed by the binding of its result, in one flat list.
   const pairsByHome = new Map<number, Pair[]>();
   // The allocations that did NOT pair adjacently, keyed by their destination
-  // — the branch-select merge's arm constructors (the item-99 widening).
+  // — the branch-select merge's arm constructors.
   const unpairedByDst = new Map<number, AllocInstr[]>();
   for (const list of lists) {
     for (let i = 0; i < list.length; i++) {
@@ -780,7 +779,7 @@ function promoteFunc(fn: IrFunc): void {
   const readsByHome = new Map<number, Set<number>>();
   const borrowsByHome = new Map<number, Set<number>>();
   const tempWriteCount = new Map<number, number>();
-  // The move bindings (the item-99 whole-value move): a read temp whose one
+  // The move bindings (the whole-value move): a read temp whose one
   // mention is the binding of another local — collected here, judged in 3b.
   const moves: { temp: number; home: number; binding: IrInstr; target: number }[] = [];
   const moveTempsSeen = new Set<number>();
@@ -812,7 +811,7 @@ function promoteFunc(fn: IrFunc): void {
             p.bareDeclares.add(instr);
             continue;
           }
-          // The mut receiver's borrow read (the item-99 field-read receiver):
+          // The mut receiver's borrow read (the field-read receiver):
           // a plain borrow loadLocal whose destination must prove itself the
           // one borrowed field-read base of one mut call below.
           if (instr.k === "loadLocal" && instr.src === home && instr.borrow === true) {
@@ -962,7 +961,7 @@ function promoteFunc(fn: IrFunc): void {
     if (promoted.length === before) break;
     judgeMentions();
   }
-  // The borrow temps (the item-99 field-read receiver): each must see
+  // The borrow temps (the field-read receiver): each must see
   // exactly one borrowed field read whose value feeds exactly one
   // borrowRecv call's receiver — the mut method's shape; anything else
   // refuses the claimant.
@@ -1279,7 +1278,7 @@ function promoteFunc(fn: IrFunc): void {
       if (instr.k === "declareLocal" && instr.init !== undefined && mergesLive.has(instr.init)) {
         // The merge's own binding: the slots were homed at the carrier's
         // bare declare and written by the arms' expanded stores, so the
-        // binding deletes (its value, the carrier, no longer exists).
+        // binding deletes (its value, the carrier, does not exist).
         list.splice(i, 1);
         i -= 1;
         continue;

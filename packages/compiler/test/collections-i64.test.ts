@@ -9,7 +9,7 @@ import { compile, verifyRcBalance } from "../src/index.js";
 // instantiate, run, return the exact 64-bit values, and leak nothing.
 //
 // Values deliberately span the 2^32 boundary: a 4-byte slot law would
-// silently truncate them (and previously failed Wasm validation outright).
+// silently truncate them (the narrow shapes fail Wasm validation outright).
 
 const IMPORTS: WebAssembly.Imports = {
   wasi_snapshot_preview1: { proc_exit: () => undefined },

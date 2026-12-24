@@ -54,8 +54,8 @@ function assertHasError(diags: Diag[], message: string, code: string): void {
 
 describe("bare empty-variant literals unify with sibling branches", () => {
   // The literal's own check has no expected type to read when the `let` is
-  // unannotated, so it used to take the default instantiation `Option[i32]`
-  // and fail the branch against a sibling already carrying `Option[string]`.
+  // unannotated — left alone it takes the default instantiation `Option[i32]`
+  // and fails the branch against a sibling already carrying `Option[string]`.
   // The sibling fixes the payload; the literal follows it.
 
   it("a bare None match arm takes the sibling arm's payload", async () => {

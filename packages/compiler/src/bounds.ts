@@ -120,7 +120,7 @@ function simdWindowWidth(func: string): number | undefined {
   if (!SIMD_WINDOWS.has(base)) return undefined;
   // The extended loads cover 8 bytes; the byte-indexed windows 16; the
   // element windows their family's own count (4 f32/i32 elements, 2 f64/i64,
-  // 8 f16/bf16 half-slots — item 130's i16x8 array window).
+  // 8 f16/bf16 half-slots — the i16x8 array window).
   if (base.includes("_ext")) return 8;
   if (base.includes("bytes_")) return 16;
   if (base.includes("f64x2") || base.includes("i64x2")) return 2;

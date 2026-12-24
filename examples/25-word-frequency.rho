@@ -1,11 +1,13 @@
 // title: Word frequency — traits, maps and tuples together
 
 // One small program exercising the pieces at once: a struct with a `Cmp`
-// impl so `<` orders it, a `Map[string, i32]` counted through the Option
-// a lookup answers, `for (word, count) in m` iterating the map's pairs,
-// and an insertion sort that orders by frequency, most counts first —
-// with `iter.take` cutting the top three off the ranked list for print.
+// impl so the records carry one ordering law, a `Map[string, i32]` counted
+// through the Option a lookup answers, `for (word, count) in m` iterating
+// the map's pairs, and the std's stable sort ordering by that law, most
+// counts first — with `iter.take` cutting the top three off the ranked
+// list for print.
 import "std/iter";
+import "std/sort";
 
 struct Word {
   text: string,
@@ -14,10 +16,10 @@ struct Word {
 
 impl Cmp for Word {
   fn cmp(self, other: Word) -> i32 {
-    // The natural order: a < b when a's count is smaller (a.cmp(b) < 0).
-    // The sort below brings the biggest counts to the front. Equal counts
-    // compare as neither-before, and the insert scan leaves them in
-    // arrival order — the stability the printed ranking relies on.
+    // The natural order: a < b when a's count is smaller (a.cmp(b) < 0) —
+    // the same sign `<` reads and the sort below consumes. Equal counts
+    // compare as 0, and the stable merge leaves them in input order — the
+    // arrival order the printed ranking relies on.
     return self.count - other.count;
   }
 }
@@ -54,26 +56,18 @@ fn main() -> i32 {
     words.push(Word { text: word, count: count });
   }
 
-  let mut a: Array[Word] = Array.new();
-  for w in words {
-    let mut slot = a.len();
-    a.push(w);
-    while slot > 0 {
-      let before = a[slot - 1];
-      if before < w {
-        a[slot] = before;
-        a[slot - 1] = w;
-        slot -= 1;
-      } else {
-        slot = 0;
-      }
-    }
-  }
+  // One stable sort, most counts first: `b.cmp(a)` flips the Cmp impl's
+  // sign, and the merge keeps equal counts in input order — the same
+  // arrival-order ranking a hand-rolled insertion scan gives, at
+  // O(n log n) comparisons instead of O(n^2).
+  let ranked = sort.byCmp(words, fn(a: Word, b: Word) -> i32 {
+    b.cmp(a)
+  });
 
   // The podium: iter.take cuts the top three off the ranked list, and
   // the indexed for numbers them as they print.
-  for i, w in iter.take(a, 3) {
+  for i, w in iter.take(ranked, 3) {
     println("#${i + 1} ${w.text} × ${w.count}");
   }
-  a[0].count - 3
+  ranked[0].count - 3
 }

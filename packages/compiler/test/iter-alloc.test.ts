@@ -8,9 +8,9 @@ import type { IrModule } from "../src/ir.js";
  * a Map's flat `(k, v)` pattern allocates NOTHING — the loop walks the
  * string's own bytes or the table's own slots, so the pay-for-what-you-use
  * rule holds for the most common loops. The whole-pair `for kv in m` form
- * used to be the one honest exception — the loop variable was a heap tuple,
- * one allocation per iteration — but escape promotion dissolves the pair
- * into frame slots when it never escapes the body, so today every
+ * is the pinned honest exception — the loop variable is a heap tuple,
+ * one allocation per iteration — unless escape promotion dissolves the pair
+ * into frame slots when it never escapes the body, so every
  * iteration-only form allocates nothing, and the pinned exception is the
  * ESCAPING one: a body that hands the pair on (an array push) keeps
  * exactly the one heap tuple per iteration.

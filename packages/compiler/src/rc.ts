@@ -441,8 +441,8 @@ function instrBorrowsOnly(instr: IrInstr, local: number): boolean {
 }
 
 /**
- * Every instruction in the tree, in walk order. Used to count local mentions
- * before the walk so the pass knows when a temp's last reference has passed
+ * Every instruction in the tree, in walk order. The pass counts local mentions
+ * before the walk so it knows when a temp's last reference has passed
  * (the order only changes which mentions retire first, never the totals).
  */
 function collectInstrs(list: IrInstr[]): IrInstr[] {
@@ -577,7 +577,7 @@ class RcInserter {
   /**
    * The ownership frames completed so far, in creation order (outermost
    * first), each entry the frame's home-slot list in initialization order —
-   * the unwind build's landing-pad facts (item 129): `processFn` hands the
+   * the unwind build's landing-pad facts: `processFn` hands the
    * list to `fn.unwindFrames`, and the pad's drop walk replays it reversed
    * (innermost frame first, reverse-init order per frame), the exact shape
    * the natural scope-end walks use. Always recorded: the lists are
@@ -609,7 +609,7 @@ class RcInserter {
     this.module = module;
     this.fn = fn;
     this.rcTimingObservable = rcTimingObservable;
-    // The unwind build's pad content (item 129) counts its mentions too: a
+    // The unwind build's pad content counts its mentions too: a
     // defer capture's natural replay and the pad's guarded replay both read
     // it, so the last-use moves and dead-temp decisions judge real totals —
     // the body walk sees the pad's un-retired mentions and stays
@@ -834,7 +834,7 @@ class RcInserter {
           // An argument-evaluation call is harmless when it leaves both locals
           // untouched (an interpolated-string key evaluates calls between the
           // receiver read and the set). Writing the receiver local, consuming
-          // it, or touching the temp means the rewrite is no longer valid.
+          // it, or touching the temp invalidates the rewrite.
           if (instrMentions(instr, recvTmp)) return -1;
           if (instr.dst === recvSrc) return -1;
           if (instr.args.some((arg, idx) => !(instr.borrowRecv === true && idx === 0) && arg === recvSrc)) {
@@ -1041,7 +1041,7 @@ class RcInserter {
     const dups: { index: number; temp: number; src: number }[] = [];
     const ownedTemps: number[] = [];
     // Per heap argument, last to first, so each validation window is the
-    // stretch between this operand's origin and the previously found one.
+    // stretch between this operand's origin and the one found before it.
     for (let a = instr.args.length - 1; a >= 0; a--) {
       const temp = instr.args[a]!;
       if (!this.isHeapSlot(temp)) continue; // scalars ride along unmarked
@@ -1099,7 +1099,7 @@ class RcInserter {
     if (new Set(ownedTemps).size !== ownedTemps.length) return undefined;
     // Rewrite: swap every dup'd operand for its source and remove the dup,
     // keep the owned operands as arguments, and retire each removed dup's
-    // temp from the slot bookkeeping (it no longer exists in the emitted
+    // temp from the slot bookkeeping (it is absent from the emitted
     // list, so its frame-end drop must vanish).
     const dupIndices = new Set(dups.map((d) => d.index));
     const srcByTemp = new Map(dups.map((d) => [d.temp, d.src] as const));
@@ -1149,7 +1149,7 @@ class RcInserter {
     this.unwindFrames.push([...this.frames[0]!.slots]);
     // The pad walk runs with recording frozen (see popFrameRecording).
     this.recordingFrames = false;
-    // The unwind build's pad content (item 129): the guarded defer replays
+    // The unwind build's pad content: the guarded defer replays
     // process as a second body over a fresh root frame whose every heap
     // slot enters `maybe` — the pad runs at an arbitrary trap point, where
     // each slot is owned-or-already-zero. The reads dup like the natural

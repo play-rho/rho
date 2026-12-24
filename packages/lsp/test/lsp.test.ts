@@ -548,10 +548,8 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     // structured fields the compiler attaches, mapped by diagnosticToLsp.
     const h = createHarness();
     const uri = "file:///workspace/noted.rho";
-    // (The parser-refusal sample was the trait default body's footer until
-    // the trait system made that shape the language; the reserved word's
-    // pin carries the same help field now. The word rode 'await' until the
-    // async wave made it a keyword — 'derive' still refuses with the pin.)
+    // The reserved word's pin carries a help field: 'derive' still refuses
+    // with the named fix ('await' is a keyword).
     const source = 'fn main() -> i32 { let derive = 1; let x: i32 = "s"; 0 }';
     h.notify("textDocument/didOpen", {
       textDocument: { uri, languageId: "rho", version: 1, text: source },
@@ -4808,8 +4806,8 @@ describe("LSP extern declarations", () => {
 
   it("publishes the checker's boundary diagnostics for a non-boundary extern parameter", () => {
     const h = createHarness();
-    // Re-recorded for item 87's widened extern parameter side (the export
-    // boundary's set, item 79's collection boundary kinds in the shared
+    // The widened extern parameter side (the export
+    // boundary's set, the collection boundary kinds in the shared
     // table): a Map parameter crosses clean now, so the refusal case here
     // is a Result parameter — it still has no receiving mapping on the
     // extern side, and the diagnostic keeps spanning the parameter name.

@@ -295,7 +295,7 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       },
     });
   }
-  // The handle face's one-release door (item 81), present exactly when the
+  // The handle face's one-release door, present exactly when the
   // face is: `rho_release(ptr)` is the handle surface's name for the same
   // drop `rho_abi_free` serves — one call, exactly once, the host class's
   // `dispose()` / `[Symbol.dispose]()` / finalizer's spelling. The body is
@@ -486,7 +486,7 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
     // parameters are user declarations, so each carries its identifier. A
     // trailing default rides its folded constant value (ABI v4): the
     // generated glue fills an omitted JS argument with it.
-    // The handle face's receiver (item 81): parameter 0 spells the HANDLE
+    // The handle face's receiver: parameter 0 spells the HANDLE
     // kind — the live pointer the host class holds, forwarded never built —
     // wrapping the struct shape the value face spells.
     const handleSelf = boundary.handleSelf === true;

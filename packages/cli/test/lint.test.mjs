@@ -1,7 +1,7 @@
 /**
  * Black-box tests of `rho lint`: the W02xx set as a first-class command.
  * Each run starts the built CLI as a new process, exactly the way a user
- * does, in a scratch directory. The laws under test (todo 43's acceptance
+ * does, in a scratch directory. The laws under test
  * among them):
  *
  * - `rho lint --fix` on a manual index loop rewrites it to a `for` loop
@@ -120,14 +120,14 @@ describe("rho lint --fix rewrites the manual index loop", () => {
   });
 });
 
-describe("rho lint --fix keeps a fixed file really compiling (todo 43)", () => {
-  // The std sweep of 2026-12-20 left five std/tests files broken on disk
-  // while `--fix` reported them fixed: the recheck compiled the PRE-fix
-  // in-memory source for the program shapes (a fn main file is its own
-  // root), so a rewrite's errors never surfaced. The pins here run the
-  // exact shape end-to-end — a program-shaped file of parenthesized-cast
-  // findings, the shape whose fixes used to eat the closing paren and whose
-  // recheck used to bless the break.
+describe("rho lint --fix keeps a fixed file really compiling", () => {
+  // The law: `--fix` must recheck the POST-fix text. The original bug —
+  // the recheck compiled the PRE-fix in-memory source for the program
+  // shapes (a fn main file is its own root), so a rewrite's errors never
+  // surfaced. The pins here run the exact shape end-to-end — a
+  // program-shaped file of parenthesized-cast findings, the shape whose
+  // fixes must keep the closing paren and whose recheck must compile the
+  // fixed text.
   const PROGRAM_CASTS = [
     "// fixture: parenthesized widening casts in a fn main file.",
     "fn take(v: i64) -> i64 {",

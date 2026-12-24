@@ -321,6 +321,11 @@ rho run
 # hello, world
 ```
 
+`rho init --lib sample` scaffolds a library project the same way — the public
+module, its std/test suite and the npm dev scripts, with `rho build --lib`
+writing the publishable artifact set; the authoring guide is
+[docs/libraries.md](docs/libraries.md).
+
 `rho run` exits with the status `main()` returned, truncated to 0..255 like
 any POSIX process — unless the run leaked: a program whose objects are still
 alive when `main` returns fails with exit 1 and a report naming each leaked

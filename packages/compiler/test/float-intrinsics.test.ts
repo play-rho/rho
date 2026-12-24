@@ -692,7 +692,7 @@ describe("float classification: isNaN / isInfinite / isFinite / isNormal", () =>
     rejects(`fn main() -> i32 { let x = 1.5f32; return x.isFinite(1.0f32); }`, "expects 0 argument");
   });
 
-  it("the legacy is_finite / is_normal spellings no longer resolve", () => {
+  it("the legacy is_finite / is_normal spellings do not resolve", () => {
     // The rename is complete: the dispatch answers isFinite / isNormal only.
     rejects(`fn main() -> i32 { let x = 1.5; return x.is_finite() as i32; }`, "has no method 'is_finite'");
     rejects(`fn main() -> i32 { let x = 1.5; return x.is_normal() as i32; }`, "has no method 'is_normal'");
