@@ -28,6 +28,13 @@
  * shape so `rho fmt` round-trips it byte for byte.
  */
 
+// Future direction: automatic rho -> JS/TS host binding. A rho module would
+// import a JS/TS host explicitly (for example `import "./host.ts";`), and the
+// CLI/build layer would lower that import to generated extern declarations and
+// host-module wiring. The compiler core keeps consuming ordinary extern
+// declarations; TypeScript-aware generation stays in tooling such as this
+// declaration generator. Nothing in this file performs that lowering today.
+
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import ts from "typescript";
