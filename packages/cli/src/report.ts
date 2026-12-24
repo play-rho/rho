@@ -11,7 +11,10 @@
  * module only formats and diff-folds them.
  */
 
-import { EmitReport, moduleAtOffset, ProjectModuleInfo } from "@play-rho/compiler";
+// The module/offset map rides the compiler's light host face: a report
+// renders without loading the compile pipeline.
+import { moduleAtOffset } from "@play-rho/compiler/host";
+import type { EmitReport, ProjectModuleInfo } from "@play-rho/compiler";
 
 /** The lines a comparison parses out of a previous build report. */
 function parseReportSizes(text: string): Map<string, number> {

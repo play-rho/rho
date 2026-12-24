@@ -3,7 +3,8 @@
  * scope, counted by the suite instead of by hand.
  *
  * The vocabulary is narrow and mechanical — `item <number>` citations of
- * the working list, work-lane branch spellings (`lane-…`), and TODO/FIXME
+ * the working list (any capitalization — the citation escapes no scanner
+ * by shouting), work-lane branch spellings (`lane-…`), and TODO/FIXME
  * notes-to-self — and none of it may appear in a source comment, a test or
  * a document. The lawful exceptions are pinned exactly:
  *  - `lane-` bans the work-lane spelling only. The SIMD lane's own
@@ -67,7 +68,7 @@ const LAWFUL_LANE_WORDS = new Set([
 ]);
 
 const PATTERNS = [
-  ["item citation", /\bitem\s+[0-9]+\b/g],
+  ["item citation", /\bitem\s+[0-9]+\b/gi],
   ["work lane", /(?<![A-Za-z])lane-[a-z]+/g],
   ["TODO", /\bTODO\b/g],
   ["FIXME", /\bFIXME\b/g],
@@ -149,9 +150,11 @@ describe("the cleanup pass's census", () => {
   it("the census sees its own patterns (a red line proves the scanner works)", () => {
     // The scanner, run against a string carrying every banned form, must
     // answer one hit per pattern — the guard cannot sleep through its own
-    // vocabulary.
+    // vocabulary. The item citation is caught shouting as well as spelled
+    // plainly: capitalization is not an escape.
     const sample = "// item 124's lane-sweep lane; TODO the rest; FIXME nothing";
-    const lines = sample.split("\n");
+    const shouting = "the ITEM 128 seam rides a lower-case item 42 cite";
+    const lines = [sample, shouting];
     const hits = [];
     for (const line of lines) {
       for (const [label, re] of PATTERNS) {
@@ -159,7 +162,13 @@ describe("the cleanup pass's census", () => {
         if (re.test(line)) hits.push(label);
       }
     }
-    assert.deepEqual(hits, ["item citation", "work lane", "TODO", "FIXME"]);
+    assert.deepEqual(hits, [
+      "item citation",
+      "work lane",
+      "TODO",
+      "FIXME",
+      "item citation",
+    ]);
     // And the lawful lane compounds stay lawful.
     for (const lawful of LAWFUL_LANE_WORDS) {
       const m = /(?<![A-Za-z])lane-[a-z]+/.exec(`the ${lawful} op`);

@@ -225,6 +225,37 @@ describe("route resolution", () => {
       assert.equal(resolved.readonly, true);
     }));
 
+  it("a store link inside the node_modules tree stays registry material, not workspace", () =>
+    inScratch((dir) => {
+      // A pnpm-style layout: the package's bits sit in a store that is still
+      // under node_modules, and the visible name is a symlink to them. The
+      // link escapes the NAME but not the TREE, so the bits are installed
+      // material — registry origin, readonly — not an authored workspace
+      // package.
+      put(dir, "node_modules/.store/words/rho.toml", '[package]\nname = "words"\nversion = "1.0.0"\n');
+      put(dir, "node_modules/.store/words/src/case.rho", "pub fn shout(s: string) -> string { s }\n");
+      symlinkSync(join(dir, "node_modules", ".store", "words"), join(dir, "node_modules", "words"), "dir");
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "words",
+        route: "words",
+        kind: "registry",
+        spelling: "package",
+        packageName: "words",
+        version: "^1.0.0",
+      });
+      assert.equal(resolved.origin, "registry");
+      assert.equal(resolved.readonly, true);
+      // The root is the spelling the install laid out; the canonical root
+      // stays inside node_modules — the fact the origin law reads. (The
+      // scratch's own prefix may itself be a symlink; the expectation goes
+      // through the filesystem the same way the resolver's does.)
+      const storeReal = realpathSync(join(dir, "node_modules", ".store", "words")).split("\\").join("/");
+      assert.equal(resolved.root, `${dir.split("\\").join("/")}/node_modules/words`);
+      assert.equal(resolved.canonicalRoot, storeReal);
+      assert.equal(resolved.source, "src");
+    }));
+
   it("a path dependency resolves in place as file origin, authored and writable", () =>
     inScratch((dir) => {
       put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
@@ -411,6 +442,98 @@ describe("the publication projection", () => {
     });
     assert.deepEqual(fields.dependencies, { "@play-rho/std": "^0.1.0" });
   });
+
+  it("refuses at the first disagreeing pair when three routes map to one package", () => {
+    // The walk records each identity once; the third route is never seen —
+    // the refusal names the first two routes and their two ranges.
+    assert.throws(
+      () =>
+        publicationProjection({
+          name: "app",
+          version: "0.1.0",
+          source: "src",
+          manifestDir: "/proj",
+          dependencies: [
+            { key: "a", route: "a", kind: "registry", spelling: "package", packageName: "pkg", version: "^1.0.0" },
+            { key: "b", route: "b", kind: "registry", spelling: "package", packageName: "pkg", version: "^1.1.0" },
+            { key: "c", route: "c", kind: "registry", spelling: "package", packageName: "pkg", version: "^1.2.0" },
+          ],
+        }),
+      (err) =>
+        err instanceof ManifestError &&
+        err.message.includes("routes 'a' and 'b' all map to the package 'pkg'") &&
+        err.message.includes("'^1.0.0' and '^1.1.0'"),
+    );
+  });
+
+  it("a vendored target's identity is its rho.toml name — one an installed package also claims refuses", () =>
+    inScratch((dir) => {
+      // The vendored directory publishes under the name its rho.toml
+      // spells, and a registry dependency already maps that name: two
+      // origins, one identity, ranges a semver and a file: — the conflict
+      // law sees it exactly as it sees two disagreeing semver ranges.
+      put(dir, "vendor/geom/rho.toml", '[package]\nname = "words"\nversion = "1.0.0"\n');
+      assert.throws(
+        () =>
+          publicationProjection({
+            name: "app",
+            version: "0.1.0",
+            source: "src",
+            manifestDir: dir,
+            dependencies: [
+              { key: "words", route: "words", kind: "registry", spelling: "package", packageName: "words", version: "^4.0.0" },
+              { key: "geom", route: "geom", kind: "path", spelling: "path", path: "vendor/geom", root: join(dir, "vendor", "geom") },
+            ],
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("routes 'words' and 'geom' all map to the package 'words'") &&
+          err.message.includes("'^4.0.0' and 'file:vendor/geom'"),
+      );
+    }));
+
+  it("two vendored targets publishing under one rho.toml identity refuse, the conflict in file form", () =>
+    inScratch((dir) => {
+      put(dir, "vendor/one/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\n');
+      put(dir, "vendor/two/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\n');
+      assert.throws(
+        () =>
+          publicationProjection({
+            name: "app",
+            version: "0.1.0",
+            source: "src",
+            manifestDir: dir,
+            dependencies: [
+              { key: "one", route: "one", kind: "path", spelling: "path", path: "vendor/one", root: join(dir, "vendor", "one") },
+              { key: "two", route: "two", kind: "path", spelling: "path", path: "vendor/two", root: join(dir, "vendor", "two") },
+            ],
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("routes 'one' and 'two' all map to the package 'geom'") &&
+          err.message.includes("'file:vendor/one' and 'file:vendor/two'"),
+      );
+    }));
+
+  it("a vendored target publishes under its rho.toml name, or its route when it carries no manifest", () =>
+    inScratch((dir) => {
+      put(dir, "vendor/kit/rho.toml", '[package]\nname = "geometry-kit"\nversion = "1.0.0"\n');
+      put(dir, "vendor/plain/unit.rho", "pub fn one() -> i32 { 1 }\n");
+      const { fields } = publicationProjection({
+        name: "app",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [
+          { key: "kit", route: "kit", kind: "path", spelling: "path", path: "vendor/kit", root: join(dir, "vendor", "kit") },
+          { key: "plain", route: "plain", kind: "path", spelling: "path", path: "vendor/plain", root: join(dir, "vendor", "plain") },
+        ],
+      });
+      // The npm identity a consumer installs is the vendored package's own
+      // rho.toml name; without a manifest the files are their own
+      // declaration and the route stands in.
+      assert.deepEqual(fields.dependencies, { "geometry-kit": "file:vendor/kit", plain: "file:vendor/plain" });
+    }));
 
   it("refuses a path target outside the package, and names a vendored package by its rho.toml name", () =>
     inScratch((dir) => {

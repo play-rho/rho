@@ -5,9 +5,14 @@
  * source tree, the vendored path target, README and LICENSE — and never
  * reads a package.json beside rho.toml. `rho sync` materializes the same
  * projection as the generated cache a local package manager needs; --check
- * reports drift; an authored package.json refuses without --force. One
- * package, one identity: several routes mapping to one package agree on
- * their ranges or the projection refuses.
+ * reports drift — a materialized copy edited by hand is drift, not
+ * authority — and one projection makes two artifacts: the materialized copy
+ * and the staging projection are byte-identical. An authored package.json
+ * refuses without --force. A path dependency that climbs out of the package
+ * refuses at the pack flow, and the staged projection installs from its
+ * tarball: a vendored target ships inside the package and resolves in an
+ * isolated consumer. One package, one identity: several routes mapping to
+ * one package agree on their ranges or the projection refuses.
  */
 
 import { describe, it } from "node:test";
@@ -141,6 +146,18 @@ describe("rho pack — the publication projection", () => {
       const doc = JSON.parse(readFileSync(join(project, "target", "pack", "package.json"), "utf8"));
       assert.deepEqual(doc.dependencies, { "@play-rho/std": "^0.1.0" });
     }));
+
+  it("a path dependency climbing out of the package refuses at the pack flow", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      writeProject(project, [], ['geom = "../outside"']);
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      // The escaping-paths law fires where the manifest parses, before any
+      // staging exists: nothing was written.
+      assert.equal(pack.stderr, "error: rho.toml: dependency 'geom' '../outside' must not climb out of the project with '..'\n");
+      assert.equal(existsSync(join(project, "target", "pack")), false, "no staging for a refused projection");
+    }));
 });
 
 describe("rho sync — the generated install projection", () => {
@@ -199,5 +216,128 @@ describe("rho sync — the generated install projection", () => {
       // The authored file stands untouched.
       const authored = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
       assert.deepEqual(authored.scripts, { test: "rho test" });
+    }));
+
+  it("a materialized copy edited by hand is drift: --check names it, --force rewrites it from rho.toml", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      writeProject(project);
+      assert.equal(rhoIn(project, "sync").status, 0);
+
+      // The hand edit: one field changed under the materialized copy — not
+      // rho.toml. The check must see the copy, not the manifest, as the
+      // drifted side.
+      put(
+        project,
+        "package.json",
+        readFileSync(join(project, "package.json"), "utf8").replace(
+          '"description": "an ordinary rho package"',
+          '"description": "hand-edited, carries no authority"',
+        ),
+      );
+      const check = rhoIn(project, "sync", "--check");
+      assert.equal(check.status, 1);
+      assert.equal(
+        check.stderr,
+        "error: package.json has drifted from rho.toml's publication projection — rerun 'rho sync' to rewrite it from rho.toml (the projection is generated, never authored)\n",
+      );
+
+      const forced = rhoIn(project, "sync", "--force");
+      assert.equal(forced.status, 0, forced.stderr);
+      // The rewrite came from rho.toml: the hand-edited line is gone and the
+      // check is green again.
+      assert.match(readFileSync(join(project, "package.json"), "utf8"), /an ordinary rho package/);
+      assert.equal(rhoIn(project, "sync", "--check").status, 0);
+    }));
+
+  it("one projection, two artifacts: the materialized copy is byte-identical to the staging projection", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      writeProject(project);
+      assert.equal(rhoIn(project, "sync").status, 0);
+      assert.equal(rhoIn(project, "pack").status, 0);
+      // Both artifacts are the same document bytes: `rho sync`'s generated
+      // cache and `rho pack`'s staging projection. Neither reads the other —
+      // each is rho.toml's projection alone, which is why they agree.
+      const materialized = readFileSync(join(project, "package.json"));
+      const staged = readFileSync(join(project, "target", "pack", "package.json"));
+      assert.equal(Buffer.compare(materialized, staged), 0, "the two artifacts are one projection");
+    }));
+});
+
+/**
+ * The staged projection under a real package manager: `npm pack` inside the
+ * staging tree produces the tarball npm would publish, and an isolated
+ * consumer installing it gets the package's rho.toml beside its sources —
+ * which is what routes the vendored target: the dependency ships inside the
+ * package (`file:vendor/geom`), extracts with the install, and the
+ * consumer's run resolves it through the installed package's own table.
+ */
+describe("the staged projection installs from its tarball", () => {
+  /** npm's environment for a run under the test's scratch dir (hermetic cache, as deps.test.mjs). */
+  function npmEnv(scratch) {
+    return { ...process.env, npm_config_cache: join(scratch, "npm-cache") };
+  }
+
+  it("npm pack in staging ships the vendored target, and the consumer's run resolves it transitively", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(project, { recursive: true });
+      put(
+        project,
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.2.0"',
+          'description = "an ordinary rho package"',
+          'license = "MIT"',
+          "",
+          "[dependencies]",
+          'geom = "vendor/geom"',
+          "",
+          "",
+        ].join("\n"),
+      );
+      put(project, "src/lib.rho", 'import "geom/vec";\n\npub fn answer() -> i32 { return vec.three(); }\n');
+      put(project, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\nsource = "."\n');
+      put(project, "vendor/geom/vec.rho", "pub fn three() -> i32 { return 3; }\n");
+      put(project, "README.md", "# app\n");
+
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+
+      const consumer = join(dir, "consumer");
+      mkdirSync(join(consumer, "src"), { recursive: true });
+      put(consumer, "package.json", JSON.stringify({ name: "consumer", private: true }, null, 2) + "\n");
+      put(
+        consumer,
+        "rho.toml",
+        ['[package]', 'name = "consumer"', 'version = "0.1.0"', "", "[dependencies]", 'app = { npm = "^0.2.0" }', "", ""].join("\n"),
+      );
+      put(consumer, "src/main.rho", 'import "app/lib";\n\nfn main() -> i32 { println(lib.answer()); 0 }\n');
+
+      const packed = spawnSync("npm", ["pack", "--pack-destination", dir], {
+        cwd: join(project, "target", "pack"),
+        encoding: "utf8",
+        env: npmEnv(dir),
+      });
+      assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
+      const tarball = join(dir, "app-0.2.0.tgz");
+      assert.equal(existsSync(tarball), true, "npm packed the staged projection");
+
+      const installed = spawnSync(
+        "npm",
+        ["install", "--no-save", "--no-audit", "--no-fund", "--loglevel=error", tarball],
+        { cwd: consumer, encoding: "utf8", env: npmEnv(dir) },
+      );
+      assert.equal(installed.status, 0, `npm install failed: ${installed.stderr}`);
+      // The manifest traveled with the sources — the piece that routes the
+      // vendored target through the installed package's own table.
+      assert.equal(existsSync(join(consumer, "node_modules", "app", "rho.toml")), true);
+
+      const run = rhoIn(consumer, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "3\n");
     }));
 });
