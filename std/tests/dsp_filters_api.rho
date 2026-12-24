@@ -132,7 +132,7 @@ fn main() -> i32 {
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
-      let y = dsp.biquadApply(f, x);
+      let y = f.apply(x);
       // A sine at the notch's center dies: the SETTLED tail's amplitude
       // sits far under the input's 0.5 (the -40 dB the Q=8 notch
       // answers there).
@@ -145,7 +145,7 @@ fn main() -> i32 {
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
-      let y = dsp.biquadApply(f, x);
+      let y = f.apply(x);
       // The all-pass keeps every magnitude: the settled tail's amplitude
       // is the input's own (the phase moved, the level did not).
       test.approx(s, "allpass keeps the level", 0.5, tailPeakOf(y, 480), 64, 0.0001);
@@ -157,7 +157,7 @@ fn main() -> i32 {
     },
     Result.Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.25);
-      let y = dsp.biquadApply(f, x);
+      let y = f.apply(x);
       // A +12 dB peak at the center lifts the sine's tail amplitude by
       // 4x (the dB law 10^(12/20) ~= 3.98, the tail settled within the
       // 2% the start-up walk leaves).
@@ -180,7 +180,7 @@ fn main() -> i32 {
     },
     Result.Ok(f) => {
       let x = sine(960, 50.0, 48000.0, 0.4);
-      let y = dsp.biquadApply(f, x);
+      let y = f.apply(x);
       test.approx(
         s,
         "lowshelf holds the low band",
@@ -197,7 +197,7 @@ fn main() -> i32 {
     },
     Result.Ok(f) => {
       let x = sine(960, 12000.0, 48000.0, 0.4);
-      let y = dsp.biquadApply(f, x);
+      let y = f.apply(x);
       test.approx(
         s,
         "highshelf holds the high band",
@@ -319,7 +319,7 @@ fn main() -> i32 {
     Result.Err(_) => {
       test.isTrue(s, "stft forward refused", false);
     },
-    Result.Ok(spec) => match dsp.stftInverse(spec, 32, 8, x.len()) {
+    Result.Ok(spec) => match spec.inverse(32, 8, x.len()) {
       Result.Err(_) => {
         test.isTrue(s, "stft inverse refused", false);
       },
@@ -360,7 +360,7 @@ fn main() -> i32 {
     Result.Err(_) => {
       test.isTrue(s, "stft stub refused", false);
     },
-    Result.Ok(spec) => match dsp.stftInverse(spec, 32, 8, 31) {
+    Result.Ok(spec) => match spec.inverse(32, 8, 31) {
       Result.Err(_) => {
         test.isTrue(s, "stft stub inverse refused", false);
       },
@@ -407,7 +407,7 @@ fn main() -> i32 {
       test.isTrue(s, "stft ok refused", false);
     },
     Result.Ok(spec) => {
-      match dsp.stftInverse(spec, 16, 8, 256) {
+      match spec.inverse(16, 8, 256) {
         Result.Err(_) => {
           test.isTrue(s, "stft inverse refuses a window mismatch", true);
         },
@@ -415,7 +415,7 @@ fn main() -> i32 {
           test.isTrue(s, "stft inverse accepted a window mismatch", false);
         },
       }
-      match dsp.stftInverse(spec, 32, 8, 0) {
+      match spec.inverse(32, 8, 0) {
         Result.Err(_) => {
           test.isTrue(s, "stft inverse refuses outLen 0", true);
         },

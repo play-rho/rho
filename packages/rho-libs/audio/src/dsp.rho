@@ -7,7 +7,8 @@
 /// struct, no interleaving — and the FFTs transform the caller's arrays IN
 /// PLACE: the arguments come back holding the spectrum. A caller that needs
 /// the signal preserved passes copies (analysis helpers below never mutate:
-/// magnitude, hann, convolve and biquadApply allocate fresh outputs).
+/// magnitude, hann, convolve and the biquad's `apply` allocate fresh
+/// outputs).
 ///
 /// THE SIZE LAW. fft/ifft are the iterative radix-2 Cooley-Tukey: the
 /// length must be a power of two (1 counts, as 2^0). A length that is not,
@@ -42,7 +43,7 @@
 /// coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -
 /// a2*y[n-2] with a0 divided out (a0 == 1 always). lowPass/highPass are the
 /// RBJ audio-EQ-cookbook shapes at q: cutoff strictly inside (0, Fs/2) and
-/// a positive q, anything else a `DspErr`. biquadApply runs direct form I
+/// a positive q, anything else a `DspErr`. `apply` runs direct form I
 /// with zero initial state over a fresh output.
 ///
 /// Deterministic behavior: every function is a pure function of its input
@@ -443,24 +444,27 @@ pub fn highPass(sampleRate: f64, cutoffHz: f64, q: f64) -> Result[Biquad, DspErr
   biquadCoeffs(sampleRate, cutoffHz, q, true)
 }
 
-/// Apply a biquad in direct form I with zero initial state, writing to a
-/// fresh output (the input is never touched).
-pub fn biquadApply(f: Biquad, x: Array[f64]) -> Array[f64] {
-  let mut out: Array[f64] = Array.new();
-  let mut x1 = 0.0;
-  let mut x2 = 0.0;
-  let mut y1 = 0.0;
-  let mut y2 = 0.0;
-  for i in 0..x.len() {
-    let x0 = x[i];
-    let y0 = f.b0 * x0 + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2;
-    out.push(y0);
-    x2 = x1;
-    x1 = x0;
-    y2 = y1;
-    y1 = y0;
+/// The filter's method surface: the difference equation over a signal.
+impl Biquad {
+  /// Apply the biquad in direct form I with zero initial state, writing to
+  /// a fresh output (the input is never touched).
+  pub fn apply(self, x: Array[f64]) -> Array[f64] {
+    let mut out: Array[f64] = Array.new();
+    let mut x1 = 0.0;
+    let mut x2 = 0.0;
+    let mut y1 = 0.0;
+    let mut y2 = 0.0;
+    for i in 0..x.len() {
+      let x0 = x[i];
+      let y0 = self.b0 * x0 + self.b1 * x1 + self.b2 * x2 - self.a1 * y1 - self.a2 * y2;
+      out.push(y0);
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = y0;
+    }
+    out
   }
-  out
 }
 
 // ------------------------------------------------- the RBJ family --
@@ -682,7 +686,7 @@ pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
 /// One short-time Fourier analysis: `frames` columns of `bins` complex
 /// bins each, frame-major in two flat arrays — frame f's bin k real part
 /// at `re[f * bins + k]`, imaginary at `im[f * bins + k]`. `stftForward`
-/// produces one; `stftInverse` consumes one.
+/// produces one; the analysis's `inverse` consumes one.
 pub struct Stft {
   frames: i32,
   bins: i32,
@@ -696,7 +700,7 @@ pub struct Stft {
 /// Hann window (`hann`'s own) and transformed (`fft`'s law: `win` a power
 /// of two, `bins == win`). The answer's frames count
 /// `1 + (x.len() - win) / hop` for a signal at least `win` long, 0
-/// otherwise (an empty analysis — `stftInverse` of it answers the zeros
+/// otherwise (an empty analysis — `inverse` of it answers the zeros
 /// its out length names). `hop` must sit in 1..=win or the analysis
 /// refuses; the other laws are the fft's. The input is never touched.
 pub fn stftForward(x: Array[f64], win: i32, hop: i32) -> Result[Stft, DspErr] {
@@ -736,68 +740,73 @@ pub fn stftForward(x: Array[f64], win: i32, hop: i32) -> Result[Stft, DspErr] {
   Result.Ok(out)
 }
 
-/// The inverse: weighted overlap-add — each frame through `ifft`,
-/// multiplied by the window a second time, accumulated at its own `hop`
-/// offset, and the whole sum divided by the accumulated squared-window
-/// (the synthesis the analysis pairs with, so a Hann analysis at hop at
-/// most win/2 reconstructs its input: `stftInverse(stftForward(x, win,
-/// hop), win, hop, x.len())` answers x within the f64 rounding the
-/// transforms carry, the driver pins 1e-9 relative). Where the window
-/// energy is exactly zero — the first sample at hop a whole window, the
-/// tails no frame covers — the answer is 0.0. The laws: `bins == win`,
-/// `win` a power of two, `hop` in 1..=win, `outLen` at least 1, the
-/// arrays carrying exactly `frames * bins` values each; anything else is
-/// a `DspErr`.
-pub fn stftInverse(s: Stft, win: i32, hop: i32, outLen: i32) -> Result[Array[f64], DspErr] {
-  if !isPow2(win) {
-    return failF("window length must be a power of two");
-  }
-  if hop < 1 || hop > win {
-    return failF("hop must sit in 1..=win");
-  }
-  if s.bins != win || s.frames < 0 || s.re.len() != s.frames * win || s.im.len() != s.frames * win {
-    return failF("the analysis does not carry frames * bins values");
-  }
-  if outLen < 1 {
-    return failF("out length must be at least 1");
-  }
-  let window = hann(win);
-  let mut acc: Array[f64] = Array.new();
-  let mut energy: Array[f64] = Array.new();
-  let mut i = 0;
-  while i < outLen {
-    acc.push(0.0);
-    energy.push(0.0);
-    i += 1;
-  }
-  let mut f = 0;
-  while f < s.frames {
-    let mut re: Array[f64] = Array.new();
-    let mut im: Array[f64] = Array.new();
-    let mut k = 0;
-    while k < win {
-      re.push(s.re[f * win + k]);
-      im.push(s.im[f * win + k]);
-      k += 1;
+/// The analysis's method surface: the weighted overlap-add synthesis the
+/// forward transform pairs with.
+impl Stft {
+  /// The inverse: weighted overlap-add — each frame through `ifft`,
+  /// multiplied by the window a second time, accumulated at its own `hop`
+  /// offset, and the whole sum divided by the accumulated squared-window
+  /// (the synthesis the analysis pairs with, so a Hann analysis at hop at
+  /// most win/2 reconstructs its input: `stftForward(x, win, hop)` consumed
+  /// at the same `win`/`hop` as `spec.inverse(win, hop, x.len())` answers x
+  /// within the f64 rounding the transforms carry, the driver pins 1e-9
+  /// relative). Where the window energy is exactly zero — the first sample
+  /// at hop a whole window, the tails no frame covers — the answer is 0.0.
+  /// The laws: `bins == win`, `win` a power of two, `hop` in 1..=win,
+  /// `outLen` at least 1, the arrays carrying exactly `frames * bins`
+  /// values each; anything else is a `DspErr`.
+  pub fn inverse(self, win: i32, hop: i32, outLen: i32) -> Result[Array[f64], DspErr] {
+    if !isPow2(win) {
+      return failF("window length must be a power of two");
     }
-    ifft(re, im)?;
-    let at = f * hop;
-    let mut k2 = 0;
-    while k2 < win {
-      if at + k2 < outLen {
-        acc.set(at + k2, acc[at + k2] + re[k2] * window[k2]);
-        energy.set(at + k2, energy[at + k2] + window[k2] * window[k2]);
+    if hop < 1 || hop > win {
+      return failF("hop must sit in 1..=win");
+    }
+    if self.bins != win || self.frames < 0 || self.re.len() != self.frames * win ||
+      self.im.len() != self.frames * win {
+      return failF("the analysis does not carry frames * bins values");
+    }
+    if outLen < 1 {
+      return failF("out length must be at least 1");
+    }
+    let window = hann(win);
+    let mut acc: Array[f64] = Array.new();
+    let mut energy: Array[f64] = Array.new();
+    let mut i = 0;
+    while i < outLen {
+      acc.push(0.0);
+      energy.push(0.0);
+      i += 1;
+    }
+    let mut f = 0;
+    while f < self.frames {
+      let mut re: Array[f64] = Array.new();
+      let mut im: Array[f64] = Array.new();
+      let mut k = 0;
+      while k < win {
+        re.push(self.re[f * win + k]);
+        im.push(self.im[f * win + k]);
+        k += 1;
       }
-      k2 += 1;
+      ifft(re, im)?;
+      let at = f * hop;
+      let mut k2 = 0;
+      while k2 < win {
+        if at + k2 < outLen {
+          acc.set(at + k2, acc[at + k2] + re[k2] * window[k2]);
+          energy.set(at + k2, energy[at + k2] + window[k2] * window[k2]);
+        }
+        k2 += 1;
+      }
+      f += 1;
     }
-    f += 1;
+    let mut out: Array[f64] = Array.new();
+    let mut i2 = 0;
+    while i2 < outLen {
+      let e = energy[i2];
+      out.push(if e > 0.0 { acc[i2] / e } else { 0.0 });
+      i2 += 1;
+    }
+    Result.Ok(out)
   }
-  let mut out: Array[f64] = Array.new();
-  let mut i2 = 0;
-  while i2 < outLen {
-    let e = energy[i2];
-    out.push(if e > 0.0 { acc[i2] / e } else { 0.0 });
-    i2 += 1;
-  }
-  Result.Ok(out)
 }
