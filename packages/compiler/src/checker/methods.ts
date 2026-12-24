@@ -194,8 +194,18 @@ return class extends Base {
       // The builtin `dynamic` (item 132): no class stands behind the
       // receiver — the surface is the language's own door set, resolved by
       // name and shape here (the same extern-call lowering the class
-      // members ride).
+      // members ride). `.show()` resolves BEFORE the surface walk: the
+      // JSON form's printer is the compiler-provided Show impl the print
+      // gates materialize, registered exactly where a user impl registers,
+      // so the method syntax and the print gates share one printer.
       if (recvType.def.dynamic === true) {
+        if (methodName === "show" && expr.args.length === 0 && expr.typeArgs === undefined) {
+          const sig = this.ensureShowDefault(recvType, callee.fieldSpan);
+          if (sig !== undefined) {
+            this.methodCalls.set(expr, sig.name);
+            return this.ctx.string;
+          }
+        }
         return this.checkDynamicMethodCall(expr, callee, recvType, expected);
       }
     }

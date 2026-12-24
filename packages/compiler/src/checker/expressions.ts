@@ -947,6 +947,21 @@ return class extends Base {
       return { kind: "error" };
     }
 
+    // A cast off a dynamic refuses with the surface voice: the surface IS
+    // its door set, and no door builds a rho value out of the host tree —
+    // the doors answer dynamics, strings, bools and units only. A typed
+    // leaf comes off a host value through the host's own typed boundary
+    // (an `extern "host"` fn declaring the return type), not through a
+    // cast of the opaque value.
+    if (fromType.kind === "handle" && fromType.def.dynamic === true) {
+      this.error(
+        `cannot cast 'dynamic' to '${typeName(targetType)}' — the dynamic surface answers through its doors only (get, has, index, set, call, json) and none returns a '${typeName(targetType)}': declare a typed boundary function that returns '${typeName(targetType)}' and call it, or keep the value opaque and read through the doors`,
+        expr.span,
+        "E0202",
+      );
+      return { kind: "error" };
+    }
+
     // The fallible spelling first: `as?` never borrows the built-in paths —
     // the scalar table is total (nothing to try), and the only conversions it
     // knows are the project's `impl TryFrom[S] for T` methods.
