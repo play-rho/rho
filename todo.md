@@ -760,3 +760,39 @@ bare import actually answers, including the externalized dev leg.
 the module object with direct named exports in dev and build alike, the
 shared flavor keeps its callable loader on every route, and the
 plugin's header states the per-flavor promise the suite pins.
+
+### 141. The walls ledger's timing-key classification matches full paths
+
+**Why.** The ledger classifier decides a record needs wall coverage by
+testing whether any key contains "ms" as a substring, so a record whose
+leaf keys merely embed the letters ("elemsPerArray") classifies as
+timing despite its channel line saying the numbers are load-independent
+counts — today that misclassification is masked by neighbouring rows.
+
+**Change.** The timing-key test matches path segments (a key or its
+last segment is a timing key only when the segment itself names time —
+`wall_ms`, `min_ms`, `ratio`, `spawn_s` and their kin), the four records
+the stricter law newly exposes either carry their rows or name their
+channel as non-timing, and the coverage test states the segment law.
+
+**Acceptance.** Every record in the ledger classifies by its own
+channel's words, the coverage assertion reads zero across uncovered,
+unknown and bad rows, and a new record whose only time-shaped keys are
+true walls still demands its row.
+
+### 142. The pool's trap verdict names the worker's own record under starvation
+
+**Why.** Once, under peak ten-lane load, a trapped worker's pool verdict
+answered the bare fallback ("unreachable") instead of the worker's own
+located record — the record read appears to race the join when the
+scheduler starves the worker between its trap and the pool's read; the
+shape passed 3/3 in isolation and in the final full run.
+
+**Change.** The pool's trap-time verdict path reads the worker's record
+with the join ordering that makes the fallback a last resort (the read
+completes or the fallback is taken, never a torn answer), and the
+shape is pinned by a stress test that fails only under the torn read.
+
+**Acceptance.** The stress pin holds across repeated loaded runs on a
+quiet machine's expectations, and a verdict never mixes the fallback
+text with a worker record.
