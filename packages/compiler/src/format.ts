@@ -1673,25 +1673,47 @@ function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): stri
     .join("\n");
 }
 
-function formatExternTypeDecl(ex: ExternTypeDecl): string {
+/**
+ * An extern class body prints through the same braced-body walk every other
+ * member list uses: each member rides its own span, so a lead comment before
+ * the first member, a comment between members, a comment after the last one
+ * (before the `}`), a doc block riding its member and a same-line comment
+ * after the `;` all place exactly like a struct field's or a trait member's.
+ * The author's empty lines between members are kept (at most one) — the
+ * layout a member-list body keeps, same as a trait's. A comment the walk has
+ * no slot for (inside the header between the name and the brace, inside a
+ * member's parameter list) stays unconsumed, and the never-lose-a-comment
+ * law leaves the file untouched with the count. The empty body prints inline
+ * (`{}`) like every other empty braced body.
+ */
+function formatExternTypeDecl(ctx: FormatContext, ex: ExternTypeDecl): string {
   if (!ex.isClass) return `extern "${ex.ns}" type ${ex.name};`;
-  const members = ex.members
-    .map((m) => {
+  const members: Printable[] = ex.members.map((m) => ({
+    span: m.span,
+    print: () => {
       switch (m.kind) {
         case "constructor":
-          return `  new(${formatParams(m.params)});`;
+          return `new(${formatParams(m.params)});`;
         case "static":
-          return `  static fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+          return `static fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
         case "method":
-          return `  fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+          return `fn ${m.name}(${formatParams(m.params)})${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
         case "getter":
-          return `  get ${m.name}()${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
+          return `get ${m.name}()${m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : ""};`;
         case "setter":
-          return `  set ${m.name}(${formatParams([m.param])});`;
+          return `set ${m.name}(${formatParams([m.param])});`;
       }
-    })
-    .join("\n");
-  return `extern "${ex.ns}" class ${ex.name} {\n${members}${members.length > 0 ? "\n" : ""}}`;
+    },
+  }));
+  return printBraced(
+    ctx,
+    `extern "${ex.ns}" class ${ex.name} `,
+    members,
+    ex.nameSpan.end,
+    ex.span.end,
+    0,
+    "preserve",
+  );
 }
 
 function formatExternDecl(ex: ExternDecl): string {
@@ -1731,7 +1753,7 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | Use
     case "ExternDecl":
       return formatExternDecl(item);
     case "ExternTypeDecl":
-      return formatExternTypeDecl(item);
+      return formatExternTypeDecl(ctx, item);
     case "ConstDecl":
       return formatConstDecl(ctx, item);
   }

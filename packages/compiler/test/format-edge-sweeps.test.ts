@@ -500,3 +500,187 @@ describe("formatter: hard positions", () => {
     }
   });
 });
+
+describe("formatter: the extern class body places its comments", () => {
+  /** The full contract for an extern-body shape: placed, kept, idempotent. */
+  function assertPlaced(source: string, out: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, [], source);
+    assert.equal(result.unplacedComments, 0, source);
+    assert.equal(result.text, out, source);
+    assert.equal(formatResult(out).text, out, "fmt∘fmt must be idempotent");
+  }
+
+  /** The untouched law for a shape the body walk has no slot for. */
+  function assertUnplacedUntouched(source: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, [], source);
+    assert.equal(result.unplacedComments, 1, source);
+    assert.equal(result.changed, false, source);
+    assert.equal(result.text, source, source);
+  }
+
+  it("every member kind rides its lead comment, in the canonical placements", () => {
+    // The messy spellings — comments at odd indents, params spaced — come
+    // out byte-exact: each comment directly above the member it describes,
+    // the tail comment above the closing brace.
+    assertPlaced(
+      [
+        'extern "env" class Dom {',
+        "      // the constructor",
+        "   new( w: i32 );",
+        "  // the static",
+        "    static fn make() -> Dom;",
+        "   fn size( self ) -> i32;",
+        "      // the read",
+        "      get len() -> i32;",
+        "   set len( v: i32 );",
+        "         // the tail note",
+        "}",
+      ].join("\n"),
+      [
+        'extern "env" class Dom {',
+        "  // the constructor",
+        "  new(w: i32);",
+        "  // the static",
+        "  static fn make() -> Dom;",
+        "  fn size(self) -> i32;",
+        "  // the read",
+        "  get len() -> i32;",
+        "  set len(v: i32);",
+        "  // the tail note",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("the already-canonical placements come back unchanged", () => {
+    for (const src of [
+      'extern "ns" class W {\n  // c\n  new(w: i32);\n}\n',
+      'extern "ns" class W {\n  new(w: i32);\n  // between\n  fn size() -> i32;\n}\n',
+      'extern "ns" class W {\n  new(w: i32);\n  // tail\n}\n',
+      'extern "ns" class W {\n  new(w: i32); // trailing\n}\n',
+      'extern "ns" class W {\n  // only\n}\n',
+      'extern "ns" class W {\n  /// doc\n  new();\n}\n',
+      'extern "ns" class W {}\n',
+    ]) {
+      const result = formatResult(src);
+      assert.deepEqual(result.diagnostics, [], src);
+      assert.equal(result.unplacedComments, 0, src);
+      assert.equal(result.changed, false, `${JSON.stringify(src)} is canonical`);
+      assert.equal(result.text, src, src);
+    }
+  });
+
+  it("a comment group between members keeps its internal blank line and the member's trailing comment", () => {
+    assertPlaced(
+      [
+        'extern "ns" class W {',
+        "  new();",
+        "  // a",
+        "",
+        "      // b",
+        "  fn size(self) -> i32; // trailing",
+        "}",
+      ].join("\n"),
+      [
+        'extern "ns" class W {',
+        "  new();",
+        "  // a",
+        "",
+        "  // b",
+        "  fn size(self) -> i32; // trailing",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("a one-line body expands to the canonical lines, comment included", () => {
+    assertPlaced(
+      'extern "ns" class W { /* c */ new(w: i32); }\n',
+      'extern "ns" class W {\n  /* c */\n  new(w: i32);\n}\n',
+    );
+    assertPlaced(
+      'extern "ns" class W { new(); fn size() -> i32; }\n',
+      'extern "ns" class W {\n  new();\n  fn size() -> i32;\n}\n',
+    );
+  });
+
+  it("an empty body prints inline like every other empty braced body", () => {
+    assertPlaced('extern "ns" class W {\n}\n', 'extern "ns" class W {}\n');
+  });
+
+  it("the author's blank lines between members are kept, at most one", () => {
+    assertPlaced(
+      'extern "ns" class W {\n  new();\n\n  fn size() -> i32;\n}\n',
+      'extern "ns" class W {\n  new();\n\n  fn size() -> i32;\n}\n',
+    );
+    assertPlaced(
+      'extern "ns" class W {\n  new();\n\n\n\n  fn size() -> i32;\n}\n',
+      'extern "ns" class W {\n  new();\n\n  fn size() -> i32;\n}\n',
+    );
+  });
+
+  it("a comment before the namespace string places above the declaration", () => {
+    // The declaration's span starts at the namespace string (the `extern`
+    // keyword is consumed by the module walk's item boundary), so a comment
+    // between the two reads as the unit's lead group and prints above it —
+    // a placement, never a loss.
+    assertPlaced(
+      'extern /* ns */ "ns" class W {\n  new();\n}\nfn main() -> i32 { 0 }\n',
+      '/* ns */\nextern "ns" class W {\n  new();\n}\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("the extern fn and bare extern type place their around-comments too", () => {
+    assertPlaced(
+      '// the handle\nextern "ns" type W;\nfn main() -> i32 { 0 }\n',
+      '// the handle\nextern "ns" type W;\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+    assertPlaced(
+      'extern "ns" type W; // c\nfn main() -> i32 { 0 }\n',
+      'extern "ns" type W; // c\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+    assertPlaced(
+      'extern "env" fn host(n: i32) -> i32; // c\nfn main() -> i32 { 0 }\n',
+      'extern "env" fn host(n: i32) -> i32; // c\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("a comment the body walk has no slot for is reported unplaced, untouched", () => {
+    // Inside a member's parameter list, between the class name and the
+    // brace, inside the bare extern type's header, inside the extern fn's
+    // header: no unit offers these a line, so the never-lose-a-comment law
+    // leaves the file byte-exact with the count — the same verdict every
+    // other declaration header's interior comment gets.
+    for (const src of [
+      'extern "ns" class W {\n  new(w /* c */: i32);\n}\n',
+      'extern "ns" class W /* c */ {\n  new();\n}\n',
+      'extern "ns" type /* c */ W;\n',
+      'extern "ns" /* c */ fn f();\n',
+    ]) {
+      assertUnplacedUntouched(src);
+    }
+  });
+
+  it("holds both invariants at every offset of an extern-body-only program", () => {
+    const base = [
+      'extern "env" class Dom {',
+      "  new();",
+      "  static fn make() -> Dom;",
+      "  fn size(self) -> i32;",
+      "  get len() -> i32;",
+      "  set len(v: i32);",
+      "}",
+      "",
+      'extern "ns" type W;',
+      "",
+      'extern "env" fn host(n: i32) -> i32;',
+      "",
+    ].join("\n");
+    assertFullSweep(base, "/*c*/");
+    assertFullSweep(base, "// c\n");
+  });
+});

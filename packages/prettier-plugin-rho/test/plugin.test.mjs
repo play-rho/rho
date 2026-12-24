@@ -123,6 +123,19 @@ describe("the parity contract on crafted programs", () => {
       assert.equal(await format(source), formatResult(source).text, name);
     });
   }
+
+  it("formats a comment inside an extern class body to the canonical placement", async () => {
+    // The characterized refusal: the extern member walk never offered the
+    // comment machinery, so this shape came back untouched with the comment
+    // reported unplaced. The body now places it like any member list's.
+    const src = 'extern "ns" class W {\n  // c\n  new(w: i32);\n}\n';
+    const result = formatResult(src);
+    assert.equal(result.diagnostics.length, 0);
+    assert.equal(result.unplacedComments, 0, "the comment places now");
+    assert.equal(result.changed, false, "the shape above is already canonical");
+    assert.equal(await format(src), result.text, "the plugin answers the same bytes");
+    assert.equal(await format(await format(src)), result.text, "fmt∘fmt is fmt");
+  });
 });
 
 describe("the canonical form is the whole truth", () => {
