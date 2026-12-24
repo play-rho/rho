@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { check, compile, instantiateRho } from "../src/index.js";
 
 /**
- * The `impl Drop` lane's pins: a struct's drop hook (`fn drop(mut self)`)
+ * The `impl Drop` pins: a struct's drop hook (`fn drop(mut self)`)
  * runs exactly once when the value's strong count reaches zero, BEFORE the
  * heap fields are disposed and the block returns to its free list — so the
  * body can still read its own fields — through `?` early returns and
@@ -603,9 +603,8 @@ describe("drop hooks: the byte-identity law", () => {
   // hashes recomputed over the same sources. trivial stays byte-exact (no
   // helper, no push). The OOM-site landing moved every pin whose module
   // allocates: rho_alloc's site argument becomes universal (an i32.const
-  // at every call site where the alloc-log build used to be the only
-  // emitter of one, and the two-argument type leaves the type table where
-  // nothing else holds it), so the deltas are that signature's own
+  // at every call site, and the two-argument type leaves the type table
+  // where nothing else holds it), so the deltas are that signature's own
   // arithmetic — structs +1 (5346 → 5347), weak −2 (3935 → 3933, the
   // dropped two-argument type outweighs its one call's constant), strings
   // +8 (7515 → 7523) — the hashes recomputed over the same sources.
@@ -641,7 +640,7 @@ describe("drop hooks: the byte-identity law", () => {
   // The tuple/collection boundary kinds then bumped it to 1.2 (the reserved
   // band's first allocations, the same one-byte prologue mover): the sizes
   // hold and the four hashes re-record on the composite with that mover.
-  // Item 96's temp-IR diet then shaved each allocating pin (structs −4,
+  // The temp-IR diet then shaved each allocating pin (structs −4,
   // weak −4, strings −12): the
   // adjacent fold pairs `local.set T; local.get T` for the if/store/return
   // shapes away (the producer rides the operand stack into its consumer,
@@ -664,7 +663,7 @@ describe("drop hooks: the byte-identity law", () => {
   // section carries, and each pin's status main carries the `_start`
   // wrapper's `proc_exit` — one count byte plus the 12-char
   // `wasi-streams` name — the same +13 on all four, hashes recomputed on
-  // the composite with that mover named. The item-99 hoist widenings
+  // the composite with that mover named. The hoist widenings
   // (stage B's header-neutral kinds and stage C's per-receiver alias
   // judge, commit 5fe19633) then moved only the strings pin
   // (8844 → 8858, +14): the keys-loop body's map reads now carry the
@@ -676,7 +675,7 @@ describe("drop hooks: the byte-identity law", () => {
   // stack pointer) then added +4 to every pin (1374 → 1378, 6699 → 6703,
   // 5291 → 5295, 8858 → 8862): the entry wrapper's prologue carries the
   // save-state store on every module, the same +4 on all four, hashes
-  // recomputed on the composite with that mover named. Item 130's
+  // recomputed on the composite with that mover named. The
   // half-array disposal branch then extended the shared walk by one tag
   // compare-and-push (Array[f16]/Array[bf16] recycling at cap * 2), +85
   // (weak +88) on every module that carries the walk (structs 6703 →
@@ -697,7 +696,7 @@ describe("drop hooks: the byte-identity law", () => {
   // value in the same two bytes, the byte lengths unchanged, the four
   // hashes re-captured beside the abi-1.3 freeze's. The seventh addition
   // (1.7) carried BOTH movers at once — the declaration polish merge's
-  // docs and worker-exports records and the externs lane's extern-handle
+  // docs and worker-exports records and the extern-handle
   // kind (code 23; both written only when the module carries them, and
   // absent here) — and the async face's records ride the eighth (1.8, the
   // async-exports and async-imports ordinals, absent here for the same

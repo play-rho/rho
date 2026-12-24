@@ -1,7 +1,6 @@
 // the drawing units: geom and svg (the affine law and the exact path
-// and crc pins), color and design. Split out of tools/std.test.mjs
-// (todo 54); the shared drivers and oracles live in
-// tools/std-test-shared.mjs.
+// and crc pins), color and design. The shared drivers and oracles live
+// in tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -1655,7 +1654,7 @@ gatedDescribe("std/design", () => {
 
 // ------------------------------------------------- platform libraries --
 //
-// The item-107 CPU-side additions' std/test driver: the half-float bulk
+// The platform CPU-side additions' std/test driver: the half-float bulk
 // storage, the frustum extraction and its containment tests, and the
 // procedural mesh generators (gfx_cpu_api.rho — rc 0, leak-free), with
 // the JS oracles the exact answers name: the half bit patterns and the

@@ -455,7 +455,7 @@ return class extends Base {
    * discipline.
    */
   /**
-   * `for v in d` over a dynamic (item 132): the host iterable streams. The
+   * `for v in d` over a dynamic: the host iterable streams. The
    * loop binds the bridge's iterator once (`dynamic.iter`), then per
    * iteration pulls one step (`dynamic.next` — the {value, done} wrapper as
    * a fresh dynamic), ends on `dynamic.doneOf`, and binds the loop variable
@@ -576,7 +576,7 @@ return class extends Base {
    * the same numbers the old snapshot positions had), not the slot index.
    */
   /**
-   * `for v in d` over a dynamic (item 132): the host iterable streams —
+   * `for v in d` over a dynamic: the host iterable streams —
    * the JS iterator protocol through the bridge's own doors, the same
    * doors a written call takes, so the object table, the codec and the
    * drop walk see one discipline. The shape is the read-ahead walk:
@@ -1657,7 +1657,7 @@ return class extends Base {
   emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
     if (ctx.kind === "forDynamic") {
-      // The streaming walk's step (item 132): the next wrapper re-binds in
+      // The streaming walks step: the next wrapper re-binds in
       // place (the RC reinit law drops the previous wrapper) and the done
       // flag re-reads — the same two doors the loop head ran, so a
       // `continue` pulls the next step exactly like a natural fall-through.

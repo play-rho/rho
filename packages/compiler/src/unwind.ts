@@ -1,5 +1,5 @@
 /**
- * `unwind` pass (item 129): composes and verifies the trap landing pads of
+ *  * `unwind` pass: composes and verifies the trap landing pads of and verifies the trap landing pads of
  * an unwind build (`[build] panic = "unwind"`).
  *
  * The pad's LAW. A trap (and `std/process`'s exit) unwinds through the

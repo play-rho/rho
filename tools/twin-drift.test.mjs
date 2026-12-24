@@ -94,7 +94,7 @@ describe("fn signature drift: rho doc vs the language server", () => {
     assert.ok(generic > 20, `no generic fns left in std (${generic})`);
   });
 
-  it("the two shapes that used to diverge, spelled exactly", () => {
+  it("the two drift-twin shapes, spelled exactly", () => {
     const corpus = stdCorpus();
     const byName = new Map();
     for (const unit of corpus) {

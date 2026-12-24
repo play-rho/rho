@@ -10,7 +10,7 @@
  *
  * - `rhoHostContextForFile` — the project context at a `.rho` file: the
  *   enclosing `rho.toml`'s `[build]` emit options — the host's MODE layered
- *   (`[profiles.<mode>]` over `[build]`, item 53's precedence) and the
+ *   (`[profiles.<mode>]` over `[build]`, the precedence) and the
  *   explicit `debug` option applied — plus the `[dependencies]` scope graph
  *   and the `[web]` glue configuration when a manifest sits above it (the
  *   CLI's walk, or the integration's pinned `config` path, or none under
@@ -141,7 +141,7 @@ export interface RhoHostContextOptions {
    * The host's mode decision (mode + the signal that decided it), as
    * `viteMode` / `webpackMode` / `nodeEnvMode` answered or the CLI's command
    * default. The mode maps the manifest's `[profiles.dev]` /
-   * `[profiles.release]` table over `[build]` (item 53's precedence); the
+   * `[profiles.release]` table over `[build]` (the precedence); the
    * per-file lines ride back for the caller to print once.
    */
   modeDecision: ModeDecision;
@@ -722,7 +722,7 @@ export interface EmbedGlueOptions {
    */
   externsSpecifier?: string;
   /**
-   * The debug carry (item 53's browser surface): the compile's source table
+   * The debug carry (the browser surface): the compile's source table
    * — per module, its display path, composite base and line starts — so the
    * generated glue renders the trap record and the shadow call stack under
    * a runtime error, and, when `leakReport` is set (a dev build), prints the
@@ -905,7 +905,7 @@ export function rhoModuleSurface(
  * The text is a pure function of the module bytes (and the naming options).
  * `generator` names the integration in the header comment; the default is
  * this package's own. `lazy` spells the bundler-shakeable runtime's shape
- * (the vite plugin's: the wasm loads on the first wrapper used, item 104) —
+ * (the vite flavor's: the wasm loads on the first wrapper used) —
  * every method result and the trap/leak reads answer a `Promise` of the
  * plain shape; the default (the webpack and esbuild flavors) keeps the
  * synchronous signatures their top-level-await loaders honor.
@@ -946,7 +946,7 @@ export function generateModuleDeclarations(
     const resultSpelling = (value: RhoAbiValueType): string => rhoValueTsType(value, "glue-import") ?? spelling(value);
     const byModule = new Map<string, typeof walked.imports>();
     for (const imp of walked.imports) {
-      // The dynamic bridge's doors (item 132) are the runtime's own surface
+      // The dynamic bridge's doors are the runtime's own surface
       // — the glue implements them, no host binding supplies them, so they
       // spell nowhere the declarations name a host function.
       if (imp.module === "rho_extern_js" && imp.name.startsWith("dynamic.")) continue;

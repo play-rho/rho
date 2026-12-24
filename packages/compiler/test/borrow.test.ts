@@ -328,7 +328,7 @@ describe("borrow: string length", () => {
     // a parameter that may alias the receiver — so the stage-C judge still
     // refuses the receiver and the per-iteration len call survives,
     // carrying the borrowed variant rc-insert picked, with no dup. (The
-    // item-99 stage-C widening took the scalar-argument twin of this shape:
+    // stage-C widening takes the scalar-argument twin of this shape:
     // a call whose every argument is a scalar cannot reach the receiver,
     // and its loop hoists — pinned in hoist.test.ts.)
     const source = `fn heavy(ks: string, k: i32) -> i32 {

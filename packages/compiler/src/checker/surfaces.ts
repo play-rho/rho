@@ -377,9 +377,9 @@ interface WindowShape {
 /**
  * The window load/store methods over the array families: `loadF32x4(i)` /
  * `storeF32x4(i, v)` on Array[f32] (the element index selects a 4-element
- * window) and the i32x4 twins on Array[i32]; the item-96 families add the
- * 2-element windows over Array[f64] and Array[i64]; item 130 adds the
- * 8-element i16x8 windows over the 16-bit float storage arrays — the
+ * window) and the i32x4 twins on Array[i32];  * window) and the i32x4 twins on Array[i32]; the extended families add the
+ * 2-element windows over Array[f64] and  * 2-element windows over Array[f64] and Array[i64]; the 16-bit float
+ *  * storage arrays add the 8-element i16x8 windows — the
  * standard SIMD proposal has no f16x8, so the patterns move as i16x8 (the
  * element slot is 2 bytes, the lanes contiguous). Bounds-checked like
  * element access, with the window's width: `i + 4 <= len` (or `i + 2`,
@@ -418,7 +418,7 @@ export function simdArrayElemOf(lanes: SimdLanes): string | undefined {
 /**
  * The half-storage arrays' window law: the i16x8 window acts on Array[f16]
  * AND Array[bf16] alike — the window is pattern-blind (16 bytes of 2-byte
- * slots), so both storage types admit it (item 130). The width families'
+ * slots),  * slots), so both storage types admit it. The width families' The width families'
  * windows answer undefined here (their element law is simdArrayElemOf's).
  */
 export function simdHalfElemOf(lanes: SimdLanes): boolean {

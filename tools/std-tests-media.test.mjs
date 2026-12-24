@@ -1,8 +1,7 @@
 // the host-device units and clocks: canvas, webaudio (the offline
 // engine and the shipped worklet source), time, wav, dsp, video, audio
 // and their scale runs, plus clock+bench under the built-in host clock.
-// Split out of tools/std.test.mjs (todo 54); the shared drivers and
-// oracles live in tools/std-test-shared.mjs.
+// The shared drivers and oracles live in tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -463,8 +462,8 @@ gatedDescribe("std/time", () => {
       "mulNeg=some -6.0",
       "mulBound=none", // |k| > 1e9 is the documented bound
       // The sign law: -1s negative, +1ns NOT (a positive sub-second
-      // duration — the law isNegative used to violate, making the clock
-      // pin's since(t2) fail whenever the span landed in [1ms, 1s)), zero
+      // duration — the law isNegative must hold, or the clock
+      // pin's since(t2) fails whenever the span lands in [1ms, 1s)), zero
       // not, +999ms not (0s + 999000000ns, the same corner), -1ms (the
       // canonical -1s + 999ms split) negative.
       "neg=truefalsefalsefalsetrue",
@@ -837,8 +836,8 @@ gatedDescribe("audio/video", () => {
     // Option[Array[byte]], text's Option[i32] and Option[Utf8Err]
     // instantiations (hash pulls text transitively). Every bare variant
     // constructor resolves by the expected type its own unit carries —
-    // historically this triple failed to compile because one unit's
-    // monomorphized Option answered another unit's bare `Some`.
+    // the bare-variant law pins: one unit's
+    // monomorphized Option must not answer another unit's bare `Some`.
     const source = `// The video+text+hash import triple in one project: video's bare Some/None
 // over Option[Array[byte]], text's Option[i32] and Option[Utf8Err]
 // instantiations (hash pulls text transitively). Every bare variant
@@ -967,11 +966,11 @@ gatedDescribe("audio/audio", () => {
     // hold at the end (the next source frame would fall past the end).
     assert.deepEqual([0, Math.fround(0 + (1 - 0) * 0.5), 1, 1].join(","), "0,0.5,1,1");
     // The i32-wrap guard: 3 frames at rate 1 -> 1431655766 is 4294967298
-    // frames of true output (2^32 + 2 — the unguarded cast used to wrap
+    // frames of true output (2^32 + 2 — an unguarded cast would wrap
     // it to +2 frames), and the exact 2^31 boundary refuses too, while
     // 3 frames at 8000 -> 44100 is a legal 16-frame upscale.
     assert.equal(3 * 1431655766, 4294967298);
-    assert.equal((4294967298) & 0xffffffff, 2, "the cast that used to wrap");
+    assert.equal((4294967298) & 0xffffffff, 2, "the cast must not wrap");
     assert.equal(2 * 1073741824 > 2147483647, true);
     assert.equal(Math.floor((3 * 44100) / 8000), 16);
     // echo: one impulse, delay 2, feedback 0.5 — taps at 2/4/6/8 carry
@@ -1340,12 +1339,12 @@ gatedDescribe("std/clock + std/bench", () => {
 
 // ------------------------------------------------- platform libraries --
 //
-// The item-107 additions' std/test drivers: the audio effects (the
+// The platform libraries' std/test drivers: the audio effects (the
 // band-limited tones, chorus, convolution reverb, compressor —
 // audio_fx_api.rho), the dsp extensions (the RBJ biquad family in full,
 // the FFT convolution, the STFT — dsp_filters_api.rho) and the streaming
 // block interface (the adapter, the stateful processors, the envelope —
-// audio_blocks_api.rho), plus the item-103 SIMD twins' bit-exactness pins
+// audio_blocks_api.rho), plus the SIMD twins' bit-exactness pins
 // (the FIR — dsp_simd_api.rho, the resampler — audio_simd_api.rho). Each suite judges its own laws by its exit
 // code; this leg is their wiring (rc 0, leak-free) and carries the JS
 // oracles the coefficients name — the same formulas in TypeScript, held

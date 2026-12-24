@@ -14,7 +14,7 @@ import {
 } from "../src/index.js";
 
 /**
- * The wasm feature tiers (item 19): a module's `rho_abi` section records
+ * The wasm feature tiers: a module's `rho_abi` section records
  * the optional wasm features its code NEEDS — `simd` when the emitted bytes
  * carry v128, plus every reserved tier the build declared — and every host
  * probes the recorded names with `WebAssembly.validate` over one tiny

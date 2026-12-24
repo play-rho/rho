@@ -1857,10 +1857,10 @@ describe("formatter: the \\${ escape in string literals", () => {
     "}\n";
 
   it("formats a \\${ string with placeable comments without losing the escape or a comment", () => {
-    // Regression: the printer used to spell the literal's `${` unescaped, so
-    // the output re-lexed as an interpolation (a different program); when the
-    // re-spelled body then failed to re-parse, formatResult answered with the
-    // untouched-source refusal and blamed placeable comments.
+    // The pin: the printer escapes the literal's `${`, so
+    // output cannot re-lex as an interpolation (a different program); when a
+    // re-spelled body fails to re-parse, formatResult answers with the
+    // untouched-source refusal and blames placeable comments.
     assertWellFormatted(canonical, canonical);
     const messy =
       "fn main() -> i32 {\n" +
@@ -1876,7 +1876,7 @@ describe("formatter: the \\${ escape in string literals", () => {
     // The refusal shape the demo audit hit: a perfectly placeable comment
     // above a string whose value holds `${}`. The unescaped re-spelling
     // `${}` fails to re-parse (an interpolation body must be an
-    // expression), and the safety net used to answer with the whole
+    // expression), and the safety net answers with the whole
     // comment count.
     const src =
       "fn main() -> i32 {\n" +

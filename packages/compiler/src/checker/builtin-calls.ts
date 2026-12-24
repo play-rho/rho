@@ -190,7 +190,7 @@ return class extends Base {
     expected: RhoType | undefined,
   ): RhoType | undefined {
     // Explicit type arguments pin the instantiation: `Map.new[K, V]()` names
-    // its key and value types at the site, so the expected type no longer
+    // its key and value types at the site, so the expected type does not
     // arbitrates and the i32 defaults never apply. The list resolves through
     // the ordinary type resolver (a synthesized `Map[K, V]` type expression),
     // so every placement law and voice it carries — heap-value slots,
@@ -610,7 +610,7 @@ return class extends Base {
     if (head === "f32" && member === "fromBits") {
       return this.tryCheckBuiltinFn(expr, "f32_from_bits", expected, "f32.fromBits");
     }
-    // The 16-bit float storage types' statics (item 130): `fromBits(b)`
+    // The 16-bit float storage types' statics: `fromBits(b)`
     // moves the 16-bit pattern as an i32 word without conversion; `fromF32(x)`
     // rounds to nearest even, answers an infinity of the argument's sign on
     // overflow, reaches zero through the subnormals on underflow, and
@@ -683,9 +683,9 @@ return class extends Base {
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
     // The removed bare constructors: the four legacy spellings
-    // (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language —
-    // a pre-release carries no deprecations, so the W0202 lint that used to
-    // warn went with them. The spelling refuses outright everywhere (std
+    // (`array_new`, `map_new`, `set_new`, `bytes_new`) are not the language's —
+    // a pre-release carries no deprecations, so no lint warns on them.
+    // The spelling refuses outright everywhere (std
     // included), naming the `Type.new()` constructor spelling that replaces
     // it. A user declaration shadowing the name answered above and keeps
     // the spelling, exactly the opt-out law the other builtins carry.
@@ -757,7 +757,7 @@ return class extends Base {
     }
     switch (name) {
       case "cancelled": {
-        // The async wave's cancellation probe: one future argument, a bool
+        // The async face's cancellation probe: one future argument, a bool
         // answer — true while the machine is suspended (a delivery still
         // outstanding), false once the answer buffered or delivered. The
         // argument reads without consuming the future: the probe's own law

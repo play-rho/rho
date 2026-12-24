@@ -592,7 +592,7 @@ describe("fold: static constant-index sites", () => {
   });
 });
 
-describe("unroll: the init scan crosses the unswitch guard (item 99 widening)", () => {
+describe("unroll: the init scan crosses the unswitch guard (the unswitch widening)", () => {
   it("each unswitched copy full-unrolls with its init written before the guard", async () => {
     // The loop unswitching emits two specialized copies under one hoisted
     // guard `if`; each copy's counter init sits before the guard in the

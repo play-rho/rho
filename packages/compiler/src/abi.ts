@@ -25,7 +25,7 @@
  * exported-type list (the `#[export]`-annotated types' pool ids), then the
  * export and import tables with their boundary signatures.
  *
- * A composite value no longer recurses inline inside a signature: the
+ * A composite value does not recurse inline inside a signature: the
  * signature carries a `type-ref` VALUE naming a pool node, and this reader
  * materializes the node's shape record back into the tree the decoded
  * surface has always exposed (`RhoAbiValueType`), so the declaration
@@ -72,7 +72,7 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * handle face's receiver edge), 1.6 the alphabet's next growth, the
  * `array-packed` kind (edge 22), the packed-element array an
  * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * (item 130), 1.7 the docs record (the exports' attached `///`
+ * — 1.7 the docs record (the exports' attached `///`
  * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
  * record (the `#[export(worker)]` marks) — declaration polish's
  * additions — and the `extern-handle` VALUE kind (code 23 — the
@@ -82,8 +82,8 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
  * async fn's `rho_async_watch` / `rho_async_done` pair — and the
  * async-imports ordinals — the async extern's `rho_async_resolve`
  * export, kinds 15 and 16) — and 1.9 the `dynamic` VALUE kind (code
- * 24 — the builtin `dynamic` type, a JavaScript value held opaque;
- * item 132). The numbering law is frozen at spec/abi.md's chapter 1.
+ * 24 — the builtin `dynamic` type, a JavaScript value held opaque).
+ * The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
 export const RHO_ABI_MINOR = 9;
@@ -305,7 +305,7 @@ export const ABI_VALUE_KIND_CODES = {
   fn: 20,
   /**
    * A HANDLE — an exported struct's instance crossing at a position the
-   * handle face spells (item 81's handle wave): the type's `pub` inherent
+   * handle face spells: the type's `pub` inherent
    * methods' `self` parameter. The wasm wire rides ONE i32 slot — the live
    * object's pointer, exactly the composite law's pointer — but the
    * ownership is the held-longer class: the host class instance keeps the
@@ -323,7 +323,7 @@ export const ABI_VALUE_KIND_CODES = {
    */
   handle: 21,
   /**
-   * `Array[T]` over a `#[repr(packed)]` struct — the item-130 storage law:
+   * `Array[T]` over a `#[repr(packed)]` struct — the half-packed storage law:
    * the module's own inline group array whose elements sit at the PACKED
    * byte stride (element i at `data + i * size`, bytes little-endian, no
    * padding — exactly the field-by-field encoding). The payload is ONE
@@ -342,8 +342,8 @@ export const ABI_VALUE_KIND_CODES = {
   "array-packed": 22,
   /**
    * An EXTERN HANDLE — an opaque host-object reference, the
-   * `extern "ns" type/class Name` declarations (item 80's opaque
-   * references). The wasm wire rides ONE i32 slot at the signature
+   * `extern "ns" type/class Name` declarations (the opaque-handle
+   * law). The wasm wire rides ONE i32 slot at the signature
    * position: the module-side handle object's pointer,
    * `[RC header][namespace][id]` (the host's object-table id at +16, the
    * section's namespace rank at +12). The host keeps the JS object alive
@@ -357,12 +357,12 @@ export const ABI_VALUE_KIND_CODES = {
    * code 21 — that kind's payload is a pool-node edge into this module's
    * own type pool, a shape this record has no need to name (the object
    * lives on the host side). 1.7's addition (the minor rides from 1.6 —
-   * master's `fn`, `handle` and `array-packed` kinds took edges 20..22
-   * while this lane was in flight), refused by name on an older reader.
+   * the `fn`, `handle` and `array-packed` kinds took edges 20..22),
+   * refused by name on an older reader.
    */
   "extern-handle": 23,
   /**
-   * A DYNAMIC — the builtin `dynamic` type (item 132): a JavaScript value
+   * A DYNAMIC — the builtin `dynamic` type: a JavaScript value
    * held opaque. The wasm wire rides ONE i32 slot — the module-side handle
    * object's pointer, the extern-handle object's exact shape
    * (`[RC header][ns][id]`, the host's object-table id at +16) — but no
@@ -552,7 +552,7 @@ export type RhoAbiValueType =
     }
   | {
       /**
-       * A HANDLE position (item 81's handle face): the live instance of the
+        * A HANDLE position (the handle face): the live instance of the
        * referenced struct crossing as the pointer its class holds. The
        * inner value is the referenced struct's shape (a materialized
        * `struct` tree); before resolution — and, alone among the edges,
@@ -568,7 +568,7 @@ export type RhoAbiValueType =
   | {
       /**
        * An EXTERN HANDLE position (the `extern "ns" type/class`
-       * declarations, item 80's opaque references). The wire is ONE i32 —
+        * declarations, the opaque-handle law). The wire is ONE i32 —
        * the module-side handle object's pointer; the host's id sits at
        * +16, the namespace rank at +12. The record carries what a host
        * needs to materialize the object (`rho_abi_alloc_obj(size, tag)`,
@@ -588,7 +588,7 @@ export type RhoAbiValueType =
     }
   | {
       /**
-       * A DYNAMIC position (the builtin `dynamic` type, item 132). The wire
+        * A DYNAMIC position (the builtin `dynamic` type). The wire
        * is ONE i32 — the module-side handle object's pointer, the
        * extern-handle shape (`rho_abi_alloc_obj(size, tag)`, the id at +16,
        * the namespace rank at +12); no declaration stands behind the
@@ -1114,7 +1114,7 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
   }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
-  // A dynamic (item 132) spells `unknown`: the value is ANY JavaScript
+  // A dynamic spells `unknown`: the value is ANY JavaScript
   // value held opaque — the host hands its own value over and receives it
   // back, with no shape the declarations could name.
   if (value.kind === "dynamic") return "unknown";
@@ -1183,8 +1183,7 @@ export function boundaryAbiValue(
  * nothing but the flat shapes — whose heap forms are the built-in tags, so
  * a raw crossing needs no id agreement; a composite crossing reads its
  * identity through the link's type registry (the chain resolves every
- * linked module's registry rows at instantiation, spec/abi.md chapter 6),
- * and the door spelling that would carry one is the handle wave's work.
+ * linked module's registry rows at instantiation, spec/abi.md chapter 6).
  * A value struct, a fn value, `unit`, a weak reference and a recursive
  * type are outside both sets (the host walk refuses them first), so the
  * door check is this table's flat kinds on top of the host walk.
@@ -1230,7 +1229,7 @@ function boundaryAbiValueWalk(
   // self-contained, and the drop walk releases the host table's row — no
   // invoke-area involvement, no nested-shape walk. The nsIndex is not
   // known here (module assembly ranks the namespaces); the section writer
-  // fills it. The builtin `dynamic` handle (item 132) rides the same
+  // fills it. The builtin `dynamic` handle rides the same
   // object wire but its OWN kind (code 24): no declaration stands behind
   // the position, and the doors are the synthesized `dynamic.*` doors.
   // The dynamic kind crosses at a signature's OWN position only — inside

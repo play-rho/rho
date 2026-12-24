@@ -137,9 +137,9 @@ return class extends Base {
     if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
     if (type.kind === "dyn") return type.traitName === "Show";
     if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
-    // An opaque handle prints no tree (item 80): the id is the host's, not
+    // An opaque handle prints no tree: the id is the host's, not
     // the value's face — the print gates refuse and name Show. The ONE
-    // exception is the builtin `dynamic` (item 132): its Show face is the
+    // exception is the builtin `dynamic`: its Show face is the
     // value's JSON form (the `json()` door's spelling), so a dynamic
     // prints where every declared handle stays refused.
     if (type.kind === "handle") return type.def.dynamic === true;
@@ -432,7 +432,7 @@ return class extends Base {
   }
 
   /**
-   * The dynamic printer (item 132): one door call — the value's JSON form
+   * The dynamic printer: one door call — the value's JSON form
    * is exactly what `json()` answers, so the printer is the thinnest body
    * the machinery synthesizes. The body is ordinary checked rho: the tail
    * call resolves through the dynamic surface and mints the door import

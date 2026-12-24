@@ -45,8 +45,8 @@ export interface BuildConfig {
   oom: "trap" | "hook";
   /**
    * Initial linear memory in 64 KiB pages; absent: the compiler auto-fits the
-   * initial size to the module's static data (a literal-heavy module no longer
-   * needs the page count spelled out).
+   * initial size to the module's static data (a literal-heavy module
+   * needs no page count spelled out).
    */
   initialPages?: number;
   /** Maximum linear memory in 64 KiB pages; absent: memory grows unbounded. */
@@ -143,7 +143,7 @@ export interface BuildConfig {
   overflow?: "wrap" | "trap";
 
   /**
-   * The panic mode (`panic = "abort" | "unwind"`, item 129). `"abort"` (the
+   * The panic mode (`panic = "abort" | "unwind"`). `"abort"` (the
    * default, and the floor decision's answer until every target engine
    * carries the exception-handling proposal): a trap writes its record and
    * stops the call, no cleanup. `"unwind"`: a trap and `std/process`'s
@@ -1717,7 +1717,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       '# policy name). The default ("wrap") keeps the wasm wrapping law:',
       "# 2147483647 + 1 is -2147483648, silent, documented.",
       '# overflow = "wrap"',
-      '# The panic mode (item 129): "unwind" lowers traps and std/process',
+      '# The panic mode: "unwind" lowers traps and std/process',
       "# exit to throws that unwind through try_table landing pads, so",
       "# every defer and every RC drop between the trap and the export",
       "# boundary runs in reverse order. Needs the exception-handling wasm",

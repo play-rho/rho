@@ -46,7 +46,7 @@ import type { LowererCtor } from "./core.js";
 
 
 /**
- * The handle object's id word (item 80): the host object-table id sits at
+ * The handle object's id word: the host object-table id sits at
  * +16 (header 16, then the namespace word at +12, the id at +16). Equality
  * reads exactly this word — one declaration is one namespace, so the pair
  * compares by the id alone.
@@ -273,7 +273,7 @@ return class extends Base {
       }
       return;
     }
-    // A handle pair compares by the host id (item 80): two bindings are the
+    // A handle pair compares by the host id: two bindings are the
     // same host object exactly when their objects carry one id word (the
     // namespace is the declaration's own — the checker refuses a cross-type
     // compare). Two loads and one i32 eq, no helper: the ids are scalars.
@@ -1145,7 +1145,7 @@ return class extends Base {
    * div (it traps) and ±1 keep plain div (conservative), so every trap law —
    * including i32.MIN / -1 — is preserved unchanged.
    *
-   * The kept window is powers of two ONLY (item 100's measured verdict):
+   * The kept window is powers of two ONLY (the measured verdict):
    * the shift-plus-bias rewrite is as fast as the native division on the
    * built-in engine and smaller in bytes, while the multiply-high magic
    * path measured 1.1-2.0x SLOWER than the native `div_s` on the same
@@ -1181,7 +1181,7 @@ return class extends Base {
   /**
    * Emit `lhs / d` or `lhs % d` for a constant signed divisor d (0, ±1 and
    * non-powers-of-two excluded by constDivisorValue — the measured verdict
-   * keeps only the power-of-two window, item 100's
+   * keeps only the power-of-two window —
    * lab/results/i64-div-strength.json): the shift-plus-bias rewrite. Every
    * emitted instruction is a plain scalar IR op, so the RC and
    * operand-stack folding passes see nothing new. Signed division truncates

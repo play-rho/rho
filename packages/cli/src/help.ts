@@ -502,7 +502,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--out <file>", text: "write there (default src/externs/<pkg>.rho in a project, ./<pkg>.rho outside one)" },
     ],
     notes: [
-      "Emits `extern \"ns\" class …` declarations (item 80): one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
+      "Emits `extern \"ns\" class …` declarations: one class per host object, constructors, methods, accessors and statics — a package's top-level functions ride a module-object class's statics.",
       "The types map onto the boundary value table's kinds: numbers to f64, bigint to i64, Uint8Array to Bytes, the typed arrays to their Array[T] rows, `T | null` to Option[T], a callback to an fn value, a class or interface reference to a handle.",
       "Members the mapping cannot carry are skipped and named on stdout, never guessed at; a referenced class or interface that is not selected is emitted as a bare `extern \"ns\" type Name;` handle.",
       "The output is an ordinary .rho file the project edits and commits; it is written in the formatter's own shape.",

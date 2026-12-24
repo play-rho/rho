@@ -185,7 +185,7 @@ return class extends Base {
         if (viewCreated !== undefined) {
           return viewCreated;
         }
-        // An extern class's companion door (item 80): `Blob.new(...)` builds
+        // An extern class's companion door: `Blob.new(...)` builds
         // the host object, `Blob.create(...)` names a static. The desugar
         // keeps the ONE method-call shape the FieldExpr route carries, so
         // the member resolution below answers unchanged.

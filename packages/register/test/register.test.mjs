@@ -356,7 +356,7 @@ describe("@play-rho/register", () => {
   });
 });
 
-describe("@play-rho/register: the host's mode decides debug (item 53)", () => {
+describe("@play-rho/register: the host's mode decides debug", () => {
   /** The overflowing fixture: the export the entry calls traps under debug. */
   const OVERFLOW_RHO = [
     "fn inner(x: i32) -> i32 {",

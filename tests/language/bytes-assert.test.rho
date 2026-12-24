@@ -1,6 +1,6 @@
 // title: language — bytes literals and the assert message template
 //
-// In-code pins for item 24's two laws, in the std/test form whose exit
+// In-code pins for the two laws, in the std/test form whose exit
 // status is the verdict: a bytes literal b"\xFF" IS a Bytes whose get(0)
 // answers 255 with the whole round-trip surface (len, indexing, equality,
 // iteration, mutation, content keys), and an assert message may be a string

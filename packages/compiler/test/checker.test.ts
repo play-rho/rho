@@ -707,7 +707,7 @@ describe("readLine builtin", () => {
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 
-  it("the legacy read_line spelling no longer resolves to the builtin", () => {
+  it("the legacy read_line spelling does not resolve to the builtin", () => {
     const res = check('fn main() -> i32 { let s = read_line(); 0 }');
     assert.equal(res.ok, false);
     assert.match(res.diagnostics[0]!.message, /undefined function 'read_line'/);
@@ -743,7 +743,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     assert.ok(project.result.wasm, "expected wasm output");
-    // 3, not 2: core.builtins rides every compile (todo 52 phase 3 — the
+    // 3, not 2: core.builtins rides every compile (the
     // loader's eager load appends core/builtins/mod.rho after the imports,
     // and the emitted bytes are unchanged because nothing monomorphizes),
     // so the loaded set is the root, lib.rho, and the builtins module.
@@ -947,8 +947,8 @@ describe("operator/type mismatch matrix", () => {
     // struct pair and an `Option` pair compare with no source impl. The
     // synthesized walk, the map/set key walks and the operator dispatch are
     // pinned end to end in the eq-cmp-synthesis suite. Maps keep the plain
-    // refusal — no hash-table equality. Arrays USED to sit in the refusal
-    // row too — `Array[T]` equality landed as a builtin structural law (the
+    // refusal — no hash-table equality. Arrays sit outside the refusal
+    // row — `Array[T]` equality is a builtin structural law (the
     // collection-equality suite pins it), so an i32 array pair compares.
     for (const expr of [
       "let s = S { x: 1 }; let t = S { x: 1 }; let _q = s == t",
@@ -1149,8 +1149,8 @@ describe("match exhaustiveness holes", () => {
 describe("unqualified None survives Option/Result field types (regression)", () => {
   it("bare None still resolves when a struct field mentions Option[..]", () => {
     // Regression: the built-in Option/Result enums registered by decl
-    // collection used to disable the unqualified-None fallback for the whole
-    // module, breaking `let o: Option[i32] = None;`.
+    // collection do not disable the unqualified-None fallback for the whole
+    // module (`let o: Option[i32] = None;` keeps resolving).
     const res = check(`
       struct P { s: Option[i32] }
       fn main() -> i32 {
@@ -1856,9 +1856,8 @@ describe("checker: generic argument inference from container shapes", () => {
 
 describe("checker: every trait and impl method takes self", () => {
   // The dispatch model passes the receiver as params[0]; a method without
-  // `self` used to register a parameter-less signature whose argument-count
-  // arithmetic went negative and crashed the checker on the first call.
-  // Found by tools/fuzz.mjs (seed 1578, mutation of examples/13).
+  // `self` would register a parameter-less signature whose argument-count
+  // arithmetic goes negative and crashes the checker on the first call.
   it("rejects a self-less trait method, at declaration", () => {
     const result = compile("trait A { fn m() -> i32; }\nfn main() -> i32 { return 0; }");
     assert.equal(result.ok, false);

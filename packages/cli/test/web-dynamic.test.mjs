@@ -1,5 +1,5 @@
 /**
- * Black-box tests of the builtin `dynamic` surface (item 132) over the web
+ * Black-box tests of the builtin `dynamic` surface over the web
  * glue: a JavaScript value held opaque — the host hands any value over, the
  * module holds it as the [RC][ns][id] record (the same wire the extern
  * handles ride), and the synthesized `dynamic.*` doors (the runtime's own
@@ -131,7 +131,7 @@ function freshHost() {
   return { host, observed, options };
 }
 
-describe("web glue: the builtin dynamic (item 132)", () => {
+describe("web glue: the builtin dynamic", () => {
   it("a dynamic reads a nested host object and hands the leaf back by identity", async () => {
     await inScratch(async (dir) => {
       const { host, observed, options } = freshHost();

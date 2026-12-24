@@ -121,7 +121,7 @@ export const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
 export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap" | "map" | "mapErr" | "andThen";
 
 /**
- * One resolved member of an `extern "ns" class` (item 80's third piece):
+ * One resolved member of an `extern "ns" class`:
  * the host door's shape, as the checker resolved it. `mangled` keys the
  * synthesized extern signature in `functions` (the import stub the emitter
  * binds); `wasmField` is the import's field name in the
@@ -794,7 +794,7 @@ export interface CheckResult {
   patternInfo: Map<Pattern, PatternInfo>;
   /** Resolved method call -> mangled function name. */
   methodCalls: Map<CallExpr, string>;
-  /** The extern class declarations (item 80), keyed by class name. */
+  /** The extern class declarations, keyed by class name. */
   externClasses: Map<string, ExternClassInfo>;
   /** An extern class member call resolved to its synthesized fn name. */
   handleCalls: Map<CallExpr, string>;

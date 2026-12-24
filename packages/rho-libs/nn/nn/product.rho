@@ -32,8 +32,8 @@ import "std/simd";
 ///
 /// Prints `17 39`, then `inner dimensions do not match`.
 ///
-/// The body is one call into the private `matmulImpl` pair (todo 34's
-/// capability law): the build's features list picks the arm — the std/simd
+/// The body is one call into the private `matmulImpl` pair (the capability
+/// law): the build's features list picks the arm — the std/simd
 /// window walk beside this function's own scalar walk for every column —
 /// and the two answer the same bits (tools/capabilities.test.mjs runs the
 /// unit's api drivers under both builds).

@@ -2405,8 +2405,6 @@ fn main() -> i32 {
     // fresh (`while k < ys.len()`): the condition-snapshot law re-reads the
     // CURRENT object's length at every check and the body provably cannot
     // change it, so the stale prefix law is irrelevant and the reads elide.
-    // (This is exactly the shape the previous test's second loop used to
-    // keep checked, before the condition snapshot existed.)
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;

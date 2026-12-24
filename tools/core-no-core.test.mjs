@@ -201,7 +201,7 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     );
     assert.ok(
       committed.includes(hashPrefix(modSource)),
-      "the generated header's sha256 prefix no longer names the .rho file's hash — run 'node tools/gen-core-builtins.mjs'",
+      "the generated header's sha256 prefix does not name the .rho file's hash — run 'node tools/gen-core-builtins.mjs'",
     );
   });
 

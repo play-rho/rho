@@ -1,5 +1,5 @@
 /**
- * The platform scenarios' budget legs (todo item 107's remainder): the
+ * The platform scenarios' budget legs: the
  * three scenarios re-run through the same real hosts the record
  * (`lab/results/platform-scenarios.json`, written by
  * lab/platform-scenarios.mjs — the harness and its method live there) was
@@ -61,7 +61,7 @@ function recordSkip(record) {
   return record === null ? "the committed budget record lab/results/platform-scenarios.json is missing — run node lab/platform-scenarios.mjs --out lab/results/platform-scenarios.json to take it" : false;
 }
 
-describe("the platform scenarios' budgets (headless Chrome, item 107)", () => {
+describe("the platform scenarios' budgets (headless Chrome)", () => {
   const spawnSkip = loadGateSkip();
   const executable = findBrowser();
   const skip =

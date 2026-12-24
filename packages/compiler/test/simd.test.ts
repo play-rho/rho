@@ -756,7 +756,7 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   // list cut off by end of file. All four ingredients are load-bearing —
   // dropping any one makes the same text a clean reject. The recovery hands
   // the checker a `xs.storeF32x4()` CallExpr with an EMPTY argument list, and
-  // the window path used to index `args[0]` unguarded: `TypeError: Cannot
+  // the window path must not index `args[0]` unguarded: `TypeError: Cannot
   // read properties of undefined (reading 'kind')` thrown out of compile().
   // The pin: check() terminates, the earned E0100/E0200 soup stays, and the
   // window path refuses the wrong arity with the same E0206 voice the v128
@@ -848,8 +848,8 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   });
 
   it("extra arguments on a well-formed window call refuse with the same arity E0206", () => {
-    // The other half of the same hole: the window path used to check the two
-    // shaped arguments and silently ignore the rest. Every sibling method
+    // The other half of the same hole: a window path that checks the two
+    // shaped arguments and ignores the rest silently. Every sibling method
     // family (v128, float, int) rejects wrong arity in place.
     expectWindowDiag(
       'fn main() { let mut xs = Array.new[f32](); xs.storeF32x4(0, (1.0f32).f32x4Splat(), (1.0f32).f32x4Splat()); }',
@@ -1245,7 +1245,7 @@ describe("window loads and stores over slice views", () => {
 
 // -- the newer families: shuffle, bitselect, trunc_sat, dot, narrow, extends --
 //
-// The f64x2/i16x8/i8x16/i64x2 landing (todo 96's remainder) shipped six
+// The f64x2/i16x8/i8x16/i64x2 families add six
 // surfaces the earlier pins never executed: the 17-argument shuffle (one
 // V128 argument plus sixteen compile-time lane literals 0..31, 0..15 the
 // receiver's bytes, 16..31 the argument's), bitselect (the lane-blind

@@ -1256,7 +1256,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "the handle capability law",
     summary:
-      "a use that breaks the opaque handle's capability law (item 80): `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds",
+      "a use that breaks the opaque handle's capability law: `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds",
     cause:
       "an `extern \"ns\" type/class` value is a reference to ONE host object — a `[RC header][namespace][id]` record whose id names the host's object table — so copying the VALUE would name the object twice (two module references, one host object, one release at the first drop), while the host object's shape lives on the host side and no rho-side walk can read or print it. The declaration is import-side: `pub` and `#[export]` name this module's own surface, and the namespace is a host module the binding owns (preview1's vocabulary is the fixed WASI seam)",
     fix:
@@ -1274,7 +1274,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "the extern class member law",
     summary:
-      "a member of an `extern \"ns\" class` breaking the member law (item 80): a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)",
+      "a member of an `extern \"ns\" class` breaking the member law: a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)",
     cause:
       "each member lowers to ONE wasm import the host binding implements — `rho_extern_<ns>` with a field naming the class and the member — so a member's declared shape IS a door's signature: the accessor pair splits read from write (a getter takes the receiver only, a setter takes the receiver and one value), a method's receiver rides first, a static and a constructor carry no receiver at all, and a name that spelled two doors would bind one host function to two shapes",
     fix:

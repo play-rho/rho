@@ -14,7 +14,7 @@ import type { IrModule, IrInstr } from "../src/ir.js";
  *   parameter receiver whose body touches no other array — and the emitted
  *   main loop is the hand-spelled std/simd shape (unchecked window calls,
  *   v128 lane ops, step 4, condition `i + 4 <= end`);
- * - the item-99 widenings, each with its firing pin and its exactness leg:
+ * - the widenings, each with its firing pin and its exactness leg:
  *   the MIN-BOUND law (a receiver the build chase cannot prove — a
  *   parameter, a differently-built sibling — hoists its own length read
  *   into the prelude and conjuncts the main condition with
@@ -451,9 +451,8 @@ fn main() -> i32 { 0 }`);
 describe("vec: the refusals", () => {
   it("a parameter bound has no length law: the zip over a plain count stays scalar", () => {
     // The bound must be a receiver's len call — a parameter count proves no
-    // window in range, whatever proves the receivers. (The aliasing refusal
-    // this shape used to also ride is gone: with a len bound the same zip
-    // fires under the min-bound law below.)
+    // window in range, whatever proves the receivers. (With a len bound the
+    // same zip fires under the min-bound law below.)
     const r = compileOk(`fn add(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32], n: i32) -> i32 {
   let mut j = 0;
   while j < n {
@@ -467,7 +466,7 @@ fn main() -> i32 { 0 }`);
   });
 
   it("a conditional push keeps the scanned stretch's raw push (the staying refusal)", () => {
-    // The item-99 widening admits presize's rewritten fill (the pre-sizing
+    // The pre-sizing widening admits presize's rewritten fill (the pre-sizing
     // constructor, the unchecked store loop, the one post-loop length
     // write) — a fill whose pushes presize could not take keeps the raw
     // push call, and the stretch refuses exactly as before.
@@ -533,7 +532,7 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("a byte add still refuses (the Bytes build's pushes sit in the scanned stretch — item 99's push-built length tracking; the i8x16 wrap map itself is exact)", () => {
+  it("a byte add still refuses (the Bytes build's pushes sit in the scanned stretch — the push-built length tracking; the i8x16 wrap map itself is exact)", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut b: Bytes = Bytes.new(64);
   let mut i = 0;
@@ -617,8 +616,8 @@ fn main() -> i32 {
     // The min-bound law bounds the MAIN loop's windows by len(b); the
     // elements past it execute in the tail — the original body with its
     // original checks — so the first trap is the original program's own
-    // access, at the same element and span. The pre-widening refusal this
-    // shape used to pin is gone: the loop fires, and an ill-sized sibling
+    // access, at the same element and span. The law takes this shape:
+    // the loop fires, and an ill-sized sibling
     // traps exactly where the scalar program trapped.
     const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
@@ -788,11 +787,11 @@ fn main() -> i32 {
   });
 });
 
-// -- the item-99 widenings ----------------------------------------------------
+// -- the widenings ----------------------------------------------------------
 
 describe("vec: the widenings fire", () => {
   it("the two-parameter zip fires under the min-bound law (the conjuncts + the prelude)", () => {
-    // The zip the aliasing refusal used to turn away: a and b are
+    // The zip that needs the min-bound law: a and b are
     // parameters the build chase can never prove, so each rides a hoisted
     // length read and a `j + 4 <= len` conjunct on the main condition. The
     // same-window argument (same-index windows, gets before sets) keeps

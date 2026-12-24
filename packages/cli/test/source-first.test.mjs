@@ -141,7 +141,7 @@ describe("source-first: project directories are the interface", () => {
       // From inside a subdirectory, the same holds.
       assert.equal(rhoIn(join(project, "src"), "test").status, 0);
       // A test file named directly honors the manifest found walking up from
-      // IT (item 53's file-mode law): inside the project the same manifest
+      // IT (the file-mode law): inside the project the same manifest
       // routes the import, so it passes exactly as the directory run did.
       const inProject = rho("test", join(project, "src", "main.test.rho"));
       assert.equal(inProject.status, 0, inProject.stdout + inProject.stderr);

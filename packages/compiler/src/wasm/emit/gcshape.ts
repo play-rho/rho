@@ -124,7 +124,7 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
     const strong = gcStrongFields({ fields: c.captures });
     emitRecord(c.typeId, (c.size + 7) & -8, GC_KIND_PLAIN, false, [strong.length, ...strong]);
   }
-  // The handle defs (item 80): plain records with NO strong slots — a
+  // The handle defs: plain records with NO strong slots — a
   // handle object holds no module references to trace (its id word points
   // into the host's table, not this heap). The drop walk's per-tag branch
   // does the release; the shape record only answers the walk's size read

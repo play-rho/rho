@@ -1,8 +1,7 @@
 // the byte-shaped units: inflate (api, synthesized error branches and
 // compression), bytesio, io, codec, the recorded serial frame, bits
-// (with the JS bit references) and base64/hex. Split out of
-// tools/std.test.mjs (todo 54); the shared drivers and oracles live in
-// tools/std-test-shared.mjs.
+// (with the JS bit references) and base64/hex. The shared drivers and
+// oracles live in tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -1637,10 +1636,10 @@ gatedDescribe("std/base64 and std/hex", () => {
       "b14=err invalid base64 length@5",
       // The canonical-form law (RFC 4648 §3.5): a padded group whose last
       // data character carries nonzero unused bits is rejected. b15/b17
-      // previously pinned "ok" here — the module's own header documents
-      // "AB==" as a rejection, and the checks were dead code (they masked
-      // bits the shift had already moved out); fixed 2026-12-13, goldens
-      // moved accordingly. The JS reference below recomputes every b-line
+      // rejected here (b15/b17): the module's own header documents
+      // "AB==" as a rejection, and dead checks would mask the bits the
+      // shift had already moved out.
+      // The JS reference below recomputes every b-line
       // from the RFC rules.
       "b15=err non-canonical trailing bits@1",
       "b16=ok 001f",

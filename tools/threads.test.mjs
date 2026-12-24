@@ -1,5 +1,5 @@
-// The threads tier's suite (todo item 20, phase 1): the probe matrix the
-// lane recorded, the opt-in feature's byte shapes, the cfg gate, and the
+// The threads tier's suite: the probe matrix, the opt-in feature's byte
+// shapes, the cfg gate, and the
 // two deterministic 2-worker proofs run through the REAL pipeline — rho
 // source, std/atomic, the compiler's atomic inlines, the imported shared
 // memory, and the CLI's worker pool on Node's worker_threads.
@@ -55,7 +55,7 @@ function compile(source, entryPath, build) {
 describe("threads tier: the probe matrix", () => {
   it("the feature probe validates on this engine (Node 26 / V8: shared memory + atomics native)", () => {
     // features.ts's threads probe: a shared linear memory and one
-    // i32.atomic.load — the proposal's minimum shape. The lane's recorded
+    // i32.atomic.load — the proposal's minimum shape. The recorded
     // probe matrix (lab/notes/threads.md): Node 26.15.0 / V8 answers this
     // natively, including worker_threads sharing one Memory object and
     // memory.atomic.wait/notify across threads from inside wasm;

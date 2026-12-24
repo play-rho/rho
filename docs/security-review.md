@@ -919,7 +919,7 @@ recovery call, the externs-from generator's recorded round trip (the
 generated declarations' test host's drive ends leak-free, the host table holding no live
 entries). Pinned: `packages/cli/test/externs-from.test.mjs` ("the
 generated declarations compile and the members round-trip against the
-item-80 test host, leak-free") and the fuzz leg's recovery law ("seeds
+typed test host, leak-free") and the fuzz leg's recovery law ("seeds
 1..200: ... the recovery leaves nothing live", pinned per seed).
 
 **The corpus rides the kind.** The security corpus grows 3,569 → 3,609

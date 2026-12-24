@@ -132,7 +132,7 @@ return class extends Base {
       }
     }
 
-    // The unwind build's pad content (item 129): the guarded replays, in
+    // The unwind build's pad content: the guarded replays, in
     // reverse registration order — the pad's defers run before any frame's
     // drops (the captured operands are still owned there), each behind its
     // pad-flag guard so only the not-yet-run registrations execute. The

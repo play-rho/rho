@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compile, compileProject, instantiateRho, EmitReport, STRING_POOL_BASE } from "../src/index.js";
 
 /**
- * The string pool's reachability (item 104's string-pool walk): a dropped
+ * The string pool's reachability: a dropped
  * function's literals stop being emitted. The pool prunes like the
  * aggregate-constant pool does — the kept functions' mentions root their
  * entries, the kept entries emit in runs at their original offsets (the
@@ -101,7 +101,7 @@ function compileReported(source: string): { wasm: Uint8Array; report: EmitReport
 
 describe("string pool: the content-keyed interning", () => {
   it("identical literals across two units emit once", () => {
-    // Sub-item 2's law (item 104): interning is keyed by content, so the
+    // The interning law: interning is keyed by content, so the
     // same text lowered from two units — or mentioned twice — lays one
     // object in the pool. The walk has held this since the pool's first
     // landing; the pin keeps it.
@@ -132,7 +132,7 @@ describe("string pool: the content-keyed interning", () => {
 
 describe("the size analyzer: the report's data blocks", () => {
   it("every data block's roots name kept functions, and the runs sum to the pool", () => {
-    // The analyzer's per-data-block view (item 104): each block names the
+    // The analyzer's per-data-block view: each block names the
     // kept functions that root it, so `rho build --report=why:<symbol>`
     // can follow a block to the same keep chains the functions carry.
     const { wasm, report } = compileReported(
@@ -180,7 +180,7 @@ describe("tree shaking: the string pool's reachability", () => {
   it("an unused import's literals are gone from the section", async () => {
     // The library unit's uncalled `pub fn` is no export root (a project's
     // imported modules keep their surface inert), so the function drops and
-    // its literal must leave the section with it — the pin item 104 names.
+    // its literal must leave the section with it — this suite's pin.
     const mainSource = `import "lib" as l;\nfn main() -> i32 {\n  println(l.hello());\n  0\n}\n`;
     const libSource = `pub fn hello() -> string {\n  "used-hello-literal"\n}\npub fn unusedFn() -> string {\n  "unused-import-literal-gone"\n}\n`;
     const sink: { report?: EmitReport } = {};

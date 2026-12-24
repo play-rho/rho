@@ -1,5 +1,5 @@
 /**
- * The builtin `dynamic` surface (item 132): a JavaScript value held opaque —
+ * The builtin `dynamic` surface: a JavaScript value held opaque —
  * no declaration written. These legs hold the compiler's laws: the type
  * resolves at the bare name, the doors synthesize per shape (one import per
  * shape, shared across call sites), the section records the `dynamic` VALUE
@@ -25,7 +25,7 @@ function compileOr(src: string): { ok: true; wasm: Uint8Array } | { ok: false; c
 
 const BASE = 'extern "host" fn load() -> dynamic;\nfn main() -> i32 { load(); return 0; }\n';
 
-describe("checker: the builtin dynamic (item 132)", () => {
+describe("checker: the builtin dynamic", () => {
   it("the bare type name resolves with no declaration; the section records the kind", () => {
     const c = compileOr(BASE);
     assert.equal(c.ok, true, c.ok ? "" : c.message);

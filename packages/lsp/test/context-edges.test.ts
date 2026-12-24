@@ -320,7 +320,7 @@ describe("LSP refusals on documents that were never opened or are closed", () =>
       textDocument: { uri: URI },
       position: positionOf("fn main() -> i32 { 0 }\n", "main"),
     });
-    assert.equal(after.result, null, "the closed document no longer hovers");
+    assert.equal(after.result, null, "the closed document does not hover");
   });
 });
 

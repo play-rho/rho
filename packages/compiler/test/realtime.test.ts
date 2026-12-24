@@ -1,4 +1,4 @@
-// The #[real_time] check (todo item 103, the real-time row): the
+// The #[real_time] check (the real-time row): the
 // transitive allocation proof over the call graph — the two acceptance
 // pins (an allocating callee refused by name, a clean pull-filter-style
 // callback over preallocated buffers passing), the shape laws each side

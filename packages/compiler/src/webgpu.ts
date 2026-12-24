@@ -2,8 +2,8 @@
  * The host WebGPU devices: the built-in `rho_webgpu` group web/webgpu
  * wraps, backed by a deterministic replay engine over recorded transcripts
  * — the fourth host binding on the recorded-data pattern std/serial
- * established (todo 35), the command-buffer shape over the same
- * recorded-replay discipline webgl's lane landed. One namespace over: the
+ * established, the command-buffer shape over the same
+ * recorded-replay discipline as webgl. One namespace over: the
  * group is NOT something the compiler builds into every module — only a
  * source whose reachable externs name `rho_webgpu` carries the import, and
  * a host binds the group exactly when the module declares it
@@ -21,7 +21,7 @@
  * and the mapped-range reads back. A real-WebGPU embedder answers devices
  * over the platform's `GPUAdapter` behind the same group — the recorded
  * session's answers are the contract its outputs must meet; the real half
- * is the serial binding's real-USB clause, out of this lane's scope.
+ * is the serial binding's real-USB clause.
  *
  * THE TWO ENGINE KINDS. A device maker answers one device per accepted
  * `webgpuCreateHost` call; the group is maker-agnostic and speaks the
@@ -87,7 +87,7 @@
  * the stream match (EIO, followed by any recording-shaped validation
  * before the commit — a dispatch whose recorded outputs name a buffer the
  * program has destroyed refuses EBADF and consumes nothing: the
- * peek/commit split webgl's lane pinned).
+ * peek/commit split webgl pins).
  *
  * THE OWNERSHIP LAW — FramePool-shaped, exactly the webgl binding's
  * split. Resource DESTROYS are not stream commands: a `destroyBuffer` /

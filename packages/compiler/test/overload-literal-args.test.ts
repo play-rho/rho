@@ -143,7 +143,7 @@ describe("overloads: collection-literal arguments re-infer under a candidate", (
 
   it("a negated literal over byte/f64 resolves to the float member (byte refuses, f64 takes the spelling)", async () => {
     // With byte out of the running, the `f32`/`f64` members' any-integer-
-    // spelling acceptance is no longer a tie: -1 resolves to f64 and runs.
+    // spelling acceptance is not a tie: -1 resolves to f64 and runs.
     await runMain(
       `fn take(a: byte) -> f64 { 1000.0 }
       fn take(a: f64) -> f64 { a }

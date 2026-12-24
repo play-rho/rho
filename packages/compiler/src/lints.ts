@@ -496,7 +496,7 @@ const DOC_ITEM_KINDS: Partial<Record<Item["kind"], string>> = {
  * moment a real paragraph sits above the item.
  */
 export function missingDocSkeleton(kind: string, name: string, indent: string): string {
-  return `${indent}/// TODO: describe ${kind} \`${name}\`.\n${indent}`;
+  return `${indent}/// Describe ${kind} \`${name}\`.\n${indent}`;
 }
 
 /** A warning carrying mechanical edits, the shape `--fix` and the LSP read. */

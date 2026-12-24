@@ -63,7 +63,7 @@ import {
 export function WithJson<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   // ------------------------------------------------------------------
-  // Synthesized ToJson / FromJson impls (the Show precedent, item 32/37)
+  // Synthesized ToJson / FromJson impls (the Show precedent)
   // ------------------------------------------------------------------
 
   /**
@@ -202,7 +202,7 @@ return class extends Base {
       type.kind === "error" ||
       type.kind === "handle"
     ) {
-      // A handle converts no tree (item 80): the host object's shape lives
+      // A handle converts no tree: the host object's shape lives
       // on the host side, and the id is not a document value.
       return false;
     }
@@ -246,7 +246,7 @@ return class extends Base {
       type.kind === "error" ||
       type.kind === "handle"
     ) {
-      // A handle converts no tree (item 80): the host object's shape lives
+      // A handle converts no tree: the host object's shape lives
       // on the host side, and the id is not a document value.
       return false;
     }

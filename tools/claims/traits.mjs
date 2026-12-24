@@ -33,7 +33,7 @@ export const traits = [
   ["lit/i32-wrap-window-reject", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  return x;\n}\n', "DIAG", { message: "integer literal 2147483648 is out of range for i32 (-2147483648..2147483647)" }],
   ["lit/i32-min-spells-directly", 'fn main() -> i32 {\n  let m = -2147483648;\n  return m;\n}\n', "", -2147483648],
   ["lit/i64-min-spells-directly", 'fn main() -> i64 {\n  return -9223372036854775808i64;\n}\n', "", -9223372036854775808n],
-  // The lossless widening: the mixes std's `as` casts used to spell compile
+  // The lossless widening: the mixes std's `as` casts spell compile
   // bare, at the wider width; narrowing still refuses without `as`.
   ["widen/len-i64-mix", 'fn main() -> i64 {\n  let s = "widening";\n  return s.len() + 5000000000i64;\n}\n', "", 5000000008n],
   ["widen/byte-i32-unmasked", 'fn main() -> i32 {\n  let b: byte = 200;\n  let w: i32 = 1100;\n  return b + w;\n}\n', "", 1300],
@@ -82,12 +82,11 @@ export const traits = [
   // byte-identical to the default and leaves the state cells zeroed. The
   // item escapes through an array store so the allocation survives escape
   // promotion and the table has a site to reserve, then dies with the array
-  // at main's scope end. Re-record mover: item 99's escape widening (lane
-  // widen99, commit 2883099f) dissolves a constructor consumed only by a
-  // by-value call argument into frame slots in both builds — the old
-  // `sink(i)` shape allocates nothing and reserves no table — and the
-  // in-repo law re-recorded to this same array-store shape in
-  // packages/compiler/test/alloc-log.test.ts with the widening named.
+  // at main's scope end (the escape widening dissolves a constructor
+  // consumed only by a by-value call argument into frame slots in both
+  // builds — the bare `sink(i)` shape allocates nothing and reserves no
+  // table; the widening's own law is pinned in
+  // packages/compiler/test/alloc-log.test.ts).
   ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn main() -> i32 {\n  let mut xs: Array[Item] = Array.new();\n  let i = Item { v: 1 };\n  xs.push(i);\n  if xs.get(0).v != 1 {\n    return 1;\n  }\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
@@ -713,9 +712,9 @@ fn main() -> i32 {
   ["slice/fieldpath-write-reject", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  img.data = [0, 0, 0, 0];\n  return view.len();\n}\n', "COMPILE-REJECT", 0],
   ["slice/eq-noneq-elem-reject", 'struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let a = [Point { x: 1, y: 2 }];\n  let b = [Point { x: 1, y: 2 }];\n  if a[0..1] == b[0..1] { return 1; }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // The counting law's own post-step twin (the gap-spelled bound): the law
-  // used to rename by index identity alone and read a[n] unchecked where the
-  // contract — and the interval path's twin above in this file — traps. The
-  // rename gate now refuses any site a step write may have executed before.
+  // renaming by index identity alone reads a[n] unchecked where the
+  // contract — and the interval path's twin above in this file — traps;
+  // the rename gate refuses any site a step write may have executed before.
   ["bounds/counting-poststep-traps", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 3 { a.push(k * 10); k += 1; }\n  let n = a.len();\n  let mut s = 0;\n  let mut i = 0;\n  while i < n {\n    s += a.get(i);\n    i += 1;\n    s += a.get(i);\n  }\n  s\n}\n', "TRAP-OOB", [3, 3]],
   // The counting law's nested-step twin: a +1 write at nested-while depth
   // runs several times per outer iteration, so the counter passes the bound

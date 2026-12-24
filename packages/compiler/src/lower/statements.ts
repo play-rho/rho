@@ -148,7 +148,7 @@ return class extends Base {
       }
       this.captureDeferOperand(inner.value, subst);
     }
-    // The unwind build's pad registration (item 129): the action's operands
+    // The unwind build's pad registration: the action's operands
     // are captured above — a trap during the capture leaves the flag 0, so
     // the landing pad correctly skips an action that never registered — and
     // the pad-flag local arms the guarded replay from here on. One fresh
@@ -1306,7 +1306,7 @@ return class extends Base {
         return;
       }
     }
-    // An extern class setter (item 80): the write lowers to the setter
+    // An extern class setter: the write lowers to the setter
     // door — the value evaluates first (the door's second argument), the
     // receiver borrows, and no place is written at all. Only the plain `=`
     // resolves here (a compound form was refused at checking).

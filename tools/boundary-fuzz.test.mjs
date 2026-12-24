@@ -37,13 +37,13 @@
  * (`xs[1]`, `t.0`) and table position (`#N.key`, `#N`), wrong table classes,
  * lying `size` properties, always through the same JS mirror that predicts
  * the exact `parameter 'p…path'` message (the ABI v2 source label). The
- * throws battery (item 82) extends the import module with a `throws` extern
+ * throws battery extends the import module with a `throws` extern
  * and hammers the catch law: the Err arm's two facts (the constructor name
  * and the message text; a non-Error throw rides `typeof`/`String`), the Ok
  * arm, and the poisoned Ok arm's refusal naming the import and the Ok arm
  * over an in-code-audited garbage pool (the rich-result garbage with its
  * valid-i32 entries removed), on fresh instances — the raising call takes
- * the trap unwind. The value-mode battery (item 82) builds a PROJECT (the
+ * the trap unwind. The value-mode battery builds a PROJECT (the
  * `[web.results]` manifest table is project-shaped) and pins the law the
  * mode must not have changed: every argument still checked before anything
  * crosses, both arms answering as values, the leak law on both.
@@ -644,13 +644,13 @@ const IMPORT_MODULE_SOURCE = [
   'extern "env" fn rows() -> Array[byte];',
   'extern "env" fn flip(t: bool) -> bool;',
   'extern "env" fn note(n: i32);',
-  // The `throws` extern (item 82): the boundary's catch law. The wrapper
+  // The `throws` extern: the boundary's catch law. The wrapper
   // catches the host's exception and answers the auto `Result[i32, JsError]`
   // — the Ok arm the declared return, the Err arm `JsError { name, message }`
   // built from the thrown value. `probeParse` is the export the battery
   // drives: it observes both arms as a string the harness pins.
   'extern "dom" throws fn parse(s: string) -> i32;',
-  // The extern-handle doors (item 80): one materializing door (twin — the
+  // The extern-handle doors: one materializing door (twin — the
   // binding answers with its own object), one identity door (adopt — the
   // handle crosses back, the same host object answers), one plain door.
   'extern "dom" class Panel {',
@@ -775,7 +775,7 @@ try {
 }
 
 // ---------------------------------------------------------------------------
-// The [web.results] value mode (item 82): a per-export Result mode spelled in
+// The [web.results] value mode: a per-export Result mode spelled in
 // the manifest's table, so this battery builds a PROJECT (rho.toml +
 // src/main.rho) — the manifest is project-shaped. The named export answers
 // `{ ok: true, value } | { ok: false, error }` on the Err tag instead of
@@ -968,7 +968,7 @@ describe("boundary fuzz: the extern wrappers' host-return validation under seede
 });
 
 // ---------------------------------------------------------------------------
-// The extern-handle doors (item 80): the materialization law under seeded
+// The extern-handle doors: the materialization law under seeded
 // garbage. The binding's answer to a materializing door (twin) is the
 // host's OWN object — anything reference-shaped is a legal answer (the
 // object's face is the host's; the SAME object answers identity when the
@@ -1071,7 +1071,7 @@ describe("boundary fuzz: the extern-handle doors' materialization under seeded g
 });
 
 // ---------------------------------------------------------------------------
-// The builtin dynamic's doors (item 132): the materialization law under
+// The builtin dynamic's doors: the materialization law under
 // seeded garbage. The dynamic result's binding accepts ANY JavaScript
 // value — primitives included (a dynamic is "held opaque", not "held
 // reference-shaped", the one law that separates it from the extern
@@ -1294,7 +1294,7 @@ describe("boundary fuzz: the dynamic doors' materialization under seeded garbage
 });
 
 // ---------------------------------------------------------------------------
-// The `throws` extern (item 82): the boundary's catch law under seeded
+// The `throws` extern: the boundary's catch law under seeded
 // garbage. The wrapper catches the host's exception and answers the auto
 // `Result[i32, JsError]` — the module never sees the throw, only the Err
 // arm's two facts (the constructor name and the message text; a non-Error
@@ -2729,7 +2729,7 @@ describe("boundary fuzz: the fn-value callables' invoke validation under seeded 
 });
 
 
-// --- The handle face (item 81) -------------------------------------------
+// --- The handle face ------------------------------------------------------
 //
 // The handle module: one `#[export(handle)]` struct whose `pub` methods
 // carry the boundary's arg kinds the face's methods cross (an i32, an i64,

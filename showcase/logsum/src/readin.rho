@@ -2,7 +2,7 @@
 /// porch.
 //
 /// THE READER. rho's `readLine()` answers the line protocol: Some("") is
-/// a blank line, None is exactly end of input (the split item 90 made).
+/// a blank line, None is exactly end of input.
 /// The loop pushes every Some line — blank ones included — and stops at
 /// the first None; a blank run never truncates, and trailing blank lines
 /// ride along like any other line (they carry no events).

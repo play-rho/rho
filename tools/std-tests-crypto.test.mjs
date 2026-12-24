@@ -1,7 +1,6 @@
 // the secret- and entropy-shaped units: hash, crypto, securerandom,
 // random and the random distributions — every vector pinned against
-// node:crypto and the JS twins. Split out of tools/std.test.mjs
-// (todo 54); the shared drivers and oracles live in
+// node:crypto and the JS twins. The shared drivers and oracles live in
 // tools/std-test-shared.mjs.
 
 import { describe, it } from "node:test";

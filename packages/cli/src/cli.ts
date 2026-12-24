@@ -931,7 +931,7 @@ function topmostModuleDirOf(dir: string): string | null {
  * W02xx registry code, `path` names the file relative to the keep file's
  * directory, `line` (and the optional `col`) pin the finding's reported
  * position, and `reason` is the audit note. The lint command honors a keep by
- * suppressing exactly that finding — and a keep whose finding no longer sits
+ * suppressing exactly that finding — and a keep whose finding does not sit
  * at its recorded position is STALE: the run refuses, because a keep list
  * that outlives its findings stops naming anything true.
  */
@@ -1434,7 +1434,7 @@ function inlineMaxBytesFlagValue(values: Map<string, string>): number | undefine
 }
 
 /**
- * The host's mode decides debug (item 53): one precedence in every host.
+ * The host's mode decides debug: one precedence in every host.
  * The CLI's commands carry their own default mode — run and test default
  * to the dev profile when the manifest defines one, build, bench and
  * package to release — spelled here, one entry per command.
@@ -1459,7 +1459,7 @@ function printModeLines(lines: HostLogLine[]): void {
 }
 
 /**
- * The build-configuration base a command compiles with, through item 53's
+ * The build-configuration base a command compiles with, through the
  * one precedence chain: an explicit `--profile <name>` (or the `--debug`
  * one-off flag) beats everything; otherwise the profile the command's mode
  * maps to (`[profiles.dev]` for run/test, `[profiles.release]` for
@@ -3342,7 +3342,7 @@ function callModuleMain(
     // host's throw is not a wasm trap), so this is not the trap path — the
     // caller exits with the code and skips the exit-time leak check (the
     // program abandoned its frames on purpose; whether its locals' defers
-    // and drops run is item 129's panic-mode law).
+    // and drops run is the panic-mode law).
     if (err instanceof RhoExit) {
       return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
     }
@@ -5917,8 +5917,8 @@ async function runCommand(): Promise<void> {
       if (buildOpts.sourcemap !== undefined) {
         // The source map and the offline optimizer cannot compose: wasm-opt
         // rewrites the code section and every byte offset the map names, so
-        // a map built at emission would describe a module that no longer
-        // exists. The refusal names both fixes, exactly like the other
+        // a map built at emission would describe a module that does not
+        // exist. The refusal names both fixes, exactly like the other
         // composition walls.
         if (wasmOptExplicit || base.wasmOpt === true) {
           console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
@@ -6089,7 +6089,7 @@ async function runCommand(): Promise<void> {
       }
       const source = readSource(input);
       // A single-file build honors the manifest found walking up from the
-      // file (item 53's file-mode law): its [build], with the mode-mapped
+      // file (the file-mode law): its [build], with the mode-mapped
       // profile over it, shapes the compile, and the decision line says so.
       // Without one the file builds alone, silently — exactly as before —
       // and --profile stays a manifest-concept error.
@@ -6394,7 +6394,7 @@ async function runCommand(): Promise<void> {
       console.log(`wrote ${displayPath(mapPath)} (${Buffer.byteLength(sourceMapText, "utf8")} bytes)`);
     }
     if (flags.has("--web")) {
-      // What debug carries in the browser (item 53): a build with the debug
+      // What debug carries in the browser: a build with the debug
       // instruments on embeds the compile's source table, so the glue
       // renders the trap record and the shadow call stack under a runtime
       // error. A built artifact is not a dev server — no page-unload leak
@@ -6680,7 +6680,7 @@ async function runCommand(): Promise<void> {
     let leakCheckActive: boolean;
     if (manifest !== undefined) {
       // Project mode: run defaults to the dev profile when the manifest
-      // defines one (item 53), --profile selects explicitly, --debug is the
+      // defines one, --profile selects explicitly, --debug is the
       // one-off flag over either.
       const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides, manifest?.host.target);
       leakCheckActive = baseOpts.allowLeaks !== true;
@@ -7467,7 +7467,7 @@ async function runCommand(): Promise<void> {
     // stands, or a directory searched with the same rules. Each root forms a
     // group governed by the project its directory sits in — the manifest's
     // `[build]` options (the dev-mode profile layered over them — test is a
-    // dev-defaulting command, item 53 — or the selected profile's,
+    // dev-defaulting command — or the selected profile's,
     // `--profile`) and the `[dependencies]` graph shape those tests'
     // compiles — so a project can be tested by naming its directory from
     // anywhere. A file named directly honors the manifest found walking up
@@ -7791,7 +7791,7 @@ async function runCommand(): Promise<void> {
     // searched with the same rules. Each root forms a group governed by the
     // project its directory sits in: the manifest's `[build]` options (the
     // release-mode profile layered over them — bench is a
-    // release-defaulting command, item 53 — or the selected profile's,
+    // release-defaulting command — or the selected profile's,
     // `--profile`) and the `[dependencies]` graph shape the compiles.
     let defaultRoot = process.cwd();
     if (inputs.length === 0) {
@@ -9439,7 +9439,7 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "externs") {
-    // The TypeScript → rho declaration generator (item 85): `rho externs
+    // The TypeScript → rho declaration generator: `rho externs
     // from <pkg> [-- members …]` reads the package's .d.ts and emits
     // `extern "ns" class …` declarations for the members the project uses.
     // The output is an ordinary .rho file the project edits and commits;

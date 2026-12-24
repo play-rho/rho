@@ -1,4 +1,4 @@
-// FuncEmitter's unwind fragment (item 129): the try_table landing-pad
+// FuncEmitter's unwind fragment: the try_table landing-pad
 // wrapper a panic="unwind" build wraps its function bodies in. The shapes
 // and their label arithmetic live in traps.ts's header (catch labels
 // resolve OUTSIDE the try_table — label 0 is the immediately enclosing
@@ -119,7 +119,7 @@ function restoreEntryState(this: FuncEmitterUnwind): void {
 }
 
 /**
- * The boundary landing's own work, guarded (item 129). The pad's replays
+ * The boundary landing's own work, guarded. The pad's replays
  * and drops — and the panic hook's fire — are USER code, and the boundary
  * is the LAST handler: a rho tag thrown there has no next enclosing
  * handler, and an unguarded throw would escape the module as a host-side

@@ -1,6 +1,6 @@
 /**
  * Black-box tests of the module law's resolution edges where the CLI is the
- * implementing host (the 2026-12 audit lane):
+ * implementing host:
  *
  * - a `[dependencies]` entry whose package root has NEITHER `.rho` sources
  *   NOR a binary module is a missing package: the import refuses E0211
