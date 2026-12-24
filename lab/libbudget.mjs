@@ -937,7 +937,7 @@ async function measure({ out, force }) {
 
     // Sizes are facts, recorded once: the project does not chase them.
     const sizes = {
-      note: "measured facts, not targets — no lever in this lane aims at a byte column",
+      note: "measured facts, not targets — no lever in this record aims at a byte column",
       lib_wasm_bytes: wasmBytes.length,
       lib_glue_js_bytes: Buffer.byteLength(glueText),
       lib_dts_bytes: readFileSync(join(baseDir, "convertlib.d.ts")).length,
