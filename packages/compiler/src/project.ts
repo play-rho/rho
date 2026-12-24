@@ -232,6 +232,15 @@ export interface ProjectOptions {
    */
   elementGetBorrowOpt?: boolean;
   /**
+   * Internal switch for the counting law's compound condition (default on):
+   * a `while` whose condition is `counter < end && REST` — the filter, take
+   * and search spellings, std/iter's terminals among them — matches the
+   * counting proof when the REST is a pure scalar spine (bounds.ts). Test
+   * code and the lab A/B harness pass false to keep those loops' per-element
+   * checks, so both sides of the record ride one compiler.
+   */
+  boundsCompoundOpt?: boolean;
+  /**
    * Internal switch for the read-only user call's borrowed rewrite (default
    * on): the callee whose first parameter the escape analysis proves never
    * stored enters `borrowedRecv` and every dup-shaped call site names the

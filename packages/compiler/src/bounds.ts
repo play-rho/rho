@@ -537,7 +537,7 @@ function matchSliceCheckGroup(
   return undefined;
 }
 
-export function elideBoundsChecks(module: IrModule): void {
+export function elideBoundsChecks(module: IrModule, compoundConditions = true): void {
   // A user function sharing a helper's name would make a rename redirect the
   // call into user code; such a module simply keeps its checks.
   const userFns = new Set(module.funcs.map((fn) => fn.name));
@@ -642,7 +642,7 @@ export function elideBoundsChecks(module: IrModule): void {
         let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
-        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns);
+        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true);
         if (!completed && rec !== undefined) {
           // The interval analysis over the knowledge at the loop. A build law
           // this loop itself matches needs no establishing here: it only
@@ -738,6 +738,140 @@ export function elideBoundsChecks(module: IrModule): void {
 }
 
 /**
+ * The compound condition's structural half: `declareLocal r` head, the
+ * comparison over direct operands (index 1) or over its two fresh loads
+ * (index 3), and nothing but `if`s past it — the lowerer's short-circuit
+ * spine, one `if` per `&&`/`||` operator past the first conjunct. Returns
+ * the comparison's index, undefined on any other shape.
+ */
+function compoundConditionShape(cond: IrInstr[]): number | undefined {
+  if (cond.length < 3 || cond[0]!.k !== "declareLocal") return undefined;
+  const li = cond[1]!.k === "binop" ? 1 : 3;
+  const cmp = cond[li];
+  const spineIf = cond[li + 1];
+  if (
+    cmp === undefined ||
+    cmp.k !== "binop" ||
+    cmp.op !== "lt" ||
+    cmp.wasm !== "i32" ||
+    spineIf === undefined ||
+    spineIf.k !== "if" ||
+    spineIf.cond !== cmp.dst
+  ) {
+    return undefined;
+  }
+  if (li === 3) {
+    const l1 = cond[1]!;
+    const l2 = cond[2]!;
+    if (l1.k !== "loadLocal" || l2.k !== "loadLocal" || cmp.lhs !== l1.dst || cmp.rhs !== l2.dst) {
+      return undefined;
+    }
+  }
+  for (let i = li + 1; i < cond.length; i++) {
+    if (cond[i]!.k !== "if") return undefined;
+  }
+  return li;
+}
+
+/**
+ * The compound condition's REST law: every instruction past the comparison is
+ * a scalar spine kind, a safe read, or a call receiving no heap value, and
+ * every slot the condition writes has ALL its function-wide writers inside
+ * the condition — the counter's step write and the bound's producer both sit
+ * outside `condInstrs`, so the confinement clause refuses them by arithmetic,
+ * not by name. The call law is the gap and body scans' own (a scalar argument
+ * is a copy, not a reference, so the callee cannot reach X through it; a read
+ * cannot change any object), stated here because the spine re-runs at the
+ * head of every iteration.
+ */
+function compoundConditionLaw(
+  cond: IrInstr[],
+  li: number,
+  counts: number[],
+  isHeap: (slot: number) => boolean,
+): boolean {
+  const writers: number[] = [];
+  const count = (slot: number | undefined): void => {
+    if (slot !== undefined) writers[slot] = (writers[slot] ?? 0) + 1;
+  };
+  const walk = (instrs: IrInstr[]): boolean => {
+    for (const ins of instrs) {
+      switch (ins.k) {
+        case "if":
+          if (!walk(ins.then) || !walk(ins.else)) return false;
+          break;
+        case "blockScope":
+          // The inliner's splice region: straight-line by its own law, so its
+          // body rides the same kinds walk as the list it sits in.
+          if (!walk(ins.body)) return false;
+          break;
+        case "declareLocal":
+          count(ins.local);
+          break;
+        case "const":
+        case "loadLocal":
+        case "binop":
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+        case "loadField":
+        case "loadPayload":
+        case "enumTag":
+          // Reads and pure scalar computation; the result slot is a fresh
+          // condition-local temp the confinement clause prices.
+          count(writerOf(ins));
+          break;
+        case "storeLocal":
+          // A write (an inlined callee's merge temp): harmless exactly when
+          // every function-wide writer of the slot sits inside the condition,
+          // which the confinement clause below decides — a write to the
+          // counter, the bound or anything else with outside writers refuses.
+          count(ins.dst);
+          break;
+        case "call":
+          // A safe read (element access or len) or a call receiving no heap
+          // value — the same law the gap and body scans carry (a scalar
+          // argument is a copy, not a reference, so the callee cannot reach
+          // X through it).
+          if (!SAFE_CALLS.has(ins.func) && !(ins.args === undefined || ins.args.every((a) => !isHeap(a)))) {
+            return false;
+          }
+          count(ins.dst);
+          break;
+        default:
+          return false;
+      }
+    }
+    return true;
+  };
+  for (let i = li + 1; i < cond.length; i++) {
+    const ins = cond[i]!;
+    if (ins.k !== "if") return false;
+    if (!walk(ins.then) || !walk(ins.else)) return false;
+  }
+  const head = cond[0]!;
+  if (head.k !== "declareLocal") return false;
+  count(head.local);
+  const cmpIns = cond[li]!;
+  if (cmpIns.k !== "binop") return false;
+  count(cmpIns.dst);
+  if (li === 3) {
+    const l1 = cond[1]!;
+    const l2 = cond[2]!;
+    if (l1.k === "loadLocal") count(l1.dst);
+    if (l2.k === "loadLocal") count(l2.dst);
+  }
+  for (let slot = 0; slot < writers.length; slot++) {
+    const inside = writers[slot];
+    if (inside === undefined) continue;
+    if ((counts[slot] ?? 0) !== inside) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Match one `while` against the proven shape and, when everything holds,
  * rename its in-range element accesses to the `_unchecked` helpers.
@@ -755,28 +889,76 @@ function analyzeLoop(
   entryTop: Frame,
   counts: number[],
   userFns: Set<string>,
+  compoundConditions: boolean,
+  isHeap: (slot: number) => boolean,
 ): boolean {
-  // -- condition shape: exactly `counter < end` over two fresh loads. --------
+  // -- condition shape: `counter < end`, in two spellings the lowerer emits --
+  //
+  // (a) the historical exact three-instruction form over two fresh loads;
+  // (b) the compound short-circuit spine `counter < end && REST` — filter,
+  //     take and search loops spell it (`while i < n && (limit < 0 || seen <
+  //     limit)` is every std/iter terminal's fused walk). The lowerer emits
+  //     `declareLocal r; binop lt(counter, end); if ...spine writing r...`
+  //     (an `&&`/`||` chain nests one `if` per operator, every one reading
+  //     the previous conjunct's result), so the matcher admits any length
+  //     past the comparison and the spine law below prices the rest.
+  //
+  // The counting proof itself never looks at the condition again: the
+  // counter's init and step writes and the bound's producer all live outside
+  // `condInstrs`, and the body runs only when the whole condition held, so
+  // `counter < end` at body entry is exactly the evidence the simple form
+  // carried. What the REST must additionally satisfy is what the gap and
+  // body scans already demand of the code around the loop, stated where the
+  // condition lives: REST re-runs at the head of every iteration, so it must
+  // not be able to touch the counter, the bound or the receiver. The law
+  // (compoundConditionLaw) admits only the scalar spine kinds and the safe
+  // reads — access and len calls, which cannot change any object — and every
+  // write to a slot whose function-wide writers are not all inside the
+  // condition itself refuses (the counter's step write and the bound's
+  // producer both sit outside, so the confinement clause refuses them without
+  // naming either). A user call refuses outright: it could reach X through an
+  // alias this pass does not track, the same refusal the gap scan makes.
   const cond = loop.condInstrs;
+  let counter: number;
+  let endLocal: number;
+  let compoundLi: number | undefined;
   if (
-    cond.length !== 3 ||
-    cond[0]!.k !== "loadLocal" ||
-    cond[1]!.k !== "loadLocal" ||
-    cond[2]!.k !== "binop" ||
-    cond[2]!.op !== "lt" ||
-    cond[2]!.wasm !== "i32" ||
-    cond[2]!.lhs !== cond[0]!.dst ||
-    cond[2]!.rhs !== cond[1]!.dst
+    cond.length === 3 &&
+    cond[0]!.k === "loadLocal" &&
+    cond[1]!.k === "loadLocal" &&
+    cond[2]!.k === "binop" &&
+    cond[2]!.op === "lt" &&
+    cond[2]!.wasm === "i32" &&
+    cond[2]!.lhs === cond[0]!.dst &&
+    cond[2]!.rhs === cond[1]!.dst
   ) {
-    return false;
+    counter = cond[0]!.src;
+    endLocal = cond[1]!.src;
+  } else {
+    // The compound short-circuit spine: structure only here; the REST's law
+    // (kinds, confinement, safe-call-only) runs once the receiver is known —
+    // compoundConditionLaw below.
+    const li = compoundConditions ? compoundConditionShape(cond) : undefined;
+    if (li === undefined) { return false; }
+    const cmp = cond[li]!;
+    compoundLi = li;
+    if (li === 3) {
+      const l1 = cond[1];
+      const l2 = cond[2];
+      if (l1?.k !== "loadLocal" || l2?.k !== "loadLocal") return false;
+      counter = l1.src;
+      endLocal = l2.src;
+    } else {
+      if (cmp.k !== "binop") return false;
+      counter = cmp.lhs;
+      endLocal = cmp.rhs;
+    }
   }
-  const counter = cond[0]!.src;
-  const endLocal = cond[1]!.src;
   const loopCtx: TraceCtx = { top: entryTop, counts, counterExempt: counter };
 
   // -- the counter starts at a non-negative i32 constant. --------------------
   const init = trace(counter, loopCtx, undefined, undefined).producer?.instr;
-  if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) return false;
+  if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) { return false; }
 
   // -- the bound names the accessed receiver's length, in the loop's own ----
   //    list, before the loop. Two shapes:
@@ -841,8 +1023,17 @@ function analyzeLoop(
       return false;
     }
   }
+  // The compound spine's law, priced now that the receiver X is known (the
+  // safe-call clause needs no receiver proof — a read cannot change any
+  // object — but the confinement clause needs the function-wide counts and
+  // the shape needs to have held at all). A bounced law bounces the loop:
+  // the interval analysis skips these spines either way (its scalar-region
+  // law refuses the nested ifs).
+  if (compoundLi !== undefined && !compoundConditionLaw(cond, compoundLi, counts, isHeap)) {
+    return false;
+  }
   let unsafe = false;
-  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame; path: number[] }[] = [];
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame; path: number[]; inCond: boolean }[] = [];
   /**
    * Slice check groups eligible for deletion, collected during the body scan.
    * Each names its list, the [start, end] instruction run (the groupGet of
@@ -878,7 +1069,7 @@ function analyzeLoop(
    * explicit stack like the function-wide walk: qualifying loop bodies nest
    * too, and the early `unsafe` exit just abandons the stack.
    */
-  const scan = (rootInstrs: IrInstr[], rootBase: Frame | undefined, rootInBody: boolean): void => {
+  const scan = (rootInstrs: IrInstr[], rootBase: Frame | undefined, rootInBody: boolean, inCondition = false): void => {
     interface ScanFrame {
       /** The instruction list this frame is scanning. */
       instrs: IrInstr[];
@@ -956,12 +1147,22 @@ function analyzeLoop(
           }
         }
       } else if (!sliceMode && instr.k === "call") {
-        // A safe read only when its receiver traces to X itself; such a call
-        // is also a candidate site when it is an element access.
-        if (rootInBody && SAFE_CALLS.has(instr.func) && tracesTo(instr.args[0]!, x, ctx)) {
-          if (ELIDABLE.has(instr.func) && instr.args.length >= 2) {
-            sites.push({ instr, top: fr.top, path: pathOf(fr, pos) });
+        // A safe read (element access or len — no call through these can
+        // change any object, so any receiver is harmless); in the body it is
+        // also a candidate site when its receiver traces to X itself. Any
+        // other call is length-neutral exactly when it receives no heap
+        // value: rho locals escape only through call arguments, and a scalar
+        // argument is a copy, not a reference — a digit classifier over
+        // `cs[i]` (the read itself a safe call one line earlier) cannot
+        // reach X. A call with a heap argument keeps the loop's refusal (the
+        // argument could be X's object through any chain this pass does not
+        // track — an element of X's own array among them).
+        if (SAFE_CALLS.has(instr.func)) {
+          if (rootInBody && tracesTo(instr.args[0]!, x, ctx) && ELIDABLE.has(instr.func) && instr.args.length >= 2) {
+            sites.push({ instr, top: fr.top, path: pathOf(fr, pos), inCond: inCondition });
           }
+        } else if (instr.args === undefined || instr.args.every((a) => !isHeap(a))) {
+          // length-neutral
         } else {
           unsafe = true;
         }
@@ -1093,11 +1294,23 @@ function analyzeLoop(
 
   // -- the gap: nothing between the length read and the loop may touch X. ----
   scan(entryList.slice(boundPos + 1, whilePos), undefined, false);
-  if (unsafe) return false;
+  if (unsafe) { return false; }
 
   // -- the body: pure computation, safe reads, +1 counter steps. -------------
   scan(loop.body, entryTop, true);
-  if (unsafe) return false;
+  if (unsafe) { return false; }
+
+  // -- the condition's spine: safe reads only (the law above priced the
+  //    kinds); their element accesses are elision candidates exactly like the
+  //    body's, with one difference the rename gate below carries: the
+  //    short-circuit order evaluates the spine ONLY when the counting
+  //    conjunct held for this iteration's counter, so a spine site can never
+  //    observe a post-step counter value (the loop exited instead) — the
+  //    pre-step gate does not apply to it.
+  if (compoundLi !== undefined) {
+    scan(loop.condInstrs, entryTop, true, true);
+    if (unsafe) { return false; }
+  }
 
   if (sliceMode) {
     // Delete every proven slice check group. The gates mirror the heap
@@ -1119,14 +1332,19 @@ function analyzeLoop(
     return true;
   }
 
-  for (const { instr, top, path } of sites) {
+  for (const { instr, top, path, inCond } of sites) {
     const ctx: TraceCtx = { counts, top };
     if (!tracesTo(instr.args[0]!, x, ctx)) continue;
     if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
     // The pre-step gate: a site a step write may have executed before
     // observes counter values up to `end` (the last iteration's post-step
-    // value), where the check must still fire — it keeps its check.
-    if (stepPaths.some((sp) => lexLess(sp, path))) continue;
+    // value), where the check must still fire — it keeps its check. A
+    // condition-spine site is exempt: the short-circuit order evaluates it
+    // only when the counting conjunct held for this iteration's counter, and
+    // at counter == end the loop exits before the spine runs, so the
+    // post-step value can never reach it (its `path` names condition-list
+    // positions, a different space than the step paths' anyway).
+    if (!inCond && stepPaths.some((sp) => lexLess(sp, path))) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
     instr.func = `${instr.func}_unchecked`;
     instr.elided = true;

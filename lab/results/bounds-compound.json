@@ -1,0 +1,158 @@
+{
+ "date": "2026-12-24",
+ "lever": "the counting law's compound condition: the short-circuit spine `counter < end && REST` matches the counting proof, and the spine's own element reads elide under the short-circuit dominance law (bounds.ts; switch boundsCompoundOpt)",
+ "sides": "ONE compiler, the lever's own off switch — the off side is the pre-lever law (the simple `counter < end` shape only)",
+ "static": {
+  "channel": "final-IR `_unchecked` rename counts (deterministic, load-independent)",
+  "unitsCompiled": 133,
+  "offTotal": 1177,
+  "onTotal": 1259,
+  "delta": 82,
+  "topUnits": [
+   {
+    "name": "examples/34-pendulum-table.rho",
+    "off": 7,
+    "on": 10
+   },
+   {
+    "name": "examples/35-print-queue.rho",
+    "off": 3,
+    "on": 6
+   },
+   {
+    "name": "examples/37-seeded-darts.rho",
+    "off": 7,
+    "on": 10
+   },
+   {
+    "name": "examples/38-leaderboard.rho",
+    "off": 9,
+    "on": 12
+   },
+   {
+    "name": "examples/39-csv-to-json.rho",
+    "off": 63,
+    "on": 66
+   },
+   {
+    "name": "examples/43-mlp-xor.rho",
+    "off": 41,
+    "on": 44
+   },
+   {
+    "name": "examples/45-nn-train.rho",
+    "off": 41,
+    "on": 44
+   },
+   {
+    "name": "examples/49-case-map.rho",
+    "off": 4,
+    "on": 7
+   },
+   {
+    "name": "examples/55-bitset.rho",
+    "off": 17,
+    "on": 20
+   },
+   {
+    "name": "examples/58-ini.rho",
+    "off": 5,
+    "on": 8
+   },
+   {
+    "name": "examples/59-props.rho",
+    "off": 3,
+    "on": 6
+   },
+   {
+    "name": "examples/66-regex-log.rho",
+    "off": 10,
+    "on": 13
+   }
+  ]
+ },
+ "machine": {
+  "node": "v26.15.0",
+  "loadavg1mAtStart": null,
+  "note": "shared machine; only within-record ratios between interleaved legs are claims, every wall carries its round's calibration ratio"
+ },
+ "wall": {
+  "method": "3 untimed warm-ups, 12 interleaved timed passes (off/on alternating) x 3 rounds, wall = best pass, min-of-mins across rounds; 5-run churn re-check within 1.5x of the batch min; the shared calibration kernel read per round",
+  "rounds": [
+   {
+    "round": 1,
+    "calibrationRatio": 1,
+    "loadavg1m": 9.667,
+    "churnOk": true,
+    "perKernel": {
+     "digitScan@2M": {
+      "bestOffMs": 7.915,
+      "bestOnMs": 7.916,
+      "ratioOnOverOff": 1
+     },
+     "search@4M": {
+      "bestOffMs": 27.87,
+      "bestOnMs": 19.422,
+      "ratioOnOverOff": 0.697
+     },
+     "control@4M": {
+      "bestOffMs": 8.154,
+      "bestOnMs": 8.168,
+      "ratioOnOverOff": 1.002
+     }
+    }
+   },
+   {
+    "round": 2,
+    "calibrationRatio": 0.988,
+    "loadavg1m": 9.667,
+    "churnOk": true,
+    "perKernel": {
+     "digitScan@2M": {
+      "bestOffMs": 8.103,
+      "bestOnMs": 7.919,
+      "ratioOnOverOff": 0.977
+     },
+     "search@4M": {
+      "bestOffMs": 27.98,
+      "bestOnMs": 19.414,
+      "ratioOnOverOff": 0.694
+     },
+     "control@4M": {
+      "bestOffMs": 8.188,
+      "bestOnMs": 8.215,
+      "ratioOnOverOff": 1.003
+     }
+    }
+   },
+   {
+    "round": 3,
+    "calibrationRatio": 1.002,
+    "loadavg1m": 9.667,
+    "churnOk": true,
+    "perKernel": {
+     "digitScan@2M": {
+      "bestOffMs": 7.969,
+      "bestOnMs": 8.027,
+      "ratioOnOverOff": 1.007
+     },
+     "search@4M": {
+      "bestOffMs": 27.998,
+      "bestOnMs": 19.257,
+      "ratioOnOverOff": 0.688
+     },
+     "control@4M": {
+      "bestOffMs": 8.133,
+      "bestOnMs": 8.133,
+      "ratioOnOverOff": 1
+     }
+    }
+   }
+  ],
+  "perKernelMinRatioOnOverOff": {
+   "digitScan@2M": 0.977,
+   "search@4M": 0.688,
+   "control@4M": 1
+  }
+ }
+}
