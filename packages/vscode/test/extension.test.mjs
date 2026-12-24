@@ -10,7 +10,7 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Module, { createRequire } from "node:module";
@@ -28,6 +28,50 @@ async function waitFor(predicate, what, timeoutMs = 8000) {
     await delay(25);
   }
   throw new Error(`timed out waiting for ${what}`);
+}
+
+/** The workspace the `file:///workspace/…` URIs live in on disk. The
+ * server resolves a document's dependencies through the manifest walk and
+ * the node_modules install above the file's real directory, so the suite's
+ * workspace is a real directory carrying the declared `std` route — the
+ * rho.toml entry plus the install symlink, exactly the layout a consumer's
+ * project spells. */
+const WORKSPACE = mkdtempSync(join(tmpdir(), "rho-vscode-ws-"));
+{
+  const stdPkg = join(HERE, "..", "std");
+  writeFileSync(
+    join(WORKSPACE, "rho.toml"),
+    [
+      "[package]",
+      'name = "vscode-suite"',
+      'version = "0.1.0"',
+      "",
+      "[dependencies]",
+      'std = { package = "@play-rho/std", version = "^0.1.0" }',
+      "",
+    ].join("\n"),
+  );
+  mkdirSync(join(WORKSPACE, "node_modules", "@play-rho"), { recursive: true });
+  symlinkSync(stdPkg, join(WORKSPACE, "node_modules", "@play-rho", "std"), "dir");
+}
+/** The fake workspace URIs' real spellings, for the round trip back. */
+const workspaceRealUris = new Map();
+/** The URI the server sees for a fake workspace URI: the real directory. */
+function toRealUri(uri) {
+  const prefix = "file:///workspace/";
+  if (!uri.startsWith(prefix)) return uri;
+  const real = `file://${join(WORKSPACE, uri.slice(prefix.length))}`;
+  workspaceRealUris.set(real, uri);
+  return real;
+}
+
+/** The fake workspace URI a server answer names: the mapping's inverse —
+ * a definition's, an implementation's or an edit's target spells the real
+ * directory the server resolved through, and the pins compare it against
+ * the spelling the document was opened under. */
+function fromRealUri(uri) {
+  const text = typeof uri === "string" ? uri : uri.toString();
+  return workspaceRealUris.get(text) ?? text;
 }
 
 /** The parts of the VS Code API the extension calls, with hooks for the test. */
@@ -657,8 +701,8 @@ function fakeVscode() {
         return 0;
       },
       createDiagnosticCollection: () => ({
-        set: (uri, list) => diagnostics.set(uri.toString(), list),
-        delete: (uri) => diagnostics.delete(uri.toString()),
+        set: (uri, list) => diagnostics.set(workspaceRealUris.get(uri.toString()) ?? uri.toString(), list),
+        delete: (uri) => diagnostics.delete(workspaceRealUris.get(uri.toString()) ?? uri.toString()),
         clear: () => diagnostics.clear(),
         dispose() {},
       }),
@@ -767,7 +811,8 @@ function fakeVscode() {
 
 /** A text document the way the editor hands them to the extension. */
 function document(uri, text, languageId = "rho", version = 1) {
-  return { uri: { toString: () => uri, fsPath: uri }, languageId, version, getText: () => text };
+  const real = toRealUri(uri);
+  return { uri: { toString: () => real, fsPath: real }, languageId, version, getText: () => text };
 }
 
 describe("VS Code extension against the real language server", () => {
@@ -827,6 +872,7 @@ describe("VS Code extension against the real language server", () => {
       }
     }
     assert.ok(fake.output.lines.some((line) => line.startsWith("rho-lsp exited")), "the server should be stopped");
+    rmSync(WORKSPACE, { recursive: true, force: true });
   });
 
   it("starts the built language server from the checkout and completes the handshake", async () => {
@@ -1019,7 +1065,7 @@ describe("VS Code extension against the real language server", () => {
     );
     const locations = Array.isArray(found) ? found : [found];
     assert.equal(locations.length, 1);
-    assert.equal(locations[0].uri.toString(), uri);
+    assert.equal(fromRealUri(locations[0].uri), uri);
     assert.deepEqual(
       [locations[0].range.start.line, locations[0].range.start.character],
       [1, 6],
@@ -1989,7 +2035,7 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fix.kind, fake.vscode.CodeActionKind.QuickFix);
     const edits = [];
     for (const [uri, list] of collectChanges(fix.edit)) {
-      assert.equal(uri.toString(), fixUri, "the edit targets the same document");
+      assert.equal(fromRealUri(uri), fixUri, "the edit targets the same document");
       edits.push(...list);
     }
     const fixed = applyEdits(fixSource, edits);
@@ -2648,7 +2694,7 @@ describe("VS Code extension against the real language server", () => {
       {},
     );
     assert.ok(Array.isArray(locations) && locations.length >= 1, "the impl answers");
-    assert.equal(locations[0].uri.toString(), implUri, "the impl lives in this file");
+    assert.equal(fromRealUri(locations[0].uri), implUri, "the impl lives in this file");
   });
 
   const callsUri = "file:///workspace/examples/calls.rho";
