@@ -1617,6 +1617,25 @@
    "kind": "census",
    "reason": "no walls in the file: the demand census over the read-only heap-parameter rewrite generalized above position 0 (the landed readOnlyCallOpt covers the receiver shape only) \u2014 final-IR convertible-site counts, load-independent; its verdict REJECTED the lever (18 window-convertible sites corpus-wide, mostly cold setup calls, against the landed param-0 pass already harvesting the demand), so no A/B exists to retake",
    "note": "the read-only heap-parameter rewrite above position 0: final-IR convertible-site counts per corpus unit (the pass-param law is demand, not walls), 33 units refuse standalone compilation by design and carry no row"
+  },
+  {
+   "record": "run-cache.json",
+   "kind": "absolute",
+   "harness": "lab/run-cache-ab.mjs",
+   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record; the retake is the driver itself, run on any window",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run-cache-ab.mjs"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/run-cache.json",
+    "headlines": [
+     "ratios.warm_over_before_median",
+     "evidence.warm_legs_naming_a_hit",
+     "evidence.stdout_identical_across_all_legs"
+    ]
+   }
   }
  ]
 }
