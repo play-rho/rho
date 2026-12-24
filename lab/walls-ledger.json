@@ -1713,6 +1713,68 @@
    "harness": "lab/cliboot-ab.mjs",
    "note": "the CLI bootstrap lever (optsurvey-2026-12-24 finding #1, lane perfcli): the compile pipeline loads only where a command compiles \u2014 the interleaved two-binary A/B (the before root is the pre-change cli+compiler dist snapshot resolved through a shadow node_modules, the after side the live build) times rho --version and the warm showcase run per round with a rotating first side, and probes the in-process import costs beside them; the identity evidence is deterministic (a 13-command behavior battery with stdout/stderr/exit compared, timing digits normalized, and every timed run leg's stdout hashing to one digest), so only the ratios are the wall claim and the load caveat rides the record (one full session at 1-minute load ~16 measured version 202->151 ms, warm run 320->270 ms; a second session under a compile storm at load 104-111 shows the same direction at 61%/90% \u2014 both recorded)",
    "reason": "the refresh is the driver itself, run on any quiet window with the snapshot in place: RHO_CLIBOOT_BEFORE_ROOT=<before root> node lab/cliboot-ab.mjs \u2014 the before root is the pre-change dist snapshot (a build artifact outside the tree, re-creatable from the base commit), so no retake row may ride it; the wall arrays sit under wall_ms / wall_medians tables whose leaves the timing-key test does not count, and the record's own load note names the sessions"
+  },
+  {
+   "record": "perfhot-four.json",
+   "kind": "ab-eras",
+   "harness": "lab/perfhot-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (both sides' complete dist trees imported side by side; every corpus entry compiled plain and sourcemap-embedded through the shipped compile on both)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/perfhot-ab.mjs",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/perfhot-four.json",
+    "headlines": [
+     "walls.checkStage.medianOfRatioMin",
+     "walls.rcStage.medianOfRatioMin",
+     "counts.sourcemapAssembly.walls.ratioNewOverOldMin"
+    ]
+   },
+   "note": "the four compiler churn cures' A/B (00b7d738d, lane perfhot: checker definite-assignment snapshots -> restore journal, rc mention queries -> per-kind membership switch, extern class queries -> def-keyed index, sourcemap assembly -> file-table binary search + pre-sized URL buffer): the record's channel words demand the ratio shape — its loadCaveat says ABSOLUTE walls are noise at loadavg 5.4 and only the per-entry interleaved ratios are the verdict (check 0.999/1.009, rc 0.985/0.973, sourcemap builders 0.382, median-of-ratio over the 27 timed entries), so the headlines are the ratio aggregates and the minMs columns ride along unnamed, while the counts block is load-independent and the driver re-derives it every run; the retake rides the committed driver and the refreshed record is the driver's own --json shape; the old side is the untracked pristine build at lab/.perfhot-old-dist/dist (gitignored) — the driver's header documents its rebuild from era 80a117a7a (a worktree serves; the compiler dist copied over the snapshot) and the per-entry byte-identity legs exit 1 on a stale snapshot, so the retake cannot compare against the wrong pass; that rebuild is the row's operator pre-step (the driver's old-dist path is fixed, so the era machinery cannot hand it the era build), and the driver's walls leg gates itself on tools/load-gate.mjs — a loaded machine skips the walls honestly instead of taking loaded numbers"
+  },
+  {
+   "record": "strength-rescan-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/strength-rescan-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-fix pass and the cured pass run side by side on identically built IRs; inputs built outside every timed window, gc() before each timed run)",
+   "retake": {
+    "eras": [
+     {
+      "name": "strength-pre",
+      "commit": "eb8c5440c"
+     }
+    ],
+    "prep": [
+     {
+      "fromEra": "strength-pre",
+      "from": "packages/compiler/dist/src/strength.js",
+      "to": "packages/compiler/dist/src/strength-old.js"
+     }
+    ],
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/strength-rescan-ab.mjs",
+     "--rounds",
+     "6"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/strength-rescan-payload.json",
+    "headlines": []
+   },
+   "note": "the strength pass's per-site rescan cure's A/B (b52976688, lane perfstrength: DCE victims mark-and-compact once per touched list, the driver walk hands processLoop its own index, the domination span finds its start write by a bounded backward walk, register placements record during the walk and land in one rebuild per touched list): the record's method says ratios only, never absolutes — the exploratory scans saw load swing 6 to 115 and every verdict is a within-process interleaved pair, so the retake rides the committed driver; the era materializes eb8c5440c — the cure rides strength.ts only, so the era dist's built strength.js is the pristine pre-fix pass verbatim — and the prep copy lands it at dist/src/strength-old.js (the driver header's own regeneration recipe); the recipe-pairs run (--rounds 6, the committed recipe's rounds) is the captured command, the sweep re-run (--sweep --rounds 4) is the companion leg and the payload-to-record assembly the operator's step (the opcodes precedent); the differential corpus's byte identity exits the driver 1 on any mismatch, the payload's gc field names whether --expose-gc rode (the row carries it where the driver's usage line writes it, between node and the script path, and the harness replays the line verbatim under its own node — the gc() before each timed run is the committed recipe, never optional at retake time), and the scaling pin rides packages/compiler/test/strength.test.ts (the record's pin.home)"
+  },
+  {
+   "record": "lsp-analysis-reuse.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-analysis-ab.mjs",
+   "note": "the LSP analysis job's one-load-per-keystroke lever (master's perflsp merge, 806e49a24): the query analysis assembles from the project check's own CheckResult instead of re-running the import closure through the compiler — the interleaved 24-pair A/B over a std/json-importing keystroke root reads median-of-pairs 0.515x the old wall, the six-document retention drops 45.3%, the peak keystroke heap 13.1%; the record names the session's load (1-minute 59.5 at both ends), so only the paired ratios and the memory deltas are the verdict, never an absolute wall",
+   "reason": "the driver's old leg transpiles `git show HEAD:packages/lsp/src/analysisJob.ts` beside the running tree's built dist, so a retake on any tree where the cure is HEAD compares the cure against itself and answers 1.0x; the honest retake needs HEAD at the pre-cure commit while the dist holds the cure — a materialization the driver does not carry (its old-job path is hardcoded to HEAD, so even the perfhot row's operator-pre-step pattern has nothing fixed to rebuild into) — the row therefore states this reason and the record stands as the merge's dated evidence"
   }
  ]
 }

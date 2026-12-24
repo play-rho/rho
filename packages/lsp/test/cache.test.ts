@@ -516,3 +516,72 @@ describe("the candidate importer check memo", () => {
     }
   });
 });
+
+describe("the imported-unit overlay edit refresh", () => {
+  it("editing an open imported unit refreshes the importer's diagnostics and tables without a restart", () => {
+    const p = project();
+    try {
+      const h = createHarness();
+      h.open(p.mainUri, p.main);
+      h.open(p.libUri, p.lib);
+      assert.deepEqual(h.lastDiagnostics(p.mainUri)?.diagnostics, [], "clean before the edit");
+      const hoverParams = {
+        textDocument: { uri: p.mainUri },
+        position: positionOf(p.main, "helper"),
+      };
+      const before = h.request("textDocument/hover", hoverParams) as {
+        contents: { value: string };
+      } | null;
+      assert.ok(before !== null, "the import's call hovers before the edit");
+      assert.ok(!before.contents.value.includes("y: i32"), "one parameter before the edit");
+
+      // The imported unit gains a type error in the open buffer: the next
+      // keystroke on the importer must serve the NEW text — the snapshot's
+      // buffer entry no longer matches, so nothing answers from the previous
+      // analysis and the error surfaces on the import line.
+      const broken = 'pub fn helper(x: i32) -> i32 {\n  let bad: i32 = "no";\n  x + 1\n}\n';
+      h.change(p.libUri, 2, broken);
+      const libOwn = h.lastDiagnostics(p.libUri)?.diagnostics ?? [];
+      assert.ok(libOwn.length > 0, "the broken buffer's own publish shows the error");
+      h.change(p.mainUri, 2, `${p.main}// keystroke\n`);
+      const importerDiags = h.lastDiagnostics(p.mainUri)?.diagnostics ?? [];
+      assert.ok(
+        importerDiags.some((d) => d.message.includes("lib.rho:")),
+        `the imported unit's error refreshes on the importer: ${JSON.stringify(importerDiags)}`,
+      );
+
+      // The buffer is repaired: the next keystroke clears the error again —
+      // the refresh is exact in both directions, still on the same server.
+      h.change(p.libUri, 3, p.lib);
+      const libRepaired = h.lastDiagnostics(p.libUri)?.diagnostics ?? [];
+      assert.ok(
+        libRepaired.every((d) => d.severity !== 1),
+        `the repaired buffer's own publish carries no error: ${JSON.stringify(libRepaired)}`,
+      );
+      h.change(p.mainUri, 3, p.main);
+      assert.deepEqual(
+        h.lastDiagnostics(p.mainUri)?.diagnostics,
+        [],
+        `the repaired import clears the importer's panel: ${JSON.stringify(h.lastDiagnostics(p.mainUri)?.diagnostics)}`,
+      );
+
+      // The tables refresh too: the unit's signature gains a second
+      // parameter in the buffer, and the importer's hover — served from the
+      // same analysis the diagnostics publish from — spells it.
+      const grown = 'pub fn helper(x: i32, y: i32) -> i32 {\n  x + y\n}\n';
+      h.change(p.libUri, 4, grown);
+      h.change(p.mainUri, 4, p.main.replace("lib.helper(1) + lib.helper(2)", "lib.helper(1, 2) + lib.helper(3, 4)"));
+      assert.deepEqual(h.lastDiagnostics(p.mainUri)?.diagnostics, [], "the grown signature checks clean");
+      const after = h.request("textDocument/hover", hoverParams) as {
+        contents: { value: string };
+      } | null;
+      assert.ok(after !== null, "the import's call hovers after the edit");
+      assert.ok(
+        after.contents.value.includes("(x: i32, y: i32)"),
+        `the hover serves the refreshed signature: ${after.contents.value}`,
+      );
+    } finally {
+      rmSync(p.dir, { recursive: true, force: true });
+    }
+  });
+});

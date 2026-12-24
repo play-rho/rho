@@ -1143,6 +1143,13 @@ export interface IrFunc {
      * the import section and the section's import row read this name.
      */
     wasmName?: string;
+    /**
+     * The exit intrinsic's mark (carried from the signature): the stub is
+     * the compiler-owned intrinsic module's process-exit handoff, whose
+     * import the unwind build's exit landing re-finds by this mark — never
+     * by the module/field pair a source spelling would derive.
+     */
+    exitHandoff?: boolean;
     optional?: {
       nsPtr: number;
       nsLen: number;

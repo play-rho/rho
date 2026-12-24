@@ -13,9 +13,8 @@
  * length][payload]` in a fixed order. A reader skips an unknown record
  * whose must-understand bit is clear, refuses one whose bit is set naming
  * the record number, refuses a duplicate or a missing required record, and
- * every record's payload must be consumed exactly. The records carry what
- * the pre-grammar layout carried (same fields, same meaning — only the
- * shape moved): the identity (compiler version string; the build id rides
+ * every record's payload must be consumed exactly. The records carry:
+ * the identity (compiler version string; the build id rides
  * beside it, empty when the build recorded none), the module's wasm feature
  * set, the module's capability set, the TYPE POOL — the module's concrete
  * types as a DAG of nodes (node id = index; a by-value edge references
@@ -27,9 +26,9 @@
  *
  * A composite value does not recurse inline inside a signature: the
  * signature carries a `type-ref` VALUE naming a pool node, and this reader
- * materializes the node's shape record back into the tree the decoded
- * surface has always exposed (`RhoAbiValueType`), so the declaration
- * generators, the glue and `abi.json` read the same shapes as before. A
+ * materializes the node's shape record back into the decoded surface's
+ * own tree (`RhoAbiValueType`), so the declaration generators, the glue
+ * and `abi.json` read one shape whatever the section's encoding. A
  * pool node whose kind this reader does not know is skipped (its byte
  * length makes it skippable) and every export whose signature reaches it
  * is marked uncallable — naming the kind and its feature name — never the
@@ -54,36 +53,12 @@ import { FLAT_SLOT_BUDGET } from "./canonical.js";
 
 /**
  * The section's ABI version pair — `abiMajor.abiMinor` — as this compiler
- * writes and reads it. The numbering restarted at 1.0 when the section
- * gained its record grammar (the pre-grammar counter's 1..8 are history):
- * an ADDITION to the section bumps `RHO_ABI_MINOR` and never refuses at
- * run time (the unknown records ride their must-understand bits); a BREAK
- * — the prologue, the record header, the meaning of a known kind — bumps
- * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
- * The additions so far: 1.1 the panic-hook and variadic-exports records,
- * 1.2 the VALUE-kind alphabet's growth (the tuple and the table-backed
- * collections), 1.3 the link and core records — the writers slice 3's
- * landing put behind every `rho build --lib` module (the grammar had
- * reserved the numbers; the writers' landing is the addition that rides
- * the minor), 1.4 the `fn` VALUE kind — a closure crossing out to the
- * host as its registration pair (the boundary thunk's table slot plus the
- * environment pointer), with the `rho_invoke` / `rho_js_release`
- * specification exports beside it, 1.5 the `handle` VALUE kind (the
- * handle face's receiver edge), 1.6 the alphabet's next growth, the
- * `array-packed` kind (edge 22), the packed-element array an
- * `Array[S]` over a `#[repr(packed)]` struct crosses OUT through
- * — 1.7 the docs record (the exports' attached `///`
- * runs — the carriage to the `.d.ts` as JSDoc), the worker-exports
- * record (the `#[export(worker)]` marks) — declaration polish's
- * additions — and the `extern-handle` VALUE kind (code 23 — the
- * `extern "ns" type/class` declarations' opaque host-object
- * references, the `rho.js_release` import the drop walk fires) — 1.8
- * the async face's records (the async-exports ordinals — the exported
- * async fn's `rho_async_watch` / `rho_async_done` pair — and the
- * async-imports ordinals — the async extern's `rho_async_resolve`
- * export, kinds 15 and 16) — and 1.9 the `dynamic` VALUE kind (code
- * 24 — the builtin `dynamic` type, a JavaScript value held opaque).
- * The numbering law is frozen at spec/abi.md's chapter 1.
+ * writes and reads it. An ADDITION to the section bumps `RHO_ABI_MINOR`
+ * and never refuses at run time (the unknown records ride their
+ * must-understand bits); a BREAK — the prologue, the record header, the
+ * meaning of a known kind — bumps `RHO_ABI_MAJOR` and refuses at load,
+ * naming both numbers and the fix. The per-minor version ledger is
+ * spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
 export const RHO_ABI_MINOR = 9;
@@ -92,9 +67,9 @@ export const RHO_ABI_MINOR = 9;
  * The record kinds, in the fixed order the emitter writes them (the byte
  * identity law). A kind's bit 7 is the must-understand bit; every kind the
  * emitter writes carries it set. 9 (link) and 10 (core) write with
- * `--lib` builds; 8 (layouts) stays an
- * assigned number whose writer lands with the layout slices — the grammar
- * reserved the number so that landing rides a minor, never a renumber.
+ * `--lib` builds; 8 (layouts) is the grammar's reserved number — this
+ * compiler writes no layouts record, and the reservation keeps its later
+ * writer an addition (a minor rise), never a renumber.
  * 11 (the panic hook's flag) is the one kind written with a CLEAR
  * bit: it is an annotation a 1.0 host may skip (the trap path's own bytes
  * are major-law, and a host that never learns the flag loses nothing it
@@ -242,12 +217,11 @@ export const ABI_VALUE_KIND_CODES = {
    * object law a struct carries (one heap object, `rho_abi_alloc_obj` shell,
    * elements at their recorded absolute offsets from the object start), with
    * POSITIONAL elements — JavaScript maps it to the fixed-length array
-   * `[T0, T1, ...]`, never to an object keyed "0", "1". The kind took the
-   * last code of the grammar's assigned band (0..15); the kinds below it took
-   * theirs from the reserved band (16..127), the record grammar's addition
-   * range — every one an additive minor rise (this batch rides 1.2), an older
-   * reader refusing the edge code by name because an unframed edge cannot be
-   * skipped.
+   * `[T0, T1, ...]`, never to an object keyed "0", "1". The code bands are
+   * law, not accident: the kinds the grammar fixed take the assigned band
+   * (0..15 — the tuple its last code), the later additions take the
+   * reserved band (16..127); an older reader refuses an unknown edge code
+   * by name, because an unframed edge cannot be skipped.
    */
   tuple: 15,
   /**
@@ -286,7 +260,6 @@ export const ABI_VALUE_KIND_CODES = {
    */
   set: 19,
   /**
-  /**
    * An `fn` value — a closure crossing OUT to the host. The wasm wire rides
    * TWO i32 slots at the signature position: the boundary thunk's funcref
    *-table slot (the uniform `(env, args) -> i32` trampoline one per fn
@@ -317,9 +290,8 @@ export const ABI_VALUE_KIND_CODES = {
    * ONE EDGE — the referenced struct's pool node — and, alone among the
    * edges, it may reference ANY id: a handle position may close a shape
    * cycle (the DAG law's handle spelling), because the receiver never
-   * builds the shape from the edge (it holds the object already). 1.5's
-   * addition (the minor rides from 1.4), refused by name on an older
-   * reader.
+   * builds the shape from the edge (it holds the object already). An older
+   * reader refuses the kind by name.
    */
   handle: 21,
   /**
@@ -335,9 +307,8 @@ export const ABI_VALUE_KIND_CODES = {
    * or an extern parameter riding the same direction): the boundary has no
    * door that builds the module's packed-element array shape, so a
    * parameter position refuses naming the cure (`Bytes` in, elements
-   * written through the module's own calls). 1.6's addition (the minor
-   * rides from 1.5 — the `fn` and `handle` kinds took edges 20 and 21),
-   * refused by name on an older reader.
+   * written through the module's own calls). An older reader refuses the
+   * kind by name.
    */
   "array-packed": 22,
   /**
@@ -356,9 +327,7 @@ export const ABI_VALUE_KIND_CODES = {
    * position only, never a pool node. Distinct from the handle face's
    * code 21 — that kind's payload is a pool-node edge into this module's
    * own type pool, a shape this record has no need to name (the object
-   * lives on the host side). 1.7's addition (the minor rides from 1.6 —
-   * the `fn`, `handle` and `array-packed` kinds took edges 20..22),
-   * refused by name on an older reader.
+   * lives on the host side). An older reader refuses the kind by name.
    */
   "extern-handle": 23,
   /**
@@ -373,8 +342,8 @@ export const ABI_VALUE_KIND_CODES = {
    * exactly like the extern-handle's. The payload spells the object's
    * runtime type tag and the namespace (`js`, length-prefixed) plus its
    * table rank, self-delimiting like the extern-handle kind: signature
-   * position only, never a pool node. 1.8's addition, refused by name on
-   * an older reader.
+   * position only, never a pool node. An older reader refuses the kind by
+   * name.
    */
   dynamic: 24,
 } as const;

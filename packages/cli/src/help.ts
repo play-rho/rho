@@ -434,7 +434,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "lint",
-    usage: "lint [paths...] [--fix] [--list] [--format human|sarif|json]",
+    usage: "lint [paths...] [--fix] [--list] [--std-profile <root>] [--format human|sarif|json]",
     summary: "Lint *.rho files — the compiler's style and documentation warnings, with mechanical fixes",
     options: [
       {
@@ -447,6 +447,10 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       { flag: "--list", text: "print the lint registry — every code, its rule and its fix — and exit 0" },
       {
+        flag: "--std-profile <root>",
+        text: "judge the module-example lint over the tree the root names — the std profile the tree's CI and release tooling passes; the root joins the lint inputs, and no directory or route name selects the profile by itself",
+      },
+      {
         flag: "--format <human|sarif|json>",
         text: "the findings as one document on stdout: SARIF 2.1.0 (the driver's rules are the diagnostics registry's rows; one result per finding or refusing error, warning to warning and error to error) or rho's own findings shape; the human rendering stays off the channels and the exit status carries the verdict",
       },
@@ -457,7 +461,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A file with a finding that has no mechanical fix is left untouched, never half-edited; a fully fixed run exits 0.",
       "A finding a tree's authors judged and chose to leave is a deliberate keep: a lint-keeps.toml beside the linted tree (the nearest one walking up names it) lists one [keep.<label>] table per keep — code, path, line, and the reason — and the run suppresses exactly those findings. A keep whose finding moved or was fixed is stale: the run names it and exits 1, so the list stays every keep's honest home.",
       "A file lints as the module it ships as; a *.test.rho file or a file declaring fn main lints as the root it is.",
-      "Under the compile's own std dependency — or a linted directory named 'std' — a unit also owes its module example, so 'rho lint std' is the std tree's own gate.",
+      "The std profile is the module-example law's one selection: 'rho lint --std-profile std' is the std tree's own gate; a plain 'rho lint std' runs the general lints and no profile.",
     ],
     examples: [
       { line: "rho lint", comment: "lint everything under the working directory" },

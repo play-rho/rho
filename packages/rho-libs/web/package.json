@@ -28,19 +28,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "canvas.rho",
-    "midi/mod.rho",
-    "midi/smf.rho",
-    "serial.rho",
-    "webaudio.rho",
-    "webcodecs.rho",
-    "webgl.rho",
-    "webgpu.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

@@ -11,8 +11,8 @@ renderer, the same browser-safe compiler bundle the website ships
 
 - **Left**: a plain monospace textarea (no editor framework) holding one of
   the four built-in demo programs; every keystroke type-checks the program
-  against the real std units shipped beside the app, with diagnostics listed
-  above the output panes.
+  against the real std units, served live from the repository's canonical
+  trees, with diagnostics listed above the output panes.
 - **Right**: Run and Stop buttons, a status line, and the output panes.
   The program compiles in the renderer and executes in a module Worker;
   stdout and stderr STREAM into their panes per `fd_write` chunk as the
@@ -92,7 +92,9 @@ with stdout redirected.
 ```
 src/main.mjs            Electron main: the rho-demo:// protocol (a privileged
                         standard scheme served straight from this directory —
-                        no server), one window, the --smoke driver
+                        no server; one synthetic route serves the canonical
+                        library trees read live from the repo), one window,
+                        the --smoke driver
 src/compiler-entry.ts   the compiler surface the demo uses; esbuild bundles it
                         to vendor/compiler.js (types hand-declared in
                         vendor/compiler.d.ts against the compiler's own)
@@ -107,17 +109,22 @@ programs/*.rho          the built-in programs (showcase programs; the smoke pins
                         their results in code)
 probes/*.rho            the new-surface probes, run and byte-compared by the smoke
 probes/*.stdout         each probe's byte-exact CLI answer, captured from `rho run`
-std/*.rho               verbatim copies of the repo's library sources — the import
-                        closure of the programs and probes (simd, iter and the six
-                        std units they pull in: bytesio, hash, hex, math and text;
-                        image from the graphics package and inflate from the
-                        binary package, the two units the packages law moved out
-                        of std), each refreshed verbatim from its current home
-                        (std/ or packages/rho-libs/<pkg>/) when a unit moves,
-                        served under the same origin; the app keys them by the
-                        routes their imports spell (std/<stem>.rho,
-                        graphics/image.rho, binary/inflate.rho)
 ```
+
+The std layer is not a copy. At first request the main process reads the
+repository's own trees live — `std/` for the toolchain's units (the
+`std/tests/` drivers excluded) and `packages/rho-libs/` for the @rho-libs
+packages — and serves them as one `rho-demo://app/std-layer.json` document
+over the same origin, each source keyed by the display path the compiler's
+candidate law spells (`std/<stem>.rho`, a directory unit's
+`std/<dir>/mod.rho`, an @rho-libs unit's `<pkg>/<module>/...`). The
+window's resolver answers imports from that layer — a file probe with the
+file's source, a directory-entry probe (`x/mod.rho`) with the whole module
+tree, the same law the disk hosts spell — so every import of every program
+and probe resolves against the units as they stand on disk right now.
+There is no vendored subset to refresh and no copy to go stale; the demo
+runs from a checkout by design (the compiler bundle is built from the
+workspace's `dist`), and the canonical trees are its one library source.
 
 The renderer and the worker share ONE compiler file (`vendor/compiler.js`,
 imported by both), mirroring how the site's pages share `assets/compiler.js`.

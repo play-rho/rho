@@ -9,8 +9,8 @@
 // so these numbers sit in the microseconds-to-milliseconds range no
 // matter how the quantifiers nest — the cost that grows without bound on
 // a backtracking engine is a constant factor here.
-import "../bench";
-import "../regex";
+import "std/bench";
+import "std/regex";
 
 fn killerHay() -> string {
   let mut s = "";

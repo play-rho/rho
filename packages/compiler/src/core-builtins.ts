@@ -34,7 +34,6 @@
  */
 
 import { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
-import { CORE_NO_CORE_ENTRY } from "./core-no-core.js";
 
 /**
  * The module's display path: the directory-module shape under the `core`
@@ -45,20 +44,6 @@ import { CORE_NO_CORE_ENTRY } from "./core-no-core.js";
  * deduplicate against a project's own file by accident.
  */
 export const CORE_BUILTINS_ENTRY = "core/builtins/mod.rho";
-
-/**
- * The core route's reach: the files the raw bootstrap vocabulary (the
- * address primitives, the trap vocabulary, the RC layer's own entry points)
- * resolves in. Two synthetic spellings — the embedded builtins module the
- * loader carries, and the embedded bootstrap module the self-hosting path
- * compiles — plus the runtime package's own source files on disk, which the
- * tools compile standalone by their real paths. The checker consults this
- * through `coreRanges` (composite offsets per file), the core-only law's
- * answer to the std-only law's `stdRanges`.
- */
-export function isCoreRoutePath(path: string): boolean {
-  return path === CORE_BUILTINS_ENTRY || path === CORE_NO_CORE_ENTRY || path.startsWith("packages/core/");
-}
 
 /**
  * The core.builtins module's source text, as the loader reads it: one file,

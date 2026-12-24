@@ -3,8 +3,8 @@
 // sample values it must decode to, write->read->write bit-exactness at
 // every width, the odd-size pad, and the strict malformed-header errors.
 // One line per case.
-import "../base64";
 import "audio/wav";
+import "std/base64";
 
 fn showW(r: Result[wav.WavData, wav.WavErr]) -> string {
   match r {

@@ -7,8 +7,10 @@
 // Module-source spawn path's two shapes (the handed-memory requirement,
 // then the checks passing on to the host floor), and the spawn's own
 // failure paths — a worker script that errors at boot, an abnormal death
-// on a worker that is already up — driven through the embedding double
-// (spawn-double.mjs) so the spawn's onerror dispatch executes on this host.
+// on a worker that is already up, a body failure verdict (an
+// instantiation throw) that lands before readiness — driven through the
+// embedding double (spawn-double.mjs) so the spawn's onerror dispatch and
+// the verdict dispatch both execute on this host.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -158,7 +160,7 @@ describe("the spawn path's Module-source shapes", () => {
   });
 });
 
-describe("the pool spawn's script-error and abnormal-death paths, through the embedding double", () => {
+describe("the pool spawn's failure paths, through the embedding double", () => {
   const POOL_SOURCE = "#[cfg(threads)]\npub fn workerMain(workerId: i32) -> i32 { 42 }\nfn main() -> i32 { 0 }";
 
   it("a script error at boot rejects ready once, naming the worker id, and every worker still lands a failure verdict", async () => {
@@ -233,6 +235,44 @@ describe("the pool spawn's script-error and abnormal-death paths, through the em
         verdicts,
         [{ id: 0, ok: false, message: "the pool worker failed to start (the worker script itself errored)" }],
         "the entry's own verdict, arriving after the death, never overwrites the failure twin",
+      );
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("a pre-ready body failure verdict rejects ready with its recorded reason and still lands the joined verdict", async () => {
+    const wasm = compiledWasm(POOL_SOURCE);
+    // A handed memory that violates the module's declared import limits
+    // (its maximum overshoots the import's): the spawn's own module checks
+    // pass on the main thread, and the worker's instantiation throws a
+    // LinkError BEFORE the body's readiness post — the failure verdict's
+    // reason rides the catch's post, and `ready` must learn of it.
+    const limits = readSharedMemoryImport(wasm);
+    assert.ok(limits !== undefined, "the fixture imports a shared memory");
+    const overshooting = new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum + 1, shared: true });
+    const env = installWorkerDouble({ provideSelf: true });
+    try {
+      const pool = spawnRhoWorkerPool({ source: wasm, workers: 1, memory: overshooting });
+      // The readiness rejection is handled from birth — the promise may
+      // reject the moment the failure verdict crosses.
+      const readyRejection = pool.ready.then(() => "resolved", (err) => err);
+      const worker = env.spawned[0];
+      worker.boot();
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(
+        worker.outbound.length > 0 && worker.outbound.every((m) => m.kind !== "ready"),
+        "the failure genuinely landed before the body's readiness post",
+      );
+      const verdicts = await bounded(pool.joined, 2000, "the pool's joined verdict after the pre-ready failure");
+      assert.equal(verdicts.length, 1);
+      assert.equal(verdicts[0].ok, false, "the instantiation throw landed the entry's failure verdict");
+      const rejection = await bounded(readyRejection, 2000, "the pool's ready rejection");
+      assert.ok(rejection instanceof Error, "the pre-ready failure verdict rejected readiness instead of hanging the caller");
+      assert.equal(
+        rejection.message,
+        `spawnRhoWorkerPool: the pool's worker 0 failed to start (${verdicts[0].message})`,
+        "the rejection carries the verdict's own recorded reason",
       );
     } finally {
       env.restore();

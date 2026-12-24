@@ -2,9 +2,11 @@
  * The demo's Electron main process. It does exactly three things:
  *
  *   1. Serves the app's own files (renderer, the compiler bundle, the demo
- *      programs, the std units) over a privileged `rho-demo://` scheme — the
- *      same-origin trick that lets the page spawn a module Worker importing
- *      the compiler bundle, which `file://` forbids. No HTTP server runs.
+ *      programs) over a privileged `rho-demo://` scheme — the same-origin
+ *      trick that lets the page spawn a module Worker importing the compiler
+ *      bundle, which `file://` forbids. No HTTP server runs. One synthetic
+ *      route, `std-layer.json`, serves the canonical library sources read
+ *      live from the repository's own trees (see canonicalStdLayer).
  *   2. Opens one window that loads the renderer. The renderer owns the
  *      compiler and the run worker (see src/renderer/app.ts); the main
  *      process touches none of that.
@@ -19,18 +21,21 @@
  */
 
 import { app, BrowserWindow, Menu, protocol } from "electron";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
+const REPO = resolve(ROOT, "..", "..");
+const STD_ROOT = join(REPO, "std");
+const LIBS_ROOT = join(REPO, "packages", "rho-libs");
 const SMOKED = process.argv.includes("--smoke");
 
 // Registered before app ready, as Electron requires: `standard` makes
 // rho-demo://app/<path> parse like a http(s) URL (relative URLs, module
 // workers), `secure` treats it as trustworthy, `supportFetchAPI` lets the
-// page fetch its demo and std files.
+// page fetch its demo and library files.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "rho-demo",
@@ -49,12 +54,81 @@ const MIME = {
   ".svg": "image/svg+xml",
 };
 
+/**
+ * The canonical library layer: every unit of the repository's own std/ tree
+ * plus every @rho-libs package source, read LIVE from the checkout at first
+ * request and served as one JSON document (`{ files: [{ path, source }] }`).
+ * The demo carries no copy — the repo law is one canonical copy of every
+ * package — so a window always compiles against the tree as it stands on
+ * disk right now. Each source is keyed by the display path the compiler's
+ * candidate law spells (`std/<stem>.rho`, a directory unit's
+ * `std/<dir>/mod.rho`, an @rho-libs unit's `<pkg>/<module>/...`).
+ *
+ * Three things stay out, none of them units: the std tree's tests/
+ * directory (the `rho test` drivers), the packages' node_modules links
+ * (install artifacts), and every `*.test.rho` driver (a root a test run
+ * compiles, never a unit an import merges).
+ */
+let stdLayerPromise;
+
+/** Every .rho file under rootDir, as `{ path, source }` in walk order. */
+async function collectRho(rootDir, keyOf, skipDir) {
+  const files = [];
+  const walk = async (rel) => {
+    const entries = await readdir(join(rootDir, rel), { withFileTypes: true });
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!skipDir(childRel)) await walk(childRel);
+      } else if (entry.name.endsWith(".rho") && !entry.name.endsWith(".test.rho")) {
+        files.push({ path: keyOf(childRel), source: await readFile(join(rootDir, childRel), "utf8") });
+      }
+    }
+  };
+  await walk("");
+  return files;
+}
+
+/** The layer document, built once and memoized per launch. */
+function canonicalStdLayer() {
+  stdLayerPromise ??= (async () => {
+    const stdFiles = await collectRho(STD_ROOT, (rel) => `std/${rel}`, (rel) => {
+      const parts = rel.split("/");
+      return parts.includes("node_modules") || (parts[0] === "tests" && parts.length === 1);
+    });
+    const libsFiles = await collectRho(LIBS_ROOT, (rel) => rel, (rel) =>
+      rel.split("/").includes("node_modules"),
+    );
+    return { files: [...stdFiles, ...libsFiles] };
+  })();
+  return stdLayerPromise;
+}
+
 /** Map rho-demo://app/<path> onto files under this package's directory. */
 function installProtocol() {
   protocol.handle("rho-demo", async (request) => {
     const url = new URL(request.url);
     if (url.host !== "app") {
       return new Response(`no rho-demo host '${url.host}'`, { status: 404 });
+    }
+    // The one synthetic route: the canonical library layer, read live from
+    // the repo's own trees. Everything below maps onto this package's
+    // directory, under the same containment law as before.
+    if (url.pathname === "/std-layer.json") {
+      try {
+        const layer = await canonicalStdLayer();
+        return new Response(JSON.stringify(layer), {
+          headers: { "content-type": MIME[".json"] },
+        });
+      } catch (error) {
+        return new Response(
+          `the canonical library trees under ${REPO} are unreadable: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          { status: 500 },
+        );
+      }
     }
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     const file = normalize(join(ROOT, rel));

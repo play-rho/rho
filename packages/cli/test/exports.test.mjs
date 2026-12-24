@@ -148,8 +148,8 @@ describe("cli: generateGlueDeclarations", () => {
     const walked = walkDeclarableMethods(wasm, []);
     assert.equal(walked.types.length, 1, "the type table rides the walked surface");
     assert.equal(walked.types[0].name, "Config");
-    const dts = generateGlueDeclarations(walked);
-    assert.ok(dts.text.includes("export interface Config {"), `the annotated type declares: ${dts.text}`);
+    const dts = generateGlueDeclarations(walked, { moduleName: "app" });
+    assert.ok(dts.text.includes("export interface AppConfig {"), `the annotated type declares: ${dts.text}`);
     assert.ok(dts.text.includes("name: string;"), "the field's JS row spells");
     assert.ok(dts.text.includes("n: number;"), "the scalar field's row spells");
   });
@@ -172,34 +172,30 @@ describe("cli: generateGlueDeclarations", () => {
     const skipped = [];
     const walked = walkDeclarableMethods(wasm, skipped);
     assert.deepEqual(skipped, []);
-    // Unnamed: the legacy bare spellings (the un-namespaced shape an
-    // embedding host opted out of the prefix law for).
-    const dts = generateGlueDeclarations(walked);
+    const dts = generateGlueDeclarations(walked, { moduleName: "app" });
     assert.equal(dts.exports, 1, "one module method: twice");
     // The import side: a rich result spells the failure union (the wrapper
     // crosses null as 0 and the call traps); a rich parameter borrows
-    // (never null), and a scalar result spells plain.
-    assert.ok(dts.text.includes("export interface RhoImports {"), "the import interface exists");
+    // (never null), and a scalar result spells plain. Every surface name
+    // carries the module's prefix — the shape two glues import side by side
+    // with (glue-names.test.mjs drives the two-module collision check end
+    // to end).
+    assert.ok(dts.text.includes("export interface AppRhoImports {"), "the import interface exists, prefixed");
     assert.ok(dts.text.includes('    "fetch"(): string | null;'), "rich result: the allocation-failure union");
     assert.ok(dts.text.includes('    "shout"(s: string): number;'), "rich param borrows, scalar result plain");
     // The glue shape around it.
-    assert.ok(dts.text.includes("export interface RhoModule {"), "the module interface exists");
+    assert.ok(dts.text.includes("export interface AppRhoModule {"), "the module interface exists, prefixed");
     assert.ok(dts.text.includes("  twice(n: number): number;"), "the pub fn is a method");
     assert.ok(!dts.text.includes("main("), "the glue flavor keeps the program entry off the surface");
     assert.ok(
-      dts.text.includes("export declare function load(source: BufferSource | WebAssembly.Module, options?: LoadOptions): Promise<RhoModule>;"),
+      dts.text.includes("export declare function loadApp(source: BufferSource | WebAssembly.Module, options?: AppLoadOptions): Promise<AppRhoModule>;"),
       "the load declaration ends the file",
     );
-    // Named: every surface name carries the module's prefix — the shape two
-    // glues import side by side with (glue-names.test.mjs drives the
-    // two-module collision check end to end).
-    const named = generateGlueDeclarations(walked, { moduleName: "app" });
-    assert.ok(named.text.includes("export interface AppRhoImports {"), "the import interface is prefixed");
-    assert.ok(named.text.includes("export interface AppRhoModule {"), "the module interface is prefixed");
-    assert.ok(
-      named.text.includes("export declare function loadApp(source: BufferSource | WebAssembly.Module, options?: AppLoadOptions): Promise<AppRhoModule>;"),
-      "the load entry is prefixed",
-    );
+    // A second module's name prefixes the same shape differently — no bare
+    // spelling beside the prefixed ones.
+    const other = generateGlueDeclarations(walked, { moduleName: "lib" });
+    assert.ok(other.text.includes("export interface LibRhoImports {"), "the prefix follows the module's name");
+    assert.ok(!other.text.includes("export interface RhoImports {"), "no bare spelling");
   });
 
   /**

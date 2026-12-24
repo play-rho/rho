@@ -109,6 +109,18 @@ export interface AnalysisDocOptions {
    * no lint voice — the checker's diagnostics alone.
    */
   lints?: Compiler.LintOptions;
+  /**
+   * A check result the caller already holds for this exact text under
+   * these exact options. When set, the doc assembles from it and no
+   * second check runs — the analysis job hands in the project check it
+   * just ran (same resolver, same served files, same lint voice), so a
+   * keystroke pays one full load and check of the import closure instead
+   * of two. The contract is the caller's: the passed result must be what
+   * `check` over this text with these options would return, and the
+   * single-file parse fallback (the catch below) never applies — a passed
+   * result already ran, or the caller would not hold it.
+   */
+  analysis?: CheckResult;
 }
 
 /**
@@ -124,6 +136,21 @@ export function createAnalysisDoc(
 ): AnalysisDoc {
   const tokens = compiler.tokenize(text).tokens;
   const comments = compiler.scanComments(text);
+  if (options?.analysis !== undefined) {
+    // The caller's own check of this text: assemble from it, run nothing.
+    // The shape is exactly what the check path below returns — the merged
+    // module (imported nodes carry composite spans past the root text's
+    // end), the checker's tables and its diagnostics — so every consumer
+    // reads the same doc either way.
+    return withLints({
+      text,
+      tokens,
+      comments,
+      module: options.analysis.module,
+      analysis: options.analysis,
+      diagnostics: options.analysis.diagnostics,
+    });
+  }
   try {
     const analysis = compiler.check(text, {
       ...(options?.path !== undefined ? { path: options.path } : {}),

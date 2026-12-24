@@ -4,9 +4,9 @@
 // the 4-digit-year range, format then parse must recover the instant and
 // the fraction, and the offset form must round trip through its own
 // offset.
-import "../props";
-import "../random";
-import "../time";
+import "std/props";
+import "std/random";
+import "std/time";
 
 // Seconds in [-1e9, 1e9] — years within 0000..9999, where the RFC 3339
 // round-trip law holds (four-digit years are the format's own contract).

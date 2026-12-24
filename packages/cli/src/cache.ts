@@ -43,7 +43,7 @@ import path from "node:path";
 
 // The cache's bootstrap scalars ride the compiler's light constants entry:
 // keying a cache must never load the compile pipeline itself.
-import { CORE_BUILTINS_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler/constants";
+import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler/constants";
 import type { EmitOptions, ProjectModuleInfo } from "@play-rho/compiler";
 
 /** The cache directory's name, created beside a manifest or a source file. */
@@ -282,12 +282,12 @@ export interface RhoCachedCompileOptions {
 }
 
 /**
- * Compile a `.rho` project through the shared cache: a hit answers the
- * stored bytes plus the re-read input list, a miss runs the caller's
- * compile and records the entry. Never throws for cache reasons — a
- * corrupt, truncated or racing entry is a miss — and never caches a
- * failure: a compile that answers no wasm comes back as `{ ok: false }`,
- * its diagnostics untouched for the caller's own refusal shape.
+ * The hit-or-null probe the lazy hosts use: a caller that only wants the
+ * pipeline loaded on an actual miss asks this first, and reaches
+ * `rhoCachedProjectCompile` (whose miss arm compiles) only when it answers
+ * null. The identity checks are the compile path's own — the same key, the
+ * same closure re-hash, the same sourcemap downgrade — so a probe miss is
+ * exactly the compile arm's miss.
  */
 export function rhoCacheLookup(options: Omit<RhoCachedCompileOptions, "compile">): RhoCacheResult | null {
   const key = cacheKey(options);
@@ -306,12 +306,12 @@ export function rhoCacheLookup(options: Omit<RhoCachedCompileOptions, "compile">
 }
 
 /**
- * The hit-or-null probe the lazy hosts use: a caller that only wants the
- * pipeline loaded on an actual miss asks this first, and reaches
- * `rhoCachedProjectCompile` (whose miss arm compiles) only when it answers
- * null. The identity checks are the compile path's own — the same key, the
- * same closure re-hash, the same sourcemap downgrade — so a probe miss is
- * exactly the compile arm's miss.
+ * Compile a `.rho` project through the shared cache: a hit answers the
+ * stored bytes plus the re-read input list, a miss runs the caller's
+ * compile and records the entry. Never throws for cache reasons — a
+ * corrupt, truncated or racing entry is a miss — and never caches a
+ * failure: a compile that answers no wasm comes back as `{ ok: false }`,
+ * its diagnostics untouched for the caller's own refusal shape.
  */
 export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCacheResult {
   const hit = rhoCacheLookup(options);
@@ -344,10 +344,11 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
       key,
       toolchain: VERSION,
       units: project.modules.map((module) =>
-        // The compiler's own runtime core is a module with a synthetic
-        // display path (no file answers it); its source rides the entry so
-        // the composite reconstruction and the validation both see it.
-        module.path === CORE_BUILTINS_ENTRY
+        // The compiler's own runtime modules (core.builtins and the
+        // core/raw intrinsic module) answer synthetic display paths — no
+        // file backs either; their sources ride the entry so the composite
+        // reconstruction and the validation both see them.
+        module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY
           ? { path: module.path, sha: sha256(module.source), source: module.source }
           : { path: module.path, sha: sha256(module.source) },
       ),

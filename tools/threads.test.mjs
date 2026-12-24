@@ -14,7 +14,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -40,7 +40,11 @@ function runCli(args, opts = {}) {
   return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
-/** Compile one source with the repo's shared resolver and builtin std scopes. */
+/** Compile one source with the repo's shared resolver and builtin std
+ * scopes. The entry lives under tools/ (never the repository root): the
+ * root carries the legacy std/ tree beside the std dependency's root, and
+ * a root-anchored scope dir would answer a routed import from both — the
+ * ambiguity error. */
 function compile(source, entryPath, build) {
   return compileProject(source, {
     path: entryPath,
@@ -86,7 +90,7 @@ describe("threads tier: the build shapes", () => {
   const program = `fn main() -> i32 { 0 }`;
 
   it("the default build defines its memory and imports nothing — byte shape unchanged", () => {
-    const result = compile(program, join(rootDir, "prog.rho"));
+    const result = compile(program, join(rootDir, "tools", "prog.rho"));
     assert.equal(result.result.ok, true);
     const wasm = result.result.wasm;
     assert.equal(readSharedMemoryImport(wasm), undefined, "no shared memory import on the default build");
@@ -98,7 +102,7 @@ describe("threads tier: the build shapes", () => {
   });
 
   it("the threads build imports a shared memory, exports it, and records the tier", () => {
-    const result = compile(program, join(rootDir, "prog.rho"), { features: ["threads"] });
+    const result = compile(program, join(rootDir, "tools", "prog.rho"), { features: ["threads"] });
     assert.equal(result.result.ok, true);
     const wasm = result.result.wasm;
     const limits = readSharedMemoryImport(wasm);
@@ -116,8 +120,8 @@ describe("threads tier: the build shapes", () => {
     // no memory change — the module keeps the baseline shape (and size;
     // the only bytes that differ are main's staged source offset, the
     // composite-position law every import line already carries).
-    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
-    const withImport = compile(`import "std/atomic";\nfn main() -> i32 { 0 }`, join(rootDir, "prog.rho"));
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
+    const withImport = compile(`import "std/atomic";\nfn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"));
     assert.equal(plain.result.ok, true);
     assert.equal(withImport.result.ok, true, "a threads-off build imports std/atomic cleanly (the unit compiles to nothing)");
     assert.equal(withImport.result.wasm.length, plain.result.wasm.length, "the dropped unit costs zero bytes of module");
@@ -136,7 +140,7 @@ describe("threads tier: the build shapes", () => {
     // memory does), and a bad shape refuses naming the constraint.
     const heapStartOf = (build) => {
       let report;
-      const result = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), {
+      const result = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), {
         ...build,
         onReport: (r) => {
           report = r;
@@ -154,24 +158,73 @@ describe("threads tier: the build shapes", () => {
       "a smaller region moves the heap start down by the same delta",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { sharedRegionBytes: 8192 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { sharedRegionBytes: 8192 }),
       /sharedRegionBytes needs the threads feature/,
       "the knob without the tier refuses",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
       /8-aligned integer of at least 16/,
       "a sub-floor region refuses naming the constraint",
     );
     assert.throws(
-      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4100 }),
+      () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 4100 }),
       /8-aligned integer/,
       "a non-8-aligned region refuses",
     );
     // The default build's bytes are the unspelled shape's bytes.
-    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"] });
-    const same = compile(`fn main() -> i32 { 0 }`, join(rootDir, "prog.rho"), { features: ["threads"], sharedRegionBytes: 4096 });
+    const plain = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"] });
+    const same = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 4096 });
     assert.deepEqual([...same.result.wasm], [...plain.result.wasm], "spelling the default changes no byte");
+  });
+
+  it("the pool's run shape compiles the entry trap-record reset out, and the record still fills", () => {
+    // EmitOptions.trapRecordReset: the export entries' prologue stores kind
+    // 0 at its door (the entry-clear law, spec/abi.md chapter 3) — a store
+    // into the SHARED memory on a threads build, where every instance's
+    // cells are global. A run shape that calls each entry once and never
+    // re-enters after a trap (`rho run --workers`' pool) compiles the reset
+    // out: a sibling instance's entry-start clear landing between a trapped
+    // worker's fill and its own trap-time read once erased the record and
+    // answered the bare fallback. The pin walks the two byte shapes — the
+    // reset is `i32.const 3840; i32.const 0; i32.store` at main's
+    // prologue, the fill's kind store the same address with `local.get 0`,
+    // and the two differ in exactly that middle — asserting the reset is
+    // there on the default build, gone under the pool shape, and that the
+    // fill is there under BOTH (the cure removes the clear, never the
+    // record). Spelling the default explicitly is the same bytes.
+    const trapping = `fn zero() -> i32 { 0 }\nfn main() -> i32 { 10 / zero() }\n`;
+    const resetStore = [0x41, 0x80, 0x1e, 0x41, 0x00, 0x36, 0x02, 0x00];
+    const fillKindStore = [0x41, 0x80, 0x1e, 0x20, 0x00, 0x36, 0x02, 0x00];
+    const countPattern = (wasm, pattern) => {
+      let count = 0;
+      for (let i = 0; i + pattern.length <= wasm.length; i++) {
+        let hit = true;
+        for (let j = 0; j < pattern.length; j++) {
+          if (wasm[i + j] !== pattern[j]) {
+            hit = false;
+            break;
+          }
+        }
+        if (hit) count++;
+      }
+      return count;
+    };
+    const plain = compile(trapping, join(rootDir, "prog.rho"));
+    assert.equal(plain.result.ok, true);
+    const poolShape = compile(trapping, join(rootDir, "prog.rho"), { trapRecordReset: false });
+    assert.equal(poolShape.result.ok, true);
+    const spelled = compile(trapping, join(rootDir, "prog.rho"), { trapRecordReset: true });
+    assert.equal(spelled.result.ok, true);
+    assert.equal(countPattern(plain.result.wasm, resetStore), 1, "the default build's entry clears the record at its door");
+    assert.equal(countPattern(poolShape.result.wasm, resetStore), 0, "the pool shape's entry carries no reset store");
+    assert.equal(countPattern(plain.result.wasm, fillKindStore), 1, "the default build fills the record at the checked failure");
+    assert.equal(countPattern(poolShape.result.wasm, fillKindStore), 1, "the pool shape fills the record exactly the same");
+    assert.deepEqual(
+      [...spelled.result.wasm],
+      [...plain.result.wasm],
+      "spelling the default's true changes no byte",
+    );
   });
 });
 
@@ -245,7 +298,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a threads-off build refuses a std/atomic use with the pointed cfg diagnostic", () => {
     const result = compile(
       `import "std/atomic";\nfn main() -> i32 {\n  0 + atomic.loadI32(0)\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n");
@@ -255,7 +308,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a threads build runs the same use", () => {
     const result = compile(
       `import "std/atomic";\nfn main() -> i32 {\n  let h = atomic.atI32(0);\n  h.store(7);\n  h.add(3);\n  let hit = if h.cas(10, 1) == 10 { 0 } else { 1 };\n  h.load() - 10 + hit\n}`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
       { features: ["threads"] },
     );
     assert.equal(result.result.ok, true, `compile failed: ${result.result.diagnostics.map((d) => d.message).join("; ")}`);
@@ -264,7 +317,7 @@ describe("threads tier: the cfg gate and the contract", () => {
   it("a stated #![requires(threads)] contract refuses on a threads-off build with E0213", () => {
     const result = compile(
       `#![requires(threads)]\nfn main() -> i32 { 0 }`,
-      join(rootDir, "prog.rho"),
+      join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n");
@@ -319,7 +372,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
     ]) {
       const result = compile(
         `import "std/atomic";\nfn main() -> i32 {\n  atomic.${member}(${args});\n  0\n}\n`,
-        join(rootDir, "prog.rho"),
+        join(rootDir, "tools", "prog.rho"),
         { features: ["threads"] },
       );
       assert.equal(result.result.ok, false, `atomic.${member} must refuse`);
@@ -465,6 +518,61 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     const run = runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
     assert.equal(run.status, 1, `the trapped worker fails the run: ${run.stderr}`);
     assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/);
+  });
+
+  it("a trapped worker's verdict names its own record across repeated loaded rounds (rho run --workers 2)", async () => {
+    // The starvation verdict's stress pin. Once, under peak ten-lane load,
+    // a trapped worker's pool verdict answered the bare fallback
+    // ("unreachable") instead of the worker's own located record: the
+    // record read raced the join — the scheduler starved the worker
+    // between its trap and its trap-time read, and a sibling instance's
+    // entry-start trap-record clear (the record's cells are global across
+    // the shared memory) landed in that window. The pool's run now
+    // compiles the entries' reset out (the byte-shape pin above): within
+    // the run the fills are the record's only writers, so the read
+    // completes — the pin fails ONLY under the torn read, and it is
+    // deterministic on a quiet machine because no clear exists to race.
+    // Six serial rounds pin the quiet law; three waves of four
+    // simultaneous CLI pools pin it under the self-imposed load the
+    // incident rode. Every assertion is the verdict's text, never a wall:
+    // the record's located line must be there, and the fallback text must
+    // not ride a verdict that carries a record (the render law — a verdict
+    // never mixes the fallback with a worker record).
+    const located = /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/;
+    const assertRound = (run, tag) => {
+      assert.equal(run.status, 1, `${tag} must fail: ${run.stderr}`);
+      assert.match(run.stderr, located, `${tag}: the verdict must name the worker's own record`);
+      assert.ok(
+        !run.stderr.includes("unreachable"),
+        `${tag}: the fallback text must not ride a record-carrying verdict: ${run.stderr}`,
+      );
+    };
+    for (let round = 0; round < 6; round++) {
+      assertRound(runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]), `serial round ${round}`);
+    }
+    for (let wave = 0; wave < 3; wave++) {
+      const pools = [];
+      for (let k = 0; k < 4; k++) {
+        pools.push(
+          spawn(process.execPath, [cliPath, "run", "--workers", "2", join(proofsDir, "worker-trap.rho")], {
+            stdio: ["ignore", "ignore", "pipe"],
+          }),
+        );
+      }
+      const verdicts = await Promise.all(
+        pools.map(
+          (p, k) =>
+            new Promise((resolve) => {
+              let stderr = "";
+              p.stderr.on("data", (chunk) => {
+                stderr += chunk;
+              });
+              p.on("close", (code) => resolve({ status: code ?? -1, stderr, tag: `wave ${wave} pool ${k}` }));
+            }),
+        ),
+      );
+      for (const verdict of verdicts) assertRound(verdict, verdict.tag);
+    }
   });
 
   it("--workers refuses a module built without the threads feature, naming the tier", () => {

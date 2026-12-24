@@ -24,9 +24,10 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PRIVATE, PUBLIC } from "./public-packages.mjs";
+import { PRIVATE, PUBLIC, npmName } from "./public-packages.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 
 /**
  * The isolated-prefix install's program: one import, `std/json`, through the
@@ -84,12 +85,36 @@ describe("publish gate", () => {
   it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "prettier-plugin-rho", "register", "resolver", "runtime", "std", "vite-plugin", "webpack-plugin"],
+      [
+        "cli",
+        "compiler",
+        "esbuild-plugin",
+        "lsp",
+        "playground",
+        "prettier-plugin-rho",
+        "register",
+        "resolver",
+        "rho-libs/audio",
+        "rho-libs/binary",
+        "rho-libs/collections",
+        "rho-libs/crypto",
+        "rho-libs/csv",
+        "rho-libs/decimal",
+        "rho-libs/graphics",
+        "rho-libs/ini",
+        "rho-libs/nn",
+        "rho-libs/web",
+        "rho-libs/xml",
+        "runtime",
+        "std",
+        "vite-plugin",
+        "webpack-plugin",
+      ],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
       assert.ok(!m.private, `packages/${pkg}: must not be private`);
-      assert.ok(m.name.startsWith("@play-rho/"), `packages/${pkg}: scoped name`);
+      assert.equal(m.name, npmName(pkg), `packages/${pkg}: registry identity`);
       assert.equal(m.version, version, `packages/${pkg}: version`);
     }
   });
@@ -111,7 +136,7 @@ describe("publish gate", () => {
   });
 
   for (const pkg of PUBLIC) {
-    describe(`tarball: @play-rho/${pkg}`, () => {
+    describe(`tarball: ${npmName(pkg)}`, () => {
       /** The OS-temp scratch dir this package packs into; removed after. */
       let work;
       /** Tarball path, member list, and the parsed packed package.json. */
@@ -120,7 +145,7 @@ describe("publish gate", () => {
       let packageJson;
 
       before(() => {
-        work = mkdtempSync(join(tmpdir(), `rho-pack-${pkg}-`));
+        work = mkdtempSync(join(tmpdir(), `rho-pack-${pkg.replaceAll("/", "-")}-`));
         const cwd = join(ROOT, "packages", pkg);
         const beforeFiles = new Set(readdirSync(work));
         const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
@@ -161,30 +186,32 @@ describe("publish gate", () => {
         assert.ok(files.includes("package/README.md"), "README.md rides along");
         assert.ok(files.includes("package/LICENSE"), "LICENSE rides along");
         // The library packages build their tests into dist/test as well, so
-        // they ship dist/src; the CLI and the vite plugin build src only; std
-        // ships its .rho sources itself — that is the package's payload.
-        // The bundler/loader integrations build src only, like the CLI and
-        // the resolver.
+        // they ship dist/src; the CLI and the vite plugin build src only; the
+        // rho source packages ship their authored manifest and their source
+        // root — that is the package's payload.
+        // The bundler/loader integrations build src only, like the CLI.
         // The payload law: the tool packages ship their build output; the
-        // std package ships its units at the package root (the npm layout
-        // law); the CLI ships the units AND the @rho-libs packages its
-        // builtin dependencies resolve to; a library package ships its
-        // modules at its root.
+        // CLI ships the units AND the @rho-libs packages its builtin
+        // dependencies resolve to; a rho source package (@play-rho/std,
+        // every @rho-libs/*) ships rho.toml and its src/ tree — the
+        // sources an install resolves through the package's own manifest.
+        const isSourcePkg = pkg === "std" || pkg.startsWith("rho-libs/");
         const distRoot =
           pkg === "cli" || pkg === "runtime" || pkg === "resolver" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? "package/dist/"
-            : pkg === "std" || pkg.startsWith("rho-libs/")
-              ? "package/"
+            : isSourcePkg
+              ? "package/src/"
               : "package/dist/src/";
         for (const file of files) {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
+          // A source package's authored manifest rides beside its sources.
+          if (isSourcePkg && file === "package/rho.toml") continue;
           // The CLI ships the std units and the @rho-libs packages the
           // builtin dependencies resolve to — the non-dist directories
           // allowed in its tarball.
           // The module law's both shapes ride the tarballs: a unit is the
           // flat `x.rho` file or the `x/` directory holding its entry
           // `mod.rho` (its sibling files beside it).
-          const unitRho = /(^|\/)[a-z0-9][a-z0-9/]*\.rho$/;
           if (pkg === "cli" && file.startsWith("package/std/")) {
             assert.match(file, /^package\/std\/[a-z0-9/]+\.rho$/, `unexpected std file: ${file}`);
             continue;
@@ -198,12 +225,8 @@ describe("publish gate", () => {
             continue;
           }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
-          if (pkg === "std") {
-            assert.match(file, /^package\/[a-z0-9/]+\.rho$/, `unexpected std file: ${file}`);
-            continue;
-          }
-          if (pkg.startsWith("rho-libs/")) {
-            assert.match(file, /^package\/[a-z0-9/]+\.rho$/, `unexpected module file: ${file}`);
+          if (isSourcePkg) {
+            assert.match(file, /^package\/src\/[a-z0-9/]+\.rho$/, `unexpected source file: ${file}`);
             continue;
           }
           // The lsp artifact's recorded compiler identity (the startup
@@ -233,14 +256,15 @@ describe("publish gate", () => {
         }
         // Real code ships, not just the manifest's three fixed files. The
         // source packages ship sources by design — their units are the
-        // payload.
-        if (pkg !== "std" && !pkg.startsWith("rho-libs/")) {
+        // payload, under the manifest and the source root.
+        if (!isSourcePkg) {
           assert.ok(
             files.some((f) => f.endsWith(".js")),
             "no compiled JS in the tarball — was the package built?",
           );
         } else {
-          assert.ok(files.some((f) => f.endsWith(".rho")), "no std sources in the tarball");
+          assert.ok(files.includes("package/rho.toml"), "the authored manifest rides along");
+          assert.ok(files.some((f) => f.endsWith(".rho")), "no rho sources in the tarball");
         }
         if (pkg === "cli") {
           // Both module shapes ride: the flat fmt unit and the json
@@ -306,10 +330,12 @@ describe("publish gate", () => {
 
       if (pkg === "cli") {
         it("installs into an isolated prefix and serves the shipped std", () => {
-          // The compiler, runtime and resolver tarballs join the install: the
-          // CLI's dependencies must resolve locally, since nothing is
-          // published yet — and the generated glue imports @play-rho/runtime,
-          // so a consumer install has to carry it too.
+          // The compiler tarball joins the install: the CLI's dependency must
+          // resolve locally, since nothing is published yet.
+          // The compiler and runtime tarballs join the install: the CLI's
+          // dependencies must resolve locally, since nothing is published
+          // yet — and the generated glue imports @play-rho/runtime, so a
+          // consumer install has to carry it too.
           for (const dep of ["compiler", "runtime", "resolver"]) {
             const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
               cwd: join(ROOT, "packages", dep),
@@ -365,6 +391,114 @@ describe("publish gate", () => {
           assert.equal(run.stdout, "176\n", "the std import computed the wrong sum");
         });
       }
+    });
+  }
+});
+
+/**
+ * The rho source packages the publication projection covers: @play-rho/std
+ * and the eleven @rho-libs libraries. Their tarballs may ride the npm-level
+ * pack (the workflow's step today), and `rho pack` must stage the same
+ * publication from rho.toml alone — the authored manifest and its source
+ * root, with the npm manifest generated, never authored.
+ */
+const SOURCE_PACKAGES = PUBLIC.filter((pkg) => pkg === "std" || pkg.startsWith("rho-libs/"));
+
+describe("rho pack: the publication projection stages from rho.toml alone", () => {
+  const version = compilerVersion();
+
+  for (const pkg of SOURCE_PACKAGES) {
+    describe(`${npmName(pkg)}`, () => {
+      /** The OS-temp scratch dir `rho pack` stages into; removed after. */
+      let staging;
+      let staged;
+
+      before(() => {
+        staging = mkdtempSync(join(tmpdir(), `rho-pack-stage-${pkg.replaceAll("/", "-")}-`));
+        const packed = spawnSync(
+          process.execPath,
+          [CLI, "pack", join(ROOT, "packages", pkg), "--out", staging],
+          { cwd: ROOT, encoding: "utf8" },
+        );
+        assert.equal(
+          packed.status, 0,
+          `rho pack failed for packages/${pkg}:\n${packed.stderr || packed.stdout}`,
+        );
+        staged = readdirSync(staging).sort();
+      });
+
+      after(() => {
+        if (staging) rmSync(staging, { recursive: true, force: true });
+      });
+
+      it("stages exactly the publication set", () => {
+        assert.deepEqual(staged, ["LICENSE", "README.md", "package.json", "rho.toml", "src"]);
+      });
+
+      it("the staged package.json is the projection: identity, files, no .rho exports, no marker", () => {
+        const meta = manifestOf(pkg);
+        const projected = JSON.parse(readFileSync(join(staging, "package.json"), "utf8"));
+        // Identity comes from rho.toml — the same strings the package's
+        // current npm metadata carries (one identity per package).
+        assert.equal(projected.name, npmName(pkg), "name");
+        assert.equal(projected.version, version, "version");
+        assert.equal(projected.description, meta.description, "description");
+        assert.equal(projected.license, "MIT", "license");
+        // The files list names the manifest, the source root and the two
+        // documentation files — never a `.rho` glob, and there is no
+        // `exports` table at all: a pure rho package serves rho imports
+        // through its files and rho.toml, not through a JavaScript surface.
+        assert.deepEqual(projected.files, ["rho.toml", "src", "README.md", "LICENSE"], "files");
+        for (const entry of projected.files) {
+          assert.ok(!entry.includes(".rho"), `a .rho path rode the files list: ${entry}`);
+        }
+        assert.equal(projected.exports, undefined, "no exports table");
+        // The dependency table names the actual npm packages with the
+        // author's ranges: the std package itself declares nothing; every
+        // library declares std, graphics adding binary (its manifest's own
+        // table).
+        const expectedDeps = pkg === "std"
+          ? undefined
+          : pkg === "rho-libs/graphics"
+            ? { "@play-rho/std": "^0.1.0", "@rho-libs/binary": "^0.1.0" }
+            : { "@play-rho/std": "^0.1.0" };
+        assert.deepEqual(projected.dependencies, expectedDeps, "dependencies");
+        // Nothing else rides: no toolchain marker, no private flag, no
+        // scripts.
+        for (const key of Object.keys(projected)) {
+          assert.ok(
+            ["name", "version", "description", "license", "files", "dependencies"].includes(key),
+            `unexpected projection key '${key}'`,
+          );
+        }
+      });
+
+      it("the staged sources and manifest are the package's own", () => {
+        const pkgDir = join(ROOT, "packages", pkg);
+        assert.equal(
+          readFileSync(join(staging, "rho.toml"), "utf8"),
+          readFileSync(join(pkgDir, "rho.toml"), "utf8"),
+          "the authored manifest must ride unchanged",
+        );
+        // Every staged .rho file is byte-identical to its source-root
+        // original — the projection stages the tree, never a rewrite.
+        const stagedRho = [];
+        const walk = (dir, prefix) => {
+          for (const item of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+            if (item.isDirectory()) walk(join(dir, item.name), `${prefix}${item.name}/`);
+            else if (item.name.endsWith(".rho")) stagedRho.push(`${prefix}${item.name}`);
+          }
+        };
+        walk(join(staging, "src"), "");
+        assert.ok(stagedRho.length > 0, "no sources staged");
+        for (const rel of stagedRho) {
+          assert.equal(
+            readFileSync(join(staging, "src", rel), "utf8"),
+            readFileSync(join(pkgDir, "src", rel), "utf8"),
+            `src/${rel} drifted between the package and the staging`,
+          );
+        }
+      });
     });
   }
 });

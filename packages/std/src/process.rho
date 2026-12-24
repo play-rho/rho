@@ -1,11 +1,12 @@
 /// process — the program's own end and its host's stop: exit hands a
 /// status to the host, cancelled reads the host's interruption flag, and
 /// onInterrupt is the registration every host refuses by name.
-/// Written in rho; the three host functions it reads ride the
-/// `rho_process` extern namespace (exit included — a std unit's
-/// extern arrives module-qualified, so the WASI `proc_exit` spelling
-/// itself cannot carry it; every host's `rho_process` binding owns the
-/// per-host meaning instead).
+/// Written in rho over the compiler's reserved intrinsic module (the exit
+/// handoff is `core/raw`'s `rawExit`, which lowers to the fixed
+/// `rho_process.process.procExitHost` host import every embedder binds)
+/// and the `rho_process` extern namespace (the flag read and the
+/// registration — every host's `rho_process` binding owns the per-host
+/// meaning).
 ///
 /// THE PER-HOST TABLE. What each function means, per host:
 ///
@@ -96,15 +97,12 @@
 /// glue's `setCancelled()`) stops the loop at its first poll and prints
 /// `cancelled=true`.
 
-// The exit handoff: one status word to the host. Declared by this unit,
-// bound by the host — never implemented in rho; the host's binding states
-// the per-host meaning (the table above).
-extern "rho_process" fn procExitHost(code: i32);
-
 // The host's interruption flag, read one i32 at a time: 1 once the host
 // wants the module to stop, 0 otherwise. Supplied by the host (`rho run`
 // and the plain engines answer 0 forever; the glue answers its own flag —
 // `--extern rho_process=<module>` does).
+import "core/raw";
+
 extern "rho_process" fn cancelPoll() -> i32;
 
 // The interrupt registration's handshake: a host that could dispatch a
@@ -118,9 +116,12 @@ extern "rho_process" fn armInterrupt() -> i32;
 /// per-host meaning is the table in this unit's header: a process host
 /// exits with the status (truncated to the low byte), an embedder's caller
 /// catches `RhoExit(code)`. This function never returns: code after a call
-/// to it does not run.
+/// to it does not run. The handoff itself is the compiler's exit
+/// intrinsic — `raw.rawExit`, whose host import the unwind build's exit
+/// landing recognizes by intrinsic identity, so the pads run through this
+/// wrapper and any other rho wrapper spelled around the call.
 pub fn exit(code: i32) {
-  procExitHost(code)
+  raw.rawExit(code)
 }
 
 /// The host's interruption flag, at the moment of the call: true once the

@@ -61,6 +61,7 @@ import {
   ALLOC_LOG_ENTRY_SIZE,
   ALLOC_LOG_STATE_ADDR,
   CORE_BUILTINS_ENTRY,
+  CORE_RAW_ENTRY,
   DYNAMIC_POOL_BASE,
   RHO_ABI_MAJOR,
   RHO_ABI_MINOR,
@@ -3007,14 +3008,20 @@ type MainRun =
       reason: string;
       instance?: WebAssembly.Instance;
       /**
-       * The trap record each failing worker read AT TRAP TIME from its own
-       * instance (the record the lowering fills before the wasm trap
-       * unwound), carried per worker so the caller's report locates each
-       * failure the way main's traps render. A worker whose trap was not a
-       * checked failure (the engine's own stack overflow, say) carries no
-       * record, and its verdict names the engine's raw text.
+       * The failing workers' verdicts, one entry per failed worker in pool
+       * order: its id, its engine's raw text, and — when the worker read
+       * one AT TRAP TIME — the trap record the lowering filled before the
+       * wasm trap unwound. The caller renders a record-carrying failure
+       * the way main's traps render, located against the compile's sources,
+       * and never pairs it with the raw text: the fallback answers only a
+       * verdict that read nothing (a trap no checked path filled — the
+       * engine's own stack overflow, say), so a report never mixes the
+       * fallback text with a worker record. The pool's run compiles the
+       * entries' trap-record reset out, so within the run the record's only
+       * writers are the fills themselves and a record-carrying verdict is
+       * the shape, not the exception.
        */
-      traps?: { id: number; trap: TrapRecord }[];
+      failures?: WorkerFailure[];
     }
   | {
       ok: false;
@@ -3050,6 +3057,22 @@ interface TrapRecord {
   offset: number;
   /** The pool message a checked failure carries, decoded after the trap (an assertion's own message on kind 5, unwrap's fixed "unwrap on None" on kind 8). */
   msg?: string;
+}
+
+/**
+ * One failed worker's verdict in the pool's answer: its pool id, the raw
+ * text its engine answered (the trap's message, an uncaught error's text,
+ * or the exit-status line a hard kill leaves), and — when the worker read
+ * one at trap time — the trap record its instance filled just before the
+ * wasm trap unwound. A verdict carries EITHER the record (the caller
+ * renders the record's own text, located like main's traps) OR the raw
+ * text (the fallback, for a trap no checked path filled) — never both as
+ * the answer, so a report never mixes the fallback with a worker record.
+ */
+interface WorkerFailure {
+  id: number;
+  message: string;
+  trap?: TrapRecord;
 }
 
 /** Read the module's trap record, or undefined when there is no memory export. */
@@ -4145,23 +4168,23 @@ async function runMainBytes(
     // `trap` field): the caller renders it the way main's traps render,
     // located against the compile's sources. A verdict without a record
     // keeps the engine's raw text — the honest answer for a trap no
-    // checked path filled.
-    const traps = failed.flatMap((v) =>
-      v.trap !== undefined && v.trap.kind !== 0
-        ? [
-            {
-              id: verdicts.indexOf(v),
-              trap: v.trap as TrapRecord,
-            },
-          ]
-        : [],
-    );
+    // checked path filled. The pool's run compiles the entries' trap-record
+    // reset out (the `trapRecordReset: false` shape above), so within the
+    // run the record's only writers are the fills themselves and a trapped
+    // worker's read completes — the scheduler cannot starve the read into
+    // a torn answer the way a sibling instance's entry-start clear could
+    // when the reset rode every entry.
+    const failures: WorkerFailure[] = failed.map((v) => ({
+      id: verdicts.indexOf(v),
+      message: v.message ?? "worker failed",
+      ...(v.trap !== undefined && v.trap.kind !== 0 ? { trap: v.trap as TrapRecord } : {}),
+    }));
     return {
       ok: false,
       kind: "workers",
       reason: failed.map((v) => v.message ?? "worker failed").join("; "),
       instance,
-      ...(traps.length > 0 ? { traps } : {}),
+      failures,
     };
   }
   return mainRun;
@@ -4707,17 +4730,28 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * `random.Xo`s). Null outside such a tree — the builtin roots answer.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
-  const hasUnits = (dir: string): boolean => {
+  // A tree's units sit either directly under the directory (a vendored copy,
+  // the repo's std/ tree) or under its source root `src/` (a package
+  // carrying its own rho.toml) — whichever answers, that is the root the
+  // routes take.
+  const unitsRoot = (dir: string): string | null => {
     try {
-      return readdirSync(dir).some((name) => name.endsWith(".rho"));
+      if (readdirSync(dir).some((name) => name.endsWith(".rho"))) return dir;
     } catch {
-      return false;
+      return null;
     }
+    const src = join(dir, "src");
+    try {
+      if (readdirSync(src).some((name) => name.endsWith(".rho"))) return src;
+    } catch {
+      // Not a units root in either shape.
+    }
+    return null;
   };
   const hasPackages = (libsDir: string): boolean => {
     try {
       return readdirSync(libsDir, { withFileTypes: true }).some(
-        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && hasUnits(join(libsDir, entry.name)),
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && unitsRoot(join(libsDir, entry.name)) !== null,
       );
     } catch {
       return false;
@@ -4727,20 +4761,24 @@ function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] 
   // packages/rho-libs/ at the root, and a walk from inside packages/ must
   // not mistake the packaging copy (packages/std, the npm build output)
   // for the source tree — the repo-layout pass answers before the shipped
-  // one (std/ beside rho-libs/) can.
+  // one (std/ beside rho-libs/) can. The walk answers at the closest
+  // ancestor that carries both trees, so a driver living inside the repo's
+  // std/ tree routes its std at the tree its own relative imports climb
+  // into — one copy of every unit, never two.
   for (const layout of ["repo", "shipped"] as const) {
     let dir = dirname(absDisplay);
     for (;;) {
       const stdDir = join(dir, "std");
       const libsDir =
         layout === "repo" ? join(dir, "packages", "rho-libs") : join(dir, "rho-libs");
-      if (hasPackages(libsDir) && hasUnits(stdDir)) {
+      const stdRoot = unitsRoot(stdDir);
+      if (hasPackages(libsDir) && stdRoot !== null) {
         const libs = readdirSync(libsDir, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-          .map((entry) => join(libsDir, entry.name))
-          .filter(hasUnits)
+          .map((entry) => unitsRoot(join(libsDir, entry.name)))
+          .filter((root): root is string => root !== null)
           .sort();
-        return { std: stdDir, libs };
+        return { std: stdRoot, libs };
       }
       const parent = dirname(dir);
       if (parent === dir) break;
@@ -4782,14 +4820,25 @@ function scopesAtRepoLibrary(
 
 function expandLibraryRoots(base: string): string[] {
   if (basename(base) !== "std") return [base];
-  let units: string[];
-  try {
-    units = readdirSync(base).filter((name) => name.endsWith(".rho"));
-  } catch {
-    return [base];
-  }
-  if (units.length === 0) return [base];
-  const roots: string[] = [base];
+  // The std tree spells the whole library: its own units plus every
+  // @rho-libs package's. A tree's units sit either directly under the
+  // directory (the vendored-copy layout) or under its source root `src/`
+  // (a package carrying its own rho.toml) — whichever answers.
+  const unitsRoot = (dir: string): string | null => {
+    const src = join(dir, "src");
+    const hasUnits = (root: string): boolean => {
+      try {
+        return readdirSync(root).some((name) => name.endsWith(".rho"));
+      } catch {
+        return false;
+      }
+    };
+    if (hasUnits(src)) return src;
+    return hasUnits(dir) ? dir : null;
+  };
+  const own = unitsRoot(base);
+  if (own === null) return [base];
+  const roots: string[] = [own];
   for (const candidate of [join(base, "..", "packages", "rho-libs"), join(base, "..", "rho-libs")]) {
     let entries;
     try {
@@ -4799,12 +4848,8 @@ function expandLibraryRoots(base: string): string[] {
     }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const pkgDir = join(candidate, entry.name);
-      try {
-        if (readdirSync(pkgDir).some((name) => name.endsWith(".rho"))) roots.push(pkgDir);
-      } catch {
-        // Unreadable: contributes nothing.
-      }
+      const pkgRoot = unitsRoot(join(candidate, entry.name));
+      if (pkgRoot !== null) roots.push(pkgRoot);
     }
   }
   return roots;
@@ -6747,7 +6792,7 @@ async function runCommand(): Promise<void> {
       const webDebug = buildOpts.debug !== undefined && buildOpts.debug !== false
         ? {
             modules: (compiled?.modules ?? [])
-              .filter((module) => module.path !== CORE_BUILTINS_ENTRY)
+              .filter((module) => module.path !== CORE_BUILTINS_ENTRY && module.path !== CORE_RAW_ENTRY)
               .map((module) => ({
                 name: displayPath(module.path),
                 base: module.base,
@@ -6811,7 +6856,7 @@ async function runCommand(): Promise<void> {
         }
         comparison = renderComparison(comparePath, prevText, report);
       }
-      const modules = compiled?.modules?.filter((m) => m.path !== CORE_BUILTINS_ENTRY);
+      const modules = compiled?.modules?.filter((m) => m.path !== CORE_BUILTINS_ENTRY && m.path !== CORE_RAW_ENTRY);
       const text = renderBuildReport(report, {
         source: modules !== undefined ? displayPath(modules[0]!.path) : displayPath(input),
         output,
@@ -7209,10 +7254,25 @@ async function runCommand(): Promise<void> {
       }
       leakCheckActive = baseOpts.allowLeaks !== true;
       const buildOpts = leakReport || leakCheckActive ? { ...baseOpts, allocLog: true } : baseOpts;
-      const runBuildOpts =
-        wantRunReport
+      const runBuildOpts = {
+        ...(wantRunReport
           ? { ...buildOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
-          : buildOpts;
+          : buildOpts),
+        // The pool's run shape compiles the export entries' trap-record
+        // reset out (EmitOptions.trapRecordReset): every instance — main's
+        // and each worker's — calls its entry exactly once and is never
+        // re-entered after a trap, so the reset is pure erase-hazard. The
+        // record's cells are global across the shared memory, and a sibling
+        // instance's entry-start clear landing between a trapped worker's
+        // fill and its own trap-time read once answered the pool's verdict
+        // with the engine's bare "unreachable" instead of the worker's own
+        // located failure. With the reset out, the record's only writers in
+        // the run are the fills themselves — the read completes or the
+        // fallback is genuinely unchecked, never a torn answer. The option
+        // rides the cache key with the rest of the build (a --workers run
+        // and a plain run of the same file are different entries).
+        ...(workers > 0 ? { trapRecordReset: false } : {}),
+      };
       if (wantRunReport) runReportBuild = runBuildOpts;
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
@@ -7565,17 +7625,28 @@ async function runCommand(): Promise<void> {
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
-        // missing feature, the missing workerMain entry, or the worker's own
-        // trap text — and a worker whose verdict carries its own trap
-        // record renders the way main's traps render, located against the
-        // compile's sources. Nothing else prints — the pool's stdout
-        // discipline is the main thread's, and a failed main already said
-        // its part.
-        const located = (run.traps ?? [])
-          .map(({ id, trap }) => `worker ${id}: ${trapMessage(trap, project, label)}`)
-          .join("\n");
-        const suffix = located !== "" ? `\n${located}` : "";
-        console.error(`error: module '${label}' ${run.reason}${suffix}`);
+        // missing feature, the missing workerMain entry, or — on the
+        // failure path — the workers' own verdicts. A worker whose verdict
+        // carries its trap record renders the way main's traps render,
+        // located against the compile's sources, and its record's text IS
+        // the answer: the engine's raw text never rides beside it, so a
+        // report never mixes the fallback ("unreachable") with a worker
+        // record — the fallback answers only a verdict that read nothing.
+        // A refusal (no failures field) keeps the reason line whole.
+        // Nothing else prints — the pool's stdout discipline is the main
+        // thread's, and a failed main already said its part.
+        const located: string[] = [];
+        const bare: string[] = [];
+        for (const f of run.failures ?? []) {
+          if (f.trap !== undefined && f.trap.kind !== 0) {
+            located.push(`worker ${f.id}: ${trapMessage(f.trap, project, label)}`);
+          } else {
+            bare.push(f.message);
+          }
+        }
+        const head = bare.length > 0 ? bare.join("; ") : located.shift() ?? run.reason;
+        const suffix = located.length > 0 ? `\n${located.join("\n")}` : "";
+        console.error(`error: module '${label}' ${head}${suffix}`);
         if (failedLeak !== undefined) console.error(failedLeak);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no
@@ -8919,9 +8990,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values } = parseArgs(
       "lint",
       args.slice(1),
-      ["--fix", "--list", "--format"],
-      "accepted flags: --fix, --list, --format <human|sarif|json>",
-      ["--format"],
+      ["--fix", "--list", "--std-profile", "--format"],
+      "accepted flags: --fix, --list, --std-profile <root>, --format <human|sarif|json>",
+      ["--format", "--std-profile"],
       true,
       true,
     );
@@ -8953,13 +9024,37 @@ async function runCommand(): Promise<void> {
       process.exit(0);
     }
 
+    // The std profile, when the run asked for it: `--std-profile <root>`
+    // names the tree whose units the module-example lint (W0208) judges —
+    // the spelling std's CI and release tooling passes. The root joins the
+    // lint inputs, and a bare `rho lint --std-profile std` lints the
+    // profiled tree alone; no directory or route name selects the profile
+    // by itself.
+    const stdProfileValue = values.get("--std-profile");
+    const stdProfileRoots: string[] = [];
+    let profileInput: string | undefined;
+    if (stdProfileValue !== undefined) {
+      let profileRoot: string;
+      try {
+        profileRoot = realpathSync(stdProfileValue);
+      } catch {
+        console.error(`error: '--std-profile' names '${stdProfileValue}', which does not exist`);
+        process.exit(USAGE_EXIT);
+      }
+      const slashed = profileRoot.split(sep).join("/");
+      if (!stdProfileRoots.includes(slashed)) stdProfileRoots.push(slashed);
+      profileInput = profileRoot;
+    }
+
     // The files to lint: each path given is one file, or a directory
     // searched for *.rho the way `rho test` and `rho fmt` search; with no
-    // paths the working directory is searched. Roots go through realpath
+    // paths the working directory is searched (the profiled tree excepted —
+    // the flag above supplies the input then). Roots go through realpath
     // the same way, so a path spelled through a symlink dedupes identically.
     let hadDirectory = false;
     const files = new Set<string>();
-    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+    const walkInputs = inputs.length > 0 ? inputs : stdProfileValue !== undefined ? [profileInput!] : [process.cwd()];
+    for (const root of walkInputs) {
       let stats;
       try {
         stats = statSync(root);
@@ -8996,30 +9091,6 @@ async function runCommand(): Promise<void> {
     }
     const fixMode = flags.has("--fix");
 
-    // The std trees the user is developing, as display-path roots: a lint
-    // input that is a directory named `std` (the toolchain's own tree, a
-    // vendored copy — the layout the std route already reserves), or a
-    // file whose parent directory is one. Files under such a root carry
-    // the std unit's doc lints (W0208 among them) wherever they compile;
-    // every other compile keeps the std tree out of its lint voice.
-    const stdRoots: string[] = [];
-    for (const root of inputs.length > 0 ? inputs : []) {
-      let resolved: string;
-      let isDir = false;
-      try {
-        resolved = realpathSync(root);
-        isDir = statSync(resolved).isDirectory();
-      } catch {
-        continue;
-      }
-      const slashed = resolved.split(sep).join("/");
-      if (isDir) {
-        if (slashed.split("/").pop() === "std" && !stdRoots.includes(slashed)) stdRoots.push(slashed);
-      } else {
-        const parent = slashed.slice(0, slashed.lastIndexOf("/"));
-        if (parent.split("/").pop() === "std" && !stdRoots.includes(parent)) stdRoots.push(parent);
-      }
-    }
 
     let findings = 0;
     let findingFiles = 0;
@@ -9132,7 +9203,7 @@ async function runCommand(): Promise<void> {
           dependencyUnits: dependencyUnitsFor(scopes),
           lints: {
             targets: [absDisplay],
-            ...(stdRoots.length > 0 ? { stdRoots } : {}),
+            ...(stdProfileRoots.length > 0 ? { stdProfile: stdProfileRoots } : {}),
           },
         });
       } catch (err) {
@@ -9267,7 +9338,7 @@ async function runCommand(): Promise<void> {
             dependencyUnits: dependencyUnitsFor(scopes),
             lints: {
               targets: [absDisplay],
-              ...(stdRoots.length > 0 ? { stdRoots } : {}),
+              ...(stdProfileRoots.length > 0 ? { stdProfile: stdProfileRoots } : {}),
             },
           });
           const recheckOwn = recheck.diagnostics
@@ -9308,10 +9379,15 @@ async function runCommand(): Promise<void> {
     // finding this run. An entry whose finding moved or was fixed is named
     // with its file and its recorded position, and the run fails — the keep
     // list stays a list of real, audited findings or the gate stays red.
+    // One scope carve-out: the module-example keeps (W0208) are the std
+    // profile's own — a run without `--std-profile` never judges that law,
+    // so its keeps are out of this run's scope, not stale (the profiled run
+    // consumes them exactly as before).
     let staleKeeps = 0;
     for (const keepFile of keepFilesSeen.values()) {
       for (const entry of keepFile.entries) {
         if (consumedKeeps.has(entry)) continue;
+        if (entry.code === "W0208" && stdProfileRoots.length === 0) continue;
         staleKeeps += 1;
         const at = `${entry.path}:${entry.line}${entry.col !== undefined ? `:${entry.col}` : ""}`;
         console.error(
@@ -9516,9 +9592,10 @@ async function runCommand(): Promise<void> {
       stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
-      // core.builtins rides the compiler embedded — no file backs it, and
-      // the archive ships the project's sources, not the toolchain's.
-      if (module.path === CORE_BUILTINS_ENTRY) continue;
+      // core.builtins and the core/raw intrinsic module ride the compiler
+      // embedded — no file backs either, and the archive ships the
+      // project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;
@@ -9544,9 +9621,10 @@ async function runCommand(): Promise<void> {
       }
     }
     for (const module of project.modules) {
-      // core.builtins rides the compiler embedded — no file backs it, and
-      // the archive ships the project's sources, not the toolchain's.
-      if (module.path === CORE_BUILTINS_ENTRY) continue;
+      // core.builtins and the core/raw intrinsic module ride the compiler
+      // embedded — no file backs either, and the archive ships the
+      // project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY || module.path === CORE_RAW_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;

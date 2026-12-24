@@ -131,7 +131,7 @@ export function computeKernelByName(name) {
 }
 
 /** The toolchain's std directory, the builtin dependency's root. */
-export const STD_ROOT = fileURLToPath(new URL("../std", import.meta.url));
+export const STD_ROOT = fileURLToPath(new URL("../packages/std/src", import.meta.url));
 
 /**
  * The compileProject options that route imports through the builtin `std`

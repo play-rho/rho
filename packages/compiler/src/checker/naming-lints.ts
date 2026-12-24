@@ -22,23 +22,24 @@ import { KEYWORDS } from "../lexer.js";
 export const NAMING_LINT_CODE = "W0201";
 
 /**
- * The std-only law: the snake_case runtime primitives and the user surface
- * that replaces each. `str_len`, `str_from_bytes`, `weak_new`,
- * `f64_from_bits` and their kin are the emitter's own vocabulary — the
- * runtime layer's function names, not the language's — so the checker
- * resolves them only inside the files the project loader resolved under the
- * `std` dependency (see `stdRanges`). Everywhere else the name is undefined
- * (E0205) with the camelCase spelling named, because every primitive has a
- * user-surface twin: the constructor sugar (`Array.new()`), the method or
- * static spelling (`s.len()`, `f64.fromBits(b)`, `Weak.new(v)`), or the
- * qualified namespace form (`string.fromBytes(b)`). The eight visible
- * builtins (`print`, `println`, `eprint`, `eprintln`, `readLine`, `assert`,
- * `debug_assert`, `unreachable`) are the language's own I/O and checking
- * vocabulary and stay resolvable everywhere — they are camelCase or law
- * words, never snake_case. The runtime primitives themselves are documented
- * in spec/internals/primitives.md, never in the user-facing builtin pages.
+ * The raw vocabulary's law: the snake_case primitives are the emitter's
+ * own vocabulary — the runtime layer's function names, not the language's
+ * — so the checker resolves them ONLY inside the compiler's reserved
+ * intrinsic module (core.raw, the module the reserved `core/raw` import
+ * binds; see `rawRanges`). No route, directory, file name or package
+ * grants them anywhere else. The map carries each name's user-surface twin
+ * where one exists (the method or static spelling, the constructor sugar,
+ * the qualified namespace form): the refusal names it, so the gate is also
+ * the migration pointer. The raw memory, allocator, trap and seam
+ * operations have no twin — implementer territory, reached only through
+ * the intrinsic module's own surface (`raw.load32`, `raw.bytesPtr`, ...)
+ * — and their refusal names that import. The atomic operations and the
+ * memory statistics' readers are NOT gated here: they are public core
+ * builtins, callable bare in any source (the atomics gated on the build's
+ * `threads` feature alone, the same law the SIMD surface keeps).
  */
-export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
+export const RAW_PRIMITIVES: ReadonlyMap<string, string | undefined> = new Map([
+  // The container and text primitives beneath the builtin method surface.
   ["str_len", "s.len()"],
   ["str_chars", "s.chars()"],
   ["str_char_at", "s.charAt(i)"],
@@ -71,84 +72,87 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["weak_upgrade", "w.upgrade()"],
   ["f64_from_bits", "f64.fromBits(b)"],
   ["f32_from_bits", "f32.fromBits(b)"],
-  // The threads tier's atomic primitives (std/atomic is their only home):
-  // raw addresses into the shared region, one wasm atomic instruction each.
-  ["atomic_region_base", "atomic.regionBase()"],
-  ["atomic_load_i8", "atomic.loadI8(a)"],
-  ["atomic_load_i16", "atomic.loadI16(a)"],
-  ["atomic_load_i32", "atomic.loadI32(a)"],
-  ["atomic_store_i8", "atomic.storeI8(a, v)"],
-  ["atomic_store_i16", "atomic.storeI16(a, v)"],
-  ["atomic_store_i32", "atomic.storeI32(a, v)"],
-  ["atomic_add_i32", "atomic.addI32(a, v)"],
-  ["atomic_sub_i32", "atomic.subI32(a, v)"],
-  ["atomic_and_i32", "atomic.andI32(a, v)"],
-  ["atomic_or_i32", "atomic.orI32(a, v)"],
-  ["atomic_xor_i32", "atomic.xorI32(a, v)"],
-  ["atomic_xchg_i32", "atomic.xchgI32(a, v)"],
-  ["atomic_poll_i64", "atomic.pollI64(a, expected)"],
-  ["atomic_cas_i32", "atomic.casI32(a, e, s)"],
-  ["atomic_poll_i32", "atomic.pollI32(a, e)"],
-  ["atomic_notify_i32", "atomic.notifyI32(a, n)"],
-  ["atomic_load_i64", "atomic.loadI64(a)"],
-  ["atomic_store_i64", "atomic.storeI64(a, v)"],
-  ["atomic_add_i64", "atomic.addI64(a, v)"],
-  ["atomic_cas_i64", "atomic.casI64(a, e, s)"],
-  // The memory statistics' primitives (std/memory is their only home):
-  // reads over the allocator's counters, no allocation, no host group.
-  ["mem_stats_live_objects", "memory.liveObjects()"],
-  ["mem_stats_allocs", "memory.allocations()"],
-  ["mem_stats_frees", "memory.deallocations()"],
-  ["mem_stats_live_bytes", "memory.liveBytes()"],
-  ["mem_stats_high_water", "memory.highWater()"],
-  ["mem_stats_pages", "memory.pages()"],
-  ["mem_stats_hist", "memory.classCount(i)"],
-]);
-
-/**
- * The core-only law: the raw bootstrap vocabulary resolves only inside the
- * core route — the runtime's own source files (`packages/core/`, the
- * embedded builtins and no_core modules the compiler carries; see
- * `coreRanges`). Where the std-only primitives above have a user-surface
- * twin to name in the refusal, these have none: a raw address load, a trap
- * record write, and the RC layer's own entry points are implementer
- * territory, the vocabulary that lets core's own law be spelled in rho (the
- * bootstrap core) rather than only as hand-written wasm — never a user
- * surface. Outside the core route the name is simply unknown (E0205), the
- * same voice any unresolved name gets, with the route named in the message.
- */
-export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
-  // The address group: raw words in linear memory, one wasm instruction
-  // each. The object header law (spec/abi.md's heap chapter) reads and
-  // writes these at the documented offsets.
-  "raw_load32",
-  "raw_load64",
-  "raw_load8",
-  "raw_store32",
-  "raw_store64",
-  "raw_store8",
-  "raw_mem_size",
-  "raw_mem_grow",
+  // The raw memory, allocator, trap and seam operations: no user-surface
+  // twin, the intrinsic module's own surface instead. The address group:
+  // raw words in linear memory, one wasm instruction each; the object
+  // header law (spec/abi.md's heap chapter) reads and writes these at the
+  // documented offsets.
+  ["raw_load32", undefined],
+  ["raw_load64", undefined],
+  ["raw_load8", undefined],
+  ["raw_store32", undefined],
+  ["raw_store64", undefined],
+  ["raw_store8", undefined],
+  ["raw_mem_size", undefined],
+  ["raw_mem_grow", undefined],
   // The WASI seam's address primitive: a heap byte buffer's payload
   // address (the data pointer at +20). The seam units compose preview1's
   // iovecs and result cells over scratch buffers they own, and this is how
   // the raw load/store group above aims at them.
-  "raw_bytes_ptr",
+  ["raw_bytes_ptr", undefined],
   // The trap vocabulary: stage a checked-failure record with the caller's
   // kind and operands, then trap. The record's shape is the runtime's own.
-  "raw_trap",
+  ["raw_trap", undefined],
   // The panic hook's fire path: the string object a TrapInfo field carries,
   // built from raw record bytes, and the registered closure's dispatch. The
   // fire function is the runtime's own rho source; the registration surface
   // a program writes is `setPanicHook` (a builtin everywhere, not gated).
-  "raw_string_from",
-  "raw_call_hook",
+  ["raw_string_from", undefined],
+  ["raw_call_hook", undefined],
   // The allocator-entry group: the RC layer's own entry points, callable
   // where the RC pass will not insert them — the bootstrap allocator's law.
-  "rho_alloc",
-  "rho_raw_alloc",
-  "rho_dup",
-  "rho_drop",
+  ["rho_alloc", undefined],
+  ["rho_raw_alloc", undefined],
+  ["rho_dup", undefined],
+  ["rho_drop", undefined],
+]);
+
+/**
+ * The atomic operations: public core builtins, callable bare in any source,
+ * each one wasm atomic instruction over the shared region's raw addresses.
+ * The gate is the build's `threads` feature alone (the checker's E0213,
+ * the same voice the SIMD surface's off build answers) — a build whose
+ * features list omits `threads` refuses every direct call; std/atomic's
+ * wrappers carry the same `#[cfg(threads)]` selection as before. Nothing
+ * about a route or a module name gates or grants them.
+ */
+export const ATOMIC_PRIMITIVES: ReadonlySet<string> = new Set([
+  "atomic_region_base",
+  "atomic_load_i8",
+  "atomic_load_i16",
+  "atomic_load_i32",
+  "atomic_store_i8",
+  "atomic_store_i16",
+  "atomic_store_i32",
+  "atomic_add_i32",
+  "atomic_sub_i32",
+  "atomic_and_i32",
+  "atomic_or_i32",
+  "atomic_xor_i32",
+  "atomic_xchg_i32",
+  "atomic_poll_i64",
+  "atomic_cas_i32",
+  "atomic_poll_i32",
+  "atomic_notify_i32",
+  "atomic_load_i64",
+  "atomic_store_i64",
+  "atomic_add_i64",
+  "atomic_cas_i64",
+]);
+
+/**
+ * The memory statistics' readers: public core builtins, callable bare in
+ * any source, no gate — reads over the allocator's counters, no
+ * allocation, no host group. std/memory's surface wraps them unchanged.
+ */
+export const MEMORY_STATS_PRIMITIVES: ReadonlySet<string> = new Set([
+  "mem_stats_live_objects",
+  "mem_stats_allocs",
+  "mem_stats_frees",
+  "mem_stats_live_bytes",
+  "mem_stats_high_water",
+  "mem_stats_pages",
+  "mem_stats_hist",
 ]);
 
 /**
@@ -200,7 +204,8 @@ export const REMOVED_BARE_CONSTRUCTORS: ReadonlyMap<string, string> = new Map([
  * `RHO_PRIMITIVE_FUNCTIONS` in builtins-doc.ts (the names are duplicated
  * here rather than imported so the checker's bundle does not grow by the
  * whole documentation table); the builtins-doc census asserts the three
- * sets agree.
+ * sets agree. The public atomic and memory-statistics primitives are in
+ * the visible table (their own entries), so their spellings ride here too.
  */
 export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "print",
@@ -245,6 +250,37 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "weak_upgrade",
   "f64_from_bits",
   "f32_from_bits",
+  // The public atomic operations and memory-statistics readers (the
+  // visible table's own entries): a user declaration shadowing one keeps
+  // the spelling.
+  "atomic_region_base",
+  "atomic_load_i8",
+  "atomic_load_i16",
+  "atomic_load_i32",
+  "atomic_store_i8",
+  "atomic_store_i16",
+  "atomic_store_i32",
+  "atomic_add_i32",
+  "atomic_sub_i32",
+  "atomic_and_i32",
+  "atomic_or_i32",
+  "atomic_xor_i32",
+  "atomic_xchg_i32",
+  "atomic_poll_i64",
+  "atomic_cas_i32",
+  "atomic_poll_i32",
+  "atomic_notify_i32",
+  "atomic_load_i64",
+  "atomic_store_i64",
+  "atomic_add_i64",
+  "atomic_cas_i64",
+  "mem_stats_live_objects",
+  "mem_stats_allocs",
+  "mem_stats_frees",
+  "mem_stats_live_bytes",
+  "mem_stats_high_water",
+  "mem_stats_pages",
+  "mem_stats_hist",
 ]);
 
 /** True for a shout-free PascalCase name: `CsvErr`, `Base64Err`, `JErr`, `WFrame`, `BitR` — never `CSVErr`, `JSON`, `BIOErr` or `csvErr`. */

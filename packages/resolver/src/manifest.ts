@@ -419,9 +419,9 @@ export function loadAuthoringManifest(filePath: string): AuthoringManifest {
         );
     }
   }
-  if (!NAME_PATTERN.test(pkg.name)) {
+  if (!NAME_PATTERN.test(pkg.name) && !SCOPED_NAME_PATTERN.test(pkg.name)) {
     throw new ManifestError(
-      `${display}: invalid package name '${pkg.name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+      `${display}: invalid package name '${pkg.name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit; a scoped npm identity spells '@scope/name'`,
     );
   }
   if (!VERSION_PATTERN.test(pkg.version)) {

@@ -138,8 +138,8 @@ gatedDescribe("web/canvas", () => {
     const compiled = compileProject(
       'import "web/canvas";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
       {
-        path: join(root, "main.rho"),
-        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: diskResolver(),
@@ -301,8 +301,8 @@ gatedDescribe("web/webaudio", () => {
     const compiled = compileProject(
       'import "web/webaudio";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
       {
-        path: join(root, "main.rho"),
-        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: diskResolver(),
@@ -844,8 +844,8 @@ gatedDescribe("audio/video", () => {
 // constructor must resolve by the expected type its own unit carries — no
 // unit's instantiation may answer another unit's bare name.
 import "audio/video";
-import "../text";
-import "../hash";
+import "std/text";
+import "std/hash";
 
 fn monoStream() -> Bytes {
   let mut b = Bytes.new();
@@ -1305,7 +1305,7 @@ gatedDescribe("std/clock + std/bench", () => {
     // reaches wallEpochMs and nothing else, and carries no WASI imports at
     // all.
     const src = [
-      'import "../clock";',
+      'import "std/clock";',
       "",
       "pub fn wallSecondsNow() -> i64 {",
       "  clock.epochSeconds()",

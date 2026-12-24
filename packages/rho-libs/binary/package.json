@@ -28,19 +28,14 @@
   "exports": {
     "./*": "./*"
   },
-  "files": [
-    "codec.rho",
-    "inflate/blocks.rho",
-    "inflate/deflate.rho",
-    "inflate/dynamic.rho",
-    "inflate/mod.rho",
-    "inflate/wrap.rho",
-    "io.rho",
-    "protocol.rho",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "prepublishOnly": "pnpm -w test"
-  }
+  },
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ]
 }

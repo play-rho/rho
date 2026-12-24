@@ -70,7 +70,8 @@ export interface ClosurePoolAssignment {
  * allocator never handed it out, `__rho_live_objects` never counts it), a
  * zero weak word, the capture-layout tag (the disposal walk's dispatch key,
  * unreachable — nothing frees a static block) and the remapped
- * funcref-table slot `callIndirect` loads at +12 exactly as before.
+ * funcref-table slot at +12 — the same slot word at the same offset every
+ * closure shape carries, `callIndirect`'s one load path.
  */
 export function assignClosurePool(
   keptFuncs: IrFunc[],

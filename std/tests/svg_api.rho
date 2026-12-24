@@ -16,11 +16,11 @@
 // bit-exactly where no trig sits; the IDAT line hands Node's zlib the
 // compressed bytes to inflate against that twin. Zero live objects on
 // exit.
-import "../base64";
-import "../bytesio";
 import "graphics/geom";
 import "graphics/image";
 import "graphics/svg";
+import "std/base64";
+import "std/bytesio";
 
 // An image's whole-pixel sum: the fill pins the exact coverage bytes.
 fn imgSum(img: image.Image) -> i64 {

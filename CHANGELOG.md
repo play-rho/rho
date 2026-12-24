@@ -8,6 +8,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The vite plugin's bare-specifier import answers the flavor an
+  installed package ships** (item 140) — a standalone package (the lib
+  build's default: a static module) is served as the module object its
+  entry answers — instantiated once at import, the object at the
+  default export, one direct named export per module member beside the
+  named `load<Name>`/`compile<Name>` entries, the surface a plain Node
+  import answers — across dev and build alike, while a dynamic-core
+  package keeps its callable loader (`auto-core` for the shared marker,
+  `required-core` otherwise). The route previously served the callable
+  loader for every flavor, so a bare import of a standalone package
+  type-checked against its shipped `.d.ts` in build and ran against a
+  different shape than dev already answers on every route it serves
+  (SSR externalization in Node, the dependency optimizer in the
+  client). `embedGlue` carries the glue's module member list and an
+  optional load rename, so the standalone epilogue re-exports its own
+  wrapper under the shipped `load<Name>` name, and the generated
+  module's header states the per-flavor promise instead of one claim
+  that did not hold for the standalone shape. Pinned on every route a
+  bare import actually answers: the same shapes table through the dev
+  server's externalized leg and through a real build, the auto-core leg
+  in dev, the served text (per-flavor headers, member exports, the
+  named re-loader) over the plugin's wasm-file route, the client
+  route's optimized-dep rewrite, and a plain-Node reference consumption
+  — the README's installed-packages section restated per flavor beside
+  them, and the browser suite's pre-existing environmental hot-reload
+  failure named where it stands.
+
+- **The runtime's worker spawn-failure and abnormal-death surfaces,
+  pinned and named** — the spawn legs never executed on a Node host (no
+  browser `Worker` global), so the readiness rejections and the death
+  paths ran unpinned; a faithful Worker/Blob embedding double
+  (`packages/runtime/test/spawn-double.mjs`, the install pattern the
+  site's runner suite already uses) lets the real spawn code run here —
+  the spawn's script crossing a real Blob and object URL, the engine's
+  turns test-driven. The named surfaces: a boot-time script error
+  rejects readiness exactly once with the message naming the worker id
+  (the pool's and the glue spawn's alike) while a second engine error
+  only lands its verdict; a readied worker's death in the
+  ready/verdict window settles joined with the failure twin — it never
+  rejects readiness and never hangs, and the entry's own late verdict
+  cannot overwrite the death's; a pool worker whose body fails before
+  ready answers as a spawn failure rejecting readiness, never as a
+  verdict; and the glue runner's pending `call()` after an abnormal
+  death stays unsettled until `terminate()` — the pool settles its
+  in-flight entry, the single glue runner does not, and that pin holds
+  the found gap as-is (the real hang the coverage audit suspected,
+  named at the site). Every settle-expected await runs under a named
+  bound, so a regression that turns a settle into a hang fails loudly
+  instead of parking the suite.
+
 - **`rho build --lib` emits a standalone, self-contained npm package by
   default** (item 133) — the first step of the library story, write a
   library, publish it, call it without knowing rho exists, now possible
@@ -1831,6 +1881,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The walls ledger's timing-key classification matched substrings, and
+  count-channel records read as uncovered timing debt** (item 141) —
+  the coverage classifier demanded wall rows from any record with a key
+  containing "ms" as a substring, so `component-lift-recycle` and the
+  wide-drop pair classed as timing on `elemsPerArray` (page-delta
+  censuses whose channel lines say the numbers are load-independent
+  counts), and the comprecycle record's missing row read as uncovered
+  coverage debt on master. The classifier now matches the key's last
+  path segment by words: a segment names time only when one of its own
+  words is a time word — the units (`wall_ms`, `min_ms`, `spawn_s`,
+  `direct_table_us`, `per_call_ns` and their kin), the wall nouns
+  (`wall`, `walls`) and the wall ratio (`ratio`) — while checksums
+  never count, words that merely embed the letters (`elemsPerArray`,
+  `arms`) never count, and load readings (`loadavg1mStart`) never
+  count. Seven records flip, each resolved by its own channel's words:
+  the census records reshape to census kind with the probe command kept
+  as prose — `component-lift-recycle` needs no row, the
+  misclassification cured — and `jsonvalue-boundary`, `registry-hash`,
+  `relaxsimd` and `opcodes` are newly timing with their wall rows
+  carried.
+
+- **The two consumers the per-flavor bare-specifier landing left
+  spelling the old served shape, both caught by the batch gate** — the
+  multihost acceptance's vite app imported the served module as a
+  callable loader (the default export awaited as one validated instance
+  per call, the bundler law the landing retired for standalone
+  packages), so the built bundle threw `TypeError: O is not a function`
+  at the module-object default export in Node and in the page alike;
+  the app now spells the standalone flavor's served surface the way the
+  plugin's own suite pins it — the module object at the default export,
+  the members at import — with the file's header and per-app comments
+  restated to the same law. The vite-plugin README check's marker regex
+  still demanded the dynamic flavor's literal core pair, which the
+  restated installed-packages section no longer spells (the standalone
+  marker carries `shape`, not `core`); the check now matches the stated
+  shape and keeps both load-bearing assertions — the abi pair must
+  track the compiler's ABI version, and the module path must stay
+  package-relative.
+
+- **A trapped worker's pool verdict could answer the engine's bare
+  fallback ("unreachable") instead of the worker's own located record**
+  (item 142). The pool's instances all instantiate against the SAME
+  shared memory, so the trap record's six cells are global, and every
+  export entry's prologue cleared the kind word at its door — a plain
+  store whose landing point the scheduler picks. Under peak load a
+  sibling instance's entry-start clear (main's or another worker's) could
+  land in the window between a trapped worker's record fill and its own
+  trap-time read: the read answered kind 0, the verdict carried no
+  record, and the report said `unreachable` where the fault and its
+  file:line:col belonged. The cure lives in the run shape: no pool
+  instance is ever re-entered after a trap (each entry is called exactly
+  once), so `rho run --workers` compiles the entries' reset out — the new
+  `EmitOptions.trapRecordReset` (default true, every other host's
+  recovery law unchanged) — which leaves the fills as the record's only
+  writers within the run and makes the trapped worker's read complete.
+  The read completes or the fallback is taken, never a torn answer; and
+  the verdict render never mixes the two — a record-carrying failure
+  renders its record's text (located like main's traps), the raw engine
+  text answers only a verdict that read nothing. The option rides the
+  compile cache's key with the rest of the build, so a `--workers` run
+  and a plain run of the same file are different entries (a pre-change
+  plain entry's bytes stay correct for plain runs). Pinned in the threads
+  suite: the two byte shapes (the reset store present on the default
+  build, absent under the pool shape, the fill present under both), and
+  the stress test — six serial rounds plus three waves of four
+  simultaneous CLI pools over the trapping proof — that fails only under
+  the torn read and holds under load.
+
 - **The component face dropped every camelCase-named export from the WIT
   world, and wrote the option discriminant in rho's own numbering where
   the canonical ABI spells none=0/some=1 — the two breaks the multi-host
@@ -2069,6 +2187,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   three-iteration construction loop — each pinned at zero.
 
 ### Changed
+
+- **four compiler churn cures, each differential-verified byte-identical
+  old vs new in the same process** — every artifact byte identical
+  across the compspeed corpus plus nine definite-assignment law probes:
+  the wasm, the Source Map v3 JSON (embedded-mode modules included) and
+  the diagnostics, riding two complete dist trees that differ only in
+  the four cured modules (the record `lab/results/perfhot-four.json`).
+  The checker's definite-assignment loop snapshots become a restore
+  journal — the body's real additions journaled at the one add site and
+  retracted at the exit, O(changes) instead of O(assigned-name-count);
+  264 snapshots copying 13,200 entries became 264 journal pushes
+  journaling 72 ids. rc's mention queries become a per-kind membership
+  switch spelling the same roles the list walks — 35,906 queries that
+  each allocated a fresh list now allocate none. Extern-class and
+  method-call receiver lookups answer from a def-keyed index built
+  lazily over the append-only registration (first row wins, the scan's
+  `find` order) instead of spreading the declaration table per query —
+  2,401 spreads became 1 build plus 2,401 lookups. Sourcemap assembly
+  binary-searches the file table instead of walking it from index 0 per
+  mapping site, and the embedded URL builds into one pre-sized buffer
+  instead of a per-group string chain — 9.32M linear steps became 0.92M
+  probes on the 157-file std composite, the map+URL builders ~2.6x
+  (ratio 0.38 min/median of interleaved rounds). The walls stay parity
+  where V8's fast paths already were cheap; the counts carry the churn
+  claim.
+
+- **the electron demo compiles the canonical std and `@rho-libs` trees
+  live** — at first request the main process reads the repository's own
+  trees (`std/` with the test drivers excluded, every `@rho-libs`
+  package with `node_modules` and `*.test.rho` files out) and serves
+  them as one document keyed by the display paths the compiler's
+  candidate law spells; the window's resolver answers a file probe with
+  the located source and a directory-entry probe with the whole module
+  tree — the enumeration law the disk hosts spell — so a window always
+  compiles against the tree as it stands on disk. The nine tracked
+  vendored copies leave `demo/electron/std`, and the rot they were
+  hiding is cured with them: the lazy-sum probe spelled `iter.lazyMap`,
+  the free function the canonical std removed when impl methods gained
+  their own type parameters — it moves to the inherent impl's generic
+  `.map` and its CLI stdout pin holds byte for byte. All four demos and
+  probes hold byte-identical in a real Electron (8/8), the smoke
+  screenshot refreshed.
+
+- **the cleanup pass's safe-now residue lands** — the orphaned fuzz
+  seeds, the one-shot codemod and the dead esc kernels move to
+  `backup/orphans-2026-12` (docs/perf-walkthrough.md stays: the audit's
+  orphan claim did not hold, the live doc drives it); the walls-retake
+  skeleton writer states laws instead of TODO markers; the dead
+  invoke-area constants leave the emitter's layout, and five
+  in-file-only exports un-export (the workspace build and the cli
+  build/profile legs prove nothing imported them); and fourteen
+  change-narration sites — the abi reader's version-history paragraph
+  among them — become the laws they carried, the addition/break
+  numbering law staying and the per-minor ledger pointing at
+  spec/abi.md's chapter 1.
 
 - **the link's byte assembly builds through the compiler's ByteWriter**
   (the optimization survey's finding 6, `lab/notes/optsurvey-2026-12-24.md`)

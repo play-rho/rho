@@ -129,8 +129,7 @@
  * `loadApp` entry, and composites as `AppPoint`-shaped prefixed names —
  * so a TypeScript app importing TWO modules' glues collides on nothing.
  * The error's runtime `name` property stays the stable "RhoError" value
- * whatever the class binding spells. An unnamed generation call (no
- * `moduleName` option) keeps the legacy bare spellings.
+ * whatever the class binding spells.
  *
  * Composite values cross as the heap objects rho already stores them as —
  * one pointer at the wasm level — built from JS objects through the
@@ -1254,17 +1253,15 @@ export interface GlueDeclarationResult {
   exports: number;
 }
 
-/** Options of `generateGlueDeclarations` — all optional. */
+/** Options of `generateGlueDeclarations`. */
 export interface GlueDeclarationOptions {
   /**
    * The module's name (the manifest's `module-name`, say), named in a header
    * line of the generated text, and — since the surface names carry it as a
    * prefix (see `rhoTsNames`) — the source of every exported type name and
-   * of the `load<P>` function's name. An unnamed module keeps the legacy
-   * bare spellings (`RhoModule`, `RhoError`, `RhoImports`, `LoadOptions`,
-   * `load`).
+   * of the `load<P>` function's name.
    */
-  moduleName?: string;
+  moduleName: string;
   /**
    * The per-export char mapping ([web.chars]): for each export mapped to
    * strings, the char positions it maps — `params` lists the parameter
@@ -1383,10 +1380,9 @@ export interface GlueDeclarationOptions {
  * `AppPoint`), so two modules' composites cannot collide in one importing
  * source; a composite whose prefixed name would take a derived name's spot
  * (`rho struct RhoModule` under module `app`) deterministically suffixed
- * `_2`, `_3`, ... — the derived names are reserved first. An unnamed module
- * keeps the legacy bare spellings. A `Result` never names a type of its own
- * — it spells as the Ok arm's type (results) or `T | <P>RhoError<E>`
- * (parameters), the mapping table's row.
+ * `_2`, `_3`, ... — the derived names are reserved first. A `Result` never
+ * names a type of its own — it spells as the Ok arm's type (results) or
+ * `T | <P>RhoError<E>` (parameters), the mapping table's row.
  */
 class CompositeTsTypes {
   /** Names taken across the whole generated file (the derived names first). */
@@ -1417,26 +1413,20 @@ class CompositeTsTypes {
   private intern(rawName: string, key: string): string {
     const known = this.byKey.get(key);
     if (known !== undefined) return known;
-    let name: string;
-    if (this.names.prefix === "") {
-      // The un-namespaced legacy shape: the declared name, sanitized.
-      name = rawName.replace(/[^A-Za-z0-9_$]/g, "_");
-      if (/^[0-9]/.test(name)) name = `_${name}`;
-      if (TS_RESERVED.has(name)) name = `${name}_`;
-    } else {
-      // The module's prefix plus the declared name, PascalCased per part:
-      // every type name in the file opens with the prefix, by construction.
-      const parts = rawName
-        .split(/[^A-Za-z0-9_$]+/)
-        .filter((part) => part !== "");
-      name =
-        this.names.prefix +
-        parts
-          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-          .join("");
-      if (!/^[A-Za-z_$]/.test(name)) name = `_${name}`;
-      if (TS_RESERVED.has(name)) name = `${name}_`;
-    }
+    // The module's prefix plus the declared name, PascalCased per part:
+    // every type name in the file opens with the prefix, by construction
+    // (the prefix itself is never empty — `rhoTsNames` takes the module's
+    // name, and a name with no usable characters sanitizes to `Rho`).
+    const parts = rawName
+      .split(/[^A-Za-z0-9_$]+/)
+      .filter((part) => part !== "");
+    let name =
+      this.names.prefix +
+      parts
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join("");
+    if (!/^[A-Za-z_$]/.test(name)) name = `_${name}`;
+    if (TS_RESERVED.has(name)) name = `${name}_`;
     let candidate = name;
     for (let i = 2; this.taken.has(candidate); i++) candidate = `${name}_${i}`;
     this.taken.add(candidate);
@@ -1607,8 +1597,7 @@ class CompositeTsTypes {
  * allocation-failure report — one law, `rhoValueTsType`'s `"glue-import"`
  * flavor). Every name derives from the module's via `rhoTsNames`, so two
  * modules' glues import into one TypeScript source with no identifier
- * collisions; an unnamed module keeps the legacy bare spellings. The walk
- * and skip rules are the compiler's raw flavor's (see `walkDeclarableMethods`,
+ * collisions. The walk and skip rules are the compiler's raw flavor's (see `walkDeclarableMethods`,
  * called by the caller so its skip list can gate the glue's own method
  * surface); the shape is the glue's, which is why this text is generated
  * beside the glue rather than in the compiler. The i64 row carries the
@@ -1629,24 +1618,22 @@ class CompositeTsTypes {
  */
 export function generateGlueDeclarations(
   walked: NonNullable<ReturnType<typeof walkDeclarableMethods>>,
-  opts?: GlueDeclarationOptions,
+  opts: GlueDeclarationOptions,
 ): GlueDeclarationResult {
   const who =
     walked.compilerVersion !== "" ? `rho ${walked.compilerVersion}` : "rho";
-  const names = rhoTsNames(opts?.moduleName);
+  const names = rhoTsNames(opts.moduleName);
   const lines = [
     `// Generated by ${who} from the module's rho_abi section — do not edit.`,
     `// rho ABI ${walked.abiVersion.major}.${walked.abiVersion.minor}.`,
   ];
-  if (opts?.moduleName !== undefined) {
-    lines.push(`// Module: ${opts.moduleName}.`);
-    // The cross-module naming law, visible in every artifact: a host that
-    // consumes two libraries can always see WHY the generated names cannot
-    // collide.
-    lines.push(
-      `// This file's type names (${names.module}, ${names.error}, ${names.imports}, ${names.loadOptions}, ${names.load}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions.`,
-    );
-  }
+  lines.push(`// Module: ${opts.moduleName}.`);
+  // The cross-module naming law, visible in every artifact: a host that
+  // consumes two libraries can always see WHY the generated names cannot
+  // collide.
+  lines.push(
+    `// This file's type names (${names.module}, ${names.error}, ${names.imports}, ${names.loadOptions}, ${names.load}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions.`,
+  );
   const hasViews =
     opts?.views !== undefined && [...opts.views.values()].some((v) => v.result);
   const types = new CompositeTsTypes(names);
@@ -2507,16 +2494,15 @@ const ARRAY_ELEM_INFO: Record<RhoAbiArrayKind, ArrayElemInfo> = {
  * own signatures. `moduleName` (the manifest's `module-name`, else the
  * output artifact's basename) prefixes every exported TYPE name and names
  * the load function and the Err carrier (see `rhoTsNames`) — two modules'
- * glues import into one TypeScript source with no identifier collisions;
- * an unnamed call keeps the legacy bare spellings. Returns undefined when
- * the module carries no readable `rho_abi` section (nothing to generate
- * from).
+ * glues import into one TypeScript source with no identifier collisions.
+ * Returns undefined when the module carries no readable `rho_abi` section
+ * (nothing to generate from).
  */
 export function generateGlue(
   wasm: Uint8Array,
   imports: ModuleImport[],
-  opts?: {
-    moduleName?: string;
+  opts: {
+    moduleName: string;
     compilerVersion?: string;
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
@@ -2617,7 +2603,7 @@ export function generateGlue(
   }
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
-  const names = rhoTsNames(opts?.moduleName);
+  const names = rhoTsNames(opts.moduleName);
   const dynamic = opts?.dynamic;
 
   // The glue exposes exactly the names the declaration walk declares:
@@ -3103,17 +3089,14 @@ export function generateGlue(
   }
   if (hasOptionalImports)
     runtimeNames.push("wasmBridgeFunction", "bridgeValType");
-  // The trap law's one carrier (declaration polish): every flavor's trap
-  // path rethrows the engine's RuntimeError as the runtime's RhoError — the
-  // debug carry with the record's words and the shadow stack, the release
-  // source-map carry with the translated stack, and the plain release carry
-  // with the record's kind words. The import is ALIASED — a glue whose
-  // Result surface carries the typed Err carrier named `RhoError` (an
-  // unnamed module's bare spelling) would collide textually; the alias
-  // keeps both classes in one file, each with its own constructor and its
-  // own `name` value at run time ("RhoError" both — the string-matching
-  // hosts see the same word).
-  runtimeNames.push("RhoError as __rhoTrapError");
+  // The trap law's one carrier: every flavor's trap path rethrows the
+  // engine's RuntimeError as the runtime's RhoError — the debug carry with
+  // the record's words and the shadow stack, the release source-map carry
+  // with the translated stack, and the plain release carry with the record's
+  // kind words. The import needs no alias: the glue's own Err carrier always
+  // carries the module's name prefix, so the runtime class's own name cannot
+  // collide with it.
+  runtimeNames.push("RhoError");
   if (opts?.sourceMap !== undefined)
     runtimeNames.push("translateWasmStack", "topWasmFrameLocation");
   if (hasProcExit || importPairs.some(([m]) => m === "rho_process"))
@@ -3162,7 +3145,7 @@ export function generateGlue(
     `// Generated by ${who !== "" ? `rho ${who}` : "rho"} from the module's rho_abi section — do not edit.`,
   );
   emit(`// rho ABI ${abi.abiVersion.major}.${abi.abiVersion.minor}.`);
-  if (opts?.moduleName !== undefined) emit(`// Module: ${opts.moduleName}.`);
+  emit(`// Module: ${opts.moduleName}.`);
   emit("//");
   emit(
     "// Boundary contract (rich values cross as heap pointers; the length sits",
@@ -3854,7 +3837,7 @@ export function generateGlue(
   // carries is the loud refusal any unbound extern gets.
   const hasEnvImports = importPairs.some(([m]) => m === "rho_env");
   if (hasEnvImports) {
-    const envArgv0 = JSON.stringify(opts?.moduleName ?? "program.rho");
+    const envArgv0 = JSON.stringify(opts.moduleName);
     emit("  const ENC_ENV = new TextEncoder();");
     emit(
       '  const ON_NODE = typeof process !== "undefined" && process.versions?.node !== undefined;',
@@ -4752,7 +4735,7 @@ export function generateGlue(
       `    const what = trap.at === undefined ? trap.text : trap.text + " at " + trap.at;`,
     );
     emit(
-      `    throw new __rhoTrapError(trace === undefined ? what : what + "\\n" + trace, trace, trap.at);`,
+      `    throw new RhoError(trace === undefined ? what : what + "\\n" + trace, trace, trap.at);`,
     );
     emit(`  };`);
     if (debugCarry.leakReport === true) {
@@ -4950,7 +4933,7 @@ export function generateGlue(
       emit(`    if (trap === null) return err;`);
       emit(`    const stack = err.stack ?? "";`);
       emit(
-        `    throw new __rhoTrapError(trap.text, translateWasmStack(stack, __SM), topWasmFrameLocation(stack, __SM));`,
+        `    throw new RhoError(trap.text, translateWasmStack(stack, __SM), topWasmFrameLocation(stack, __SM));`,
       );
       emit(`  };`);
     } else {
@@ -4969,7 +4952,7 @@ export function generateGlue(
       emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
       emit(`    const trap = __TRAP();`);
       emit(`    if (trap === null) return err;`);
-      emit(`    throw new __rhoTrapError(trap.text);`);
+      emit(`    throw new RhoError(trap.text);`);
       emit(`  };`);
     }
     emit("");
@@ -6421,7 +6404,7 @@ export function generateGlue(
   emit("}");
 
   const dts = generateGlueDeclarations(walked!, {
-    ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
+    moduleName: opts.moduleName,
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
     ...(resultValues.size > 0 ? { results: resultValues } : {}),

@@ -738,19 +738,3 @@ are follow-ups and do not gate acceptance here.
   carrying no libraries, and std as an ordinary replaceable package with
   no compiler privilege.
 
-### 142. The pool's trap verdict names the worker's own record under starvation
-
-**Why.** Once, under peak ten-lane load, a trapped worker's pool verdict
-answered the bare fallback ("unreachable") instead of the worker's own
-located record — the record read appears to race the join when the
-scheduler starves the worker between its trap and the pool's read; the
-shape passed 3/3 in isolation and in the final full run.
-
-**Change.** The pool's trap-time verdict path reads the worker's record
-with the join ordering that makes the fallback a last resort (the read
-completes or the fallback is taken, never a torn answer), and the
-shape is pinned by a stress test that fails only under the torn read.
-
-**Acceptance.** The stress pin holds across repeated loaded runs on a
-quiet machine's expectations, and a verdict never mixes the fallback
-text with a worker record.

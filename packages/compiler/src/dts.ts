@@ -47,15 +47,15 @@
 import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, isArrayValue, type RhoAbiValueType } from "./abi.js";
 import type { ParamDefault } from "./types.js";
 
-/** Options for `generateDeclarations` — all optional. */
+/** Options for `generateDeclarations`. */
 export interface DeclarationOptions {
   /**
    * The module's name (the manifest's `module-name`, say), named in a header
    * line of the generated text, and — since generated type names carry it as
    * a prefix (see `rhoTsNames`) — the source of the `RhoImports` interface's
-   * name. An unnamed module keeps the bare `RhoImports` spelling.
+   * name.
    */
-  moduleName?: string;
+  moduleName: string;
 }
 
 /**
@@ -66,7 +66,7 @@ export interface DeclarationOptions {
  * function spells `load` + the prefix.
  */
 export interface RhoTsNames {
-  /** The sanitized PascalCase prefix every type name carries ("" when unnamed). */
+  /** The sanitized PascalCase prefix every type name carries (never empty: a name with no usable characters sanitizes to `Rho`). */
   prefix: string;
   /** The module object's interface (the glue flavor). */
   module: string;
@@ -76,9 +76,9 @@ export interface RhoTsNames {
   imports: string;
   /** The load options interface (the glue flavor). */
   loadOptions: string;
-  /** The load function (`load` + the prefix; bare `load` when unnamed). */
+  /** The load function (`load` + the prefix). */
   load: string;
-  /** The compile function (`compile` + the prefix; bare `compile` when unnamed) — the once-per-program step whose WebAssembly.Module load accepts. */
+  /** The compile function (`compile` + the prefix) — the once-per-program step whose WebAssembly.Module load accepts. */
   compile: string;
   /** The core-instance exports interface (the dynamic shape's glue flavor). */
   coreExports: string;
@@ -100,16 +100,18 @@ export function rhoTsPrefix(rawName: string): string {
 }
 
 /**
- * The surface names for one module's generated declarations. An UNNAMED
- * module (no `moduleName` handed to the generator) keeps the legacy bare
- * spellings — `RhoModule`, `RhoError`, `RhoImports`, `LoadOptions`, `load` —
- * the un-namespaced shape an embedding host opted out of the cross-module
- * law for. Every host that knows the module's name (the CLI: the manifest's
- * `module-name`, else the output file's basename; the vite plugin: the
- * `.rho` file's basename) passes it, and the names namespace themselves.
+ * The surface names for one module's generated declarations, all derived
+ * from the module's own name so two modules' generated files can be
+ * imported into one TypeScript source with no identifier collisions: every
+ * type name starts with the module's PascalCased prefix, and the load
+ * function spells `load` + the prefix.
  */
-export function rhoTsNames(moduleName?: string): RhoTsNames {
-  const prefix = moduleName === undefined ? "" : rhoTsPrefix(moduleName);
+export function rhoTsNames(moduleName: string): RhoTsNames {
+  if (moduleName === undefined)
+    throw new Error(
+      "rhoTsNames: a module is named or the generated surface refuses — pass moduleName (the manifest's module-name, else the output artifact's basename); the bare unnamed spellings are gone",
+    );
+  const prefix = rhoTsPrefix(moduleName);
   return {
     prefix,
     module: `${prefix}RhoModule`,
@@ -510,12 +512,12 @@ export function tsParamName(name: string | undefined, index: number, taken: Set<
  */
 export function generateDeclarations(
   wasm: Uint8Array,
-  opts?: DeclarationOptions,
+  opts: DeclarationOptions,
 ): DeclarationResult | undefined {
   const skipped: string[] = [];
   const walked = declarableMethods(wasm, skipped);
   if (walked === undefined) return undefined;
-  const names = rhoTsNames(opts?.moduleName);
+  const names = rhoTsNames(opts.moduleName);
 
   const who = walked.compilerVersion !== "" ? `rho ${walked.compilerVersion}` : "rho";
   const lines = [
@@ -529,15 +531,13 @@ export function generateDeclarations(
     // is what fills an omitted argument with the ABI-recorded constant.
     "// A `?` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.",
   ];
-  if (opts?.moduleName !== undefined) {
-    lines.push(`// Module: ${opts.moduleName}.`);
-    // The cross-module naming law, visible in every artifact: a host that
-    // consumes two modules can always see WHY the generated names cannot
-    // collide.
-    lines.push(
-      `// This file's type names (${names.imports}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.`,
-    );
-  }
+  lines.push(`// Module: ${opts.moduleName}.`);
+  // The cross-module naming law, visible in every artifact: a host that
+  // consumes two modules can always see WHY the generated names cannot
+  // collide.
+  lines.push(
+    `// This file's type names (${names.imports}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.`,
+  );
   const declared = walked.methods.map((method) => {
     const paramTaken = new Set<string>();
     const params = method.rawParams

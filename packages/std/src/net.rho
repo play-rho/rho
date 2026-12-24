@@ -76,6 +76,7 @@
 /// Connects to the local peer, sends one line, prints the peer's first
 /// reply line; every refusal is an `IoError` naming its errno.
 
+import "core/raw";
 import "io";
 
 // The rho_net group: the socket seam's four scalar functions, declared
@@ -111,7 +112,7 @@ pub struct Socket {
 /// the connection failed with).
 pub fn connect(addr: string, port: i32) -> Result[Socket, io.IoError] {
   let bytes = string.intoBytes(addr);
-  let fd = netConnectHost(raw_bytes_ptr(bytes), bytes.len(), port);
+  let fd = netConnectHost(raw.bytesPtr(bytes), bytes.len(), port);
   if fd < 0 {
     return Result.Err(io.ofErrno((-fd) as i32));
   }
@@ -129,7 +130,7 @@ impl io.Reader for Socket {
       if self.eof {
         return Result.Ok(0);
       }
-      let n = netRecvHost(self.fd, raw_bytes_ptr(self.stage), self.stage.len());
+      let n = netRecvHost(self.fd, raw.bytesPtr(self.stage), self.stage.len());
       if n < 0 {
         return Result.Err(io.ofErrno(-n));
       }
@@ -160,7 +161,7 @@ impl io.Writer for Socket {
     if self.closed {
       return Result.Err(io.IoError.BadFd);
     }
-    let n = netSendHost(self.fd, raw_bytes_ptr(buf), buf.len());
+    let n = netSendHost(self.fd, raw.bytesPtr(buf), buf.len());
     if n < 0 {
       return Result.Err(io.ofErrno(-n));
     }

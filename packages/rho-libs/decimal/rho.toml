@@ -1,11 +1,17 @@
-# The @rho-libs/decimal package: rho sources shipped at the package
-# root, so an import whose first path segment names the dependency key
-# ("decimal/<module>") resolves under this directory - the npm law,
-# node_modules/<package>/<module>.rho. The version is the toolchain's:
-# every package of this repo releases at one version (spec/versions.md).
+# @rho-libs/decimal — an ordinary rho source package.
+#
+# rho.toml is the authored authority: this table carries the package's
+# identity and its dependency routes, and the `package.json` a publication
+# carries is generated from it at pack time (`rho pack`) — never authored
+# beside it. The source root defaults to `src`, where the modules live:
+# `import "decimal/<module>";` resolves under it, and each dependency route
+# below resolves through the declaring package's own Node tree.
+
 [package]
-name = "decimal"
+name = "@rho-libs/decimal"
 version = "0.1.0"
+description = "The money fixed-point: a five-limb decimal value with the total saturating overflow law, exact arithmetic, quantize modes and a strict positioned parse."
+license = "MIT"
 
 [dependencies]
-"@play-rho/std" = { npm = "^0.1.0" }
+std = { package = "@play-rho/std", version = "^0.1.0" }

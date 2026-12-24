@@ -11,11 +11,11 @@
 // (memory.liveObjects) answers zero after every scope ends — the first
 // read, the drained read-to-end, the loop — the whole box chain
 // (the dyn box, its cursor, the source bytes) dies with its last owner.
-import "../bytesio";
-import "../hex";
-import "../io" as sio;
-import "../memory";
 import "binary/io";
+import "std/bytesio";
+import "std/hex";
+import "std/io" as sio;
+import "std/memory";
 
 // A read's text for the law table: the value, or ERR(reason) — the
 // failure never hides.

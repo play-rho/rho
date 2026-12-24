@@ -77,6 +77,7 @@
 /// }
 /// ```
 
+import "core/raw";
 import "io";
 import "math";
 import "time";
@@ -227,14 +228,14 @@ extern "wasi_snapshot_preview1" fn poll_oneoff(in_ptr: i32, out_ptr: i32, nsubsc
 pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
   // One scratch block carries the subscription, the event and the count
   // cell: 48 + 32 + 8 bytes, the records the wait reads and writes. The
-  // addresses compose inline through raw_bytes_ptr (the seam's spelling
+  // addresses compose inline through raw.bytesPtr (the seam's spelling
   // discipline): the planner folds each one, so no address is held.
   let mut s = io.buffer(88);
   // The subscription: userdata 0, tag 1 (clock), clock_id 1 (monotonic),
   // the span in nanoseconds, 1 ms precision, flags 0 (relative).
-  raw_store64(raw_bytes_ptr(s), 0i64);
-  raw_store8(raw_bytes_ptr(s) + 8, 1);
-  raw_store32(raw_bytes_ptr(s) + 16, 1);
+  raw.store64(raw.bytesPtr(s), 0i64);
+  raw.store8(raw.bytesPtr(s) + 8, 1);
+  raw.store32(raw.bytesPtr(s) + 16, 1);
   // The span in nanoseconds: negative and zero wait nothing; past the
   // nanosecond range (about 9.2e12 ms) the span saturates — the host's
   // longest wait — before the multiply could wrap.
@@ -245,16 +246,16 @@ pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
   } else {
     ms * 1000000i64
   };
-  raw_store64(raw_bytes_ptr(s) + 24, ns);
-  raw_store64(raw_bytes_ptr(s) + 32, 1000000i64);
-  raw_store8(raw_bytes_ptr(s) + 40, 0);
-  raw_store8(raw_bytes_ptr(s) + 41, 0);
-  let err = poll_oneoff(raw_bytes_ptr(s), raw_bytes_ptr(s) + 48, 1, raw_bytes_ptr(s) + 80);
+  raw.store64(raw.bytesPtr(s) + 24, ns);
+  raw.store64(raw.bytesPtr(s) + 32, 1000000i64);
+  raw.store8(raw.bytesPtr(s) + 40, 0);
+  raw.store8(raw.bytesPtr(s) + 41, 0);
+  let err = poll_oneoff(raw.bytesPtr(s), raw.bytesPtr(s) + 48, 1, raw.bytesPtr(s) + 80);
   if err != 0 {
     return Result.Err(io.ofErrno(err));
   }
   // The event record's errno u16@8, composed from its two bytes.
-  let evErr = raw_load8(raw_bytes_ptr(s) + 56) | raw_load8(raw_bytes_ptr(s) + 57) << 8;
+  let evErr = raw.load8(raw.bytesPtr(s) + 56) | raw.load8(raw.bytesPtr(s) + 57) << 8;
   if evErr != 0 {
     return Result.Err(io.ofErrno(evErr));
   }

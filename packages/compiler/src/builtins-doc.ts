@@ -164,13 +164,16 @@ export interface BuiltinFunctionInfo {
 
 /**
  * The user-visible built-in functions of the language, kept in step with the
- * checker's builtin list: the `print` family, the stdin reader and the
- * checking trio (`assert`, `debug_assert`, `unreachable`). These are the
+ * checker's builtin list: the `print` family, the stdin reader, the
+ * checking trio (`assert`, `debug_assert`, `unreachable`), and the public
+ * atomic and memory-statistics primitives (the atomics gated on the
+ * build's `threads` feature, the statistics ungated). These are the
  * names every program may write, and the only function names
  * `rho doc --builtins` lists — the snake_case runtime primitives live in
- * `RHO_PRIMITIVE_FUNCTIONS` below: they resolve only inside the standard
- * library's own files, and their user surface is the camelCase methods,
- * statics and constructor sugar documented under the types.
+ * `RHO_PRIMITIVE_FUNCTIONS` below: they resolve only through the
+ * compiler's reserved `core/raw` intrinsic module, and their user surface
+ * is the camelCase methods, statics and constructor sugar documented
+ * under the types.
  */
 export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
@@ -231,20 +234,198 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "setPanicHook",
     detail: "fn setPanicHook(hook: fn(TrapInfo)) -> unit",
     documentation:
-      "Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves only in a project build — the hook's fire path rides the composite's core route, and a lone file's compile refuses with the move-to-a-project voice (E0235). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.",
+      "Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves wherever the compile carries the compiler's `core/raw` intrinsic module — every project build, and a lone file that imports \"core/raw\" — and a bare lone file's compile refuses with the move-to-a-project voice (E0235). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.",
+  },
+  // The threads tier's atomic primitives: public core builtins, one wasm
+  // atomic instruction each over the shared region's raw addresses. The
+  // gate is the build's `threads` feature alone (a threads-off build
+  // refuses the call with E0213); std/atomic's typed wrappers carry the
+  // same #[cfg(threads)] selection and are the comfortable surface.
+  {
+    name: "atomic_region_base",
+    detail: "fn atomic_region_base() -> i32",
+    documentation:
+      "The shared region's first address — the raw base every offset a program lays out in the shared region is written against. The region is immortal and zero-initialized; the build's `threads` feature reserves it (4096 bytes by default, `[build] shared-region-bytes` spells a larger one). Every atomic here takes an address at or past the base.",
+  },
+  {
+    name: "atomic_load_i8",
+    detail: "fn atomic_load_i8(addr: i32) -> i32",
+    documentation:
+      "Atomically load the BYTE at `addr`, zero-extended into the i32 answered. One seq_cst total order with every other atomic; narrow widths carry loads and stores only.",
+  },
+  {
+    name: "atomic_load_i16",
+    detail: "fn atomic_load_i16(addr: i32) -> i32",
+    documentation:
+      "Atomically load the HALF (two bytes) at `addr`, zero-extended into the i32 answered; 2-aligned addresses keep the access unexceptional.",
+  },
+  {
+    name: "atomic_load_i32",
+    detail: "fn atomic_load_i32(addr: i32) -> i32",
+    documentation:
+      "Atomically load one i32 at `addr`, 4-aligned. One seq_cst total order with every other atomic of every width.",
+  },
+  {
+    name: "atomic_load_i64",
+    detail: "fn atomic_load_i64(addr: i32) -> i64",
+    documentation:
+      "Atomically load one i64 at `addr`, 8-aligned; the wide read parks through memory.atomic.wait64 in its wait form.",
+  },
+  {
+    name: "atomic_store_i8",
+    detail: "fn atomic_store_i8(addr: i32, v: i32) -> unit",
+    documentation:
+      "Atomically store the low byte of `v` into the byte at `addr`; the value's high words are the caller's own discipline.",
+  },
+  {
+    name: "atomic_store_i16",
+    detail: "fn atomic_store_i16(addr: i32, v: i32) -> unit",
+    documentation:
+      "Atomically store the low half of `v` into the half at `addr`, 2-aligned.",
+  },
+  {
+    name: "atomic_store_i32",
+    detail: "fn atomic_store_i32(addr: i32, v: i32) -> unit",
+    documentation:
+      "Atomically store `v` into one i32 at `addr`. Publishing with a store BEFORE a `atomic_notify_i32` is the order every waiter's reload expects.",
+  },
+  {
+    name: "atomic_store_i64",
+    detail: "fn atomic_store_i64(addr: i32, v: i64) -> unit",
+    documentation:
+      "Atomically store `v` into one i64 at `addr`, 8-aligned.",
+  },
+  {
+    name: "atomic_add_i32",
+    detail: "fn atomic_add_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically add `v` to one i32 at `addr`, answering the OLD value: N workers adding 1 to one cell leave it at exactly the sum, whatever the interleaving.",
+  },
+  {
+    name: "atomic_sub_i32",
+    detail: "fn atomic_sub_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically subtract `v` from one i32 at `addr`, answering the OLD value — the fetch-subtract twin of `atomic_add_i32`.",
+  },
+  {
+    name: "atomic_and_i32",
+    detail: "fn atomic_and_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically bit-AND `v` into one i32 at `addr`, answering the OLD value: flag clearing without a lost update.",
+  },
+  {
+    name: "atomic_or_i32",
+    detail: "fn atomic_or_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically bit-OR `v` into one i32 at `addr`, answering the OLD value: flag setting without a lost update.",
+  },
+  {
+    name: "atomic_xor_i32",
+    detail: "fn atomic_xor_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically bit-XOR `v` into one i32 at `addr`, answering the OLD value: toggling bits without a lost update.",
+  },
+  {
+    name: "atomic_xchg_i32",
+    detail: "fn atomic_xchg_i32(addr: i32, v: i32) -> i32",
+    documentation:
+      "Atomically exchange `v` into one i32 at `addr`, answering the OLD value — an unconditional swap whose expected never matters.",
+  },
+  {
+    name: "atomic_add_i64",
+    detail: "fn atomic_add_i64(addr: i32, v: i64) -> i64",
+    documentation:
+      "Atomically add `v` to one i64 at `addr` (8-aligned), answering the OLD value.",
+  },
+  {
+    name: "atomic_cas_i32",
+    detail: "fn atomic_cas_i32(addr: i32, expected: i32, swap: i32) -> i32",
+    documentation:
+      "Atomically compare-and-swap one i32 at `addr`: when the cell holds `expected`, store `swap`, answering the old value either way — a miss answers the value actually read, a hit answers `expected` itself. The claim-loop primitive: every range is claimed exactly once.",
+  },
+  {
+    name: "atomic_cas_i64",
+    detail: "fn atomic_cas_i64(addr: i32, expected: i64, swap: i64) -> i64",
+    documentation:
+      "The wide compare-and-swap over one 8-aligned i64 at `addr` (see `atomic_cas_i32` for the law).",
+  },
+  {
+    name: "atomic_poll_i32",
+    detail: "fn atomic_poll_i32(addr: i32, expected: i32) -> i32",
+    documentation:
+      "Park the calling thread until the i32 at `addr` stops holding `expected`: blocks in the engine's wait queue until an `atomic_notify_i32` on the same address wakes it (answers 0), or answers 1 immediately when the value already differs. The infinite-timeout form; every operation here is sequentially consistent, so the publish's store lands before its notify wakes anyone.",
+  },
+  {
+    name: "atomic_poll_i64",
+    detail: "fn atomic_poll_i64(addr: i32, expected: i64) -> i32",
+    documentation:
+      "Park until the i64 at `addr` stops holding `expected` — the wide cell's own wait through memory.atomic.wait64, the expected word compared full-width (0 woken, 1 the value already differed).",
+  },
+  {
+    name: "atomic_notify_i32",
+    detail: "fn atomic_notify_i32(addr: i32, count: i32) -> i32",
+    documentation:
+      "Wake up to `count` threads parked in an atomic poll on `addr`, answering how many were woken. Storing the new value BEFORE notifying is the order the waiters' own reload expects.",
+  },
+  // The memory statistics' readers: public core builtins over the
+  // allocator's counters — no allocation, no host group; the same
+  // specification exports the host's --mem-report reads.
+  {
+    name: "mem_stats_live_objects",
+    detail: "fn mem_stats_live_objects() -> i32",
+    documentation:
+      "The live counted objects right now — the same number the host's exit-time leak check reads through `__rho_live_objects`. std/memory's `liveObjects()` wraps this name. Allocates nothing, touches no host group.",
+  },
+  {
+    name: "mem_stats_allocs",
+    detail: "fn mem_stats_allocs() -> i64",
+    documentation:
+      "Total allocations since the module started — every counted object the module allocated, this reading's own callers included. std/memory's `allocations()` wraps this name.",
+  },
+  {
+    name: "mem_stats_frees",
+    detail: "fn mem_stats_frees() -> i64",
+    documentation:
+      "Total object recycles since the module started; with `mem_stats_allocs`, the live-object identity — the difference answers `mem_stats_live_objects` at every pause. std/memory's `deallocations()` wraps this name.",
+  },
+  {
+    name: "mem_stats_live_bytes",
+    detail: "fn mem_stats_live_bytes() -> i64",
+    documentation:
+      "The bytes the live counted objects' blocks reserve — the sum of their class sizes. std/memory's `liveBytes()` wraps this name.",
+  },
+  {
+    name: "mem_stats_high_water",
+    detail: "fn mem_stats_high_water() -> i64",
+    documentation:
+      "The largest `mem_stats_live_bytes` reading ever seen — the run's peak, held after the drop. std/memory's `highWater()` wraps this name.",
+  },
+  {
+    name: "mem_stats_pages",
+    detail: "fn mem_stats_pages() -> i32",
+    documentation:
+      "The linear memory's current page count (64 KiB per page) — the engine's reserved footprint. std/memory's `pages()` wraps this name.",
+  },
+  {
+    name: "mem_stats_hist",
+    detail: "fn mem_stats_hist(class: i32) -> i32",
+    documentation:
+      "The live counted objects in one size class, without building the histogram array — the allocator's 32-class ladder; an index outside 0..31 answers 0. std/memory's `classCount(i)` wraps this name.",
   },
 ];
 
 /**
  * The runtime primitives behind the user surface: the snake_case functions
- * the emitter's vocabulary is written in. The std-only law hides them from
- * user code — the checker resolves these names only inside the files the
- * project loader resolved under the `std` dependency (see the checker's
- * STD_ONLY_PRIMITIVES) — and every entry's documentation names the
- * camelCase twin that replaces it for user code: the constructor sugar
- * (`Array.new()`), the method or static spelling (`s.len()`,
- * `f64.fromBits(b)`, `Weak.new(v)`, `w.upgrade()`), or the qualified
- * namespace form (`string.fromBytes(b)`). Documented in
+ * the emitter's vocabulary is written in. The raw vocabulary's law hides
+ * them from user code — the checker resolves these names only inside the
+ * compiler's reserved intrinsic module (core.raw, the module the reserved
+ * `core/raw` import binds; see the checker's RAW_PRIMITIVES) — and every
+ * entry's documentation names the camelCase twin that replaces it for
+ * user code: the constructor sugar (`Array.new()`), the method or static
+ * spelling (`s.len()`, `f64.fromBits(b)`, `Weak.new(v)`, `w.upgrade()`),
+ * or the qualified namespace form (`string.fromBytes(b)`). The raw
+ * memory, allocator, trap and seam operations are the intrinsic module's
+ * own surface (`raw.load32`, `raw.bytesPtr`, ...) and appear in
  * spec/internals/primitives.md, never in the user-facing builtin pages.
  */
 export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [

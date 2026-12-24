@@ -3,25 +3,23 @@
  * the compiled dist output, so the shipped package carries the directories
  * the builtin dependencies resolve to (see src/std.ts): the std units to
  * `std/` (the builtin `std` dependency's root) and every @rho-libs package's
- * modules to `rho-libs/<pkg>/` (the dependency keyed by the package name its
- * imports spell). The repo's std/ directory holds the units at its top
- * level; `std/tests/` and the keep file stay behind — those are repo-side
- * test drivers and the lint gate's keeps, not library units. A directory
- * module (a `x/` folder holding `mod.rho`) copies as the whole folder,
- * preserving the relative layout — the std tree recursively, and each
- * @rho-libs package's module tree with the same skips (`node_modules` and
- * the manifests are the package's own plumbing, never library units).
+ * modules to `rho-libs/<pkg>/` (the dependency keyed by the name its imports
+ * spell). The sources are the packages' own source roots —
+ * `packages/std/src/` and `packages/rho-libs/<pkg>/src/`, the trees the
+ * packages' rho.toml manifests declare. A directory module (a `x/` folder
+ * holding `mod.rho`) copies as the whole folder, preserving the relative
+ * layout.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkgDir = fileURLToPath(new URL("..", import.meta.url));
-// scripts/ -> packages/cli -> packages -> the repo root, whose std/ tree and
-// rho-libs/ packages hold the library sources.
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const repoStd = join(repoRoot, "std");
-const repoLibs = join(repoRoot, "packages", "rho-libs");
+// scripts/ -> packages/cli -> packages: the std package and the rho-libs
+// workspace whose source roots hold the library sources.
+const packagesDir = dirname(pkgDir);
+const stdSrc = join(packagesDir, "std", "src");
+const libsDir = join(packagesDir, "rho-libs");
 const outDir = join(pkgDir, "std");
 const libsOutDir = join(pkgDir, "rho-libs");
 
@@ -45,19 +43,19 @@ function rhoFiles(root) {
 
 let units;
 try {
-  units = rhoFiles(repoStd);
+  units = rhoFiles(stdSrc);
 } catch {
-  throw new Error(`copy-std: cannot read the std units at ${repoStd} — run inside the rho workspace`);
+  throw new Error(`copy-std: cannot read the std units at ${stdSrc} — run inside the rho workspace`);
 }
 if (units.length === 0) {
-  throw new Error(`copy-std: no std units found under ${repoStd}`);
+  throw new Error(`copy-std: no std units found under ${stdSrc}`);
 }
 mkdirSync(outDir, { recursive: true });
 // The bundle mirrors the source tree exactly: a top-level entry the source
 // no longer holds is stale — a flat file left behind answers an import
 // beside its directory-module replacement and makes every sibling import
 // ambiguous.
-const sourceTop = new Set(readdirSync(repoStd).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name)));
+const sourceTop = new Set(readdirSync(stdSrc).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name)));
 for (const entry of readdirSync(outDir, { withFileTypes: true })) {
   if (sourceTop.has(entry.name)) continue;
   if (entry.isFile() && entry.name.endsWith(".rho")) {
@@ -67,26 +65,28 @@ for (const entry of readdirSync(outDir, { withFileTypes: true })) {
   }
 }
 for (const [dir, name] of units) {
-  const rel = dir.slice(repoStd.length);
+  const rel = dir.slice(stdSrc.length);
   const target = join(outDir, rel);
   mkdirSync(target, { recursive: true });
   copyFileSync(join(dir, name), join(target, name));
 }
 // The @rho-libs packages: every package directory under packages/rho-libs
-// holding at least one module in either shape — a `.rho` file at its root or
-// a directory module (an `x/` folder with `mod.rho`) — copied per package
-// with its whole module tree (the module set an npm install of that package
-// ships, minus its manifests).
+// whose source root (`src/`) holds at least one module in either shape — a
+// `.rho` file directly under the root or a directory module (an `x/` folder
+// with `mod.rho`) — copied per package with its whole module tree (the
+// module set an npm install of that package ships).
 let libs = 0;
 try {
-  for (const entry of readdirSync(repoLibs, { withFileTypes: true })) {
+  for (const entry of readdirSync(libsDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    const pkgRoot = join(repoLibs, entry.name);
-    const atRoot = readdirSync(pkgRoot, { withFileTypes: true });
+    const pkgRoot = join(libsDir, entry.name);
+    const srcRoot = join(pkgRoot, "src");
+    if (!existsSync(srcRoot)) continue;
+    const atRoot = readdirSync(srcRoot, { withFileTypes: true });
     const libUnits = atRoot.filter(
       (e) =>
         (e.isFile() && e.name.endsWith(".rho")) ||
-        (e.isDirectory() && existsSync(join(pkgRoot, e.name, "mod.rho"))),
+        (e.isDirectory() && existsSync(join(srcRoot, e.name, "mod.rho"))),
     );
     if (libUnits.length === 0) continue;
     const target = join(libsOutDir, entry.name);
@@ -94,7 +94,7 @@ try {
     // The package's bundle mirrors its source root exactly: a top-level
     // entry the source root no longer holds is stale (a flat file beside
     // its directory-module replacement makes sibling imports ambiguous).
-    const sourceRootTop = new Set(readdirSync(pkgRoot).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name) && name !== "rho.toml" && name !== "package.json" && name !== "lint-keeps.toml" && !name.endsWith(".md") && !name.endsWith(".toml")));
+    const sourceRootTop = new Set(readdirSync(srcRoot).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name)));
     for (const item of readdirSync(target, { withFileTypes: true })) {
       if (sourceRootTop.has(item.name)) continue;
       const stale = join(target, item.name);
@@ -104,8 +104,8 @@ try {
         rmSync(stale, { recursive: true });
       }
     }
-    for (const [dir, name] of rhoFiles(pkgRoot)) {
-      const rel = dir.slice(pkgRoot.length);
+    for (const [dir, name] of rhoFiles(srcRoot)) {
+      const rel = dir.slice(srcRoot.length);
       const targetDir = join(target, rel);
       mkdirSync(targetDir, { recursive: true });
       copyFileSync(join(dir, name), join(targetDir, name));
@@ -113,6 +113,6 @@ try {
     libs += 1;
   }
 } catch {
-  throw new Error(`copy-std: cannot read the @rho-libs packages at ${repoLibs} — run inside the rho workspace`);
+  throw new Error(`copy-std: cannot read the @rho-libs packages at ${libsDir} — run inside the rho workspace`);
 }
 console.log(`copy-std: ${units.length} std units -> ${outDir}, ${libs} @rho-libs packages -> ${libsOutDir}`);

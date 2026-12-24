@@ -296,11 +296,14 @@ describe("the library scaffold's files", () => {
       const [tomlFence] = fencedBlocks(guide, "toml");
       assert.equal(manifestKeys(tomlFence), manifestKeys(RHO_TOML));
 
-      // The consumer fences spell the loader the generated declarations
-      // name and the no-options call the standalone shape answers.
-      assert.match(guide, /import \{ loadSample \} from "sample";/);
+      // The consumer fences spell the per-flavor story: the standalone
+      // default import takes the direct named exports and the module
+      // object, and the loader the generated declarations name answers
+      // the no-options call for a fresh instance.
+      assert.match(guide, /import sample, \{ twice \} from "sample";/);
+      assert.match(guide, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);
       assert.match(guide, /await loadSample\(\)/);
-      assert.match(guide, /const n: number = lib\.twice\(21\);/);
+      assert.match(guide, /const n: number = sample\.twice\(21\);/);
     }));
 });
 

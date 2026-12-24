@@ -5,8 +5,8 @@
  *
  *   - the compiler runs IN the window (no bundle-over-the-network step —
  *     vendor/compiler.js is a local file), so every keystroke type-checks
- *     against the real std units shipped beside the app, exactly like the
- *     site's playground;
+ *     against the real std units, served live from the repository's
+ *     canonical trees, exactly like the site's playground;
  *   - the program runs in a Worker with a stop limit, stdout and stderr
  *     STREAMING into their panes per fd_write chunk (the site collects one
  *     string at the end), and a stdout that starts with a PPM (P6) or PGM
@@ -65,19 +65,6 @@ const DEMOS: DemoEntry[] = [
   },
 ];
 
-/** The std units shipped beside the app: the import closure of the demos and
- * the probes, keyed under the routes their imports spell — the toolchain's
- * std units as `std/<stem>.rho`, the two units the packages law moved to
- * their @rho-libs packages as the package routes (`graphics/image.rho`,
- * `binary/inflate.rho`). */
-const STD_STEMS = ["bytesio", "hash", "hex", "iter", "math", "simd", "text"] as const;
-
-/** The moved units' package routes, fetched from the same vendored directory. */
-const PACKAGE_MODULES = [
-  { key: "graphics/image.rho", file: "image.rho" },
-  { key: "binary/inflate.rho", file: "inflate.rho" },
-] as const;
-
 /** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
 const LIMIT_MS = 5000;
 
@@ -131,53 +118,143 @@ interface Picture {
 /* ------------------------------------------------------------------ */
 
 /**
- * The std sources fetched once at boot, each keyed under its one canonical
- * path — the site's stdLayerOf law: the candidate the resolver probes for a
- * first-class `import "std/<stem>";` is `std/<stem>.rho`, and a unit's own
- * sibling import (`import "text";` from `std/text.rho`) probes `text.rho`
- * as written, which the resolver below joins against the importing file's
- * directory onto the same key.
+ * The canonical library sources, fetched once at boot as one document the
+ * main process reads LIVE from the repository's own trees (`std/` plus
+ * every @rho-libs package — the demo carries no copy of any unit). Each
+ * source sits under its one canonical display path — the site's stdLayerOf
+ * law: the candidate the resolver probes for a first-class
+ * `import "std/<stem>";` is `std/<stem>.rho`, a directory unit's entry is
+ * `std/<dir>/mod.rho`, and an @rho-libs unit lives under its package route
+ * (`graphics/image/mod.rho`). A unit's own sibling import (`import "hex";`
+ * from `std/hash.rho`) probes `hex.rho` as written, which the resolver
+ * below joins against the importing file's directory onto the same tree.
  */
-const stdLayer = new Map<string, string>();
+const stdSources = new Map<string, string>();
 
-/** The vendored copies beside the app (the repo's std/ tree and the two
- * moved units' package sources, refreshed per the README's law): a fetch
- * detail, not a path spelling an import could name. */
-const VENDORED_STD_DIR = "../std";
+/** The entry file name that makes a directory a module (the module law). */
+const MOD_ENTRY = "mod.rho";
 
-async function loadStdLayer(): Promise<void> {
-  await Promise.all(
-    STD_STEMS.map(async (stem) => {
-      const response = await fetch(`${VENDORED_STD_DIR}/${stem}.rho`);
-      if (!response.ok) throw new Error(`std/${stem}.rho failed to load: ${response.status}`);
-      const source = await response.text();
-      const key = `std/${stem}.rho`;
-      if (!stdLayer.has(key)) stdLayer.set(key, source);
-    }).concat(
-      PACKAGE_MODULES.map(async (mod) => {
-        const response = await fetch(`${VENDORED_STD_DIR}/${mod.file}`);
-        if (!response.ok) throw new Error(`${mod.key} failed to load: ${response.status}`);
-        const source = await response.text();
-        if (!stdLayer.has(mod.key)) stdLayer.set(mod.key, source);
-      }),
-    ),
-  );
+/** One directory of the layer: its .rho files and its sub-module directories. */
+interface LayerDir {
+  /** Full keys of the .rho files directly here (entries included), sorted. */
+  files: string[];
+  /** Full dir paths of the children that hold a `mod.rho`, sorted. */
+  subdirs: string[];
 }
 
-function resolveImport(path: string, importingFile: string): { source: string; display: string } | null {
+/**
+ * The layer's directory index, built once after the fetch — the shape the
+ * resolver's enumeration law walks. `entryDirs` are the directories that
+ * ARE modules (they hold a `mod.rho`); a directory without one is a plain
+ * folder of file modules and never joins a module's namespace.
+ */
+const layerDirs = new Map<string, LayerDir>();
+const entryDirs = new Set<string>();
+
+function indexLayer(): void {
+  layerDirs.clear();
+  entryDirs.clear();
+  const ensure = (dir: string): LayerDir => {
+    const found = layerDirs.get(dir);
+    if (found !== undefined) return found;
+    const made: LayerDir = { files: [], subdirs: [] };
+    layerDirs.set(dir, made);
+    return made;
+  };
+  for (const path of stdSources.keys()) {
+    const cut = path.lastIndexOf("/");
+    const dir = cut === -1 ? "" : path.slice(0, cut);
+    ensure(dir).files.push(path);
+    if (path.slice(cut + 1) === MOD_ENTRY) entryDirs.add(dir);
+  }
+  for (const dir of entryDirs) {
+    if (dir === "") continue;
+    const cut = dir.lastIndexOf("/");
+    ensure(cut === -1 ? "" : dir.slice(0, cut)).subdirs.push(dir);
+  }
+  const byName = (a: string, b: string) =>
+    a.slice(a.lastIndexOf("/") + 1).localeCompare(b.slice(b.lastIndexOf("/") + 1));
+  for (const d of layerDirs.values()) {
+    d.files.sort(byName);
+    d.subdirs.sort(byName);
+  }
+}
+
+async function loadStdLayer(): Promise<void> {
+  const response = await fetch("../std-layer.json");
+  if (!response.ok) throw new Error(`std-layer.json failed to load: ${response.status}`);
+  const layer = (await response.json()) as { files: { path: string; source: string }[] };
+  for (const file of layer.files) {
+    if (!stdSources.has(file.path)) stdSources.set(file.path, file.source);
+  }
+  indexLayer();
+}
+
+/** What one resolved import carries: a file module's located source, or a directory module's tree. */
+type ResolvedImport =
+  | { source: string; display: string }
+  | { entry: string; files: { path: string; source: string }[] };
+
+/**
+ * A directory-module probe's answer: the entry first, then the module's
+ * whole namespace — every `*.rho` under the entry's directory plus each
+ * sub-module's tree (a subdirectory holding its own `mod.rho`), a plain
+ * folder staying outside, and a probe nested inside another directory
+ * module answering that tree without the enclosing entries. The same law
+ * the disk hosts spell (tools/import-resolver.mjs, the CLI's resolver),
+ * walked over the fetched layer's index. A bare string answer would hide
+ * the siblings from the namespace merge — the entry's bare references to
+ * its siblings' names would not resolve — so a host always enumerates.
+ */
+function resolveDirectoryModule(target: string): ResolvedImport | null {
+  const entry = stdSources.get(target);
+  if (entry === undefined) return null;
+  const files: { path: string; source: string }[] = [{ path: target, source: entry }];
+  // The topmost enclosing directory module: a sub-module probe walks that
+  // tree with the entries above it left out.
+  let top = target.slice(0, target.lastIndexOf("/"));
+  for (;;) {
+    const cut = top.lastIndexOf("/");
+    const parent = cut === -1 ? "" : top.slice(0, cut);
+    if (!entryDirs.has(parent)) break;
+    top = parent;
+  }
+  const walk = (dir: string): void => {
+    const d = layerDirs.get(dir);
+    if (d === undefined) return;
+    for (const path of d.files) {
+      // The enclosing module's entry stays out; the probed entry is in
+      // already (it goes first). A sibling sub-module's own entry is a
+      // namespace member and stays.
+      if (path.slice(path.lastIndexOf("/") + 1) === MOD_ENTRY && (dir === top || path === target)) {
+        continue;
+      }
+      files.push({ path, source: stdSources.get(path)! });
+    }
+    for (const sub of d.subdirs) walk(sub);
+  };
+  walk(top);
+  return { entry: target, files };
+}
+
+function resolveImport(path: string, importingFile: string): ResolvedImport | null {
   // A candidate under the importing file's directory arrives as written and
   // the host joins it; a rooted candidate arrives pre-joined. A dir-less
-  // spelling (`text.rho` probed from `std/text.rho`) joins onto the
-  // canonical `std/<stem>.rho` key. The answer is LOCATED — `{ source,
-  // display }` — so the compiler reads the module's identity from the key
-  // the host actually answered instead of deriving an importing directory
-  // from its own probe candidate: a bare string answer made the compiler
-  // join `binary/inflate`'s siblings against `graphics/` (the importer's
-  // dir), spelling `graphics/binary/...` and refusing every unit below.
+  // spelling (`hex.rho` probed from `std/hash.rho`) joins onto the
+  // importing file's directory. The answer is LOCATED — `{ source, display
+  // }` for a file, the whole `{ entry, files }` for a directory module — so
+  // the compiler reads the module's identity from the key the host actually
+  // answered instead of deriving an importing directory from its own probe
+  // candidate: a bare string answer made the compiler join
+  // `binary/inflate`'s siblings against `graphics/` (the importer's dir),
+  // spelling `graphics/binary/...` and refusing every unit below.
   const cut = importingFile.lastIndexOf("/");
   const joined = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
-  const source = stdLayer.get(joined);
-  return source === undefined ? null : { source, display: joined };
+  if (joined.slice(joined.lastIndexOf("/") + 1) !== MOD_ENTRY) {
+    const source = stdSources.get(joined);
+    return source === undefined ? null : { source, display: joined };
+  }
+  return resolveDirectoryModule(joined);
 }
 
 /* ------------------------------------------------------------------ */
@@ -651,7 +728,7 @@ async function loadDemo(file: string): Promise<void> {
 const PROBES: { file: string; blurb: string }[] = [
   { file: "probe-bytes-order.rho", blurb: "Bytes == and < — content equality, the unsigned order, the prefix tie" },
   { file: "probe-field-slices.rho", blurb: "field-path slice views over struct fields, the builtin region ==" },
-  { file: "probe-lazy-sum.rho", blurb: "iter.lazy — one fused loop per terminal, the raw-element filter law, lazyMap" },
+  { file: "probe-lazy-sum.rho", blurb: "iter.lazy — one fused loop per terminal, the raw-element filter law, the cross-type .map" },
   { file: "probe-method-sugar.rho", blurb: "method sugar on a generic call's result whose closure carries only a style warning" },
 ];
 

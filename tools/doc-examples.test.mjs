@@ -61,7 +61,7 @@ import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { pollOneoffShim } from "./std-test-shared.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const STD_DIR = join(ROOT, "std");
+const STD_DIR = join(ROOT, "packages", "std", "src");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
 const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -138,16 +138,18 @@ function loadWebgpuTranscripts() {
 /** The std units the reference pages document (top-level units only; std/tests are drivers, not docs). */
 const STD_UNITS = unitNames(STD_DIR);
 
-/** The units the lint's W0208 (missing-module-example) keeps in
- * std/lint-keeps.toml mark exampleless: a keep is a named, reasoned
+/** The units the lint's W0208 (missing-module-example) keeps in the std
+ * package's lint-keeps.toml mark exampleless: a keep is a named, reasoned
  * exemption, so the roster law below reads the same file the lint does —
- * a removed keep restores the demand, a keep without a unit is drift. */
+ * a removed keep restores the demand, a keep without a unit is drift. The
+ * keep paths spell the source root ("src/<unit>.rho"); the unit is the
+ * first path segment under it. */
 const EXAMPLELESS_KEEPS = [
-  ...readFileSync(join(STD_DIR, "lint-keeps.toml"), "utf8").matchAll(
+  ...readFileSync(join(STD_DIR, "..", "lint-keeps.toml"), "utf8").matchAll(
     /\[keep\.[a-z0-9-]+\]((?:\n(?!\[).*)*)/g,
   )
     .filter((m) => /code = "W0208"/.test(m[1]))
-    .map((m) => /path = "([A-Za-z0-9_-]+?)(?:\.rho)?"/.exec(m[1])?.[1])
+    .map((m) => /path = "(?:src\/)?([A-Za-z0-9_-]+?)(?:\.rho)?"/.exec(m[1])?.[1])
     .filter((name) => name !== undefined),
 ];
 
@@ -363,7 +365,7 @@ describe("doc examples compile and run clean (std)", () => {
     assert.deepEqual(
       STD_UNITS.filter((unit) => !carrying.includes(unit)).sort(),
       EXAMPLELESS_KEEPS.slice().sort(),
-      "every std unit carries example blocks unless a W0208 keep in std/lint-keeps.toml marks it exampleless",
+      "every std unit carries example blocks unless a W0208 keep in the std package's lint-keeps.toml marks it exampleless",
     );
   });
 

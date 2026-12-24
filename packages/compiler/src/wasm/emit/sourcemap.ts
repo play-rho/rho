@@ -38,18 +38,22 @@ export function locateComposite(
   files: readonly WasmMapSourceFile[],
   offset: number,
 ): { fileIndex: number; local: number } | undefined {
-  let found = -1;
-  for (let i = 0; i < files.length; i++) {
-    // The files ride in composite order (root first), so the last base at or
-    // under the offset is the owning file; `base === 0` (the root) matches
-    // offset 0 itself.
-    if (files[i]!.base <= offset) found = i;
-    else break;
+  // The files ride in composite order (root first) with ascending bases, so
+  // the owning file is the LAST base at or under the offset — one binary
+  // search answers it, `lineColOf`'s shape, instead of rescanning the files
+  // from index 0 per mapping site; `base === 0` (the root) matches offset 0
+  // itself.
+  if (files.length === 0 || files[0]!.base > offset) return undefined;
+  let lo = 0;
+  let hi = files.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (files[mid]!.base <= offset) lo = mid;
+    else hi = mid - 1;
   }
-  if (found < 0) return undefined;
-  const local = offset - files[found]!.base;
-  if (local > files[found]!.source.length) return undefined;
-  return { fileIndex: found, local };
+  const local = offset - files[lo]!.base;
+  if (local > files[lo]!.source.length) return undefined;
+  return { fileIndex: lo, local };
 }
 
 // --- The mappings string's Base64 VLQ ---------------------------------------
@@ -199,23 +203,42 @@ export function appendSourceMappingUrlSection(wasm: Uint8Array, url: string): Ui
   return out.bytes.slice();
 }
 
+/** The base64 alphabet the `data:` URL's encoding spells. */
+const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** The base64 alphabet as char codes, so the encoder writes into bytes. */
+const B64_CODES = (() => {
+  const codes = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) codes[i] = B64_ALPHABET.charCodeAt(i);
+  return codes;
+})();
+
 /**
  * The `data:` URL the `"embedded"` spelling's section carries: the map's
  * JSON, base64-encoded, under the JSON media type. The whole map rides the
- * module — one file, DevTools included, no side artifact to lose.
+ * module — one file, DevTools included, no side artifact to lose. The
+ * encoding fills one pre-sized byte buffer (no per-group string
+ * concatenation) and joins ASCII chunks through `String.fromCharCode`.
  */
 export function embeddedSourceMapUrl(map: string): string {
-  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const bytes = new TextEncoder().encode(map);
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
+  const n = bytes.length;
+  const out = new Uint8Array(4 * (((n + 2) / 3) | 0));
+  let o = 0;
+  for (let i = 0; i < n; i += 3) {
     const b0 = bytes[i]!;
-    const b1 = i + 1 < bytes.length ? bytes[i + 1]! : 0;
-    const b2 = i + 2 < bytes.length ? bytes[i + 2]! : 0;
-    out += B64[b0 >> 2];
-    out += B64[((b0 & 3) << 4) | (b1 >> 4)];
-    out += i + 1 < bytes.length ? B64[((b1 & 15) << 2) | (b2 >> 6)] : "=";
-    out += i + 2 < bytes.length ? B64[b2 & 63] : "=";
+    const b1 = i + 1 < n ? bytes[i + 1]! : 0;
+    const b2 = i + 2 < n ? bytes[i + 2]! : 0;
+    out[o++] = B64_CODES[b0 >> 2]!;
+    out[o++] = B64_CODES[((b0 & 3) << 4) | (b1 >> 4)]!;
+    out[o++] = i + 1 < n ? B64_CODES[((b1 & 15) << 2) | (b2 >> 6)]! : 61; // '='
+    out[o++] = i + 2 < n ? B64_CODES[b2 & 63]! : 61;
   }
-  return `data:application/json;base64,${out}`;
+  const parts: string[] = ["data:application/json;base64,"];
+  const CHUNK = 8192; // under fromCharCode.apply's argument cap
+  for (let i = 0; i < out.length; i += CHUNK) {
+    const end = Math.min(i + CHUNK, out.length);
+    parts.push(String.fromCharCode.apply(null, out.subarray(i, end) as unknown as number[]));
+  }
+  return parts.join("");
 }

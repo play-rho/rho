@@ -7,10 +7,11 @@
 The language's builtin surface: the functions the checker resolves without a
 declaration, the builtin types, and each type's methods — rendered from the
 compiler's own tables. The user-visible names are camelCase and PascalCase;
-the snake_case runtime primitives behind the collection methods, the string
-conversions, the weak reference and the float bit casts resolve only inside
-the standard library's own files and are documented in
-spec/internals/primitives.md, never on this page.
+no snake_case primitive spelling resolves in any source — the collection,
+string, weak-reference and float-bit twins behind the methods refuse
+everywhere with the method named, and the raw implementation vocabulary
+answers only through the compiler's reserved `core/raw` intrinsic module
+(both documented in spec/internals/primitives.md, never on this page).
 
 ## Functions
 
@@ -92,7 +93,231 @@ Answer whether the module's OPTIONAL extern `ns.name` is bound: true when the ho
 fn setPanicHook(hook: fn(TrapInfo)) -> unit
 ```
 
-Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves only in a project build — the hook's fire path rides the composite's core route, and a lone file's compile refuses with the move-to-a-project voice (E0235). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.
+Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves wherever the compile carries the compiler's `core/raw` intrinsic module — every project build, and a lone file that imports "core/raw" — and a bare lone file's compile refuses with the move-to-a-project voice (E0235). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.
+
+### `atomic_region_base`
+
+```rho
+fn atomic_region_base() -> i32
+```
+
+The shared region's first address — the raw base every offset a program lays out in the shared region is written against. The region is immortal and zero-initialized; the build's `threads` feature reserves it (4096 bytes by default, `[build] shared-region-bytes` spells a larger one). Every atomic here takes an address at or past the base.
+
+### `atomic_load_i8`
+
+```rho
+fn atomic_load_i8(addr: i32) -> i32
+```
+
+Atomically load the BYTE at `addr`, zero-extended into the i32 answered. One seq_cst total order with every other atomic; narrow widths carry loads and stores only.
+
+### `atomic_load_i16`
+
+```rho
+fn atomic_load_i16(addr: i32) -> i32
+```
+
+Atomically load the HALF (two bytes) at `addr`, zero-extended into the i32 answered; 2-aligned addresses keep the access unexceptional.
+
+### `atomic_load_i32`
+
+```rho
+fn atomic_load_i32(addr: i32) -> i32
+```
+
+Atomically load one i32 at `addr`, 4-aligned. One seq_cst total order with every other atomic of every width.
+
+### `atomic_load_i64`
+
+```rho
+fn atomic_load_i64(addr: i32) -> i64
+```
+
+Atomically load one i64 at `addr`, 8-aligned; the wide read parks through memory.atomic.wait64 in its wait form.
+
+### `atomic_store_i8`
+
+```rho
+fn atomic_store_i8(addr: i32, v: i32) -> unit
+```
+
+Atomically store the low byte of `v` into the byte at `addr`; the value's high words are the caller's own discipline.
+
+### `atomic_store_i16`
+
+```rho
+fn atomic_store_i16(addr: i32, v: i32) -> unit
+```
+
+Atomically store the low half of `v` into the half at `addr`, 2-aligned.
+
+### `atomic_store_i32`
+
+```rho
+fn atomic_store_i32(addr: i32, v: i32) -> unit
+```
+
+Atomically store `v` into one i32 at `addr`. Publishing with a store BEFORE a `atomic_notify_i32` is the order every waiter's reload expects.
+
+### `atomic_store_i64`
+
+```rho
+fn atomic_store_i64(addr: i32, v: i64) -> unit
+```
+
+Atomically store `v` into one i64 at `addr`, 8-aligned.
+
+### `atomic_add_i32`
+
+```rho
+fn atomic_add_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically add `v` to one i32 at `addr`, answering the OLD value: N workers adding 1 to one cell leave it at exactly the sum, whatever the interleaving.
+
+### `atomic_sub_i32`
+
+```rho
+fn atomic_sub_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically subtract `v` from one i32 at `addr`, answering the OLD value — the fetch-subtract twin of `atomic_add_i32`.
+
+### `atomic_and_i32`
+
+```rho
+fn atomic_and_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically bit-AND `v` into one i32 at `addr`, answering the OLD value: flag clearing without a lost update.
+
+### `atomic_or_i32`
+
+```rho
+fn atomic_or_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically bit-OR `v` into one i32 at `addr`, answering the OLD value: flag setting without a lost update.
+
+### `atomic_xor_i32`
+
+```rho
+fn atomic_xor_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically bit-XOR `v` into one i32 at `addr`, answering the OLD value: toggling bits without a lost update.
+
+### `atomic_xchg_i32`
+
+```rho
+fn atomic_xchg_i32(addr: i32, v: i32) -> i32
+```
+
+Atomically exchange `v` into one i32 at `addr`, answering the OLD value — an unconditional swap whose expected never matters.
+
+### `atomic_add_i64`
+
+```rho
+fn atomic_add_i64(addr: i32, v: i64) -> i64
+```
+
+Atomically add `v` to one i64 at `addr` (8-aligned), answering the OLD value.
+
+### `atomic_cas_i32`
+
+```rho
+fn atomic_cas_i32(addr: i32, expected: i32, swap: i32) -> i32
+```
+
+Atomically compare-and-swap one i32 at `addr`: when the cell holds `expected`, store `swap`, answering the old value either way — a miss answers the value actually read, a hit answers `expected` itself. The claim-loop primitive: every range is claimed exactly once.
+
+### `atomic_cas_i64`
+
+```rho
+fn atomic_cas_i64(addr: i32, expected: i64, swap: i64) -> i64
+```
+
+The wide compare-and-swap over one 8-aligned i64 at `addr` (see `atomic_cas_i32` for the law).
+
+### `atomic_poll_i32`
+
+```rho
+fn atomic_poll_i32(addr: i32, expected: i32) -> i32
+```
+
+Park the calling thread until the i32 at `addr` stops holding `expected`: blocks in the engine's wait queue until an `atomic_notify_i32` on the same address wakes it (answers 0), or answers 1 immediately when the value already differs. The infinite-timeout form; every operation here is sequentially consistent, so the publish's store lands before its notify wakes anyone.
+
+### `atomic_poll_i64`
+
+```rho
+fn atomic_poll_i64(addr: i32, expected: i64) -> i32
+```
+
+Park until the i64 at `addr` stops holding `expected` — the wide cell's own wait through memory.atomic.wait64, the expected word compared full-width (0 woken, 1 the value already differed).
+
+### `atomic_notify_i32`
+
+```rho
+fn atomic_notify_i32(addr: i32, count: i32) -> i32
+```
+
+Wake up to `count` threads parked in an atomic poll on `addr`, answering how many were woken. Storing the new value BEFORE notifying is the order the waiters' own reload expects.
+
+### `mem_stats_live_objects`
+
+```rho
+fn mem_stats_live_objects() -> i32
+```
+
+The live counted objects right now — the same number the host's exit-time leak check reads through `__rho_live_objects`. std/memory's `liveObjects()` wraps this name. Allocates nothing, touches no host group.
+
+### `mem_stats_allocs`
+
+```rho
+fn mem_stats_allocs() -> i64
+```
+
+Total allocations since the module started — every counted object the module allocated, this reading's own callers included. std/memory's `allocations()` wraps this name.
+
+### `mem_stats_frees`
+
+```rho
+fn mem_stats_frees() -> i64
+```
+
+Total object recycles since the module started; with `mem_stats_allocs`, the live-object identity — the difference answers `mem_stats_live_objects` at every pause. std/memory's `deallocations()` wraps this name.
+
+### `mem_stats_live_bytes`
+
+```rho
+fn mem_stats_live_bytes() -> i64
+```
+
+The bytes the live counted objects' blocks reserve — the sum of their class sizes. std/memory's `liveBytes()` wraps this name.
+
+### `mem_stats_high_water`
+
+```rho
+fn mem_stats_high_water() -> i64
+```
+
+The largest `mem_stats_live_bytes` reading ever seen — the run's peak, held after the drop. std/memory's `highWater()` wraps this name.
+
+### `mem_stats_pages`
+
+```rho
+fn mem_stats_pages() -> i32
+```
+
+The linear memory's current page count (64 KiB per page) — the engine's reserved footprint. std/memory's `pages()` wraps this name.
+
+### `mem_stats_hist`
+
+```rho
+fn mem_stats_hist(class: i32) -> i32
+```
+
+The live counted objects in one size class, without building the histogram array — the allocator's 32-class ladder; an index outside 0..31 answers 0. std/memory's `classCount(i)` wraps this name.
 
 ## Types
 

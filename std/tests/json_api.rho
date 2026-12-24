@@ -4,7 +4,7 @@
 // surrogate pairs; the number law (exact doubles, Int edges, overflow
 // to Float, infinities); the positioned errors; structural equality;
 // depth; and the whole access API. JS asserts the exact lines.
-import "../json";
+import "std/json";
 
 // The pair the parseAs decode reads through its synthesized FromJson impl.
 struct Pt {

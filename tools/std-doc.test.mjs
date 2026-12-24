@@ -100,7 +100,7 @@ describe("the library sources are fully documented", () => {
  */
 describe("the rho doc module tree", () => {
   const cli = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
-  const graphics = join(fileURLToPath(new URL("../", import.meta.url)), "packages", "rho-libs", "graphics");
+  const graphics = join(fileURLToPath(new URL("../", import.meta.url)), "packages", "rho-libs", "graphics", "src");
   const doc = (cwd, ...args) => {
     const proc = spawnSync(process.execPath, [cli, "doc", ...args], { cwd, encoding: "utf8" });
     if (proc.error) throw proc.error;

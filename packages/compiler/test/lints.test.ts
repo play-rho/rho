@@ -179,12 +179,15 @@ describe("W0207 missing-doc", () => {
 });
 
 describe("W0208 missing-module-example", () => {
+  // The profile rides the explicit stdProfile roots (the lint command's
+  // --std-profile spelling); no directory or route name selects it.
   const STDLINTS = {
     all: true,
-    stdRoots: ["/stdtree"],
+    stdProfile: ["/stdtree"],
   } as const;
+  const EYELINTS = { all: true } as const;
 
-  it("a std unit with no header example warns, once, at the file start", () => {
+  it("a std-profile unit with no header example warns, once, at the file start", () => {
     const source = "/// A tiny unit.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }";
     const result = check(source, {
       path: "/stdtree/probe.rho",
@@ -193,7 +196,17 @@ describe("W0208 missing-module-example", () => {
     });
     const hits = codeHits(result.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.ok(hits[0]!.message.includes("std unit 'probe'"), hits[0]!.message);
+    assert.ok(hits[0]!.message.includes("std-profile unit 'probe'"), hits[0]!.message);
+  });
+
+  it("the same unit without the profile stays silent: no name selects the lint", () => {
+    const source = "/// A tiny unit.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }";
+    const result = check(source, {
+      path: "/stdtree/probe.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: EYELINTS,
+    });
+    assert.deepEqual(codeHits(result.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE), [], JSON.stringify(result.diagnostics));
   });
 
   it("a std unit whose header run carries a rho example stays silent", () => {
@@ -231,7 +244,7 @@ describe("W0208 missing-module-example", () => {
     });
     const hits = codeHits(result.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.ok(hits[0]!.message.includes("std unit 'probe'"), hits[0]!.message);
+    assert.ok(hits[0]!.message.includes("std-profile unit 'probe'"), hits[0]!.message);
 
     // The entry with its example stays silent.
     const documented = [
@@ -446,10 +459,22 @@ describe("W0209 manual-index-loop", () => {
 });
 
 describe("the lint voice rides the documented file wherever it compiles", () => {
-  it("a std unit root gets W0207 even without lint options (the doc law follows the file)", () => {
+  it("no lint rides a plain compile, whatever the root's path names", () => {
+    // No lint voice, no lints: a root under a std-named directory gains
+    // nothing by the name — the doc lints follow the eye, and W0208 the
+    // explicit profile, never a path.
     const result = check("pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }", {
       path: "/stdtree/probe.rho",
       scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+    });
+    assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
+  });
+
+  it("the lint voice rides the documented file wherever it compiles (the per-file target)", () => {
+    const result = check("pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }", {
+      path: "/stdtree/probe.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: { targets: ["/stdtree/probe.rho"] },
     });
     assert.equal(codeHits(result.diagnostics, MISSING_DOC_LINT_CODE).length, 1, JSON.stringify(result.diagnostics));
   });

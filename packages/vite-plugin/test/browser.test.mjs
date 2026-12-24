@@ -672,8 +672,10 @@ describe("@play-rho/vite-plugin in a browser: hot reload", () => {
       const source = readFileSync(join(dir, "app.rho"), "utf8");
       writeFileSync(join(dir, "app.rho"), source.replace("n / 2.0", "n / 4.0"));
       await page.waitFor("window.__hotEvents.length >= 1", 30000);
+      // The wrappers answer promises: the page read awaits the call, or the
+      // object serializes the pending promise as {}.
       const after = await page.evaluate(
-        '(() => ({ half: window.__mod.half(2.5), sentinel: window.__sentinel, hot: window.__hotEvents }))()',
+        '(async () => ({ half: await window.__mod.half(2.5), sentinel: window.__sentinel, hot: window.__hotEvents }))()',
       );
       assert.equal(after.half, 0.625, "the held binding dispatches to the fresh instance");
       assert.equal(after.sentinel, "alive", "the page never reloaded — the state survived the edit");
@@ -692,7 +694,7 @@ describe("@play-rho/vite-plugin in a browser: hot reload", () => {
       );
       assert.ok(overlay.includes("does not compile"), `the overlay carries the refusal:\n${overlay}`);
       assert.ok(overlay.includes("app.rho"), "the overlay names the .rho file");
-      await page.evaluate('(() => ({ s: window.__sentinel, h: window.__mod.half(2.5) }))()').then((still) => {
+      await page.evaluate('(async () => ({ s: window.__sentinel, h: await window.__mod.half(2.5) }))()').then((still) => {
         assert.equal(still.s, "alive", "the declined update leaves the page running");
         assert.equal(still.h, 0.625, "the declined update leaves the last good module serving");
       });
@@ -702,7 +704,7 @@ describe("@play-rho/vite-plugin in a browser: hot reload", () => {
       await page.waitFor('!document.querySelector("vite-error-overlay")', 30000);
       await page.waitFor("window.__hotEvents.length >= 2", 30000);
       const restored = await page.evaluate(
-        '(() => ({ half: window.__mod.half(2.5), sentinel: window.__sentinel }))()',
+        '(async () => ({ half: await window.__mod.half(2.5), sentinel: window.__sentinel }))()',
       );
       assert.equal(restored.half, 1.25, "the restored source serves the original module");
       assert.equal(restored.sentinel, "alive", "the fix lands in place, still no reload");

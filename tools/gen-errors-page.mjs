@@ -51,7 +51,16 @@ function compileRepro(repro) {
     ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
-  const lints = repro.lint === true ? { all: true } : undefined;
+  // The module-example lint's one selection is the lint command's
+  // --std-profile root; a W0208 reproducer compiles as a profiled unit —
+  // the repro source's own directory — exactly the way the census
+  // compiles it.
+  const lints =
+    repro.stdProfile === true
+      ? { all: true, stdProfile: [repro.path?.split("/").slice(0, -1).join("/") ?? "."] }
+      : repro.lint === true
+        ? { all: true }
+        : undefined;
   if (repro.files === undefined) {
     const result = check(repro.source, {
       ...(repro.path !== undefined ? { path: repro.path } : {}),

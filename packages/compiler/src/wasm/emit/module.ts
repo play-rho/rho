@@ -28,7 +28,7 @@ import { WithInstr } from "./fe-instr.js";
 import { allocLogEmit, dropHookIndices, ensureRtMap, exitTagEmit, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setExitTagEmit, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnProcExitHost, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setHookEmit, setHookFireName, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, setTrapBlockTypeEmit, setTrapTagEmit, setUnwindBlockTypesEmit, setUnwindEmit, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, u32LebLength, unwindEmit } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
-import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
+import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, exitHandoffIndex, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
 import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
 import { planStringPoolSegments } from "./strpool.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
@@ -1327,15 +1327,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // own emitters (asyncrt.ts).
   pushAsyncDoneImports(imports, funcIndices, (params, results) => types.intern(params, results), module.asyncExports ?? []);
 
-  // The unwind build's tags and boundary facts: the kept
-  // `std/process` exit extern's import index is the exit landing's host
-  // handoff; the trap tag carries the six record words (the boundary's
-  // typed catch writes the record from the payload), the exit tag the
-  // status word. The trap landing's multi-value blocktype
-  // (`() -> (6 x i32)`) interns beside them. Abort builds skip the whole
-  // block — no tag section, no recorded tier.
+  // The unwind build's tags and boundary facts: the kept exit intrinsic's
+  // import index is the exit landing's host handoff; the trap tag carries
+  // the six record words, the exit tag the status word, and the trap
+  // landing's multi-value blocktype interns beside them. Abort builds skip
+  // the whole block — no tag section, no recorded tier.
   if (unwindEmit) {
-    const exitImport = imports.findIndex((imp) => imp.module === "rho_process" && imp.name === "process.procExitHost");
+    // The exit landing's host handoff by intrinsic mark: the compiler-owned
+    // exit extern is the one declaration whose import the landing re-finds,
+    // the ABI field pinned beside the mark.
+    const exitImport = exitHandoffIndex(keptExterns, funcIndices);
     setFnProcExitHost(exitImport);
     // The tag section's entries, in index order: the trap tag (the six
     // record words), then — when the exit extern survived reachability —
@@ -2034,8 +2035,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       // the pair (trapState / rho_trap) after the trap and before the
       // recovery entry, and no stale record survives into a clean call. The
       // boundary plumbing is not in the set. The trap law's entry recording
-      // follows the same set.
-      fn.name === "main" || fn.exported === true,
+      // follows the same set. A run shape that calls each entry exactly
+      // once and never re-enters after a trap — the CLI's worker pool —
+      // compiles the reset out (`trapRecordReset: false`, EmitOptions): the
+      // record's cells are global across the pool's shared memory, and a
+      // sibling instance's entry-start clear landing inside a trapped
+      // instance's fill-to-read window erases the record before its own
+      // host reads it. The fill sites are unchanged.
+      (fn.name === "main" || fn.exported === true) && opts?.trapRecordReset !== false,
       countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
       // The trap law's entry recording: `main` and every `pub fn` export —
       // the same instance-entry set the stack-budget and trace resets

@@ -9,7 +9,7 @@
 /// THE RAW SEAM. preview1's functions take raw addresses — an iovec table
 /// and a count cell in linear memory — which pure rho cannot spell. The
 /// seam's compiler answer is one address primitive beside the core route's
-/// raw load/store vocabulary: `raw_bytes_ptr` (a heap byte buffer's
+/// raw load/store vocabulary: `raw.bytesPtr` (a heap byte buffer's
 /// payload address), resolvable ONLY at the two seam units' sites (the
 /// checker's seam law: std/stream and std/fs, never user code). `fdRead`
 /// and `fdWrite` compose their iovecs over a scratch buffer the caller
@@ -62,6 +62,7 @@ extern "wasi_snapshot_preview1" fn fd_read(fd: i32, iovs: i32, iovs_len: i32, nr
 
 extern "wasi_snapshot_preview1" fn fd_write(fd: i32, iovs: i32, iovs_len: i32, nwritten: i32) -> i32;
 
+import "core/raw";
 import "io";
 
 // ------------------------------------------------------------ raw seam --
@@ -75,26 +76,26 @@ pub fn fdRead(fd: i32, mut buf: Bytes, mut scratch: Bytes) -> i32 {
   // Every raw call is an argument of the call that needs it: the planner's
   // fold keeps an inline raw result on the operand stack, so a raw answer
   // is consumed directly, never bound (the seam's spelling discipline).
-  raw_store32(raw_bytes_ptr(scratch), raw_bytes_ptr(buf));
-  raw_store32(raw_bytes_ptr(scratch) + 4, buf.len());
-  let err = fd_read(fd, raw_bytes_ptr(scratch), 1, raw_bytes_ptr(scratch) + 8);
+  raw.store32(raw.bytesPtr(scratch), raw.bytesPtr(buf));
+  raw.store32(raw.bytesPtr(scratch) + 4, buf.len());
+  let err = fd_read(fd, raw.bytesPtr(scratch), 1, raw.bytesPtr(scratch) + 8);
   if err != 0 {
     return -err;
   }
-  raw_load32(raw_bytes_ptr(scratch) + 8)
+  raw.load32(raw.bytesPtr(scratch) + 8)
 }
 
 /// One fd_write of `buf`'s first `len` bytes to the descriptor: answers
 /// the count the host took, or the NEGATED errno. `scratch` is the same
 /// 12-byte cell block fdRead takes.
 pub fn fdWrite(fd: i32, buf: Bytes, len: i32, mut scratch: Bytes) -> i32 {
-  raw_store32(raw_bytes_ptr(scratch), raw_bytes_ptr(buf));
-  raw_store32(raw_bytes_ptr(scratch) + 4, len);
-  let err = fd_write(fd, raw_bytes_ptr(scratch), 1, raw_bytes_ptr(scratch) + 8);
+  raw.store32(raw.bytesPtr(scratch), raw.bytesPtr(buf));
+  raw.store32(raw.bytesPtr(scratch) + 4, len);
+  let err = fd_write(fd, raw.bytesPtr(scratch), 1, raw.bytesPtr(scratch) + 8);
   if err != 0 {
     return -err;
   }
-  raw_load32(raw_bytes_ptr(scratch) + 8)
+  raw.load32(raw.bytesPtr(scratch) + 8)
 }
 
 /// The 12-byte scratch block the raw wrappers take: the iovec's two words

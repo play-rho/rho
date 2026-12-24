@@ -2258,12 +2258,21 @@ describe("VS Code extension against the real language server", () => {
       assert.ok(make !== undefined, `expected vec.make in ${[...byName.keys()]}`);
       assert.equal(make.location.uri.toString(), vecUri);
 
-      // Fuzzy subsequence query: the project's own match leads, and the
-      // dependency units' std pub surface joins the answer — every name
-      // still answers the query by fuzzy subsequence.
+      // Fuzzy subsequence query: the prelude's merge carries the intrinsic
+      // module's pub surface into every composite ahead of the file's own
+      // imports (core/raw rides core.builtins), so the lead is the
+      // compiler-owned vocabulary's own match; the project's own match
+      // answers beside it under its unit's container, and the dependency
+      // units' std pub surface joins the answer — every name still answers
+      // the query by fuzzy subsequence.
       const fuzzy = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("mk", {});
-      assert.equal(fuzzy[0].name, "make");
-      assert.equal(fuzzy[0].containerName, "vec");
+      assert.equal(fuzzy[0].name, "mapKeys");
+      assert.equal(fuzzy[0].containerName, "raw");
+      const projectMatch = fuzzy.find((symbol) => symbol.name === "make");
+      assert.ok(
+        projectMatch !== undefined && projectMatch.containerName === "vec",
+        `the project's own match must answer under its unit: ${JSON.stringify(fuzzy.map((s) => `${s.containerName ?? ""}.${s.name}`))}`,
+      );
       for (const symbol of fuzzy) {
         const lower = symbol.name.toLowerCase();
         const m = lower.indexOf("m");

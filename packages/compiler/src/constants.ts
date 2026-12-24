@@ -66,4 +66,14 @@ export {
 export { DYNAMIC_POOL_BASE } from "./wasm/emit/dynamiccore.js";
 
 /** The compiler's own runtime core, spelled the way imports name it. */
-export { CORE_BUILTINS_ENTRY } from "./core-builtins.js";
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+
+/**
+ * The reserved `core/raw` intrinsic module's constants (the capability
+ * boundary's one home): the display path a compile's module list names it
+ * by, the one import spelling that reaches it, its embedded source text,
+ * and the file list the loader serves. Its defining module is a leaf (the
+ * source text is a generated string module), so the light face stays light.
+ */
+export { CORE_RAW_ENTRY, CORE_RAW_FILES, CORE_RAW_IMPORT_PATH } from "./core-raw.js";
+export { CORE_RAW_MOD_RHO } from "./core-raw-src.js";

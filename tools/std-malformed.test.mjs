@@ -28,7 +28,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 async function runDriver(source, entryPath) {
   const project = compileProject(source, {
     path: entryPath,
-    scopes: [{ dir: root, dependencies: repoDependencyTable() }],
+    scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
   });
   assert.equal(

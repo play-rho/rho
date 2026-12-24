@@ -5,8 +5,8 @@
 // refusals: NotFound on a missing path, IsDir on a directory opened for
 // write, BadFd on every call past a close. JS asserts the exact lines
 // over a seeded temporary root it removes.
-import "../fs";
-import "../io";
+import "std/fs";
+import "std/io";
 
 // A Result's text for the law table: the value, or ERR(reason) — the
 // failure never hides.

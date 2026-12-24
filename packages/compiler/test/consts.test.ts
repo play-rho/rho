@@ -242,7 +242,7 @@ describe("consts: modules and the ABI", () => {
     const result = compile("pub const SCALE: i32 = 3;\nfn main() -> i32 { SCALE }\n");
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm !== undefined);
-    const dts = generateDeclarations(result.wasm!);
+    const dts = generateDeclarations(result.wasm!, { moduleName: "demo" });
     assert.ok(dts !== undefined);
     assert.ok(!dts.text.includes("SCALE"), "a constant is inlined, never an export");
     assert.equal(dts.exports, 0, "main is plumbing; only the const existed and it is not declared");

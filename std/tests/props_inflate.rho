@@ -3,9 +3,9 @@
 // the raw, zlib and gzip wrappers must all give back the input, and the
 // shrinking machinery must reach a minimal failing case when a property
 // deliberately fails.
-import "../props";
-import "../text";
 import "binary/inflate";
+import "std/props";
+import "std/text";
 
 fn rawProp(v: Bytes) -> bool {
   match inflate.inflateRaw(inflate.deflateStoreRaw(v)) {

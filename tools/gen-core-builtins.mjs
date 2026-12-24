@@ -44,6 +44,16 @@ const MODULES = [
 // without any filesystem. The module's doc comment carries the laws it
 // keeps.`,
   },
+  {
+    sourcePath: join(ROOT, "packages", "core", "raw", "mod.rho"),
+    outPath: join(ROOT, "packages", "compiler", "src", "core-raw-src.ts"),
+    constName: "CORE_RAW_MOD_RHO",
+    story: `// core.raw (the reserved intrinsic module) is carried
+// by the compiler embedded: the string is the module every import of
+// "core/raw" resolves to, so the browser compiler carries it without any
+// filesystem. The module's doc comment carries the privilege laws it
+// keeps.`,
+  },
 ];
 
 for (const mod of MODULES) {

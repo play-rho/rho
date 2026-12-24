@@ -95,7 +95,7 @@
  * Correctness of the values is what makes the transform observation-free:
  * the hoisted words equal what a per-access load would have read on every
  * iteration, so results are bit-identical and a failing bounds check reports
- * the same index, length and source offset as before. The two extra loads
+ * the same index, length and source offset the per-access form reports. The two extra loads
  * run even when the loop body never does (a read from a live object's
  * header is inert); the hoisted locals are non-temporaries, so the local
  * cleanup planner leaves them alone. Runs after rc-insert (it reads

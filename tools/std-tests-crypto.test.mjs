@@ -14,7 +14,7 @@ import {
   run,
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
-import { repoDependencyTable } from "./package-catalog.mjs";
+import { repoDependencyTable, STD_ROOT } from "./package-catalog.mjs";
 import { gatedDescribe, root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- hash --
@@ -456,7 +456,7 @@ gatedDescribe("std/hash", () => {
       round();
       return (v[0] ^ v[1] ^ v[2] ^ v[3]) & M;
     }
-    let src = 'import "../hash";\n\nfn main() -> i32 {\n';
+    let src = 'import "std/hash";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const buf of buffers) {
       src += "  let mut b = Bytes.new();\n";
@@ -485,7 +485,7 @@ gatedDescribe("std/hash", () => {
 
   it("a program that imports hash but never calls it carries no hash code", async () => {
     const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
-      path: join(root, "main.rho"),
+      path: join(root, "tools", "main.rho"),
       resolve: () => null,
     });
     // Resolve relative to the importing file, the loader's own law: hash
@@ -495,7 +495,8 @@ gatedDescribe("std/hash", () => {
     const unused = compileProject(
       'import "std/hash";\n\nfn main() -> i32 {\n  0\n}\n',
       {
-        path: join(root, "main.rho"),
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: [{ name: "std", root: STD_ROOT }] }],
         resolve: readStd,
       },
     );
@@ -512,7 +513,8 @@ gatedDescribe("std/hash", () => {
     const used = compileProject(
       'import "std/hash";\n\nfn main() -> i32 {\n  hash.crc32("123456789")\n}\n',
       {
-        path: join(root, "main.rho"),
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: [{ name: "std", root: STD_ROOT }] }],
         resolve: readStd,
       },
     );
@@ -707,7 +709,11 @@ gatedDescribe("std/securerandom", () => {
     const readStd = diskResolver();
     const silent = compileProject(
       'import "std/securerandom";\n\nfn draw(n: i32) -> i32 {\n  securerandom.secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
-      { path: join(root, "main.rho"), resolve: readStd },
+      {
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: [{ name: "std", root: STD_ROOT }] }],
+        resolve: readStd,
+      },
     );
     assert.equal(silent.result.ok, true);
     const mod = await WebAssembly.compile(silent.result.wasm);
@@ -725,7 +731,11 @@ gatedDescribe("std/securerandom", () => {
     // Drawing names exactly the one pair.
     const drawing = compileProject(
       'import "std/securerandom";\n\nfn main() -> i32 {\n  securerandom.secureBytes(4).len()\n}\n',
-      { path: join(root, "main.rho"), resolve: readStd },
+      {
+        path: join(root, "tools", "main.rho"),
+        scopes: [{ dir: join(root, "tools"), dependencies: [{ name: "std", root: STD_ROOT }] }],
+        resolve: readStd,
+      },
     );
     assert.equal(drawing.result.ok, true);
     const mod2 = await WebAssembly.compile(drawing.result.wasm);
@@ -925,7 +935,7 @@ gatedDescribe("std/random", () => {
       const v = BigInt(Math.floor(rnd() * 4000) - 2000);
       ranges.push([v, v]);
     }
-    let src = 'import "../random";\n\nfn main() -> i32 {\n  let mut cur = random.xoshiro256new(20261222);\n';
+    let src = 'import "std/random";\n\nfn main() -> i32 {\n  let mut cur = random.xoshiro256new(20261222);\n';
     const expected = [];
     let cur = xoWordsRef(20261222n);
     let n = 0;

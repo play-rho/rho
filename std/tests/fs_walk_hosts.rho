@@ -15,9 +15,9 @@
 // reference engine refuses a path_open of `.` on the root (measured raw,
 // EINVAL), while a named subdirectory opens on every host.
 
-import "../fs";
-import "../io";
-import "../sort";
+import "std/fs";
+import "std/io";
+import "std/sort";
 
 fn fnvByte(mut h: i64, byte: i32) -> i64 {
   (h ^ (byte & 255) as i64) * 16777619

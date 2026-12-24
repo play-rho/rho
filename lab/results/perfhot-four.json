@@ -1,0 +1,1028 @@
+{
+ "oldRev": "80a117a7a",
+ "oldSource": "lab/.perfhot-old-dist (the pristine build of 80a117a7a; the two dist trees differ only in the four cured modules and their .d.ts)",
+ "newSource": "packages/compiler/src (the working tree at the record's commit)",
+ "corpus": "27 entries (compspeed-profile.mjs's corpus + gen/flow-loops, gen/rc-moves, gen/extern-calls)",
+ "byteIdenticalAll": true,
+ "sourcemapByteIdenticalAll": true,
+ "diagnosticsIdenticalAll": true,
+ "lawProbes": {
+  "allAgree": true,
+  "probes": [
+   {
+    "name": "loop-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "loop-assign-read-inside",
+    "ok": true,
+    "agree": true,
+    "oldCodes": ""
+   },
+   {
+    "name": "loop-match-reassign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "loop-ifelse-half-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "nested-loop-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "pre-assign-loop-reassign-read-after",
+    "ok": true,
+    "agree": true,
+    "oldCodes": ""
+   },
+   {
+    "name": "for-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "loopexpr-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   },
+   {
+    "name": "whilelet-assign-read-after",
+    "ok": false,
+    "agree": true,
+    "oldCodes": "E0203"
+   }
+  ]
+ },
+ "counts": {
+  "checkerDefiniteAssignment": {
+   "fixture": "gen/flow-loops",
+   "oldSnapshotSets": 264,
+   "oldEntriesCopied": 13200,
+   "newJournalPushes": 264,
+   "newJournaledIds": 72
+  },
+  "rcMentionQueries": {
+   "fixture": "gen/rc-moves",
+   "oldQueries": 35906,
+   "oldListAllocations": 35906,
+   "newQueries": 35906,
+   "newListAllocations": 0
+  },
+  "externClassQueries": {
+   "fixture": "gen/extern-calls",
+   "oldTableSpreads": 2401,
+   "newIndexBuilds": 1,
+   "newIndexLookups": 2401
+  },
+  "sourcemapAssembly": {
+   "fixture": "std composite: 157 files, 2003906 chars, 125316 sites",
+   "mapByteIdentical": true,
+   "urlByteIdentical": true,
+   "mapChars": 2689000,
+   "urlChars": 3594329,
+   "oldLinearSteps": 9323843,
+   "oldUrlsBuilt": 1,
+   "newBsearchProbes": 924605,
+   "newUrlsBuilt": 1,
+   "walls": {
+    "rounds": 5,
+    "old": {
+     "minMs": 95.8,
+     "medianMs": 97.8
+    },
+    "new": {
+     "minMs": 36.6,
+     "medianMs": 37.5
+    },
+    "ratioNewOverOldMin": 0.382,
+    "ratioNewOverOldMedian": 0.384
+   }
+  }
+ },
+ "walls": {
+  "rounds": 5,
+  "loadCaveat": "1-minute load average 5.4 on 12 cores: ABSOLUTE walls are noise, only the per-entry interleaved ratios are the verdict",
+  "checkStage": {
+   "entriesTimed": 27,
+   "medianOfRatioMin": 0.999,
+   "medianOfRatioMedian": 1.009,
+   "worstRatioMin": 1.143,
+   "bestRatioMin": 0.886
+  },
+  "rcStage": {
+   "entriesTimed": 27,
+   "medianOfRatioMin": 0.985,
+   "medianOfRatioMedian": 0.973,
+   "worstRatioMin": 1.059,
+   "bestRatioMin": 0.845
+  }
+ },
+ "loadavg1m": 5.4,
+ "cores": 12,
+ "loadGate": "ok",
+ "entries": [
+  {
+   "name": "showcase/logsum",
+   "wasmShaOld": "8bb5de9be6bef10431f9cb77fd84c93ff5f626e27c57fc33a39d8d35e5139eb8",
+   "wasmShaNew": "8bb5de9be6bef10431f9cb77fd84c93ff5f626e27c57fc33a39d8d35e5139eb8",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "7430bd909dda8edb",
+   "checkWalls": {
+    "old": {
+     "minMs": 48.7,
+     "medianMs": 51.9
+    },
+    "new": {
+     "minMs": 49.6,
+     "medianMs": 52.5
+    },
+    "ratioNewOverOldMin": 1.02,
+    "ratioNewOverOldMedian": 1.011
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 28.1,
+     "medianMs": 30.9
+    },
+    "new": {
+     "minMs": 29.4,
+     "medianMs": 30
+    },
+    "ratioNewOverOldMin": 1.047,
+    "ratioNewOverOldMedian": 0.973
+   }
+  },
+  {
+   "name": "showcase/mathpaper",
+   "wasmShaOld": "70e3e278b09161d4947d9b2cc87de72e74997130b28c72c40e3889a98c341972",
+   "wasmShaNew": "70e3e278b09161d4947d9b2cc87de72e74997130b28c72c40e3889a98c341972",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "d1c7ddc971a0e555",
+   "checkWalls": {
+    "old": {
+     "minMs": 22.3,
+     "medianMs": 23.6
+    },
+    "new": {
+     "minMs": 22.1,
+     "medianMs": 23.8
+    },
+    "ratioNewOverOldMin": 0.992,
+    "ratioNewOverOldMedian": 1.008
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 26.1,
+     "medianMs": 26.8
+    },
+    "new": {
+     "minMs": 25.7,
+     "medianMs": 26.6
+    },
+    "ratioNewOverOldMin": 0.985,
+    "ratioNewOverOldMedian": 0.993
+   }
+  },
+  {
+   "name": "showcase/imgkit",
+   "wasmShaOld": "2792b2d20ac85309eca0fd19a53b1e1337b7dc1dac7b317651085e97e5de2272",
+   "wasmShaNew": "2792b2d20ac85309eca0fd19a53b1e1337b7dc1dac7b317651085e97e5de2272",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "8c4c3f5cf83e438f",
+   "checkWalls": {
+    "old": {
+     "minMs": 55.7,
+     "medianMs": 57.3
+    },
+    "new": {
+     "minMs": 55.4,
+     "medianMs": 58.9
+    },
+    "ratioNewOverOldMin": 0.994,
+    "ratioNewOverOldMedian": 1.029
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 28.8,
+     "medianMs": 33.6
+    },
+    "new": {
+     "minMs": 29.5,
+     "medianMs": 31
+    },
+    "ratioNewOverOldMin": 1.025,
+    "ratioNewOverOldMedian": 0.925
+   }
+  },
+  {
+   "name": "unit/json",
+   "wasmShaOld": "5f84cee6340cdd10c02e1a5a6790778547752edfa3fffd072eab2e393fd8eac9",
+   "wasmShaNew": "5f84cee6340cdd10c02e1a5a6790778547752edfa3fffd072eab2e393fd8eac9",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "d8e1672afdf8b71d",
+   "checkWalls": {
+    "old": {
+     "minMs": 16,
+     "medianMs": 16.5
+    },
+    "new": {
+     "minMs": 14.5,
+     "medianMs": 14.7
+    },
+    "ratioNewOverOldMin": 0.904,
+    "ratioNewOverOldMedian": 0.892
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 8.2,
+     "medianMs": 8.3
+    },
+    "new": {
+     "minMs": 7,
+     "medianMs": 7.9
+    },
+    "ratioNewOverOldMin": 0.863,
+    "ratioNewOverOldMedian": 0.954
+   }
+  },
+  {
+   "name": "unit/inflate",
+   "wasmShaOld": "e1b2ee24b47e6c7021920a9bf57dcd990a36ce832c6543cd52b72152651378b5",
+   "wasmShaNew": "e1b2ee24b47e6c7021920a9bf57dcd990a36ce832c6543cd52b72152651378b5",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "bed2b1413f97c697",
+   "checkWalls": {
+    "old": {
+     "minMs": 13.3,
+     "medianMs": 13.4
+    },
+    "new": {
+     "minMs": 11.8,
+     "medianMs": 12.5
+    },
+    "ratioNewOverOldMin": 0.887,
+    "ratioNewOverOldMedian": 0.929
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 4,
+     "medianMs": 4.1
+    },
+    "new": {
+     "minMs": 4,
+     "medianMs": 4.1
+    },
+    "ratioNewOverOldMin": 0.978,
+    "ratioNewOverOldMedian": 0.987
+   }
+  },
+  {
+   "name": "unit/regex",
+   "wasmShaOld": "1b13766c51d2022ec04df3ee56104e6cf0118249cd5632cc0b2da89b906175fb",
+   "wasmShaNew": "1b13766c51d2022ec04df3ee56104e6cf0118249cd5632cc0b2da89b906175fb",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "60836093eca6f61e",
+   "checkWalls": {
+    "old": {
+     "minMs": 9.7,
+     "medianMs": 10.8
+    },
+    "new": {
+     "minMs": 9.4,
+     "medianMs": 9.6
+    },
+    "ratioNewOverOldMin": 0.974,
+    "ratioNewOverOldMedian": 0.895
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 7.3,
+     "medianMs": 7.8
+    },
+    "new": {
+     "minMs": 7.5,
+     "medianMs": 7.7
+    },
+    "ratioNewOverOldMin": 1.035,
+    "ratioNewOverOldMedian": 0.99
+   }
+  },
+  {
+   "name": "unit/math",
+   "wasmShaOld": "1bd9fea04c9f323937447547279f3eeb7576969255fccb053f2890e87a0879fd",
+   "wasmShaNew": "1bd9fea04c9f323937447547279f3eeb7576969255fccb053f2890e87a0879fd",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "c5d70963c23b9c7b",
+   "checkWalls": {
+    "old": {
+     "minMs": 6.5,
+     "medianMs": 7.6
+    },
+    "new": {
+     "minMs": 6.1,
+     "medianMs": 7.5
+    },
+    "ratioNewOverOldMin": 0.952,
+    "ratioNewOverOldMedian": 0.99
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 3.1,
+     "medianMs": 4.5
+    },
+    "new": {
+     "minMs": 3.1,
+     "medianMs": 5
+    },
+    "ratioNewOverOldMin": 1.025,
+    "ratioNewOverOldMedian": 1.126
+   }
+  },
+  {
+   "name": "unit/text",
+   "wasmShaOld": "19a0f8accff0454fc8a1795e084998cac1d4e63e2ba8eb3687dfe28097c1ff51",
+   "wasmShaNew": "19a0f8accff0454fc8a1795e084998cac1d4e63e2ba8eb3687dfe28097c1ff51",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "a186b48f0c7fef79",
+   "checkWalls": {
+    "old": {
+     "minMs": 4.1,
+     "medianMs": 4.5
+    },
+    "new": {
+     "minMs": 4.1,
+     "medianMs": 4.6
+    },
+    "ratioNewOverOldMin": 1.02,
+    "ratioNewOverOldMedian": 1.033
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 2,
+     "medianMs": 2.5
+    },
+    "new": {
+     "minMs": 2.1,
+     "medianMs": 2.2
+    },
+    "ratioNewOverOldMin": 1.045,
+    "ratioNewOverOldMedian": 0.853
+   }
+  },
+  {
+   "name": "unit/geom",
+   "wasmShaOld": "f7ea0c325d188a7477e4da1f44321921d8b8fc52b848700d889cd4d186c161ad",
+   "wasmShaNew": "f7ea0c325d188a7477e4da1f44321921d8b8fc52b848700d889cd4d186c161ad",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "2a2bfa7a3aca293f",
+   "checkWalls": {
+    "old": {
+     "minMs": 38.4,
+     "medianMs": 39.5
+    },
+    "new": {
+     "minMs": 37.1,
+     "medianMs": 38
+    },
+    "ratioNewOverOldMin": 0.966,
+    "ratioNewOverOldMedian": 0.962
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 14.4,
+     "medianMs": 17.6
+    },
+    "new": {
+     "minMs": 15.1,
+     "medianMs": 17.1
+    },
+    "ratioNewOverOldMin": 1.05,
+    "ratioNewOverOldMedian": 0.973
+   }
+  },
+  {
+   "name": "unit/image",
+   "wasmShaOld": "d6c68a7d73d89d9e0b7b7aed943ba7645238aca6c2dd536d597c23021f63ab5a",
+   "wasmShaNew": "d6c68a7d73d89d9e0b7b7aed943ba7645238aca6c2dd536d597c23021f63ab5a",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "80a3a15da5de66c8",
+   "checkWalls": {
+    "old": {
+     "minMs": 33,
+     "medianMs": 34.6
+    },
+    "new": {
+     "minMs": 34.5,
+     "medianMs": 36.7
+    },
+    "ratioNewOverOldMin": 1.046,
+    "ratioNewOverOldMedian": 1.061
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 12.9,
+     "medianMs": 13.6
+    },
+    "new": {
+     "minMs": 13.1,
+     "medianMs": 13.7
+    },
+    "ratioNewOverOldMin": 1.013,
+    "ratioNewOverOldMedian": 1.008
+   }
+  },
+  {
+   "name": "unit/nn",
+   "wasmShaOld": "3398d3f61f28df151757c849b872e04e2b54d8e0385a8676a0a024ed467371cd",
+   "wasmShaNew": "3398d3f61f28df151757c849b872e04e2b54d8e0385a8676a0a024ed467371cd",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "150d8ea2861ee80e",
+   "checkWalls": {
+    "old": {
+     "minMs": 16.1,
+     "medianMs": 16.3
+    },
+    "new": {
+     "minMs": 15.9,
+     "medianMs": 17.8
+    },
+    "ratioNewOverOldMin": 0.986,
+    "ratioNewOverOldMedian": 1.094
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 5.5,
+     "medianMs": 7.5
+    },
+    "new": {
+     "minMs": 5.5,
+     "medianMs": 8.2
+    },
+    "ratioNewOverOldMin": 1.011,
+    "ratioNewOverOldMedian": 1.102
+   }
+  },
+  {
+   "name": "unit/csv",
+   "wasmShaOld": "826c5f64af8a5dc0202c9eb76cbe1195df9565b8290e20def03c8cf8087c4958",
+   "wasmShaNew": "826c5f64af8a5dc0202c9eb76cbe1195df9565b8290e20def03c8cf8087c4958",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "730b16b28791e9e4",
+   "checkWalls": {
+    "old": {
+     "minMs": 3.5,
+     "medianMs": 3.8
+    },
+    "new": {
+     "minMs": 3.6,
+     "medianMs": 4.2
+    },
+    "ratioNewOverOldMin": 1.033,
+    "ratioNewOverOldMedian": 1.117
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 1.4,
+     "medianMs": 1.5
+    },
+    "new": {
+     "minMs": 1.4,
+     "medianMs": 1.6
+    },
+    "ratioNewOverOldMin": 1.018,
+    "ratioNewOverOldMedian": 1.007
+   }
+  },
+  {
+   "name": "unit/decimal",
+   "wasmShaOld": "457fd34c94063f9bcd75ae79b37334c3f87cc52e43edbaa1353d6b782616e60e",
+   "wasmShaNew": "457fd34c94063f9bcd75ae79b37334c3f87cc52e43edbaa1353d6b782616e60e",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "be1c46c079fbc5cf",
+   "checkWalls": {
+    "old": {
+     "minMs": 19.2,
+     "medianMs": 19.8
+    },
+    "new": {
+     "minMs": 18.4,
+     "medianMs": 20.4
+    },
+    "ratioNewOverOldMin": 0.959,
+    "ratioNewOverOldMedian": 1.032
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 8.8,
+     "medianMs": 9.6
+    },
+    "new": {
+     "minMs": 7.6,
+     "medianMs": 8.3
+    },
+    "ratioNewOverOldMin": 0.87,
+    "ratioNewOverOldMedian": 0.867
+   }
+  },
+  {
+   "name": "examples/67-arc-dial",
+   "wasmShaOld": "31a930ed0d6804bda722cb75a6e1d81a58743894d0229e2723721471b7998565",
+   "wasmShaNew": "31a930ed0d6804bda722cb75a6e1d81a58743894d0229e2723721471b7998565",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "d99398aa42606525",
+   "checkWalls": {
+    "old": {
+     "minMs": 43.5,
+     "medianMs": 44
+    },
+    "new": {
+     "minMs": 43.6,
+     "medianMs": 44.8
+    },
+    "ratioNewOverOldMin": 1.004,
+    "ratioNewOverOldMedian": 1.017
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 20.6,
+     "medianMs": 21.9
+    },
+    "new": {
+     "minMs": 19.6,
+     "medianMs": 21.5
+    },
+    "ratioNewOverOldMin": 0.953,
+    "ratioNewOverOldMedian": 0.978
+   }
+  },
+  {
+   "name": "examples/73-bytesio-format",
+   "wasmShaOld": "250f304ba28b56c93135c2fa5c90b28e8dd52eeaa173e0a846d33ef836844879",
+   "wasmShaNew": "250f304ba28b56c93135c2fa5c90b28e8dd52eeaa173e0a846d33ef836844879",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "fec727be1cb2fe33",
+   "checkWalls": {
+    "old": {
+     "minMs": 2.7,
+     "medianMs": 3.2
+    },
+    "new": {
+     "minMs": 2.6,
+     "medianMs": 3
+    },
+    "ratioNewOverOldMin": 0.988,
+    "ratioNewOverOldMedian": 0.934
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 2,
+     "medianMs": 2.2
+    },
+    "new": {
+     "minMs": 1.9,
+     "medianMs": 2.7
+    },
+    "ratioNewOverOldMin": 0.937,
+    "ratioNewOverOldMedian": 1.23
+   }
+  },
+  {
+   "name": "examples/70-text-encodings",
+   "wasmShaOld": "2d089c184fc42c784d448b62c8d9fff3c2b59412d77cf0330fb7f89bb7b24b91",
+   "wasmShaNew": "2d089c184fc42c784d448b62c8d9fff3c2b59412d77cf0330fb7f89bb7b24b91",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "ae3a04ab8041a5ec",
+   "checkWalls": {
+    "old": {
+     "minMs": 5.5,
+     "medianMs": 5.7
+    },
+    "new": {
+     "minMs": 4.9,
+     "medianMs": 5.2
+    },
+    "ratioNewOverOldMin": 0.886,
+    "ratioNewOverOldMedian": 0.916
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 2.1,
+     "medianMs": 2.3
+    },
+    "new": {
+     "minMs": 2,
+     "medianMs": 2.1
+    },
+    "ratioNewOverOldMin": 0.951,
+    "ratioNewOverOldMedian": 0.933
+   }
+  },
+  {
+   "name": "examples/64-heart-svg",
+   "wasmShaOld": "e1007af20eba5cf8a4d147a70f9d4b630544a24514bb0dee57c04db05e95534a",
+   "wasmShaNew": "e1007af20eba5cf8a4d147a70f9d4b630544a24514bb0dee57c04db05e95534a",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "874b4d777775b92c",
+   "checkWalls": {
+    "old": {
+     "minMs": 43.7,
+     "medianMs": 47.3
+    },
+    "new": {
+     "minMs": 44.4,
+     "medianMs": 45.1
+    },
+    "ratioNewOverOldMin": 1.016,
+    "ratioNewOverOldMedian": 0.954
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 19.9,
+     "medianMs": 20.2
+    },
+    "new": {
+     "minMs": 21.1,
+     "medianMs": 24.7
+    },
+    "ratioNewOverOldMin": 1.059,
+    "ratioNewOverOldMedian": 1.224
+   }
+  },
+  {
+   "name": "examples/74-fixed-arrays",
+   "wasmShaOld": "1c3ce9022822847a46e6a76738e069d89f4670ad92ea73d5f54d284116430167",
+   "wasmShaNew": "1c3ce9022822847a46e6a76738e069d89f4670ad92ea73d5f54d284116430167",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "a8a6b8527618fa5e",
+   "checkWalls": {
+    "old": {
+     "minMs": 1,
+     "medianMs": 1.1
+    },
+    "new": {
+     "minMs": 1.1,
+     "medianMs": 1.1
+    },
+    "ratioNewOverOldMin": 1.1,
+    "ratioNewOverOldMedian": 1.009
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 0.1,
+     "medianMs": 0.2
+    },
+    "new": {
+     "minMs": 0.1,
+     "medianMs": 0.1
+    },
+    "ratioNewOverOldMin": 0.902,
+    "ratioNewOverOldMedian": 0.651
+   }
+  },
+  {
+   "name": "examples/45-nn-train",
+   "wasmShaOld": "7aff1f1c0cece94a12b585af785ee27cc081eb0efcf0947cec79e4c1d86841c0",
+   "wasmShaNew": "7aff1f1c0cece94a12b585af785ee27cc081eb0efcf0947cec79e4c1d86841c0",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "3f03f3103a2b2cb0",
+   "checkWalls": {
+    "old": {
+     "minMs": 25.4,
+     "medianMs": 26.4
+    },
+    "new": {
+     "minMs": 25.4,
+     "medianMs": 27.5
+    },
+    "ratioNewOverOldMin": 0.998,
+    "ratioNewOverOldMedian": 1.044
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 11.9,
+     "medianMs": 12.8
+    },
+    "new": {
+     "minMs": 12.1,
+     "medianMs": 12.8
+    },
+    "ratioNewOverOldMin": 1.022,
+    "ratioNewOverOldMedian": 1
+   }
+  },
+  {
+   "name": "examples/63-video-write",
+   "wasmShaOld": "42c2e846f68c1374501793782d71d44f7c974196d5476af2a32087296fd2d42f",
+   "wasmShaNew": "42c2e846f68c1374501793782d71d44f7c974196d5476af2a32087296fd2d42f",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "c935526cc79e3c32",
+   "checkWalls": {
+    "old": {
+     "minMs": 8.4,
+     "medianMs": 8.6
+    },
+    "new": {
+     "minMs": 8.7,
+     "medianMs": 8.9
+    },
+    "ratioNewOverOldMin": 1.033,
+    "ratioNewOverOldMedian": 1.031
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 2.4,
+     "medianMs": 2.5
+    },
+    "new": {
+     "minMs": 2.3,
+     "medianMs": 2.4
+    },
+    "ratioNewOverOldMin": 0.958,
+    "ratioNewOverOldMedian": 0.956
+   }
+  },
+  {
+   "name": "examples/66-regex-log",
+   "wasmShaOld": "ce45dc36669842b1ea0fcee2311caa82db0d22b1300cdb1d0fb92bcdf3b38383",
+   "wasmShaNew": "ce45dc36669842b1ea0fcee2311caa82db0d22b1300cdb1d0fb92bcdf3b38383",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "e8bd798f0bdfe870",
+   "checkWalls": {
+    "old": {
+     "minMs": 20.6,
+     "medianMs": 21.6
+    },
+    "new": {
+     "minMs": 20.7,
+     "medianMs": 21.6
+    },
+    "ratioNewOverOldMin": 1.008,
+    "ratioNewOverOldMedian": 1.003
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 15.2,
+     "medianMs": 16.6
+    },
+    "new": {
+     "minMs": 12.9,
+     "medianMs": 13.5
+    },
+    "ratioNewOverOldMin": 0.845,
+    "ratioNewOverOldMedian": 0.816
+   }
+  },
+  {
+   "name": "examples/69-json",
+   "wasmShaOld": "8c0dc61616bdae4e4090c19b156c2afaf8ff80ce244570c59f19274167ffbc81",
+   "wasmShaNew": "8c0dc61616bdae4e4090c19b156c2afaf8ff80ce244570c59f19274167ffbc81",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "890acc2fc33114bc",
+   "checkWalls": {
+    "old": {
+     "minMs": 17.5,
+     "medianMs": 17.8
+    },
+    "new": {
+     "minMs": 15.8,
+     "medianMs": 16.6
+    },
+    "ratioNewOverOldMin": 0.902,
+    "ratioNewOverOldMedian": 0.933
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 9.6,
+     "medianMs": 9.7
+    },
+    "new": {
+     "minMs": 9.1,
+     "medianMs": 9.4
+    },
+    "ratioNewOverOldMin": 0.955,
+    "ratioNewOverOldMedian": 0.967
+   }
+  },
+  {
+   "name": "examples/25-word-frequency",
+   "wasmShaOld": "bdf97862314e7c169344a7d5f6c8216a5b832fb5bec800b0dd99c0fb6290fa6c",
+   "wasmShaNew": "bdf97862314e7c169344a7d5f6c8216a5b832fb5bec800b0dd99c0fb6290fa6c",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "903b09c04aedc0ac",
+   "checkWalls": {
+    "old": {
+     "minMs": 3.3,
+     "medianMs": 3.7
+    },
+    "new": {
+     "minMs": 3.7,
+     "medianMs": 4.2
+    },
+    "ratioNewOverOldMin": 1.143,
+    "ratioNewOverOldMedian": 1.144
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 0.4,
+     "medianMs": 0.5
+    },
+    "new": {
+     "minMs": 0.4,
+     "medianMs": 0.4
+    },
+    "ratioNewOverOldMin": 0.889,
+    "ratioNewOverOldMedian": 0.925
+   }
+  },
+  {
+   "name": "gen/match-20000",
+   "wasmShaOld": "9c1e6cfa410f19616fa9c0c81d6f708f0a629536e1ef5a1b01998b7375b7fee3",
+   "wasmShaNew": "9c1e6cfa410f19616fa9c0c81d6f708f0a629536e1ef5a1b01998b7375b7fee3",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "14bf4d8c7f7da77d",
+   "checkWalls": {
+    "old": {
+     "minMs": 20.4,
+     "medianMs": 24.6
+    },
+    "new": {
+     "minMs": 20.8,
+     "medianMs": 23.1
+    },
+    "ratioNewOverOldMin": 1.023,
+    "ratioNewOverOldMedian": 0.938
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 80.7,
+     "medianMs": 91.6
+    },
+    "new": {
+     "minMs": 83.8,
+     "medianMs": 87.6
+    },
+    "ratioNewOverOldMin": 1.038,
+    "ratioNewOverOldMedian": 0.956
+   }
+  },
+  {
+   "name": "gen/flow-loops",
+   "wasmShaOld": "8013c74428aa81e86884b05ff5a0df05cb03a1a2a479d8ea319dfc46c05275f1",
+   "wasmShaNew": "8013c74428aa81e86884b05ff5a0df05cb03a1a2a479d8ea319dfc46c05275f1",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "8b140d6d7b873c73",
+   "checkWalls": {
+    "old": {
+     "minMs": 10.2,
+     "medianMs": 12.4
+    },
+    "new": {
+     "minMs": 10.2,
+     "medianMs": 11.7
+    },
+    "ratioNewOverOldMin": 0.999,
+    "ratioNewOverOldMedian": 0.941
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 5.6,
+     "medianMs": 6.6
+    },
+    "new": {
+     "minMs": 5.4,
+     "medianMs": 5.6
+    },
+    "ratioNewOverOldMin": 0.977,
+    "ratioNewOverOldMedian": 0.856
+   }
+  },
+  {
+   "name": "gen/rc-moves",
+   "wasmShaOld": "d474803403599154ffc55fd9955b126bfaba639e5806565000a0e001adbaf4e3",
+   "wasmShaNew": "d474803403599154ffc55fd9955b126bfaba639e5806565000a0e001adbaf4e3",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "b237e1f63beb9ea1",
+   "checkWalls": {
+    "old": {
+     "minMs": 15,
+     "medianMs": 16.9
+    },
+    "new": {
+     "minMs": 16.6,
+     "medianMs": 17.8
+    },
+    "ratioNewOverOldMin": 1.101,
+    "ratioNewOverOldMedian": 1.052
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 16.1,
+     "medianMs": 17.1
+    },
+    "new": {
+     "minMs": 14.9,
+     "medianMs": 15.7
+    },
+    "ratioNewOverOldMin": 0.925,
+    "ratioNewOverOldMedian": 0.918
+   }
+  },
+  {
+   "name": "gen/extern-calls",
+   "wasmShaOld": "7764284984b364332530654634ddcf10c9c4a5ae68b68ab8df84666b37b65a66",
+   "wasmShaNew": "7764284984b364332530654634ddcf10c9c4a5ae68b68ab8df84666b37b65a66",
+   "byteIdentical": true,
+   "diagnosticsIdentical": true,
+   "mapByteIdentical": true,
+   "mapSha": "3c9a136391884a44",
+   "checkWalls": {
+    "old": {
+     "minMs": 5.2,
+     "medianMs": 5.4
+    },
+    "new": {
+     "minMs": 5.7,
+     "medianMs": 5.9
+    },
+    "ratioNewOverOldMin": 1.093,
+    "ratioNewOverOldMedian": 1.084
+   },
+   "rcWalls": {
+    "old": {
+     "minMs": 3.2,
+     "medianMs": 3.9
+    },
+    "new": {
+     "minMs": 3.3,
+     "medianMs": 4.1
+    },
+    "ratioNewOverOldMin": 1.028,
+    "ratioNewOverOldMedian": 1.05
+   }
+  }
+ ]
+}

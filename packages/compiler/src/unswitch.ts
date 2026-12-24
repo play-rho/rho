@@ -107,7 +107,7 @@
  * per iteration — the same law that lets the unroll's verbatim tail reuse
  * the original's slots). Stamped debug/coverage sites clone with their
  * instructions; the copies are mutually exclusive, so each source statement
- * still executes — and still counts — exactly as often as before.
+ * still executes — and still counts — exactly once per iteration.
  *
  * Deterministic like every pass: same IR in, same IR out.
  */

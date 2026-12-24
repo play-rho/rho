@@ -8,7 +8,7 @@
 /// their reference implementations — compiled into every module (this
 /// source rides the compiler embedded, and every compile loads it), while
 /// the method dispatch lowers to those emitted bodies (see the no_core
-/// module and the core route's intrinsics for the raw vocabulary).
+/// module and the `core/raw` intrinsic module for the raw vocabulary).
 ///
 /// THE TWO HOMES (the std/checked.rho seam, stated again): the user surface
 /// stays the builtin methods themselves — `o.map(f)`, `a.contains(v)`. What
@@ -24,10 +24,12 @@
 ///
 /// THE SELF-SUFFICIENCY LAW: every function here uses only the language's
 /// own vocabulary — generics, `match`, `for`, the ordinary method calls —
-/// and none of the snake_case runtime primitives (those resolve only under
-/// the std route). A project whose manifest says `std = false` compiles and
-/// runs arrays, maps and sets exactly because this layer needs nothing
-/// imported: core.builtins rides the compiler, not the library.
+/// plus, for the panic-hook family alone, the compiler's reserved
+/// intrinsic module (`import "core/raw";` — the one import this module
+/// spells, answered by the compiler itself, never by a dependency). A
+/// project whose manifest says `std = false` compiles and
+/// runs arrays, maps and sets exactly because this layer needs no
+/// dependency: core.builtins rides the compiler, not the library.
 ///
 /// THE MONOMORPHIZATION LAW (why the module is byte-invisible): every
 /// function is generic — and, the export-boundary law E0201 agreeing, none
@@ -43,13 +45,15 @@
 /// placement law again: the compiler emits the call, so the slot lives in
 /// core). It is included only when a module actually registers — a build
 /// without a registration tree-shakes it whole, byte for byte unchanged —
-/// and it is spelled here, over the core route's raw address reads and the
+/// and it is spelled here, over the intrinsic module's raw address reads and the
 /// string builder, because it runs INSIDE the failing call's last moments:
 /// it reads the trap record and the shadow stack, builds the `TrapInfo`
 /// struct the hook reads, and dispatches the registered closure. The
 /// self-sufficiency law above still holds for the method families; this
 /// family is runtime layer, the same implementer territory the no_core
 /// module's vocabulary serves.
+
+import "core/raw";
 
 // ----------------------------------------------------------------------
 // The Option family
@@ -356,7 +360,7 @@ const KIND_MAIN_ERR: i32 = 7;
 /// the trap law counts the object among what the trapped call left alive
 /// for exactly as long as the hook runs.
 fn panicHookFire(kind: i32, index: i32, offset: i32, msgPtr: i32, msgLen: i32, errPayload: string) {
-  let hook = raw_load32(HOOK_FN_CELL);
+  let hook = raw.load32(HOOK_FN_CELL);
   if hook == 0 {
     return;
   }
@@ -366,27 +370,27 @@ fn panicHookFire(kind: i32, index: i32, offset: i32, msgPtr: i32, msgLen: i32, e
       msg = errPayload;
     }
   } else if msgLen > 0 {
-    msg = raw_string_from(msgPtr, msgLen);
+    msg = raw.stringFrom(msgPtr, msgLen);
   }
   let mut file = "";
-  let nameLen = raw_load32(SOURCE_NAME_CELL);
+  let nameLen = raw.load32(SOURCE_NAME_CELL);
   if nameLen > 0 {
-    file = raw_string_from(SOURCE_NAME_CELL + 4, nameLen);
+    file = raw.stringFrom(SOURCE_NAME_CELL + 4, nameLen);
   }
   let mut frames: Array[string] = Array.new();
-  let traceBase = raw_load32(TRACE_BASE_CELL);
+  let traceBase = raw.load32(TRACE_BASE_CELL);
   if traceBase != 0 {
-    let count = raw_load32(TRACE_COUNT_CELL);
+    let count = raw.load32(TRACE_COUNT_CELL);
     let mut i = count;
     while i > 0 {
       i -= 1;
       let entry = traceBase + i * TRACE_ENTRY_STRIDE;
-      let frameLen = raw_load32(entry + 4);
+      let frameLen = raw.load32(entry + 4);
       if frameLen > 0 {
-        frames.push(raw_string_from(raw_load32(entry), frameLen));
+        frames.push(raw.stringFrom(raw.load32(entry), frameLen));
       }
     }
   }
   let info = TrapInfo { kind: kind, msg: msg, file: file, offset: offset, frames: frames };
-  raw_call_hook(hook, info);
+  raw.callHook(hook, info);
 }

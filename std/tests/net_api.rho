@@ -8,8 +8,8 @@
 // close BadFd). The peer is the runner's scripted rho_net group; the JS
 // side asserts the exact lines, the partial send's call count, and the
 // leak-free run.
-import "../io";
-import "../net";
+import "std/io";
+import "std/net";
 
 fn showErr(e: io.IoError) -> string {
   "${io.errMsg(e)}@${io.errPos(e)}"

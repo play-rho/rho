@@ -152,9 +152,13 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
     let importedGroups: ImportedGroup[] = [];
     let project: ProjectTables | undefined;
     let projectCheckThrew = false;
+    // The project check, held past the try when it ran: the query analysis
+    // below reuses its result instead of re-running the same load, and the
+    // project tables are cut from it.
+    let projectCheck: ProjectCheck | undefined;
 
     try {
-      const projectCheck: ProjectCheck = checkProject(spec.rootText, {
+      projectCheck = checkProject(spec.rootText, {
         path: spec.rootPath,
         resolve: io.resolve,
         ...(spec.scopes !== undefined && spec.scopes.length > 0 ? { scopes: spec.scopes } : {}),
@@ -242,6 +246,21 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
     // the project check ran, so a resolved document's tables carry the
     // merged program's types. Its "imports are a single file" rejection is
     // never published; the project check decides.
+    //
+    // When the project check ran, its result IS the analysis the call below
+    // would recompute: the same loader over the same served text, the same
+    // lint voice (`{ targets }` on both sides — the all-files voice, which
+    // the project check never runs, falls through to the standalone call),
+    // and the build target riding the project check's own selection, which
+    // the standalone call never spelled. Handing the held result in skips
+    // the second full load — the loader's re-parse of every unit and the
+    // checker's whole second pass — so a keystroke pays the project check
+    // once, not twice, and the doc's tables and the project tables are one
+    // graph instead of two equal copies. A thrown check still falls
+    // through: the standalone call is the single-file fallback whose
+    // diagnostics the publish path reads, and its own catch keeps the
+    // parse-only shape.
+    const reuseProjectCheck = projectCheck !== undefined && spec.lintAll !== true;
     const state = createAnalysisDoc(COMPILER, spec.rootText, {
       path: spec.rootPath,
       resolve: io.resolve,
@@ -250,6 +269,7 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
         ? { dependencyUnits: spec.dependencyUnits }
         : {}),
       lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
+      ...(reuseProjectCheck && projectCheck !== undefined ? { analysis: projectCheck.check } : {}),
     });
 
     // The language server's own lints (W0202 camelCase, W0203 discarded

@@ -1,8 +1,9 @@
 # @play-rho/std
 
-The rho standard library as an npm package: the `.rho` sources, shipped at
-the package root — the same unit set the repository's `std/` directory
-holds. Every unit is one extension-less import away in any rho program:
+The rho standard library as an npm package: the `.rho` sources, shipped
+under the package's source root (`src/`, the root the authored `rho.toml`
+declares) — the same unit set the repository's `std/` tree holds. Every
+unit is one extension-less import away in any rho program:
 
 ```rho
 import "std/json";
@@ -11,7 +12,8 @@ import "std/json";
 This package is the library, not the toolchain. Compile with
 [`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli) (the `rho`
 command) or embed [`@play-rho/compiler`](https://www.npmjs.com/package/@play-rho/compiler);
-this package is what `import "std/…"` resolves against when you install it.
+this package is what `import "std/…"` resolves against when your project
+declares it.
 
 The units beyond this set — the ordered containers, the byte-level kit,
 graphics, audio and the rest — live in their own packages under the
@@ -25,47 +27,54 @@ entry.
 npm install @play-rho/std        # pins your project's std version
 ```
 
-No rho.toml entry is needed. The `rho` command — and every host — resolves
-`import "std/<unit>";` by walking up from your project for
-`node_modules/@play-rho/std`; the npm-installed copy answers before the
-std the toolchain bundles, so installing this package at a specific version
-is how a project pins its std. The full resolution order for `std/…`:
+A project that wants THIS copy at THIS version declares it in `rho.toml` —
+one dependency entry, the route your imports spell mapped to the package:
 
-1. an explicit `[dependencies] std = …` entry in your rho.toml (a vendored
-   directory you declared — wins over everything);
-2. the npm-installed `@play-rho/std` (this package, this version);
-3. the std the installed toolchain bundles (the default).
+```toml
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+```
 
-Installing is npm's job; the compiler never fetches. Drop the dependency to
-go back to the bundled std.
+`rho` resolves the declared dependency through your project's
+`node_modules`, reads this package's own `rho.toml` for its source root,
+and compiles `import "std/<unit>";` against `src/` — so installing this
+package at a specific version is how a project pins its std. A program
+without a manifest resolves `import "std/<unit>";` against the copy the
+installed toolchain bundles (the default set).
+
+Installing is npm's job; the compiler never fetches. Drop the dependency
+to go back to the bundled std.
 
 ## Packaging
 
-The units are plain sources — `files` is the whole story:
+The units are plain sources, and `rho.toml` is the authored authority — the
+manifest a publication carries beside them:
 
 ```sh
 pnpm pack        # or: npm pack
 ```
 
-produces a tarball whose only payload is the `.rho` units at the package
-root — 41 units (the npm law: `node_modules/@play-rho/std/<unit>.rho`) —
-beside the
-manifest, README and license. Pinned recipe, proven by running from a
-release checkout:
+produces a tarball whose payload is `rho.toml`, the source tree under
+`src/`, the README and the license — nothing else. `rho pack` stages the
+same publication from `rho.toml` alone: the manifest, a generated
+`package.json` (the publication projection — identity, actual npm
+dependencies, no `.rho` exports), the sources, the README and the license.
+Pinned recipe, proven by running from a release checkout:
 
 ```sh
 pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
-mkdir -p /tmp/std-consumer && cd /tmp/std-consumer
+mkdir -p /tmp/std-consumer/src && cd /tmp/std-consumer
 npm init -y >/dev/null
 npm install /tmp/std-pack/play-rho-std-<version>.tgz
-printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.encodeStr("No", false));\n  0\n}\n' > main.rho
-rho run main.rho                                 # 4e6f — the installed std answered
+printf '[package]\nname = "hex-hello"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^<version>" }\n' > rho.toml
+printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.encodeStr("No", false));\n  0\n}\n' > src/main.rho
+rho run                                          # 4e6f — the installed std answered
 ```
 
-(`rho` on your `PATH` via `npm install -g @play-rho/cli`. The run proves the
-install compiles; WHICH std answered is decided by the resolution order —
-the suites pin the installed copy's precedence over the bundled one, so
-pinning a different `@play-rho/std` version changes what the compile sees.)
+(`rho` on your `PATH` via `npm install -g @play-rho/cli`. The run compiles
+the manifest project, and the declared dependency resolves only because the
+installed package answers from the consumer's `node_modules` — the run's
+success is the proof the installed copy served the import.)
 
 ## Versioning
 
