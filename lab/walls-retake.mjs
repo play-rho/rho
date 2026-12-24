@@ -117,12 +117,17 @@ export function gateDecision({ calibration, loadavg1m }) {
 
 /**
  * Whether a results record carries measured wall timings of its own. A
- * numeric leaf counts when its key names a wall time (rho_ms, bestMs,
- * min_ms, msMin, wall, the wasmtime net-floor keys); checksums, byte counts,
- * pages, ratios and loads never count. The `walls_retake` namespace is
- * excluded: chain-ride-widened-ops.json quotes baseline.json's era run
- * verbatim there (its own recorded_in field says so) — the quotation is
- * refreshed by the baseline row, not re-taken.
+ * numeric leaf counts when its key's last path segment names time: the
+ * segment splits into words and one of them must be a time word — the
+ * units (`wall_ms`, `min_ms`, `bestMs`, `spawn_s`, `direct_table_us`,
+ * `per_call_ns` and their kin), the wall nouns (`wall`, `walls`) and the
+ * wall ratio (`ratio`). A key whose words merely embed the letters never
+ * counts — `elemsPerArray` is an element count and `arms` an arm count,
+ * though the old substring law read their `ms` — and `loadavg1mStart` is a
+ * load, not a wall. A key carrying `checksum` never counts. The
+ * `walls_retake` namespace is excluded: chain-ride-widened-ops.json quotes
+ * baseline.json's era run verbatim there (its own recorded_in field says
+ * so) — the quotation is refreshed by the baseline row, not re-taken.
  */
 export function classifyRecordJson(value) {
   let timings = false;
@@ -142,9 +147,43 @@ export function classifyRecordJson(value) {
   return timings;
 }
 
+/** The time words a key's last segment may name: units and the wall nouns. */
+const TIMING_WORDS = new Set([
+  "ms",
+  "s",
+  "us",
+  "ns",
+  "sec",
+  "secs",
+  "second",
+  "seconds",
+  "wall",
+  "walls",
+  "ratio",
+  "ratios",
+]);
+
+/**
+ * Split one key segment into its lowercase words: separators (snake, kebab,
+ * dots, brackets, the census records' parenthesized wasm names) and the
+ * camelCase and digit boundaries (`bestMs` -> best ms, `extend8_s` ->
+ * extend 8 s).
+ */
+function segmentWords(segment) {
+  return segment
+    .split(/[\s_()@\[\]/\-.]+/)
+    .flatMap((word) =>
+      word.split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-zA-Z])(?=\d)|(?<=\d)(?=[a-zA-Z])/),
+    )
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+}
+
 function isTimingKey(key) {
   if (/checksum/i.test(key)) return false;
-  return /ms/i.test(key) || /(^|_)wall/i.test(key);
+  const segments = key.split(".");
+  const last = segments[segments.length - 1] ?? "";
+  return segmentWords(last).some((word) => TIMING_WORDS.has(word));
 }
 
 /**
