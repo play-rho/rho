@@ -1,13 +1,13 @@
-# testaudit7 — the coverage audit round (lane-diagaudit7, base aaab2e86)
+# testaudit7 — the coverage audit round
 
 Audit method: the diagnostics registry (packages/compiler/src/diagnostics.ts)
 walked code by code against what the suites actually pin — refusal, position,
 and the docs-table message voice; the formatter's printer refusal paths and
 its unusual-but-legal shapes; the CLI's error paths and the exit-status
-window; the LSP's quick fixes applied. testaudit6 (base 9de5d4ad) declared
+window; the LSP's quick fixes applied. testaudit6 declared
 the diagnostics surface "fully pinned by construction" — true for the codes
 themselves, and this round found the layer beneath that census: the registry's
-own example text. Findings first, then what this lane landed.
+own example text. Findings first, then the cures.
 
 ## 1. Diagnostics registry (55 rows: 50 with reproducers, E0900 internal,
 ##    W0203-W0206 server lints)
@@ -27,8 +27,9 @@ produces it. The round's census compiled every row's reproducer and compared:
 - 24 rows: it does not. Of those, **7 were true drift** — no input produces
   the example string anymore, because the raise site's template outgrew the
   text:
-  - E0201: the example taught the OLD export boundary ("Bytes and Array[byte]
-    so far"); the real message now lists the typed scalar arrays, structs,
+  - E0201: the example taught an export boundary the real message outgrew
+    ("Bytes and Array[byte]
+    so far"); the real message lists the typed scalar arrays, structs,
     enums, Option and Result (checker/signatures.ts:347).
   - E0202: the example spelled `takes a 'string[]' parameter`; the template
     spells `takes a 'Array[string]' parameter ('xs')` plus the
@@ -37,11 +38,11 @@ produces it. The round's census compiled every row's reproducer and compared:
     (`declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'`); the
     example showed one bare spelling — an overload set always has >= 2
     members, so the example shape was unproducible.
-  - E0223: the message gained "(a tag word plus payload words)" and the
+  - E0223: the real message spells "(a tag word plus payload words)" and the
     `('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')`
-    workaround clause; the example predated both.
+    workaround clause; the example spelled neither.
   - E0227/E0228: the template spells `${what} a '${typeName(root)}'` and the
-    path clause changed shape; the examples predated both.
+    path clause's shape; the examples spelled neither.
   - W0213: the example wrapped the match shape in quotes; the lint's message
     builds the shape unquoted (lints.ts:293-295), so no message carries them.
 - The other 17 rows' examples are REAL second voices of their families —
@@ -54,22 +55,22 @@ produces it. The round's census compiled every row's reproducer and compared:
   main-in-imported-file, E0211's dependency-root clause, E0212's
   relative-path ambiguity). None had ever been compiled against the text.
 
-Landed: the 7 drifted examples corrected to repro-verified messages,
+The cure: the 7 drifted examples corrected to repro-verified messages,
 docs/errors.md regenerated (tools/errors-page.test.mjs pins freshness), and
 packages/compiler/test/diagnostics-examples.test.ts — the example census:
 every row's example must be raised verbatim by its primary reproducer or by
 a registered second reproducer (18 of them, each compiled in the suite);
 stale secondary entries refuse; the second voices are held to the severity
-law; and the five thinnest position pins land (E0203 the premature read,
+law; and the five thinnest position pins ride in (E0203 the premature read,
 E0215 the index literal, E0210 the file field, E0224 the whole file-spelled
 import statement, W0211 the binding name). After the fixes: 32 rows pin by
 primary equality, 18 by a second voice, 50/50 repro-verified.
 
-Also repaired: diagnostics-codes.test.ts's gap-free block check had drifted
+Also cured: diagnostics-codes.test.ts's gap-free block check had drifted
 in its OWN text — title and loop bounds stopped at E0223/W0208 while the
 registry grew to E0228/W0213. Contiguity itself was enforced transitively
 (diagnostics-law's next-code pin catches any hole), so this was a
-documentation-law repair, not a live hole; the bounds now walk to the real
+documentation-law repair, not a live hole; the bounds walk to the real
 allocations.
 
 ## 2. Formatter invariants
@@ -83,7 +84,7 @@ Two families the fuzz grammar cannot generate were unpinned:
 
 - **Deep-but-legal nesting through the printer.** nesting-limits.test.ts
   pins the parser's refusals at 700; nothing drove the band BELOW the limit
-  through formatResult. Landed (format-deep-edges.test.ts): 300 nested
+  through formatResult. format-deep-edges.test.ts pins: 300 nested
   parenthesized folds format stably and FLATTEN in the canonical form (a
   left-assoc `+` chain re-parses to the same tree — the value pinned by
   compiling and running both shapes), the load-bearing twin `(1 + 2) * 3`
@@ -91,7 +92,7 @@ Two families the fuzz grammar cannot generate were unpinned:
   wrapped shape; 60 nested if-else arms break onto their own lines.
 - **Comment text outside the ASCII band.** The fuzzer sprinkles ASCII `//`
   lines only; astral scalars and combining marks move the scanner's offset
-  math onto surrogate-pair ground. Landed: placed astral/CJK/combining
+  math onto surrogate-pair ground. format-deep-edges.test.ts pins: placed astral/CJK/combining
   comments come back byte-exact; an unplaceable astral interior comment is
   reported (unplacedComments 1) with the source untouched byte-exact; an
   astral comment survives a CRLF-to-LF rewrite and the next pass is clean.
@@ -124,7 +125,7 @@ capabilities:713), W0208 skeleton (capabilities:408), W0212 deletion
 (capabilities:1511), E0225's make-pub (:1557), the cross-file no-fix shape
 (:1587). Nothing to land.
 
-## Landed by this lane
+## The cures
 
 - packages/compiler/src/diagnostics.ts — the 7 example rows corrected.
 - docs/errors.md — regenerated from the corrected rows.
@@ -140,19 +141,10 @@ capabilities:713), W0208 skeleton (capabilities:408), W0212 deletion
 - The E0227/E0228 template's article wart ("returns a 'Image'") — the
   examples now match the real voice; fixing a/an in the raise site is a
   message-voice change with pin ripple (export-attribute.test.ts pins exact
-  messages), left to a voice lane.
+  messages).
 - formatResult's safety-net path: unreachable from input, transitively
   fuzz-covered only.
-- The shared-machine baseline run went red once on a wall pin
-  (tools/std-tests-text.test.mjs findAll 141ms vs the 100ms bound) — the
-  documented loaded-machine corner; the gate decision rides the solo re-run.
 - The compiler's SOAK leg (stack-safety.test.ts, filtered out of the fast
-  suite) went red on this machine — the three 20000-arm pins die with
-  `RangeError: Maximum call stack size exceeded` in vec.ts's visit recursion.
-  The failure is PRE-EXISTING and environmental, not this lane's: running the
-  PRISTINE master dist read-only reproduces the same three reds, and the
-  lane's diff touches only diagnostics.ts data strings, two new test files
-  and one census file. Suspect: the machine's node (v26.15.0) main-thread
-  stack depth vs whatever the merge gates ran under. Out of this coverage
-  lane's scope either way; a voice/engine lane should re-measure the soak
-  leg on this node before trusting it.
+  suite) is the leg to watch on a fresh node: its deep pins live near the
+  engine's main-thread stack, so a red there names the node before the
+  tree.

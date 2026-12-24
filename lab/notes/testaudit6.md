@@ -1,10 +1,10 @@
-# testaudit6 — the coverage audit round (lane-testaudit6, base 9de5d4ad)
+# testaudit6 — the coverage audit round
 
 Audit method: every diagnostics code's negative/positive pin, the std units'
 API drivers against the classic edge grid, the CLI's flag refusals against
 help.ts/cli.ts's accepted-flags text, the formatter/fuzz invariants against
-the landed fuzz-bug corpus, and the LSP's behavior on broken code. Findings
-first, then what this lane landed.
+the fuzz-bug corpus, and the LSP's behavior on broken code. Findings
+first, then the cures.
 
 ## 1. Diagnostics registry (packages/compiler/src/diagnostics.ts)
 
@@ -34,7 +34,7 @@ csv, text, utf8feed's split grid, math_edge's IEEE specials and i32/i64 MIN
 corners, parse_int's widths, inflate/deflate scale legs, hostile NUL/DEL legs
 for json/csv/codec). The audit crossed each unit's `pub fn` list against its
 driver + goldens + claimcheck probes + examples. Functions NOTHING compiles
-and runs — the audit's real finding, landed by this lane:
+and runs — the audit's real finding:
 
 - std/math.rho `round` (1751) — the away-from-zero half law, never driven.
 - std/bitset.rho `has` (203) — the doc says one function under two names;
@@ -79,7 +79,7 @@ the manifest refusals, package's archive laws. No unpinned refusal found.
 
 ## 4. Formatter/fuzz invariants
 
-All five landed fuzz bugs are fixed and pinned: bug1's compound-assign shape
+All five fuzz bugs are fixed and pinned: bug1's compound-assign shape
 (bounds/slice-compound-assign + claimcheck), bug2's SIMD window recovery
 (checker suite), bug3's numeral token merge (formatter suite, separator set),
 bug4/bug5's boundary-walk overflows (nesting-limits.test.ts). The seeds/
@@ -96,20 +96,20 @@ ignored, stale versions ignored, missing params answering null (not error),
 outline/completion/hover on a recovered broken parse, and the E0212 editor
 surface. Nothing to land.
 
-## Landed by this lane
+## The cures
 
-Commit-per-group pins for the section-2 list, each riding its existing driver
+The section-2 list is pinned, each riding its existing driver
 file + golden: math.round (fmt-parse), bitset.has (core), hyphen's bank
 consistency (tex), tex's MEASURE/box/ink edges (tex), geom.cubicBbox +
 linalg.mat4Scaling (gfx/nn), audio.toWavSamples + svg.pathStrokes +
-design.fillPolyShader (media/gfx). See the commits for what each pin proves.
+design.fillPolyShader (media/gfx).
 
 ## Modernization candidates (reported, not changed)
 
 The examples are largely on the modern spellings — `?` rides 03-result,
 69-json, 73-bytesio-format; `if let` rides 05-weak, 17, 41, 69, 73; `when`
 guards ride 03/17/25/30/36; struct punning has its own 79; slice views have
-75 and 74. The remaining pre-feature shapes, for a future lane:
+75 and 74. The remaining pre-feature shapes:
 
 1. The threads tier has NO example: `std/atomic` under `rho run --workers`
    appears nowhere under examples/ (its proofs live only in
