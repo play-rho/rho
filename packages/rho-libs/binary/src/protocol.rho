@@ -188,8 +188,24 @@ struct Request {
 /// ONE table (rho values are references), and every method is a
 /// deterministic step over the calls made so far. The fields are private
 /// by convention — the `impl Table` methods are the whole surface.
+///
+/// THE TWO STRUCTURES. `reqs` is the arrival-order array — the walk order
+/// `tick`, `seqs` and `names` answer in — and `bySeq` is the sequence
+/// index beside it: the seq → slot map every seek rides (`send`'s
+/// duplicate refusal, `settle`'s match, `isPending`'s bit), so a seek
+/// costs one hash probe instead of a walk over the pending set. The
+/// liveness law joins them: the entry at slot `i` is LIVE exactly when
+/// `bySeq.get(reqs[i].seq)` answers `Some(i)`. A settled entry stays in
+/// `reqs` until the next `tick` but reads dead — its map entry is gone —
+/// and a sequence number re-sent after its settle points the map at the
+/// NEW slot, so the stale copy reads dead too; no `seqs`/`names`/`tick`
+/// walk can answer a settled request. `tick` is the compaction rhythm: it
+/// rebuilds `reqs` from the live, unexpired entries in send order and
+/// re-indexes the map to their new slots — one pass over the pending set,
+/// the same order the expired walk already is.
 pub struct Table {
   reqs: Array[Request],
+  bySeq: Map[i64, i32],
   sentTotal: i64,
   settledTotal: i64,
   timeoutTotal: i64,
@@ -211,7 +227,7 @@ pub struct Table {
 ///
 /// Prints `pending 0 sent 0` — the empty conversation.
 pub fn table() -> Table {
-  Table { reqs: Array.new(), sentTotal: 0, settledTotal: 0, timeoutTotal: 0 }
+  Table { reqs: Array.new(), bySeq: Map.new(), sentTotal: 0, settledTotal: 0, timeoutTotal: 0 }
 }
 
 /// The `Table` methods: the send, the out-of-order settle, the tick that
@@ -261,10 +277,11 @@ impl Table {
     if ttl < 0 || name.len() == 0 {
       return Result.Err(ProtErr.BadTimeout(ttl));
     }
-    if self.indexOf(seq) >= 0 {
+    if self.bySeq.has(seq) {
       return Result.Err(ProtErr.DuplicateSeq(seq));
     }
     self.reqs.push(Request { seq: seq, name: name, deadline: now + ttl });
+    self.bySeq.set(seq, self.reqs.len() - 1);
     self.sentTotal += 1;
     Result.Ok(())
   }
@@ -314,11 +331,9 @@ impl Table {
   /// Prints `b is ee`, then `refused unknown sequence` — the second
   /// settle names the lie.
   pub fn settle(mut self, seq: i64, payload: Bytes) -> Result[Bytes, ProtErr] {
-    let at = self.indexOf(seq);
-    if at < 0 {
+    if !self.bySeq.remove(seq) {
       return Result.Err(ProtErr.UnknownSeq(seq));
     }
-    let _ = self.reqs.removeAt(at);
     self.settledTotal += 1;
     Result.Ok(payload)
   }
@@ -363,28 +378,50 @@ impl Table {
   pub fn tick(mut self, now: i64) -> Array[string] {
     let mut gone: Array[string] = Array.new();
     let mut kept: Array[Request] = Array.new();
-    for r in self.reqs {
-      if r.deadline <= now {
-        gone.push(r.name);
-        self.timeoutTotal += 1;
-      } else {
-        kept.push(r);
+    let n = self.reqs.len();
+    let mut i = 0;
+    while i < n {
+      let r = self.reqs[i];
+      if self.liveAt(i) {
+        if r.deadline <= now {
+          gone.push(r.name);
+          let _ = self.bySeq.remove(r.seq);
+          self.timeoutTotal += 1;
+        } else {
+          kept.push(r);
+        }
       }
+      i += 1;
+    }
+    // The compaction: the survivors' slots move, so the index re-points at
+    // them — one pass over the kept set, the map ending with exactly one
+    // entry per live request (the liveness law's other half).
+    let m = kept.len();
+    let mut j = 0;
+    while j < m {
+      self.bySeq.set(kept[j].seq, j);
+      j += 1;
     }
     self.reqs = kept;
     gone
   }
 
-  /// How many requests are outstanding.
+  /// How many requests are outstanding — the index's entry count, the live
+  /// set the stale slots pending their compaction do not belong to.
   pub fn pending(self) -> i32 {
-    self.reqs.len()
+    self.bySeq.len()
   }
 
   /// The outstanding requests' sequence numbers, in send order.
   pub fn seqs(self) -> Array[i64] {
     let mut out: Array[i64] = Array.new();
-    for r in self.reqs {
-      out.push(r.seq);
+    let n = self.reqs.len();
+    let mut i = 0;
+    while i < n {
+      if self.liveAt(i) {
+        out.push(self.reqs[i].seq);
+      }
+      i += 1;
     }
     out
   }
@@ -392,8 +429,13 @@ impl Table {
   /// The outstanding requests' names, in send order.
   pub fn names(self) -> Array[string] {
     let mut out: Array[string] = Array.new();
-    for r in self.reqs {
-      out.push(r.name);
+    let n = self.reqs.len();
+    let mut i = 0;
+    while i < n {
+      if self.liveAt(i) {
+        out.push(self.reqs[i].name);
+      }
+      i += 1;
     }
     out
   }
@@ -401,7 +443,7 @@ impl Table {
   /// True exactly when a request with this sequence number is pending —
   /// the idempotence guard a duplicate-reply filter needs.
   pub fn isPending(self, seq: i64) -> bool {
-    self.indexOf(seq) >= 0
+    self.bySeq.has(seq)
   }
 
   /// Requests sent so far (every accepted `send`).
@@ -419,17 +461,15 @@ impl Table {
     self.timeoutTotal
   }
 
-  // The pending entry's index for `seq`, or -1 — one linear walk in send
-  // order (device tables are small; the walk is the honest shape).
-  fn indexOf(self, seq: i64) -> i32 {
-    let mut at = 0 - 1;
-    for i in 0..self.reqs.len() {
-      if self.reqs[i].seq == seq {
-        at = i;
-        break;
-      }
+  // Is the arrival-order slot `i` a LIVE entry? The liveness law reads the
+  // index: the slot is live exactly when the seq → slot map points back at
+  // it — a settled slot's entry is gone (or, after the same seq re-sent,
+  // points at the newer slot), so a stale copy never reads live.
+  fn liveAt(self, i: i32) -> bool {
+    match self.bySeq.get(self.reqs[i].seq) {
+      Option.Some(at) => at == i,
+      Option.None => false,
     }
-    at
   }
 }
 

@@ -9,5 +9,5 @@
 [keep.xml-attr-walk]
 code = "W0209"
 path = "src/xml.rho"
-line = 397
+line = 429
 reason = "the body touches the sequence by name: the attribute dedup walk reads attrs[i].name through a member chain, which the mechanical rewrite refuses beside the indexed read"

@@ -1,0 +1,18 @@
+[package]
+name = "perfstd-bench"
+version = "0.1.0"
+
+# The lib-perf bench fixture: three kernels over the touched library
+# units — binary/protocol's pending-request table, xml/xml's tokenizer
+# and std/iter's lazy windows — discovered and run by `rho bench` inside
+# this directory. src/kernels.rho holds the timed bodies and the checksum
+# each answers; src/parity.rho prints those checksums so an A/B driver can
+# refuse to record walls before its two legs agree. The dependency routes
+# are package routes over each checkout's own Node tree, so the same
+# fixture text measures a base tree's sources and this tree's from their
+# own checkouts, compiled by one and the same CLI.
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+bin = { package = "@rho-libs/binary", version = "^0.1.0" }
+xml = { package = "@rho-libs/xml", version = "^0.1.0" }
