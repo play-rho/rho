@@ -145,7 +145,25 @@ return class extends Base {
   ): MethodTemplate | undefined {
     const base = instance.def.genericBase;
     const args = instance.def.typeArgs;
-    if (base === undefined || args === undefined) return undefined;
+    if (base === undefined || args === undefined) {
+      // A concrete type's own-parameter method (an inherent `impl Suite` or
+      // an `ext Circle` block): the collection registered the declaration in
+      // the per-call-site template table with no owner bindings to fix, so
+      // the call infers the method's own parameters from its arguments —
+      // exactly the generic impl's shape minus the owner family.
+      const method = this.concreteGenericMethods.get(instance.def.name)?.get(methodName);
+      if (method === undefined) return undefined;
+      return {
+        method,
+        ownerParams: [],
+        ownerBindings: new Map(),
+        ownParams: method.typeParams ?? [],
+        instanceType: instance,
+        mangleBase: `${instance.def.name}__${methodName}`,
+        displayKey: displayTypeName(instance.def.name),
+        originLabel: `impl ${instance.def.name}`,
+      };
+    }
     const entries = this.matchingGenericImpls(base, args, instance.def.constArgs);
     const resolved = this.declaringEntries(entries, methodName, span, base);
     if (resolved.length === 1) {
