@@ -216,8 +216,8 @@ describe("rho build --lib", () => {
       assert.ok(abiJson.memory.heapStart > DYNAMIC_POOL_BASE, "the shared heap begins above the relocated pool");
       // The release artifact law: no name section by default, and besides
       // the specification names and the pub-export entry names the export
-      // surface carries only $-prefixed link exports — none today (no
-      // cross-module link exists yet).
+      // surface carries only $-prefixed link exports — none in this
+      // build's shape (no link doors to name).
       const sections = WebAssembly.Module.customSections(mod, "name");
       assert.equal(sections.length, 0, "a dynamic library ships no name section by default");
       // The specification-name set is spec/abi.md chapter 7's class;

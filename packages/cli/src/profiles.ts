@@ -14,7 +14,7 @@
  * table explicitly spells — a profile that names no `oom` keeps the base's
  * `oom = "hook"`. The default (no `--profile`) is the safe baseline —
  * `[build]` alone, or the compiler defaults — so a manifest without a
- * `[profiles]` table builds exactly as it always did.
+ * `[profiles]` table builds to those same defaults.
  *
  * Not every feature combination is safe to enable together, and each
  * conflict is rejected where it can actually be seen: a same-table

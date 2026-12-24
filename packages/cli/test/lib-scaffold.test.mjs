@@ -7,7 +7,7 @@
  * TypeScript and Node with no hand edits.
  *
  * The consumer legs run against the shape the build emits, detected from
- * the installed glue: today's `rho build --lib` writes the dynamic shape,
+ * the installed glue: `rho build --lib` writes the dynamic shape,
  * whose loader requires a core instance (provided here the way a consumer
  * provides one — the provider's bytes embedded beside the app; the
  * runtime machinery import resolves through the scratch root's upward

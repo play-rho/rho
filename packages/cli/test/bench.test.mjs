@@ -441,7 +441,7 @@ describe("rho bench — the record and the baseline", () => {
       writeBenchFile(dir);
       rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "rec.json");
       writeFileSync(join(dir, "rec.quiet.json"), "{}\n");
-      // The fixture pretends the baseline ran 100x faster than today's
+      // The fixture pretends the baseline ran 100x faster than the run's
       // reading: the ratio is what the compare judges, and the fixture is
       // a fixture — no wall claim rides it.
       const record = JSON.parse(readFileSync(join(dir, "rec.json"), "utf8"));
@@ -476,7 +476,7 @@ describe("rho bench — the record and the baseline", () => {
       // machine can produce crosses a 100x bar: the same compare that sits
       // within the record's own bar would be a hair's breadth from
       // regressing under the recipe's default, and the fixture must not
-      // gamble the verdict on which side of that hair today's reading
+      // gamble the verdict on which side of that hair the reading
       // lands. The default bar's behavior is pinned by the unit boundaries.
       const record = JSON.parse(readFileSync(join(dir, "rec.json"), "utf8"));
       record.noise_bar = 100;

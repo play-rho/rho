@@ -769,8 +769,8 @@ describe("rho check's file-argument shapes", () => {
       // `pub` on a type is the module-surface notation everywhere now; the
       // root law's other half — the export ABI shapes on `pub fn` — holds.
       // The refusing shape is a Map keyed by a composite (Array[string]
-      // itself crossed into the export set when the collection boundary
-      // kinds landed), so the closure walk still refuses the signature.
+      // itself crosses into the export set), so the closure walk still
+      // refuses the signature.
       const result = rho("check", lone);
       assert.equal(result.status, 1);
       assert.doesNotMatch(result.stderr, /'pub' on a/);
