@@ -153,6 +153,7 @@ import {
   type CapabilitiesUnit,
 } from "./doc.js";
 import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
+import { libRuntimeBundle, standalonePackageDts, standalonePackageJs } from "./libstandalone.js";
 import { lineStartsOf, refusingStdResolver, RhoEmbedError } from "./embed.js";
 import {
   buildArtifactPath,
@@ -1767,19 +1768,24 @@ function libLoaderJs(wasmName: string): string {
 
 /**
  * The `--lib` tail of `rho build`: write the publishable artifact set into
- * `outDir` — `<name>.wasm` (the module compiled with `library: true`, so its
- * reachability roots are the `pub fn` exports alone and a `main` in the
- * source is dead code, never a program surface), `<name>.js` (the same
- * module-prefixed ES-module glue `--web` generates, plus a default export
- * that reads the sibling `.wasm` — Node fs or fetch — and instantiates it),
- * `<name>.d.ts` (the glue's declarations, plus the default export's own
- * signature), and a `package.json` skeleton (`name`, `exports`, `types`,
- * `files`) that `npm publish` accepts once the author has filled the real
- * name and version in. Every generated TypeScript name carries the module's
- * name as its prefix (`rhoTsNames`), so two libraries' artifact sets import
- * into one app without identifier collisions — the law the multi-module
- * story is built on. The `rho` manifest field names the module's `.wasm` for
- * tooling (the vite plugin resolves an installed package through it).
+ * `outDir` — `<name>.wasm`, `<name>.js` (the same module-prefixed ES-module
+ * glue `--web` generates, plus the package tail the shape spells),
+ * `<name>.d.ts`, the `abi.json` and the `package.json`. Every generated
+ * TypeScript name carries the module's name as its prefix (`rhoTsNames`), so
+ * two libraries' artifact sets import into one app without identifier
+ * collisions — the law the multi-module story is built on. The `rho` field
+ * names the module's `.wasm` for tooling (the vite plugin resolves an
+ * installed package through it) and the shape the set carries.
+ *
+ * The default shape is `standalone`: the module is the ordinary static
+ * `library: true` build (no `rho.core` import), the glue embeds the frozen
+ * runtime bundle (no undeclared import, nothing to install beside the
+ * tarball), the module initializes once at import, every exported
+ * function/member is a direct named export, and the module object is the
+ * default export. `--shared` keeps the dynamic-core shape: the module
+ * imports the shared `rho.core` surface, and its loader instantiates
+ * against a PROVIDED core instance (`options.core`) — a host-managed core,
+ * until the runtime package's own `createCore` wiring ships it.
  */
 function writeLibPackage(
   wasm: Uint8Array,
@@ -1787,7 +1793,9 @@ function writeLibPackage(
   name: string,
   moduleName: string | undefined,
   web: WebConfig | undefined,
-  report: { coreVersion: { major: number; minor: number }; heapStart: number },
+  meta: { version: string; description?: string; license?: string },
+  shape: "standalone" | "dynamic",
+  report?: { coreVersion: { major: number; minor: number }; heapStart: number },
 ): void {
   const moduleTsName = moduleName ?? name;
   let declaredImports: ModuleImport[];
@@ -1798,12 +1806,15 @@ function writeLibPackage(
     console.error(`error: failed to inspect the module's imports: ${msg}`);
     process.exit(1);
   }
-  const dynamic = {
-    coreMajor: report.coreVersion.major,
-    coreMinor: report.coreVersion.minor,
-    heapStart: report.heapStart,
-    poolBase: DYNAMIC_POOL_BASE,
-  };
+  const dynamic =
+    shape === "dynamic" && report !== undefined
+      ? {
+          coreMajor: report.coreVersion.major,
+          coreMinor: report.coreVersion.minor,
+          heapStart: report.heapStart,
+          poolBase: DYNAMIC_POOL_BASE,
+        }
+      : undefined;
   let generated: ReturnType<typeof generateGlue>;
   try {
     generated = generateGlue(wasm, declaredImports, {
@@ -1812,7 +1823,8 @@ function writeLibPackage(
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
       ...(web?.results !== undefined ? { results: web.results } : {}),
       wasmName: `${name}.wasm`,
-      dynamic,
+      ...(dynamic !== undefined ? { dynamic } : {}),
+      ...(shape === "standalone" ? { vendoredRuntime: libRuntimeBundle() } : {}),
     });
   } catch (err) {
     if (err instanceof GlueConfigError) {
@@ -1828,66 +1840,110 @@ function writeLibPackage(
     process.exit(1);
   }
   const names = rhoTsNames(moduleTsName);
-  const loadFromUrl = `load${names.prefix}FromUrl`;
   const wasmName = `${name}.wasm`;
   const jsName = `${name}.js`;
   const dtsName = `${name}.d.ts`;
   const abiJsonName = `${name}.abi.json`;
-  // The glue plus the loader tail: the named `load<Name>(source, options)`
-  // stays for a host that already holds the bytes; the default export wraps
-  // it with the sibling-file read.
-  const js = [
-    generated.js,
-    libLoaderJs(wasmName),
-    ``,
-    `export default async function ${loadFromUrl}(options) {`,
-    `  return ${names.load}(await __rhoLoadPackageBytes(new URL(${JSON.stringify(`./${wasmName}`)}, import.meta.url)), options);`,
-    `}`,
-    ``,
-  ].join("\n");
-  // The declarations plus the default export's own signature.
-  const dts = [
-    generated.dts,
-    ``,
-    `/**`,
-    ` * Loads the module from ${wasmName}, read from beside this package's`,
-    ` * ${jsName} (Node fs or fetch). Same surface as ${names.load}: one`,
-    ` * validated method per export on the returned module.`,
-    ` */`,
-    `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
-    ``,
-  ].join("\n");
+  // The two package tails. The standalone shape initializes once at import
+  // and re-exports the module surface directly; the dynamic shape keeps the
+  // loader function a host aims at its own core instance. In both, the
+  // named `load<Name>(source?, options?)` and `compile<Name>` stay exactly
+  // as the glue body spells them.
+  let js: string;
+  let dts: string;
+  if (shape === "standalone") {
+    // A module export sharing a top-level entry's name (`loadGeomlib`,
+    // `compileGeomlib`) cannot re-export under it — the method stays on the
+    // module object, and the direct surface skips it by name.
+    const reserved = new Set<string>([names.load, names.compile]);
+    const members = generated.moduleMembers.filter((member) => !reserved.has(member));
+    const tail = { names, wasmName, members };
+    js = generated.js + standalonePackageJs(tail);
+    dts = generated.dts + standalonePackageDts(tail);
+  } else {
+    const loadFromUrl = `load${names.prefix}FromUrl`;
+    js = [
+      generated.js,
+      libLoaderJs(wasmName),
+      ``,
+      `export default async function ${loadFromUrl}(options) {`,
+      `  return ${names.load}(await __rhoLoadPackageBytes(new URL(${JSON.stringify(`./${wasmName}`)}, import.meta.url)), options);`,
+      `}`,
+      ``,
+    ].join("\n");
+    dts = [
+      generated.dts,
+      ``,
+      `/**`,
+      ` * Loads the module from ${wasmName}, read from beside this package's`,
+      ` * ${jsName} (Node fs or fetch). Same surface as ${names.load}: one`,
+      ` * validated method per export on the returned module.`,
+      ` */`,
+      `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
+      ``,
+    ].join("\n");
+  }
   // The ABI's fourth artifact: the per-module instance of
-  // spec/abi.md's chapters 1, 3 and 5 — identity (the core version pair
-  // riding the section), the dynamic memory law (where this module's static
-  // data sits in the shared linear memory, where the shared heap begins),
-  // and the boundary (every export's signature and the exported types'
-  // shape records). A consumer reads it without parsing the wasm.
+  // spec/abi.md's chapters 1, 3 and 5 — identity, the boundary (every
+  // export's signature and the exported types' shape records), and — the
+  // dynamic shape only — the memory law (where this module's static data
+  // sits in the shared linear memory, where the shared heap begins). A
+  // consumer reads it without parsing the wasm.
   const abiJson = generateAbiJson(wasm, {
     ...(moduleTsName !== undefined ? { moduleName: moduleTsName } : {}),
-    dynamic: { staticDataBase: dynamic.poolBase, heapStart: report.heapStart },
+    ...(dynamic !== undefined
+      ? { dynamic: { staticDataBase: dynamic.poolBase, heapStart: report!.heapStart } }
+      : {}),
   });
   if (abiJson === undefined) {
     console.error("error: the compiled module carries no rho_abi section — no abi.json to write");
     process.exit(1);
   }
+  // The package manifest the two shapes spell. The standalone shape is the
+  // complete, publishable document: every field is final — the name,
+  // version, description and license ride the rho.toml `[package]` table
+  // (the description generated when the author spelled none), and the `rho`
+  // marker names the wasm and the standalone shape. Nothing here awaits a
+  // hand edit, and no runtime dependency rides the field list: the glue
+  // carries its machinery.
   const packageJson = JSON.stringify(
-    {
-      name,
-      version: "0.0.0",
-      description: `rho library ${name} — fill in the real name, version and description before publishing.`,
-      type: "module",
-      exports: { ".": { types: `./${dtsName}`, default: `./${jsName}` } },
-      types: `./${dtsName}`,
-      files: [wasmName, jsName, dtsName, abiJsonName],
-      sideEffects: false,
-      license: "MIT",
-      rho: {
-        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
-        module: `./${wasmName}`,
-        core: { major: report.coreVersion.major, minor: report.coreVersion.minor },
-      },
-    },
+    shape === "standalone"
+      ? {
+          name,
+          version: meta.version,
+          description: meta.description ?? `rho library ${name}`,
+          type: "module",
+          exports: {
+            ".": { types: `./${dtsName}`, default: `./${jsName}` },
+            "./package.json": "./package.json",
+          },
+          types: `./${dtsName}`,
+          files: [wasmName, jsName, dtsName, abiJsonName],
+          engines: { node: ">=20.16.0" },
+          sideEffects: false,
+          license: meta.license ?? "UNLICENSED",
+          rho: {
+            abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
+            module: `./${wasmName}`,
+            shape: "standalone",
+          },
+        }
+      : {
+          name,
+          version: "0.0.0",
+          description: `rho library ${name} — fill in the real name, version and description before publishing.`,
+          type: "module",
+          exports: { ".": { types: `./${dtsName}`, default: `./${jsName}` } },
+          types: `./${dtsName}`,
+          files: [wasmName, jsName, dtsName, abiJsonName],
+          sideEffects: false,
+          license: "MIT",
+          rho: {
+            abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
+            module: `./${wasmName}`,
+            core: { major: report!.coreVersion.major, minor: report!.coreVersion.minor },
+          },
+        },
     null,
     2,
   ) + "\n";
@@ -1910,10 +1966,17 @@ function writeLibPackage(
   }
   console.log(`wrote ${displayPath(wasmPath)} (${wasm.length} bytes)`);
   const plural = generated.exports === 1 ? "" : "s";
-  console.log(`wrote ${displayPath(jsPath)} (glue + package loader, ${generated.exports} export${plural})`);
-  console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
-  console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
-  console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
+  if (shape === "standalone") {
+    console.log(`wrote ${displayPath(jsPath)} (standalone glue, ${generated.exports} export${plural})`);
+    console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity and boundary signatures)`);
+    console.log(`wrote ${displayPath(manifestPath)} (the publishable package document)`);
+  } else {
+    console.log(`wrote ${displayPath(jsPath)} (glue + package loader, ${generated.exports} export${plural})`);
+    console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
+  }
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
   }
@@ -5743,7 +5806,7 @@ async function runCommand(): Promise<void> {
       "--build-id",
       "--features",
       "--inline-max-bytes",
-      ...(libMode ? ["--lib", "--out", "--names"] : []),
+      ...(libMode ? ["--lib", "--out", "--names", "--shared"] : []),
       ...BUILD_FLAG_FLAGS,
       ...COMPILE_VALUE_FLAGS,
     ];
@@ -5751,7 +5814,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --names, --shared" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -5872,9 +5935,10 @@ async function runCommand(): Promise<void> {
     let libName = "";
     let libOut = "";
     let libModuleName: string | undefined;
-    // The single-file lib build's report facts (the loader's heap constant
-    // and abi.json's core version pair), captured by the build's onReport sink.
-    let singleFileLibReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } | undefined;
+    // The single-file lib build's shape and report facts (the dynamic
+    // loader's heap constant and abi.json's core version pair), captured by
+    // the build's onReport sink.
+    let singleFileLibReport: { shared: boolean; report: { coreVersion?: { major: number; minor: number }; heapStart?: number } } | undefined;
     if (manifest !== undefined) {
       // The active build configuration: [build], with the mode-mapped
       // profile's keys over it (build defaults to release) or the selected
@@ -5967,21 +6031,24 @@ async function runCommand(): Promise<void> {
         };
       }
       if (libMode) {
-        // The dynamic shape: the library's module imports
-        // the shared core surface, carries its static data at the dynamic
-        // base, and — the release artifact law — strips the name section
-        // unless --names keeps it. The build report is consumed by the
-        // artifact set itself (the loader's heap constant, abi.json's core
-        // version pair), not only by --report.
+        // The default standalone shape: the ordinary static library build
+        // (the reachability roots are the pub exports; no rho.core import),
+        // and — the release artifact law — strips the name section unless
+        // --names keeps it. `--shared` keeps the dynamic-core shape: the
+        // module imports the shared core surface at the dynamic base, and
+        // the build report feeds the artifact set itself (the loader's heap
+        // constant, abi.json's core version pair), not only --report.
+        const libShared = flags.has("--shared");
         const libReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } = {};
         buildOpts = {
           ...buildOpts,
           library: true,
-          dynamicCore: true,
-          poolBase: DYNAMIC_POOL_BASE,
+          ...(libShared ? { dynamicCore: true, poolBase: DYNAMIC_POOL_BASE } : {}),
           ...(manifest.libInstantiate.length > 0 ? { libInstantiate: manifest.libInstantiate } : {}),
           names: flags.has("--names"),
-          onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
+          ...(libShared
+            ? { onReport: (r: EmitReport) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; } }
+            : {}),
         };
         const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
         wasm = project.result.wasm!;
@@ -5993,10 +6060,20 @@ async function runCommand(): Promise<void> {
         libName = manifest.name;
         libModuleName = buildOpts.moduleName ?? manifest.name;
         libOut = values.get("--out") ?? "dist";
-        writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web, {
-          coreVersion: libReport.coreVersion!,
-          heapStart: libReport.heapStart!,
-        });
+        writeLibPackage(
+          wasm,
+          libOut,
+          libName,
+          libModuleName,
+          manifest.web,
+          {
+            version: manifest.version,
+            ...(manifest.description !== undefined ? { description: manifest.description } : {}),
+            ...(manifest.license !== undefined ? { license: manifest.license } : {}),
+          },
+          libShared ? "dynamic" : "standalone",
+          libShared ? { coreVersion: libReport.coreVersion!, heapStart: libReport.heapStart! } : undefined,
+        );
         process.exit(0);
       }
       if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
@@ -6150,22 +6227,29 @@ async function runCommand(): Promise<void> {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
       if (libMode) {
+        // The same two shapes as the project arm: the default standalone
+        // static library, `--shared` the dynamic-core build whose report
+        // feeds the artifact set. A file under a manifest takes that
+        // manifest's [package] metadata; a bare file spells the toolchain's
+        // own default version.
+        const libShared = flags.has("--shared");
         const libReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } = {};
         buildOpts = {
           ...buildOpts,
           library: true,
-          dynamicCore: true,
-          poolBase: DYNAMIC_POOL_BASE,
+          ...(libShared ? { dynamicCore: true, poolBase: DYNAMIC_POOL_BASE } : {}),
           ...(fileManifest !== undefined && fileManifest.libInstantiate.length > 0
             ? { libInstantiate: fileManifest.libInstantiate }
             : {}),
           names: flags.has("--names"),
-          onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
+          ...(libShared
+            ? { onReport: (r: EmitReport) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; } }
+            : {}),
         };
         libName = stemOf(input);
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
-        singleFileLibReport = libReport;
+        singleFileLibReport = { shared: libShared, report: libReport };
       }
       const runStandalone = (): ProjectCompileResult =>
         stdRefusalGuard(() =>
@@ -6266,10 +6350,28 @@ async function runCommand(): Promise<void> {
       });
       wantDts = flags.has("--dts");
       if (libMode) {
-        writeLibPackage(wasm, libOut, libName, libModuleName, undefined, {
-          coreVersion: singleFileLibReport!.coreVersion!,
-          heapStart: singleFileLibReport!.heapStart!,
-        });
+        // The single-file build's metadata: a manifest above the file owns
+        // its [package] fields, a bare file spells the toolchain's own
+        // default version (the manifest's version default) and a generated
+        // description and license.
+        writeLibPackage(
+          wasm,
+          libOut,
+          libName,
+          libModuleName,
+          undefined,
+          fileManifest !== undefined
+            ? {
+                version: fileManifest.version,
+                ...(fileManifest.description !== undefined ? { description: fileManifest.description } : {}),
+                ...(fileManifest.license !== undefined ? { license: fileManifest.license } : {}),
+              }
+            : { version: "0.1.0" },
+          singleFileLibReport!.shared ? "dynamic" : "standalone",
+          singleFileLibReport!.shared
+            ? { coreVersion: singleFileLibReport!.report.coreVersion!, heapStart: singleFileLibReport!.report.heapStart! }
+            : undefined,
+        );
         process.exit(0);
       }
     }

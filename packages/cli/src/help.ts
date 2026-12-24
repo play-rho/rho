@@ -78,7 +78,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "-o <out.wasm>", text: "where the module lands (in a project: target/<name>/<name>.wasm)" },
       {
         flag: "--lib",
-        text: "build the publishable library set into --out <dir> (default dist/): <name>.wasm, the glue, .d.ts, a package.json skeleton; refuses -o, --web, --dts, --report, --compare",
+        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export, the runtime machinery carried in the file), <name>.d.ts, abi.json, and a complete package.json from the [package] table; refuses -o, --web, --dts, --report, --compare",
+      },
+      {
+        flag: "--shared",
+        text: "beside --lib: build the dynamic-core shape instead — the module imports the shared rho.core surface and the loader instantiates against a provided core instance (load<Name>({ core }))",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },

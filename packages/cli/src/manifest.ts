@@ -420,6 +420,18 @@ export interface Manifest {
   /** The package version (explicit, or `0.1.0`). */
   version: string;
   /**
+   * The `[package] description` key: the package's own one-line description,
+   * the library artifact set's package.json carrying it verbatim. Absent:
+   * the artifact set spells a generated line naming the package.
+   */
+  description?: string;
+  /**
+   * The `[package] license` key: the SPDX license expression the library
+   * artifact set's package.json carries verbatim. Absent: the artifact set
+   * spells npm's `UNLICENSED` — the toolchain never invents a legal grant.
+   */
+  license?: string;
+  /**
    * The `[package] namespace` key: the WIT namespace the component face's
    * package id spells (`acme:pkg@1.0.0`). Absent: `"rho"`, the toolchain's
    * own producer namespace — a WIT namespace is a producer convention, so
@@ -619,20 +631,24 @@ export function loadManifest(filePath: string): Manifest {
   let version = "0.1.0";
   let entry = "src/main.rho";
   let namespace: string | undefined;
+  let description: string | undefined;
+  let license: string | undefined;
   let build: BuildConfig = { oom: "trap", fixedMemory: false };
   for (const key of Object.keys(pkg)) {
     const value = pkg[key];
-    if (key === "name" || key === "version" || key === "entry" || key === "namespace") {
+    if (key === "name" || key === "version" || key === "entry" || key === "namespace" || key === "description" || key === "license") {
       if (typeof value !== "string") {
         throw new ManifestError(`${disp(filePath)}: '${key}' must be a quoted string, found ${typeName(value)}`);
       }
       if (key === "name") name = value;
       else if (key === "version") version = value;
       else if (key === "namespace") namespace = value;
+      else if (key === "description") description = value;
+      else if (key === "license") license = value;
       else entry = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry, namespace`,
+        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry, namespace, description, license`,
       );
     }
   }
@@ -900,6 +916,8 @@ export function loadManifest(filePath: string): Manifest {
     filePath,
     name,
     version,
+    ...(description !== undefined ? { description } : {}),
+    ...(license !== undefined ? { license } : {}),
     entry,
     ...(namespace !== undefined ? { namespace } : {}),
     build,
