@@ -97,62 +97,6 @@ its law. `node --test tools/libpack.test.mjs` stays green (updated to the
 shared flag where it exercises dynamic linking), and a new isolated consumer
 gate covers the default path.
 
-### 134. Core runtime package and the shared/dynamic library shape (`--lib --shared`)
-
-**Why.** The dynamic shape is worth keeping: a library module imports its
-runtime from a core instance instead of embedding a copy, so many rho
-libraries can share one runtime artifact and later share a heap and link
-directly. Today the core provider exists only as a compiler provider-mode
-build made transiently by `rho run`, nothing publishes it, and the generated
-library loader demands `options.core` from every user. Publishing core and
-automatically wiring it inside the generated glue turns a good internal shape
-into a zero-configuration library option, while exposing the integration
-surface for hosts that want to own the runtime.
-
-**Change.**
-- Build and ship the core provider from the toolchain: `@play-rho/runtime`
-  carries `core.wasm` (generated during the package build from the compiler's
-  `coreProvider: true, library: true` shape, versioned with the toolchain),
-  a browser-Node `createCore(options?)` / `loadCore()` API with default WASI
-  shims and injectable `imports`/`write`/`read`/memory options, and the core
-  version pair. The exact `rho.core` import list, memory growth, heap start
-  and type registry stay the ABI's law.
-- Add `rho build --lib --shared` (and `--lib --both`; see below): compile the
-  module in the dynamic shape (importing `rho.core`, static pool at the
-  dynamic window, name section stripped unless `--names`), write the shared
-  wasm/glue/declarations/`abi.json`/`package.json`, and declare the
-  `@play-rho/runtime` dependency and required `core` pair.
-- Generated shared glue acquires a core automatically when `options.core` is
-  omitted: it calls the runtime package's `createCore` for the calling
-  host (Node/browser/worker), validates the version pair, grows memory over
-  the module's static data and raises the shared heap start exactly as the
-  explicit path does. `options.core` remains a fully supported override for a
-  host-managed/additional core; `options.write`/`read`/`imports` pass
-  through. Multiple loads against one core instance keep the existing
-  composition law; independently published libraries default to one core
-  instance/heap per library (the same compiled `core.wasm` bytes may serve
-  several instances). Sharing one heap across independently published binaries
-  is not promised here; build-time links (`[link] separate`, binary deps)
-  keep their own law.
-- Expose the integration surface publicly so a host can own the runtime:
-  runtime exports for core creation/loading and version identity, the core
-  wasm as a package asset, and generated loader entry points that accept a
-  caller-provided core or create a default one. Document the advanced path
-  beside the zero-config one.
-
-**Acceptance.** A shared library built with `--shared`, packed and installed
-in a fresh consumer app, is callable with no `options.core` and no direct
-runtime import by the consumer; the generated glue uses the runtime package
-and reports a clear named mismatch when a foreign core has the wrong
-major/minor. Two shared libraries in one app both call correctly, the core
-wasm bytes are loaded/compiled once through the runtime package, and each
-reports zero live objects after disposal. An explicit `options.core` built by
-`createCore`/provider mode works for both; custom `imports`/`write`/`read`
-reach the core; browser (bundled) and worker legs run. Existing dynamic tests
-(`tools/libpack.test.mjs`, CLI library/link suites) pass with `--shared`; the
-ABI conformance legs and boundary fuzz stay green; security review covers the
-new auto-core/default loader path.
-
 ### 135. `rho init --lib` / `rho new --lib` and the library-author workflow
 
 **Why.** A library author today has to hand-write `rho.toml`, a public module,
