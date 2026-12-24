@@ -1,4 +1,4 @@
-// The type checker, the builtin `dynamic` surface (item 132) — a JavaScript
+// The type checker, the builtin `dynamic` surface — a JavaScript
 // value held opaque. The doors are SYNTHESIZED extern signatures (the same
 // machinery an `extern "ns" class` member rides): each call site's shape
 // mints or reuses one import in the `rho_extern_js` namespace, the section
@@ -26,7 +26,7 @@ function shapeToken(type: RhoType): string {
 }
 
 /**
- * The builtin `dynamic` surface (item 132). One door per SHAPE (a shape two
+ * The builtin `dynamic` surface. One door per SHAPE (a shape two
  * call sites share is one import — the map keys by the method and the
  * argument types' spellings), each a synthesized extern signature in
  * `functions` under its mangled name so the section, the glue and the
