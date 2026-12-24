@@ -50,7 +50,7 @@
       }
     },
     "enum-500k": {
-      "shape": "boxed enum built and matched per iteration (500k) — refusal control: allocEnum is not this landing's shape",
+      "shape": "boxed enum built and matched per iteration (500k) — refusal control: allocEnum is not the pass's shape",
       "refusal_control": true,
       "module_bytes": {
         "base": 3998,

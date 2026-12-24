@@ -486,7 +486,7 @@
    "sites": {
     "hashConsing": {
      "site": "TypeContext (packages/compiler/src/types.ts:1601) interns primitives/named/fn/dyn/closure-layout/cell-layout defs in JS Maps keyed by strings and printed spellings; the emitter's registry interns structural content hashes through a bounded linear scan (module.ts:2051-2060, the 2048-entry region of dynamiccore.ts:70)",
-     "rhoAnswer": "Map[string, T] and Map[Bytes, i32] — structural keys are legal since the keys8 landing (std/fs's own secIndex is Map[Bytes, i32]); measured in the intern leg"
+     "rhoAnswer": "Map[string, T] and Map[Bytes, i32] — structural keys are legal (std/fs's own secIndex is Map[Bytes, i32]); measured in the intern leg"
     },
     "byteAssembly": {
      "site": "ByteWriter (packages/compiler/src/wasm/encoder.ts:91): a doubling Uint8Array with typed-index stores; link.ts's pruneLinkedModule still assembles its output as number[] pushed one byte at a time (the optsurvey's finding 6)",

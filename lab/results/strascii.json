@@ -6,7 +6,7 @@
   },
   "post": {
     "dist": "/tmp/strascii-post/packages/compiler/dist",
-    "commit": "bfecaa51 (the flag's landing)"
+    "commit": "bfecaa51 (the flag's commit)"
   },
   "tip": "/Users/ning/Developer/play-rho/worktrees/strascii/packages/compiler/dist",
   "node": "v26.15.0",

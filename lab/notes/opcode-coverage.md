@@ -84,7 +84,7 @@ carry their exact `i8x16` lane map (the scalar byte op wraps at 8
 bits, and so does `i8x16.add/sub` per lane); the Bytes candidates still
 refuse on the push-built length law, which is the widened pin's stated
 reason. The widened
-ops' remainder (the lane-simd96 landing): the shifts — scalar `<<`/
+ops' remainder: the shifts — scalar `<<`/
 `>>` over i32 windows ride the `i32x4` shifts and over i64 windows
 the `i64x2` shifts, for a constant or a write-once-local count (the
 count is the lane instruction's scalar i32 operand; an i64 count slot
