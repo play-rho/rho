@@ -330,7 +330,10 @@ report's fix note names the `Weak[T]` spelling that breaks a cycle, and
 [wasmtime](https://wasmtime.dev/) on your `PATH`,
 `rho run <file> --wasmtime` runs the same module there as a WASI command, and
 a compiled module runs as it stands — `rho run app.wasm`, including the file
-the playground's Download button hands you. `rho build`, `rho check`, `rho
+the playground's Download button hands you. One rho source builds into every
+artifact path — the npm library, the component and the WASI command, each on
+its own host; the host matrix and the exact commands live in
+[docs/hosts.md](docs/hosts.md). `rho build`, `rho check`, `rho
 fmt`, `rho test`, `rho bench`, `rho doc` and `rho package` follow the same
 shape, all project-aware when a `rho.toml` is present. `rho bench` measures
 `*.bench.rho` files — each one's `main` speaks std/bench's summarize line
@@ -543,7 +546,7 @@ packages/          compiler, cli, std, lsp, playground, vite/esbuild/webpack plu
 lab/               The performance lab: kernels, benchmark runners, committed results
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              The language overview, the charter, the roadmap, the style guide
-docs/              Status, release gates, the error index, the engine matrix
+docs/              Status, release gates, the error index, the engine matrix, the host matrix
 ```
 
 ## Development

@@ -375,14 +375,18 @@ describe("component face: variants, options and results", () => {
       ),
     );
     const some = d.call(core("maybe"), 1, 0, 0) as number;
-    assert.equal(d.view.getUint8(some), 0, "Some is the option's first case");
+    // The canonical option law (the one variant family whose orders
+    // disagree with rho's): the disc spells none=0/some=1, whatever the rho
+    // object numbers its own arms. A wasmtime-class host reads exactly
+    // these numbers off the area.
+    assert.equal(d.view.getUint8(some), 1, "the canonical disc spells some=1");
     const sp = d.view.getInt32(some + 4, true);
     const sl = d.view.getInt32(some + 8, true);
     assert.equal(new TextDecoder().decode(d.bytes(sp, sl)), "yes");
     d.call("cabi_post_return_maybe", some);
 
     const none = d.call(core("maybe"), 0, 0, 0) as number;
-    assert.equal(d.view.getUint8(none), 1, "None is the option's second case");
+    assert.equal(d.view.getUint8(none), 0, "the canonical disc spells none=0");
     d.call("cabi_post_return_maybe", none);
 
     const ok = d.call(core("divide"), 4) as number;

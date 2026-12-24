@@ -111,13 +111,17 @@ export const WIT_KEYWORDS: ReadonlySet<string> = new Set([
  * Returns the empty string when the name cannot spell at all (rho
  * identifiers are ASCII letters, `_` and digits, so anything else — and a
  * name that is only underscores — spells nothing); the caller omits with
- * the kind named.
+ * the kind named. A `-` rides through (with the same collapse and trim
+ * the contract spells): the component face feeds this function the
+ * already-kebab name its own core exports carry (`acme:pkg/api#read-line`
+ * unwraps to `read-line`), so a kebab spelling must be the spelling —
+ * a rho identifier never carries one, so no source-named item changes.
  */
 export function toWitName(name: string): string {
   let out = "";
   for (let i = 0; i < name.length; i++) {
     const ch = name.charAt(i);
-    if (ch === "_") {
+    if (ch === "_" || ch === "-") {
       out += "-";
       continue;
     }
