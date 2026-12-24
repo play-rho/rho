@@ -19,11 +19,22 @@ did not re-open its acquittals.
 Resolution status of the ranked table (updated as each row settles): #2 is
 banked — the per-arm tables share copy-on-write, verified corpus-wide with
 the interleaved record at `lab/results/constprop-cow-corpus.json` (the
-row's cost figures above are stale). #5 is banked — the Pike VM's Scratch
-rides on the Regex, measured at `lab/results/regex-scratch.json`. #6 is
-banked — the link prune assembles through the growable `ByteWriter`, with
-the heap record at `lab/results/link-writer.json`. #4 is tracked by the
-file-level dirty short-circuit work; #1 and #3 remain open.
+row's cost figures above are stale). #3 is banked — the plain-run cache
+routing rides `rhoCachedProjectCompile` with the key's mode law, verified
+with the gap pins and the measurement at `lab/results/run-cache.json`.
+#4 is banked — the file-level dirty short-circuit landed and was audited
+with the rename pin and the quiet-load re-take at `lab/results/incrdirty.json`
+(the row's 2.7x verify-cost premise is retired: the fingerprint phase is
+~15% of the rebuild wall and the phase itself drops ~40x). #5 is banked —
+the Pike VM's Scratch rides on the Regex, measured at
+`lab/results/regex-scratch.json`. #6 is banked — the link prune assembles
+through the growable `ByteWriter`, with the heap record at
+`lab/results/link-writer.json`. #7 is banked — the core type registry
+intern probes by its own hash (`lab/results/registry-hash.json`, hygiene
+class as ranked). #1 is banked — the width-distinct drop tag landed and the
+component boundary's reintroduction plus the missing cap field were cured
+beside it (`lab/results/wide-drop-cure.json`); the boundary-lift buffer
+recycling defect the audit surfaced is tracked on its own.
 
 Prior art cross-checked before ranking: `lab/notes/mem-survey.md`,
 `mem-levers.md`, `escape-analysis.md`, `escape.md`, `stdalg-census.md`,

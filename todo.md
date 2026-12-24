@@ -737,3 +737,26 @@ are follow-ups and do not gate acceptance here.
   dependencies, CLI
   carrying no libraries, and std as an ordinary replaceable package with
   no compiler privilege.
+
+### 140. The vite plugin's standalone-package loader answers the shape it ships
+
+**Why.** A shared package's shipped loader is the callable the plugin's
+dev glue mirrors, but a standalone package's shipped surface is the
+module object with direct named exports — so on bare-specifier imports
+of a standalone package, dev (which externalizes and serves the shipped
+loader) and the plugin's build/dev glue can answer different shapes for
+the same import. The suite pins each flavor only on the routes where
+they agree, and the plugin's header claims it "matches the .d.ts the
+lib build shipped", which does not hold for the standalone shape.
+
+**Change.** The plugin's bare-specifier story for a standalone package
+serves the module-object shape the package ships — the same surface a
+plain Node import answers — across dev and build, and the header's
+promise is stated per flavor (shared: the callable loader; standalone:
+the module object). The suite pins both flavors on the routes where a
+bare import actually answers, including the externalized dev leg.
+
+**Acceptance.** A standalone package imported by bare specifier answers
+the module object with direct named exports in dev and build alike, the
+shared flavor keeps its callable loader on every route, and the
+plugin's header states the per-flavor promise the suite pins.

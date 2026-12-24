@@ -583,7 +583,7 @@ export interface EmitOptions {
    * ceilings one `const NAME: T = comptime f(args);` evaluation may spend —
    * `maxSteps` over the evaluator's statement/expression steps and
    * `maxDepth` over its call frames. The checker enforces them where the
-   * evaluation runs; exceeding either refuses with E0239 naming the budget
+   * evaluation runs; exceeding either refuses with E0240 naming the budget
    * and the raise. Absent: the defaults the checker states (4,000,000
    * steps, 128 frames) — the std range tables build well inside them.
    */

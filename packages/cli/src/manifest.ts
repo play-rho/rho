@@ -215,7 +215,7 @@ export interface BuildConfig {
    * The comptime evaluation's budgets, spelled as the `[build.comptime]`
    * table: `max-steps` caps the evaluator steps one
    * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
-   * its call frames — exceeding either is the compile error E0239 naming
+   * its call frames — exceeding either is the compile error E0240 naming
    * the budget and the raise. Absent: the compiler's defaults apply
    * (4,000,000 steps, 128 frames).
    */
@@ -1318,7 +1318,7 @@ function parseBuildTable(
     } else if (key === "comptime") {
       // The comptime evaluation budgets: a table of `max-steps` and
       // `max-depth` integers (the ceilings one `comptime f(args)` constant
-      // evaluation may spend; E0239 names the budget when one is exceeded).
+      // evaluation may spend; E0240 names the budget when one is exceeded).
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new ManifestError(
           `${disp(filePath)}: 'comptime' must be a table ([build.comptime] with max-steps and max-depth), found ${typeName(value)}`,

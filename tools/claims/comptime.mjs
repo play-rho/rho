@@ -79,14 +79,14 @@ fn main() -> i32 {
 }
 `, "", -2147483486],
 
-  // Depth inside the default ceiling evaluates: a 160-frame chain sits
-  // under the 256-frame budget and answers exactly. (Deliberately not
-  // nearer the ceiling: the evaluator's host recursion runs a few JS
-  // frames per rho frame, so a chain that crowds 256 can exhaust the
-  // engine's stack before the budget check fires — a cold process
-  // compiling a 230-frame chain throws instead of refusing by name — and
-  // the named refusal's own step-budget half is comptime/refusals'
-  // budget case.)
+  // Depth inside the default ceiling evaluates: a 96-frame chain sits
+  // under the 128-frame budget and answers exactly. (Deliberately not
+  // nearer the ceiling: the evaluator's host recursion runs ten JS
+  // frames per rho frame, so a chain that crowds the budget can exhaust
+  // the engine's stack before the budget check fires — the budget sits
+  // at 128 with that measured margin, and a chain that outgrows the
+  // host anyway refuses by name through the drain's guard. The named
+  // refusal's own step-budget half is comptime/refusals' budget case.)
   ["comptime/depth-under-budget", `fn count(n: i32) -> i32 {
   if n == 0 {
     0
@@ -94,11 +94,11 @@ fn main() -> i32 {
     count(n - 1) + 1
   }
 }
-const DEEP: i32 = comptime count(160);
+const DEEP: i32 = comptime count(96);
 fn main() -> i32 {
   return DEEP;
 }
-`, "", 160],
+`, "", 96],
 
   // The constant-expression family's operator half: a shift-and-or
   // composition over a three-constant dependency chain folds to the
