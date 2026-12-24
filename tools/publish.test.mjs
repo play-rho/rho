@@ -84,7 +84,7 @@ describe("publish gate", () => {
   it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "prettier-plugin-rho", "register", "runtime", "std", "vite-plugin", "webpack-plugin"],
+      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "prettier-plugin-rho", "register", "resolver", "runtime", "std", "vite-plugin", "webpack-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -163,14 +163,15 @@ describe("publish gate", () => {
         // The library packages build their tests into dist/test as well, so
         // they ship dist/src; the CLI and the vite plugin build src only; std
         // ships its .rho sources itself — that is the package's payload.
-        // The bundler/loader integrations build src only, like the CLI.
+        // The bundler/loader integrations build src only, like the CLI and
+        // the resolver.
         // The payload law: the tool packages ship their build output; the
         // std package ships its units at the package root (the npm layout
         // law); the CLI ships the units AND the @rho-libs packages its
         // builtin dependencies resolve to; a library package ships its
         // modules at its root.
         const distRoot =
-          pkg === "cli" || pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
+          pkg === "cli" || pkg === "runtime" || pkg === "resolver" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? "package/dist/"
             : pkg === "std" || pkg.startsWith("rho-libs/")
               ? "package/"
@@ -305,13 +306,11 @@ describe("publish gate", () => {
 
       if (pkg === "cli") {
         it("installs into an isolated prefix and serves the shipped std", () => {
-          // The compiler tarball joins the install: the CLI's dependency must
-          // resolve locally, since nothing is published yet.
-          // The compiler and runtime tarballs join the install: the CLI's
-          // dependencies must resolve locally, since nothing is published
-          // yet — and the generated glue imports @play-rho/runtime, so a
-          // consumer install has to carry it too.
-          for (const dep of ["compiler", "runtime"]) {
+          // The compiler, runtime and resolver tarballs join the install: the
+          // CLI's dependencies must resolve locally, since nothing is
+          // published yet — and the generated glue imports @play-rho/runtime,
+          // so a consumer install has to carry it too.
+          for (const dep of ["compiler", "runtime", "resolver"]) {
             const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
               cwd: join(ROOT, "packages", dep),
               encoding: "utf8",
@@ -325,7 +324,7 @@ describe("publish gate", () => {
           const tarballs = readdirSync(work)
             .filter((f) => f.endsWith(".tgz"))
             .map((f) => join(work, f));
-          assert.equal(tarballs.length, 3, "expected the compiler, runtime and cli tarballs");
+          assert.equal(tarballs.length, 4, "expected the compiler, runtime, resolver and cli tarballs");
           const installed = spawnSync(
             "npm",
             [

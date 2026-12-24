@@ -1426,6 +1426,27 @@
    }
   },
   {
+   "record": "wide-drop-cure.json",
+   "kind": "absolute",
+   "harness": "lab/optsurvey-wide-drop.mjs",
+   "note": "the wide-array drop strand's cure record (lane widedrop): the same probe run on the fixed walk (cdf861d4e states each buffer at the width its header tag names), so the f64 churn holds the page counter flat (0 pages grown) beside the flat i32 twin and live_objects 0 both sides; paired with wide-drop-strand.json's pre-fix proof \u2014 the retake is the probe itself, re-verifying the disposal walk after any change",
+   "retake": {
+    "command": [
+     "node",
+     "lab/optsurvey-wide-drop.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/wide-drop-cure.json",
+    "headlines": [
+     "wide.pagesGrown",
+     "word.pagesGrown",
+     "wide.liveObjects"
+    ]
+   }
+  },
+  {
    "record": "platform-scenarios.json",
    "kind": "absolute",
    "harness": "lab/platform-scenarios.mjs",
@@ -1622,20 +1643,32 @@
    "record": "run-cache.json",
    "kind": "absolute",
    "harness": "lab/run-cache-ab.mjs",
-   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record; the retake is the driver itself, run on any window",
+   "note": "the run cache (optsurvey-2026-12-24 finding 3, landed at 94872c200, verified and pinned by lane runcache): a plain rho run answers its compile from .rho-cache/ — the interleaved A/B times the same binary over the real showcase fixture showcase/mathpaper/main.rho, before = --no-cache (the pre-cache compile-fresh-every-run work shape), cold = the miss plus entry write, warm = the hit; the hit evidence is deterministic, each warm leg naming served on the verbose channel and every leg's stdout hashing identically, so the ratio (warm/before median 0.42 at the recorded load ~2.5; the compile itself 441 ms -> 2 ms on the CLI's own verbose clock) is the only wall claim and the load caveat rides the record",
+   "reason": "the record's wall arrays sit under the wall_ms / wall_medians / cli_verbose_ms tables whose leaves the coverage law's timing-key test does not count, so no retake row may ride it; the refresh is the driver itself, run on any window: `node lab/run-cache-ab.mjs` (it rewrites the record beside its shape's own evidence lines)"
+  },
+  {
+   "record": "incrdirty.json",
+   "kind": "absolute",
+   "harness": "lab/incremental-dirty.mjs",
+   "engines": "rho on V8 (the watch-path incremental recompile over a generated 2000-file, 10-funcs-per-file project, 22002 functions lowered cold)",
    "retake": {
     "command": [
      "node",
-     "lab/run-cache-ab.mjs"
+     "lab/incremental-dirty.mjs",
+     "--out",
+     "{out}"
     ],
     "cwd": "repo",
-    "out": "results/walls-retake/run-cache.json",
+    "out": "results/walls-retake/incrdirty.json",
     "headlines": [
-     "ratios.warm_over_before_median",
-     "evidence.warm_legs_naming_a_hit",
-     "evidence.stdout_identical_across_all_legs"
+     "fingerprintPhase.cold.ms",
+     "fingerprintPhase.dirtyOn.ms",
+     "wallMs.dirtyOn",
+     "wallMs.noEditTick",
+     "wallMs.fullRecompile"
     ]
-   }
+   },
+   "note": "the watch path's fingerprint-driven dirty set (lane incrdirty): one leaf edit in a 2000-file project re-lowers 3 functions byte-identical to the full recompile and the no-edit tick computes 0 fingerprints (22002 -> 12 -> 0); the committed walls are LOADED-MACHINE floors (the record's load note says so, loadavg ~2 sampled either side of every leg) \u2014 the fingerprint phase's own share and the between-legs ratios are the load-fair readings and the regression gate over the layer lives in the compiler's suite (test/incremental.test.ts, load-immune); the retake is the driver itself on a quiet window"
   }
  ]
 }

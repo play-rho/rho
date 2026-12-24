@@ -21,6 +21,7 @@
 export const PUBLIC = [
   "compiler",
   "runtime",
+  "resolver",
   "cli",
   "std",
   "lsp",

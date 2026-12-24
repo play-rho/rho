@@ -110,7 +110,7 @@ const GATES = [
   },
   {
     id: "pack",
-    title: "the eleven public packages pack and audit clean; a tarball install serves the shipped std",
+    title: "the twelve public packages pack and audit clean; a tarball install serves the shipped std",
     cmd: "node --test tools/publish.test.mjs",
     slow: true,
     record: false,

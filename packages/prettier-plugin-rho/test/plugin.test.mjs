@@ -37,7 +37,9 @@
  *   stacked, between items — parity, fixpoint, survival every time;
  * - the extern host surfaces: the extern class's member kinds (the
  *   constructor, a static, the methods, the accessor pair) and the bare
- *   extern type, plus the refusal a comment inside a class body meets.
+ *   extern type; a comment between the members places like any member
+ *   list's, while a comment the body walk has no slot for (inside a
+ *   member's parameter list) is refused and the input rides back.
  */
 
 import { describe, it } from "node:test";
@@ -339,7 +341,7 @@ describe("the extern host surfaces through the plugin", () => {
     assert.equal(await format(externCanonical), externCanonical, "the canonical form is its own fixpoint");
   });
 
-  it("a comment inside an extern class body is refused — the input rides back", async () => {
+  it("a comment between the members places; an interior comment is refused — the input rides back", async () => {
     const commented = [
       'extern "rho_demo" class Window {',
       "  // the constructor",
@@ -347,10 +349,20 @@ describe("the extern host surfaces through the plugin", () => {
       "}",
       "",
     ].join("\n");
-    const result = formatResult(commented);
-    assert.equal(result.diagnostics.length, 0, "the program parses");
-    assert.ok(result.unplacedComments > 0, "the formatter cannot place a comment between the members");
-    assert.equal(result.text, commented, "the formatter answers the source untouched");
-    assert.equal(await format(commented), commented, "the plugin answers the same bytes");
+    const placed = formatResult(commented);
+    assert.equal(placed.diagnostics.length, 0, "the program parses");
+    assert.equal(placed.unplacedComments, 0, "the body walk places the member's lead comment");
+    assert.equal(placed.text, commented, "the shape above is already canonical");
+    assert.equal(await format(commented), placed.text, "the plugin answers the same bytes");
+    // The characterized refusal: inside a member's parameter list no unit
+    // offers the comment a line, so the never-lose-a-comment law leaves the
+    // file byte-exact with the count (the same verdict every other
+    // declaration header's interior comment gets).
+    const interior = 'extern "rho_demo" class Window {\n  new(width /* c */: i32);\n}\n';
+    const refused = formatResult(interior);
+    assert.equal(refused.diagnostics.length, 0, "the program parses");
+    assert.ok(refused.unplacedComments > 0, "the formatter cannot place the interior comment");
+    assert.equal(refused.text, interior, "the formatter answers the source untouched");
+    assert.equal(await format(interior), interior, "the plugin answers the same bytes");
   });
 });

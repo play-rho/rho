@@ -38,7 +38,7 @@ function compilerVersion() {
 }
 
 /** Every manifest locked to the compiler's VERSION — the set the release workflow's verify step re-checks against the tag. */
-const PACKAGES = ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", "site", "realhw"];
+const PACKAGES = ["compiler", "runtime", "core", "resolver", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", "site", "realhw"];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));

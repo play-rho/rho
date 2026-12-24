@@ -28,6 +28,17 @@ registry disagree, so the page cannot drift from the probes.
 - `interp/braces`
 - `interp/struct-literal`
 - `interp/format-specs`
+- `interp/spec-alignments`
+- `interp/spec-grouping`
+- `interp/spec-radix-prefix`
+- `interp/spec-scientific`
+- `interp/spec-dynamic-width`
+- `interp/spec-bool-char-width`
+- `interp/spec-unknown-letter-reject`
+- `interp/spec-empty-reject`
+- `interp/spec-radix-f64-reject`
+- `interp/spec-plus-bool-reject`
+- `interp/spec-dynwidth-not-i32-reject`
 
 ## string
 
@@ -175,6 +186,7 @@ registry disagree, so the page cannot drift from the probes.
 - `const/not-callable-reject`
 - `const/annotation-mismatch-reject`
 - `const/module-import`
+- `const/constant-expression-operators`
 
 ## escape
 
@@ -330,6 +342,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `tco/count-1e6`
 - `tco/match-heap-param`
+- `tco/mutual-pingpong`
+- `tco/qualified-arms`
 
 ## keys
 
@@ -454,6 +468,9 @@ registry disagree, so the page cannot drift from the probes.
 - `defer/per-iteration`
 - `defer/trap-still-traps`
 - `defer/eval-at-defer`
+- `defer/let-stmt-reject`
+- `defer/default-args-reject`
+- `defer/shadow-assign-reject`
 - `defer/use-before-assign`
 - `defer/if-join-unassigned`
 - `defer/while-body-never-counts`
@@ -766,6 +783,8 @@ registry disagree, so the page cannot drift from the probes.
 ## threads
 
 - `threads/futex-patterns`
+- `threads/atomic-width-matrix`
+- `threads/cas-claims-once`
 
 ## font
 
@@ -1374,3 +1393,14 @@ registry disagree, so the page cannot drift from the probes.
 - `lib/shared-values-roundtrip`
 - `lib/shared-foreign-core-refused`
 - `lib/shared-two-libs-one-app`
+
+## comptime
+
+- `comptime/recursion`
+- `comptime/struct-payloads`
+- `comptime/wraps-like-runtime`
+- `comptime/depth-under-budget`
+
+## tailcall
+
+- `tailcall/tier-disqualified-cycle`
