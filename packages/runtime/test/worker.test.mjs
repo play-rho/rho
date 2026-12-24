@@ -6,7 +6,11 @@
  * needs, names a missing load entry and a failed load, and ignores a
  * non-call message; `spawnRhoGlueWorker` refuses a threads module by name
  * BEFORE the embedding check, and names the browser floor on a host without
- * one. The happy path and the trap rendering ride the generated glue in the
+ * one. The spawn's own failure paths — a worker script that errors at top
+ * level, an abnormal death on a worker that is already up — run through the
+ * embedding double (spawn-double.mjs), the same install pattern the site's
+ * runner suite uses, so the spawn's onerror dispatch executes on this host
+ * too. The happy path and the trap rendering ride the generated glue in the
  * cli's web-worker suite; this file pins the machinery's own laws.
  */
 
@@ -18,6 +22,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compile } from "@play-rho/compiler";
 import { rhoGlueWorkerBody, spawnRhoGlueWorker } from "../dist/index.js";
+import { bounded, installWorkerDouble } from "./spawn-double.mjs";
 
 // The fixture glues: tiny real modules in a scratch directory, imported by
 // URL exactly as the worker would import the real glue at `import.meta.url`.
@@ -25,6 +30,7 @@ const FIXTURE_DIR = mkdtempSync(join(tmpdir(), "rho-runtime-worker-"));
 const GOOD_URL = pathToFileURL(join(FIXTURE_DIR, "good-glue.mjs")).href;
 const FAILING_URL = pathToFileURL(join(FIXTURE_DIR, "failing-glue.mjs")).href;
 const EMPTY_URL = pathToFileURL(join(FIXTURE_DIR, "empty-glue.mjs")).href;
+const HANG_URL = pathToFileURL(join(FIXTURE_DIR, "hang-glue.mjs")).href;
 writeFileSync(
   join(FIXTURE_DIR, "good-glue.mjs"),
   [
@@ -53,6 +59,19 @@ writeFileSync(
   "export async function loadFailing() { throw new Error('the instance could not come up'); }\n",
 );
 writeFileSync(join(FIXTURE_DIR, "empty-glue.mjs"), "export const notAFunction = 3;\n");
+writeFileSync(
+  join(FIXTURE_DIR, "hang-glue.mjs"),
+  [
+    "export async function loadHang(module, options) {",
+    "  void module; void options;",
+    "  return {",
+    "    echo: (x) => x,",
+    "    hang: () => new Promise(() => {}),",
+    "  };",
+    "}",
+    "",
+  ].join("\n"),
+);
 process.on("exit", () => rmSync(FIXTURE_DIR, { recursive: true, force: true }));
 
 /** Run the body against a fixture glue and collect everything it posts. */
@@ -166,6 +185,111 @@ fn main() -> i32 { 0 }
       // This host CAN spawn (a browser leg pins that); the handle's call
       // and terminate laws ride the cli's web-worker suite.
       assert.ok(true, "this host embeds workers");
+    }
+  });
+});
+
+describe("spawnRhoGlueWorker: the worker script's own failure and the post-ready death", () => {
+  it("a script that errors at top level rejects the call promise exactly once, with the runner's named error", async () => {
+    const env = installWorkerDouble({ provideSelf: false });
+    try {
+      const plain = compile("pub fn one() -> i32 { 1 }");
+      assert.equal(plain.ok, true);
+      const module = new WebAssembly.Module(plain.wasm);
+      const handle = spawnRhoGlueWorker(GOOD_URL, { loadName: "loadGood", module });
+      const worker = env.spawned[0];
+      assert.equal(worker.type, "module", "the runner spawns a module worker");
+      assert.match(
+        worker.source ?? "",
+        /let MOD/,
+        "the spawn's script crossed a real Blob, its source captured at the object URL",
+      );
+      // Two engine errors on the same worker: the boot-time script failure,
+      // then a second error event. The rejection must carry the first and
+      // stay single.
+      worker.boot();
+      worker.crash(new Error("a second engine error"));
+      const rejections = [];
+      const pending = handle.call("echo", []);
+      pending.catch((err) => rejections.push(err));
+      await bounded(pending.catch(() => {}), 2000, "the failed spawn's call promise");
+      assert.equal(rejections.length, 1, "exactly one rejection despite both engine errors");
+      assert.equal(rejections[0].message, "spawnRhoGlueWorker: the worker script itself errored");
+      handle.terminate();
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("a ready worker answers a call through the spawned script — the double runs the real worker source", async () => {
+    const env = installWorkerDouble({ provideSelf: true });
+    try {
+      const plain = compile("pub fn one() -> i32 { 1 }");
+      assert.equal(plain.ok, true);
+      const module = new WebAssembly.Module(plain.wasm);
+      const handle = spawnRhoGlueWorker(GOOD_URL, { loadName: "loadGood", module });
+      const worker = env.spawned[0];
+      worker.boot();
+      assert.equal(await bounded(handle.call("echo", ["warm"])), "warm", "the call round-trips through the real script");
+      assert.deepEqual(worker.outbound[0], { kind: "ready" }, "the script's own ready post crossed to the main side");
+      assert.deepEqual(
+        worker.outbound[1],
+        { kind: "result", id: 0, ok: true, value: "warm" },
+        "the result crossed back through the worker's postMessage",
+      );
+      handle.terminate();
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("an abnormal death after ready never settles a pending call — terminate() is the only escape (a found gap, pinned as-is)", async () => {
+    const env = installWorkerDouble({ provideSelf: true });
+    try {
+      const plain = compile("pub fn one() -> i32 { 1 }");
+      assert.equal(plain.ok, true);
+      const module = new WebAssembly.Module(plain.wasm);
+      const handle = spawnRhoGlueWorker(HANG_URL, { loadName: "loadHang", module });
+      const worker = env.spawned[0];
+      worker.boot();
+      assert.equal(await bounded(handle.call("echo", ["warm"])), "warm", "the worker is genuinely up before the death");
+      // A call whose answer never comes: the in-flight entry whose fate the
+      // death must decide.
+      const pending = handle.call("hang", []);
+      let settled = false;
+      pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(worker.inbound.some((m) => m.kind === "call" && m.name === "hang"), "the pending call reached the worker");
+      // The abnormal death, after ready: the pool's twin settles its
+      // worker's entry here, this runner's onerror only ever touches the
+      // readiness rejection. Pinned AS-FOUND (an unsettled Promise is a
+      // caller hang); if the runner ever grows a death sweep, this pin
+      // flips with it.
+      worker.crash(new Error("the worker thread died abnormally"));
+      const outcome = await Promise.race([
+        pending.then(() => "settled", () => "settled"),
+        new Promise((resolve) => setTimeout(() => resolve("still pending"), 150)),
+      ]);
+      assert.equal(outcome, "still pending", "the death alone leaves the in-flight call unsettled");
+      assert.equal(settled, false);
+      // terminate() is the only escape: its sweep rejects the entry, naming
+      // the termination — the death itself never did.
+      handle.terminate();
+      await bounded(
+        assert.rejects(pending, /spawnRhoGlueWorker: the worker was terminated before this call finished/),
+        2000,
+        "the termination rejection",
+      );
+      assert.equal(settled, true, "the termination, not the death, settled the entry");
+    } finally {
+      env.restore();
     }
   });
 });
