@@ -24,6 +24,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRIVATE, PUBLIC } from "./public-packages.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -64,12 +65,6 @@ fn main() -> i32 {
   }
 }
 `;
-
-/** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "runtime", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "prettier-plugin-rho"];
-
-/** packages that must never ship to the npm registry. */
-const PRIVATE = ["site", "vscode", "realhw"];
 
 /** compiler version from its leaf module's source — every package's version must match. */
 function compilerVersion() {
