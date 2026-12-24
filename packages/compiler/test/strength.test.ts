@@ -22,7 +22,6 @@ import type { IrModule } from "../src/ir.js";
 import {
   churnReading,
   skipOnLoadedMachine,
-  skipOnReloadedMachine,
   skipOnSaturatedMachine,
   skipWallPin,
   revalidateWallPin,
@@ -377,10 +376,17 @@ describe("strength: the pass scales", () => {
     const ms = timedPassMs(PIN_LOOPS);
     if (revalidateWallPin(t, passProbe, probe.min, [ms])) return;
     if (ms < CEILING_MS) return;
-    // One re-measure on the re-validated clock (a fresh IR again — the pass
-    // mutates its input), then the bound throws only if the breach survives.
+    // One re-measure round (a fresh IR again — the pass mutates its input),
+    // and the round's assert lands only on a clock re-validated quiet: the
+    // gate's verdicts are stale again by the time the second round finishes,
+    // so the same four signals are re-read over both rounds' readings — the
+    // saturation bar (the boundary between skip and assert sits on a
+    // 1-minute average that lags a ramping burst), the calibration kernel,
+    // the readings' own spread, and the probe's gate-time floor. A breach
+    // that survives a re-validated quiet re-measure is the regression; one
+    // that does not is the load's, and the skip says so.
     const again = timedPassMs(PIN_LOOPS);
-    if (skipOnReloadedMachine(t)) return;
+    if (revalidateWallPin(t, passProbe, probe.min, [ms, again])) return;
     const finalMs = Math.min(ms, again);
     assert.ok(
       finalMs < CEILING_MS,
