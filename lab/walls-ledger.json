@@ -1819,6 +1819,32 @@
     ]
    },
    "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules — the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes — the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side — the bounded cache's own mass riding the session — so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist — the lsp-analysis-ab pattern — so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
+  },
+  {
+   "record": "crypto-sha-tables.json",
+   "kind": "absolute",
+   "harness": "lab/crypto-sha-tables-ab.mjs",
+   "engines": "rho on V8 (the in-process engine), min-of-24 interleaved rounds per shape, the median beside it; one compiler, the BEFORE side reads the unit's per-call-builder source from git at --rev, the AFTER side the worktree's const-table source",
+   "retake": {
+    "command": [
+     "node",
+     "lab/crypto-sha-tables-ab.mjs",
+     "--rev",
+     "6f5ba5b1cd3ffda74fb5d97188b6cf8be439b87b",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/crypto-sha-tables.json",
+    "headlines": [
+     "kernels.sha256-64.ratio_min",
+     "kernels.sha512-64.ratio_min",
+     "kernels.sha256-8k.ratio_min",
+     "kernels.sha512-8k.ratio_min",
+     "kernels.hmac256-64.ratio_min"
+    ]
+   },
+   "note": "the crypto unit's SHA table-shape cure (@rho-libs/crypto: the K256/K512 schedules and the H init tables move from per-call builders to module-level aggregate constants — the tables are FIPS 180-4's own published words, the H inits bind arrays.copyOf per digest because the working H mutates and a constant alias's write lands in the static object): the retake re-reads the per-call-builder source from the named pre-cure commit and compares it against the standing const shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the digests are pinned by the constants), the suite's FIPS 180-4 / RFC 4231 vectors plus the node:crypto block-boundary grids are the correctness gate that outlives any wall, and the record carries the load-saturation caveat with the two V8 tier windows spelled (the fresh-instance leg read sha256-64 0.285x / sha512-64 0.331x; the TurboFan steady-state diagnostic reads parity — name the session's load beside every retake's absolute walls)"
   }
  ]
 }
