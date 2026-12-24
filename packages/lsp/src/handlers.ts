@@ -824,6 +824,22 @@ function readProjectFile(
 
 const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
 
+/** Where a path stands right now for the worker universe: the disk text the
+ * mtime-keyed cache holds (a hit re-reads nothing), or a validated absence. */
+function projectFileEntryFor(path: string): UniverseFile {
+  const read = readProjectFile(path);
+  return read !== undefined ? { kind: "disk", text: read.text, mtimeMs: read.mtimeMs } : { kind: "absent" };
+}
+
+/**
+ * The worker universe mirror's session cap — the same bound every session
+ * cache here carries (the project file text cache, the directory listings,
+ * the analysis memo, the parsed-module supply): a big session evicts by
+ * insertion order instead of growing without one, and an evicted path
+ * returns through a `need` round if a walk asks for it again.
+ */
+const WORKER_UNIVERSE_CAPACITY = 256;
+
 /**
  * The sibling unit names a directory module's enumeration reads: the `.rho`
  * files beside a `mod.rho` entry, the entry itself and the `*.test.rho`
@@ -929,6 +945,20 @@ function snapshotEntryFor(
     return text !== undefined ? { bufferText: text } : { absent: true };
   }
   return { absent: true };
+}
+
+/**
+ * Whether the worker's mirror entry for a path is still the entry current
+ * reality produces: same kind, same mtime for a disk read, same text for an
+ * open buffer (the usual case is reference equality — both hold the cache's
+ * or the live layer's own string). An absent mirror entry never matches, so
+ * a path the thread has not seen posts.
+ */
+function sameUniverseEntry(mirror: UniverseFile | undefined, current: UniverseFile): boolean {
+  if (mirror === undefined || mirror.kind !== current.kind) return false;
+  if (current.kind === "absent") return true;
+  if (current.kind === "disk") return mirror.kind === "disk" && mirror.mtimeMs === current.mtimeMs;
+  return mirror.kind === "buffer" && mirror.text === current.text;
 }
 
 /**
@@ -1338,6 +1368,15 @@ export class LspServer {
   /** Jobs waiting for a free worker, in dispatch order. */
   private readonly jobQueue: AnalysisJobHandle[] = [];
   private workerRunning = false;
+  /**
+   * Worker mode: the server's mirror of the universe the worker thread
+   * holds across its jobs — one entry per posted file text. Each dispatch
+   * posts only the delta against this mirror (moved buffers, revalidated
+   * disk files, need-round fills) plus the paths to forget, so a keystroke
+   * never re-clones a whole project's text across the boundary. The mirror
+   * resets whenever the thread does: a fresh worker holds nothing.
+   */
+  private readonly workerUniverse = new Map<string, UniverseFile>();
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
@@ -2405,6 +2444,51 @@ export class LspServer {
     if (!job.dirs.has(rootDir)) job.dirs.set(rootDir, cachedDirListing(rootDir));
   }
 
+  /**
+   * The universe delta a dispatch posts. The live set — every path an open
+   * document's last check served (the closure the walk may read again) plus
+   * the job's own seeds — is revalidated against current reality (the open
+   * buffers' overlay first, then the disk by mtime) and diffed against the
+   * mirror of what the worker thread already holds: an unchanged entry
+   * posts nothing, a moved one posts once, and an entry no live document
+   * serves anymore posts as a drop, so the thread's map is always exactly
+   * the set this server revalidated. The mirror obeys the session cap the
+   * other caches carry (eviction by insertion order; the evicted path
+   * returns through a `need` round if a walk asks for it again).
+   */
+  private universeDelta(job: AnalysisJobHandle): { updates: Map<string, UniverseFile>; drops: string[] } {
+    const updates = new Map<string, UniverseFile>();
+    const drops: string[] = [];
+    const live = new Set<string>(job.universe.keys());
+    for (const memo of this.analysisMemo.values()) {
+      for (const path of memo.snapshot.keys()) live.add(path);
+    }
+    for (const path of [...this.workerUniverse.keys()]) {
+      if (!live.has(path)) {
+        this.workerUniverse.delete(path);
+        drops.push(path);
+      }
+    }
+    const overlayRead = this.overlayReader();
+    for (const path of live) {
+      const overlay = overlayRead(path);
+      const entry: UniverseFile =
+        overlay !== undefined
+          ? { kind: "buffer", text: overlay }
+          : projectFileEntryFor(path);
+      if (sameUniverseEntry(this.workerUniverse.get(path), entry)) continue;
+      this.workerUniverse.set(path, entry);
+      updates.set(path, entry);
+    }
+    while (this.workerUniverse.size > WORKER_UNIVERSE_CAPACITY) {
+      const oldest = this.workerUniverse.keys().next();
+      if (oldest.done) break;
+      this.workerUniverse.delete(oldest.value);
+      drops.push(oldest.value);
+    }
+    return { updates, drops };
+  }
+
   /** Fill the paths a worker round reported missing: the overlay answers
    * open buffers, the disk cache answers files, and each filled file's
    * directory joins with its `.rho` siblings — rho imports are
@@ -2472,6 +2556,7 @@ export class LspServer {
     }
     const { worker, cells } = this.ensureWorker();
     this.buildUniverse(job);
+    const delta = this.universeDelta(job);
     const seq = this.workerThread!.nextSeq++;
     job.seq = seq;
     job.started = true;
@@ -2485,7 +2570,7 @@ export class LspServer {
       Atomics.store(cells, CELL_HOLD, seq);
       this.holdRequestedFor = undefined;
     }
-    worker.postMessage({ type: "run", seq, spec: job.spec, files: job.universe, dirs: job.dirs });
+    worker.postMessage({ type: "run", seq, spec: job.spec, updates: delta.updates, drops: delta.drops, dirs: job.dirs });
     this.armJobTimeout(job);
   }
 
@@ -2535,6 +2620,7 @@ export class LspServer {
     // different (undefined) thread and stays quiet.
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     void worker.worker.terminate();
     this.sendNotification("window/logMessage", {
@@ -2590,6 +2676,7 @@ export class LspServer {
         }
         this.fillUniverse(needJob, msg.files, msg.dirs);
         const { worker, cells } = this.ensureWorker();
+        const delta = this.universeDelta(needJob);
         const seq = this.workerThread!.nextSeq++;
         needJob.seq = seq;
         needJob.attempts += 1;
@@ -2599,7 +2686,8 @@ export class LspServer {
           type: "run",
           seq,
           spec: needJob.spec,
-          files: needJob.universe,
+          updates: delta.updates,
+          drops: delta.drops,
           dirs: needJob.dirs,
         });
         this.armJobTimeout(needJob);
@@ -2699,6 +2787,7 @@ export class LspServer {
     } satisfies LogMessageParams);
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     const affected = [...this.jobQueue, ...this.jobs.values()];
     this.jobQueue.length = 0;
@@ -2771,6 +2860,7 @@ export class LspServer {
     const { worker } = this.workerThread;
     this.workerThread = undefined;
     this.workerJobs.clear();
+    this.workerUniverse.clear();
     this.workerRunning = false;
     this.jobQueue.length = 0;
     for (const job of this.jobs.values()) {
