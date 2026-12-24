@@ -161,28 +161,35 @@ fn main() -> i32 {
 
 ## Calling it from JavaScript or TypeScript
 
-Install the tarball in a fresh directory and import the package:
+Install the tarball in a fresh directory and import the package. The
+standalone default answers the module object itself: the import
+initializes the module once, the object rides the default export, and one
+direct named export per exported member sits beside it — each binding the
+same validated method the module object carries:
 
 ```js
-import { loadSample } from "sample";
+import sample, { twice } from "sample";
 
-const lib = await loadSample();
-console.log(lib.twice(21)); // 42
-console.log(lib.greet("JS")); // hello, JS!
+console.log(sample.twice(21)); // 42 — the import's own instance
+console.log(sample.greet("JS")); // hello, JS!
 ```
 
-`load<Name>` (and the default export, `load<Name>FromUrl`) return the
-module object — one validated method per wasm export — and carry the
-host-managed overrides (`write`, `read`, `imports`) a caller may need;
-the declarations name each one. TypeScript consumes the generated
-`<name>.d.ts` directly:
+The named `load<Name>` stays beside them: a call with no options returns a
+fresh validated instance of the module — one validated method per wasm
+export — and its options carry the host-managed overrides (`write`,
+`read`, `imports`) a caller may need; the declarations name each one. A
+package built `rho build --lib --shared` keeps the callable loader
+instead — `options.core` optional, a load without one acquiring the
+default core through `@play-rho/runtime` — with `load<Name>FromUrl` as
+its default export. TypeScript consumes the generated `<name>.d.ts`
+directly:
 
 ```ts
-import { loadSample, type SampleRhoModule } from "sample";
+import sample, { loadSample, type SampleRhoModule } from "sample";
 
-const lib: SampleRhoModule = await loadSample();
-const n: number = lib.twice(21);
-const s: string = lib.greet("TS");
+const n: number = sample.twice(21);
+const s: string = sample.greet("TS");
+const lib: SampleRhoModule = await loadSample(); // a fresh instance
 ```
 
 A mis-typed call is refused by `tsc` before any wasm runs, and a program
