@@ -308,7 +308,7 @@ describe("the handle face: the raw declarations stay clean", () => {
       "}",
       "fn main() -> i32 { 0 }",
     ].join("\n"));
-    const dts = generateDeclarations(r);
+    const dts = generateDeclarations(r, { moduleName: "demo" });
     assert.ok(dts !== undefined);
     assert.doesNotMatch(dts.text, /Decoder\.scale/, "the dotted rows never join the top-level walk");
     assert.doesNotMatch(dts.text, /\brho_\w+\(/, "the doors never declare");

@@ -192,10 +192,10 @@ export type { BrowserslistSource, SimdDecision, FeatureDecision } from "@play-rh
  */
 export function generateModuleDeclarations(
   wasm: Uint8Array,
-  opts?: { moduleName?: string; generator?: string; asyncMain?: boolean },
+  opts: { moduleName: string; generator?: string; asyncMain?: boolean },
 ): string | undefined {
   return generateModuleDeclarationsShared(wasm, {
-    ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
+    moduleName: opts.moduleName,
     ...(opts?.asyncMain === true ? { asyncMain: true } : {}),
     generator: opts?.generator ?? "@play-rho/vite-plugin",
     // The lazy runtime's shape: the wasm loads on the first

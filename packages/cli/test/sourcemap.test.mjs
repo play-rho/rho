@@ -153,7 +153,7 @@ describe("rho build --sourcemap", () => {
       const mapped = rhoIn(dir, "build", "app.rho", "--sourcemap", "--web", "-o", "mapped.wasm");
       assert.equal(mapped.status, 0, mapped.stderr);
       const glueText = readFileSync(join(dir, "mapped.js"), "utf8");
-      assert.match(glueText, /RhoError as __rhoTrapError/, "the runtime's trap error, aliased");
+      assert.match(glueText, /import \{ [^}]*\bRhoError\b[^}]*\} from "@play-rho\/runtime"/, "the runtime's trap error, imported by its own name (the glue's carrier is MappedRhoError — no alias needed)");
       assert.match(glueText, /translateWasmStack\(/, "the translation call");
 
       const glue = await import(pathToFileURL(join(dir, "mapped.js")));

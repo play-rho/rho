@@ -401,7 +401,7 @@ describe("default parameter values", () => {
       { kind: "scalar", name: "bool", value: true },
       { kind: "scalar", name: "char", value: 120 },
     ]);
-    const generated = generateDeclarations(result.wasm)!;
+    const generated = generateDeclarations(result.wasm, { moduleName: "demo" })!;
     assert.ok(
       generated.text.includes("export declare function pad(s: number, width?: number, tag?: number): number;"),
       generated.text,

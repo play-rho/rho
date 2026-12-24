@@ -42,6 +42,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import {
   instantiateRho,
+  rhoTsNames,
   TRAP_KIND_INDEX_OOB,
   wasmFeatureProbe,
 } from "../packages/compiler/dist/src/index.js";
@@ -432,10 +433,10 @@ describe("browser contract: the generated web glue with rich externs in Firefox"
       name: imp.name,
       kind: imp.kind,
     }));
-    const generated = generateGlue(compiled, imports);
+    const generated = generateGlue(compiled, imports, { moduleName: "demo" });
     assert.ok(generated !== undefined, "the glue generates");
     const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    const report = await runAsync(GLUE_RUNNER, [generated.js, b64(compiled), runtimeB64]);
+    const report = await runAsync(GLUE_RUNNER, [generated.js, b64(compiled), runtimeB64, rhoTsNames("demo").load]);
     assert.equal(report.out, "rho", "the fetched payload crossed back as the string result");
     assert.equal(report.seen, "h\u00e9llo", "the string parameter arrived decoded, multi-byte intact");
     assert.equal(report.live, 0, "the borrowed parameter and the allocated result balanced");
@@ -504,7 +505,7 @@ describe("browser contract: the variadic export's glue in Firefox", () => {
       name: imp.name,
       kind: imp.kind,
     }));
-    const generated = generateGlue(compiled, imports);
+    const generated = generateGlue(compiled, imports, { moduleName: "variadic" });
     assert.ok(generated !== undefined, "the glue generates");
     // The glue spells the JS rest parameter; the raw d.ts keeps the
     // gathered-array row (the pointer law's row, for direct hosts).
@@ -512,7 +513,7 @@ describe("browser contract: the variadic export's glue in Firefox", () => {
     assert.match(generated.dts, /total\(a: number, \.\.\.rest: readonly number\[\] \| Int32Array\): number;/);
     assert.match(generated.dts, /word\(\.\.\.parts: readonly number\[\] \| Uint32Array\): string;/);
     const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
-    const report = await runAsync(VARIADIC_GLUE_RUNNER, [generated.js, b64(compiled), runtimeB64]);
+    const report = await runAsync(VARIADIC_GLUE_RUNNER, [generated.js, b64(compiled), runtimeB64, rhoTsNames("variadic").load]);
     assert.equal(report.fixed, 16, "10 + 1 + 2 + 3 — the rest gathered beside the fixed head");
     assert.equal(report.empty, 10, "an omitted tail is an empty rest");
     assert.equal(report.typed, 106, "an Int32Array spread rides the same rest parameter");
