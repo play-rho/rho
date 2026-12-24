@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-24",
+  "old_ref": "806e49a24",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64",
+    "cores": 12,
+    "load_1m_start": 15.9,
+    "load_1m_end": 15.9
+  },
+  "method": "After the reuse landing one keystroke pays one load of the import closure; the remaining per-keystroke cost is the lex+parse of every unchanged imported unit. The change gives the compiler's loader a parsedModules supply (ProjectOptions.parsedModules): a bounded host cache of units' parse results, consulted before the parse and refilled by the loader's own fresh parses, every entry validated against the exact served text and the build's cfg vocabulary — the check still runs, only the unchanged units' parse is skipped. Legs: the pre-supply analysisJob.ts (git show of the pinned ref, transpiled beside the built dist — the lsp-analysis-ab pattern) against the built analysisJob.js whose io carries the bounded createParsedModuleCache() the session would hold, both driven through the same warmed resolver in one process: a root importing std/json (a seven-file directory module) plus shapes (a directory module), util.rho and N generated units. The keystroke leg rides the reuse record's shape at N = 24 (root text changed per round, whole closure unchanged). The parse_only leg sweeps N = 4, 12, 24, 48 over the same wall — the check work is identical on both sides, so the pair ratio isolates the unchanged imports' parse. The dependents leg rides the reanalyzeDependentsOf shape (root text fixed, one imported unit's text changed per round). The verdict everywhere is the median of interleaved PAIRED ratios (which leg runs first alternates per round), which cancels uniform external load; absolute walls under the observed load are floors. Honesty gates before the ratios: a fingerprint check pins the legs to equal published diagnostics (spans included), imported groups, module bases and table sizes; the timed rounds assert the supply records nothing on the keystroke legs (the wall delta IS the parse elimination) and exactly one record per round on the dependents leg (the moved unit, parsed once). The cache's own mass is measured gc'd after priming over the N=24 closure; the six-document retention rides the reuse record's shape, both leg orders, averaged.",
+  "fixture": "tmp project: roots importing std/json + shapes (dir module) + util.rho + N generated units, N in 4/12/24/48",
+  "keystroke": {
+    "old_median_ms": 21.22914549999996,
+    "new_median_ms": 15.520479500000022,
+    "old_min_ms": 19.758332999999993,
+    "new_min_ms": 13.837792000000036,
+    "median_pair_ratio": 0.717705527900948,
+    "mean_pair_ratio": 0.7216218157377344,
+    "rounds": 24
+  },
+  "parse_only": [
+    {
+      "n": 4,
+      "old_median_ms": 17.468041499999913,
+      "new_median_ms": 12.550062499999967,
+      "old_min_ms": 14.973042000000078,
+      "new_min_ms": 11.379042000000027,
+      "median_pair_ratio": 0.7034862869858893,
+      "mean_pair_ratio": 0.7386531976961825,
+      "rounds": 16
+    },
+    {
+      "n": 12,
+      "old_median_ms": 18.11825050000016,
+      "new_median_ms": 13.44943749999993,
+      "old_min_ms": 16.422042000000147,
+      "new_min_ms": 11.205791999999747,
+      "median_pair_ratio": 0.7310530774730335,
+      "mean_pair_ratio": 0.761651883019736,
+      "rounds": 16
+    },
+    {
+      "n": 24,
+      "old_median_ms": 21.152020999999877,
+      "new_median_ms": 16.06277100000011,
+      "old_min_ms": 20.376209000000017,
+      "new_min_ms": 14.243082999999842,
+      "median_pair_ratio": 0.738830375775861,
+      "mean_pair_ratio": 0.7389689631100277,
+      "rounds": 16
+    },
+    {
+      "n": 48,
+      "old_median_ms": 26.9928960000002,
+      "new_median_ms": 20.28406250000012,
+      "old_min_ms": 24.95162500000015,
+      "new_min_ms": 19.188125000000127,
+      "median_pair_ratio": 0.7387692215205525,
+      "mean_pair_ratio": 0.7466724090553217,
+      "rounds": 16
+    }
+  ],
+  "dependents": {
+    "old_median_ms": 20.489478999999847,
+    "new_median_ms": 15.26245850000032,
+    "old_min_ms": 18.8529580000004,
+    "new_min_ms": 13.893166999999266,
+    "median_pair_ratio": 0.7569067317508607,
+    "mean_pair_ratio": 0.7449809715297124,
+    "rounds": 16
+  },
+  "cache_mass_bytes": 1975536,
+  "cache_mass_entries": 45,
+  "retention_old_bytes": 29185696,
+  "retention_new_bytes": 31761472,
+  "retention_delta_pct": 8.83,
+  "verdict": "the parse of the unchanged closure leaves the keystroke: the reuse record's N=24 shape runs at 0.718x the old wall (median paired ratio; mean 0.722x), the parse_only sweep holds the shape as N grows (4/12/24/48 units: 0.703 / 0.731 / 0.739 / 0.739x — the ratio tightens with the unchanged mass, the check work being identical on both sides), and the dependents shape (root fixed, one import moved per round) runs at 0.757x with exactly one parse per round on the moved unit; the supply's own mass is 1.88 MiB for 45 entries (bounded at the session cap), and six open documents retain -2.46 MiB less (8.83%)."
+}

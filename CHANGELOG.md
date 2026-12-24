@@ -2311,6 +2311,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   proving an imported unit's diagnostics and hover tables refresh
   without a server restart.
 
+- **the per-keystroke re-check stops re-parsing the unchanged import
+  closure** — after the reuse above a keystroke still paid one full
+  load of the import closure: every imported unit whose text had not
+  moved was re-lexed and re-parsed each time. The project driver takes
+  a `parsedModules` supply (`ProjectOptions.parsedModules`): a bounded
+  host cache of units' parse results — module, parse diagnostics, the
+  exact source text, the declared cfg vocabulary — the loader consults
+  before it parses and refills with its own fresh parses. A validated
+  hit replays the recorded parse exactly as a fresh one (spans, doc
+  runs, parse diagnostics included); a moved unit invalidates exactly
+  itself; a stale entry costs a fresh parse, never a wrong one; and
+  every consumed AST enters the run as a structural copy of the
+  recorded object, so the cache stays pristine across compiles and
+  threads. The LSP holds one cache per analysis thread — the worker's
+  for its life, the inline server's for its own — and the reuse above
+  composes with it (when the check result is reused, nothing loads at
+  all). Interleaved A/B over the reuse record's keystroke shape reads
+  0.718x the remaining wall (median of 24 paired ratios), the parse
+  sweep holds 0.703/0.731/0.739/0.739x at 4/12/24/48 unchanged units,
+  and the dependents shape (one import edited per round) 0.757x with
+  exactly one parse per round — the record
+  `lab/results/lsp-parsecache-ab.json`, ratios only, the session's
+  load named; six open documents retain 2.46 MiB more on the supply
+  side, the bounded cache's own mass (1.88 MiB for a 45-entry closure,
+  the cap 256).
+
 - **the served-shape story states the per-flavor law everywhere the old
   single shape survived** — `docs/hosts.md` documents the standalone
   default (static wasm, own runtime, init once at import, the module

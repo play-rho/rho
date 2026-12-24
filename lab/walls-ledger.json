@@ -1773,8 +1773,52 @@
    "record": "lsp-analysis-reuse.json",
    "kind": "ab-eras",
    "harness": "lab/lsp-analysis-ab.mjs",
-   "note": "the LSP analysis job's one-load-per-keystroke lever (master's perflsp merge, 806e49a24): the query analysis assembles from the project check's own CheckResult instead of re-running the import closure through the compiler — the interleaved 24-pair A/B over a std/json-importing keystroke root reads median-of-pairs 0.515x the old wall, the six-document retention drops 45.3%, the peak keystroke heap 13.1%; the record names the session's load (1-minute 59.5 at both ends), so only the paired ratios and the memory deltas are the verdict, never an absolute wall",
-   "reason": "the driver's old leg transpiles `git show HEAD:packages/lsp/src/analysisJob.ts` beside the running tree's built dist, so a retake on any tree where the cure is HEAD compares the cure against itself and answers 1.0x; the honest retake needs HEAD at the pre-cure commit while the dist holds the cure — a materialization the driver does not carry (its old-job path is hardcoded to HEAD, so even the perfhot row's operator-pre-step pattern has nothing fixed to rebuild into) — the row therefore states this reason and the record stands as the merge's dated evidence"
+   "engines": "rho compiler A/B on V8 in one process (the pre-reuse analysisJob and the reuse one run side by side over one built dist, both driven through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-analysis-ab.mjs",
+     "--old-ref",
+     "fd1913add"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-analysis-reuse-payload.json",
+    "headlines": [
+     "median_pair_ratio",
+     "mean_pair_ratio",
+     "retention_old_bytes",
+     "retention_new_bytes"
+    ]
+   },
+   "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall — the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
+  },
+  {
+   "record": "lsp-parsecache-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-parsecache-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-supply analysisJob and the supply-wired one run side by side over one built dist, both answering through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-parsecache-ab.mjs"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-parsecache-payload.json",
+    "headlines": [
+     "keystroke.median_pair_ratio",
+     "parse_only[0].median_pair_ratio",
+     "parse_only[1].median_pair_ratio",
+     "parse_only[2].median_pair_ratio",
+     "parse_only[3].median_pair_ratio",
+     "dependents.median_pair_ratio",
+     "cache_mass_bytes"
+    ]
+   },
+   "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules — the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes — the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side — the bounded cache's own mass riding the session — so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist — the lsp-analysis-ab pattern — so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
   }
  ]
 }

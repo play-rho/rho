@@ -22,7 +22,13 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import { basename, dirname, resolve as resolvePath, sep } from "node:path";
-import { runAnalysis, AnalysisAborted, type AnalysisSpec, type ServedEntry } from "./analysisJob.js";
+import {
+  createParsedModuleCache,
+  runAnalysis,
+  AnalysisAborted,
+  type AnalysisSpec,
+  type ServedEntry,
+} from "./analysisJob.js";
 
 /** Where one universe file's text stands: a validated disk read (with the
  * mtime the snapshot will record), an open buffer's current text, or a
@@ -60,6 +66,19 @@ const CELLS = { active: 0, cancel: 1, hold: 2, holdEpoch: 3 };
 
 const cells: Int32Array = workerData.cells;
 const port = parentPort;
+
+/**
+ * The worker's parsed-module supply: one per thread, for the thread's whole
+ * life — the worker is persistent, so the entries outlive any single job and
+ * a keystroke's re-analysis of the same project feeds on the previous one's
+ * parses. The loader validates every entry against the served text (and the
+ * build's cfg vocabulary), so a unit whose file moved — or an open buffer
+ * whose text changed — misses and parses fresh exactly as before; only the
+ * unchanged closure rides the cache. Bounded at the session cap, evicting by
+ * insertion order; the entries never cross a thread boundary, so the
+ * structured clone law above does not apply to them.
+ */
+const parsedModules = createParsedModuleCache();
 
 if (port !== null) {
   port.on("message", (msg: AnalysisJobMessage | { type: "dispose" }) => {
@@ -152,7 +171,7 @@ function runJob(msg: AnalysisJobMessage): void {
 
   let result;
   try {
-    result = runAnalysis(msg.spec, { resolve, onServe, checkpoint });
+    result = runAnalysis(msg.spec, { resolve, onServe, parsedModules, checkpoint });
   } catch (err) {
     if (err instanceof AnalysisAborted) {
       if (needFiles.size > 0 || needDirs.size > 0) {

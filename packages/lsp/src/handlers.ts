@@ -54,6 +54,7 @@ import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
 import { identityCheckMessage, selfCheckCompilerIdentity } from "./identity.js";
 import {
+  createParsedModuleCache,
   runAnalysis,
   reviveAnalysisState,
   type AnalysisSpec,
@@ -1371,6 +1372,20 @@ export class LspServer {
   private nextServerRequestId = 0;
   /** Outgoing request id -> the callback its response resolves. */
   private readonly pendingServerRequests = new Map<string | number, (result: unknown) => void>();
+  /**
+   * The inline path's parsed-module supply: the bounded cache of imported
+   * units' parse results the loader consults before it parses, for the
+   * server's whole life. The worker-analysis mode runs its own (the worker
+   * module holds one for the thread's life) — the two never share objects,
+   * and the loader validates every entry against the served text, so a unit
+   * whose file or buffer moved parses fresh exactly as before. The
+   * candidate-check memos below (references, rename) run their own
+   * `checkProject` calls through the compiler WITHOUT this supply: their
+   * cache law already elides the whole re-check, and a caller-side supply
+   * there would put entries for closures the analysis path also walks —
+   * harmless, but the memo is the lever those requests pull.
+   */
+  private readonly parsedModules = createParsedModuleCache();
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
@@ -2248,6 +2263,10 @@ export class LspServer {
           snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
         }),
         onServe: () => {},
+        // The parsed-module supply: unchanged imports enter pre-parsed, moved
+        // ones parse fresh and refill — the loader validates each entry
+        // against the text it serves, so the snapshot law above is untouched.
+        parsedModules: this.parsedModules,
         // The inline run cannot be interrupted: nothing reenters the server
         // thread mid-analysis, so there is nothing to check.
         checkpoint: () => {},
