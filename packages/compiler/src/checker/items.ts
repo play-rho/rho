@@ -1085,6 +1085,15 @@ return class extends Base {
   }
 
   resolveTypeExpr(typeExpr: TypeExpr): RhoType {
+    // The raw SIMD surface's type spelling rides the same off-build gate the
+    // surface's calls do (E0213): on a build whose features omit simd the
+    // name refuses in every type position, so no annotation can slip a v128
+    // slot into the emitted module or record the tier the build omitted. The
+    // compiler-synthesized call sites never name V128 (Array/Map/Set only),
+    // so this fires for written spellings alone.
+    if (typeExpr.kind === "NamedType" && typeExpr.name === "V128" && this.v128TypeGateFired(typeExpr.span)) {
+      return { kind: "error" };
+    }
     if (typeExpr.kind === "UnitType") {
       return this.ctx.unit;
     }
