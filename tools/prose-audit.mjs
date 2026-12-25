@@ -203,7 +203,6 @@ export const PENDING_CURES = [
   "packages/site/src/assets/migration-copy.ts",
   "packages/site/src/assets/interop-copy.ts",
   "packages/cli/src/help.ts",
-  "packages/cli/src/manifest.ts",
 ];
 
 /** Every path the audit's contract names, in walk order. */
