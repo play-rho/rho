@@ -863,7 +863,7 @@ fn main() -> i32 {
   os.pixels[5] = 99;
   os.pixels[6] = 99;
   os.pixels[7] = 0;
-  match image.over(os, od) {
+  match os.over(od) {
     Result.Ok(o) => {
       println("over ${headOfRgba(o, 8)}");
     },
@@ -871,7 +871,7 @@ fn main() -> i32 {
       println("over ${image.errMsg(e)}");
     },
   }
-  println("overmis ${showRgba(image.over(os, image.rgbaNew(3, 1)))}");
+  println("overmis ${showRgba(os.over( image.rgbaNew(3, 1)))}");
   // plus: additive with saturation (no wrap), the coverage adds too.
   let mut pd = image.rgbaNew(1, 2);
   pd.pixels[0] = 255;
@@ -891,7 +891,7 @@ fn main() -> i32 {
   ps.pixels[5] = 200;
   ps.pixels[6] = 200;
   ps.pixels[7] = 100;
-  match image.plus(ps, pd) {
+  match ps.plus(pd) {
     Result.Ok(o) => {
       println("plus ${headOfRgba(o, 8)}");
     },
@@ -899,7 +899,7 @@ fn main() -> i32 {
       println("plus ${image.errMsg(e)}");
     },
   }
-  println("plusmis ${showRgba(image.plus(ps, image.rgbaNew(9, 9)))}");
+  println("plusmis ${showRgba(ps.plus( image.rgbaNew(9, 9)))}");
   // erase: the alphas fall by the round-half-up scale, the color bytes
   // keep, the amount clamps.
   let mut ed = image.rgbaNew(1, 2);
@@ -911,9 +911,9 @@ fn main() -> i32 {
   ed.pixels[5] = 50;
   ed.pixels[6] = 60;
   ed.pixels[7] = 128;
-  let e1 = image.erase(ed, 128);
-  let e2 = image.erase(ed, 300);
-  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == image.erase(ed, 0).pixels}");
+  let e1 = ed.erase(128);
+  let e2 = ed.erase(300);
+  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == ed.erase( 0).pixels}");
   // the flatten: resolve onto opaque black, alpha dropped — the one place
   // alpha is lost (a fully transparent pixel resolves to black).
   let mut fd = image.rgbaNew(1, 2);
@@ -925,24 +925,24 @@ fn main() -> i32 {
   fd.pixels[5] = 20;
   fd.pixels[6] = 30;
   fd.pixels[7] = 0;
-  println("flatten ${headOf(image.imageFromRgba(fd), 6)}");
+  println("flatten ${headOf(fd.toImage(), 6)}");
   // maskOnto: the soft coverage write — zero coverage skips, the half byte
   // composes, full coverage writes bit for bit, the mask clips.
-  let md = image.rgbaNew(4, 1);
-  let mm = image.maskClear(3, 1);
-  image.maskSet(mm, 0, 0, 0);
-  image.maskSet(mm, 1, 0, 128);
-  image.maskSet(mm, 2, 0, 255);
-  let nMo = image.maskOnto(md, mm, 1, 0, 255, 0, 0, 255);
+  let mut md = image.rgbaNew(4, 1);
+  let mut mm = image.maskClear(3, 1);
+  mm.set(0, 0, 0);
+  mm.set(1, 0, 128);
+  mm.set(2, 0, 255);
+  let nMo = md.maskOnto(mm, 1, 0, 255, 0, 0, 255);
   println("maskonto ${nMo} ${headOfRgba(md, 16)}");
-  let mc = image.rgbaNew(2, 1);
-  let nMcC = image.maskOnto(mc, mm, -1, 0, 0, 255, 0, 128);
+  let mut mc = image.rgbaNew(2, 1);
+  let nMcC = mc.maskOnto(mm, -1, 0, 0, 255, 0, 128);
   println("maskclip ${nMcC} ${headOfRgba(mc, 8)}");
   // maskSet clamps, maskGet answers 0 outside, maskFromAlpha reads a
   // surface's alphas, maskOver maxes.
-  image.maskSet(mm, 0, 0, 999);
-  println("maskset ${covLine(mm)} get=${image.maskGet(mm, 2, 0)},${image.maskGet(mm, 9, 9)} from=${covLine(image.maskFromAlpha(md))}");
-  match image.maskOver(image.maskFromAlpha(md), mm) {
+  mm.set(0, 0, 999);
+  println("maskset ${covLine(mm)} get=${mm.get( 2,  0)},${mm.get( 9,  9)} from=${covLine(image.maskFromAlpha(md))}");
+  match image.maskFromAlpha(md).over(mm) {
     Result.Err(e) => {
       println("maskovermis ${image.errMsg(e)}");
     },
@@ -964,7 +964,7 @@ fn main() -> i32 {
   // alpha byte ever surfaces; and the two drops are different laws —
   // decodePng keeps the color bytes, the flatten resolves against black.
   println("paltrns-rgb ${show(image.decodePng(palTrnsFix))}");
-  println("drops ${headOf(imgOf(image.decodePng(rgba6Fix)), 6)} ${headOf(image.imageFromRgba(imgOfRgba(image.decodeRgba(rgba6Fix))), 6)}");
+  println("drops ${headOf(imgOf(image.decodePng(rgba6Fix)), 6)} ${headOf(imgOfRgba(image.decodeRgba(rgba6Fix)).toImage(), 6)}");
   // tRNS structure: a duplicate, a tRNS before its PLTE, a size the
   // palette cannot answer (zero, or past the entries).
   println(
@@ -996,7 +996,7 @@ fn main() -> i32 {
   let er = image.encodePngRgba(rqa);
   let dr = imgOfRgba(image.decodeRgba(er));
   let er2 = image.encodePngRgba(imgOfRgba(image.decodeRgba(er)));
-  println("rgbat=${image.rgbaPixelsEqual(rqa, dr)} bytes=${er == er2}");
+  println("rgbat=${rqa.pixelsEqual( dr)} bytes=${er == er2}");
   // The RGBA encoder's exact output: same DEFLATE law, alpha stride. The
   // JS side predicts the DEFLATE INPUT from the recurrence alone and
   // inflates this IDAT with Node's zlib to the byte.

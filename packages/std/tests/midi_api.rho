@@ -186,7 +186,7 @@ fn main() -> i32 {
       }
       // The byte-exact law: the re-write is the file, running-status
       // spellings included — the as-spelled body is the write's truth.
-      match midi.write(smfFile) {
+      match smfFile.write() {
         Result.Ok(again) => println("round trip ${again == file}"),
         Result.Err(e) => println("write refused ${midi.errMsg(e)}"),
       }

@@ -123,11 +123,11 @@ fn main() -> i32 {
   let a = gridM(40, 33);
   let b = gridM(33, 37);
   let mut line = "blocked err";
-  let blocked = match nn.matmulBlocked(a, b) {
+  let blocked = match a.matmulBlocked(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   };
-  let plain = match nn.matmul(a, b) {
+  let plain = match a.matmul(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   };
@@ -151,9 +151,9 @@ fn main() -> i32 {
   // rides exp(+inf) = +inf to exactly 0 (the formula's own answers).
   let infData: Array[f32] = [(1.0 / 0.0) as f32, (0.0 - 1.0 / 0.0) as f32];
   let infs = nn.Matrix { rows: 1, cols: 2, data: infData };
-  let sig = joinF32(nn.sigmoid(infs).data);
+  let sig = joinF32(infs.sigmoid().data);
   // The shape accessor: the (rows, cols) pair of the multi-tile operand.
-  let sp = nn.shape(a);
+  let sp = a.shape();
   println("laws alias=${alias} sig=${sig} shape=${sp.0}x${sp.1}");
   0
 }

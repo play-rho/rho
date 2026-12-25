@@ -22,7 +22,7 @@ fn say(e: audio.AudioErr) -> string {
 fn main() -> Result[i32, audio.AudioErr] {
   // 0.25 s at 8000 Hz is exactly 2000 frames.
   let tone = audio.sine(440.0, 0.25, 8000)?;
-  match audio.peak(tone) {
+  match tone.peak() {
     Result.Ok(v) => {
       println("tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}");
     },
@@ -33,19 +33,19 @@ fn main() -> Result[i32, audio.AudioErr] {
 
   // A 0.05 s linear fade-in: frame 0 is exactly silent, frame 400 (the
   // ramp's end, 0.05 * 8000 frames) rides the tone untouched.
-  let faded = audio.fadeIn(tone, 0.05)?;
+  let faded = tone.fadeIn(0.05)?;
   println("fade-in: frame 0 is ${faded.samples[0]}, frame 400 rides the tone: ${faded.samples[400] == tone.samples[400]}");
 
   // The echo: 0.1 s of delay is 800 frames, four taps, feedback 0.4 —
   // the length law hands back 2000 + 4 * 800 frames.
-  let echoed = audio.echo(faded, 0.1, 0.4)?;
+  let echoed = faded.echo(0.1, 0.4)?;
   println("echo: ${echoed.samples.len()} frames (2000 + four taps of 800)");
 
   // Normalize to full scale, then read the level off it: the rms, and
   // that rms in dBFS.
-  let normalized = audio.normalize(echoed)?;
-  let rms = audio.rms(normalized)?;
-  let level = audio.dbfs(normalized)?;
+  let normalized = echoed.normalize()?;
+  let rms = normalized.rms()?;
+  let level = normalized.dbfs()?;
   println("normalized: peak 1, rms ${rms}, level ${level} dBFS");
   Result.Ok(normalized.samples.len())
 }

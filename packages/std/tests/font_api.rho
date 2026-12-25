@@ -30,7 +30,7 @@ fn fontFmt12B64() -> string {
 // A path's segment records, one line: name, count, ring count, then
 // every quad as its six coordinates.
 fn segLine(p: font.Path, name: string) -> string {
-  let mut line = "${name} segs=${font.pathSegCount(p)} rings=${p.ringEnds.len()}:";
+  let mut line = "${name} segs=${p.segCount()} rings=${p.ringEnds.len()}:";
   let mut i = 0;
   while i < p.segs.len() {
     line = "${line} ${p.segs[i]},${p.segs[i + 1]},${p.segs[i + 2]},${p.segs[i + 3]},${p.segs[i + 4]},${p.segs[i + 5]}";
@@ -75,13 +75,13 @@ fn main() -> i32 {
         },
         Result.Ok(face) => {
           println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap} longLoca=${face.longLoca}");
-          let m12 = font.metrics(face, 12.0);
+          let m12 = face.metrics(12.0);
           println("m12 asc=${m12.asc} desc=${m12.desc} adv=${m12.adv}");
-          let m40 = font.metrics(face, 40.0);
+          let m40 = face.metrics(40.0);
           println("m40 asc=${m40.asc} desc=${m40.desc} adv=${m40.adv}");
-          println("adv A=${font.advance(face, 65)} B=${font.advance(face, 66)} C=${font.advance(face, 67)} z=${font.advance(face, 90)} cp0=${font.advance(face, 0)}");
-          println("kern AB=${font.kern(face, 65, 66)} BA=${font.kern(face, 66, 65)} CC=${font.kern(face, 67, 67)} ZZ=${font.kern(face, 90, 90)}");
-          match font.glyphPath(face, 65) {
+          println("adv A=${face.advance( 65)} B=${face.advance( 66)} C=${face.advance( 67)} z=${face.advance( 90)} cp0=${face.advance( 0)}");
+          println("kern AB=${face.kern( 65,  66)} BA=${face.kern( 66,  65)} CC=${face.kern( 67,  67)} ZZ=${face.kern( 90,  90)}");
+          match face.glyphPath(65) {
             Result.Ok(p) => {
               println(segLine(p, "A"));
             },
@@ -89,7 +89,7 @@ fn main() -> i32 {
               println("A err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPath(face, 66) {
+          match face.glyphPath(66) {
             Result.Ok(p) => {
               println(segLine(p, "B"));
             },
@@ -97,14 +97,14 @@ fn main() -> i32 {
               println("B err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPath(face, 67) {
+          match face.glyphPath(67) {
             Result.Ok(p) => {
               println(segLine(p, "C"));
               // THE CHAIN: outline -> flatten at 0.25 device px under the
               // glyph-to-canvas map (0.1 scale, y flipped into a 60x56
               // canvas) -> nonzero fill. Probes: the body paints, the
               // hole does not, the underside of the hole does.
-              match font.pathPolyT(p, geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1)), 0.25) {
+              match p.polyT(geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1)), 0.25) {
                 Result.Err(e) => {
                   println("poly err ${geom.errMsg(e)}");
                 },
@@ -138,21 +138,21 @@ fn main() -> i32 {
           // map — the same polygon both ways (the outline -> flatten ->
           // fill chain with no glue) — and the flattener's tolerance
           // guard refuses a non-positive tol.
-          match font.glyphPath(face, 67) {
+          match face.glyphPath(67) {
             Result.Ok(p) => {
-              match font.pathPoly(p, 0.25) {
+              match p.poly(0.25) {
                 Result.Err(e) => {
                   println("polyid err ${geom.errMsg(e)}");
                 },
                 Result.Ok(poly) => {
-                  let same = match font.pathPolyT(p, geom.matIdentity(), 0.25) {
+                  let same = match p.polyT(geom.matIdentity(), 0.25) {
                     Result.Err(_) => false,
                     Result.Ok(t) => polyEq(poly, t),
                   };
                   println("polyid pts=${poly.xy.len() / 2} same=${same}");
                 },
               }
-              match font.pathPoly(p, 0.0) {
+              match p.poly(0.0) {
                 Result.Err(e) => println("poly0 err ${geom.errMsg(e)}"),
                 Result.Ok(_) => println("poly0 BAD"),
               }
@@ -161,7 +161,7 @@ fn main() -> i32 {
               println("polyid setup err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPath(face, 90) {
+          match face.glyphPath(90) {
             Result.Ok(_) => {
               println("z ok?");
             },
@@ -169,15 +169,15 @@ fn main() -> i32 {
               println("z err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPathById(face, 0) {
+          match face.glyphPathById(0) {
             Result.Ok(p) => {
-              println("notdef segs=${font.pathSegCount(p)}");
+              println("notdef segs=${p.segCount()}");
             },
             Result.Err(e) => {
               println("notdef err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPathById(face, 99) {
+          match face.glyphPathById(99) {
             Result.Ok(_) => {
               println("gid99 ok?");
             },
@@ -201,7 +201,7 @@ fn main() -> i32 {
         },
         Result.Ok(face) => {
           println("long longLoca=${face.longLoca}");
-          match font.glyphPath(face, 65) {
+          match face.glyphPath(65) {
             Result.Ok(p) => {
               println(segLine(p, "longA"));
             },
@@ -209,7 +209,7 @@ fn main() -> i32 {
               println("longA err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPath(face, 66) {
+          match face.glyphPath(66) {
             Result.Ok(p) => {
               println(segLine(p, "longB"));
             },
@@ -233,8 +233,10 @@ fn main() -> i32 {
           println("f12 err ${font.errMsg(e)}");
         },
         Result.Ok(face) => {
-          println("f12 adv A=${font.advance(face, 65)} z=${font.advance(face, 90)} kernAB=${font.kern(face, 65, 66)}");
-          match font.glyphPath(face, 65) {
+          println(
+            "f12 adv A=${face.advance( 65)} z=${face.advance( 90)} kernAB=${face.kern( 65,  66)}",
+          );
+          match face.glyphPath(65) {
             Result.Ok(p) => {
               println(segLine(p, "f12A"));
             },
@@ -242,7 +244,7 @@ fn main() -> i32 {
               println("f12A err ${font.errMsg(e)}");
             },
           }
-          match font.glyphPath(face, 90) {
+          match face.glyphPath(90) {
             Result.Ok(_) => {
               println("f12z ok?");
             },

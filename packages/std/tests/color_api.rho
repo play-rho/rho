@@ -40,7 +40,7 @@ fn hexRoundTrip(seed: i32, n: i32) -> (i32, i64) {
   while i < n {
     let c = nextColor(s);
     s = c.1;
-    match color.fromHex(color.toHex(c.0)) {
+    match color.fromHex(c.0.toHex()) {
       Result.Err(_) => {
         mismatches += 1;
       },
@@ -66,7 +66,7 @@ fn hslRoundTrip(seed: i32, n: i32) -> (i32, i64) {
   while i < n {
     let c = nextColor(s);
     s = c.1;
-    let h = color.toHsl(c.0);
+    let h = c.0.toHsl();
     let back = color.fromHsl(h.h, h.s, h.l);
     let drr = back.r - c.0.r;
     let dgg = back.g - c.0.g;
@@ -113,7 +113,7 @@ fn contrastCorpus(seed: i32, n: i32) -> i64 {
   while i < n {
     let p = nextPair(s);
     s = p.2;
-    sum += color.contrast(p.0, p.1);
+    sum += p.0.contrast(p.1);
     i += 1;
   }
   sum
@@ -128,8 +128,8 @@ fn ansiCorpus(seed: i32, n: i32) -> (i64, i64) {
   while i < n {
     let c = nextColor(s);
     s = c.1;
-    sum256 += color.ansi256(c.0);
-    sum16 += color.ansi16(c.0);
+    sum256 += c.0.ansi256();
+    sum16 += c.0.ansi16();
     i += 1;
   }
   (sum256, sum16)
@@ -161,30 +161,30 @@ fn main() -> i32 {
 
   // The named set: all 24 constants, the CSS base 16 in declaration
   // order then the compact set.
-  println("const-aqua ${color.toHex(color.aqua())}");
-  println("const-black ${color.toHex(color.black())}");
-  println("const-blue ${color.toHex(color.blue())}");
-  println("const-fuchsia ${color.toHex(color.fuchsia())}");
-  println("const-gray ${color.toHex(color.gray())}");
-  println("const-green ${color.toHex(color.green())}");
-  println("const-lime ${color.toHex(color.lime())}");
-  println("const-maroon ${color.toHex(color.maroon())}");
-  println("const-navy ${color.toHex(color.navy())}");
-  println("const-olive ${color.toHex(color.olive())}");
-  println("const-purple ${color.toHex(color.purple())}");
-  println("const-red ${color.toHex(color.red())}");
-  println("const-silver ${color.toHex(color.silver())}");
-  println("const-teal ${color.toHex(color.teal())}");
-  println("const-white ${color.toHex(color.white())}");
-  println("const-yellow ${color.toHex(color.yellow())}");
-  println("const-orange ${color.toHex(color.orange())}");
-  println("const-pink ${color.toHex(color.pink())}");
-  println("const-brown ${color.toHex(color.brown())}");
-  println("const-gold ${color.toHex(color.gold())}");
-  println("const-indigo ${color.toHex(color.indigo())}");
-  println("const-violet ${color.toHex(color.violet())}");
-  println("const-salmon ${color.toHex(color.salmon())}");
-  println("const-sky ${color.toHex(color.sky())}");
+  println("const-aqua ${color.aqua().toHex()}");
+  println("const-black ${color.black().toHex()}");
+  println("const-blue ${color.blue().toHex()}");
+  println("const-fuchsia ${color.fuchsia().toHex()}");
+  println("const-gray ${color.gray().toHex()}");
+  println("const-green ${color.green().toHex()}");
+  println("const-lime ${color.lime().toHex()}");
+  println("const-maroon ${color.maroon().toHex()}");
+  println("const-navy ${color.navy().toHex()}");
+  println("const-olive ${color.olive().toHex()}");
+  println("const-purple ${color.purple().toHex()}");
+  println("const-red ${color.red().toHex()}");
+  println("const-silver ${color.silver().toHex()}");
+  println("const-teal ${color.teal().toHex()}");
+  println("const-white ${color.white().toHex()}");
+  println("const-yellow ${color.yellow().toHex()}");
+  println("const-orange ${color.orange().toHex()}");
+  println("const-pink ${color.pink().toHex()}");
+  println("const-brown ${color.brown().toHex()}");
+  println("const-gold ${color.gold().toHex()}");
+  println("const-indigo ${color.indigo().toHex()}");
+  println("const-violet ${color.violet().toHex()}");
+  println("const-salmon ${color.salmon().toHex()}");
+  println("const-sky ${color.sky().toHex()}");
 
   // The hex faces: every form, mixed case, the canonical spelling.
   println("hex-3 ${toHexLine(color.fromHex("#f00"))}");
@@ -207,10 +207,10 @@ fn main() -> i32 {
       color.black()
     },
     Result.Ok(p) => {
-      color.toColor(p)
+      p.toColor()
     },
   };
-  println("hex-rgba-drop ${color.toHex(dropped)} == ${color.toHex(kept)}");
+  println("hex-rgba-drop ${dropped.toHex()} == ${kept.toHex()}");
   let redParsed = match color.fromHex("#ff0000") {
     Result.Err(_) => {
       color.black()
@@ -219,7 +219,7 @@ fn main() -> i32 {
       c
     },
   };
-  println("hex-format ${color.toHexRgba(color.withAlpha(redParsed, 1))}");
+  println("hex-format ${redParsed.withAlpha( 1).toHexRgba()}");
 
   // The hex round trip over a seeded corpus, twice (the determinism law:
   // the same corpus walks to the same checksum).
@@ -228,15 +228,15 @@ fn main() -> i32 {
   println("hex-rt mismatch=${rt.0} sum=${rt.1} det=${rt.1 == rt2.1}");
 
   // The HSL vectors: the primaries, the grays, the tie orders, the wrap.
-  println("hsl-red ${hslLine(color.toHsl(color.red()))}");
-  println("hsl-navy ${hslLine(color.toHsl(color.navy()))}");
-  println("hsl-olive ${hslLine(color.toHsl(color.olive()))}");
-  println("hsl-aqua ${hslLine(color.toHsl(color.aqua()))}");
-  println("hsl-fuchsia ${hslLine(color.toHsl(color.fuchsia()))}");
-  println("hsl-white ${hslLine(color.toHsl(color.white()))}");
-  println("hsl-gray ${hslLine(color.toHsl(color.gray()))}");
-  println("hsl-mid ${hslLine(color.toHsl(color.Color { r: 64, g: 224, b: 208 }))}");
-  println("hsl-wrap ${hslLine(color.toHsl(color.Color { r: 173, g: 14, b: 15 }))}");
+  println("hsl-red ${hslLine(color.red().toHsl())}");
+  println("hsl-navy ${hslLine(color.navy().toHsl())}");
+  println("hsl-olive ${hslLine(color.olive().toHsl())}");
+  println("hsl-aqua ${hslLine(color.aqua().toHsl())}");
+  println("hsl-fuchsia ${hslLine(color.fuchsia().toHsl())}");
+  println("hsl-white ${hslLine(color.white().toHsl())}");
+  println("hsl-gray ${hslLine(color.gray().toHsl())}");
+  println("hsl-mid ${hslLine(color.Color { r: 64, g: 224, b: 208 }.toHsl())}");
+  println("hsl-wrap ${hslLine(color.Color { r: 173, g: 14, b: 15 }.toHsl())}");
   println("hsl-back-red ${rgbLine(color.fromHsl(0, 255, 128))}");
   println("hsl-back-navy ${rgbLine(color.fromHsl(240, 255, 64))}");
   println("hsl-back-magenta ${rgbLine(color.fromHsl(300, 128, 128))}");
@@ -251,44 +251,50 @@ fn main() -> i32 {
   println("hsl-rt drift=${hs.0} sum=${hs.1}");
 
   // mix: the exact ends, the clamp, the pinned blend.
-  println("mix-0 ${rgbLine(color.mix(color.Color { r: 10, g: 20, b: 30 }, color.Color { r: 200, g: 100, b: 5 }, 0))}");
-  println("mix-255 ${rgbLine(color.mix(color.Color { r: 10, g: 20, b: 30 }, color.Color { r: 200, g: 100, b: 5 }, 255))}");
-  println("mix-neg ${rgbLine(color.mix(color.Color { r: 10, g: 20, b: 30 }, color.Color { r: 200, g: 100, b: 5 }, 0 - 7))}");
-  println("mix-over ${rgbLine(color.mix(color.Color { r: 10, g: 20, b: 30 }, color.Color { r: 200, g: 100, b: 5 }, 999))}");
-  println("mix-half ${rgbLine(color.mix(color.red(), color.navy(), 128))}");
+  println("mix-0 ${rgbLine(color.Color { r: 10, g: 20, b: 30 }.mix( color.Color { r: 200, g: 100, b: 5 },  0))}");
+  println("mix-255 ${rgbLine(color.Color { r: 10, g: 20, b: 30 }.mix( color.Color { r: 200, g: 100, b: 5 },  255))}");
+  println("mix-neg ${rgbLine(color.Color { r: 10, g: 20, b: 30 }.mix( color.Color { r: 200, g: 100, b: 5 },  0 - 7))}");
+  println("mix-over ${rgbLine(color.Color { r: 10, g: 20, b: 30 }.mix( color.Color { r: 200, g: 100, b: 5 },  999))}");
+  println("mix-half ${rgbLine(color.red().mix( color.navy(),  128))}");
 
   // contrast: the law corners and the corpus checksum.
-  println("con-bw ${color.contrast(color.black(), color.white())}");
-  println("con-wb ${color.contrast(color.white(), color.black())}");
-  println("con-self ${color.contrast(color.gray(), color.gray())}");
-  println("con-red-white ${color.contrast(color.red(), color.white())}");
-  println("con-navy-white ${color.contrast(color.navy(), color.white())}");
+  println("con-bw ${color.black().contrast( color.white())}");
+  println("con-wb ${color.white().contrast( color.black())}");
+  println("con-self ${color.gray().contrast( color.gray())}");
+  println("con-red-white ${color.red().contrast( color.white())}");
+  println("con-navy-white ${color.navy().contrast( color.white())}");
   println("con-corpus ${contrastCorpus(777, 100)}");
 
   // The terminal palettes: exact pins, then the corpus checksums.
-  println("ansi256-red ${color.ansi256(color.red())}");
-  println("ansi256-lime ${color.ansi256(color.lime())}");
-  println("ansi256-blue ${color.ansi256(color.blue())}");
-  println("ansi256-white ${color.ansi256(color.white())}");
-  println("ansi256-black ${color.ansi256(color.black())}");
-  println("ansi256-gray ${color.ansi256(color.gray())}");
-  println("ansi256-silver ${color.ansi256(color.silver())}");
-  println("ansi256-turquoise ${color.ansi256(color.Color { r: 64, g: 224, b: 208 })}");
-  println("ansi16-red ${color.ansi16(color.red())}");
-  println("ansi16-navy ${color.ansi16(color.navy())}");
-  println("ansi16-gray ${color.ansi16(color.gray())}");
-  println("ansi16-aqua ${color.ansi16(color.aqua())}");
-  println("ansi16-gold ${color.ansi16(color.gold())}");
+  println("ansi256-red ${color.red().ansi256()}");
+  println("ansi256-lime ${color.lime().ansi256()}");
+  println("ansi256-blue ${color.blue().ansi256()}");
+  println("ansi256-white ${color.white().ansi256()}");
+  println("ansi256-black ${color.black().ansi256()}");
+  println("ansi256-gray ${color.gray().ansi256()}");
+  println("ansi256-silver ${color.silver().ansi256()}");
+  println("ansi256-turquoise ${color.Color { r: 64, g: 224, b: 208 }.ansi256()}");
+  println("ansi16-red ${color.red().ansi16()}");
+  println("ansi16-navy ${color.navy().ansi16()}");
+  println("ansi16-gray ${color.gray().ansi16()}");
+  println("ansi16-aqua ${color.aqua().ansi16()}");
+  println("ansi16-gold ${color.gold().ansi16()}");
   let an = ansiCorpus(31337, 200);
   println("ansi-corpus 256=${an.0} 16=${an.1}");
 
   // The alpha pair: the clamp, the pixel over. The alpha laws themselves
   // (alphaOf/combineAlpha/blendChannel) live in graphics/image — their vectors
   // run in the image_api driver.
-  println("with-alpha ${rgbaLine(color.withAlpha(color.red(), 128))} ${rgbaLine(color.withAlpha(color.red(), 999))} ${rgbaLine(color.withAlpha(color.red(), 0 - 1))}");
-  println("over-opaque ${rgbaLine(color.overPx(color.withAlpha(color.lime(), 255), color.withAlpha(color.navy(), 200)))}");
-  println("over-clear ${rgbaLine(color.overPx(color.withAlpha(color.lime(), 0), color.withAlpha(color.navy(), 200)))}");
-  println("over-half ${rgbaLine(color.overPx(color.withAlpha(color.red(), 128), color.withAlpha(color.white(), 255)))}");
+  println("with-alpha ${rgbaLine(color.red().withAlpha( 128))} ${rgbaLine(color.red().withAlpha( 999))} ${rgbaLine(color.red().withAlpha( 0 - 1))}");
+  println(
+    "over-opaque ${rgbaLine(color.lime().withAlpha( 255).overPx( color.navy().withAlpha( 200)))}",
+  );
+  println(
+    "over-clear ${rgbaLine(color.lime().withAlpha( 0).overPx( color.navy().withAlpha( 200)))}",
+  );
+  println(
+    "over-half ${rgbaLine(color.red().withAlpha( 128).overPx( color.white().withAlpha( 255)))}",
+  );
   0
 }
 
@@ -299,7 +305,7 @@ fn toHexLine(r: Result[color.Color, color.ColorErr]) -> string {
       "none"
     },
     Result.Ok(c) => {
-      let out = color.toHex(c);
+      let out = c.toHex();
       out
     },
   }
@@ -312,7 +318,7 @@ fn hexRgbaLine(r: Result[color.Rgba, color.ColorErr]) -> string {
       "none"
     },
     Result.Ok(p) => {
-      let out = color.toHexRgba(p);
+      let out = p.toHexRgba();
       out
     },
   }
@@ -320,7 +326,7 @@ fn hexRgbaLine(r: Result[color.Rgba, color.ColorErr]) -> string {
 
 // toHexRgba of a built pixel (the alpha pair's own values).
 fn rgbaLine(p: color.Rgba) -> string {
-  let out = color.toHexRgba(p);
+  let out = p.toHexRgba();
   out
 }
 

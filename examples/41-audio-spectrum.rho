@@ -29,7 +29,7 @@ fn main() -> i32 {
 
   match wav.read(data) {
     Result.Ok(d) => {
-      println("decoded ${wav.frameCount(d)} frames, fft size ${n}");
+      println("decoded ${d.frameCount()} frames, fft size ${n}");
       // The decoded samples ride the same i32 lane; shift down to the
       // [-1, 1) f64 lane audio/dsp works in, apply the Hann window, and
       // transform in place.

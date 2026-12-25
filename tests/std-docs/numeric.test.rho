@@ -240,11 +240,11 @@ fn exNnMatmul() -> string {
     Result.Ok(a) => {
       match nn.ofShape(2, 1, [5.0, 6.0]) {
         Result.Ok(b) => {
-          match nn.matmul(a, b) {
+          match a.matmul(b) {
             Result.Ok(p) => {
-              match nn.at(p, 0, 0) {
+              match p.at(0, 0) {
                 Result.Ok(top) => {
-                  match nn.at(p, 1, 0) {
+                  match p.at(1, 0) {
                     Result.Ok(bottom) => {
                       out += "${top} ${bottom}\n";
                     },
@@ -276,7 +276,7 @@ fn exNnMatmul() -> string {
     Result.Ok(bad) => {
       match nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]) {
         Result.Ok(a) => {
-          match nn.matmul(a, bad) {
+          match a.matmul(bad) {
             Result.Ok(_) => {
               out += "ok\n";
             },
@@ -301,7 +301,7 @@ fn exNnRelu() -> string {
   let mut out = "";
   match nn.ofShape(2, 1, [0.0 - 1.0, 2.0]) {
     Result.Ok(m) => {
-      let r = nn.relu(m);
+      let r = m.relu();
       out += "${m.data[0]}\n";
       out += "${r.data[0]} ${r.data[1]}\n";
     },
@@ -1136,7 +1136,7 @@ fn exLinalgAabbUnion() -> string {
     min: linalg.Vec3[f64] { x: -2.0, y: 0.5, z: 0.0 },
     max: linalg.Vec3[f64] { x: 0.5, y: 3.0, z: 1.0 },
   };
-  let u = linalg.aabbUnion(a, b);
+  let u = a.union(b);
   out += "${u.min.x} ${u.max.x} ${u.max.y}";
   out += "\n";
   out
@@ -1148,8 +1148,8 @@ fn exLinalgAabbContains() -> string {
     min: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
     max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
   };
-  let inside = linalg.aabbContains(b, linalg.Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
-  let outside = linalg.aabbContains(b, linalg.Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
+  let inside = b.contains(linalg.Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
+  let outside = b.contains(linalg.Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
   out += "${inside} ${outside}";
   out += "\n";
   out
@@ -1165,12 +1165,8 @@ fn exLinalgAabbRayHit() -> string {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  let hit = linalg.aabbRayHit(r, b);
-  let miss = linalg.aabbRayHit(
-    linalg.Ray[f64] {
-      origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
-      dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
-    },
+  let hit = r.aabbHit(b);
+  let miss = linalg.Ray[f64] { origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 }, dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 } }.aabbHit(
     b,
   );
   out += "${hit.isSome()} ${miss.isSome()}";
@@ -1181,8 +1177,8 @@ fn exLinalgAabbRayHit() -> string {
 fn exLinalgSphereContains() -> string {
   let mut out = "";
   let s = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
-  let on = linalg.sphereContains(s, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
-  let off = linalg.sphereContains(s, linalg.Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
+  let on = s.contains(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  let off = s.contains(linalg.Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
   out += "${on} ${off}";
   out += "\n";
   out
@@ -1195,7 +1191,7 @@ fn exLinalgSphereRayHit() -> string {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  let t = linalg.sphereRayHit(r, s);
+  let t = r.sphereHit(s);
   out += "${t.isSome()}";
   out += "\n";
   out
@@ -1243,8 +1239,8 @@ fn main() -> i32 {
   check(s, "math.min/max", "3 9 5\n", exMathMinMax());
   check(s, "math.clamp", "0 200 255 2\n", exMathClamp());
   check(s, "math.round", "3.0 -3.0 1.0\n2.0 0.0\n", exMathRound());
-  check(s, "nn.matmul", "17.0 39.0\ninner dimensions do not match\n", exNnMatmul());
-  check(s, "nn.relu", "-1.0\n0.0 2.0\n", exNnRelu());
+  check(s, "nn.Matrix.matmul", "17.0 39.0\ninner dimensions do not match\n", exNnMatmul());
+  check(s, "nn.Matrix.relu", "-1.0\n0.0 2.0\n", exNnRelu());
   check(s, "nn.argmax", "1\nempty input\n", exNnArgmax());
   check(
     s,

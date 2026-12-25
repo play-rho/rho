@@ -163,7 +163,7 @@ fn main() -> i32 {
   // line the wet copy is the same constant, so the answer is the
   // constant's own mix sum 0.375 — exact at f32 — while the head (the
   // reads before the line's start) stays dry at 0.25.
-  match audio.chorus(constClip(2000, 0.25), 0.01, 0.001, 1.0, 0.5) {
+  match constClip(2000, 0.25).chorus(0.01, 0.001, 1.0, 0.5) {
     Result.Err(_) => {
       s.isTrue("chorus refused", false);
     },
@@ -175,7 +175,7 @@ fn main() -> i32 {
     },
   }
   // Silence stays silence (every read of the zero line is zero).
-  match audio.chorus(constClip(480, 0.0), 0.005, 0.001, 1.0, 1.0) {
+  match constClip(480, 0.0).chorus(0.005, 0.001, 1.0, 1.0) {
     Result.Err(_) => {
       s.isTrue("chorus silence refused", false);
     },
@@ -193,13 +193,8 @@ fn main() -> i32 {
   }
   // The refusals: an empty clip, a delay naming no frame, a
   // non-positive wobble rate.
-  match audio.chorus(
-    audio.Clip { samples: Array.new(), rate: 48000, channels: 1 },
-    0.005,
-    0.001,
-    1.0,
-    0.5,
-  ) {
+  let silent = audio.Clip { samples: Array.new(), rate: 48000, channels: 1 };
+  match silent.chorus(0.005, 0.001, 1.0, 0.5) {
     Result.Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("chorus refuses empty", true);
     },
@@ -207,7 +202,7 @@ fn main() -> i32 {
       s.isTrue("chorus empty law", false);
     },
   }
-  match audio.chorus(constClip(480, 0.5), 0.0, 0.001, 1.0, 0.5) {
+  match constClip(480, 0.5).chorus(0.0, 0.001, 1.0, 0.5) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("chorus refuses a zero delay", true);
     },
@@ -215,7 +210,7 @@ fn main() -> i32 {
       s.isTrue("chorus zero delay law", false);
     },
   }
-  match audio.chorus(constClip(480, 0.5), 0.005, 0.001, 0.0, 0.5) {
+  match constClip(480, 0.5).chorus(0.005, 0.001, 0.0, 0.5) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("chorus refuses rate 0", true);
     },
@@ -241,7 +236,8 @@ fn main() -> i32 {
     k += 1;
   }
   let wet = naiveConvolve(xs, ir);
-  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, ir, 1.0) {
+  let clip = audio.Clip { samples: xs, rate: 48000, channels: 1 };
+  match clip.reverb(ir, 1.0) {
     Result.Err(_) => {
       s.isTrue("reverb refused", false);
     },
@@ -259,7 +255,7 @@ fn main() -> i32 {
     },
   }
   // Mix 0 is the dry identity bit for bit; the refusals name themselves.
-  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, ir, 0.0) {
+  match clip.reverb(ir, 0.0) {
     Result.Err(_) => {
       s.isTrue("reverb dry refused", false);
     },
@@ -275,7 +271,7 @@ fn main() -> i32 {
       s.isTrue("reverb mix 0 is the dry identity", same);
     },
   }
-  match audio.reverb(audio.Clip { samples: Array.new(), rate: 48000, channels: 1 }, ir, 0.5) {
+  match silent.reverb(ir, 0.5) {
     Result.Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("reverb refuses empty", true);
     },
@@ -283,7 +279,7 @@ fn main() -> i32 {
       s.isTrue("reverb empty law", false);
     },
   }
-  match audio.reverb(audio.Clip { samples: xs, rate: 48000, channels: 1 }, Array.new(), 0.5) {
+  match clip.reverb(Array.new(), 0.5) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("reverb refuses an empty ir", true);
     },
@@ -295,7 +291,7 @@ fn main() -> i32 {
   // --- the compressor: the gain laws ---
   // A quiet constant 0.1 sits 20 dB under the -6 dB threshold: no
   // compression, the multiply by gain 1 exact — the answer bit for bit.
-  match audio.compress(constClip(480, 0.1), 0.0 - 6.0, 4.0, 0.005, 0.05) {
+  match constClip(480, 0.1).compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
     Result.Err(_) => {
       s.isTrue("compress quiet refused", false);
     },
@@ -317,7 +313,7 @@ fn main() -> i32 {
   // reduction, the settled output 0.9 * 10^(gainDb/20) (the level starts
   // AT the first frame's peak, so the whole run is the settled state;
   // the 1% room is the smoother's own rounding).
-  match audio.compress(constClip(480, 0.9), 0.0 - 6.0, 4.0, 0.005, 0.05) {
+  match constClip(480, 0.9).compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
     Result.Err(_) => {
       s.isTrue("compress loud refused", false);
     },
@@ -336,13 +332,7 @@ fn main() -> i32 {
   }
   // The refusals: an empty clip, a threshold outside [-60, 0], a ratio
   // under 1, a non-positive attack.
-  match audio.compress(
-    audio.Clip { samples: Array.new(), rate: 48000, channels: 1 },
-    0.0 - 6.0,
-    4.0,
-    0.005,
-    0.05,
-  ) {
+  match silent.compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
     Result.Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("compress refuses empty", true);
     },
@@ -350,7 +340,7 @@ fn main() -> i32 {
       s.isTrue("compress empty law", false);
     },
   }
-  match audio.compress(constClip(480, 0.5), 0.0 - 61.0, 4.0, 0.005, 0.05) {
+  match constClip(480, 0.5).compress(0.0 - 61.0, 4.0, 0.005, 0.05) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses threshold -61", true);
     },
@@ -358,7 +348,7 @@ fn main() -> i32 {
       s.isTrue("compress threshold law", false);
     },
   }
-  match audio.compress(constClip(480, 0.5), 0.0 - 6.0, 0.5, 0.005, 0.05) {
+  match constClip(480, 0.5).compress(0.0 - 6.0, 0.5, 0.005, 0.05) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses ratio 0.5", true);
     },
@@ -366,7 +356,7 @@ fn main() -> i32 {
       s.isTrue("compress ratio law", false);
     },
   }
-  match audio.compress(constClip(480, 0.5), 0.0 - 6.0, 4.0, 0.0, 0.05) {
+  match constClip(480, 0.5).compress(0.0 - 6.0, 4.0, 0.0, 0.05) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses attack 0", true);
     },

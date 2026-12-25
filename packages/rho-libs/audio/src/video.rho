@@ -66,6 +66,13 @@
 /// lanes (i8x16) or the same widening the surface lacks. Both stay scalar
 /// until the surface grows a widening load.
 ///
+/// THE SURFACE CENSUS. A stream's own reads live on the type: frameCount,
+/// yPlane, uPlane, vPlane and motionScore are `impl Y4m` methods, and the
+/// writer rides its spec — `spec.write(frames)`. The builders and the
+/// receiver-less helpers stay free: `read` parses bytes into a stream (no
+/// stream to ask yet), `write`'s facts live on the spec that names them,
+/// `meanLuma` and `chromaSize` run on plain byte planes and scalar sizes.
+///
 /// Deterministic behavior: every function is a pure function of its input
 /// (the writer's purity excludes the documented construction of its output
 /// buffer); no input traps, and every run is leak-free.
@@ -91,14 +98,14 @@
 ///   let f0 = video.Y4mFrame { y: y0, u: zero, v: zero };
 ///   let f1 = video.Y4mFrame { y: y1, u: zero, v: zero };
 ///   let frames: Array[video.Y4mFrame] = [f0, f1];
-///   let data = video.write(spec, frames).mapErr(fn(e) => e.msg)?;
+///   let data = spec.write(frames).mapErr(fn(e) => e.msg)?;
 ///   let v = video.read(data).mapErr(fn(e) => e.msg)?;
-///   println(video.frameCount(v));
-///   match video.yPlane(v, 1) {
+///   println(v.frameCount());
+///   match v.yPlane(1) {
 ///     Result.Ok(p) => println(video.meanLuma(p)),
 ///     Result.Err(e) => println(e.msg),
 ///   }
-///   println(video.motionScore(v));
+///   println(v.motionScore());
 ///   Result.Ok(0)
 /// }
 /// ```
@@ -131,6 +138,82 @@ pub struct Y4m {
   offsets: Array[i32],
 }
 
+// The stream's own reads (the census).
+impl Y4m {
+  /// The number of frames the stream carries (0 for a header-only stream).
+  pub fn frameCount(self) -> i32 {
+    self.count
+  }
+
+  /// Frame `frame`'s luma plane, copied fresh. An out-of-range frame index
+  /// is a `Y4mErr` (pos 0 — there is no byte position for a bad index).
+  pub fn yPlane(self, frame: i32) -> Result[Array[byte], Y4mErr] {
+    if frame < 0 || frame >= self.count {
+      return failIdx("frame out of range");
+    }
+    let px = self.width * self.height;
+    match planeOf(self, frame, 0, px) {
+      Some(p) => Result.Ok(p),
+      None => failIdx("frame out of range"),
+    }
+  }
+
+  /// Frame `frame`'s U (Cb) plane, copied fresh; None on a Cmono stream or
+  /// an out-of-range frame index.
+  pub fn uPlane(self, frame: i32) -> Option[Array[byte]] {
+    if self.mono {
+      return None;
+    }
+    planeOf(self, frame, self.width * self.height, chromaSize(self.width, self.height))
+  }
+
+  /// Frame `frame`'s V (Cr) plane, copied fresh; None on a Cmono stream or
+  /// an out-of-range frame index.
+  pub fn vPlane(self, frame: i32) -> Option[Array[byte]] {
+    if self.mono {
+      return None;
+    }
+    planeOf(
+      self,
+      frame,
+      self.width * self.height + chromaSize(self.width, self.height),
+      chromaSize(self.width, self.height),
+    )
+  }
+
+  /// The stream's global motion score: the mean absolute luma difference of
+  /// every consecutive frame pair, averaged over the pairs. 0.0 when fewer
+  /// than two frames are present.
+  pub fn motionScore(self) -> f64 {
+    if self.count < 2 {
+      return 0.0;
+    }
+    let px = self.width * self.height;
+    let mut total = 0.0;
+    let mut f = 0;
+    while f + 1 < self.count {
+      let a = self.offsets[f];
+      let b = self.offsets[f + 1];
+      let mut acc: i64 = 0;
+      let mut i = 0;
+      while i < px {
+        // The difference runs in i32: a byte - byte product would mask to
+        // its low 8 bits and read 0 - 255 as 1.
+        let d = self.frames[a + i] as i32 - self.frames[b + i] as i32;
+        if d < 0 {
+          acc -= d;
+        } else {
+          acc += d;
+        }
+        i += 1;
+      }
+      total += acc as f64 / px as f64;
+      f += 1;
+    }
+    total / (self.count - 1) as f64
+  }
+}
+
 /// The stream facts `write` needs beside the frames: the pixel size
 /// (each at least 1), the frame rate as an exact num/den pair (each at
 /// least 1), `mono` selecting the Cmono single-plane layout over 4:2:0,
@@ -144,6 +227,84 @@ pub struct Y4mSpec {
   rateDen: i32,
   mono: bool,
   progressive: bool,
+}
+
+// The writer rides the spec that names the stream's facts (the census).
+impl Y4mSpec {
+  /// Write one canonical y4m stream (THE WRITER law in the module header):
+  /// the header line from `self`'s facts, then one bare "FRAME" line and
+  /// the planar bytes per frame — y, then u and v on a 4:2:0 stream (u and
+  /// v are not read on a mono stream). Every fact and every plane length is
+  /// checked before the first byte is emitted, so the output never
+  /// desyncs: a rejected stream answers `Y4mErr` with pos 0 (no byte
+  /// position; the message names the frame when one is at fault). An empty
+  /// `frames` writes a legal header-only stream. Pure: the same arguments
+  /// always give the same bytes.
+  pub fn write(self, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
+    if self.width < 1 {
+      return failWrite("bad width");
+    }
+    if self.height < 1 {
+      return failWrite("bad height");
+    }
+    if self.rateNum < 1 || self.rateDen < 1 {
+      return failWrite("bad frame rate");
+    }
+    if !self.progressive {
+      return failWrite("non-progressive interlacing");
+    }
+    // The plane sizes in i64 first: the guard refuses a frame the i32
+    // byte math cannot express before any plane length is compared
+    // against a wrapped number.
+    let yLen = self.width as i64 * self.height as i64;
+    let uvLen = chromaSize(self.width, self.height) as i64;
+    let step = if self.mono {
+      yLen
+    } else {
+      yLen + 2i64 * uvLen
+    };
+    if step > 2147483647i64 {
+      return failWrite("frame too large");
+    }
+    for i in 0..frames.len() {
+      let f = frames[i];
+      if f.y.len() != yLen {
+        return failWrite("bad luma plane at frame ${i}");
+      }
+      if !self.mono {
+        if f.u.len() != uvLen {
+          return failWrite("bad u plane at frame ${i}");
+        }
+        if f.v.len() != uvLen {
+          return failWrite("bad v plane at frame ${i}");
+        }
+      }
+    }
+    // The known-size-builder law (std/bytesio): the final size is known
+    // here, so the accumulator never reallocates.
+    let header = headerLine(self);
+    let total = header.len() + frames.len() * (6i64 + step);
+    // The i32-length ceiling of the container itself. Unreachable through
+    // any stream whose frames the caller could have materialized (the
+    // planes already carry the bytes the stream would need), kept as the
+    // honest bound of the i64 size math.
+    if total > 2147483647i64 {
+      return failWrite("stream too large");
+    }
+    let marker = "FRAME\n".intoBytes();
+    let out: Bytes = Bytes.new(total as i32);
+    bytesio.extendFrom(out, header);
+    for k in 0..frames.len() {
+      let f = frames[k];
+      bytesio.extendFrom(out, marker);
+      bytesio.extendFrom(out, f.y);
+      if !self.mono {
+        bytesio.extendFrom(out, f.u);
+        bytesio.extendFrom(out, f.v);
+      }
+    }
+    Result.Ok(out)
+  }
 }
 
 /// One frame's planar bytes: the luma plane (`width * height` bytes) and
@@ -397,11 +558,6 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
   )
 }
 
-/// The number of frames the stream carries (0 for a header-only stream).
-pub fn frameCount(v: Y4m) -> i32 {
-  v.count
-}
-
 /// The chroma plane's byte size for a `width` by `height` frame: the
 /// ceil(width/2) by ceil(height/2) layout every 4:2:0 y4m stream uses —
 /// the length each `u` and `v` plane of a `write` frame must hold.
@@ -423,42 +579,6 @@ fn planeOf(v: Y4m, frame: i32, skip: i32, len: i32) -> Option[Array[byte]] {
   Some(out)
 }
 
-/// Frame `frame`'s luma plane, copied fresh. An out-of-range frame index
-/// is a `Y4mErr` (pos 0 — there is no byte position for a bad index).
-pub fn yPlane(v: Y4m, frame: i32) -> Result[Array[byte], Y4mErr] {
-  if frame < 0 || frame >= v.count {
-    return failIdx("frame out of range");
-  }
-  let px = v.width * v.height;
-  match planeOf(v, frame, 0, px) {
-    Some(p) => Result.Ok(p),
-    None => failIdx("frame out of range"),
-  }
-}
-
-/// Frame `frame`'s U (Cb) plane, copied fresh; None on a Cmono stream or
-/// an out-of-range frame index.
-pub fn uPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
-  if v.mono {
-    return None;
-  }
-  planeOf(v, frame, v.width * v.height, chromaSize(v.width, v.height))
-}
-
-/// Frame `frame`'s V (Cr) plane, copied fresh; None on a Cmono stream or
-/// an out-of-range frame index.
-pub fn vPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
-  if v.mono {
-    return None;
-  }
-  planeOf(
-    v,
-    frame,
-    v.width * v.height + chromaSize(v.width, v.height),
-    chromaSize(v.width, v.height),
-  )
-}
-
 /// A byte plane's mean on the 0..255 scale (an empty plane answers 0.0).
 pub fn meanLuma(plane: Array[byte]) -> f64 {
   let n = plane.len();
@@ -472,38 +592,6 @@ pub fn meanLuma(plane: Array[byte]) -> f64 {
     i += 1;
   }
   sum / n as f64
-}
-
-/// The stream's global motion score: the mean absolute luma difference of
-/// every consecutive frame pair, averaged over the pairs. 0.0 when fewer
-/// than two frames are present.
-pub fn motionScore(v: Y4m) -> f64 {
-  if v.count < 2 {
-    return 0.0;
-  }
-  let px = v.width * v.height;
-  let mut total = 0.0;
-  let mut f = 0;
-  while f + 1 < v.count {
-    let a = v.offsets[f];
-    let b = v.offsets[f + 1];
-    let mut acc: i64 = 0;
-    let mut i = 0;
-    while i < px {
-      // The difference runs in i32: a byte - byte product would mask to
-      // its low 8 bits and read 0 - 255 as 1.
-      let d = v.frames[a + i] as i32 - v.frames[b + i] as i32;
-      if d < 0 {
-        acc -= d;
-      } else {
-        acc += d;
-      }
-      i += 1;
-    }
-    total += acc as f64 / px as f64;
-    f += 1;
-  }
-  total / (v.count - 1) as f64
 }
 
 // ------------------------------------------------------------- writer --
@@ -523,79 +611,4 @@ fn headerLine(spec: Y4mSpec) -> Bytes {
   };
   "YUV4MPEG2 W${spec.width} H${spec.height} F${spec.rateNum}:${spec.rateDen} Ip ${tag}\n".intoBytes(
   )
-}
-
-/// Write one canonical y4m stream (THE WRITER law in the module header):
-/// the header line from `spec`'s facts, then one bare "FRAME" line and
-/// the planar bytes per frame — y, then u and v on a 4:2:0 stream (u and
-/// v are not read on a mono stream). Every fact and every plane length is
-/// checked before the first byte is emitted, so the output never
-/// desyncs: a rejected stream answers `Y4mErr` with pos 0 (no byte
-/// position; the message names the frame when one is at fault). An empty
-/// `frames` writes a legal header-only stream. Pure: the same arguments
-/// always give the same bytes.
-pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
-  if spec.width < 1 {
-    return failWrite("bad width");
-  }
-  if spec.height < 1 {
-    return failWrite("bad height");
-  }
-  if spec.rateNum < 1 || spec.rateDen < 1 {
-    return failWrite("bad frame rate");
-  }
-  if !spec.progressive {
-    return failWrite("non-progressive interlacing");
-  }
-  // The plane sizes in i64 first: the guard refuses a frame the i32
-  // byte math cannot express before any plane length is compared
-  // against a wrapped number.
-  let yLen = spec.width as i64 * spec.height as i64;
-  let uvLen = chromaSize(spec.width, spec.height) as i64;
-  let step = if spec.mono {
-    yLen
-  } else {
-    yLen + 2i64 * uvLen
-  };
-  if step > 2147483647i64 {
-    return failWrite("frame too large");
-  }
-  for i in 0..frames.len() {
-    let f = frames[i];
-    if f.y.len() != yLen {
-      return failWrite("bad luma plane at frame ${i}");
-    }
-    if !spec.mono {
-      if f.u.len() != uvLen {
-        return failWrite("bad u plane at frame ${i}");
-      }
-      if f.v.len() != uvLen {
-        return failWrite("bad v plane at frame ${i}");
-      }
-    }
-  }
-  // The known-size-builder law (std/bytesio): the final size is known
-  // here, so the accumulator never reallocates.
-  let header = headerLine(spec);
-  let total = header.len() + frames.len() * (6i64 + step);
-  // The i32-length ceiling of the container itself. Unreachable through
-  // any stream whose frames the caller could have materialized (the
-  // planes already carry the bytes the stream would need), kept as the
-  // honest bound of the i64 size math.
-  if total > 2147483647i64 {
-    return failWrite("stream too large");
-  }
-  let marker = "FRAME\n".intoBytes();
-  let out: Bytes = Bytes.new(total as i32);
-  bytesio.extendFrom(out, header);
-  for k in 0..frames.len() {
-    let f = frames[k];
-    bytesio.extendFrom(out, marker);
-    bytesio.extendFrom(out, f.y);
-    if !spec.mono {
-      bytesio.extendFrom(out, f.u);
-      bytesio.extendFrom(out, f.v);
-    }
-  }
-  Result.Ok(out)
 }

@@ -165,14 +165,14 @@
 ///   // g = blendChannel(10, 50, 128) = 30, b = blendChannel(10, 60,
 ///   // 128) = 35, and the coverage answers blendChannel(255, 255, 128)
 ///   // = 255.
-///   let src = color.withAlpha(color.Color { r: 200, g: 10, b: 10 }, 128);
-///   let dst = color.withAlpha(color.Color { r: 10, g: 50, b: 60 }, 255);
+///   let src = color.Color { r: 200, g: 10, b: 10 }.withAlpha( 128);
+///   let dst = color.Color { r: 10, g: 50, b: 60 }.withAlpha( 255);
 ///   let out = design.blendPx(design.BlendMode.Normal, src, dst);
 ///   println("${out.r},${out.g},${out.b},${out.a}");
 ///   // The Difference step on opaque pixels is the absolute channel
 ///   // distance: (100, 0, 0) over (200, 200, 0) answers (100, 200, 0).
-///   let a = color.withAlpha(color.Color { r: 100, g: 0, b: 0 }, 255);
-///   let b = color.withAlpha(color.Color { r: 200, g: 200, b: 0 }, 255);
+///   let a = color.Color { r: 100, g: 0, b: 0 }.withAlpha( 255);
+///   let b = color.Color { r: 200, g: 200, b: 0 }.withAlpha( 255);
 ///   let diff = design.blendPx(design.BlendMode.Difference, a, b);
 ///   println("${diff.r},${diff.g},${diff.b},${diff.a}");
 ///   0
@@ -512,7 +512,7 @@ fn bilinearCh(src: image.Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   let dst = image.rgbaNew(3, 2);
 ///   match design.drawImage(dst, src, geom.matIdentity()) {
 ///     Result.Ok(n) => {
-///       println("${n == 6 && image.rgbaPixelsEqual(dst, src)}");
+///       println("${n == 6 && dst.pixelsEqual( src)}");
 ///     },
 ///     Result.Err(e) => {
 ///       println(design.errMsg(e));
@@ -1204,7 +1204,7 @@ pub fn textOnto(
   while i < n {
     let cp = cs[i] as i32;
     if prev >= 0 {
-      penX += font.kern(face, prev, cp) * scale;
+      penX += face.kern(prev, cp) * scale;
     }
     match glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c) {
       Result.Err(e) => {
@@ -1214,7 +1214,7 @@ pub fn textOnto(
         painted += p;
       },
     }
-    penX += font.advance(face, cp) * scale;
+    penX += face.advance(cp) * scale;
     prev = cp;
     i += 1;
   }
@@ -1236,14 +1236,14 @@ fn glyphPaint(
   tol: f64,
   c: color.Rgba,
 ) -> Result[i32, DesignErr] {
-  let path = match font.glyphPath(face, cp) {
+  let path = match face.glyphPath(cp) {
     Result.Err(_) => {
       return Result.Ok(0);
     },
     Result.Ok(v) => v,
   };
   let m = geom.matCompose(geom.matTranslate(penX, y), geom.matScale(scale, -scale));
-  let poly = font.pathPolyT(path, m, tol)?;
+  let poly = path.polyT(m, tol)?;
   fillPolyOnto(dst, poly, geom.FillRule.Nonzero, c)
 }
 
@@ -1266,9 +1266,9 @@ pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, Design
   while i < n {
     let cp = cs[i] as i32;
     if prev >= 0 {
-      w += font.kern(face, prev, cp) * scale;
+      w += face.kern(prev, cp) * scale;
     }
-    w += font.advance(face, cp) * scale;
+    w += face.advance(cp) * scale;
     prev = cp;
     i += 1;
   }

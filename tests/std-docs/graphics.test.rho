@@ -32,19 +32,19 @@ fn fixtureB64() -> string {
 
 fn exColor() -> string {
   let mut out = "";
-  out += color.toHex(color.red()) + "\n";
+  out += color.red().toHex() + "\n";
   match color.fromHex("#Ff00Ff") {
     Result.Err(_) => {
       return "parse failed\n";
     },
     Result.Ok(f) => {
-      out += color.toHex(f) + "\n";
+      out += f.toHex() + "\n";
     },
   }
   let navy = color.fromHsl(240, 255, 64);
-  out += color.toHex(color.mix(color.red(), navy, 128)) + "\n";
-  out += "${color.contrast(color.black(), color.white())}\n";
-  out += "${color.ansi256(color.red())}\n";
+  out += color.red().mix(navy, 128).toHex() + "\n";
+  out += "${color.black().contrast( color.white())}\n";
+  out += "${color.red().ansi256()}\n";
   out
 }
 
@@ -54,10 +54,10 @@ fn exFontMetrics() -> string {
     Result.Ok(data) => {
       match font.faceNew(data) {
         Result.Ok(face) => {
-          let m = font.metrics(face, 16.0);
+          let m = face.metrics(16.0);
           out += "${m.asc} ${m.desc} ${m.adv}\n";
-          out += "${font.advance(face, 65)}\n";
-          out += "${font.kern(face, 65, 66)}\n";
+          out += "${face.advance( 65)}\n";
+          out += "${face.kern( 65,  66)}\n";
         },
         Result.Err(e) => {
           return "font err: ${font.errMsg(e)}\n";
@@ -312,10 +312,10 @@ fn exTexBadness() -> string {
             Result.Ok(f) => {
               match tex.typesetNew(f, 60.0, 200.0) {
                 Result.Ok(t) => {
-                  let nodes = tex.paraOf(t, "A A A A A A A A A A A A");
-                  match tex.breakPara(t, nodes) {
+                  let nodes = t.paraOf("A A A A A A A A A A A A");
+                  match t.breakPara(nodes) {
                     Result.Ok(b) => {
-                      out += "lines=${b.at.len()} overfull=${tex.overfullCount(b)}\n";
+                      out += "lines=${b.at.len()} overfull=${b.overfullCount()}\n";
                     },
                     Result.Err(e) => {
                       return "breakPara err: ${tex.errMsg(e)}\n";
@@ -525,7 +525,7 @@ fn exWebgpuNew() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
   check(s, "color hex/contrast", "#ff0000\n#ff00ff\n#7f0040\n2100\n9\n", exColor());
-  check(s, "font.metrics/advance/kern", "12.8 -3.2 17.6\n600.0\n-100.0\n", exFontMetrics());
+  check(s, "font.Face.metrics/advance/kern", "12.8 -3.2 17.6\n600.0\n-100.0\n", exFontMetrics());
   check(s, "geom.matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
   check(s, "geom.flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
   check(s, "pdf.pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());

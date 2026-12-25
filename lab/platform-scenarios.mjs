@@ -360,7 +360,7 @@ fn main() -> i32 {
     let view = linalg.mat4RotateY(angle);
     let proj = linalg.mat4Perspective(1.1, aspect, 0.5, 100.0);
     let vp = proj * view;
-    let fr = linalg.frustumFrom(vp);
+    let fr = vp.toFrustum();
     let mut visible = 0;
     i = 0;
     while i < count {
@@ -373,7 +373,7 @@ fn main() -> i32 {
         center: linalg.Vec3[f64] { x: x as f64, y: y as f64, z: z as f64 },
         radius: 0.4,
       };
-      if linalg.sphereInFrustum(fr, s) {
+      if fr.containsSphere(s) {
         visible += 1;
       }
       i += 1;

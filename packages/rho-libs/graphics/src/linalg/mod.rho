@@ -27,6 +27,21 @@
 /// applies b first, then a: `(a * b).mulVec4(v) ==`
 /// `a.mulVec4(b.mulVec4(v))` for every v (pinned in the driver).
 ///
+/// THE SURFACE CENSUS. The types carry their own math as impl methods —
+/// the vector products and reads, the matrix inverses and vector
+/// multiplies, the quaternion's rotate — and the bounding-volume tests
+/// live on their subjects now too: `union`/`contains`/`aabbHit` are
+/// `impl Aabb`/`impl Ray` methods, `contains` an `impl Sphere` method,
+/// and `containsSphere`/`containsAabb` `impl Frustum` methods. The
+/// extraction rides the matrix (`m.toFrustum()` — the free name read
+/// backwards as a method). Free by law: the constructors
+/// (`mat3Identity`, `mat4Translate`, `mat4Perspective`, `mat4LookAt`,
+/// `quatIdentity`, `quatFromAxisAngle` and the rest of
+/// linalg/transform's builders — each builds its type from scalars or
+/// other values, no receiver to ask yet) and the half-float conversions
+/// (`f32ToF16Bits` and twins — primitive and array receivers, the one
+/// surface the impl convention does not carry).
+///
 /// THE OPERATOR LAW. The operator traits pin `Self x Self -> Self` (a
 /// language law), so `+` and `-` are componentwise, `*` COMPOSES (`m1 * m2`
 /// chains transforms, `q1 * q2` is the Hamilton product — apply q2 first),

@@ -122,10 +122,15 @@ fn videoMotionEx42() -> (i32, string) {
     hand.extendFrom(f.v);
   }
   let mut out = "";
-  match video.write(
-    video.Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
-    clip,
-  ) {
+  let spec = video.Y4mSpec {
+    width: w,
+    height: h,
+    rateNum: 25,
+    rateDen: 1,
+    mono: false,
+    progressive: true,
+  };
+  match spec.write(clip) {
     Result.Ok(written) => {
       out += "the writer agrees byte for byte: ${hand == written}";
     },
@@ -258,21 +263,26 @@ fn videoWriteEx63() -> (i32, string) {
     k += 1;
   }
   let mut out = "";
-  match video.write(
-    video.Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
-    clip,
-  ) {
+  let spec = video.Y4mSpec {
+    width: w,
+    height: h,
+    rateNum: 12,
+    rateDen: 1,
+    mono: false,
+    progressive: true,
+  };
+  match spec.write(clip) {
     Result.Ok(stream) => {
       out += "wrote ${frames} frames into ${stream.len()} bytes";
       out += "\nheader ${headerOfEx63(stream)}";
       match video.read(stream) {
         Result.Ok(clipIn) => {
-          out += "\nread back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video.frameCount(clipIn)} frames, ${if clipIn.mono {
+          out += "\nread back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
             "mono"
           } else {
             "4:2:0"
           }}";
-          match video.yPlane(clipIn, 3) {
+          match clipIn.yPlane(3) {
             Result.Ok(plane) => {
               out += "\nframe 3 mean luma ${video.meanLuma(plane)}";
             },
@@ -281,9 +291,9 @@ fn videoWriteEx63() -> (i32, string) {
               return (-1, out);
             },
           }
-          out += "\nmotion score ${video.motionScore(clipIn)}";
+          out += "\nmotion score ${clipIn.motionScore()}";
           out += "\nchecksum ${checksumEx63(stream)}";
-          (video.frameCount(clipIn), out)
+          (clipIn.frameCount(), out)
         },
         Result.Err(e) => {
           out += "\nread failed: ${e.msg} at ${e.pos}";

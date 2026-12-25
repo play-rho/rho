@@ -22,7 +22,7 @@ fn main() -> i32 {
   let reps = 40;
   let mut r = 0;
   while r < reps {
-    match audio.resample(clip, 44100) {
+    match clip.resample(44100) {
       Result.Ok(out) => {
         sink = out.samples;
       },

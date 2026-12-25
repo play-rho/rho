@@ -122,6 +122,18 @@ const TOML_OUT = [
   "m16=some",
   "m17=1979-05-27T07:32:00Z",
   "m18=none",
+  // The never-called accessors' driver: asBool answers the Bool variant
+  // alone (the Int and the Null stand-in answer none), asFloat keeps the
+  // author's false/float verbatim and refuses the Int, asArray hands the
+  // array-of-tables rows with memberCount over the element and the scalar
+  // accessors refusing it, asArray refuses the document root and the Int,
+  // and findEntry answers the present key, the absent one and a non-table
+  // scan with none.
+  "m19=some none none",
+  "m20=false 2.5 none",
+  "m21=2 1 none none",
+  "m22=none none",
+  "m23=some none none",
   "q1=true",
   "q2=true",
   "q3=false",
@@ -146,7 +158,7 @@ export const stdUnits = [
   // ---- the probe-less std units: one probe per unit, each pinning the ----
   // ---- unit header's stated laws through the real pipeline. The 557  ----
   // ---- probes above covered 29 of the 45 std units; these close the  ----
-  // ---- gap for csv, ini, hex, bigint, bits, bitset, deque, omap,     ----
+  // ---- gap for csv, ini, hex, bigint, bits, bitset, deque, omap, ----
   // ---- pqueue, props, sort, test, time, wav, clock, bench and simd.  ----
 
   // csv/csv's RFC 4180 grammar law: a quoted field holds commas, newlines
@@ -188,8 +200,8 @@ fn main() -> i32 {
   let quoted = doc("a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n");
   match csv.parse(quoted) {
     Result.Ok(p) => {
-      if csv.recordCount(p) != 2 { return 1; }
-      if csv.fieldCount(p, 0) != 3 { return 2; }
+      if p.recordCount() != 2 { return 1; }
+      if p.fieldCount(0) != 3 { return 2; }
       if field(quoted, p, 0, 0) != "a" { return 3; }
       if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 4; }
       if field(quoted, p, 0, 2) != "d" { return 5; }
@@ -203,7 +215,7 @@ fn main() -> i32 {
   let blank = doc("a\\n\\n1\\n");
   match csv.parse(blank) {
     Result.Ok(p) => {
-      if csv.recordCount(p) != 3 || csv.fieldCount(p, 1) != 1 { return 9; }
+      if p.recordCount() != 3 || p.fieldCount(1) != 1 { return 9; }
       if field(blank, p, 1, 0) != "" { return 10; }
     },
     Result.Err(_) => { return 11; },
@@ -213,13 +225,13 @@ fn main() -> i32 {
   let trail = doc("a,b\\n1,\\n");
   match csv.parse(trail) {
     Result.Ok(p) => {
-      if csv.recordCount(p) != 2 || csv.fieldCount(p, 1) != 2 { return 12; }
+      if p.recordCount() != 2 || p.fieldCount(1) != 2 { return 12; }
       if field(trail, p, 1, 1) != "" { return 13; }
     },
     Result.Err(_) => { return 14; },
   }
   match csv.parse(doc("")) {
-    Result.Ok(p) => { if csv.recordCount(p) != 0 { return 15; } },
+    Result.Ok(p) => { if p.recordCount() != 0 { return 15; } },
     Result.Err(_) => { return 16; },
   }
   // The BOM is skipped and the byte offsets still count from the document
@@ -234,7 +246,7 @@ fn main() -> i32 {
   }
   match csv.parse(bom) {
     Result.Ok(p) => {
-      if csv.recordCount(p) != 2 { return 17; }
+      if p.recordCount() != 2 { return 17; }
       if field(bom, p, 0, 0) != "a" || field(bom, p, 1, 1) != "2" { return 18; }
     },
     Result.Err(_) => { return 19; },
@@ -1556,7 +1568,7 @@ fn main() -> i32 {
   match wav.read(file) {
     Result.Ok(d) => {
       if d.channels != 2 || d.sampleRate != 8000 || d.bits != 16 { return 3; }
-      if d.samples.len() != 4 || wav.frameCount(d) != 2 { return 4; }
+      if d.samples.len() != 4 || d.frameCount() != 2 { return 4; }
       let mut i = 0;
       while i < 4 {
         if d.samples[i] != samples[i] { return 5; }

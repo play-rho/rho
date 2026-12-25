@@ -86,6 +86,12 @@
 /// device carries no MIDI import at all (dead externs are eliminated
 /// like dead code).
 ///
+/// THE SURFACE CENSUS. The message's own spelling rides the type —
+/// `encode` is an `impl Msg` method. `decode` stays free (it builds a
+/// message from bytes), and `spell` stays free beside it — its receivers
+/// are primitive scalars, the one surface the impl convention does not
+/// carry.
+///
 /// Deterministic behavior: on the replay engine every function is a pure
 /// function of the calls made and the transcripts bound (the matching,
 /// the queuing and the counters included), no function allocates on the
@@ -124,7 +130,7 @@
 /// fn main() -> i32 {
 ///   // Note on, channel 0, middle C, velocity 64: the wire spelling and
 ///   // the decode back.
-///   let wire = midi.encode(midi.Msg.NoteOn(0, 60, 64)).unwrapOr(Bytes.new());
+///   let wire = midi.Msg.NoteOn(0, 60, 64).encode().unwrapOr(Bytes.new());
 ///   println("note on is ${hex.encode(wire, false)}");
 ///   match midi.decode(wire) {
 ///     Result.Ok(midi.Msg.NoteOn(ch, note, vel)) => {
@@ -139,7 +145,7 @@
 ///   p.push(0x7F);
 ///   p.push(0x09);
 ///   p.push(0x01);
-///   let sysex = midi.encode(midi.Msg.SysEx(p)).unwrapOr(Bytes.new());
+///   let sysex = midi.Msg.SysEx(p).encode().unwrapOr(Bytes.new());
 ///   println("sysex is ${hex.encode(sysex, false)}");
 ///   0
 /// }
@@ -523,119 +529,122 @@ fn data7(v: i32) -> bool {
   v >= 0 && v <= 127
 }
 
-/// The wire bytes of one message, or the range refusal: a channel past
-/// 15, a data value past 127, a bend past 16383, or a SysEx payload byte
-/// with bit 7 set (the position is that byte's index inside the
-/// payload). Nothing clamps — the ranges ARE the law.
-///
-/// # Params
-///
-/// - m: the message to spell
-///
-/// # Returns
-///
-/// - the wire bytes, or the positioned refusal
-///
-/// # Example
-///
-/// ```rho
-/// import "web/midi";
-/// import "std/hex";
-///
-/// fn main() -> i32 {
-///   let ok = midi.encode(midi.Msg.ProgramChange(3, 41)).unwrapOr(Bytes.new());
-///   println("pc is ${hex.encode(ok, false)}");
-///   let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
-///   println("center bend is ${hex.encode(bend, false)}");
-///   match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
-///     Result.Ok(_) => println("encoded"),
-///     Result.Err(e) => println("refused ${midi.errMsg(e)}"),
-///   }
-///   0
-/// }
-/// ```
-///
-/// Prints `pc is c329`, then `center bend is e00000`, then
-/// `refused out of range` — the spellings, then the velocity past 127
-/// named.
-pub fn encode(m: Msg) -> Result[Bytes, MidiErr] {
-  let mut status = 0;
-  let mut d1 = 0;
-  let mut d2 = 0 - 1;
-  match m {
-    Msg.NoteOff(ch, note, vel) => {
-      checkChannel(ch)?;
-      checkData(note, 1)?;
-      checkData(vel, 2)?;
-      status = 0x80 | ch;
-      d1 = note;
-      d2 = vel;
-    },
-    Msg.NoteOn(ch, note, vel) => {
-      checkChannel(ch)?;
-      checkData(note, 1)?;
-      checkData(vel, 2)?;
-      status = 0x90 | ch;
-      d1 = note;
-      d2 = vel;
-    },
-    Msg.PolyKey(ch, note, value) => {
-      checkChannel(ch)?;
-      checkData(note, 1)?;
-      checkData(value, 2)?;
-      status = 0xA0 | ch;
-      d1 = note;
-      d2 = value;
-    },
-    Msg.ControlChange(ch, ctrl, value) => {
-      checkChannel(ch)?;
-      checkData(ctrl, 1)?;
-      checkData(value, 2)?;
-      status = 0xB0 | ch;
-      d1 = ctrl;
-      d2 = value;
-    },
-    Msg.ProgramChange(ch, prog) => {
-      checkChannel(ch)?;
-      checkData(prog, 1)?;
-      status = 0xC0 | ch;
-      d1 = prog;
-    },
-    Msg.ChannelPressure(ch, value) => {
-      checkChannel(ch)?;
-      checkData(value, 1)?;
-      status = 0xD0 | ch;
-      d1 = value;
-    },
-    Msg.PitchBend(ch, value) => {
-      checkChannel(ch)?;
-      if value < 0 || value > 16383 {
-        return Result.Err(MidiErr.Range(1));
-      }
-      status = 0xE0 | ch;
-      d1 = value & 0x7F;
-      d2 = value >> 7;
-    },
-    Msg.SysEx(payload) => {
-      let mut out = Bytes.new(payload.len() + 2);
-      out.push(0xF0);
-      for i in 0..payload.len() {
-        if payload[i] > 127 {
-          return Result.Err(MidiErr.Range(i));
+// The message's own spelling (the census): the bytes a message encodes to ride the message. decode stays free — it builds a message from bytes; spell stays free beside it — its receivers are primitive scalars.
+impl Msg {
+  /// The wire bytes of one message, or the range refusal: a channel past
+  /// 15, a data value past 127, a bend past 16383, or a SysEx payload byte
+  /// with bit 7 set (the position is that byte's index inside the
+  /// payload). Nothing clamps — the ranges ARE the law.
+  ///
+  /// # Params
+  ///
+  /// - m: the message to spell
+  ///
+  /// # Returns
+  ///
+  /// - the wire bytes, or the positioned refusal
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "web/midi";
+  /// import "std/hex";
+  ///
+  /// fn main() -> i32 {
+  ///   let ok = midi.Msg.ProgramChange(3, 41).encode().unwrapOr(Bytes.new());
+  ///   println("pc is ${hex.encode(ok, false)}");
+  ///   let bend = midi.Msg.PitchBend(0, 8192).encode().unwrapOr(Bytes.new());
+  ///   println("center bend is ${hex.encode(bend, false)}");
+  ///   match midi.Msg.NoteOn(0, 60, 200).encode() {
+  ///     Result.Ok(_) => println("encoded"),
+  ///     Result.Err(e) => println("refused ${midi.errMsg(e)}"),
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `pc is c329`, then `center bend is e00000`, then
+  /// `refused out of range` — the spellings, then the velocity past 127
+  /// named.
+  pub fn encode(self) -> Result[Bytes, MidiErr] {
+    let mut status = 0;
+    let mut d1 = 0;
+    let mut d2 = 0 - 1;
+    match self {
+      Msg.NoteOff(ch, note, vel) => {
+        checkChannel(ch)?;
+        checkData(note, 1)?;
+        checkData(vel, 2)?;
+        status = 0x80 | ch;
+        d1 = note;
+        d2 = vel;
+      },
+      Msg.NoteOn(ch, note, vel) => {
+        checkChannel(ch)?;
+        checkData(note, 1)?;
+        checkData(vel, 2)?;
+        status = 0x90 | ch;
+        d1 = note;
+        d2 = vel;
+      },
+      Msg.PolyKey(ch, note, value) => {
+        checkChannel(ch)?;
+        checkData(note, 1)?;
+        checkData(value, 2)?;
+        status = 0xA0 | ch;
+        d1 = note;
+        d2 = value;
+      },
+      Msg.ControlChange(ch, ctrl, value) => {
+        checkChannel(ch)?;
+        checkData(ctrl, 1)?;
+        checkData(value, 2)?;
+        status = 0xB0 | ch;
+        d1 = ctrl;
+        d2 = value;
+      },
+      Msg.ProgramChange(ch, prog) => {
+        checkChannel(ch)?;
+        checkData(prog, 1)?;
+        status = 0xC0 | ch;
+        d1 = prog;
+      },
+      Msg.ChannelPressure(ch, value) => {
+        checkChannel(ch)?;
+        checkData(value, 1)?;
+        status = 0xD0 | ch;
+        d1 = value;
+      },
+      Msg.PitchBend(ch, value) => {
+        checkChannel(ch)?;
+        if value < 0 || value > 16383 {
+          return Result.Err(MidiErr.Range(1));
         }
-        out.push(payload[i]);
-      }
-      out.push(0xF7);
-      return Result.Ok(out);
-    },
+        status = 0xE0 | ch;
+        d1 = value & 0x7F;
+        d2 = value >> 7;
+      },
+      Msg.SysEx(payload) => {
+        let mut out = Bytes.new(payload.len() + 2);
+        out.push(0xF0);
+        for i in 0..payload.len() {
+          if payload[i] > 127 {
+            return Result.Err(MidiErr.Range(i));
+          }
+          out.push(payload[i]);
+        }
+        out.push(0xF7);
+        return Result.Ok(out);
+      },
+    }
+    let mut out = Bytes.new(3);
+    out.push(status);
+    out.push(d1);
+    if d2 >= 0 {
+      out.push(d2);
+    }
+    Result.Ok(out)
   }
-  let mut out = Bytes.new(3);
-  out.push(status);
-  out.push(d1);
-  if d2 >= 0 {
-    out.push(d2);
-  }
-  Result.Ok(out)
 }
 
 // The encode law's two range checks, positioned: the channel at 0, the

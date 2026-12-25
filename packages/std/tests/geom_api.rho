@@ -710,22 +710,22 @@ fn main() -> i32 {
     },
   }
   // The maskOver union: pixel-wise max, exact where either side is exact.
-  let mo1 = image.maskClear(2, 2);
-  image.maskSet(mo1, 0, 0, 128);
-  image.maskSet(mo1, 1, 1, 255);
-  let mo2 = image.maskClear(2, 2);
-  image.maskSet(mo2, 0, 0, 64);
-  image.maskSet(mo2, 1, 0, 200);
-  image.maskSet(mo2, 0, 1, 255);
-  match image.maskOver(mo1, mo2) {
+  let mut mo1 = image.maskClear(2, 2);
+  mo1.set(0, 0, 128);
+  mo1.set(1, 1, 255);
+  let mut mo2 = image.maskClear(2, 2);
+  mo2.set(0, 0, 64);
+  mo2.set(1, 0, 200);
+  mo2.set(0, 1, 255);
+  match mo1.over(mo2) {
     Result.Ok(m) => {
-      println("cOver ${covStr(m)} get=${image.maskGet(m, 1, 1)},${image.maskGet(m, 5, 5)},${image.maskGet(m, -1, 0)}");
+      println("cOver ${covStr(m)} get=${m.get( 1,  1)},${m.get( 5,  5)},${m.get( -1,  0)}");
     },
     Result.Err(e) => {
       println("cOver err ${image.errMsg(e)}");
     },
   }
-  match image.maskOver(mo1, image.maskClear(3, 2)) {
+  match mo1.over(image.maskClear(3, 2)) {
     Result.Ok(_) => {
       println("cOverMis accepted?!");
     },
@@ -749,7 +749,7 @@ fn main() -> i32 {
   let m5 = image.maskClear(4, 4);
   match geom.fillRingsCov(m5, geom.Poly { xy: triC, ringEnds: [3] }, geom.FillRule.Nonzero) {
     Result.Ok(_) => {
-      let painted = image.maskOnto(bg, m5, 0, 0, 0, 0, 255, 255);
+      let painted = bg.maskOnto(m5, 0, 0, 0, 0, 255, 255);
       let pxAt = fn(x: i32, y: i32) -> string {
         let at = (y * 4 + x) * 4;
         "${bg.pixels[at]},${bg.pixels[at + 1]},${bg.pixels[at + 2]},${bg.pixels[at + 3]}"

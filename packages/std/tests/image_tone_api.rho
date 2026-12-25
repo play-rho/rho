@@ -190,7 +190,8 @@ fn main() -> i32 {
   let mut halfBlue = image.rgbaNew(1, 1);
   halfBlue.pixels[2] = 120;
   halfBlue.pixels[3] = 128;
-  match image.porterDuff(image.BlendOp.Src, opaqueRed, halfBlue) {
+  let opSrc = image.BlendOp.Src;
+  match opSrc.porterDuff(opaqueRed, halfBlue) {
     Result.Err(_) => {
       s.isTrue("pd src refused", false);
     },
@@ -199,7 +200,8 @@ fn main() -> i32 {
       s.eqI32("pd src a", 255, out.pixels[3]);
     },
   }
-  match image.porterDuff(image.BlendOp.Clear, opaqueRed, halfBlue) {
+  let opClear = image.BlendOp.Clear;
+  match opClear.porterDuff(opaqueRed, halfBlue) {
     Result.Err(_) => {
       s.isTrue("pd clear refused", false);
     },
@@ -207,7 +209,8 @@ fn main() -> i32 {
       s.eqI32("pd clear a", 0, out.pixels[3]);
     },
   }
-  match image.porterDuff(image.BlendOp.Over, opaqueRed, halfBlue) {
+  let opOver = image.BlendOp.Over;
+  match opOver.porterDuff(opaqueRed, halfBlue) {
     Result.Err(_) => {
       s.isTrue("pd over refused", false);
     },
@@ -220,7 +223,8 @@ fn main() -> i32 {
   halfA.pixels[3] = 128;
   let mut halfB = image.rgbaNew(1, 1);
   halfB.pixels[3] = 128;
-  match image.porterDuff(image.BlendOp.Xor, halfA, halfB) {
+  let opXor = image.BlendOp.Xor;
+  match opXor.porterDuff(halfA, halfB) {
     Result.Err(_) => {
       s.isTrue("pd xor refused", false);
     },
@@ -229,7 +233,8 @@ fn main() -> i32 {
     },
   }
   let mut clear2 = image.rgbaNew(1, 1);
-  match image.porterDuff(image.BlendOp.Out, opaqueRed, clear2) {
+  let opOut = image.BlendOp.Out;
+  match opOut.porterDuff(opaqueRed, clear2) {
     Result.Err(_) => {
       s.isTrue("pd out refused", false);
     },
@@ -237,7 +242,8 @@ fn main() -> i32 {
       s.eqI32("pd out over transparent", 200, out.pixels[0]);
     },
   }
-  match image.porterDuff(image.BlendOp.Plus, halfBlue, halfBlue) {
+  let opPlus = image.BlendOp.Plus;
+  match opPlus.porterDuff(halfBlue, halfBlue) {
     Result.Err(_) => {
       s.isTrue("pd plus refused", false);
     },
@@ -245,12 +251,12 @@ fn main() -> i32 {
       s.eqI32("pd plus saturates alpha", 255, out.pixels[3]);
     },
   }
-  let pm = image.premultiply(halfBlue);
+  let pm = halfBlue.premultiply();
   s.eqI32("premultiply scales to coverage", 60, pm.pixels[2]);
-  let upm = image.unpremultiply(pm);
+  let upm = pm.unpremultiply();
   s.eqI32("unpremultiply round trip", 120, upm.pixels[2]);
   let mut oddShape = image.rgbaNew(2, 1);
-  match image.porterDuff(image.BlendOp.Over, opaqueRed, oddShape) {
+  match opOver.porterDuff(opaqueRed, oddShape) {
     Result.Err(_) => {
       s.isTrue("pd refuses mismatched sizes", true);
     },

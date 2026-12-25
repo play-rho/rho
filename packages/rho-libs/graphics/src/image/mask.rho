@@ -17,6 +17,53 @@ pub struct Mask {
   cov: Bytes,
 }
 
+// The mask's own questions (the census): the read, the write and the union compose. maskClear stays free — it builds a mask; maskFromAlpha stays free beside it — its receiver is the sibling unit's Rgba.
+impl Mask {
+  /// The coverage byte at (x, y) as 0..255. A coordinate outside the mask
+  /// answers 0 — the empty coverage — never a trap (coverage outside the
+  /// surface does not exist).
+  pub fn get(self, x: i32, y: i32) -> i32 {
+    if x < 0 || y < 0 || x >= self.w || y >= self.h {
+      return 0;
+    }
+    self.cov[y * self.w + x]
+  }
+
+  /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
+  /// surprise). A coordinate outside the mask is ignored. The mask mutates
+  /// in place — the paint path's law, graphics/geom's fills' own.
+  pub fn set(mut self, x: i32, y: i32, v: i32) {
+    if x < 0 || y < 0 || x >= self.w || y >= self.h {
+      return;
+    }
+    self.cov[y * self.w + x] = math.clamp(v, 0, 255);
+  }
+
+  /// The union compose of two same-sized masks: pixel k's coverage is
+  /// `max(a.cov[k], b.cov[k])` — the coverage of "A or B painted here",
+  /// exact wherever either byte is exact. The sizes must agree; a mismatch
+  /// is a BadArgs refusal (pos 0), never a silent crop.
+  pub fn over(self, b: Mask) -> Result[Mask, ImageErr] {
+    if self.w != b.w || self.h != b.h {
+      return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
+    }
+    let mut out = maskClear(self.w, self.h);
+    let n = self.w * self.h;
+    let mut i = 0;
+    while i < n {
+      let va = self.cov[i] as i32;
+      let vb = b.cov[i] as i32;
+      out.cov[i] = if va > vb {
+        va
+      } else {
+        vb
+      };
+      i += 1;
+    }
+    Result.Ok(out)
+  }
+}
+
 /// A fresh all-zero mask: `w * h` zeroed bytes, reserved in one
 /// allocation. Negative or zero sizes yield the empty buffer (no trap).
 pub fn maskClear(w: i32, h: i32) -> Mask {
@@ -28,50 +75,6 @@ pub fn maskClear(w: i32, h: i32) -> Mask {
     i += 1;
   }
   Mask { w, h, cov }
-}
-
-/// The coverage byte at (x, y) as 0..255. A coordinate outside the mask
-/// answers 0 — the empty coverage — never a trap (coverage outside the
-/// surface does not exist).
-pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
-  if x < 0 || y < 0 || x >= m.w || y >= m.h {
-    return 0;
-  }
-  m.cov[y * m.w + x]
-}
-
-/// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
-/// surprise). A coordinate outside the mask is ignored. The mask mutates
-/// in place — the paint path's law, graphics/geom's fills' own.
-pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
-  if x < 0 || y < 0 || x >= m.w || y >= m.h {
-    return;
-  }
-  m.cov[y * m.w + x] = math.clamp(v, 0, 255);
-}
-
-/// The union compose of two same-sized masks: pixel k's coverage is
-/// `max(a.cov[k], b.cov[k])` — the coverage of "A or B painted here",
-/// exact wherever either byte is exact. The sizes must agree; a mismatch
-/// is a BadArgs refusal (pos 0), never a silent crop.
-pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
-  if a.w != b.w || a.h != b.h {
-    return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
-  }
-  let mut out = maskClear(a.w, a.h);
-  let n = a.w * a.h;
-  let mut i = 0;
-  while i < n {
-    let va = a.cov[i] as i32;
-    let vb = b.cov[i] as i32;
-    out.cov[i] = if va > vb {
-      va
-    } else {
-      vb
-    };
-    i += 1;
-  }
-  Result.Ok(out)
 }
 
 /// An RGBA surface's alpha channel as a coverage mask: pixel (x, y)'s

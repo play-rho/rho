@@ -220,7 +220,7 @@ fn main() -> i32 {
   let mut src = image.rgbaNew(1, 1);
   src.pixels[0] = 200;
   src.pixels[3] = 128;
-  match image.over(src, dst) {
+  match src.over(dst) {
     Result.Err(_) => {
       return 7;
     },
@@ -230,7 +230,7 @@ fn main() -> i32 {
       if o.pixels[0] != 227 || o.pixels[1] != 127 || o.pixels[2] != 127 || o.pixels[3] != 255 {
         return 8;
       }
-      let flat = image.imageFromRgba(o);
+      let flat = o.toImage();
       // The flatten: alpha 255 keeps the byte, the alpha byte dropped.
       if flat.width != 1 || flat.height != 1 || flat.pixels[0] != 227 || flat.pixels.len() != 3 { return 9; }
     },
@@ -251,7 +251,7 @@ fn main() -> i32 {
       return 10;
     },
     Result.Ok(back) => {
-      if !image.rgbaPixelsEqual(back, img) { return 11; }
+      if !back.pixelsEqual(img) { return 11; }
     },
   }
   0
@@ -739,7 +739,7 @@ fn main() -> i32 {
   let want: Array[i32] = [64, 128, 64, 0, 128, 255, 128, 0, 64, 128, 64, 0, 0, 0, 0, 0];
   let mut i = 0;
   while i < 16 {
-    if image.maskGet(m, i % 4, i / 4) != want[i] { return 3; }
+    if m.get(i % 4, i / 4) != want[i] { return 3; }
     i += 1;
   }
   // The hole through the coverage path: a whole-pixel-aligned outer
@@ -756,23 +756,23 @@ fn main() -> i32 {
       if n != 12 { return 5; }
     },
   }
-  if image.maskGet(mh, 1, 1) != 255 || image.maskGet(mh, 4, 4) != 255 { return 6; }
-  if image.maskGet(mh, 2, 2) != 0 || image.maskGet(mh, 3, 3) != 0 { return 7; }
+  if mh.get(1, 1) != 255 || mh.get(4, 4) != 255 { return 6; }
+  if mh.get(2, 2) != 0 || mh.get(3, 3) != 0 { return 7; }
   // The union: pixel-wise max, exact where either byte is exact — the
   // quarter bytes ride in from one side, the band's 255 from the other,
   // the hole stays the max of two zeros; the mismatched pair refuses.
-  let mo = image.maskClear(5, 5);
-  image.maskSet(mo, 0, 0, 64);
-  image.maskSet(mo, 2, 2, 128);
-  match image.maskOver(mh, mo) {
+  let mut mo = image.maskClear(5, 5);
+  mo.set(0, 0, 64);
+  mo.set(2, 2, 128);
+  match mh.over(mo) {
     Result.Err(_) => {
       return 8;
     },
     Result.Ok(u) => {
-      if image.maskGet(u, 0, 0) != 64 || image.maskGet(u, 2, 2) != 128 || image.maskGet(u, 1, 1) != 255 { return 9; }
+      if u.get(0, 0) != 64 || u.get(2, 2) != 128 || u.get(1, 1) != 255 { return 9; }
     },
   }
-  match image.maskOver(mh, image.maskClear(3, 3)) {
+  match mh.over(image.maskClear(3, 3)) {
     Result.Ok(_) => {
       return 10;
     },
@@ -791,7 +791,7 @@ fn main() -> i32 {
     bg.pixels[p * 4 + 3] = 255;
     p += 1;
   }
-  let painted = image.maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
+  let painted = bg.maskOnto(mh, 0, 0, 255, 0, 0, 200);
   if painted != 12 { return 11; }
   // Band pixel (1, 1): ea = combineAlpha(255, 200) = 200 exactly;
   // r = blendChannel(255, 30, 200) = 206, g = blendChannel(0, 40, 200) = 9,

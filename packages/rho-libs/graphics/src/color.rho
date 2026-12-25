@@ -101,6 +101,17 @@
 /// imports join per unit (the trade the one-source-of-truth law buys
 /// with it).
 ///
+/// THE SURFACE CENSUS. A color's own questions live on the type: `toHex`,
+/// `toHsl`, `mix`, `contrast`, `ansi256`, `ansi16`, `withAlpha` and
+/// `toLinearSrgb` are `impl Color` methods; `toHexRgba`, `toColor` and
+/// `overPx` are `impl Rgba` methods; `toOkLab` is a method on both
+/// `LinearRgb` and `Color`, and the cross-space conversions read
+/// uniformly — every type answers `toColor` (Rgba, LinearRgb, OkLab) and
+/// `toLinearSrgb` (Color, OkLab), the names the free `from*` spellings
+/// carried when their receivers read backwards. The builders stay free:
+/// `rgb`, the named constants, `fromHsl`, `fromHex` and `fromHexRgba`
+/// construct — no color to ask yet.
+///
 /// # Example
 ///
 /// ```rho
@@ -108,7 +119,7 @@
 ///
 /// fn main() -> i32 {
 ///   // The named constants are total; the parser is the Result side.
-///   println(color.toHex(color.red()));
+///   println(color.red().toHex());
 ///   // Any accepted spelling parses to the same color; toHex spells
 ///   // the canonical lower-case form back.
 ///   match color.fromHex("#Ff00Ff") {
@@ -116,16 +127,16 @@
 ///       return 1;
 ///     },
 ///     Result.Ok(f) => {
-///       println(color.toHex(f));
+///       println(f.toHex());
 ///     },
 ///   }
 ///   // mix blends at t 0..255 fixed point: red halfway onto navy.
 ///   let navy = color.fromHsl(240, 255, 64);
-///   println(color.toHex(color.mix(color.red(), navy, 128)));
+///   println(color.red().mix(navy, 128).toHex());
 ///   // The WCAG contrast ratio scaled by 100: black against white is 21.0.
-///   println("${color.contrast(color.black(), color.white())}");
+///   println("${color.black().contrast(color.white())}");
 ///   // Terminal colors: pure red answers the base palette's bright red.
-///   println("${color.ansi256(color.red())}");
+///   println("${color.red().ansi256()}");
 ///   0
 /// }
 /// ```
@@ -175,6 +186,156 @@ pub struct Color {
   r: i32,
   g: i32,
   b: i32,
+}
+
+// The color's own questions (the surface census in the module header):
+// the hex spelling, the HSL reading, the fixed-point blend, the WCAG
+// contrast, the terminal palettes, the alpha face and the color-space
+// bridges.
+impl Color {
+  /// The canonical spelling: `#RRGGBB`, lower case, six digits — the form
+  /// `fromHex` parses back to the same color.
+  pub fn toHex(self) -> string {
+    "#" + byteHex(self.r) + byteHex(self.g) + byteHex(self.b)
+  }
+
+  /// The color's HSL reading, integer laws only (module header's THE
+  /// HSL): `l` the round-half-up of (max+min)/2, `s` the round-half-up of
+  /// the chroma over the lightness headroom, `h` the max channel's
+  /// sextant fraction (ties r, then g, then b), 360 wrapping to 0; a gray
+  /// answers h 0, s 0.
+  pub fn toHsl(self) -> Hsl {
+    let max = if self.r >= self.g && self.r >= self.b {
+      self.r
+    } else {
+      if self.g >= self.b {
+        self.g
+      } else {
+        self.b
+      }
+    };
+    let min = if self.r <= self.g && self.r <= self.b {
+      self.r
+    } else {
+      if self.g <= self.b {
+        self.g
+      } else {
+        self.b
+      }
+    };
+    let d = max - min;
+    let sum = max + min;
+    let l = (sum + 1) / 2;
+    if d == 0 {
+      return Hsl { h: 0, s: 0, l: l };
+    }
+    // The saturation: chroma over the headroom the lightness leaves,
+    // round-half-up — the denominator is 1..255 exactly when d > 0.
+    let denom = 255 - math.abs(sum - 255);
+    let s = (d * 255 * 2 + denom) / (2 * denom);
+    // The hue: the max channel's sextant, the fraction round-half-up.
+    // Ties read r, then g, then b (the documented order).
+    let mut hn = 0;
+    if max == self.r {
+      hn = (self.g - self.b) * 60;
+      if hn < 0 {
+        hn += 360 * d;
+      }
+    } else {
+      if max == self.g {
+        hn = (self.b - self.r) * 60 + 120 * d;
+      } else {
+        hn = (self.r - self.g) * 60 + 240 * d;
+      }
+    }
+    let mut h = (hn * 2 + d) / (2 * d);
+    if h == 360 {
+      h = 0;
+    }
+    Hsl { h, s, l }
+  }
+
+  /// The fixed-point lerp, the compositing laws' own: `t` on 0..255
+  /// (clamped, never wrapped), each channel
+  /// `(a * (255 - t) + b * t + 127) / 255` — the +127 round-half-up of
+  /// graphics/image's blend family. `t` 0 answers this color bit for bit
+  /// and `t` 255 answers `b` bit for bit, exactly.
+  pub fn mix(self, b: Color, t: i32) -> Color {
+    let tt = math.clamp(t, 0, 255);
+    Color {
+      r: (self.r * (255 - tt) + b.r * tt + 127) / 255,
+      g: (self.g * (255 - tt) + b.g * tt + 127) / 255,
+      b: (self.b * (255 - tt) + b.b * tt + 127) / 255,
+    }
+  }
+
+  /// The WCAG 2.x contrast ratio of the two colors, scaled by 100,
+  /// integer-only end to end (module header's THE MIX AND THE CONTRAST):
+  /// symmetric, at least 100, exactly 100 against itself and exactly 2100
+  /// black against white; the suite pins agreement with the
+  /// floating-point specification to within half a point. The channels
+  /// clamp into the table's 0..255 domain first — the one place a struct
+  /// written outside the constructor's range law could trap the lookup.
+  pub fn contrast(self, b: Color) -> i32 {
+    let lin = linTable();
+    let la = lumOf(
+      lin,
+      math.clamp(self.r, 0, 255),
+      math.clamp(self.g, 0, 255),
+      math.clamp(self.b, 0, 255),
+    );
+    let lb = lumOf(lin, math.clamp(b.r, 0, 255), math.clamp(b.g, 0, 255), math.clamp(b.b, 0, 255));
+    // The lighter numerator, the darker denominator; the 5% reflection
+    // offset is 127500 on the accumulator's scale. The round-half-up of
+    // (hi + 127500) * 100 / (lo + 127500) is one integer divide.
+    let num = if la >= lb {
+      la
+    } else {
+      lb
+    } + 127500;
+    let den = if la >= lb {
+      lb
+    } else {
+      la
+    } + 127500;
+    (num * 200 + den) / (2 * den)
+  }
+
+  /// The color's nearest entry of the canonical xterm 256-color palette
+  /// (squared RGB distance, ties to the lower index — module header's THE
+  /// TERMINAL PALETTES), 0..255.
+  pub fn ansi256(self) -> i32 {
+    nearestPalette(self.r, self.g, self.b, 256)
+  }
+
+  /// The color's nearest entry of the base 16 (the same distance law over
+  /// the palette's first 16 entries), 0..15.
+  pub fn ansi16(self) -> i32 {
+    nearestPalette(self.r, self.g, self.b, 16)
+  }
+
+  /// The color with `a` as its alpha byte, clamped into 0..255 — the
+  /// alpha-preserving face of a color (0 transparent, 255 opaque).
+  pub fn withAlpha(self, a: i32) -> Rgba {
+    Rgba { r: self.r, g: self.g, b: self.b, a: math.clamp(a, 0, 255) }
+  }
+
+  /// The color's linear-light reading: each byte channel through the sRGB
+  /// transfer function (the IEC 61966-2-1 piecewise law — the linear
+  /// segment at or below 0.04045, the 2.4 exponent above it), the exact
+  /// anchors included: black is exactly 0.0 in every channel, white exactly
+  /// 1.0, and every gray keeps its three channels equal.
+  pub fn toLinearSrgb(self) -> LinearRgb {
+    LinearRgb { r: srgbEotf(self.r), g: srgbEotf(self.g), b: srgbEotf(self.b) }
+  }
+
+  /// The whole bridge at color scale: a byte color's OKLab reading — the
+  /// transfer function, then the matrices, `toLinearSrgb` and `toOkLab`
+  /// composed. The reading the palette tools want (a color coming back is
+  /// the caller's `toColor`, through `toLinearSrgb`, when one must).
+  pub fn toOkLab(self) -> OkLab {
+    self.toLinearSrgb().toOkLab()
+  }
 }
 
 /// The named constructor: `r`, `g`, `b` must each sit in 0..255, or the
@@ -323,18 +484,6 @@ fn byteHex(v: i32) -> string {
   "${hi}${lo}"
 }
 
-/// The canonical spelling: `#RRGGBB`, lower case, six digits — the form
-/// `fromHex` parses back to the same color.
-pub fn toHex(c: Color) -> string {
-  "#" + byteHex(c.r) + byteHex(c.g) + byteHex(c.b)
-}
-
-/// The alpha-preserving twin: `#RRGGBBAA`, lower case — the form
-/// `fromHexRgba` parses back to the same pixel.
-pub fn toHexRgba(p: Rgba) -> string {
-  "#" + byteHex(p.r) + byteHex(p.g) + byteHex(p.b) + byteHex(p.a)
-}
-
 // The one parse law under both faces: `#` + 3, 6 or 8 hex digits (either
 // case, mixed freely), `#RGB` doubling each digit. The 3 and 6 digit
 // forms answer alpha 255; the 8 digit form carries the byte. Every
@@ -407,67 +556,14 @@ pub fn fromHexRgba(s: string) -> Result[Rgba, ColorErr] {
 
 /// A color's hue/saturation/lightness reading: `h` in whole degrees
 /// 0..359, `s` and `l` on the unit's 0..255 byte scale (module header's
-/// THE HSL has both directions' integer laws).
+/// THE HSL has both directions' integer laws). The reading is
+/// `Color.toHsl`, the color an HSL reading spells is the free `fromHsl`
+/// below (the census: the reading asks the color, the builder needs no
+/// color to ask).
 pub struct Hsl {
   h: i32,
   s: i32,
   l: i32,
-}
-
-/// The color's HSL reading, integer laws only (module header's THE
-/// HSL): `l` the round-half-up of (max+min)/2, `s` the round-half-up of
-/// the chroma over the lightness headroom, `h` the max channel's
-/// sextant fraction (ties r, then g, then b), 360 wrapping to 0; a gray
-/// answers h 0, s 0.
-pub fn toHsl(c: Color) -> Hsl {
-  let max = if c.r >= c.g && c.r >= c.b {
-    c.r
-  } else {
-    if c.g >= c.b {
-      c.g
-    } else {
-      c.b
-    }
-  };
-  let min = if c.r <= c.g && c.r <= c.b {
-    c.r
-  } else {
-    if c.g <= c.b {
-      c.g
-    } else {
-      c.b
-    }
-  };
-  let d = max - min;
-  let sum = max + min;
-  let l = (sum + 1) / 2;
-  if d == 0 {
-    return Hsl { h: 0, s: 0, l: l };
-  }
-  // The saturation: chroma over the headroom the lightness leaves,
-  // round-half-up — the denominator is 1..255 exactly when d > 0.
-  let denom = 255 - math.abs(sum - 255);
-  let s = (d * 255 * 2 + denom) / (2 * denom);
-  // The hue: the max channel's sextant, the fraction round-half-up.
-  // Ties read r, then g, then b (the documented order).
-  let mut hn = 0;
-  if max == c.r {
-    hn = (c.g - c.b) * 60;
-    if hn < 0 {
-      hn += 360 * d;
-    }
-  } else {
-    if max == c.g {
-      hn = (c.b - c.r) * 60 + 120 * d;
-    } else {
-      hn = (c.r - c.g) * 60 + 240 * d;
-    }
-  }
-  let mut h = (hn * 2 + d) / (2 * d);
-  if h == 360 {
-    h = 0;
-  }
-  Hsl { h, s, l }
 }
 
 /// The color an HSL reading spells, TOTAL: `h` wraps modulo 360
@@ -512,20 +608,6 @@ pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
 }
 
 // ------------------------------------------------- mix and contrast --
-
-/// The fixed-point lerp, the compositing laws' own: `t` on 0..255
-/// (clamped, never wrapped), each channel
-/// `(a * (255 - t) + b * t + 127) / 255` — the +127 round-half-up of
-/// graphics/image's blend family. `t` 0 answers `a` bit for bit and `t` 255
-/// answers `b` bit for bit, exactly.
-pub fn mix(a: Color, b: Color, t: i32) -> Color {
-  let tt = math.clamp(t, 0, 255);
-  Color {
-    r: (a.r * (255 - tt) + b.r * tt + 127) / 255,
-    g: (a.g * (255 - tt) + b.g * tt + 127) / 255,
-    b: (a.b * (255 - tt) + b.b * tt + 127) / 255,
-  }
-}
 
 // The WCAG 2.x sRGB linearization as a 256-entry table: entry `c` is
 // the round-half-up of the specification's curve at c8 = c/255 — the
@@ -810,33 +892,6 @@ fn lumOf(lin: Array[i32], r: i32, g: i32, b: i32) -> i32 {
   2126 * lin[r] + 7152 * lin[g] + 722 * lin[b]
 }
 
-/// The WCAG 2.x contrast ratio of the two colors, scaled by 100,
-/// integer-only end to end (module header's THE MIX AND THE CONTRAST):
-/// symmetric, at least 100, exactly 100 against itself and exactly 2100
-/// black against white; the suite pins agreement with the
-/// floating-point specification to within half a point. The channels
-/// clamp into the table's 0..255 domain first — the one place a struct
-/// written outside the constructor's range law could trap the lookup.
-pub fn contrast(a: Color, b: Color) -> i32 {
-  let lin = linTable();
-  let la = lumOf(lin, math.clamp(a.r, 0, 255), math.clamp(a.g, 0, 255), math.clamp(a.b, 0, 255));
-  let lb = lumOf(lin, math.clamp(b.r, 0, 255), math.clamp(b.g, 0, 255), math.clamp(b.b, 0, 255));
-  // The lighter numerator, the darker denominator; the 5% reflection
-  // offset is 127500 on the accumulator's scale. The round-half-up of
-  // (hi + 127500) * 100 / (lo + 127500) is one integer divide.
-  let num = if la >= lb {
-    la
-  } else {
-    lb
-  } + 127500;
-  let den = if la >= lb {
-    lb
-  } else {
-    la
-  } + 127500;
-  (num * 200 + den) / (2 * den)
-}
-
 // --------------------------------------------------------- terminal --
 
 // The base 16 of the xterm palettes, in index order — THE CSS BASE 16
@@ -911,19 +966,6 @@ fn nearestPalette(r: i32, g: i32, b: i32, n: i32) -> i32 {
   best
 }
 
-/// The color's nearest entry of the canonical xterm 256-color palette
-/// (squared RGB distance, ties to the lower index — module header's THE
-/// TERMINAL PALETTES), 0..255.
-pub fn ansi256(c: Color) -> i32 {
-  nearestPalette(c.r, c.g, c.b, 256)
-}
-
-/// The color's nearest entry of the base 16 (the same distance law over
-/// the palette's first 16 entries), 0..15.
-pub fn ansi16(c: Color) -> i32 {
-  nearestPalette(c.r, c.g, c.b, 16)
-}
-
 // --------------------------------------------------------- the pair --
 
 /// One RGB8 color with its 0..255 alpha byte — the single-pixel twin of
@@ -937,43 +979,49 @@ pub struct Rgba {
   a: i32,
 }
 
-/// The color with `a` as its alpha byte, clamped into 0..255 — the
-/// alpha-preserving face of a color (0 transparent, 255 opaque).
-pub fn withAlpha(c: Color, a: i32) -> Rgba {
-  Rgba { r: c.r, g: c.g, b: c.b, a: math.clamp(a, 0, 255) }
-}
+// The pixel's own questions (the census): the alpha-preserving spelling,
+// the flatten, the source-over compose.
+impl Rgba {
+  /// The alpha-preserving twin: `#RRGGBBAA`, lower case — the form
+  /// `fromHexRgba` parses back to the same pixel.
+  pub fn toHexRgba(self) -> string {
+    "#" + byteHex(self.r) + byteHex(self.g) + byteHex(self.b) + byteHex(self.a)
+  }
 
-/// The color the pixel carries, its alpha byte DROPPED — the flatten's
-/// honest loss (graphics/image.imageFromRgba's law at pixel scale); the
-/// alpha-preserving path keeps the `Rgba` whole.
-pub fn toColor(p: Rgba) -> Color {
-  Color { r: p.r, g: p.g, b: p.b }
-}
+  /// The color the pixel carries, its alpha byte DROPPED — the flatten's
+  /// honest loss (graphics/image.imageFromRgba's law at pixel scale); the
+  /// alpha-preserving path keeps the `Rgba` whole.
+  pub fn toColor(self) -> Color {
+    Color { r: self.r, g: self.g, b: self.b }
+  }
 
-/// THE ALPHA LAWS live in graphics/image (the quantize `alphaOf`, the compose
-/// `combineAlpha`, the one source-over channel step `blendChannel` —
-/// module header's THE ALPHA PAIR); this unit re-exports none of them,
-/// so overPx composes through the `image.` spellings directly.
-///
-/// Source-over at pixel scale: `src` blends onto `dst` through
-/// `image.blendChannel` — the channels at `src`'s own alpha, the coverage
-/// through `image.blendChannel(255, dst.a, ea)`. An opaque `src` replaces
-/// `dst` bit for bit; a fully transparent one leaves it untouched.
-pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
-  let sa = math.clamp(src.a, 0, 255);
-  Rgba {
-    r: image.blendChannel(src.r, dst.r, sa),
-    g: image.blendChannel(src.g, dst.g, sa),
-    b: image.blendChannel(src.b, dst.b, sa),
-    a: image.blendChannel(255, dst.a, sa),
+  /// THE ALPHA LAWS live in graphics/image (the quantize `alphaOf`, the
+  /// compose `combineAlpha`, the one source-over channel step
+  /// `blendChannel` — module header's THE ALPHA PAIR); this unit
+  /// re-exports none of them, so overPx composes through the `image.`
+  /// spellings directly.
+  ///
+  /// Source-over at pixel scale: this pixel blends onto `dst` through
+  /// `image.blendChannel` — the channels at this pixel's own alpha, the
+  /// coverage through `image.blendChannel(255, dst.a, ea)`. An opaque
+  /// source replaces `dst` bit for bit; a fully transparent one leaves it
+  /// untouched.
+  pub fn overPx(self, dst: Rgba) -> Rgba {
+    let sa = math.clamp(self.a, 0, 255);
+    Rgba {
+      r: image.blendChannel(self.r, dst.r, sa),
+      g: image.blendChannel(self.g, dst.g, sa),
+      b: image.blendChannel(self.b, dst.b, sa),
+      a: image.blendChannel(255, dst.a, sa),
+    }
   }
 }
 
 // ------------------------------------------- sRGB, linear, OKLab --
 
 /// A linear-light RGB triple on the 0..1 scale: the working space the
-/// conversions compose in (`toLinearSrgb` produces one, `fromLinearSrgb`
-/// consumes one, `toOkLab`/`fromOkLab` cross it to the perceptual space).
+/// conversions compose in (`Color.toLinearSrgb` produces one, `toColor`
+/// consumes one, `toOkLab` crosses it to the perceptual space).
 /// A value struct — three floats, no heap object — and the caller's own
 /// law to keep the components inside 0..1: the conversions take the unit
 /// cube as their domain, and outside it they stay the honest formulas
@@ -985,15 +1033,92 @@ pub value struct LinearRgb {
   b: f64,
 }
 
+// The linear triple's own questions (the census): the perceptual reading
+// and the byte color the reading spells back.
+impl LinearRgb {
+  /// The OKLab reading of a linear-light triple: the M1 lms matrix (the
+  /// published constants), the cube-root nonlinearity on each of the three
+  /// cones (`math.pow(x, 1/3)` on the non-negative cone values the unit
+  /// cube produces — the cube root of a negative is not in this unit's
+  /// domain), then the M2 lab matrix. The published anchors hold: linear
+  /// white answers `l` 1, `a` 0, `b` 0 (within f64 rounding), black answers
+  /// all zeros, and grays keep `a`/`b` at their rounding noise.
+  pub fn toOkLab(self) -> OkLab {
+    let lr = self.r;
+    let lg = self.g;
+    let lb = self.b;
+    let l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+    let m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+    let s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+    let cube = 1.0 / 3.0;
+    let lc = math.pow(l, cube);
+    let mc = math.pow(m, cube);
+    let sc = math.pow(s, cube);
+    OkLab {
+      l: 0.2104542553 * lc + 0.7936177850 * mc - 0.0040720468 * sc,
+      a: 1.9779984951 * lc - 2.4285922050 * mc + 0.4505937099 * sc,
+      b: 0.0259040371 * lc + 0.7827717662 * mc - 0.8086757660 * sc,
+    }
+  }
+
+  /// The color this linear reading spells: each component through the
+  /// inverse sRGB transfer, then round-half-up into the byte range
+  /// (clamped — the round of a component that sits a rounding step outside
+  /// 0..1 stays a byte). The pair with `Color.toLinearSrgb` is the
+  /// rounding-closed inverse, not an involution:
+  /// `c.toLinearSrgb().toColor()` answers `c` for every color the suite
+  /// pins (the transfer's inverse round-trips every byte through its own
+  /// cell), and the drift beyond lives on the fn, never hidden.
+  pub fn toColor(self) -> Color {
+    Color { r: srgbOetf(self.r), g: srgbOetf(self.g), b: srgbOetf(self.b) }
+  }
+}
+
 /// A color in the OKLab perceptual space (Björn Ottosson's): `l` the
 /// lightness on the 0..1 scale (a color at `l` 0.5 sits at the same
 /// lightness whatever its hue), `a` and `b` the two opponent axes, unitless,
 /// roughly -0.4..0.4 for the sRGB gamut. A value struct; produced by
-/// `toOkLab`, consumed by `fromOkLab`.
+/// `toOkLab`, consumed by its own `toLinearSrgb`.
 pub value struct OkLab {
   l: f64,
   a: f64,
   b: f64,
+}
+
+// The lab reading's own questions (the census): the linear triple it
+// spells and the byte color that rounds to.
+impl OkLab {
+  /// The linear-light triple an OKLab reading spells: the inverse
+  /// matrices and the cube, the exact mirror of `LinearRgb.toOkLab`'s
+  /// walk. The round trip `toOkLab` then `toLinearSrgb` answers the input
+  /// within the f64 rounding the two matrix chains carry (the suite pins
+  /// the drift's bound at 1e-6 per channel over the sampled gamut), not
+  /// bit-for-bit — the perceptual space's own nonlinearity is the honest
+  /// cost.
+  pub fn toLinearSrgb(self) -> LinearRgb {
+    // The inverse walk: the lab-to-lms matrix, the cube, then the
+    // lms-to-linear matrix. The primes the published matrices carry spell
+    // as the Cone suffix here (the style law: locals are camelCase).
+    let lCone = self.l + 0.3963377774 * self.a + 0.2158037573 * self.b;
+    let mCone = self.l - 0.1055613458 * self.a - 0.0638541728 * self.b;
+    let sCone = self.l - 0.0894841775 * self.a - 1.2914855480 * self.b;
+    let lc = lCone * lCone * lCone;
+    let mc = mCone * mCone * mCone;
+    let sc = sCone * sCone * sCone;
+    let r = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc;
+    let g = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc;
+    let b = -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc;
+    LinearRgb { r, g, b }
+  }
+
+  /// The byte color an OKLab reading spells — `toLinearSrgb` then the
+  /// linear reading's own `toColor` composed, the clamp law the linear
+  /// flatten states carrying the gamut's edge (an OKLab point outside the
+  /// sRGB gamut lands on its nearest byte wall, not a promise about
+  /// perceptual matching).
+  pub fn toColor(self) -> Color {
+    self.toLinearSrgb().toColor()
+  }
 }
 
 // The sRGB electro-optical transfer, byte to linear: the IEC 61966-2-1
@@ -1019,87 +1144,4 @@ fn srgbOetf(v: f64) -> i32 {
   let r = s * 255.0 + 0.5;
   let b = r as i32;
   math.clamp(b, 0, 255)
-}
-
-/// The color's linear-light reading: each byte channel through the sRGB
-/// transfer function (the IEC 61966-2-1 piecewise law — the linear
-/// segment at or below 0.04045, the 2.4 exponent above it), the exact
-/// anchors included: black is exactly 0.0 in every channel, white exactly
-/// 1.0, and every gray keeps its three channels equal.
-pub fn toLinearSrgb(c: Color) -> LinearRgb {
-  LinearRgb { r: srgbEotf(c.r), g: srgbEotf(c.g), b: srgbEotf(c.b) }
-}
-
-/// The color a linear reading spells: each component through the inverse
-/// sRGB transfer, then round-half-up into the byte range (clamped — the
-/// round of a component that sits a rounding step outside 0..1 stays a
-/// byte). The pair is the rounding-closed inverse, not an involution:
-/// `fromLinearSrgb(toLinearSrgb(c))` answers `c` for every color the
-/// suite pins (the transfer's inverse round-trips every byte through its
-/// own cell), and the drift beyond lives on the fn, never hidden.
-pub fn fromLinearSrgb(rgb: LinearRgb) -> Color {
-  Color { r: srgbOetf(rgb.r), g: srgbOetf(rgb.g), b: srgbOetf(rgb.b) }
-}
-
-/// The OKLab reading of a linear-light triple: the M1 lms matrix (the
-/// published constants), the cube-root nonlinearity on each of the three
-/// cones (`math.pow(x, 1/3)` on the non-negative cone values the unit
-/// cube produces — the cube root of a negative is not in this unit's
-/// domain), then the M2 lab matrix. The published anchors hold: linear
-/// white answers `l` 1, `a` 0, `b` 0 (within f64 rounding), black answers
-/// all zeros, and grays keep `a`/`b` at their rounding noise.
-pub fn toOkLab(rgb: LinearRgb) -> OkLab {
-  let lr = rgb.r;
-  let lg = rgb.g;
-  let lb = rgb.b;
-  let l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
-  let m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
-  let s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
-  let cube = 1.0 / 3.0;
-  let lc = math.pow(l, cube);
-  let mc = math.pow(m, cube);
-  let sc = math.pow(s, cube);
-  OkLab {
-    l: 0.2104542553 * lc + 0.7936177850 * mc - 0.0040720468 * sc,
-    a: 1.9779984951 * lc - 2.4285922050 * mc + 0.4505937099 * sc,
-    b: 0.0259040371 * lc + 0.7827717662 * mc - 0.8086757660 * sc,
-  }
-}
-
-/// The linear-light triple an OKLab reading spells: the inverse matrices
-/// and the cube, the exact mirror of `toOkLab`'s walk. The round trip
-/// `toOkLab` then `fromOkLab` answers the input within the f64 rounding
-/// the two matrix chains carry (the suite pins the drift's bound at
-/// 1e-6 per channel over the sampled gamut), not bit-for-bit — the
-/// perceptual space's own nonlinearity is the honest cost.
-pub fn fromOkLab(lab: OkLab) -> LinearRgb {
-  // The inverse walk: the lab-to-lms matrix, the cube, then the
-  // lms-to-linear matrix. The primes the published matrices carry spell
-  // as the Cone suffix here (the style law: locals are camelCase).
-  let lCone = lab.l + 0.3963377774 * lab.a + 0.2158037573 * lab.b;
-  let mCone = lab.l - 0.1055613458 * lab.a - 0.0638541728 * lab.b;
-  let sCone = lab.l - 0.0894841775 * lab.a - 1.2914855480 * lab.b;
-  let lc = lCone * lCone * lCone;
-  let mc = mCone * mCone * mCone;
-  let sc = sCone * sCone * sCone;
-  let r = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc;
-  let g = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc;
-  let b = -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc;
-  LinearRgb { r, g, b }
-}
-
-/// The whole bridge at color scale: a byte color's OKLab reading — the
-/// transfer function, then the matrices, `toLinearSrgb` and `toOkLab`
-/// composed. The reading the palette tools want (`fromOkLab` of it is the
-/// caller's, through `fromLinearSrgb`, when a color must come back).
-pub fn colorToOkLab(c: Color) -> OkLab {
-  toOkLab(toLinearSrgb(c))
-}
-
-/// The byte color an OKLab reading spells — `fromOkLab` then
-/// `fromLinearSrgb` composed, the clamp law `fromLinearSrgb` states
-/// carrying the gamut's edge (an OKLab point outside the sRGB gamut lands
-/// on its nearest byte wall, not a promise about perceptual matching).
-pub fn okLabToColor(lab: OkLab) -> Color {
-  fromLinearSrgb(fromOkLab(lab))
 }

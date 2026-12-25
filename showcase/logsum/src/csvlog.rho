@@ -78,7 +78,7 @@ pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr
 
   // No records at all: csv.parse's own empty-input law — a document
   // with no header row has no events and refuses nothing.
-  if csv.recordCount(plan) == 0 {
+  if plan.recordCount() == 0 {
     let none: Array[model.Event] = Array.new();
     return Result.Ok(none);
   }
@@ -90,7 +90,7 @@ pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr
   let starts = lineStarts(lines);
   let mut events: Array[model.Event] = Array.new();
   let mut r = 1;
-  while r < csv.recordCount(plan) {
+  while r < plan.recordCount() {
     match rowEvent(src, plan, cols, r, starts) {
       Result.Ok(ev) => {
         events.push(ev);
@@ -105,7 +105,7 @@ pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr
 /// Record 0 to the column layout; a required column missing refuses at
 /// row 0.
 fn headerOf(plan: csv.CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
-  let n = csv.fieldCount(plan, 0);
+  let n = plan.fieldCount(0);
   let mut ts = -1;
   let mut level = -1;
   let mut msg = -1;
@@ -258,7 +258,7 @@ fn lineStarts(lines: Array[string]) -> Array[i32] {
 /// record's first range, and past the last record to the image end — the
 /// line an editor would land on walking from the top.
 fn rowLine(plan: csv.CsvPlan, r: i32, starts: Array[i32]) -> i32 {
-  let rows = csv.recordCount(plan);
+  let rows = plan.recordCount();
   let mut row = r;
   while row < rows {
     let off = firstSegOf(plan, row);

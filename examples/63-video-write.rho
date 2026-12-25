@@ -50,23 +50,28 @@ fn main() -> i32 {
     k += 1;
   }
 
-  match video.write(
-    video.Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
-    clip,
-  ) {
+  let spec = video.Y4mSpec {
+    width: w,
+    height: h,
+    rateNum: 12,
+    rateDen: 1,
+    mono: false,
+    progressive: true,
+  };
+  match spec.write(clip) {
     Result.Ok(stream) => {
       println("wrote ${frames} frames into ${stream.len()} bytes");
       println("header ${headerOf(stream)}");
       match video.read(stream) {
         Result.Ok(clipIn) => {
           println(
-            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video.frameCount(clipIn)} frames, ${if clipIn.mono {
+            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
               "mono"
             } else {
               "4:2:0"
             }}",
           );
-          match video.yPlane(clipIn, 3) {
+          match clipIn.yPlane(3) {
             Result.Ok(plane) => {
               println("frame 3 mean luma ${video.meanLuma(plane)}");
             },
@@ -75,9 +80,9 @@ fn main() -> i32 {
               return -1;
             },
           }
-          println("motion score ${video.motionScore(clipIn)}");
+          println("motion score ${clipIn.motionScore()}");
           println("checksum ${checksum(stream)}");
-          video.frameCount(clipIn)
+          clipIn.frameCount()
         },
         Result.Err(e) => {
           println("read failed: ${e.msg} at ${e.pos}");

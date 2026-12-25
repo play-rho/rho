@@ -579,23 +579,23 @@ fn main() -> i32 {
           if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
             return 3;
           }
-          let m = font.metrics(face, 12.0);
+          let m = face.metrics(12.0);
           if m.asc != 9.6 || m.desc != -2.4 {
             return 4;
           }
-          if font.advance(face, 66) != 800.0 || font.advance(face, 90) != 0.0 {
+          if face.advance(66) != 800.0 || face.advance(90) != 0.0 {
             return 5;
           }
-          if font.kern(face, 65, 66) != -100.0 || font.kern(face, 66, 65) != 0.0 {
+          if face.kern(65, 66) != -100.0 || face.kern(66, 65) != 0.0 {
             return 6;
           }
-          match font.glyphPath(face, 67) {
+          match face.glyphPath(67) {
             Result.Err(_) => {
               return 7;
             },
             Result.Ok(p) => {
               let toCanvas = geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1));
-              match font.pathPolyT(p, toCanvas, 0.25) {
+              match p.polyT(toCanvas, 0.25) {
                 Result.Err(_) => {
                   return 8;
                 },
@@ -732,19 +732,19 @@ fn main() -> i32 {
                   return 4;
                 },
                 Result.Ok(t) => {
-                  let nodes = tex.paraOf(t, "${texCorpus.golden}");
+                  let nodes = t.paraOf("${texCorpus.golden}");
                   if nodes.len() == 0 || nodes.len() % 7 != 0 {
                     return 5;
                   }
-                  match tex.breakPara(t, nodes) {
+                  match t.breakPara(nodes) {
                     Result.Err(_) => {
                       return 6;
                     },
                     Result.Ok(b) => {
-                      if tex.overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
+                      if b.overfullCount() != 0 || b.at.len() < 2 || b.total <= 0 {
                         return 7;
                       }
-                      match tex.layout(t, nodes, b) {
+                      match t.layout(nodes, b) {
                         Result.Err(_) => {
                           return 8;
                         },
@@ -755,7 +755,7 @@ fn main() -> i32 {
                           if laid.totalDemerits != b.total {
                             return 10;
                           }
-                          let page = tex.svgOf(t, laid, 0, 24.0);
+                          let page = t.svgOf(laid, 0, 24.0);
                           if page.len() < 1000 {
                             return 11;
                           }
@@ -1327,11 +1327,11 @@ fn main() -> i32 {
   match video.read(monoStream()) {
     Result.Ok(v) => {
       // A mono stream: u answers None, the luma plane 24 bytes of 90.
-      match video.uPlane(v, 0) {
+      match v.uPlane(0) {
         Some(_) => { code += 1; },
         None => {},
       }
-      match video.yPlane(v, 0) {
+      match v.yPlane(0) {
         Result.Ok(y) => { if y.len() != 24 { code += 2; } },
         Result.Err(_) => { code += 4; },
       }

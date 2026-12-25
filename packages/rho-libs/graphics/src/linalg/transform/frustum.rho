@@ -6,7 +6,7 @@ import "std/math";
 
 /// One culling plane: `n` the outward unit normal, `d` the plane's offset
 /// — the half-space `n . p + d >= 0` is the side a visible point sits on.
-/// Built by `frustumFrom`'s normalization (a zero-length normal answers
+/// Built by `toFrustum`'s normalization (a zero-length normal answers
 /// the plane unchanged — the no-NaN law every degenerate input takes).
 pub value struct FrustumPlane[T] {
   n: Vec3[T],
@@ -24,6 +24,61 @@ pub value struct Frustum[T] {
   far: FrustumPlane[T],
 }
 
+// The frustum's own containment tests (the census).
+impl Frustum[T] {
+  /// Whether a sphere is inside or touching the frustum: the center against
+  /// every plane with the radius as the slack — `n . c + d >= -r` on all
+  /// six. One plane's refusal is the cull (the conservative test: a sphere
+  /// straddling a plane survives; only a sphere wholly past one plane's
+  /// far side dies, and the answer names that boundary exactly).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   // The perspective looking down -z from the origin: the unit sphere
+  ///   // at (0, 0, -2) is in; the one behind the camera is out.
+  ///   let p = linalg.mat4Perspective(1.0, 1.0, 0.5, 10.0);
+  ///   let f = p.toFrustum();
+  ///   let at = linalg.Sphere[f64] {
+  ///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 2.0 },
+  ///     radius: 1.0,
+  ///   };
+  ///   let behind = linalg.Sphere[f64] {
+  ///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 2.0 },
+  ///     radius: 1.0,
+  ///   };
+  ///   println("${f.containsSphere( at)} ${f.containsSphere( behind)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `true false` — the sphere ahead survives the cull, the one
+  /// behind the near plane does not.
+  pub fn containsSphere(self, s: Sphere[T]) -> bool {
+    planeSlack(self.near, s.center, s.radius) && planeSlack(self.far, s.center, s.radius) &&
+      planeSlack(self.left, s.center, s.radius) &&
+      planeSlack(self.right, s.center, s.radius) &&
+      planeSlack(self.bottom, s.center, s.radius) &&
+      planeSlack(self.top, s.center, s.radius)
+  }
+
+  /// Whether an axis-aligned box is inside or touching the frustum: the
+  /// positive-vertex test — for each plane, the box corner FARTHEST along
+  /// the plane's normal (`n.x >= 0 ? max.x : min.x`, per axis) runs the
+  /// plane test, so a box touching any plane survives and a box wholly
+  /// outside one plane culls. Six plane tests, no allocation, the shape
+  /// the per-frame cull loops run.
+  pub fn containsAabb(self, b: Aabb[T]) -> bool {
+    planePositive(self.near, b) && planePositive(self.far, b) && planePositive(self.left, b) &&
+      planePositive(self.right, b) &&
+      planePositive(self.bottom, b) &&
+      planePositive(self.top, b)
+  }
+}
+
 // One Gribb-Hartmann plane from the matrix's rows: the clipping planes
 // are row combinations of the view-projection matrix — row 3 plus/minus
 // each of rows 0, 1, 2 — each normalized by its normal's length (a
@@ -38,115 +93,15 @@ fn frustumPlane[T](n: Vec4[T], d: T) -> FrustumPlane[T] {
   FrustumPlane[T] { n: Vec3[T] { x: n3.x / len, y: n3.y / len, z: n3.z / len }, d: d / len }
 }
 
-/// The frustum a view-projection matrix clips with: the six planes read
-/// off the matrix's rows (the Gribb-Hartmann extraction — left, right,
-/// bottom and top from row 3 against rows 0, 1 and 2, near and far the
-/// same pair over row 2), each plane normalized by its normal's length.
-/// The convention is the column-vector one the unit's `mulVec4` states
-/// (`v' = M * v`, `w' = 1` for a point): a point the matrix carries into
-/// the clip cube answers `plane.n . p + plane.d >= 0` on all six planes,
-/// which is what the containment tests below run. A degenerate matrix
-/// (a zero row) answers its zero plane unchanged — the caller's
-/// perspective/lookAt constructors cannot produce one from their
-/// validated arguments, so the degenerate case is a past-the-end law,
-/// not a silent wrong answer.
-///
-/// # Example
-///
-/// ```rho
-/// import "graphics/linalg";
-///
-/// fn main() -> i32 {
-///   // The symmetric perspective's extraction: left and right carry
-///   // opposite signs on their x normal, equal length (the normalization
-///   // the extraction applies).
-///   let p = linalg.mat4Perspective(1.0, 1.0, 0.5, 10.0);
-///   let f = linalg.frustumFrom(p);
-///   println("${f.left.n.x > 0.0} ${f.right.n.x < 0.0} ${f.left.d == 0.0}");
-///   0
-/// }
-/// ```
-///
-/// Prints `true true true` — the perspective at the origin carries the
-/// side planes through it (their offsets zero).
-pub fn frustumFrom[T](m: Mat4[T]) -> Frustum[T] {
-  // The rows against v (the mulVec4 convention): row R is
-  // (mR0, mR1, mR2, mR3).
-  let r0 = Vec4[T] { x: m.m00, y: m.m01, z: m.m02, w: m.m03 };
-  let r1 = Vec4[T] { x: m.m10, y: m.m11, z: m.m12, w: m.m13 };
-  let r2 = Vec4[T] { x: m.m20, y: m.m21, z: m.m22, w: m.m23 };
-  let r3 = Vec4[T] { x: m.m30, y: m.m31, z: m.m32, w: m.m33 };
-  Frustum[T] {
-    left: frustumPlane(r3 + r0, r3.w + r0.w),
-    right: frustumPlane(r3 - r0, r3.w - r0.w),
-    bottom: frustumPlane(r3 + r1, r3.w + r1.w),
-    top: frustumPlane(r3 - r1, r3.w - r1.w),
-    near: frustumPlane(r3 + r2, r3.w + r2.w),
-    far: frustumPlane(r3 - r2, r3.w - r2.w),
-  }
-}
-
 // The one plane test a point runs: `n . p + d >= 0` (the visible side,
 // surface inclusive).
 fn planeSide[T](p: FrustumPlane[T], x: Vec3[T]) -> bool {
   p.n.dot(x) + p.d >= 0.0
 }
 
-/// Whether a sphere is inside or touching the frustum: the center against
-/// every plane with the radius as the slack — `n . c + d >= -r` on all
-/// six. One plane's refusal is the cull (the conservative test: a sphere
-/// straddling a plane survives; only a sphere wholly past one plane's
-/// far side dies, and the answer names that boundary exactly).
-///
-/// # Example
-///
-/// ```rho
-/// import "graphics/linalg";
-///
-/// fn main() -> i32 {
-///   // The perspective looking down -z from the origin: the unit sphere
-///   // at (0, 0, -2) is in; the one behind the camera is out.
-///   let p = linalg.mat4Perspective(1.0, 1.0, 0.5, 10.0);
-///   let f = linalg.frustumFrom(p);
-///   let at = linalg.Sphere[f64] {
-///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 2.0 },
-///     radius: 1.0,
-///   };
-///   let behind = linalg.Sphere[f64] {
-///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 2.0 },
-///     radius: 1.0,
-///   };
-///   println("${linalg.sphereInFrustum(f, at)} ${linalg.sphereInFrustum(f, behind)}");
-///   0
-/// }
-/// ```
-///
-/// Prints `true false` — the sphere ahead survives the cull, the one
-/// behind the near plane does not.
-pub fn sphereInFrustum[T](f: Frustum[T], s: Sphere[T]) -> bool {
-  planeSlack(f.near, s.center, s.radius) && planeSlack(f.far, s.center, s.radius) &&
-    planeSlack(f.left, s.center, s.radius) &&
-    planeSlack(f.right, s.center, s.radius) &&
-    planeSlack(f.bottom, s.center, s.radius) &&
-    planeSlack(f.top, s.center, s.radius)
-}
-
 // The sphere's slack form of one plane test: `n . c + d >= -r`.
 fn planeSlack[T](p: FrustumPlane[T], c: Vec3[T], r: T) -> bool {
   p.n.dot(c) + p.d + r >= 0.0
-}
-
-/// Whether an axis-aligned box is inside or touching the frustum: the
-/// positive-vertex test — for each plane, the box corner FARTHEST along
-/// the plane's normal (`n.x >= 0 ? max.x : min.x`, per axis) runs the
-/// plane test, so a box touching any plane survives and a box wholly
-/// outside one plane culls. Six plane tests, no allocation, the shape
-/// the per-frame cull loops run.
-pub fn aabbInFrustum[T](f: Frustum[T], b: Aabb[T]) -> bool {
-  planePositive(f.near, b) && planePositive(f.far, b) && planePositive(f.left, b) &&
-    planePositive(f.right, b) &&
-    planePositive(f.bottom, b) &&
-    planePositive(f.top, b)
 }
 
 // One plane against a box's positive vertex: the corner whose per-axis

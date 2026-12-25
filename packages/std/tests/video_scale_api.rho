@@ -80,7 +80,7 @@ fn planeBar(w: i32, h: i32, base: i32, bright: i32, barCol: i32) -> Array[byte] 
 fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   match r {
     Result.Ok(v) => {
-      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video.frameCount(v)}";
+      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${v.frameCount()}";
       out
     },
     Result.Err(e) => {
@@ -91,7 +91,7 @@ fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
 }
 
 fn showY(v: video.Y4m, k: i32) -> string {
-  match video.yPlane(v, k) {
+  match v.yPlane(k) {
     Result.Ok(p) => {
       let out = "y${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
@@ -104,7 +104,7 @@ fn showY(v: video.Y4m, k: i32) -> string {
 }
 
 fn showU(v: video.Y4m, k: i32) -> string {
-  match video.uPlane(v, k) {
+  match v.uPlane(k) {
     Some(p) => {
       let out = "u${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
@@ -133,7 +133,7 @@ fn main() -> i32 {
       println(showY(v, 0));
       println(showY(v, 59));
       println(showU(v, 30));
-      println("score=${video.motionScore(v)}");
+      println("score=${v.motionScore()}");
     },
     Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");

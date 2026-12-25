@@ -60,12 +60,12 @@ fn mixLine() -> string {
   let a = clipOf([0.25, 0.5, 0.0 - 0.75], 8000);
   let b = clipOf([0.25, 0.75, 0.0 - 0.5], 8000);
   let mut line = "mix err";
-  let m = audio.mix(a, b);
+  let m = a.mix(b);
   match m {
     Result.Ok(v) => {
-      let dst = clipOf([0.25, 0.5, 0.0 - 0.75], 8000);
+      let mut dst = clipOf([0.25, 0.5, 0.0 - 0.75], 8000);
       let src = clipOf([0.25, 0.75, 0.0 - 0.5], 8000);
-      let into = audio.mixInto(dst, src);
+      let into = dst.mixInto(src);
       match into {
         Result.Ok(_) => {
           let ok = dst.samples[0] == v.samples[0] && dst.samples[1] == v.samples[1] &&
@@ -94,10 +94,10 @@ fn mixLine() -> string {
 fn stereoLine() -> string {
   let m = clipOf([0.25, 0.0 - 0.5], 8000);
   let mut line = "stereo err";
-  let s = audio.toStereo(m);
+  let s = m.toStereo();
   match s {
     Result.Ok(st) => {
-      let back = audio.toMono(st);
+      let back = st.toMono();
       match back {
         Result.Ok(mo) => {
           let dup = st.channels == 2 && st.samples.len() == 4 && st.samples[0] == 0.25 &&
@@ -149,12 +149,12 @@ fn stereoLine() -> string {
 fn gainLine() -> string {
   let a = clipOf([0.25, 0.0 - 0.75], 8000);
   let mut line = "gain err";
-  let g = audio.applyGain(a, 2.0);
+  let g = a.applyGain(2.0);
   match g {
     Result.Ok(v) => {
       let silent = clipOf([0.0, 0.0], 8000);
-      let n = audio.normalize(a);
-      let ns = audio.normalize(silent);
+      let n = a.normalize();
+      let ns = silent.normalize();
       let mut nTxt = "ok";
       match n {
         Result.Ok(nv) => {
@@ -198,11 +198,11 @@ fn fadeLine() -> string {
   }
   let a = clipOf(xs, 8000);
   let mut line = "fade err";
-  let fi = audio.fadeIn(a, 0.002);
-  let fo = audio.fadeOut(a, 0.002);
-  let fe = audio.fadeInExp(a, 0.002);
-  let fx = audio.fadeOutExp(a, 0.002);
-  let long = audio.fadeIn(a, 1.0);
+  let fi = a.fadeIn(0.002);
+  let fo = a.fadeOut(0.002);
+  let fe = a.fadeInExp(0.002);
+  let fx = a.fadeOutExp(0.002);
+  let long = a.fadeIn(1.0);
   let mut fiTxt = "err";
   let mut foTxt = "err";
   let mut feTxt = "err";
@@ -271,10 +271,10 @@ fn meterLine() -> string {
   let a = clipOf(xs, 8000);
   let mut line = "meter err";
   let half = clipOf([0.5, 0.5, 0.5, 0.5], 8000);
-  let r1 = audio.rms(half);
-  let r2 = audio.rms(a);
-  let d1 = audio.dbfs(half);
-  let p = audio.peak(a);
+  let r1 = half.rms();
+  let r2 = a.rms();
+  let d1 = half.dbfs();
+  let p = a.peak();
   let mut r1Txt = "err";
   let mut r2Txt = "err";
   let mut d1Txt = "err";
@@ -335,12 +335,12 @@ fn resampleLine() -> string {
   let a = clipOf([0.0, 1.0], 8000);
   let mut line = "resample err";
   let id = clipOf([0.25, 0.5, 0.0 - 0.25], 8000);
-  let same = audio.resample(id, 8000);
-  let up = audio.resample(a, 16000);
-  let zero = audio.resample(a, 0);
-  let wrap = audio.resample(clipOf([0.0, 0.5, 1.0], 1), 1431655766);
-  let huge = audio.resample(clipOf([0.0, 0.5], 1), 1073741824);
-  let legal = audio.resample(clipOf([0.0, 0.5, 1.0], 8000), 44100);
+  let same = id.resample(8000);
+  let up = a.resample(16000);
+  let zero = a.resample(0);
+  let wrap = clipOf([0.0, 0.5, 1.0], 1).resample(1431655766);
+  let huge = clipOf([0.0, 0.5], 1).resample(1073741824);
+  let legal = clipOf([0.0, 0.5, 1.0], 8000).resample(44100);
   let mut sameTxt = "err";
   let mut upTxt = "err";
   let mut zeroTxt = "ok";
@@ -409,11 +409,11 @@ fn structureLine() -> string {
   let a = clipOf([0.25, 0.5], 8000);
   let b = clipOf([0.0 - 0.25], 8000);
   let mut line = "structure err";
-  let c = audio.concat(a, b);
+  let c = a.concat(b);
   match c {
     Result.Ok(v) => {
       let other = clipOf([0.0], 44100);
-      let mm = audio.concat(a, other);
+      let mm = a.concat(other);
       let mut mmTxt = "ok";
       match mm {
         Result.Ok(_) => {},
@@ -421,11 +421,11 @@ fn structureLine() -> string {
           mmTxt = showErr(e);
         },
       }
-      let stereo = audio.toStereo(a);
+      let stereo = a.toStereo();
       let mut chTxt = "ok";
       match stereo {
         Result.Ok(st) => {
-          let cc = audio.concat(a, st);
+          let cc = a.concat(st);
           match cc {
             Result.Ok(_) => {},
             Result.Err(e) => {
@@ -482,7 +482,7 @@ fn toneLine() -> string {
           // accumulated anywhere in between).
           let drift0 = devF64(l.samples[16], l.samples[0]);
           let drift1 = devF64(l.samples[31], l.samples[15]);
-          let peakT = audio.peak(l);
+          let peakT = l.peak();
           let mut pk: f32 = 0.0;
           match peakT {
             Result.Ok(v) => {
@@ -514,7 +514,7 @@ fn toneLine() -> string {
     Result.Ok(s) => {
       match triT {
         Result.Ok(t) => {
-          let peakT = audio.peak(t);
+          let peakT = t.peak();
           let mut triPeak: f32 = 0.0;
           match peakT {
             Result.Ok(v) => {
@@ -561,11 +561,11 @@ fn adsrLine() -> string {
   }
   let a = clipOf(xs, 1000);
   let mut line = "adsr err";
-  let v = audio.applyAdsr(a, 0.002, 0.002, 0.5, 0.003);
+  let v = a.applyAdsr(0.002, 0.002, 0.5, 0.003);
   match v {
     Result.Ok(c) => {
       let big = clipOf(xs, 1000);
-      let over = audio.applyAdsr(big, 0.004, 0.004, 0.5, 0.004);
+      let over = big.applyAdsr(0.004, 0.004, 0.5, 0.004);
       let mut overTxt = "ok";
       match over {
         Result.Ok(_) => {},
@@ -597,7 +597,7 @@ fn adsrRelLine() -> string {
   }
   let a = clipOf(xs, 1000);
   let mut line = "adsrrel err";
-  let v = audio.applyAdsr(a, 0.002, 0.002, 0.5, 0.001);
+  let v = a.applyAdsr(0.002, 0.002, 0.5, 0.001);
   match v {
     Result.Ok(c) => {
       let d = "adsrrel head=${c.samples[0]} pre=${c.samples[8]} tail=${c.samples[9]}";
@@ -618,13 +618,13 @@ fn adsrRelLine() -> string {
 fn effectsLine() -> string {
   let a = clipOf([0.25, 0.0 - 1.0], 8000);
   let mut line = "effects err";
-  let sc = audio.softClip(a);
+  let sc = a.softClip();
   match sc {
     Result.Ok(s) => {
       // The impulse echo: one 1.0 frame, delay 2 frames, feedback 0.5.
       let imp = clipOf([1.0], 8000);
-      let e = audio.echo(imp, 0.00025, 0.5);
-      let zero = audio.echo(imp, 0.0, 0.5);
+      let e = imp.echo(0.00025, 0.5);
+      let zero = imp.echo(0.0, 0.5);
       let mut eTxt = "err";
       let mut zeroTxt = "ok";
       match e {
@@ -675,9 +675,9 @@ fn bridgeLine() -> string {
         i += 1;
       }
       let pow2 = clipOf(b16, 8000);
-      let bytes = audio.toWav(c, 16);
-      let spec = audio.spectrum(pow2);
-      let bad = audio.spectrum(clipOf([0.25, 0.5, 0.75], 8000));
+      let bytes = c.toWav(16);
+      let spec = pow2.spectrum();
+      let bad = clipOf([0.25, 0.5, 0.75], 8000).spectrum();
       let mut bytesTxt = "err";
       let mut specTxt = "err";
       let mut badTxt = "ok";
@@ -752,7 +752,7 @@ fn errorsLine() -> string {
   let a = clipOf([0.25], 8000);
   let mut line = "errors err";
   let mut e1 = "ok";
-  let r = audio.rms(empty);
+  let r = empty.rms();
   match r {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -761,7 +761,7 @@ fn errorsLine() -> string {
   }
   let other = clipOf([0.25], 44100);
   let mut e2 = "ok";
-  let m = audio.mix(a, other);
+  let m = a.mix(other);
   match m {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -777,7 +777,7 @@ fn errorsLine() -> string {
     },
   }
   let mut e4 = "ok";
-  let f = audio.fadeIn(a, 1.0);
+  let f = a.fadeIn(1.0);
   match f {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -785,7 +785,7 @@ fn errorsLine() -> string {
     },
   }
   let mut e5 = "ok";
-  let d = audio.dbfs(clipOf([0.0, 0.0], 8000));
+  let d = clipOf([0.0, 0.0], 8000).dbfs();
   match d {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -793,7 +793,7 @@ fn errorsLine() -> string {
     },
   }
   let mut e6 = "ok";
-  let w = audio.toWav(a, 12);
+  let w = a.toWav(12);
   match w {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -802,7 +802,7 @@ fn errorsLine() -> string {
   }
   let mut e7 = "ok";
   let mixLen = clipOf([0.25, 0.5], 8000);
-  let mm = audio.mix(a, mixLen);
+  let mm = a.mix(mixLen);
   match mm {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -810,7 +810,7 @@ fn errorsLine() -> string {
     },
   }
   let mut e8 = "ok";
-  let ad = audio.applyAdsr(a, 0.1, 0.1, 0.5, 0.1);
+  let ad = a.applyAdsr(0.1, 0.1, 0.5, 0.1);
   match ad {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -837,7 +837,7 @@ fn errorsLine() -> string {
     },
   }
   let mut e11 = "ok";
-  let tm = audio.toMono(clipOf([0.25, 0.5], 8000));
+  let tm = clipOf([0.25, 0.5], 8000).toMono();
   match tm {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -846,10 +846,10 @@ fn errorsLine() -> string {
   }
   let mut e12 = "ok";
   let stereoSrc = clipOf([0.25], 8000);
-  let st = audio.toStereo(stereoSrc);
+  let st = stereoSrc.toStereo();
   match st {
     Result.Ok(s) => {
-      let ts = audio.toStereo(s);
+      let ts = s.toStereo();
       match ts {
         Result.Ok(_) => {},
         Result.Err(e) => {
@@ -873,7 +873,7 @@ fn errorsLine() -> string {
 // the f32-grid midpoint, the clamps past ±1 land on the same bounds,
 // and the empty clip is an EmptyBuffer.
 fn laneLine() -> string {
-  let lane = audio.toWavSamples(clipOf([1.0, 0.5, 0.0 - 1.0, 2.0, 0.0 - 2.0], 8000));
+  let lane = clipOf([1.0, 0.5, 0.0 - 1.0, 2.0, 0.0 - 2.0], 8000).toWavSamples();
   let mut laneTxt = "err";
   match lane {
     Result.Err(e) => {
@@ -884,7 +884,7 @@ fn laneLine() -> string {
       laneTxt = a;
     },
   }
-  let emptyLane = audio.toWavSamples(clipOf([], 8000));
+  let emptyLane = clipOf([], 8000).toWavSamples();
   let mut emptyTxt = "ok";
   match emptyLane {
     Result.Err(e) => {

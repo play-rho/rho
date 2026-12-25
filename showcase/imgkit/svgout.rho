@@ -153,10 +153,10 @@ pub fn svgDoc(scene: shapes.Scene, tol: f64) -> string {
   // The background rectangle, solid or degraded, painted first.
   let mut fillNote = "";
   let bg = color.solidOf(scene.bg);
-  let mut bgAttrs = "fill=\"${color.toHex(bg)}\"";
+  let mut bgAttrs = "fill=\"${bg.toHex()}\"";
   match scene.bg {
     color.Paint.Linear(deg, c0, c1) => {
-      bgAttrs = "fill=\"${color.toHex(color.midColor(c0, c1))}\"";
+      bgAttrs = "fill=\"${color.midColor(c0, c1).toHex()}\"";
       fillNote = gradientNote(deg, c0, c1);
     },
     color.Paint.Solid(_) => {},
@@ -197,7 +197,7 @@ fn pathXml(shape: shapes.Shape, tol: f64) -> string {
   out += "<path d=\"${dOf(dev)}\"";
   if st.filled {
     let c = color.solidOf(st.fill);
-    out += " fill=\"${color.toHex(c)}\"";
+    out += " fill=\"${c.toHex()}\"";
     match st.rule {
       geom.FillRule.EvenOdd => {
         out += " fill-rule=\"evenodd\"";
@@ -211,7 +211,7 @@ fn pathXml(shape: shapes.Shape, tol: f64) -> string {
     out += " opacity=\"${st.op}\"";
   }
   if st.strokeW > 0.0 {
-    out += " stroke=\"${color.toHex(st.stroke)}\" stroke-width=\"${st.strokeW}\"";
+    out += " stroke=\"${st.stroke.toHex()}\" stroke-width=\"${st.strokeW}\"";
     match st.cap {
       geom.LineCap.Round => {
         out += " stroke-linecap=\"round\"";
@@ -242,7 +242,7 @@ fn pathXml(shape: shapes.Shape, tol: f64) -> string {
 // The one-line XML comment a degraded gradient carries (THE
 // DEGRADATION): what was wanted, what landed, why.
 fn gradientNote(deg: f64, c0: color.Rgb, c1: color.Rgb) -> string {
-  "<!-- gradient #${color.toHex(c0)} -> #${color.toHex(c1)} @${deg} lands flat: ${color.toHex(color.midColor(c0, c1))} (the svg subset carries no gradients) -->\n"
+  "<!-- gradient #${c0.toHex()} -> #${c1.toHex()} @${deg} lands flat: ${color.midColor(c0, c1).toHex()} (the svg subset carries no gradients) -->\n"
 }
 
 // The full-canvas rectangle's subset path (the background's d).

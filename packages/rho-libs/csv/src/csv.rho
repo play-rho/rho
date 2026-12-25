@@ -48,6 +48,13 @@
 /// with LF. Both are deterministic functions of (src, plan), and both
 /// round-trip: parsing their output yields the same document.
 ///
+/// THE SURFACE CENSUS. The plan's own questions ride the type —
+/// `recordCount` and `fieldCount` are `impl CsvPlan` methods. `parse`
+/// stays free (it builds the plan), and `fieldBytes`, `writeJson` and
+/// `writeCsv` stay free beside it: their first parameter is the source
+/// bytes the plan indexes into — a plain `Bytes` neither type owns, the
+/// receiver the impl convention does not carry.
+///
 /// Deterministic behavior: every function is a pure function of its
 /// input; the same bytes always yield the same Result or output; no
 /// input traps, and every run is leak-free. The table record it serves,
@@ -67,7 +74,7 @@
 ///   // escaped quote; fieldBytes hands the unescaped bytes back.
 ///   let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
 ///   let p = csv.parse(doc).mapErr(fn(e) => e.msg)?;
-///   println("${csv.recordCount(p)} records");
+///   println("${p.recordCount()} records");
 ///   println("name=${show(csv.fieldBytes(doc, p, 1, 0))} lang=${show(csv.fieldBytes(doc, p, 1, 1))}");
 ///   Result.Ok(0)
 /// }
@@ -90,6 +97,43 @@ pub struct CsvPlan {
   segs: Array[i32],
   fieldOff: Array[i32],
   rowField: Array[i32],
+}
+
+// The plan's own questions (the census): the record count and the field count of one record. parse stays free — it builds the plan; fieldBytes, writeJson and writeCsv stay free beside it — their first parameter is the source bytes the plan indexes into, a plain Bytes neither type owns.
+impl CsvPlan {
+  /// The number of records, header included. Zero for an empty document.
+  ///
+  /// # Params
+  ///
+  /// - p: the plan to read
+  ///
+  /// # Returns
+  ///
+  /// - the record count; record 0 is the header, whatever it carries
+  pub fn recordCount(self) -> i32 {
+    if self.rowField.len() > 0 {
+      self.rowField.len() - 1
+    } else {
+      0
+    }
+  }
+
+  /// The number of fields of record `r`, 0 when r is out of range.
+  ///
+  /// # Params
+  ///
+  /// - p: the plan to read
+  /// - r: the record index, 0-based (0 is the header)
+  ///
+  /// # Returns
+  ///
+  /// - the record's field count, 0 for an out-of-range record
+  pub fn fieldCount(self, r: i32) -> i32 {
+    if r < 0 || r + 1 >= self.rowField.len() {
+      return 0;
+    }
+    self.rowField[r + 1] - self.rowField[r]
+  }
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
@@ -342,40 +386,6 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
 
 // -------------------------------------------------------------- access --
 
-/// The number of records, header included. Zero for an empty document.
-///
-/// # Params
-///
-/// - p: the plan to read
-///
-/// # Returns
-///
-/// - the record count; record 0 is the header, whatever it carries
-pub fn recordCount(p: CsvPlan) -> i32 {
-  if p.rowField.len() > 0 {
-    p.rowField.len() - 1
-  } else {
-    0
-  }
-}
-
-/// The number of fields of record `r`, 0 when r is out of range.
-///
-/// # Params
-///
-/// - p: the plan to read
-/// - r: the record index, 0-based (0 is the header)
-///
-/// # Returns
-///
-/// - the record's field count, 0 for an out-of-range record
-pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
-  if r < 0 || r + 1 >= p.rowField.len() {
-    return 0;
-  }
-  p.rowField[r + 1] - p.rowField[r]
-}
-
 /// The bytes of one field, unescaped: `""` inside a quoted field becomes
 /// one quote byte. Empty when the record, the field, or the field content
 /// does not exist.
@@ -407,7 +417,7 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 ///   // the document is empty (a length, never a trap).
 ///   let doc = "lang\n\"rho, \"\"wasm\"\"\"\n".intoBytes();
 ///   let p = csv.parse(doc).mapErr(fn(e) => e.msg)?;
-///   println("${csv.recordCount(p)} records");
+///   println("${p.recordCount()} records");
 ///   println(show(csv.fieldBytes(doc, p, 1, 0)));
 ///   println(csv.fieldBytes(doc, p, 5, 9).len());
 ///   Result.Ok(0)
@@ -576,7 +586,7 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, mut out: Bytes) {
 /// Prints `{"header":["n","lang"],"rows":[["1","rho"]]}`.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
   let mut out = Bytes.new();
-  let records = recordCount(p);
+  let records = p.recordCount();
   if records == 0 {
     pushStr(out, "{\"header\":[],\"rows\":[]}\n");
     return out;
@@ -706,7 +716,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
 /// Prints `x,"y,z","q""q"` — quoted exactly where a quote, comma, LF or CR sits — plus the writer's trailing LF.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   let mut out = Bytes.new();
-  let records = recordCount(p);
+  let records = p.recordCount();
   let mut r = 0;
   while r < records {
     let first = p.rowField[r];

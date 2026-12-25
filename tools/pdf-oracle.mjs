@@ -198,7 +198,7 @@ export function escapeText(text) {
  * (s = size / unitsPerEm), spelled as m/l per point, h per ring, f per
  * glyph; the pen advances by advance + pair kern, scaled. `rings` carries
  * each contour's cumulative END segment index (std/font.Path's law). This
- * is the exact walk font.pathPolyT runs, so the emitted lines match the
+ * is the exact walk font.Path.polyT runs, so the emitted lines match the
  * wasm run's bit for bit.
  */
 export function glyphOps({ x, y, size, tol, unitsPerEm, text, glyphs }) {

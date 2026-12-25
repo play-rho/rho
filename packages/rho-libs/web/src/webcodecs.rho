@@ -1,5 +1,20 @@
 /// webcodecs — video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder.
 ///
+/// THE SURFACE CENSUS. The handles carry their own operations —
+/// `impl VideoFrame`, `impl Pool`, `impl Chunk`, `impl Encoder`,
+/// `impl YuvView` and `impl Pipeline` are already the whole handle
+/// surface — and the remaining module-level reads join them: `bytes`
+/// (the layout's own byte size, the free `layoutBytes`' walk) is an
+/// `impl Layout` method, `yuvView` an `impl VideoFrame` method, and the
+/// one-shot pipeline walk an `impl Encoder` method (`run`). Free by
+/// law: the builders (`layoutRgba`/`layoutBgra`/`layoutI420`,
+/// `makeFrame`/`makeFrameAt`, `newPool`, `newEncoder`, `newPipeline`,
+/// `encodeOpts` — each constructs, no receiver to ask yet), the
+/// timestamp helpers (`tsAddUs`/`tsSubUs`/`tsBefore` — primitive i64
+/// receivers, the one surface the impl convention does not carry) and
+/// the error companions (`errMsg`/`errNeeded`/`errGiven`/`errPos` — the
+/// std error-companion convention).
+///
 /// THE TIMESTAMP LAW. Every frame and every chunk carries a 64-bit
 /// microsecond timestamp — the WebCodecs metadata, the whole i64 the
 /// wasm boundary carries. The domain is the full i64 and the arithmetic
@@ -363,6 +378,24 @@ pub struct Layout {
   strideV: i32,
 }
 
+// The layout's own question (the census): the buffer size its strides
+// spell.
+impl Layout {
+  /// The bytes a buffer must carry to back the layout's construction: every row
+  /// but the last stride apart, the last row may pack, every plane
+  /// accounted. The `needed` half of the `ShortBytes` refusal.
+  pub fn bytes(self) -> i32 {
+    if isI420(self.format) {
+      let y = (self.height - 1) * self.strideY + self.width;
+      let u = (chromaH(self.height) - 1) * self.strideU + chromaW(self.width);
+      let v = (chromaH(self.height) - 1) * self.strideV + chromaW(self.width);
+      y + u + v
+    } else {
+      (self.height - 1) * self.strideY + self.width * 4
+    }
+  }
+}
+
 /// The packed rgba layout at `stride` bytes per row — four bytes per
 /// pixel, so the stride must be at least `width * 4` (padding rows are
 /// the stride's to state); the u/v strides stay zero, a packed format
@@ -434,20 +467,6 @@ fn chromaW(width: i32) -> i32 {
 
 fn chromaH(height: i32) -> i32 {
   (height + 1) / 2
-}
-
-/// The bytes a buffer must carry to back `l`'s construction: every row
-/// but the last stride apart, the last row may pack, every plane
-/// accounted. The `needed` half of the `ShortBytes` refusal.
-pub fn layoutBytes(l: Layout) -> i32 {
-  if isI420(l.format) {
-    let y = (l.height - 1) * l.strideY + l.width;
-    let u = (chromaH(l.height) - 1) * l.strideU + chromaW(l.width);
-    let v = (chromaH(l.height) - 1) * l.strideV + chromaW(l.width);
-    y + u + v
-  } else {
-    (l.height - 1) * l.strideY + l.width * 4
-  }
 }
 
 /// One refused call, carrying the numbers the refusal names: see the
@@ -639,14 +658,14 @@ impl VideoFrame {
   }
 
   /// The frame's full stated-layout bytes: every plane at its own
-  /// stride, the canonical form `layoutBytes` sizes and `makeFrameAt`
+  /// stride, the canonical form `bytes` sizes and `makeFrameAt`
   /// accepts — the buffer a processor edits and the pipeline re-builds
   /// from. The planes are copied through `copyTo`'s walk and scattered
   /// into the strided positions (the packed plane copies are the
   /// extern's law; the stride is this walk's), fresh bytes, the frame
   /// never touched.
   pub fn copyAll(self) -> Bytes {
-    let total = layoutBytes(self.layoutOf());
+    let total = self.layoutOf().bytes();
     let mut out = Bytes.new(total, 0);
     if isI420(self.format) {
       let w2 = chromaW(self.width);
@@ -753,6 +772,73 @@ impl VideoFrame {
       Result.Err(CodecErr.Dead)
     }
   }
+
+  /// The YUV view of an i420 frame: the three planes copied out (the one
+  /// `copyTo` walk per plane), the canvas and format the frame's own. A
+  /// frame of another pixel format refuses with `BadRequest` (the view is
+  /// an i420 shape; a packed frame has no planes to view); a dead frame
+  /// answers its own condition. The planes never change after — the view
+  /// is the frame's bytes as of the call, the borrowed-window law's
+  /// one-copy form.
+  ///
+  /// # Params
+  ///
+  /// - self: the i420 frame
+  ///
+  /// # Returns
+  ///
+  /// - the view, or the positioned refusal
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "web/webcodecs";
+  ///
+  /// fn main() -> i32 {
+  ///   // A 2x2 i420 frame: luma 2x2, chroma 1x1 each. The view reads the
+  ///   // luma byte at (1, 1) and the single chroma site.
+  ///   let mut data = Bytes.new(4 + 1 + 1, 0);
+  ///   data[0] = 10;
+  ///   data[1] = 20;
+  ///   data[2] = 30;
+  ///   data[3] = 40;
+  ///   data[4] = 200;
+  ///   data[5] = 100;
+  ///   let self = match webcodecs.makeFrame(data, webcodecs.layoutI420(2, 2, 2, 1, 1)) {
+  ///     Result.Err(_) => return 1,
+  ///     Result.Ok(frame) => frame,
+  ///   };
+  ///   let v = match self.yuvView() {
+  ///     Result.Err(_) => return 2,
+  ///     Result.Ok(view) => view,
+  ///   };
+  ///   println("${v.yAt(1, 1)} ${v.uAt(0, 0)} ${v.vAt(0, 0)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `40 200 100` — the bottom-right luma and the one chroma pair.
+  pub fn yuvView(self) -> Result[YuvView, CodecErr] {
+    if !isI420(self.pixelFormat()) {
+      return Result.Err(CodecErr.BadRequest);
+    }
+    let yBuf = Bytes.new(self.planeBytes(0), 0);
+    let uBuf = Bytes.new(self.planeBytes(1), 0);
+    let vBuf = Bytes.new(self.planeBytes(2), 0);
+    match self.copyTo(yBuf, 0) {
+      Result.Err(e) => return Result.Err(e),
+      Result.Ok(_) => {},
+    }
+    match self.copyTo(uBuf, 1) {
+      Result.Err(e) => return Result.Err(e),
+      Result.Ok(_) => {},
+    }
+    match self.copyTo(vBuf, 2) {
+      Result.Err(e) => return Result.Err(e),
+      Result.Ok(_) => {},
+    }
+    Result.Ok(YuvView { width: self.width(), height: self.height(), y: yBuf, u: uBuf, v: vBuf })
+  }
 }
 
 // The error a refused group call carries: the OS condition code mapped
@@ -778,7 +864,7 @@ fn fail(code: i32) -> CodecErr {
 /// law: a non-positive canvas or a stride under its row bytes refuses
 /// with `ShortBytes(minStride, stride)`; a packed format carrying
 /// non-zero u/v strides refuses with `BadRequest`; a buffer smaller than
-/// `layoutBytes(l)` refuses with `ShortBytes(needed, given)`. Nothing
+/// `makeFrame`/`makeFrameAt` refuse with `ShortBytes(needed, given)`. Nothing
 /// traps either way.
 ///
 /// # Params
@@ -836,7 +922,7 @@ pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
       return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
-  let needed = layoutBytes(l);
+  let needed = l.bytes();
   if data.len() < needed {
     return Result.Err(CodecErr.ShortBytes(needed, data.len()));
   }
@@ -882,7 +968,7 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
       return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
-  let needed = layoutBytes(l);
+  let needed = l.bytes();
   if data.len() < needed {
     return Result.Err(CodecErr.ShortBytes(needed, data.len()));
   }
@@ -1229,6 +1315,43 @@ impl Encoder {
       Result.Err(CodecErr.Dead)
     }
   }
+
+  /// The one-shot walk: every frame of `frames` through `process` and the
+  /// encoder, in order, under the cadence — then the flush. An empty frame
+  /// list is `BadRequest` (a pipeline that encodes nothing has no run); a
+  /// refusal stops the walk at its frame and surfaces with that frame's
+  /// numbers (the chunks stay unflushed — the caller's `flush` decides),
+  /// and the full walk answers the chunk list.
+  ///
+  /// # Params
+  ///
+  /// - self: the recorded encoder (its canvas the frames' shape)
+  /// - frames: the decoded frames, in presentation order
+  /// - process: the per-frame processor (bytes + layout -> bytes)
+  /// - keyEvery: the key cadence (>= 1)
+  ///
+  /// # Returns
+  ///
+  /// - the flushed chunks, or the positioned refusal at the frame that
+  ///   refused
+  pub fn run(
+    self,
+    frames: Array[VideoFrame],
+    process: (Bytes, Layout) -> Bytes,
+    keyEvery: i32,
+  ) -> Result[Array[Chunk], CodecErr] {
+    if frames.len() == 0 {
+      return Result.Err(CodecErr.BadRequest);
+    }
+    let mut p = newPipeline(self, keyEvery);
+    for i in 0..frames.len() {
+      match p.step(frames[i], process) {
+        Result.Err(e) => return Result.Err(e),
+        Result.Ok(_) => {},
+      }
+    }
+    p.flush()
+  }
 }
 
 /// Bind the recorded encoder `name` at the canvas `width` x `height` —
@@ -1354,73 +1477,6 @@ pub struct YuvView {
   y: Bytes,
   u: Bytes,
   v: Bytes,
-}
-
-/// The YUV view of an i420 frame: the three planes copied out (the one
-/// `copyTo` walk per plane), the canvas and format the frame's own. A
-/// frame of another pixel format refuses with `BadRequest` (the view is
-/// an i420 shape; a packed frame has no planes to view); a dead frame
-/// answers its own condition. The planes never change after — the view
-/// is the frame's bytes as of the call, the borrowed-window law's
-/// one-copy form.
-///
-/// # Params
-///
-/// - f: the i420 frame
-///
-/// # Returns
-///
-/// - the view, or the positioned refusal
-///
-/// # Example
-///
-/// ```rho
-/// import "web/webcodecs";
-///
-/// fn main() -> i32 {
-///   // A 2x2 i420 frame: luma 2x2, chroma 1x1 each. The view reads the
-///   // luma byte at (1, 1) and the single chroma site.
-///   let mut data = Bytes.new(4 + 1 + 1, 0);
-///   data[0] = 10;
-///   data[1] = 20;
-///   data[2] = 30;
-///   data[3] = 40;
-///   data[4] = 200;
-///   data[5] = 100;
-///   let f = match webcodecs.makeFrame(data, webcodecs.layoutI420(2, 2, 2, 1, 1)) {
-///     Result.Err(_) => return 1,
-///     Result.Ok(frame) => frame,
-///   };
-///   let v = match webcodecs.yuvView(f) {
-///     Result.Err(_) => return 2,
-///     Result.Ok(view) => view,
-///   };
-///   println("${v.yAt(1, 1)} ${v.uAt(0, 0)} ${v.vAt(0, 0)}");
-///   0
-/// }
-/// ```
-///
-/// Prints `40 200 100` — the bottom-right luma and the one chroma pair.
-pub fn yuvView(f: VideoFrame) -> Result[YuvView, CodecErr] {
-  if !isI420(f.pixelFormat()) {
-    return Result.Err(CodecErr.BadRequest);
-  }
-  let yBuf = Bytes.new(f.planeBytes(0), 0);
-  let uBuf = Bytes.new(f.planeBytes(1), 0);
-  let vBuf = Bytes.new(f.planeBytes(2), 0);
-  match f.copyTo(yBuf, 0) {
-    Result.Err(e) => return Result.Err(e),
-    Result.Ok(_) => {},
-  }
-  match f.copyTo(uBuf, 1) {
-    Result.Err(e) => return Result.Err(e),
-    Result.Ok(_) => {},
-  }
-  match f.copyTo(vBuf, 2) {
-    Result.Err(e) => return Result.Err(e),
-    Result.Ok(_) => {},
-  }
-  Result.Ok(YuvView { width: f.width(), height: f.height(), y: yBuf, u: uBuf, v: vBuf })
 }
 
 /// The view's reads: the canvas reads, the plane lengths, the per-pixel
@@ -1549,8 +1605,7 @@ pub struct Pipeline {
 ///   let mut frames: Array[webcodecs.VideoFrame] = Array.new();
 ///   frames.push(f1);
 ///   frames.push(f2);
-///   let chunks = match webcodecs.pipelineRun(
-///     enc,
+///   let chunks = match enc.run(
 ///     frames,
 ///     fn(bytes: Bytes, l: webcodecs.Layout) -> Bytes {
 ///       let mut out = Bytes.new(bytes.len(), 0);
@@ -1622,41 +1677,4 @@ impl Pipeline {
   pub fn flush(mut self) -> Result[Array[Chunk], CodecErr] {
     self.enc.flush()
   }
-}
-
-/// The one-shot walk: every frame of `frames` through `process` and the
-/// encoder, in order, under the cadence — then the flush. An empty frame
-/// list is `BadRequest` (a pipeline that encodes nothing has no run); a
-/// refusal stops the walk at its frame and surfaces with that frame's
-/// numbers (the chunks stay unflushed — the caller's `flush` decides),
-/// and the full walk answers the chunk list.
-///
-/// # Params
-///
-/// - enc: the recorded encoder (its canvas the frames' shape)
-/// - frames: the decoded frames, in presentation order
-/// - process: the per-frame processor (bytes + layout -> bytes)
-/// - keyEvery: the key cadence (>= 1)
-///
-/// # Returns
-///
-/// - the flushed chunks, or the positioned refusal at the frame that
-///   refused
-pub fn pipelineRun(
-  enc: Encoder,
-  frames: Array[VideoFrame],
-  process: (Bytes, Layout) -> Bytes,
-  keyEvery: i32,
-) -> Result[Array[Chunk], CodecErr] {
-  if frames.len() == 0 {
-    return Result.Err(CodecErr.BadRequest);
-  }
-  let mut p = newPipeline(enc, keyEvery);
-  for i in 0..frames.len() {
-    match p.step(frames[i], process) {
-      Result.Err(e) => return Result.Err(e),
-      Result.Ok(_) => {},
-    }
-  }
-  p.flush()
 }

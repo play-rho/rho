@@ -1,10 +1,9 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compile, DYNAMIC_POOL_BASE, generateAbiJson } from "@play-rho/compiler";
-import { resolvedStdDependency } from "@play-rho/cli/std";
 import {
   DapServer,
   type DapEvent,
@@ -14,6 +13,7 @@ import {
 } from "../src/debug/dap.js";
 import { DebugSession } from "../src/debug/session.js";
 import { WorkerRunner } from "../src/debug/runner.js";
+import { STD_PKG_ROOT } from "./std-fixture.js";
 import { compileDebugProject } from "../src/debug/project.js";
 
 /**
@@ -152,6 +152,15 @@ function lineOf(path: string, fragment: string): number {
   return source.slice(0, idx).split("\n").length;
 }
 
+/** The std dependency's install under the app: the node_modules symlink a
+ * workspace install leaves, so the declared `@play-rho/std` route resolves
+ * to this repo's canonical checkout. */
+function installStd(dir: string): void {
+  const base = join(dir, "app", "node_modules", "@play-rho");
+  mkdirSync(base, { recursive: true });
+  symlinkSync(STD_PKG_ROOT, join(base, "std"), "dir");
+}
+
 /** A manifest project with one vendored path dependency that declares its
  * own rho.toml — the shape the CLI's vendored fixtures build. */
 function writeDepProject(dir: string): { main: string; vec: string } {
@@ -159,8 +168,9 @@ function writeDepProject(dir: string): { main: string; vec: string } {
   mkdirSync(join(dir, "app", "vendor", "geom", "src"), { recursive: true });
   writeFileSync(
     join(dir, "app", "rho.toml"),
-    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\n',
+    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
   );
+  installStd(dir);
   writeFileSync(
     join(dir, "app", "src", "main.rho"),
     [
@@ -566,8 +576,9 @@ describe("the project-aware DAP session: the three-tier law", () => {
       assert.equal((vecBps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
       // ...and one inside the installed std, whose rho source ships with
       // the toolchain: the same table, the canonical disk path.
-      const stdRoot = resolvedStdDependency(join(dirname(testFile), ".."))!.root;
-      const stdTest = realpathSync(join(stdRoot, "test.rho"));
+      // The std rides the app's declared table (the node_modules install
+      // writeDepProject lays down), so the canonical checkout is the root.
+      const stdTest = realpathSync(join(STD_PKG_ROOT, "src", "test.rho"));
       // eqI32's body statement (the signature's next line) — the check the
       // test's own suite call runs through.
       const stdLine = lineOf(stdTest, "pub fn eqI32") + 1;

@@ -92,7 +92,7 @@ fn aaLayerLaws() -> Result[i32, string] {
   // The AA variant: the same canvas as an RGBA surface, then each shape's
   // device path through the coverage fill and the soft paint — the
   // layer compositing end to end over std's surface.
-  let surface = image.rgbaFromImage(bgImg);
+  let mut surface = image.rgbaFromImage(bgImg);
   for layer in sc.layers {
     let la = image.alphaOf(layer.op);
     for shape in layer.shapes {
@@ -111,7 +111,7 @@ fn aaLayerLaws() -> Result[i32, string] {
         }
         let c = color.solidOf(st.fill);
         let ea = image.combineAlpha(image.alphaOf(st.op), la);
-        image.maskOnto(surface, mask, 0, 0, c.r, c.g, c.b, ea);
+        surface.maskOnto(mask, 0, 0, c.r, c.g, c.b, ea);
       }
     }
   }
@@ -154,7 +154,7 @@ fn aaLayerLaws() -> Result[i32, string] {
       return Result.Err("rgba decode refused");
     },
     Result.Ok(back) => {
-      check("L.png", image.rgbaPixelsEqual(back, surface));
+      check("L.png", back.pixelsEqual(surface));
     },
   }
   Result.Ok(0)

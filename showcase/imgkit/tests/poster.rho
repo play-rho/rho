@@ -160,7 +160,7 @@ fn posterLaws() -> Result[i32, string] {
       return Result.Err("the identity draw refused");
     },
     Result.Ok(n) => {
-      if n != 4 || !image.rgbaPixelsEqual(idst, src) {
+      if n != 4 || !idst.pixelsEqual(src) {
         return Result.Err("the identity draw must copy bit for bit");
       }
     },
@@ -240,7 +240,7 @@ fn goldenLines(face: font.Face) -> Result[i32, string] {
   };
   let pngA = image.encodePngRgba(a);
   let pngB = image.encodePngRgba(b);
-  let same = image.rgbaPixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB;
+  let same = a.pixelsEqual(b) && pngA.len() == pngB.len() && pngA == pngB;
   println("poster 480x320 png=${pngA.len()} crc=${hash.u32Hex(hash.crc32Bytes(pngA))} xxh=${hash.u64Hex(hash.xxh64(pngA))}");
   println("poster replay render and encode byte-identical = ${same}");
   if !same {

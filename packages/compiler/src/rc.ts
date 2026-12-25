@@ -746,6 +746,15 @@ class RcInserter {
    */
   private readonly frameTops: { loop: number[]; scope: number[] } = { loop: [], scope: [] };
   /**
+   * The live frames by push-order stamp. `dropFramesUpTo`'s boundary is a
+   * stamp, and the frame stack's array indexes have drifted apart from the
+   * stamps wherever scopes popped before the lookup (two `?`-carrying calls
+   * in one function: the second region's exit answers past the first's
+   * popped frames) — the map is the lookup that answers a stamp with its
+   * own frame at every depth.
+   */
+  private readonly frameBySeq = new Map<number, Frame>();
+  /**
    * The ownership frames completed so far, in creation order (outermost
    * first), each entry the frame's home-slot list in initialization order —
    * the unwind build's landing-pad facts: `processFn` hands the
@@ -885,6 +894,7 @@ class RcInserter {
   private pushFrame(kind: Frame["kind"]): Frame {
     const frame: Frame = { kind, slots: [], seq: this.frameSeq++ };
     this.frames.push(frame);
+    this.frameBySeq.set(frame.seq, frame);
     if (kind === "loop") this.frameTops.loop.push(frame.seq);
     else if (kind === "scope") this.frameTops.scope.push(frame.seq);
     return frame;
@@ -900,8 +910,10 @@ class RcInserter {
     this.framesWithSlots.length = 0;
     this.frameTops.loop.length = 0;
     this.frameTops.scope.length = 0;
+    this.frameBySeq.clear();
     const frame: Frame = { kind: "func", slots: [], seq: this.frameSeq++ };
     this.frames = [frame];
+    this.frameBySeq.set(frame.seq, frame);
     return frame;
   }
 
@@ -920,6 +932,7 @@ class RcInserter {
   private popFrameRecording(): Frame {
     const frame = this.frames.pop()!;
     if (frame.slots.length > 0) this.framesWithSlots.pop();
+    this.frameBySeq.delete(frame.seq);
     if (frame.kind === "loop") this.frameTops.loop.pop();
     else if (frame.kind === "scope") this.frameTops.scope.pop();
     // Only the BODY walk records: the pad walk's own branch frames (the
@@ -1000,13 +1013,15 @@ class RcInserter {
    * full-stack backward scan used to find — and the drops iterate the
    * slot-bearing list above it: frames without homes contribute nothing, and
    * the list's order makes the emitted sequence identical to the stack scan's.
-   * Returns the boundary frame's push-order stamp, -1 when no frame of the
-   * kind is live (the callers ignore the stamp; only the absence matters).
+   * Returns the boundary FRAME itself (the walk's live object — the stamp is
+   * a push-order counter, not a stack index, so the frame answers through the
+   * seq map), or undefined when no frame of the kind is live (the callers
+   * ignore it; only the absence matters).
    */
-  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): number {
+  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | undefined {
     const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
     const boundary = tops[tops.length - 1];
-    if (boundary === undefined) return -1;
+    if (boundary === undefined) return undefined;
     const homed = this.framesWithSlots;
     for (let fi = homed.length - 1; fi >= 0; fi--) {
       const frame = homed[fi]!;
@@ -1020,7 +1035,7 @@ class RcInserter {
         }
       }
     }
-    return boundary;
+    return this.frameBySeq.get(boundary);
   }
 
   /**
@@ -1963,8 +1978,8 @@ class RcInserter {
           // was homed outside the scope, so the value just stored into it
           // survives for the caller's continuation.
           const at = this.dropFramesUpTo("scope", out, state);
-          if (at >= 0) {
-            this.recordLeaveState(this.frames[at]!, state);
+          if (at !== undefined) {
+            this.recordLeaveState(at, state);
           }
           out.push(instr);
           fr.terminated = true;

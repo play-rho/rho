@@ -11,10 +11,10 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   // --- the transfer anchors: black and white are exact ---
-  let black = color.toLinearSrgb(color.black());
+  let black = color.black().toLinearSrgb();
   s.approx("linear black r", 0.0, black.r, 4, 0.0);
-  s.approx("linear white b", 1.0, color.toLinearSrgb(color.white()).b, 4, 0.0);
-  let white = color.toLinearSrgb(color.white());
+  s.approx("linear white b", 1.0, color.white().toLinearSrgb().b, 4, 0.0);
+  let white = color.white().toLinearSrgb();
   s.approx("linear white r", 1.0, white.r, 4, 0.0);
   s.approx("linear white g", 1.0, white.g, 4, 0.0);
 
@@ -22,7 +22,7 @@ fn main() -> i32 {
   // 50% byte decodes to the sRGB standard's mid value 0.21586050011389926
   // (the transfer function's own answer, pinned against the exact double
   // the JS oracle re-derives: ((128/255 + 0.055) / 1.055) ^ 2.4).
-  let mid = color.toLinearSrgb(color.gray());
+  let mid = color.gray().toLinearSrgb();
   s.approx("linear mid gray", 0.21586050011389926, mid.r, 64, 0.0);
   s.eqI64("gray channels equal", if mid.r == mid.g && mid.g == mid.b { 1i64 } else { 0i64 }, 1i64);
 
@@ -33,7 +33,7 @@ fn main() -> i32 {
       s.isTrue("rgb refused", false);
     },
     Result.Ok(col) => {
-      let back = color.fromLinearSrgb(color.toLinearSrgb(col));
+      let back = col.toLinearSrgb().toColor();
       s.eqI32("round trip keeps red", 1, back.r);
       s.eqI32("round trip keeps green", 2, back.g);
       s.eqI32("round trip keeps blue", 3, back.b);
@@ -49,7 +49,7 @@ fn main() -> i32 {
                 all = false;
               },
               Result.Ok(cc) => {
-                let b2 = color.fromLinearSrgb(color.toLinearSrgb(cc));
+                let b2 = cc.toLinearSrgb().toColor();
                 if b2.r != corners[i] || b2.g != corners[j] || b2.b != corners[k] {
                   all = false;
                 }
@@ -69,21 +69,21 @@ fn main() -> i32 {
   // row sums to 0.9999999999, and the walk carries that into l — the
   // full double 0.9999999934735462 both sides compute (the JS oracle
   // runs the same matrix walk and answers the same bits).
-  let wl = color.colorToOkLab(color.white());
+  let wl = color.white().toOkLab();
   s.approx("oklab white l", 0.9999999934735462, wl.l, 64, 0.0);
   s.approx("oklab white a", 0.0, wl.a, 64, 0.0001);
   s.approx("oklab white b", 0.0, wl.b, 64, 0.0001);
-  let bl = color.colorToOkLab(color.black());
+  let bl = color.black().toOkLab();
   s.approx("oklab black l", 0.0, bl.l, 64, 0.0);
   // A gray stays on the neutral axis (a and b at their rounding noise).
-  let gl = color.colorToOkLab(color.gray());
+  let gl = color.gray().toOkLab();
   s.approx("oklab gray a", 0.0, gl.a, 64, 0.0005);
   s.approx("oklab gray b", 0.0, gl.b, 64, 0.0005);
   // The round trip: linear in, lab, back, within the f64 rounding the
   // two matrix chains carry (the documented 1e-6 bound).
-  let lin = color.toLinearSrgb(color.black());
-  let lab = color.toOkLab(lin);
-  let back = color.fromOkLab(lab);
+  let lin = color.black().toLinearSrgb();
+  let lab = lin.toOkLab();
+  let back = lab.toLinearSrgb();
   s.approx("lab round trip black", 0.0, back.r, 64, 1e-06);
   // A mid color round trip within the same bound.
   match color.rgb(200, 30, 90) {
@@ -91,14 +91,14 @@ fn main() -> i32 {
       s.isTrue("rgb mid refused", false);
     },
     Result.Ok(col) => {
-      let lin2 = color.toLinearSrgb(col);
-      let back2 = color.fromOkLab(color.toOkLab(lin2));
+      let lin2 = col.toLinearSrgb();
+      let back2 = lin2.toOkLab().toLinearSrgb();
       s.approx("lab round trip r", lin2.r, back2.r, 64, 1e-06);
       s.approx("lab round trip g", lin2.g, back2.g, 64, 1e-06);
       s.approx("lab round trip b", lin2.b, back2.b, 64, 1e-06);
       // The whole-bridge round trip at byte scale: okLabToColor after
       // colorToOkLab answers the color back (the gamut's interior).
-      let b3 = color.okLabToColor(color.colorToOkLab(col));
+      let b3 = col.toOkLab().toColor();
       s.eqI32("bridge round trip r", 200, b3.r);
       s.eqI32("bridge round trip g", 30, b3.g);
       s.eqI32("bridge round trip b", 90, b3.b);
