@@ -661,11 +661,15 @@ const GARBAGE = {
     NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
-  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  // The byte views' garbage is the fuzz's recorded pool byte for byte: the
+  // unsigned 8-bit views and a DataView CROSS (the boundary law's byte-view
+  // acceptance), so the wrong-element views (Int8Array, BigUint64Array),
+  // the bare ArrayBuffer and the bare array-like stay the garbage here.
+  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
-  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
   "Array[i32]": [...ARRAY_JUNK, "rows", 42, NaN, true, 1n,
     new Uint8Array(4), new BigInt64Array(2), new Float64Array(2), new Uint32Array(2),
