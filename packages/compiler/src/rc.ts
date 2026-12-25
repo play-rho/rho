@@ -1001,13 +1001,14 @@ class RcInserter {
    * iterate the slot-bearing list at or above it: frames without homes
    * contribute nothing, and the list's order makes the emitted sequence
    * identical to the stack scan's. Returns the boundary frame itself,
-   * undefined when no frame of the kind is live (a caller that only needs
-   * the absence ignores the frame).
+   * null when no frame of the kind is live (a caller that only needs the
+   * absence ignores the frame; the `leaveBlock` caller records its landing
+   * state on the region's frame).
    */
-  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | undefined {
+  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | null {
     const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
     const boundary = tops[tops.length - 1];
-    if (boundary === undefined) return undefined;
+    if (boundary === undefined) return null;
     const homed = this.framesWithSlots;
     for (let fi = homed.length - 1; fi >= 0; fi--) {
       const frame = homed[fi]!;
@@ -1026,10 +1027,7 @@ class RcInserter {
     // frame while `frameSeq` keeps counting). Resolve the stamp to its live
     // frame by identity; the frame is on the stack (it pops only at its own
     // resume), so the miss is unreachable.
-    for (let i = this.frames.length - 1; i >= 0; i--) {
-      if (this.frames[i]!.seq === boundary) return this.frames[i]!;
-    }
-    return undefined;
+    return this.frames.find((f) => f.seq === boundary) ?? null;
   }
 
   /**
@@ -1971,9 +1969,9 @@ class RcInserter {
           // the region held, then branch past the block. The carrier local
           // was homed outside the scope, so the value just stored into it
           // survives for the caller's continuation.
-          const scopeFrame = this.dropFramesUpTo("scope", out, state);
-          if (scopeFrame !== undefined) {
-            this.recordLeaveState(scopeFrame, state);
+          const regionFrame = this.dropFramesUpTo("scope", out, state);
+          if (regionFrame !== null) {
+            this.recordLeaveState(regionFrame, state);
           }
           out.push(instr);
           fr.terminated = true;

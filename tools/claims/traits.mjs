@@ -398,6 +398,14 @@ fn main() -> i32 {
   // the name a deferred assignment writes — the write lands at the
   // exits, where the shadow would swallow it.
   ["defer/shadow-assign-reject", 'fn main() -> i32 {\n  let mut count = 0;\n  defer count = 9;\n  let count = 5;\n  return 0;\n}\n', "DIAG", { message: "which a deferred assignment in this block writes — the defer's write lands at the block's exits, where this shadow would swallow it" }],
+  // The unit-operand capture law: a unit-typed operand has nothing the
+  // frame can hold, so the exits would re-run the computation instead of
+  // replaying a capture — hoist it into a binding first.
+  ["defer/unit-operand-reject", 'fn g() {}\nfn take(u: unit) -> i32 {\n  0\n}\nfn main() -> i32 {\n  defer take(g());\n  return 0;\n}\n', "DIAG", { message: "a defer's operands are captured at the defer and replayed at every exit — a unit-typed operand has nothing to capture, so the call would run twice" }],
+  // The callee shadow law: a later binding may not shadow the plain name a
+  // deferred call calls through — the exits would replay it against the
+  // shadow, not the function the defer checked.
+  ["defer/shadow-callee-reject", 'fn helper() -> i32 {\n  1\n}\nfn main() -> i32 {\n  defer helper();\n  let helper = 5;\n  return helper;\n}\n', "DIAG", { message: "which a deferred call in this block calls through — the exits would replay it against this shadow, not the function the defer checked" }],
   ["drop/redeclare-refused", 'trait Drop {\n  fn drop(mut self);\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared" }],
   // A mutating requirement keeps the trait-object form: the vtable's thunk
   // takes the box as a borrowed view, the drop hook runs at the box's own

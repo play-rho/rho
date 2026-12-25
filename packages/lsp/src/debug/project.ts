@@ -49,7 +49,7 @@ import {
   type RhoAbiValueType,
 } from "@play-rho/compiler";
 import { ManifestError, findManifest, loadDependencyScopes, loadManifest, type Manifest } from "@play-rho/cli/manifest";
-import { dependencyUnitsFor, resolverWithStdCure, rhoDiskResolver } from "@play-rho/cli/embed";
+import { dependencyUnitsFor, rhoDiskResolver, resolverWithStdCure } from "@play-rho/cli/embed";
 import type { DebugCompileOutput, DebugCompiledSources, DebugLinkChain, DebugSourceFile } from "./session.js";
 import { isSyntheticSourcePath } from "./sources.js";
 import { offsetToPosition } from "./section.js";
@@ -247,10 +247,11 @@ function reachedDoorFacts(
 }
 
 /**
- * The dependency scopes a manifest's files compile with — the CLI's own
- * transform: the shared resolver's walk through realpath, the declared
- * table only. The table is the whole route law: nothing rides on it that
- * the manifest does not declare, the standard library included.
+ * The dependency scopes a manifest's files compile with — the shared
+ * resolver's walk through realpath over the declared `[dependencies]` table
+ * alone: the debug compile resolves exactly what the project declares, the
+ * same resolution the build uses, and an undeclared std-prefixed import
+ * answers the declaration-and-install cure like every other host.
  */
 function compilerScopes(manifest: Manifest): { scopes: ProjectScope[]; units: ReadonlyMap<string, string[]> } {
   const scopes = loadDependencyScopes(manifest).map((scope) => ({
@@ -337,11 +338,7 @@ export function compileDebugProject(source: string, path?: string): DebugCompile
     return { ok: false, error: binary.error };
   }
   const { scopes, units } = compilerScopes(manifest);
-  // The declared table is the whole route law: an unresolved std-prefixed
-  // import refuses with the declaration-and-install cure — the standard
-  // library is the ordinary `@play-rho/std` npm package, declared in
-  // rho.toml's [dependencies] and installed like any other dependency.
-  const resolveImport: NonNullable<ProjectOptions["resolve"]> = resolverWithStdCure(scopes, rhoDiskResolver());
+  const resolveImport = resolverWithStdCure(scopes, rhoDiskResolver());
   // The binary-dependency launch, in the shape the doors allow:
   //
   // - Every door the program reaches carries scalars only — the consumer
@@ -423,9 +420,9 @@ export function compileDebugProject(source: string, path?: string): DebugCompile
   return { ...out, degraded: "no-instrument", degradedDetail, chain };
 }
 
-/** The single-file scopes: the file's directory as the root scope, no
- * dependencies — the CLI's file-mode law. An import of a package needs
- * the rho.toml that declares it. */
+/** The single-file scopes: the file's directory as the root scope and no
+ * declared dependency — a manifest-less file resolves no dependency, only
+ * its own tree and the reserved intrinsic module. */
 function scopesForSingleFile(dir: string): ProjectScope[] {
   const slashed = resolve(dir).split(sep).join("/");
   return [{ dir: slashed, dependencies: [] }];

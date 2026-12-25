@@ -2771,3 +2771,44 @@ describe("match: joint exhaustiveness over the pattern matrix", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("match: duplicate binding names inside one pattern", () => {
+  // A name bound twice in one pattern is accepted: each slot binds, the
+  // arm's scope sees the LAST slot's binding (the later declaration of the
+  // same name wins), and the earlier slot's value releases through the
+  // ordinary match-local walk — the heap churn stays leak-free.
+  it("the later slot's binding wins on a scalar payload", async () => {
+    const source = `
+      enum E { P(i32, i32) }
+      fn pick(e: E) -> i32 {
+        match e { E.P(a, a) => a }
+      }
+      fn main() -> i32 {
+        return pick(E.P(1, 2)) * 10 + pick(E.P(2, 1));
+      }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 21);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a heap payload bound twice stays leak-free and answers the later slot", async () => {
+    const source = `
+      enum E { P(string, string) }
+      fn pick(e: E) -> i32 {
+        match e { E.P(s, s) => s.len() }
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..100 {
+          let e = E.P("xx", "yyy");
+          acc += pick(e);
+        }
+        return acc;
+      }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 300);
+    assert.equal(liveObjects, 0);
+  });
+});

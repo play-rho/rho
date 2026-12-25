@@ -166,6 +166,11 @@ function writeDepProject(dir: string): { main: string; vec: string } {
     join(dir, "app", "rho.toml"),
     '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
   );
+  // The std install: the workspace-symlink shape the LSP's manifest walk
+  // realpaths into the canonical checkout.
+  const stdScope = join(dir, "app", "node_modules", "@play-rho");
+  mkdirSync(stdScope, { recursive: true });
+  symlinkSync(STD_PKG_ROOT, join(stdScope, "std"), "dir");
   writeFileSync(
     join(dir, "app", "src", "main.rho"),
     [
@@ -570,7 +575,8 @@ describe("the project-aware DAP session: the three-tier law", () => {
       });
       assert.equal((vecBps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
       // ...and one inside the declared std dependency, whose rho source
-      // ships with the toolchain: the same table, the canonical disk path.
+      // ships with the repo checkout the install symlinks: the same table,
+      // the canonical disk path.
       const stdTest = realpathSync(join(STD_UNITS_ROOT, "test.rho"));
       // eqI32's body statement (the signature's next line) — the check the
       // test's own suite call runs through.
