@@ -589,8 +589,12 @@ export function groupTypeMembers(type: RhoType): ValueStructMember[] | undefined
  * (`inlineEnumSlotSpan` answers the range). The per-def memo follows
  * `valueStructMembers`' law: installed before computing (cyclic payload
  * walks — refused at the type level — re-enter to []), never stale after.
+ * The memo is a WeakMap because defs are per-compile objects: a strong
+ * module-level map would retain every compile's type graphs for the whole
+ * process lifetime (LSP sessions, playground workers), so the memo must
+ * die with its def.
  */
-const inlineEnumMembersCache = new Map<EnumDef, ValueStructMember[]>();
+const inlineEnumMembersCache = new WeakMap<EnumDef, ValueStructMember[]>();
 
 /** The rho type of an inline enum's tag word member (member 0): a plain non-heap i32. */
 const TAG_MEMBER_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
@@ -1153,9 +1157,13 @@ export interface ValueStructMember {
  * as an in-progress marker — so a cyclic membership walk re-enters to `[]`
  * and terminates: the checker refuses self-containment (E0214), but error
  * recovery still lays out the refused declaration, and a mutually recursive
- * pair is complete by the time a third definition's layout walks it.
+ * pair is complete by the time a third definition's layout walks it. The
+ * map is weak for the same law the def obeys: a def's layout is fixed once
+ * laid out, and nothing needs the memo to outlive the def — a strong
+ * module-level map would pin every compile's structs (and the type graphs
+ * their members reference) in the process forever.
  */
-const valueMembersCache = new Map<StructDef, ValueStructMember[]>();
+const valueMembersCache = new WeakMap<StructDef, ValueStructMember[]>();
 
 /**
  * The BYTE WIDTH one scalar occupies under the packed law: the narrow
