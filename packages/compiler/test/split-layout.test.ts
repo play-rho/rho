@@ -201,8 +201,13 @@ describe("the split packages' layout law", () => {
           // checker/methods.ts with the family receiver dispatch (the
           // checkSimdFamilyMethodCall extraction and the per-family
           // method-value gate; 2689 lines measured on this union).
-          lines <= 2710,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2710; the monolith is reforming`,
+          // +50 more (2710 → 2760): the conversions/bridges/windows slice
+          // grew checker/methods.ts with the bitcast-bridge surface — the
+          // V128 receiver's asF32x4 family re-typings, the family
+          // receiver's bits() bridge back and the family-typed window
+          // loads/stores' answers (2740 lines measured on this union).
+          lines <= 2760,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2760; the monolith is reforming`,
         );
       }
     }

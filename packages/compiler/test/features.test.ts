@@ -58,7 +58,7 @@ const SIMD_KERNEL = `fn main() -> i32 {
     xs.push(1.5);
     i += 1;
   }
-  let v = xs.loadF32x4(0);
+  let v = xs.loadF32x4(0).bits();
   let w = v.f32x4Add(v);
   let sum = w.f32x4ExtractLane(0) + w.f32x4ExtractLane(1) + w.f32x4ExtractLane(2) + w.f32x4ExtractLane(3);
   let scaled = sum as i32;

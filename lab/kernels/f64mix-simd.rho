@@ -17,20 +17,20 @@ fn main() -> i32 {
   let mut i = 0;
   while i < n {
     s = s * 1664525 + 1013904223;
-    let r = (s >> 8) & 4095;
+    let r = s >> 8 & 4095;
     a.set(i, (r - 2048) as f64 / 2048.0);
     s = s * 1664525 + 1013904223;
-    let r2 = (s >> 8) & 4095;
+    let r2 = s >> 8 & 4095;
     b.set(i, (r2 - 2048) as f64 / 2048.0);
     i += 1;
   }
   let cap = 4.0.f64x2Splat();
   let mut j = 0;
   while j < n {
-    let va = a.loadF64x2(j);
-    let vb = b.loadF64x2(j);
+    let va = a.loadF64x2(j).bits();
+    let vb = b.loadF64x2(j).bits();
     let t = va.f64x2Mul(va).f64x2Add(vb).f64x2Min(cap);
-    c.storeF64x2(j, t);
+    c.storeF64x2(j, t.asF64x2());
     j += 2;
   }
   let mut acc = 0i64;

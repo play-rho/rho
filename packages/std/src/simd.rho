@@ -130,7 +130,7 @@ pub fn i32x4Splat(x: i32) -> V128 {
 ///   // two-lane IEEE method applied per lane, exactly like the scalar twin.
 ///   let mut a: Array[f64] = [1.5, 2.5, 3.5, 4.5];
 ///   let gain = simd.f64x2Splat(2.0);
-///   let d = simd.f64x2Sub(a.loadF64x2(2), a.loadF64x2(0));
+///   let d = simd.f64x2Sub(a.loadF64x2(2).bits(), a.loadF64x2(0).bits());
 ///   let m = simd.f64x2Mul(d, gain);
 ///   println("${m.f64x2ExtractLane(0)} ${m.f64x2ExtractLane(1)}");
 ///   0
@@ -1186,27 +1186,29 @@ pub fn v128BitSelect(a: V128, b: V128, mask: V128) -> V128 {
 /// Prints `11 22 33 44` — two windows added lane-wise in one instruction.
 #[cfg(simd)]
 pub fn loadF32x4(a: Array[f32], index: i32) -> V128 {
-  a.loadF32x4(index)
+  // The window method answers the family value (F32x4); the raw wrapper
+  // crosses back through the bitcast bridge — pure typing, no instruction.
+  a.loadF32x4(index).bits()
 }
 
 /// Store a v128 across the 4-element window `index..index+3` of an
 /// Array[f32]; same width law as loadF32x4.
 #[cfg(simd)]
 pub fn storeF32x4(mut a: Array[f32], index: i32, v: V128) -> unit {
-  a.storeF32x4(index, v)
+  a.storeF32x4(index, v.asF32x4())
 }
 
 /// Load the 4-element window of an Array[i32]; same law as loadF32x4.
 #[cfg(simd)]
 pub fn loadI32x4(a: Array[i32], index: i32) -> V128 {
-  a.loadI32x4(index)
+  a.loadI32x4(index).bits()
 }
 
 /// Store a v128 across an Array[i32]'s 4-element window; same law as
 /// storeF32x4.
 #[cfg(simd)]
 pub fn storeI32x4(mut a: Array[i32], index: i32, v: V128) -> unit {
-  a.storeI32x4(index, v)
+  a.storeI32x4(index, v.asI32x4())
 }
 
 /// Load a 16-byte window `byteIndex..byteIndex+15` of a Bytes object
@@ -1214,26 +1216,26 @@ pub fn storeI32x4(mut a: Array[i32], index: i32, v: V128) -> unit {
 /// law is `byteIndex + 16 <= len`, trapping exactly like byte access.
 #[cfg(simd)]
 pub fn loadBytesF32x4(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadF32x4(byteIndex)
+  b.loadF32x4(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object's 16-byte window; same law as
 /// loadBytesF32x4.
 #[cfg(simd)]
 pub fn storeBytesF32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeF32x4(byteIndex, v)
+  b.storeF32x4(byteIndex, v.asF32x4())
 }
 
 /// Load a 16-byte window of a Bytes object as four i32 lanes.
 #[cfg(simd)]
 pub fn loadBytesI32x4(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadI32x4(byteIndex)
+  b.loadI32x4(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object as four i32 lanes.
 #[cfg(simd)]
 pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeI32x4(byteIndex, v)
+  b.storeI32x4(byteIndex, v.asI32x4())
 }
 
 /// Load the 2-element window `index..index+1` of an Array[f64] as one v128
@@ -1241,52 +1243,52 @@ pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
 /// slot's stride (`index + 2 <= len` traps like element access).
 #[cfg(simd)]
 pub fn loadF64x2(a: Array[f64], index: i32) -> V128 {
-  a.loadF64x2(index)
+  a.loadF64x2(index).bits()
 }
 
 /// Store a v128 across an Array[f64]'s 2-element window; same law as
 /// loadF64x2.
 #[cfg(simd)]
 pub fn storeF64x2(mut a: Array[f64], index: i32, v: V128) -> unit {
-  a.storeF64x2(index, v)
+  a.storeF64x2(index, v.asF64x2())
 }
 
 /// Load the 2-element window of an Array[i64]; same law as loadF64x2.
 #[cfg(simd)]
 pub fn loadI64x2(a: Array[i64], index: i32) -> V128 {
-  a.loadI64x2(index)
+  a.loadI64x2(index).bits()
 }
 
 /// Store a v128 across an Array[i64]'s 2-element window; same law as
 /// storeF64x2.
 #[cfg(simd)]
 pub fn storeI64x2(mut a: Array[i64], index: i32, v: V128) -> unit {
-  a.storeI64x2(index, v)
+  a.storeI64x2(index, v.asI64x2())
 }
 
 /// Load a 16-byte window of a Bytes object as two f64 lanes; the same
 /// byte law as loadBytesF32x4 (sixteen bytes, any family's lanes).
 #[cfg(simd)]
 pub fn loadBytesF64x2(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadF64x2(byteIndex)
+  b.loadF64x2(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object as two f64 lanes.
 #[cfg(simd)]
 pub fn storeBytesF64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeF64x2(byteIndex, v)
+  b.storeF64x2(byteIndex, v.asF64x2())
 }
 
 /// Load a 16-byte window of a Bytes object as two i64 lanes.
 #[cfg(simd)]
 pub fn loadBytesI64x2(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadI64x2(byteIndex)
+  b.loadI64x2(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object as two i64 lanes.
 #[cfg(simd)]
 pub fn storeBytesI64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeI64x2(byteIndex, v)
+  b.storeI64x2(byteIndex, v.asI64x2())
 }
 
 /// Load a 16-byte window of a Bytes object as eight i16 lanes. There is no
@@ -1310,7 +1312,7 @@ pub fn storeBytesI64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
 ///     i += 1;
 ///   }
 ///   bs.set(0, 120);
-///   let small = bs.load8x8S(0);
+///   let small = bs.load8x8S(0).bits();
 ///   println("${small.i16x8ExtractLaneS(0)}");
 ///   0
 /// }
@@ -1319,26 +1321,26 @@ pub fn storeBytesI64x2(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
 /// Prints `240`.
 #[cfg(simd)]
 pub fn loadBytesI16x8(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadI16x8(byteIndex)
+  b.loadI16x8(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object as eight i16 lanes.
 #[cfg(simd)]
 pub fn storeBytesI16x8(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeI16x8(byteIndex, v)
+  b.storeI16x8(byteIndex, v.asI16x8())
 }
 
 /// Load a 16-byte window of a Bytes object as sixteen i8 lanes; the same
 /// non-array law as the i16x8 twin.
 #[cfg(simd)]
 pub fn loadBytesI8x16(b: Bytes, byteIndex: i32) -> V128 {
-  b.loadI8x16(byteIndex)
+  b.loadI8x16(byteIndex).bits()
 }
 
 /// Store a v128 into a Bytes object as sixteen i8 lanes.
 #[cfg(simd)]
 pub fn storeBytesI8x16(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
-  b.storeI8x16(byteIndex, v)
+  b.storeI8x16(byteIndex, v.asI8x16())
 }
 // The EXTENDED LOADS — `b.load8x8S(i)` and its five twins — read an 8-BYTE
 // window (`byteIndex + 8 <= len` traps like byte access) and widen each byte

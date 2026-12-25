@@ -439,6 +439,21 @@ export const SIMD_FAMILY_SPLATS: ReadonlyMap<SimdLanes, { op: SimdOp; recv: "f32
   ["i8x16", { op: "i8x16Splat", recv: "i32" }],
 ]);
 
+/**
+ * The raw V128's bitcast-bridge methods: `v.asF32x4()` and its five twins,
+ * re-typing the raw value as a family value with no instruction. The
+ * composition law of the mid-migration arms (`bits()` on a family value
+ * answers the raw V128 back).
+ */
+export const BRIDGE_FAMILY_METHODS: ReadonlyMap<string, SimdLanes> = new Map([
+  ["asF32x4", "f32x4"],
+  ["asI32x4", "i32x4"],
+  ["asF64x2", "f64x2"],
+  ["asI64x2", "i64x2"],
+  ["asI16x8", "i16x8"],
+  ["asI8x16", "i8x16"],
+]);
+
 /** Whether `head` names one of the six lane-typed primitives (the associated-function heads: `F32x4.splat(x)`). */
 export function isSimdFamilyHead(head: string): boolean {
   return (
@@ -523,6 +538,50 @@ export function simdFamilyHeadOf(head: string): SimdLanes | undefined {
       return undefined;
   }
 }
+
+/** How one associated conversion lowers: one source ("un") or two ("bin" — the narrows and the dot pair two same-family sources). */
+export interface SimdFamilyConversion {
+  op: SimdOp;
+  kind: "un" | "bin";
+  /** The source family every argument must carry (the wrong-family argument is the ordinary type error). */
+  source: SimdLanes;
+}
+
+/**
+ * The typed surface's conversion set, keyed by RESULT family then the
+ * family-named associated function — the direction rides the name because
+ * wasm's ops are directional (`F32x4.convertI32x4S(iv)`,
+ * `I32x4.truncSatF32x4S(fv)`, `F64x2.promoteLowF32x4(fv)`,
+ * `I16x8.extendLowI8x16S(bv)`, the narrows and the dot taking two sources:
+ * `I16x8.narrowI32x4S(low, high)` — the result's low half narrows `low`'s
+ * lanes, the high half `high`'s, the raw spelling's own law). Derived from
+ * the raw table's cross-family ops so the two surfaces stay one set. No
+ * `as` casts — the V128 cast refusal's reasoning extends to the families:
+ * lanes move through these named conversions.
+ */
+export const SIMD_FAMILY_CONVERSIONS: ReadonlyMap<SimdLanes, ReadonlyMap<string, SimdFamilyConversion>> = new Map(
+  (function () {
+    const tables = new Map<SimdLanes, Map<string, SimdFamilyConversion>>();
+    for (const [, shape] of SIMD_V128_METHODS) {
+      if (shape.kind !== "un" && shape.kind !== "bin") continue;
+      if (!isCrossFamilySimdOp(shape.op, shape.lanes)) continue;
+      // The source family: the other family token the op's name mentions.
+      const rest = shape.op.slice(shape.lanes.length);
+      const source = (["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"] as SimdLanes[]).find(
+        (f) => f !== shape.lanes && rest.includes(f.charAt(0).toUpperCase() + f.slice(1)),
+      );
+      if (source === undefined) continue;
+      const bare = rest.charAt(0).toLowerCase() + rest.slice(1);
+      let table = tables.get(shape.lanes);
+      if (table === undefined) {
+        table = new Map();
+        tables.set(shape.lanes, table);
+      }
+      table.set(bare, { op: shape.op, kind: shape.kind, source });
+    }
+    return [...tables.entries()] as [SimdLanes, ReadonlyMap<string, SimdFamilyConversion>][];
+  })(),
+);
 
 /**
  * The element type an array (or element-view) window method answers: the

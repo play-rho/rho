@@ -23,7 +23,7 @@ import { unescapeStringLiteral } from "../lexer.js";
 import { valueStructFieldSpan } from "../types.js";
 import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
-import { SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
+import { SIMD_FAMILY_CONVERSIONS, SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -688,6 +688,34 @@ return class extends Base {
           const at = this.checkExpr(expr.args[0]!, recvCtx);
           this.unify(at, recvCtx, expr.args[0]!.span, `${head}.${member} argument`);
           this.builtinCalls.set(expr, { kind: "simd", isMethod: false, simdOp: splat.op, simdLanes: lanes });
+          return this.ctx.simd(lanes);
+        }
+        // The conversions: family-named associated functions on the RESULT
+        // family, the direction riding the name (the wasm ops are
+        // directional). The source family is the argument's type — a
+        // wrong-family argument is the ordinary type error, the mixing the
+        // raw surface could not name. The narrows and the dot take two
+        // same-family sources (the result's low half reads the first, the
+        // high half the second — the raw spelling's own law).
+        const conv = SIMD_FAMILY_CONVERSIONS.get(lanes)?.get(member);
+        if (conv !== undefined) {
+          if (this.simdGateFired(`${head}.${member}`, expr)) return { kind: "error" };
+          const wantArgs = conv.kind === "bin" ? 2 : 1;
+          if (expr.args.length !== wantArgs) {
+            this.error(
+              `${head}.${member} expects ${wantArgs} argument(s), found ${expr.args.length}`,
+              expr.span,
+              "E0205",
+            );
+            for (const a of expr.args) this.checkExpr(a, undefined);
+            return { kind: "error" };
+          }
+          const srcCtx = this.ctx.simd(conv.source);
+          for (const a of expr.args) {
+            const at = this.checkExpr(a, srcCtx);
+            this.unify(at, srcCtx, a.span, `${head}.${member} argument`);
+          }
+          this.builtinCalls.set(expr, { kind: "simd", isMethod: false, simdOp: conv.op, simdLanes: lanes });
           return this.ctx.simd(lanes);
         }
         this.error(

@@ -217,7 +217,7 @@ fn denseBackwardImpl(
     let mut idx = j;
     let mut r = 0;
     while r < rows {
-      acc = simd.f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx));
+      acc = simd.f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx).bits());
       idx += cols;
       r += 1;
     }

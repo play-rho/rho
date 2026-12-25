@@ -160,7 +160,7 @@ describe("f16/bf16: the conversion surface", () => {
         // spell out through one helper.
         let mut w: i32 = 0;
         while w + 8 <= xs.len() {
-          let v = xs.loadI16x8(w);
+          let v = xs.loadI16x8(w).bits();
           if v.i16x8ExtractLaneU(0) != xs[w].toBits() { bad = bad + 1; }
           if v.i16x8ExtractLaneU(1) != xs[w + 1].toBits() { bad = bad + 1; }
           if v.i16x8ExtractLaneU(2) != xs[w + 2].toBits() { bad = bad + 1; }

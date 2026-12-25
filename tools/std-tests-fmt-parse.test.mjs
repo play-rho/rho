@@ -52,7 +52,7 @@ gatedDescribe("std/simd/typed", () => {
     const out = await driverLines("simd_typed_api.rho");
     assert.deepEqual(out.split("\n"), [
       "splat=1 f32arith=1 f32minmax=1 f32unary=1",
-      "i32arith=1 mask=1 lanes=1",
+      "i32arith=1 mask=1 lanes=1 conv=1 win=1",
       "",
     ]);
   });

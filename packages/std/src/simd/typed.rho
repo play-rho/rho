@@ -33,8 +33,12 @@
 /// and writes (`v.withLane(i, x)`) are methods on the values, taking the
 /// lane as a compile-time literal, and `i8x16.shuffle`'s sixteen indices
 /// are compile-time literals too — the wasm immediates' own law, wrapped
-/// only in this documentation. The conversions, the extended loads and the
-/// window loads/stores join this module with the typed-windows slice.
+/// only in this documentation. The conversions, the window loads/stores
+/// and the `V128` bitcast bridges join the methods below: the conversions
+/// are the RESULT family's associated functions (the direction rides the
+/// name, the source family is the argument's type), the windows keep the
+/// collections' names and bounds laws answering family values, and
+/// `v.bits()`/`v.asF32x4()` compose the two surfaces with no instruction.
 ///
 /// # Example
 ///
@@ -44,8 +48,8 @@
 /// fn main() -> i32 {
 ///   // The typed spelling: the family lives in the value, the methods
 ///   // lose the raw surface's family prefix.
-///   let a = typed.F32x4.splat(2.0);
-///   let b = typed.F32x4.splat(3.0);
+///   let a = F32x4.splat(2.0);
+///   let b = F32x4.splat(3.0);
 ///   let m = typed.f32x4Mul(a, b);
 ///   println("${m.lane(0)} ${m.lane(1)} ${m.lane(2)} ${m.lane(3)}");
 ///   0
@@ -870,3 +874,274 @@ pub fn i8x16GeU(a: I8x16, b: I8x16) -> I8x16 {
   a.geU(b)
 }
 
+// --------------------------------------------------- conversions ---
+
+/// Per-lane conversion of the i32 lanes to f32 (signed).
+#[cfg(simd)]
+pub fn f32x4ConvertI32x4S(iv: I32x4) -> F32x4 {
+  F32x4.convertI32x4S(iv)
+}
+
+/// Per-lane conversion of the i32 lanes to f32 (unsigned).
+#[cfg(simd)]
+pub fn f32x4ConvertI32x4U(iv: I32x4) -> F32x4 {
+  F32x4.convertI32x4U(iv)
+}
+
+/// Narrow two f64x2 lanes to four f32 lanes (the high lanes of the result
+/// read zero — the wasm op's own law).
+#[cfg(simd)]
+pub fn f32x4DemoteF64x2Zero(dv: F64x2) -> F32x4 {
+  F32x4.demoteF64x2Zero(dv)
+}
+
+/// Widen the low two i32 lanes to two f64 lanes by conversion.
+#[cfg(simd)]
+pub fn f64x2ConvertLowI32x4S(iv: I32x4) -> F64x2 {
+  F64x2.convertLowI32x4S(iv)
+}
+
+/// Widen the low two i32 lanes to two f64 lanes by conversion.
+#[cfg(simd)]
+pub fn f64x2ConvertLowI32x4U(iv: I32x4) -> F64x2 {
+  F64x2.convertLowI32x4U(iv)
+}
+
+/// Promote the low two f32 lanes of an F32x4 to two f64 lanes.
+#[cfg(simd)]
+pub fn f64x2PromoteLowF32x4(fv: F32x4) -> F64x2 {
+  F64x2.promoteLowF32x4(fv)
+}
+
+/// Convert four f32 lanes to four i32 lanes, saturating (NaN to 0, the
+/// wasm trunc_sat law).
+#[cfg(simd)]
+pub fn i32x4TruncSatF32x4S(fv: F32x4) -> I32x4 {
+  I32x4.truncSatF32x4S(fv)
+}
+
+/// Convert four f32 lanes to four i32 lanes, saturating unsigned.
+#[cfg(simd)]
+pub fn i32x4TruncSatF32x4U(fv: F32x4) -> I32x4 {
+  I32x4.truncSatF32x4U(fv)
+}
+
+/// Convert two f64 lanes to the low two i32 lanes, saturating, the high
+/// lanes zero (the SZero law).
+#[cfg(simd)]
+pub fn i32x4TruncSatF64x2SZero(dv: F64x2) -> I32x4 {
+  I32x4.truncSatF64x2SZero(dv)
+}
+
+/// Convert two f64 lanes to the low two i32 lanes, saturating unsigned,
+/// the high lanes zero.
+#[cfg(simd)]
+pub fn i32x4TruncSatF64x2UZero(dv: F64x2) -> I32x4 {
+  I32x4.truncSatF64x2UZero(dv)
+}
+
+/// The i16 lanes' signed dot product: adjacent pairs' products summed into
+/// the i32 lanes. The result family owns the call; both sources are I16x8.
+#[cfg(simd)]
+pub fn i32x4DotI16x8S(a: I16x8, b: I16x8) -> I32x4 {
+  I32x4.dotI16x8S(a, b)
+}
+
+/// Narrow eight i32 lanes to eight i16 lanes with signed saturation: the
+/// result's low half reads `low`, the high half `high` (the raw spelling's
+/// own law, two sources).
+#[cfg(simd)]
+pub fn i16x8NarrowI32x4S(low: I32x4, high: I32x4) -> I16x8 {
+  I16x8.narrowI32x4S(low, high)
+}
+
+/// Narrow eight i32 lanes to eight i16 lanes with unsigned saturation.
+#[cfg(simd)]
+pub fn i16x8NarrowI32x4U(low: I32x4, high: I32x4) -> I16x8 {
+  I16x8.narrowI32x4U(low, high)
+}
+
+/// Widen the low four i8 lanes to eight i16 lanes, signed.
+#[cfg(simd)]
+pub fn i16x8ExtendLowI8x16S(bv: I8x16) -> I16x8 {
+  I16x8.extendLowI8x16S(bv)
+}
+
+/// Widen the high four i8 lanes to eight i16 lanes, signed.
+#[cfg(simd)]
+pub fn i16x8ExtendHighI8x16S(bv: I8x16) -> I16x8 {
+  I16x8.extendHighI8x16S(bv)
+}
+
+/// Widen the low four i8 lanes to eight i16 lanes, zero-extended.
+#[cfg(simd)]
+pub fn i16x8ExtendLowI8x16U(bv: I8x16) -> I16x8 {
+  I16x8.extendLowI8x16U(bv)
+}
+
+/// Widen the high four i8 lanes to eight i16 lanes, zero-extended.
+#[cfg(simd)]
+pub fn i16x8ExtendHighI8x16U(bv: I8x16) -> I16x8 {
+  I16x8.extendHighI8x16U(bv)
+}
+
+/// Truncate with signed saturation from two i16x8 sources: `low`'s lanes
+/// give the result's LOW eight i8 lanes, `high`'s the HIGH eight.
+#[cfg(simd)]
+pub fn i8x16NarrowI16x8S(low: I16x8, high: I16x8) -> I8x16 {
+  I8x16.narrowI16x8S(low, high)
+}
+
+/// Narrow the two I16x8 sources to sixteen i8 lanes with unsigned
+/// saturation: the low half reads `low`, the high half `high`.
+#[cfg(simd)]
+pub fn i8x16NarrowI16x8U(low: I16x8, high: I16x8) -> I8x16 {
+  I8x16.narrowI16x8U(low, high)
+}
+
+// ------------------------------------------------- window loads -----
+
+/// Load the 4-element window `index..index+3` of an Array[f32] as one
+/// F32x4. Bounds-checked with the window's width (`index + 4 <= len` traps
+/// like element access, naming the index and the length in the record).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd/typed";
+///
+/// fn main() -> i32 {
+///   // The typed window: the family rides the value, the operators ride
+///   // the family.
+///   let xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
+///   let sum = xs.loadF32x4(0) + xs.loadF32x4(4);
+///   xs.storeF32x4(0, sum);
+///   println("${xs.get(0)} ${xs.get(3)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `11 44` — two windows added lane-wise in one instruction.
+#[cfg(simd)]
+pub fn loadF32x4(a: Array[f32], index: i32) -> F32x4 {
+  a.loadF32x4(index)
+}
+
+/// Store an F32x4 across the 4-element window of an Array[f32]; same width
+/// law as loadF32x4.
+#[cfg(simd)]
+pub fn storeF32x4(mut a: Array[f32], index: i32, v: F32x4) -> unit {
+  a.storeF32x4(index, v)
+}
+
+/// Load the 4-element window of an Array[i32]; same law as loadF32x4.
+#[cfg(simd)]
+pub fn loadI32x4(a: Array[i32], index: i32) -> I32x4 {
+  a.loadI32x4(index)
+}
+
+/// Store an I32x4 across an Array[i32]'s 4-element window.
+#[cfg(simd)]
+pub fn storeI32x4(mut a: Array[i32], index: i32, v: I32x4) -> unit {
+  a.storeI32x4(index, v)
+}
+
+/// Load a 16-byte window of a Bytes object reinterpreted as four f32 lanes.
+/// The index is a BYTE index (`byteIndex + 16 <= len`), the reinterpret is
+/// the operation's meaning — the family in the name is its target.
+#[cfg(simd)]
+pub fn loadBytesF32x4(b: Bytes, byteIndex: i32) -> F32x4 {
+  b.loadF32x4(byteIndex)
+}
+
+/// Store an F32x4 into a Bytes object's 16-byte window.
+#[cfg(simd)]
+pub fn storeBytesF32x4(mut b: Bytes, byteIndex: i32, v: F32x4) -> unit {
+  b.storeF32x4(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as four i32 lanes.
+#[cfg(simd)]
+pub fn loadBytesI32x4(b: Bytes, byteIndex: i32) -> I32x4 {
+  b.loadI32x4(byteIndex)
+}
+
+/// Store an I32x4 into a Bytes object as four i32 lanes.
+#[cfg(simd)]
+pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: I32x4) -> unit {
+  b.storeI32x4(byteIndex, v)
+}
+
+/// Load the 2-element window of an Array[f64] (sixteen bytes, two lanes).
+#[cfg(simd)]
+pub fn loadF64x2(a: Array[f64], index: i32) -> F64x2 {
+  a.loadF64x2(index)
+}
+
+/// Store an F64x2 across the 2-element window of an Array[f64].
+#[cfg(simd)]
+pub fn storeF64x2(mut a: Array[f64], index: i32, v: F64x2) -> unit {
+  a.storeF64x2(index, v)
+}
+
+/// Load the 2-element window of an Array[i64].
+#[cfg(simd)]
+pub fn loadI64x2(a: Array[i64], index: i32) -> I64x2 {
+  a.loadI64x2(index)
+}
+
+/// Store an I64x2 across the 2-element window of an Array[i64].
+#[cfg(simd)]
+pub fn storeI64x2(mut a: Array[i64], index: i32, v: I64x2) -> unit {
+  a.storeI64x2(index, v)
+}
+
+/// Load a 16-byte window of a Bytes object as two f64 lanes.
+#[cfg(simd)]
+pub fn loadBytesF64x2(b: Bytes, byteIndex: i32) -> F64x2 {
+  b.loadF64x2(byteIndex)
+}
+
+/// Store an F64x2 into a Bytes object's 16-byte window.
+#[cfg(simd)]
+pub fn storeBytesF64x2(mut b: Bytes, byteIndex: i32, v: F64x2) -> unit {
+  b.storeF64x2(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as two i64 lanes.
+#[cfg(simd)]
+pub fn loadBytesI64x2(b: Bytes, byteIndex: i32) -> I64x2 {
+  b.loadI64x2(byteIndex)
+}
+
+/// Store an I64x2 into a Bytes object as two i64 lanes.
+#[cfg(simd)]
+pub fn storeBytesI64x2(mut b: Bytes, byteIndex: i32, v: I64x2) -> unit {
+  b.storeI64x2(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as eight i16 lanes (the
+/// half-storage windows over Array[f16]/Array[bf16] answer I16x8 too, and
+/// are documented on the collections).
+#[cfg(simd)]
+pub fn loadBytesI16x8(b: Bytes, byteIndex: i32) -> I16x8 {
+  b.loadI16x8(byteIndex)
+}
+
+/// Store an I16x8 into a Bytes object's 16-byte window.
+#[cfg(simd)]
+pub fn storeBytesI16x8(mut b: Bytes, byteIndex: i32, v: I16x8) -> unit {
+  b.storeI16x8(byteIndex, v)
+}
+
+/// Load a 16-byte window of a Bytes object as sixteen i8 lanes.
+#[cfg(simd)]
+pub fn loadBytesI8x16(b: Bytes, byteIndex: i32) -> I8x16 {
+  b.loadI8x16(byteIndex)
+}
+
+/// Store an I8x16 into a Bytes object's 16-byte window.
+#[cfg(simd)]
+pub fn storeBytesI8x16(mut b: Bytes, byteIndex: i32, v: I8x16) -> unit {
+  b.storeI8x16(byteIndex, v)
+}

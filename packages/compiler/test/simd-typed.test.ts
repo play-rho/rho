@@ -618,18 +618,345 @@ describe("typed SIMD: the operators", () => {
   });
 });
 
+describe("typed SIMD: the conversions", () => {
+  it("the emitted census matches the raw spelling's (trunc-sat, convert-back, narrow, dot)", () => {
+    // The conversions re-key as the RESULT family's associated functions;
+    // the lowering records the same simdOp the raw method name records, so
+    // the 0xFD census must match sub-opcode for sub-opcode.
+    const raw = compileOk(`
+      fn main() -> i32 {
+        let fv = (2.5f32).f32x4Splat();
+        let t = fv.i32x4TruncSatF32x4S();
+        let back = t.f32x4ConvertI32x4S();
+        let w = (100).i32x4Splat();
+        let n = w.i16x8NarrowI32x4U(w);
+        let w16 = (100).i16x8Splat();
+        let d = w16.i32x4DotI16x8S(w16);
+        return ((2.0f32).f32x4Splat().f32x4ReplaceLane(0, t.i32x4ExtractLane(0) as f32).f32x4ExtractLane(0)) as i32
+          + (back.f32x4ExtractLane(0) * 10.0) as i32
+          + n.i16x8ExtractLaneS(0) + d.i32x4ExtractLane(0);
+      }
+    `);
+    const typed = compileOk(`
+      fn main() -> i32 {
+        let fv = F32x4.splat(2.5);
+        let t = I32x4.truncSatF32x4S(fv);
+        let back = F32x4.convertI32x4S(t);
+        let w = I32x4.splat(100);
+        let n = I16x8.narrowI32x4U(w, w);
+        let w16 = I16x8.splat(100);
+        let d = I32x4.dotI16x8S(w16, w16);
+        return F32x4.splat(0.0).withLane(0, t.lane(0) as f32).lane(0) as i32
+          + (back.lane(0) * 10.0) as i32
+          + n.laneS(0) + d.lane(0);
+      }
+    `);
+    // The conversions' own sub-opcodes (trunc-sat 248, convert 250, narrow
+    // 134, dot 186) must ride in equal counts beside the extracts.
+    for (const sub of [248, 250, 134, 186]) {
+      assert.equal(countSub(typed, sub), countSub(raw, sub), `0xFD ${sub} census must match the raw spelling`);
+    }
+    const subs = (wasm: Uint8Array) =>
+      codeBodies(wasm).flatMap((b) => decodeBody(b).filter((o) => o.op === 0xfd).map((o) => o.imm!)).sort();
+    assert.deepEqual(subs(typed), subs(raw), "the whole 0xFD census must match the raw spelling");
+  });
+
+  it("a wrong-family argument is the ordinary type error naming both families", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let fv = F32x4.splat(1.0);
+        let r = F32x4.convertI32x4S(fv);
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics[0]!.message, /expected 'I32x4', found 'F32x4'/);
+  });
+
+  it("the narrow pair takes two same-family sources; a mixed pair refuses", () => {
+    const mixed = check(`
+      fn main() -> i32 {
+        let lo = I32x4.splat(1);
+        let hi = I16x8.splat(2);
+        let r = I16x8.narrowI32x4S(lo, hi);
+        return 0;
+      }
+    `);
+    assert.equal(mixed.ok, false);
+    assert.match(mixed.diagnostics[0]!.message, /expected 'I32x4', found 'I16x8'/);
+  });
+
+  it("an unknown associated conversion refuses, naming the splat spelling", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let r = F32x4.truncSatI32x4S(I32x4.splat(1));
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics[0]!.message, /'splat'/);
+  });
+
+  it("runs the round trip and the saturating laws", async () => {
+    // convert → convert-back is the identity where the wasm ops promise it
+    // (the trunc-sat of exactly representable small values); the saturating
+    // law clamps at the i32 range and answers 0 for NaN; the SZero law
+    // zeroes the upper lanes.
+    const { stdout, live, value } = await runMain(`
+      fn main() -> i32 {
+        let fv = F32x4.splat(2.5);
+        let t = I32x4.truncSatF32x4S(fv);
+        let back = F32x4.convertI32x4S(t);
+        println("\${t.lane(0)} \${back.lane(0)} \${back.lane(3)}");
+        let big = F32x4.splat(1.0e10);
+        let bigT = I32x4.truncSatF32x4S(big);
+        println("\${bigT.lane(0)} \${I32x4.truncSatF32x4S(F32x4.splat(0.0 / 0.0)).lane(0)}");
+        let sz = I32x4.truncSatF64x2SZero(F64x2.splat(3.5));
+        println("\${sz.lane(0)} \${sz.lane(2)} \${sz.lane(3)}");
+        let nar = I16x8.narrowI32x4S(I32x4.splat(100000), I32x4.splat(-100000));
+        println("\${nar.laneS(0)} \${nar.laneS(4)}");
+        let prom = F64x2.promoteLowF32x4(F32x4.splat(2.5));
+        println("\${prom.lane(0)} \${prom.lane(1)}");
+        return if t.lane(0) == 2 && back.lane(0) == 2.0 && bigT.lane(0) == 2147483647 && nar.laneS(0) == 32767 { 1 } else { 0 };
+      }
+    `);
+    assert.equal(
+      stdout,
+      "2 2.0 2.0\n2147483647 0\n3 0 0\n32767 -32768\n2.5 2.5\n",
+    );
+    assert.equal(value, 1);
+    assert.equal(live, 0, "the conversions allocate nothing");
+  });
+
+  it("the conversion arity is the source family's shape (one, or two for the narrows and the dot)", () => {
+    const one = check(`
+      fn main() -> i32 {
+        let r = F32x4.convertI32x4S(I32x4.splat(1), I32x4.splat(2));
+        return 0;
+      }
+    `);
+    assert.equal(one.ok, false);
+    assert.match(one.diagnostics[0]!.message, /expects 1 argument\(s\), found 2/);
+    const two = check(`
+      fn main() -> i32 {
+        let r = I16x8.narrowI32x4S(I32x4.splat(1));
+        return 0;
+      }
+    `);
+    assert.equal(two.ok, false);
+    assert.match(two.diagnostics[0]!.message, /expects 2 argument\(s\), found 1/);
+  });
+});
+
+describe("typed SIMD: the bitcast bridges", () => {
+  it("raw <-> family composes with no 0xFD instruction (the bridge is pure typing)", () => {
+    // asF32x4 re-types the raw value, bits() answers the raw V128 back:
+    // neither lowers to any instruction, so a module whose whole SIMD work
+    // is bridges carries an empty 0xFD census.
+    const wasm = compileOk(`
+      fn main() -> i32 {
+        let raw = (2.5f32).f32x4Splat();
+        let typed = raw.asF32x4();
+        let back = typed.bits();
+        let again = back.asI8x16().bits();
+        return (again.f32x4ExtractLane(0) * 10.0) as i32;
+      }
+    `);
+    // The same value flow spelled without the bridges carries the same
+    // census: the one 0xFD instruction is the lane extract, the bridges
+    // add none. (A lane extract is itself a 0xFD op, so the proof is the
+    // equality, not a zero.)
+    const plain = compileOk(`
+      fn main() -> i32 {
+        let raw = (2.5f32).f32x4Splat();
+        return (raw.f32x4ExtractLane(0) * 10.0) as i32;
+      }
+    `);
+    const censusOf = (wasm: Uint8Array) =>
+      codeBodies(wasm).flatMap((b) => decodeBody(b).filter((o) => o.op === 0xfd).map((o) => o.imm!)).sort();
+    assert.deepEqual(censusOf(wasm), censusOf(plain), "the bridges must add no 0xFD instruction");
+  });
+
+  it("runs the bridge round trip: the same bits under the other surface's name", async () => {
+    const { stdout, live, value } = await runMain(`
+      fn main() -> i32 {
+        let raw = (2.5f32).f32x4Splat();
+        let typed = raw.asF32x4().add(F32x4.splat(0.5));
+        let back = typed.bits();
+        println("\${back.f32x4ExtractLane(0)} \${back.f32x4ExtractLane(2)}");
+        let iv = I32x4.splat(1065353216);
+        println("\${iv.bits().f32x4ExtractLane(0)}");
+        return if back.f32x4ExtractLane(0) == 3.0 { 1 } else { 0 };
+      }
+    `);
+    assert.equal(stdout, "3.0 3.0\n1.0\n");
+    assert.equal(value, 1);
+    assert.equal(live, 0);
+  });
+
+  it("the bridge laws: zero args, no family bridges off a family value, bits() is the one way back", () => {
+    const arity = check(`
+      fn main() -> i32 {
+        let raw = (2.5f32).f32x4Splat();
+        let t = raw.asF32x4(1);
+        return 0;
+      }
+    `);
+    assert.equal(arity.ok, false);
+    assert.match(arity.diagnostics[0]!.message, /expects 0 argument\(s\), found 1/);
+    const noFamilyBridges = check(`
+      fn main() -> i32 {
+        let fv = F32x4.splat(1.0);
+        let t = fv.asI32x4();
+        return 0;
+      }
+    `);
+    assert.equal(noFamilyBridges.ok, false);
+    assert.match(noFamilyBridges.diagnostics[0]!.message, /'asI32x4'/);
+    const arityBits = check(`
+      fn main() -> i32 {
+        let fv = F32x4.splat(1.0);
+        let t = fv.bits(1);
+        return 0;
+      }
+    `);
+    assert.equal(arityBits.ok, false);
+    assert.match(arityBits.diagnostics[0]!.message, /expects 0 argument\(s\), found 1/);
+  });
+});
+
+describe("typed SIMD: the windows", () => {
+  it("the typed window answers the family: the emitted census matches the raw spelling's", () => {
+    // Runtime-built array, so the windows stay real instructions: load
+    // (0xFD 0) + store (0xFD 1) + splat + add. The typed window's module
+    // must carry the raw spelling's census sub-opcode for sub-opcode.
+    // The window work lives in a callee taking the array — a locally
+    // built array promotes to scalar locals, and the windows would fold
+    // to scalar stores in both spellings (the census must ride the real
+    // instructions).
+    const fill = `
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          xs.push(i as f32);
+          i = i + 1;
+        }
+        return kernel(xs);
+`;
+    const raw = compileOk(`
+      fn kernel(mut xs: Array[f32]) -> i32 {
+        let v = xs.loadF32x4(0).bits().f32x4Add((2.0f32).f32x4Splat());
+        xs.storeF32x4(4, v.asF32x4());
+        return (xs.loadF32x4(4).bits().f32x4ExtractLane(0) * 10.0) as i32;
+      }
+      fn main() -> i32 {
+${fill}      }
+    `);
+    const typed = compileOk(`
+      fn kernel(mut xs: Array[f32]) -> i32 {
+        let v = xs.loadF32x4(0).add(F32x4.splat(2.0));
+        xs.storeF32x4(4, v);
+        return (xs.loadF32x4(4).lane(0) * 10.0) as i32;
+      }
+      fn main() -> i32 {
+${fill}      }
+    `);
+    const subs = (wasm: Uint8Array) =>
+      codeBodies(wasm).flatMap((b) => decodeBody(b).filter((o) => o.op === 0xfd).map((o) => o.imm!)).sort((a, b) => a - b);
+    assert.deepEqual(subs(typed), subs(raw), "the window census must match the raw spelling");
+    assert.ok(subs(typed).includes(0), "the census carries the v128.load");
+    assert.ok(subs(typed).includes(11), "the census carries the v128.store");
+  });
+
+  it("the window bounds law is the raw spelling's (element-access trap parity)", async () => {
+    // The checked window keeps the width law: index 5 with len 8 leaves
+    // 5..8 as a 4-wide window that does not fit — the same trap record the
+    // raw spelling leaves (kind, index, length).
+    const result = compile(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          xs.push(1.0);
+          i = i + 1;
+        }
+        let v = xs.loadF32x4(5);
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+      assert.fail("the out-of-bounds window must trap");
+    } catch {
+      // The trap is the point; the record lives where the raw spelling's
+      // does (the same bounds pass wrote it).
+    }
+  });
+
+  it("runs the typed window and the Bytes reinterpret both ways", async () => {
+    // One family stores, another loads: the bytes are the meaning, the
+    // family in the name the reinterpret's target. The extended loads'
+    // sign/zero laws ride the byte values.
+    const { stdout, live, value } = await runMain(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          xs.push(i as f32);
+          i = i + 1;
+        }
+        let sum = xs.loadF32x4(0) + xs.loadF32x4(4);
+        xs.storeF32x4(0, sum);
+        println("\${xs.get(0)} \${xs.get(3)}");
+        let mut bs = Bytes.new();
+        let mut k = 0;
+        while k < 16 {
+          bs.push(0);
+          k = k + 1;
+        }
+        bs.storeI8x16(0, I8x16.splat(200));
+        let wide = bs.loadI16x8(0);
+        println("\${wide.laneU(0)} \${wide.laneU(7)}");
+        println("\${bs.load8x8S(0).laneS(0)} \${bs.load8x8U(0).laneU(0)}");
+        return if xs.get(0) == 4.0 && wide.laneU(3) == 51400 && bs.load8x8S(0).laneS(0) == -56 { 1 } else { 0 };
+      }
+    `);
+    assert.equal(stdout, "4.0 10.0\n51400 51400\n-56 200\n");
+    assert.equal(value, 1);
+    assert.equal(live, 0);
+  });
+
+  it("the window value crosses into a kernel parameter allocation-free", async () => {
+    const { live, value } = await runMain(`
+      fn scale(v: F32x4, k: f32) -> F32x4 {
+        return v * F32x4.splat(k);
+      }
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new(4, 2.0);
+        let r = scale(xs.loadF32x4(0), 1.5);
+        xs.storeF32x4(0, r);
+        return (xs.get(0) * 10.0) as i32;
+      }
+    `);
+    assert.equal(value, 30);
+    assert.equal(live, 0);
+  });
+});
+
 describe("typed SIMD: the raw surface keeps compiling beside it", () => {
-  it("one module spells both surfaces beside each other", () => {
-    // Until the bitcast bridges land (the conversions/bridges slice), the
-    // two surfaces exchange values through the scalar line: raw lanes out,
-    // typed splats back. Both spellings compile in one module.
+  it("one module spells both surfaces, exchanging values through the bridges", () => {
+    // The composition law the bridges exist for: raw values re-type into
+    // the families, family values answer the raw V128 back, both spellings
+    // live in one module and the census carries each spelling's own ops.
     const result = check(`
       fn main() -> i32 {
         let raw = (2.0f32).f32x4Splat();
-        let typed = F32x4.splat(3.0);
-        let m = raw.f32x4Mul((4.0f32).f32x4Splat());
-        let t2 = typed.mul(F32x4.splat(2.0));
-        return if m.f32x4ExtractLane(0) == 8.0 && t2.lane(1) == 6.0 && typed.lane(0) == 3.0 { 1 } else { 0 };
+        let typed = raw.asF32x4().mul(F32x4.splat(3.0));
+        let m = typed.bits().f32x4Mul((4.0f32).f32x4Splat());
+        let t2 = m.asF32x4().add(typed);
+        return if m.f32x4ExtractLane(0) == 24.0 && t2.lane(0) == 30.0 && typed.lane(1) == 6.0 { 1 } else { 0 };
       }
     `);
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));

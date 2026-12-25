@@ -47,6 +47,7 @@ import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { SugarCandidate, sugarCandidateSpelling } from "./overload-types.js";
 import { BuiltinCallInfo, ExternClassInfo } from "./records.js";
 import {
+  BRIDGE_FAMILY_METHODS,
   CHECKED_ARITH_OPS,
   CheckedArithOp,
   FLOAT_CLASS_OPS,
@@ -621,13 +622,16 @@ return class extends Base {
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Array.${methodName} index`, expr.args[0]!);
         if (shape.store) {
-          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
-          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Array.${methodName} value`);
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.simd(shape.lanes));
+          this.unify(vt, this.ctx.simd(shape.lanes), expr.args[1]!.span, `Array.${methodName} value`);
           this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "array_unchecked" : "array", typeArgs: [elem] });
           return this.ctx.unit;
         }
         this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "array_unchecked" : "array", typeArgs: [elem] });
-        return this.ctx.v128;
+        // The typed window: the answer is the family's own value (the
+        // family rides the type, so no per-operation prefix is needed at
+        // the kernel's call sites).
+        return this.ctx.simd(shape.lanes);
       }
     }
     if (recvType.kind === "bytes") {
@@ -715,8 +719,8 @@ return class extends Base {
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`, expr.args[0]!);
         if (shape.store) {
-          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
-          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Bytes.${methodName} value`);
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.simd(shape.lanes));
+          this.unify(vt, this.ctx.simd(shape.lanes), expr.args[1]!.span, `Bytes.${methodName} value`);
           this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
           return this.ctx.unit;
         }
@@ -728,7 +732,10 @@ return class extends Base {
         };
         if (shape.ext !== undefined) loadCall.simdExt = shape.ext;
         this.builtinCalls.set(expr, loadCall);
-        return this.ctx.v128;
+        // The typed reinterpret window: the family in the name is the
+        // reinterpret's TARGET (the bytes are the operation's meaning), and
+        // the answer is that family's own value.
+        return this.ctx.simd(shape.lanes);
       }
     }
     if (isSlice(recvType)) {
@@ -826,8 +833,8 @@ return class extends Base {
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Slice.${methodName} index`, expr.args[0]!);
         if (shape.store) {
-          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
-          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Slice.${methodName} value`);
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.simd(shape.lanes));
+          this.unify(vt, this.ctx.simd(shape.lanes), expr.args[1]!.span, `Slice.${methodName} value`);
           this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "slice_unchecked" : "slice", typeArgs: [elem] });
           return this.ctx.unit;
         }
@@ -840,7 +847,9 @@ return class extends Base {
         };
         if (shape.ext !== undefined) sliceLoad.simdExt = shape.ext;
         this.builtinCalls.set(expr, sliceLoad);
-        return this.ctx.v128;
+        // The view's windows answer the family's own value, the array and
+        // Bytes windows' law.
+        return this.ctx.simd(shape.lanes);
       }
     }
     if (recvType.kind === "map") {
@@ -1198,6 +1207,29 @@ return class extends Base {
     // family's lane count because the wasm instruction carries it as an
     // immediate, and the shuffle's sixteen indices must be literals 0..31.
     if (recvType.kind === "prim" && recvType.name === "v128") {
+      // The bitcast bridges: `v.asF32x4()` and its five twins re-type the
+      // raw value as a family value — no instruction, the same bits under
+      // the typed surface's name. They exist for the mid-migration arms
+      // (the raw module's wrappers compose with the typed values through
+      // them) and for the raw module's bit-level reads of a family value's
+      // twin direction (`v.bits()` on the family value answers the raw
+      // V128 back). No instruction exists for either: the lowering moves
+      // the value's local.
+      const bridgeTo = BRIDGE_FAMILY_METHODS.get(methodName);
+      if (bridgeTo !== undefined) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+        if (expr.args.length !== 0) {
+          this.error(
+            `SIMD bridge '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "simd_bridge", isMethod: true, simdBridge: bridgeTo });
+        return this.ctx.simd(bridgeTo);
+      }
       const shape = SIMD_V128_METHODS.get(methodName);
       if (shape !== undefined) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
@@ -1309,9 +1341,27 @@ return class extends Base {
     // every frame on the chain.
     {
       const lanes = simdFamilyOf(recvType);
-      const shape = lanes !== undefined ? SIMD_FAMILY_METHODS.get(lanes)?.get(methodName) : undefined;
-      if (lanes !== undefined && shape !== undefined) {
-        return this.checkSimdFamilyMethodCall(expr, methodName, recvType, lanes, shape);
+      if (lanes !== undefined) {
+        // The bridge back: `v.bits()` answers the raw `V128` — pure typing,
+        // the composition law's other direction.
+        if (methodName === "bits") {
+          if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+          if (expr.args.length !== 0) {
+            this.error(
+              `SIMD bridge 'bits' expects 0 argument(s), found ${expr.args.length}`,
+              expr.span,
+              "E0206",
+            );
+            for (const a of expr.args) this.checkExpr(a, undefined);
+            return { kind: "error" };
+          }
+          this.builtinCalls.set(expr, { kind: "simd_bridge", isMethod: true });
+          return this.ctx.v128;
+        }
+        const shape = SIMD_FAMILY_METHODS.get(lanes)?.get(methodName);
+        if (shape !== undefined) {
+          return this.checkSimdFamilyMethodCall(expr, methodName, recvType, lanes, shape);
+        }
       }
     }
 
