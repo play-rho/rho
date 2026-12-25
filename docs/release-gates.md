@@ -138,7 +138,9 @@ page are the sources of truth.
 
 The runner stops at the border. What follows is the owner's alone, and the
 mechanized form already lives in `.github/workflows/release.yml` (whose
-header is the per-release checklist):
+header is the per-release checklist): `docs/RELEASE-READINESS.md` is the
+ledger that tracks each gate's and each step's current status against these
+rows — this file states the law, the ledger records where every row stands.
 
 1. The owner decides that a release is being cut and scopes it. The gate
    run above should be green (`node tools/release-gate.mjs`); no 0.1.0/1.0
