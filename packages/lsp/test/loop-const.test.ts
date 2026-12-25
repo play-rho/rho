@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -264,7 +264,17 @@ describe("const: qualified hover and completion through a project", () => {
     assert.equal(byUri.get(uriOf("lib.rho", dir)), 2, "the declaration + the module's own bare use");
   });
 
-  rmSync(dir, { recursive: true, force: true });
+  // The cleanup runs after the suite's tests, not at describe-body time: the
+  // rename's project walk reads the declaring file from disk (the open
+  // buffer's own graph carries this file's sites; the declaring unit's
+  // internal sites come from the candidate checks over the files on disk),
+  // so deleting the fixture during collection would make the request answer
+  // from a project whose files are already gone — a shape no real session
+  // has (a project file mid-session exists on disk; its deletion is a
+  // watched event, not a silent one).
+  after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 describe("const: navigation like any module-level declaration", () => {

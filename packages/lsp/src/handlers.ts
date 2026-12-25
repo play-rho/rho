@@ -21,8 +21,10 @@ import {
   scanComments,
   tokenize,
   type CheckResult,
+  type ConstDef,
   type Diagnostic,
   type FnDecl,
+  type FnSignature,
   type ImplDecl,
   type ProjectCheck,
   type ProjectDependency,
@@ -123,6 +125,7 @@ import {
   validateRenameName,
   workspaceSymbolsOf,
   comparePositions,
+  formatRhoType,
   formatTypeExpr,
   baseTypeName,
   SEMANTIC_TOKEN_MODIFIERS,
@@ -870,6 +873,73 @@ function projectFileEntryFor(path: string): UniverseFile {
 const WORKER_UNIVERSE_CAPACITY = 1024;
 
 /**
+ * The tier-2 intern tables' shared bound (each table evicts by insertion
+ * order past it, the law every session cache here carries). One entry per
+ * imported symbol per declaring file — a big project's whole name-keyed
+ * surface fits many times over, and a hostile session evicts instead of
+ * growing without one. An evicted entry simply misses and re-interns on its
+ * next arrival.
+ */
+const PROJECT_ENTRY_INTERN_CAPACITY = 4096;
+
+/**
+ * One interned entry's value key: the DISPLAY identity of the value it
+ * guards. Two signatures (or constants, or overload sets) share a table
+ * slot only when every rendered spelling they can ever produce matches —
+ * the names, the doc runs, the receiver and mut flags, each parameter's
+ * written surface and its resolved type as `formatRhoType` spells it, the
+ * return, the variadic rest, and the declaration's spans (the spans keep
+ * the span-matching fallback law whole: a shared signature's composite
+ * spans must be the arriving document's own, or `signatureForFnDecl`'s
+ * span pass would answer across different merge bases). Rendered-type
+ * equality is the surface the queries print: within one merged program a
+ * rendered name addresses exactly one declaration (the project namespace
+ * refuses duplicates), so equal renderings cannot hide distinct types.
+ */
+function fnSignatureValueKey(sig: FnSignature): string {
+  return JSON.stringify([
+    sig.name,
+    sig.nameSpan,
+    sig.declSpan,
+    sig.doc ?? null,
+    sig.traitName ?? null,
+    sig.mutSelf === true,
+    sig.isExport === true,
+    sig.exportName ?? null,
+    sig.workerExport === true,
+    sig.doorKey ?? null,
+    sig.variadic === undefined
+      ? null
+      : [sig.variadic.paramIndex, formatRhoType(sig.variadic.elem), sig.variadic.refined === true],
+    sig.params.map((p) => [
+      p.name,
+      p.nameSpan,
+      formatRhoType(p.type),
+      p.mutBinding === true,
+      p.defaultText ?? null,
+      p.defaultValue !== undefined,
+    ]),
+    formatRhoType(sig.returnType),
+  ]);
+}
+
+/** The constant's display identity (see `fnSignatureValueKey`): the name,
+ * its spans, the resolved type as rendered, the public flag, the comptime
+ * family and the requires contract. The compile-time `value` rides out —
+ * the editor surfaces render the type and the written initializer, never
+ * the checked value. */
+function constDefValueKey(def: ConstDef): string {
+  return JSON.stringify([
+    def.name,
+    def.nameSpan,
+    formatRhoType(def.type),
+    def.isPub === true,
+    def.comptime === true,
+    def.requires ?? null,
+  ]);
+}
+
+/**
  * The sibling unit names a directory module's enumeration reads: the `.rho`
  * files beside a `mod.rho` entry, the entry itself and the `*.test.rho`
  * test drivers excluded — exactly the loaders' shared resolver law. An
@@ -1428,6 +1498,17 @@ export class LspServer {
    * path simply interns again on its next arrival.
    */
   private readonly servedSources = new Map<string, string>();
+  /**
+   * Worker mode: the tier-2 intern tables over the name-keyed project
+   * surfaces (see `internProjectEntries`): one slot per (declaring file,
+   * merged name), each holding the value's display-identity key beside the
+   * interned object, so an arrival whose value renders identically re-points
+   * its table entry at the shared object instead of retaining its own copy.
+   * Bounded like every session cache here (`PROJECT_ENTRY_INTERN_CAPACITY`).
+   */
+  private readonly internedFnSignatures = new Map<string, { key: string; sig: FnSignature }>();
+  private readonly internedOverloadSets = new Map<string, { key: string; set: readonly FnSignature[] }>();
+  private readonly internedConsts = new Map<string, { key: string; def: ConstDef }>();
   /** Worker mode: the uri whose next job parks at its checkpoints. */
   private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
@@ -2767,6 +2848,7 @@ export class LspServer {
         }
         const state = reviveAnalysisState(msg.state as AnalysisDoc);
         this.internServedSources(okJob.uri, state);
+        this.internProjectEntries(state);
         const importedPublished = (msg.importedGroups as ImportedGroup[]).map(groupPublish);
         if (msg.projectCheckThrew !== true) {
           // The memo records where every served file's text came from, per
@@ -2911,6 +2993,89 @@ export class LspServer {
       const oldest = this.servedSources.keys().next();
       if (oldest.done) break;
       this.servedSources.delete(oldest.value);
+    }
+  }
+
+  /**
+   * The tier-2 intern pass, riding the same revival point as
+   * `internServedSources`: every name-keyed project-surface entry a revived
+   * state carries for an IMPORTED symbol re-points at the session's shared
+   * object when the value's display identity matches, so K open documents
+   * of one project hold the closure's signatures and constants once instead
+   * of K times. The value-identity law is `internServedSources`' verbatim at
+   * one level up: a table hit shares only on an equal display key (spans
+   * included — see `fnSignatureValueKey`), a moved file's fresh values miss
+   * and re-intern, and nothing is ever copied — the maps' entries re-point,
+   * the objects stay untouched (every consumer renders them; none writes).
+   * The root file's own entries stay out: one document's own declarations
+   * have no second reader to share with, and their spans are base-zero
+   * anchors the span laws already rely on. Bounded by
+   * `PROJECT_ENTRY_INTERN_CAPACITY` per table, insertion order evicting.
+   */
+  private internProjectEntries(state: AnalysisDoc): void {
+    const project = state.project;
+    if (project === undefined) return;
+    // The declaring file of every imported merged name: the module's own
+    // header items, whose post-rewrite names are the merged names. The
+    // first-dot prefix alone cannot decide this — a directory module's
+    // files share the internal name — so the declaring walk reads the
+    // headers once per arrival (the kept headers, post-prune: cheap).
+    const declaringPath = new Map<string, string>();
+    for (let i = 1; i < project.modules.length; i++) {
+      const module = project.modules[i]!;
+      for (const item of module.ast.items) {
+        if (item.kind === "FnDecl" || item.kind === "ExternDecl" || item.kind === "ConstDecl") {
+          declaringPath.set(item.name, module.path);
+        } else if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
+          for (const method of item.methods) declaringPath.set(method.name, module.path);
+        }
+      }
+    }
+    const bound = (table: Map<unknown, unknown>): void => {
+      while (table.size > PROJECT_ENTRY_INTERN_CAPACITY) {
+        const oldest = table.keys().next();
+        if (oldest.done) break;
+        table.delete(oldest.value);
+      }
+    };
+    for (const [mergedName, sig] of project.functions) {
+      const path = declaringPath.get(mergedName);
+      if (path === undefined) continue;
+      const internKey = `${path}|${mergedName}`;
+      const key = fnSignatureValueKey(sig);
+      const prior = this.internedFnSignatures.get(internKey);
+      if (prior !== undefined && prior.key === key) {
+        project.functions.set(mergedName, prior.sig);
+      } else {
+        this.internedFnSignatures.set(internKey, { key, sig });
+        bound(this.internedFnSignatures);
+      }
+    }
+    for (const [setName, set] of project.overloads) {
+      const path = declaringPath.get(setName);
+      if (path === undefined) continue;
+      const internKey = `${path}|overloads|${setName}`;
+      const key = set.map(fnSignatureValueKey).join("");
+      const prior = this.internedOverloadSets.get(internKey);
+      if (prior !== undefined && prior.key === key) {
+        project.overloads.set(setName, prior.set);
+      } else {
+        this.internedOverloadSets.set(internKey, { key, set });
+        bound(this.internedOverloadSets);
+      }
+    }
+    for (const [mergedName, def] of project.consts) {
+      const path = declaringPath.get(mergedName);
+      if (path === undefined) continue;
+      const internKey = `${path}|${mergedName}`;
+      const key = constDefValueKey(def);
+      const prior = this.internedConsts.get(internKey);
+      if (prior !== undefined && prior.key === key) {
+        project.consts.set(mergedName, prior.def);
+      } else {
+        this.internedConsts.set(internKey, { key, def });
+        bound(this.internedConsts);
+      }
     }
   }
 
