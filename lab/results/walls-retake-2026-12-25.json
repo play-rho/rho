@@ -1,0 +1,1062 @@
+{
+ "record": "walls re-take 2026-12-25 (lane walls-retake): the compile-scaling kernels and the runtime benches re-measured on the post-perfaudit tree, honestly under a loaded machine - every wall annotated with its 1-minute load and the per-round calibration; the absolutes are floors, the within-record ratios and the byte identity are the claims",
+ "hypothesis": "the re-take the session owed: the tree moved materially since the walls the ledger carries (39 commits since the perfaudit base 116a95d8a - let-else ec09f37ea, the use->import removal a538cffa9, the errguide law cdee66670, the std/rho-libs method-sugar migrations 06e4cf9b5/8c68fc710/2ce8cf832, the run-cache identity cure 0d963e3ad, the examples gallery rebuild 6e522ac2d), so the working expectation was compile-wall drift; the measured null IS the finding - every compile-scaling kernel reads within noise of the perfaudit session and the walk lever's win reproduces on all seven",
+ "date": "2026-12-25T13:06:51.995Z",
+ "machine_detail": {
+  "node": "v26.15.0",
+  "v8": "14.6.202.34-node.58",
+  "cpu": "Apple M4 Pro, 12 cores",
+  "os": "darwin arm64 25.2.0",
+  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "saturation_bar_load1m": 120,
+  "recipe_quiet_bar_load1m": 1.5
+ },
+ "taken_under_load": {
+  "session": "three sibling agents were compiling in sibling worktrees through the whole session; the 1-minute load read 10.5 at the build, 3.6-6.3 across the measurement windows - under the 120 saturation bar throughout, over the recipe's < 1.5 quiet bar throughout, so lab/walls-retake.mjs's quiet gate would refuse this window and this record is a loaded-era record, never promotable to a quiet band",
+  "loads_observed_load1m": {
+   "at_build": "10.5",
+   "compile_scaling_rounds_min_max": "4.5 - 6.3",
+   "four_kernel_record": "3.68",
+   "compute_record": "3.62",
+   "at_close": "3.7"
+  },
+  "wild_inflation_check": "no kernel number reads wildly inflated against its ledger quiet band: the compile-scaling lever side sits within +0.4..+6.1 percent of the published session (the two smallest kernels' part2 mins are the known churn band), and the runtime benches read at or below their committed records except mandel (+5.3 percent, named for the quiet re-visit)"
+ },
+ "calibration": {
+  "reference_ms": 8.0,
+  "load_factor": 2.5,
+  "readings": "77 A/B rounds (11 per kernel x 7 kernels) each read the calibration kernel: min 0.984x, max 1.046x - inside the 2.5x factor on EVERY round, so no round is flagged and no kernel inherits a flagged-round caveat; the anchor at 8.0ms still holds (sub-1 and near-1 readings both present)",
+  "verdict_raw": "every round's calibration stayed inside the 2.5x factor"
+ },
+ "byte_identity": {
+  "method": "the perfaudit differential corpus - one kernel per family - compiled through the pre-lever base dist (the perfaudit lane's /tmp/perfaudit/dist-base snapshot, built at master 116a95d8a) and the current worktree dist in ONE process, byte-equality asserted before any wall counts; the harness exits 1 on any mismatch",
+  "families": [
+   {
+    "family": "diff/big-match@300",
+    "fresh_bytes": 16031,
+    "session_bytes": 16031,
+    "base_vs_current_identical": true,
+    "count_vs_session": "match",
+    "why_any_drift": "reproduces the committed session count exactly"
+   },
+   {
+    "family": "diff/loop-match@300",
+    "fresh_bytes": 16582,
+    "session_bytes": 16582,
+    "base_vs_current_identical": true,
+    "count_vs_session": "match",
+    "why_any_drift": "reproduces the committed session count exactly"
+   },
+   {
+    "family": "diff/deep-return@120",
+    "fresh_bytes": 6655,
+    "session_bytes": 6655,
+    "base_vs_current_identical": true,
+    "count_vs_session": "match",
+    "why_any_drift": "reproduces the committed session count exactly"
+   },
+   {
+    "family": "diff/many-functions@80",
+    "fresh_bytes": 25070,
+    "session_bytes": 25070,
+    "base_vs_current_identical": true,
+    "count_vs_session": "match",
+    "why_any_drift": "reproduces the committed session count exactly"
+   },
+   {
+    "family": "diff/wide-struct@200",
+    "fresh_bytes": 7669,
+    "session_bytes": 7669,
+    "base_vs_current_identical": true,
+    "count_vs_session": "match",
+    "why_any_drift": "reproduces the committed session count exactly"
+   },
+   {
+    "family": "diff/imgkit",
+    "fresh_bytes": 285913,
+    "session_bytes": 285916,
+    "base_vs_current_identical": true,
+    "count_vs_session": "-3 bytes",
+    "why_any_drift": "showcase sources migrated receiver-first since the session (06e4cf9b5) - source-level count moved, compiler-level identity holds"
+   },
+   {
+    "family": "diff/heart-svg",
+    "fresh_bytes": 152830,
+    "session_bytes": 152983,
+    "base_vs_current_identical": true,
+    "count_vs_session": "-153 bytes",
+    "why_any_drift": "the gallery rebuild rewrote the example (6e522ac2d renamed 64-heart-svg.rho to heart-svg.rho and re-shaped its main) - source-level count moved, compiler-level identity holds"
+   }
+  ],
+  "verdict": "ALL EQUAL on all seven families (compiler-level byte identity holds through let-else, the use->import removal and the parser rework); the five synthetic kernels' byte counts reproduce the committed perfaudit session exactly; imgkit (-3 bytes) and heart-svg (-153 bytes) are the two families whose SOURCES moved since that session and their counts move with the sources while the compilers stay identical",
+  "harness_path_fix": "lab/perfaudit-ab.mjs still named examples/64-heart-svg.rho, renamed by the gallery rebuild; the lane re-pointed the corpus entry to examples/heart-svg.rho (one line, uncommitted like the rest of the lane tree) - the committed harness on master still needs that one-line fix or its differential corpus ENOENTs"
+ },
+ "kernels": {
+  "big-match@20000": {
+   "rounds": [
+    {
+     "calRatio": 0.984,
+     "calVerdict": "healthy",
+     "load1m": 6.2,
+     "basePart2": 1056.85,
+     "leverPart2": 1108.27,
+     "baseWhole": 1718.67,
+     "leverWhole": 1751.38
+    },
+    {
+     "calRatio": 1.046,
+     "calVerdict": "healthy",
+     "load1m": 6.3,
+     "basePart2": 1154.27,
+     "leverPart2": 1018.6,
+     "baseWhole": 1856.43,
+     "leverWhole": 1656.61
+    },
+    {
+     "calRatio": 1.017,
+     "calVerdict": "healthy",
+     "load1m": 5.9,
+     "basePart2": 1073.84,
+     "leverPart2": 1141.08,
+     "baseWhole": 1754.49,
+     "leverWhole": 1844.67
+    },
+    {
+     "calRatio": 1.027,
+     "calVerdict": "healthy",
+     "load1m": 5.9,
+     "basePart2": 1144.28,
+     "leverPart2": 1072.81,
+     "baseWhole": 1884.42,
+     "leverWhole": 1722.46
+    },
+    {
+     "calRatio": 1.02,
+     "calVerdict": "healthy",
+     "load1m": 5.8,
+     "basePart2": 1071.68,
+     "leverPart2": 1061.8,
+     "baseWhole": 1742.5,
+     "leverWhole": 1753.26
+    },
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 5.8,
+     "basePart2": 1090.89,
+     "leverPart2": 993.82,
+     "baseWhole": 1807.22,
+     "leverWhole": 1632.43
+    },
+    {
+     "calRatio": 1.032,
+     "calVerdict": "healthy",
+     "load1m": 5.8,
+     "basePart2": 1096.48,
+     "leverPart2": 1065.42,
+     "baseWhole": 1868.49,
+     "leverWhole": 1756.17
+    },
+    {
+     "calRatio": 1.021,
+     "calVerdict": "healthy",
+     "load1m": 5.6,
+     "basePart2": 999.71,
+     "leverPart2": 975.12,
+     "baseWhole": 1699.43,
+     "leverWhole": 1620.31
+    },
+    {
+     "calRatio": 1.025,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 998.97,
+     "leverPart2": 1069.36,
+     "baseWhole": 1663.88,
+     "leverWhole": 1765.14
+    },
+    {
+     "calRatio": 1.027,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 1079.92,
+     "leverPart2": 978.51,
+     "baseWhole": 1806.37,
+     "leverWhole": 1566.9
+    },
+    {
+     "calRatio": 1.024,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 1022.49,
+     "leverPart2": 986.37,
+     "baseWhole": 1706.75,
+     "leverWhole": 1638.67
+    }
+   ],
+   "basePart2Min": 998.97,
+   "leverPart2Min": 975.12,
+   "baseWholeMin": 1663.88,
+   "leverWholeMin": 1566.9,
+   "part2Ratio": 0.976,
+   "wholeRatio": 0.942,
+   "calMaxRatio": 1.046,
+   "loadMax1m": 6.3
+  },
+  "big-match@5000": {
+   "rounds": [
+    {
+     "calRatio": 1.013,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 201.51,
+     "leverPart2": 185.92,
+     "baseWhole": 346.12,
+     "leverWhole": 295.65
+    },
+    {
+     "calRatio": 1.015,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 160.96,
+     "leverPart2": 153.97,
+     "baseWhole": 270.83,
+     "leverWhole": 255.18
+    },
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 174.44,
+     "leverPart2": 208.79,
+     "baseWhole": 276.88,
+     "leverWhole": 319.53
+    },
+    {
+     "calRatio": 1.012,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 192.13,
+     "leverPart2": 181.23,
+     "baseWhole": 324.67,
+     "leverWhole": 304.74
+    },
+    {
+     "calRatio": 1.017,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 166.71,
+     "leverPart2": 161.93,
+     "baseWhole": 289.55,
+     "leverWhole": 258.93
+    },
+    {
+     "calRatio": 1.01,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 194.89,
+     "leverPart2": 200.25,
+     "baseWhole": 313.9,
+     "leverWhole": 296.38
+    },
+    {
+     "calRatio": 1.02,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 179.54,
+     "leverPart2": 176.71,
+     "baseWhole": 304.51,
+     "leverWhole": 318.44
+    },
+    {
+     "calRatio": 1.021,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 225.28,
+     "leverPart2": 174.27,
+     "baseWhole": 365.16,
+     "leverWhole": 302.23
+    },
+    {
+     "calRatio": 1.028,
+     "calVerdict": "healthy",
+     "load1m": 4.9,
+     "basePart2": 188.5,
+     "leverPart2": 181.09,
+     "baseWhole": 307.33,
+     "leverWhole": 314.51
+    },
+    {
+     "calRatio": 1.027,
+     "calVerdict": "healthy",
+     "load1m": 4.9,
+     "basePart2": 200.11,
+     "leverPart2": 161.42,
+     "baseWhole": 330.85,
+     "leverWhole": 275.26
+    },
+    {
+     "calRatio": 1.027,
+     "calVerdict": "healthy",
+     "load1m": 4.9,
+     "basePart2": 178.96,
+     "leverPart2": 194.18,
+     "baseWhole": 299.31,
+     "leverWhole": 316.22
+    }
+   ],
+   "basePart2Min": 160.96,
+   "leverPart2Min": 153.97,
+   "baseWholeMin": 270.83,
+   "leverWholeMin": 255.18,
+   "part2Ratio": 0.957,
+   "wholeRatio": 0.942,
+   "calMaxRatio": 1.028,
+   "loadMax1m": 5.2
+  },
+  "loop-match@20000": {
+   "rounds": [
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 1096.48,
+     "leverPart2": 1100.1,
+     "baseWhole": 1782.74,
+     "leverWhole": 1837.38
+    },
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 4.9,
+     "basePart2": 1073.34,
+     "leverPart2": 1023.11,
+     "baseWhole": 1769,
+     "leverWhole": 1701.17
+    },
+    {
+     "calRatio": 1.017,
+     "calVerdict": "healthy",
+     "load1m": 4.7,
+     "basePart2": 1071.36,
+     "leverPart2": 1047.24,
+     "baseWhole": 1748,
+     "leverWhole": 1683.77
+    },
+    {
+     "calRatio": 1.028,
+     "calVerdict": "healthy",
+     "load1m": 4.7,
+     "basePart2": 1101.98,
+     "leverPart2": 1068.95,
+     "baseWhole": 1813.77,
+     "leverWhole": 1710.15
+    },
+    {
+     "calRatio": 1.012,
+     "calVerdict": "healthy",
+     "load1m": 4.8,
+     "basePart2": 1095.3,
+     "leverPart2": 1040.96,
+     "baseWhole": 1825.89,
+     "leverWhole": 1690.51
+    },
+    {
+     "calRatio": 1.034,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 1124.45,
+     "leverPart2": 1100.18,
+     "baseWhole": 1784.2,
+     "leverWhole": 1782.1
+    },
+    {
+     "calRatio": 1.027,
+     "calVerdict": "healthy",
+     "load1m": 4.8,
+     "basePart2": 1052.34,
+     "leverPart2": 1061.26,
+     "baseWhole": 1747.85,
+     "leverWhole": 1700.19
+    },
+    {
+     "calRatio": 1.02,
+     "calVerdict": "healthy",
+     "load1m": 4.8,
+     "basePart2": 1100.08,
+     "leverPart2": 1020.59,
+     "baseWhole": 1806.68,
+     "leverWhole": 1688.7
+    },
+    {
+     "calRatio": 1.023,
+     "calVerdict": "healthy",
+     "load1m": 4.6,
+     "basePart2": 1092.45,
+     "leverPart2": 1064.01,
+     "baseWhole": 1771.95,
+     "leverWhole": 1725.69
+    },
+    {
+     "calRatio": 1.015,
+     "calVerdict": "healthy",
+     "load1m": 4.5,
+     "basePart2": 1147.92,
+     "leverPart2": 1039.18,
+     "baseWhole": 1869.18,
+     "leverWhole": 1705.56
+    },
+    {
+     "calRatio": 1.03,
+     "calVerdict": "healthy",
+     "load1m": 4.5,
+     "basePart2": 1083.42,
+     "leverPart2": 1058.66,
+     "baseWhole": 1774.03,
+     "leverWhole": 1696.67
+    }
+   ],
+   "basePart2Min": 1052.34,
+   "leverPart2Min": 1020.59,
+   "baseWholeMin": 1747.85,
+   "leverWholeMin": 1683.77,
+   "part2Ratio": 0.97,
+   "wholeRatio": 0.963,
+   "calMaxRatio": 1.034,
+   "loadMax1m": 5
+  },
+  "many-functions@2000": {
+   "rounds": [
+    {
+     "calRatio": 1.033,
+     "calVerdict": "healthy",
+     "load1m": 5.1,
+     "basePart2": 294.1,
+     "leverPart2": 297.21,
+     "baseWhole": 577.22,
+     "leverWhole": 615.05
+    },
+    {
+     "calRatio": 1.013,
+     "calVerdict": "healthy",
+     "load1m": 5.1,
+     "basePart2": 296.59,
+     "leverPart2": 259.92,
+     "baseWhole": 582.19,
+     "leverWhole": 526.03
+    },
+    {
+     "calRatio": 1.032,
+     "calVerdict": "healthy",
+     "load1m": 5.1,
+     "basePart2": 296.6,
+     "leverPart2": 332.53,
+     "baseWhole": 586.2,
+     "leverWhole": 622.99
+    },
+    {
+     "calRatio": 1.032,
+     "calVerdict": "healthy",
+     "load1m": 5.5,
+     "basePart2": 288.21,
+     "leverPart2": 267.44,
+     "baseWhole": 579.74,
+     "leverWhole": 527.68
+    },
+    {
+     "calRatio": 1.041,
+     "calVerdict": "healthy",
+     "load1m": 5.5,
+     "basePart2": 315.13,
+     "leverPart2": 291.93,
+     "baseWhole": 639.71,
+     "leverWhole": 577.1
+    },
+    {
+     "calRatio": 1.036,
+     "calVerdict": "healthy",
+     "load1m": 5.5,
+     "basePart2": 287.23,
+     "leverPart2": 261.99,
+     "baseWhole": 547.59,
+     "leverWhole": 508.99
+    },
+    {
+     "calRatio": 1.021,
+     "calVerdict": "healthy",
+     "load1m": 5.5,
+     "basePart2": 301.78,
+     "leverPart2": 284.56,
+     "baseWhole": 581.74,
+     "leverWhole": 605.31
+    },
+    {
+     "calRatio": 1.023,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 320.95,
+     "leverPart2": 278.38,
+     "baseWhole": 632.56,
+     "leverWhole": 527.07
+    },
+    {
+     "calRatio": 1.013,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 269.47,
+     "leverPart2": 292.31,
+     "baseWhole": 532.91,
+     "leverWhole": 582.24
+    },
+    {
+     "calRatio": 1.025,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 342.12,
+     "leverPart2": 282.31,
+     "baseWhole": 655.59,
+     "leverWhole": 553.22
+    },
+    {
+     "calRatio": 1.024,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 284.09,
+     "leverPart2": 255.77,
+     "baseWhole": 541.58,
+     "leverWhole": 508.88
+    }
+   ],
+   "basePart2Min": 269.47,
+   "leverPart2Min": 255.77,
+   "baseWholeMin": 532.91,
+   "leverWholeMin": 508.88,
+   "part2Ratio": 0.949,
+   "wholeRatio": 0.955,
+   "calMaxRatio": 1.041,
+   "loadMax1m": 5.5
+  },
+  "generic-heavy@2000": {
+   "rounds": [
+    {
+     "calRatio": 1.039,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 140.78,
+     "leverPart2": 154.78,
+     "baseWhole": 300.29,
+     "leverWhole": 322.76
+    },
+    {
+     "calRatio": 1.028,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 147.33,
+     "leverPart2": 173.68,
+     "baseWhole": 312.99,
+     "leverWhole": 360.29
+    },
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 128.9,
+     "leverPart2": 120.27,
+     "baseWhole": 277.2,
+     "leverWhole": 271.26
+    },
+    {
+     "calRatio": 1.02,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 174.66,
+     "leverPart2": 143.43,
+     "baseWhole": 361.85,
+     "leverWhole": 306.16
+    },
+    {
+     "calRatio": 0.992,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 134.74,
+     "leverPart2": 122.39,
+     "baseWhole": 293.91,
+     "leverWhole": 272.34
+    },
+    {
+     "calRatio": 1.023,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 151.2,
+     "leverPart2": 120.57,
+     "baseWhole": 354.89,
+     "leverWhole": 265.15
+    },
+    {
+     "calRatio": 1.011,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 132.93,
+     "leverPart2": 132.47,
+     "baseWhole": 305.11,
+     "leverWhole": 319.81
+    },
+    {
+     "calRatio": 1.011,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 195.2,
+     "leverPart2": 118.79,
+     "baseWhole": 374.95,
+     "leverWhole": 274.91
+    },
+    {
+     "calRatio": 1.035,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 142.79,
+     "leverPart2": 197.83,
+     "baseWhole": 294.83,
+     "leverWhole": 374.3
+    },
+    {
+     "calRatio": 1.021,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 173.97,
+     "leverPart2": 161.55,
+     "baseWhole": 362.3,
+     "leverWhole": 327.89
+    },
+    {
+     "calRatio": 1.039,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 137.63,
+     "leverPart2": 129.64,
+     "baseWhole": 298.22,
+     "leverWhole": 280.44
+    }
+   ],
+   "basePart2Min": 128.9,
+   "leverPart2Min": 118.79,
+   "baseWholeMin": 277.2,
+   "leverWholeMin": 265.15,
+   "part2Ratio": 0.922,
+   "wholeRatio": 0.957,
+   "calMaxRatio": 1.039,
+   "loadMax1m": 5.4
+  },
+  "wide-struct@4000": {
+   "rounds": [
+    {
+     "calRatio": 1.019,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 11.84,
+     "leverPart2": 11.2,
+     "baseWhole": 24.28,
+     "leverWhole": 22.98
+    },
+    {
+     "calRatio": 1.025,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 9.5,
+     "leverPart2": 9.12,
+     "baseWhole": 20.61,
+     "leverWhole": 19.98
+    },
+    {
+     "calRatio": 1.015,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 8.36,
+     "leverPart2": 7.96,
+     "baseWhole": 19.76,
+     "leverWhole": 18.47
+    },
+    {
+     "calRatio": 1.017,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 11.07,
+     "leverPart2": 7.88,
+     "baseWhole": 31.5,
+     "leverWhole": 18.64
+    },
+    {
+     "calRatio": 1.028,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 11.54,
+     "leverPart2": 11.43,
+     "baseWhole": 25.14,
+     "leverWhole": 28.18
+    },
+    {
+     "calRatio": 1.015,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 10.2,
+     "leverPart2": 10.88,
+     "baseWhole": 22.52,
+     "leverWhole": 25.91
+    },
+    {
+     "calRatio": 1.012,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 10.28,
+     "leverPart2": 11.09,
+     "baseWhole": 22.31,
+     "leverWhole": 26.07
+    },
+    {
+     "calRatio": 1.029,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 9.31,
+     "leverPart2": 10.7,
+     "baseWhole": 20.88,
+     "leverWhole": 25.8
+    },
+    {
+     "calRatio": 1.03,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 9,
+     "leverPart2": 7.99,
+     "baseWhole": 19.72,
+     "leverWhole": 21.9
+    },
+    {
+     "calRatio": 1.016,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 8.34,
+     "leverPart2": 7.76,
+     "baseWhole": 19.51,
+     "leverWhole": 20.64
+    },
+    {
+     "calRatio": 1.011,
+     "calVerdict": "healthy",
+     "load1m": 5.4,
+     "basePart2": 8.49,
+     "leverPart2": 8.67,
+     "baseWhole": 19.41,
+     "leverWhole": 20.58
+    }
+   ],
+   "basePart2Min": 8.34,
+   "leverPart2Min": 7.76,
+   "baseWholeMin": 19.41,
+   "leverWholeMin": 18.47,
+   "part2Ratio": 0.93,
+   "wholeRatio": 0.952,
+   "calMaxRatio": 1.03,
+   "loadMax1m": 5.4
+  },
+  "imgkit": {
+   "rounds": [
+    {
+     "calRatio": 1.032,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 178.58,
+     "leverPart2": 175.93,
+     "baseWhole": 421.41,
+     "leverWhole": 436.96
+    },
+    {
+     "calRatio": 1.028,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 151.73,
+     "leverPart2": 145.47,
+     "baseWhole": 385.14,
+     "leverWhole": 374.19
+    },
+    {
+     "calRatio": 1.022,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 184,
+     "leverPart2": 153.68,
+     "baseWhole": 407.97,
+     "leverWhole": 392.97
+    },
+    {
+     "calRatio": 1.026,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 152.41,
+     "leverPart2": 125.45,
+     "baseWhole": 401.82,
+     "leverWhole": 340.06
+    },
+    {
+     "calRatio": 1.035,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 145.06,
+     "leverPart2": 126.55,
+     "baseWhole": 363.48,
+     "leverWhole": 346.64
+    },
+    {
+     "calRatio": 1.033,
+     "calVerdict": "healthy",
+     "load1m": 5.2,
+     "basePart2": 170.17,
+     "leverPart2": 165.23,
+     "baseWhole": 438.25,
+     "leverWhole": 442.67
+    },
+    {
+     "calRatio": 1.036,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 145.02,
+     "leverPart2": 134.13,
+     "baseWhole": 369.06,
+     "leverWhole": 369.57
+    },
+    {
+     "calRatio": 1.025,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 150.81,
+     "leverPart2": 165.14,
+     "baseWhole": 398.08,
+     "leverWhole": 395.29
+    },
+    {
+     "calRatio": 1.035,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 139.99,
+     "leverPart2": 137.05,
+     "baseWhole": 365.29,
+     "leverWhole": 352.32
+    },
+    {
+     "calRatio": 1.037,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 196.72,
+     "leverPart2": 135.68,
+     "baseWhole": 437.15,
+     "leverWhole": 350.61
+    },
+    {
+     "calRatio": 1.033,
+     "calVerdict": "healthy",
+     "load1m": 5,
+     "basePart2": 151.91,
+     "leverPart2": 179.2,
+     "baseWhole": 383.95,
+     "leverWhole": 406.07
+    }
+   ],
+   "basePart2Min": 139.99,
+   "leverPart2Min": 125.45,
+   "baseWholeMin": 363.48,
+   "leverWholeMin": 340.06,
+   "part2Ratio": 0.896,
+   "wholeRatio": 0.936,
+   "calMaxRatio": 1.037,
+   "loadMax1m": 5.2
+  }
+ },
+ "saturationBar": 2.5,
+ "differential": [
+  {
+   "name": "diff/big-match@300",
+   "bytes": 16031,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/loop-match@300",
+   "bytes": 16582,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/deep-return@120",
+   "bytes": 6655,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/many-functions@80",
+   "bytes": 25070,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/wide-struct@200",
+   "bytes": 7669,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/imgkit",
+   "bytes": 285913,
+   "byteIdentical": true
+  },
+  {
+   "name": "diff/heart-svg",
+   "bytes": 152830,
+   "byteIdentical": true
+  }
+ ],
+ "calWorstRatio": 1.046,
+ "compile_scaling_reading": {
+  "fresh_whole_ratios": {
+   "big-match@20000": 0.942,
+   "big-match@5000": 0.942,
+   "loop-match@20000": 0.963,
+   "many-functions@2000": 0.955,
+   "generic-heavy@2000": 0.957,
+   "wide-struct@4000": 0.952,
+   "imgkit": 0.936
+  },
+  "fresh_part2_ratios": {
+   "big-match@20000": 0.976,
+   "big-match@5000": 0.957,
+   "loop-match@20000": 0.97,
+   "many-functions@2000": 0.949,
+   "generic-heavy@2000": 0.922,
+   "wide-struct@4000": 0.93,
+   "imgkit": 0.896
+  },
+  "drift_of_fresh_lever_whole_vs_published_session_pct": {
+   "big-match@20000": 0.4,
+   "big-match@5000": -4.7,
+   "loop-match@20000": 3.7,
+   "many-functions@2000": 2.0,
+   "generic-heavy@2000": -0.2,
+   "wide-struct@4000": 6.1,
+   "imgkit": 1.9
+  },
+  "reading": "the walk lever's win reproduces on all seven kernels (whole 0.936-0.963, part2 0.896-0.976) and the fresh lever side sits within noise of the published session (whole +0.4 to +6.1 percent; wide-struct@4000 part2 +12.1 percent is the smallest kernel's churn band, already named churn-bound in perfaudit.json); the 39 commits since the base did not move the compile-scaling walls"
+ },
+ "runtime_four_kernel": {
+  "raw": "lab/run.mjs, min-of-9 + churn guard, load 3.68 at record - the raw four-kernel JSON was staged under lab/results/walls-retake/ and is LOST (see raw_loss below); this block is the surviving form, transcribed from the raw while it existed and checked column-for-column against it (kernel columns, bytes, churn verdicts, checksum identity against the 12-19 record, the record's load)",
+  "before": "lab/results/walls-retake.json (2026-12-19, load 4.52)",
+  "kernels": {
+   "mandel": {
+    "fresh_rho_ms": 211.24,
+    "before_rho_ms": 200.55,
+    "ratio_vs_1219": 1.053,
+    "fresh_js_ms": 223.71,
+    "fresh_rust_ms": 196.59,
+    "fresh_wasmtime_ms": 214.4,
+    "fresh_bytes": 6052,
+    "before_bytes": 3885,
+    "churn_guard_ok": true,
+    "checksum_unchanged": true
+   },
+   "fir": {
+    "fresh_rho_ms": 12.31,
+    "before_rho_ms": 12.29,
+    "ratio_vs_1219": 1.002,
+    "fresh_js_ms": 70.2,
+    "fresh_rust_ms": 20.99,
+    "fresh_wasmtime_ms": 28.07,
+    "fresh_bytes": 8116,
+    "before_bytes": 5877,
+    "churn_guard_ok": true,
+    "checksum_unchanged": true
+   },
+   "luma": {
+    "fresh_rho_ms": 73.62,
+    "before_rho_ms": 76.82,
+    "ratio_vs_1219": 0.958,
+    "fresh_js_ms": 213.1,
+    "fresh_rust_ms": 73.71,
+    "fresh_wasmtime_ms": 101.18,
+    "fresh_bytes": 7045,
+    "before_bytes": 4754,
+    "churn_guard_ok": true,
+    "checksum_unchanged": true
+   },
+   "fnv": {
+    "fresh_rho_ms": 1.32,
+    "before_rho_ms": 1.32,
+    "ratio_vs_1219": 1.0,
+    "fresh_js_ms": 40.8,
+    "fresh_rust_ms": 2.12,
+    "fresh_wasmtime_ms": 6.59,
+    "fresh_bytes": 6672,
+    "before_bytes": 4500,
+    "churn_guard_ok": true,
+    "checksum_unchanged": true
+   }
+  },
+  "reading": "fir 1.002x, fnv 1.000x, luma 0.958x vs the 12-19 record at load 3.7 - flat; mandel reads 211.24 vs 200.55 (+5.3 percent) which is either the load floor or a real small shift - the quiet re-visit decides; every module is ~2.2 KB larger than the 12-19 era (bytes_observation below), checksums unchanged"
+ },
+ "runtime_compute": {
+  "raw": "lab/compute-run.mjs, min-of-9 + churn guard, load 3.62 at record - the raw compute JSON was staged under lab/results/walls-retake/ and is LOST (see raw_loss below); this block is the surviving form, transcribed from the raw while it existed and checked column-for-column against it (kernel columns, bytes, the full churn_guard dict, the record's load)",
+  "before": "lab/results/compute-baseline.json (2026-12-20, load 12.11 - the before side is a loaded floor)",
+  "kernels": {
+   "fft": {
+    "fresh_rho_ms": 2.88,
+    "before_rho_ms": 3.02,
+    "ratio_vs_1220": 0.954,
+    "fresh_js_ms": 2.65,
+    "fresh_wasmtime_ms": 9.07,
+    "fresh_bytes": 12998,
+    "before_bytes": 10718
+   },
+   "resize": {
+    "fresh_rho_ms": 11.35,
+    "before_rho_ms": 11.38,
+    "ratio_vs_1220": 0.997,
+    "fresh_js_ms": 7.61,
+    "fresh_wasmtime_ms": 13.44,
+    "fresh_bytes": 11289,
+    "before_bytes": 11207
+   },
+   "json": {
+    "fresh_rho_ms": 30.07,
+    "before_rho_ms": 30.67,
+    "ratio_vs_1220": 0.98,
+    "fresh_js_ms": 18.75,
+    "fresh_wasmtime_ms": 58.94,
+    "fresh_bytes": 58899,
+    "before_bytes": 54239
+   }
+  },
+  "reading": "fft 0.954x, json 0.980x and resize 0.997x vs a record taken at load 12.11 - flat on all three; the before side is a floor, so the ratios are context only (the receiver-first std migration touched the resize kernel's std path and the kernel reads no regression there)"
+ },
+ "bytes_observation": "the four lab kernels' modules grew ~2.2 KB over the committed records in two steps - 12-19 records read mandel 3885 / fir 5877 / luma 4754 / fnv 4500, the 12-21 baseline.json promotion reads 5467 / 7341 / 6329 / 6083, today reads 6052 / 8116 / 7045 / 6672 - and today's A/B proves both steps pre-date the perfaudit base (base and current dist emit identical bytes), so the growth landed between 12-19 and the 12-25 base era; bytes are load-independent so this is fact, not wall - inside the lab pins' 1.25x budgets, unexplained here, named for the codegen owners to bracket from the committed records' bytes fields",
+ "quiet_revisit": {
+  "standing_flag": "every absolute wall in this record is a loaded-era floor (the recipe's load < 1.5 bar was never met); the quiet re-visit is lab/walls-retake.mjs's gated run plus the two runtime runners, on a machine under the bar",
+  "named_kernels": [
+   "mandel - the only runtime kernel reading above its committed quiet-ish number (+5.3 percent vs 12-19 at load 3.68): the quiet re-visit separates load floor from a real shift",
+   "wide-struct@4000 - the smallest compile kernel (whole ~18 ms): churn-bound at this delta size, its part2 min drift vs the published session (+12.1 percent) is the known band, a quiet leg is the only reading that settles it"
+  ],
+  "not_flagged": "the five larger compile-scaling kernels and fir/luma/fnv/fft/json/resize: their fresh readings sit inside the published/committed bands at comparable loads; no number here looks wildly inflated and none is recorded as fact over its load annotation"
+ },
+ "pins_observation": {
+  "calibration_reference_8ms": "holds - 77 rounds read 0.984-1.046x",
+  "scaling_probe_quiet_anchor_30ms_wideStruct4000": "holds - the fresh lever whole min for that shape reads 18.47 ms, under the anchor with headroom; no pin reference looks moved in the dangerous direction (every fresh reading is at or below its quiet anchor), so nothing wants a bound edit - and this lane does not re-tune bounds",
+  "byte_budgets": "the lab pins' 1.25x byte budgets absorb the ~2.2 KB growth (mandel 6052 vs budget 6834); no budget breached"
+ },
+ "verification": {
+  "claimcheck": "the unfiltered run on this tree: GREEN=1037 RED=0, exit 0 (log kept at /tmp/walls-retake-claimcheck.log)",
+  "byte_identity": "ALL EQUAL, seven of seven families"
+ },
+ "raw_loss": {
+  "what": "the three raw runner JSONs (the compile-scaling A/B from lab/perfaudit-ab.mjs, the four-kernel record from lab/run.mjs, the compute record from lab/compute-run.mjs) were staged under lab/results/walls-retake/ and deleted before any commit, on this session's own day (2026-12-25): tools/walls-retake.test.mjs's real-gate leg rmSync's that directory by design - it is the retake harness's disposable staging area, whose quiet-run records are meant to be promoted into their originals' place by the operator's explicit step - and the leg ran (the machine read load 5.96, under the 120 saturation bar, so the load gate did not skip it) while the lane's records sat inside; the files were never staged into git, no APFS local snapshot existed and no other copy was found, so they are unrecoverable",
+  "what_survives": "this record, the lane's one curated artifact: the compile-scaling section above carries the full 77-round A/B table (every round's calibration ratio, load and base/lever walls, per-kernel minima and ratios) beside the byte-identity families and the differential array, so the compile leg survives in full; the four-kernel and compute sections carry every kernel's rho / rust-or-js / wasmtime column, module bytes, churn-guard verdicts, the loads at record and the ratios against the committed records - all transcribed from the raws and checked column-for-column against them in the same session, before the loss",
+  "what_is_gone": "the raws' secondary detail: the four-kernel churn re-check minima beyond their ok verdicts (mandel's alone was read: min 211.244, reMin 212.602, max 227.131), the startup splits and memory-growth pages for every kernel but mandel (5.19 / 0.22 / 213.28 ms, 0 pages), and the two runtime raws' machine and method headers (the method text is the harness's standard, quoted in lab/README.md)",
+  "lesson": "final records must not live in the staging directory the test suite is allowed to wipe - the quiet re-visit promotes its records out of lab/results/walls-retake/ the day it takes them"
+ },
+ "files_touched": [
+  "lab/results/walls-retake-2026-12-25.json (this record, new - the lane's surviving walls-retake artifact)",
+  "lab/results/walls-retake/{compile-scaling,four-kernels,compute}-2026-12-25.json (the three raw runner JSONs - STAGED AND LOST, see raw_loss)",
+  "lab/walls-ledger.json (the row for this record, appended)",
+  "lab/perfaudit-ab.mjs (one-line corpus path fix: examples/64-heart-svg.rho -> examples/heart-svg.rho, dead since the gallery rename)"
+ ],
+ "reading": "the re-take answers the session's question: the tree's compile walls did NOT move materially since the walk lever landed - the fresh lever side reproduces the published session within noise on all seven compile-scaling kernels while the lever's win (0.936-0.963 whole) holds, the runtime benches read flat to better beside their committed records with mandel the one named exception for the quiet leg, and the tree still emits byte-identical output per family; everything measured carries its load and its calibration, nothing is asserted past them"
+}

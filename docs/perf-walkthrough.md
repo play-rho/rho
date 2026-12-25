@@ -156,17 +156,18 @@ own yardstick is the walls ledger, `lab/walls-ledger.json`: every
 `lab/results/` record that carries measured timings, one row each naming
 the record, its harness, and the exact command that re-takes it
 (`retake.command`), plus the headline fields a re-take must reproduce.
-The four-kernel record the perf gate judges is `lab/results/walls-retake.json`
-(taken at load 4.52 on an Apple M4 Pro, 2026-12-19); its mandel row is
+The four-kernel record the perf gate judges is `lab/results/baseline.json`
+(taken 2026-12-21 on an Apple M4 Pro at a 1-minute load of 74.16 — the
+machine block names it beside the numbers); its mandel row is
 the shape every row shares:
 
 ```json
-{"name":"mandel", "rho_ms":200.55, "rust_ms":202.72, "ratio_rust":0.99,
- "load_1m":"4.52", "cpu":"Apple M4 Pro", "date":"2026-12-19"}
+{"name":"mandel", "rho_ms":219.01, "rust_ms":198.18, "ratio_rust":1.11,
+ "load_1m":"74.16", "cpu":"Apple M4 Pro", "date":"2026-12-21"}
 ```
 
-Mandelbrot escape counts, f64, 1600x1000 grid: rho at 200.55 ms against
-Rust-on-V8's 202.72 — 0.99x, with the load it rode named in the record.
+Mandelbrot escape counts, f64, 1600x1000 grid: rho at 219.01 ms against
+Rust-on-V8's 198.18 — 1.11x, with the load it rode named in the record.
 The CLI reads the same records back as regression baselines:
 `rho bench --baseline <record>` accepts a lab record's
 `kernels.<name>.rho_ms` beside its own `--json` shape and exits 1 when a

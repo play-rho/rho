@@ -127,7 +127,7 @@ const DIFF_CORPUS = [
   { name: "diff/many-functions@80", source: manyFunctions(80) },
   { name: "diff/wide-struct@200", source: wideStruct(200) },
   { name: "diff/imgkit", source: readFileSync(join(ROOT, "showcase/imgkit/main.rho"), "utf8"), opts: { resolve: diskResolve, scopes: stdScope(join(ROOT, "showcase/imgkit")), path: join(ROOT, "showcase/imgkit/main.rho") } },
-  { name: "diff/heart-svg", source: readFileSync(join(ROOT, "examples/64-heart-svg.rho"), "utf8"), opts: { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")), path: join(ROOT, "examples/64-heart-svg.rho") } },
+  { name: "diff/heart-svg", source: readFileSync(join(ROOT, "examples/heart-svg.rho"), "utf8"), opts: { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")), path: join(ROOT, "examples/heart-svg.rho") } },
 ];
 
 const TIMING_KERNELS = [
