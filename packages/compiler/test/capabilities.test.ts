@@ -430,12 +430,15 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
 });
 
 describe("capabilities: the vocabulary helpers", () => {
-  it("enabledFeatures folds the deprecated simd alias onto the list law", () => {
+  it("enabledFeatures reads the list law alone; the retired simd boolean has no say", () => {
     assert.deepEqual(enabledFeatures(), ["simd"]);
     assert.deepEqual(enabledFeatures({ features: ["threads"] }), ["threads"]);
     assert.deepEqual(enabledFeatures({ features: [] }), []);
-    assert.deepEqual(enabledFeatures({ simd: false }), []);
-    assert.deepEqual(enabledFeatures({ simd: true }), ["simd"]);
+    // The retired `simd` key spelled through an untyped surface is dead
+    // weight: the alias is gone (the manifest refuses it, the API's type no
+    // longer carries it), so the default surface applies as if absent.
+    const legacy = { simd: false } as unknown as { features?: string[] };
+    assert.deepEqual(enabledFeatures(legacy), ["simd"]);
   });
 
   it("attributeSelects answers cfg, never requires; stacked cfgs conjunct", () => {

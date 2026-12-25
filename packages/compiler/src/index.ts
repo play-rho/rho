@@ -376,8 +376,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       parsed.module.items = selectedItems;
     }
     // The build's feature gates ride the single-file check stage too:
-    // a build whose `features` list omits "simd" (the deprecated
-    // `simd = false` spelling maps onto that law) rejects every SIMD
+    // a build whose `features` list omits "simd" rejects every SIMD
     // builtin call at its site. The unit hints ride as well, so an
     // in-memory host that enumerates the std units gets the
     // forgotten-import diagnostic without a resolver.

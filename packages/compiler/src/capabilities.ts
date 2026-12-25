@@ -403,21 +403,18 @@ export const SHARED_REGION_ORPHAN_MESSAGE =
 
 /**
  * The build's enabled feature set: the `[build].features` list spelled
- * exactly, the deprecated `simd` alias folded onto it (`false` is the empty
- * list, `true` the single-tier list), and the default surface (`simd` on,
- * nothing else) when the build spells neither.
+ * exactly, and the default surface (`simd` on, nothing else) when the build
+ * spells none. The retired `simd` boolean spelling has no say here (the
+ * manifest refuses the key and the API's type no longer carries it).
  */
-export function enabledFeatures(build?: { features?: string[]; simd?: boolean }): readonly string[] {
+export function enabledFeatures(build?: { features?: string[] }): readonly string[] {
   if (build?.features !== undefined) return build.features;
-  if (build?.simd === false) return [];
-  if (build?.simd === true) return ["simd"];
   return DEFAULT_FEATURES;
 }
 
 /**
- * The default feature set a build that spells neither `features` nor the
- * deprecated `simd` alias gets: the default surface — the SIMD tier on,
- * every reserved tier off.
+ * The default feature set a build that spells no `features` list gets: the
+ * default surface — the SIMD tier on, every reserved tier off.
  */
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];
 
