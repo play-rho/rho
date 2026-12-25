@@ -44,6 +44,19 @@
 /// `MIN / -1` corner keeps the language's own trap, exactly as it does
 /// through the kernels' division.
 ///
+/// THE REDUCTIONS AND THE LINEAR ALGEBRA. `sum`, `product`, `min`, `max`
+/// and `countTrue` read the cells in one pass and answer a scalar — the
+/// kernels' own exact-integer folds where the kernels ship them, and the
+/// wide face where i32 arithmetic would wrap: `sum`/`product` answer i64
+/// with the cells widened into the chain, and the norms answer the i64
+/// and f64 faces the magnitudes need. `dot` rides the kernels' i32 core
+/// and `matmul` is the honest plain loop (the kernels' gemm is a float
+/// shape), the language's own i32 wrap law named where a term can hit
+/// it. `transpose` answers a NEW array — the shape reversed, the cells
+/// transposed, one documented pass: two ndarrays never share cells and
+/// the borrow model carries no strided view, so the copy is the answer
+/// and no transpose hides one.
+///
 /// # Example
 ///
 /// ```rho
@@ -1263,6 +1276,467 @@ fn zipMapCore(mut out: Array[i32], a: Array[i32], b: Array[i32], f: (i32, i32) -
   while i < n {
     out[i] = f(a[i], b[i]);
     i += 1;
+  }
+}
+
+// ------------------------------------------------------------ reductions --
+//
+// The slice-c reductions: `sum`, `product`, `min`, `max` and `countTrue`.
+// Each reads the array's own cells in one pass and answers a scalar —
+// nothing copies (the IR pin in the package's test wiring holds the
+// zero-real-allocation law). The walks the kernels ship ride the
+// kernels' own cores (`sum`/`min`/`max` — the exact-integer folds); the
+// walks they do not ship are this module's own ordinary loops the
+// vectorizer handles, with the exact wide face where i32 arithmetic
+// would wrap (`sum`/`product` answer i64, the cells widened into the
+// chain, so no i32 add or multiply ever wraps inside them). There is no
+// empty case anywhere on this surface: the shape law keeps every array
+// at least one cell (rank at least 1, every dimension at least 1,
+// refused at construction), so a fold always has its first cell and the
+// kernels' own empty answers (0 / None) are unreachable through here.
+
+/// The cells' sum — kernels' own `intvector.sum` over the array's flat
+/// cells, folded left to right: every cell widens into the running i64
+/// value, one i64 add per cell, so the answer is one fixed value for one
+/// array and realistic inputs never wrap — an i32 cell count's worth of
+/// full-scale cells stays inside i64. The empty-input law: the shape law
+/// keeps at least one cell, so the fold always has its first cell; the
+/// kernels' empty `0` is unreachable through this surface.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the left-to-right i64 sum of the widened cells
+///
+/// # Panics
+///
+/// - never
+pub fn sum(a: NdArray) -> i64 {
+  intvector.sum(a.data)
+}
+
+/// The cells' product, folded left to right — every cell widens into the
+/// running i64 value, so each product forms in i64 and no i32 product
+/// ever wraps (the same wide face the kernels' i32 `dot` doc spells for
+/// sums); the chain itself is the language's own i64 law and wraps only
+/// past i64's range. Cell 0 through cell n-1, one multiply per cell —
+/// an ordinary loop at this width (the kernels ship no product core).
+/// The empty-input law: the shape law keeps at least one cell, so the
+/// fold always has its first cell — no empty product (the multiplicative
+/// identity) is ever answered here.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the left-to-right i64 product of the widened cells
+///
+/// # Panics
+///
+/// - never
+pub fn product(a: NdArray) -> i64 {
+  let mut acc: i64 = 1;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    acc *= a.data[i];
+    i += 1;
+  }
+  acc
+}
+
+/// The smallest cell — kernels' own fold, left to right. The
+/// empty-input law: the shape law keeps at least one cell, so the fold
+/// always has its first cell — the kernels' `None` (its empty answer) is
+/// unreachable through this surface, and the arm below never fires.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the smallest cell
+///
+/// # Panics
+///
+/// - never
+pub fn min(a: NdArray) -> i32 {
+  match intvector.min(a.data) {
+    Some(v) => v,
+    None => {
+      // Unreachable: the shape law keeps at least one cell, so the
+      // kernels' empty fold cannot fire.
+      0
+    },
+  }
+}
+
+/// The largest cell — kernels' own fold, left to right. The `min`
+/// empty-input law: the shape law keeps at least one cell, so the fold
+/// always has its first cell — the kernels' `None` is unreachable
+/// through this surface, and the arm below never fires.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the largest cell
+///
+/// # Panics
+///
+/// - never
+pub fn max(a: NdArray) -> i32 {
+  match intvector.max(a.data) {
+    Some(v) => v,
+    None => {
+      // Unreachable: the shape law keeps at least one cell, so the
+      // kernels' empty fold cannot fire.
+      0
+    },
+  }
+}
+
+/// The true cells of a mask, counted: a cell counts when its value
+/// compares not equal to zero — `a[i] != 0` — one left-to-right walk
+/// over the flat cells (an ordinary loop at this width; the kernels ship
+/// no countTrue core). The six comparisons answer exactly-1/0 masks, so
+/// counted over one of those the answer is the count of the 1 cells.
+/// The empty-input law: the shape law keeps at least one cell, so the
+/// walk always has its first cell.
+///
+/// # Params
+///
+/// - a: the mask (or any array) counted, read only
+///
+/// # Returns
+///
+/// - the count of non-zero cells; `0` when every cell is zero
+///
+/// # Panics
+///
+/// - never
+pub fn countTrue(a: NdArray) -> i32 {
+  let mut c = 0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    if a.data[i] != 0 {
+      c += 1;
+    }
+    i += 1;
+  }
+  c
+}
+
+// ------------------------------------------------------- linear algebra --
+//
+// `dot`, `matmul` and the norms. `dot` rides the kernels' own i32 core
+// (entered with the flats in the one row-major layout `toArray` spells);
+// the gemm the kernels ship is a float shape, so `matmul` at this width
+// is the honest plain loop — the kernels' own i-k-j loop shape (for each
+// output row, for each inner index ascending, for each output column),
+// the language's own i32 multiply-add law per term. No V128 and no wasm
+// mnemonic anywhere: what the caller sees is shapes, cells and one
+// documented order per answer.
+
+/// The inner product: the two arrays' cells paired by row-major position
+/// — kernels' own `intvector.dot` over the flats, element 0's product
+/// first, the products adding left to right onto one i64 chain so the
+/// chain never wraps on realistic inputs. THE PRODUCT CORNER, stated
+/// exactly: each pair's product forms at the cells' own i32 width — the
+/// language's own wrap law — before it widens onto the chain, so a pair
+/// whose product leaves i32's range wraps first (kernels' own dot
+/// spelling; a caller who needs every product's wide face computes at
+/// i64 arrays or folds `product`'s widened chain). The gate is the equal
+/// cell count, whatever the ranks (rank-1 arrays give the usual vector
+/// inner product). The empty-input law: the shape law keeps at least one
+/// cell, so the chain always has its first term; the kernels' empty `0`
+/// is unreachable.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its cell count must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the dot)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the cell counts disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn dot(a: NdArray, b: NdArray) -> Result[i64, NdErr] {
+  if a.data.len() != b.data.len() {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  match intvector.dot(a.data, b.data) {
+    Ok(v) => Ok(v),
+    Err(_) => {
+      // Unreachable: the gate above pins the two lengths equal, so the
+      // kernels' length refusal cannot fire.
+      Ok(0)
+    },
+  }
+}
+
+/// The matrix product `a * b`: `a` (m x k) times `b` (k x n) answering a
+/// NEW m x n array, row-major — the kernels' gemm loop shape (each
+/// output cell accumulates over k ascending, one multiply and one add
+/// per term in that order) at the language's own i32 law, every product
+/// and add wrapping per the language when a term leaves i32's range.
+/// The kernels' gemm is a float shape, so the walk is this module's own
+/// ordinary loop. The gates, before any work: both ranks must be 2
+/// (`RankMismatch(2, got)` naming the rank that is not), and `a`'s
+/// columns must equal `b`'s rows (`SizeMismatch(aCols, bRows)`). The
+/// empty-input law: the shape law keeps every dimension at least 1, so
+/// the product always has cells.
+///
+/// # Params
+///
+/// - a: the left matrix, rank 2, read only
+/// - b: the right matrix, rank 2; its row count must equal `a`'s column
+///   count
+///
+/// # Returns
+///
+/// - `Ok(the m x n product)`, or the rank and inner-dimension refusals —
+///   nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn matmul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if a.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, a.shape.len()));
+  }
+  if b.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, b.shape.len()));
+  }
+  let m = a.shape[0];
+  let k = a.shape[1];
+  if b.shape[0] != k {
+    return Err(NdErr.SizeMismatch(k, b.shape[0]));
+  }
+  let n = b.shape[1];
+  let mut cells: Array[i32] = Array.new(m * n, 0);
+  matmulCore(cells, a.data, b.data, m, k, n);
+  let shape: Array[i32] = [m, n];
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// The i32 gemm pass: `out` (m x n, arrived zeroed) accumulates `a` (m x
+/// k) times `b` (k x n), row-major — the kernels' gemm loop shape, each
+/// output cell summing its k terms in ascending order, the language's
+/// own i32 multiply-add law per term. Private; allocates nothing.
+fn matmulCore(mut out: Array[i32], a: Array[i32], b: Array[i32], m: i32, k: i32, n: i32) -> unit {
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * n;
+    let mut p = 0;
+    while p < k {
+      let v = a[aBase + p];
+      let bBase = p * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
+}
+
+/// The Euclidean norm: the square root of the cells' sum of squares —
+/// the squares formed in i64 (every cell widens into its square, so no
+/// i32 square ever wraps — an i32 cell's square always fits i64), the
+/// squares added left to right onto one i64 chain, then the language's
+/// own correctly rounded f64 `sqrt` of the chain. The conversion corner:
+/// the chain rides f64 exactly through 2^53; a sum of squares past that
+/// rounds per the language's integer-to-float law before the sqrt. The
+/// empty-input law: the shape law keeps at least one cell, so the sum
+/// always has its first square.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the square root of the i64 sum of squares
+///
+/// # Panics
+///
+/// - never
+pub fn norm(a: NdArray) -> f64 {
+  let mut acc: i64 = 0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    let w: i64 = a.data[i];
+    acc += w * w;
+    i += 1;
+  }
+  acc as f64.sqrt()
+}
+
+/// The L1 norm: the cells' absolute values added left to right — every
+/// cell widens into i64 before its magnitude is taken, so no magnitude
+/// ever wraps (the widest i32 magnitude, `|MIN|`, is 2147483648 and
+/// fits i64 exactly), one i64 add per cell onto the running value. The
+/// empty-input law: the shape law keeps at least one cell, so the fold
+/// always has its first cell.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the i64 sum of the widened absolute values
+///
+/// # Panics
+///
+/// - never
+pub fn norm1(a: NdArray) -> i64 {
+  let mut acc: i64 = 0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    let w: i64 = a.data[i];
+    acc += if w < 0 { 0 - w } else { w };
+    i += 1;
+  }
+  acc
+}
+
+/// The infinity norm: the largest absolute value — the magnitudes taken
+/// in i64 (every cell widens first, so `|MIN|` answers 2147483648
+/// exactly and no magnitude wraps), cell 0's magnitude seeded, the rest
+/// folded left to right. The empty-input law: the shape law keeps at
+/// least one cell, so the fold always has its first cell.
+///
+/// # Params
+///
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the largest widened magnitude
+///
+/// # Panics
+///
+/// - never
+pub fn normInf(a: NdArray) -> i64 {
+  let w0: i64 = a.data[0];
+  let mut cur = if w0 < 0 { 0 - w0 } else { w0 };
+  let n = a.data.len();
+  let mut i = 1;
+  while i < n {
+    let w: i64 = a.data[i];
+    let m = if w < 0 { 0 - w } else { w };
+    if m > cur {
+      cur = m;
+    }
+    i += 1;
+  }
+  cur
+}
+
+// ----------------------------------------------------------- transpose --
+
+/// The transpose: the same cells read against the reversed shape — the
+/// answer's cell `[i_(r-1), …, i_0]` holds the receiver's cell
+/// `[i_0, …, i_(r-1)]`, and the answer's shape is the receiver's
+/// dimensions reversed. The answer is a NEW array holding its own copy
+/// of the cells (one documented pass over `len` cells — the
+/// `reshape` copy law): two ndarrays never share cells and the borrow
+/// model carries no strided view, so the copy IS the answer and no
+/// transpose hides one. Rank 1 answers a copy of the same shape (the
+/// cells unchanged, the independence kept); the round trip
+/// `transpose(transpose(a))` is `a` at every rank, exact. Infallible:
+/// every legal shape transposes.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - a new array of the reversed shape, its cells transposed
+///
+/// # Panics
+///
+/// - never
+pub fn transpose(a: NdArray) -> NdArray {
+  let rank = a.shape.len();
+  let mut outShape: Array[i32] = Array.new(rank, 0);
+  let mut k = 0;
+  while k < rank {
+    outShape[k] = a.shape[rank - 1 - k];
+    k += 1;
+  }
+  let mut out: Array[i32] = Array.new(a.data.len(), 0);
+  transposeCore(out, a.data, a.shape);
+  NdArray { data: out, shape: outShape }
+}
+
+/// The transpose pass: `out` — the flat of an array whose shape is
+/// `shape` reversed — reads `src` so answer cell
+/// `[i_(r-1), …, i_0]` holds source cell `[i_0, …, i_(r-1)]`. Each
+/// source flat index decomposes against the source's row-major strides
+/// and re-Horners against the destination's (source dimension d steps by
+/// the product of the dimensions before it in the reversed order), so
+/// the walk is one pass over the cells, the index arithmetic the rank's.
+/// Private; allocates nothing.
+fn transposeCore(mut out: Array[i32], src: Array[i32], shape: Array[i32]) -> unit {
+  let rank = shape.len();
+  // The source's row-major strides: dimension d steps by the product of
+  // the dimensions after it.
+  let mut srcStride: Array[i32] = Array.new(rank, 1);
+  let mut run = 1;
+  let mut d = rank;
+  while d > 0 {
+    d -= 1;
+    srcStride[d] = run;
+    run *= shape[d];
+  }
+  // The destination strides: source dimension d is the answer's
+  // dimension rank-1-d, which steps by the product of the source
+  // dimensions before d (they follow it in the reversed shape).
+  let mut dstStride: Array[i32] = Array.new(rank, 1);
+  run = 1;
+  d = 0;
+  while d < rank {
+    dstStride[d] = run;
+    run *= shape[d];
+    d += 1;
+  }
+  let n = src.len();
+  let mut f = 0;
+  while f < n {
+    let mut rem = f;
+    let mut g = 0;
+    let mut k = 0;
+    while k < rank {
+      let i = rem / srcStride[k];
+      rem -= i * srcStride[k];
+      g += i * dstStride[k];
+      k += 1;
+    }
+    out[g] = src[f];
+    f += 1;
   }
 }
 
