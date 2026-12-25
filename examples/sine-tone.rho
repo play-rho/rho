@@ -53,16 +53,14 @@ fn main() {
       // The samples come back in the same i32 lane: shift the 16-bit
       // lane down before comparing against half scale.
       let mut peak = 0;
-      let mut k = 0;
-      while k < d.samples.len() {
-        let mut v = d.samples[k] >> 16;
+      for s in d.samples {
+        let mut v = s >> 16;
         if v < 0 {
           v = 0 - v;
         }
         if v > peak {
           peak = v;
         }
-        k += 1;
       }
       println("decoded: ${d.frameCount()} frames, ${d.bits}-bit mono");
       println("peak amplitude: ${peak} of 32768");

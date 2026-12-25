@@ -479,10 +479,8 @@ impl BitR {
   ///
   /// Prints `5 at 3`, `20 at 8`, then `exhausted at 8 after 8` — the failed read names its cursor and leaves it.
   pub fn read(mut self, n: i32) -> Result[i32, bytesio.BioErr] {
-    match self.readBits(n, 32) {
-      Ok(v) => Ok(v as i32),
-      Err(e) => Err(e),
-    }
+    let v = self.readBits(n, 32)?;
+    Ok(v as i32)
   }
 
   /// Read `n` bits as i64 (n in 0..=64), the width law of `read` over the

@@ -155,10 +155,8 @@ impl Bitset {
   /// word (a single wasm instruction). O(words); 0 for the empty set.
   pub fn count(self) -> i32 {
     let mut total = 0;
-    let mut i = 0;
-    while i < self.words.len() {
-      total += self.words[i].popcount() as i32;
-      i += 1;
+    for w in self.words {
+      total += w.popcount() as i32;
     }
     total
   }
@@ -311,10 +309,8 @@ impl Bitset {
   /// universe law in the module header.
   pub fn complement(self) -> Bitset {
     let mut words: Array[i64] = Array.new();
-    let mut i = 0;
-    while i < self.words.len() {
-      words.push(self.words[i] ^ -1i64);
-      i += 1;
+    for w in self.words {
+      words.push(w ^ -1i64);
     }
     let mut out = Bitset { words: words };
     out.trim();
