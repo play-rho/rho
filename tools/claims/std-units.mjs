@@ -122,6 +122,18 @@ const TOML_OUT = [
   "m16=some",
   "m17=1979-05-27T07:32:00Z",
   "m18=none",
+  // The never-called accessors' driver: asBool answers the Bool variant
+  // alone (the Int and the Null stand-in answer none), asFloat keeps the
+  // author's false/float verbatim and refuses the Int, asArray hands the
+  // array-of-tables rows with memberCount over the element and the scalar
+  // accessors refusing it, asArray refuses the document root and the Int,
+  // and findEntry answers the present key, the absent one and a non-table
+  // scan with none.
+  "m19=some none none",
+  "m20=false 2.5 none",
+  "m21=2 1 none none",
+  "m22=none none",
+  "m23=some none none",
   "q1=true",
   "q2=true",
   "q3=false",
