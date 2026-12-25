@@ -114,6 +114,9 @@ function depProject(): DepProject {
     "rho.toml",
     ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"'].join("\n"),
   );
+  // The vendored route is a rho source package: its rho.toml opts it into
+  // rho source consumption (the manifest-less shape refuses).
+  put(dir, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
   put(dir, "vendor/geom/vec.rho", `${VEC_SOURCE}\n`);
   return {
     dir,
@@ -305,12 +308,16 @@ describe("LSP path dependencies", () => {
     try {
       // root -> geom -> b: the dependency's own manifest declares b, and the
       // dependency file's own import reaches b/util.rho against ITS table.
+      // (The overwrite keeps depProject's `source = "."`: the units sit at
+      // the package root. b is a rho source package too — its rho.toml opts
+      // it into rho source consumption.)
       put(
         project.dir,
         join("vendor", "geom", "rho.toml"),
-        ['[package]', 'name = "geom"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"'].join("\n"),
+        ['[package]', 'name = "geom"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'b = "vendor/b"'].join("\n"),
       );
       const utilPath = join(project.dir, "vendor", "geom", "vendor", "b", "util.rho");
+      put(project.dir, join("vendor", "geom", "vendor", "b", "rho.toml"), '[package]\nname = "b"\nversion = "0.1.0"\nsource = "."\n');
       put(project.dir, join("vendor", "geom", "vendor", "b", "util.rho"), "pub fn answer() -> i32 { return 99; }\n");
       put(
         project.dir,
@@ -505,6 +512,9 @@ describe("missing-import suggestions through dependency roots", () => {
       ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"'].join("\n") +
         "\n",
     );
+    // The vendored route is a rho source package: its rho.toml opts it into
+    // rho source consumption (the manifest-less shape refuses).
+    put(dir, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
     put(dir, "vendor/geom/vec.rho", DOT_SOURCE);
     return { dir, close: () => rmSync(dir, { recursive: true, force: true }) };
   }
@@ -619,6 +629,7 @@ describe("missing-import suggestions through dependency roots", () => {
   it("two dependency roots exporting the name refuse the suggestion", () => {
     const project = depSuggestionProject();
     try {
+      put(project.dir, "vendor/math/rho.toml", '[package]\nname = "math"\nversion = "0.1.0"\nsource = "."\n');
       put(project.dir, "vendor/math/ops.rho", "pub fn dot(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {\n  return 1;\n}\n");
       put(
         project.dir,

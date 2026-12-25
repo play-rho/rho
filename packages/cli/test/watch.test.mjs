@@ -505,6 +505,9 @@ describe("rho watch — the dev loop", () => {
       // The route the dependency table will name later, its module already
       // on disk and outside the session's set.
       mkdirSync(join(proj, "vendor", "geom"), { recursive: true });
+      // The route's target is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(proj, "vendor", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(proj, "vendor", "geom", "vec.rho"), "pub fn three() -> i32 {\n  3\n}\n");
 
       await withSession(dir, ["watch", "proj"], async (session) => {
@@ -534,7 +537,10 @@ describe("rho watch — the dev loop", () => {
 
         session.stop();
         assert.equal(await session.exited, 0);
-        assert.match(session.stdout, /watched 4 files, 4 builds, 0 errors\n/);
+        // Five files: the session's three plus the adopted route's vec.rho
+        // and the rho.toml that opts its package into rho source imports —
+        // a dependency manifest is a watched input like any manifest.
+        assert.match(session.stdout, /watched 5 files, 4 builds, 0 errors\n/);
       });
     });
   });

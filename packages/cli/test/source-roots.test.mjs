@@ -252,6 +252,7 @@ describe("a route mapped to a differently-named package", () => {
 
   it("a plain npm package under the new spelling resolves by its actual name", () =>
     inScratch((dir) => {
+      put(dir, "node_modules/words/rho.toml", '[package]\nname = "words"\nversion = "4.0.0"\nsource = "."\n');
       put(dir, "node_modules/words/case.rho", "pub fn shout(s: string) -> string { return s + \"!\"; }\n");
       put(
         dir,

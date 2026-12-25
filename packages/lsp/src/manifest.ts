@@ -281,6 +281,10 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
       if (typeof value === "string") {
         const rootDir = resolve(projectDir, value);
         if (rootDir === projectDir) continue; // a dep pointing at the project itself
+        // The route law's entry gate, in the reader's silent subset: only a
+        // target carrying rho.toml routes — a manifest-less directory is not
+        // a rho package (the compile refuses it with the cure).
+        if (!statSync(join(rootDir, "rho.toml"), { throwIfNoEntry: false })?.isFile()) continue;
         dependencies.push({ name, root: rootDir.split("\\").join("/") });
       } else {
         // The table spellings: the installed package answers — the npm
@@ -295,18 +299,19 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
         // same answer the resolver's walk gives every other consumer.
         const installed = realpathSync(walked);
         installedTreeRoots.add(installed);
-        // A dependency carrying its own rho.toml routes under its source
-        // root — the default `src`, the subset's law (a configured
-        // `[package].source` beyond the default is beyond the reader's
-        // subset); a plain source directory routes at the package root.
+        // Only a rho.toml opts an install into rho source consumption (the
+        // same gate the resolver's walk refuses on — the compile reports
+        // it): a manifest-less install contributes no route here. A
+        // dependency carrying rho.toml routes under its source root — the
+        // default `src`, the subset's law (a configured `[package].source`
+        // beyond the default is beyond the reader's subset).
+        if (!statSync(join(installed, "rho.toml"), { throwIfNoEntry: false })?.isFile()) continue;
         let root = installed;
-        if (statSync(join(installed, "rho.toml"), { throwIfNoEntry: false })?.isFile()) {
-          const src = join(installed, "src");
-          try {
-            if (statSync(src).isDirectory()) root = src.split("\\").join("/");
-          } catch {
-            // No source root: the package root keeps answering.
-          }
+        const src = join(installed, "src");
+        try {
+          if (statSync(src).isDirectory()) root = src.split("\\").join("/");
+        } catch {
+          // No source root: the package root keeps answering.
         }
         dependencies.push({ name, root });
       }
@@ -325,27 +330,18 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
     scopes.push(scope);
     for (const dep of scope.dependencies) {
       if (visiting.has(dep.root)) continue; // containment violation: skip, never loop
-      const depManifestPath = join(dep.root, "rho.toml");
-      let hasManifest = false;
+      // Every routed dependency carries rho.toml (the route law's entry
+      // gate dropped the manifest-less ones): read its own table and
+      // recurse, the transitive graph the reader answers.
+      let depText: string;
       try {
-        hasManifest = statSync(depManifestPath).isFile();
+        depText = readFileSync(join(dep.root, "rho.toml"), "utf8");
       } catch {
-        hasManifest = false;
+        continue;
       }
-      if (hasManifest) {
-        let depText: string;
-        try {
-          depText = readFileSync(depManifestPath, "utf8");
-        } catch {
-          continue;
-        }
-        const depTable = dependenciesFromToml(depText);
-        if (depTable === null) continue;
-        visit(dep.root, depTable);
-      } else if (!seen.has(dep.root)) {
-        seen.add(dep.root);
-        scopes.push({ dir: dep.root, dependencies: [] });
-      }
+      const depTable = dependenciesFromToml(depText);
+      if (depTable === null) continue;
+      visit(dep.root, depTable);
       visiting.delete(dep.root);
     }
   };

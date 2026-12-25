@@ -84,6 +84,9 @@ describe("module law edges: the CLI host's resolution", { skip: loadSkip }, () =
       const app = join(dir, "app");
       mkdirSync(join(app, "src"), { recursive: true });
       mkdirSync(join(app, "packages", "geom"), { recursive: true }); // exists, carries nothing
+      // The route law's entry gate needs the manifest: rho.toml with no
+      // sources under its root is the empty-package shape this leg pins.
+      writeFileSync(join(app, "packages", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(
         join(app, "rho.toml"),
         '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "packages/geom"\n',
@@ -116,7 +119,9 @@ describe("module law edges: the CLI host's resolution", { skip: loadSkip }, () =
         if (existsSync(join(dep, "dist", file))) copyFileSync(join(dep, "dist", file), join(app, "packages", "geom", file));
       }
       // Sources ship too, at the package root the convention reads (the
-      // package is BOTH, and source stays the default).
+      // package is BOTH, and source stays the default) -- and the rho.toml
+      // that opts the package into rho source consumption names that root.
+      writeFileSync(join(app, "packages", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(app, "packages", "geom", "lib.rho"), "pub fn twice(n: i32) -> i32 {\n  n * 3\n}\n");
       writeFileSync(
         join(app, "rho.toml"),

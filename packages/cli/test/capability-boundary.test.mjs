@@ -81,11 +81,16 @@ function put(dir, relPath, text) {
  * Copy the official std tree into the project's vendored route directory,
  * rewriting the units' internal `import "std/…"` spellings to the new
  * route. Nothing else changes: the copied units are the official sources
- * under another route, which is exactly the parity claim.
+ * under another route, which is exactly the parity claim. The vendored
+ * tree carries a rho.toml of its own (`source = "."` — the copy sits flat
+ * at the package root): only a rho.toml opts a package into rho source
+ * consumption, so a dependency route needs one, exactly as the official
+ * package ships one.
  */
 function vendorStd(projectDir, route) {
   const out = join(projectDir, "vendor", route);
   mkdirSync(out, { recursive: true });
+  put(out, "rho.toml", `[package]\nname = "${route}"\nversion = "0.1.0"\nsource = "."\n`);
   for (const entry of readdirSync(REPO_STD)) {
     const src = join(REPO_STD, entry);
     if (statSync(src).isDirectory()) {
@@ -110,7 +115,7 @@ function vendorStd(projectDir, route) {
   writeFileSync(join(out, "lint-keeps.toml"), unitKeeps);
   const rewrite = (file) => {
     const text = readFileSync(file, "utf8");
-    // The package-internal spellings become the manifest-less dependency's
+    // The package-internal spellings become the vendored package's
     // own sibling law (`import "text";` beside the unit — the same shape
     // the official libraries spell their internal imports with); the
     // driver's route-qualified imports ride the manifest mapping.
@@ -270,14 +275,31 @@ describe("the capability boundary: no name, route or filename grants anything", 
 
   it("a seam unit compiles alone: the reserved module answers a manifest-less compile", async () => {
     await inScratch(async (dir) => {
-      vendorStd(dir, "mylibs");
       // The unit compiles ALONE — as the module it ships as (the lint
       // command's synthetic-root shape), no manifest above it: its own
       // sibling imports resolve beside it, and `core/raw` answers from the
-      // compiler itself. The style keeps ride the copied tree's keep file,
-      // so the exit status is the compile's verdict.
-      const unit = join(dir, "vendor", "mylibs", "stream.rho");
-      const check = rhoIn(dir, "lint", unit);
+      // compiler itself. The single-file shape is what this leg pins, so
+      // the seam's file closure (stream -> io -> bytesio) is copied to a
+      // bare directory — the vendored tree keeps its rho.toml (every
+      // dependency route needs one), and a lint above the vendored copy
+      // would compile the unit as that project's module instead.
+      const alone = join(dir, "alone");
+      mkdirSync(alone, { recursive: true });
+      for (const unit of ["stream.rho", "io.rho", "bytesio.rho"]) {
+        cpSync(join(REPO_STD, unit), join(alone, unit));
+      }
+      // The style keeps ride the canonical package's keep home: the copied
+      // units' own deliberate findings, with the src/ prefix stripped off
+      // each path (the alone dir's units sit flat beside the keep file) and
+      // the drivers' tables dropped (their tests/ paths name nothing here),
+      // so the exit status stays the compile's verdict.
+      const unitKeeps = readFileSync(REPO_STD_KEEPS, "utf8")
+        .replaceAll('path = "src/', 'path = "')
+        .split(/(?=\[keep\.)/)
+        .filter((chunk) => !chunk.includes('path = "tests/'))
+        .join("");
+      writeFileSync(join(alone, "lint-keeps.toml"), unitKeeps);
+      const check = rhoIn(dir, "lint", join(alone, "stream.rho"));
       assert.equal(
         check.status,
         0,
@@ -477,8 +499,12 @@ describe("the capability boundary: no name, route or filename grants anything", 
 
   it("W0208 runs only under --std-profile: absent without the flag, present with it", async () => {
     await inScratch(async (dir) => {
-      put(dir, "rho.toml", MANIFEST);
-      vendorStd(dir, "mylibs");
+      // A minimal vendored rho source package: the profile selection is the
+      // flag's, not the tree's, so the law pins on one unit. (The full std
+      // tree rides the parity legs above; linting a full copy here would
+      // couple this leg to the general style lints' verdict on those
+      // sources, which are not this leg's subject.)
+      put(dir, "vendor/mylibs/rho.toml", '[package]\nname = "mylibs"\nversion = "0.1.0"\nsource = "."\n');
       // A profiled unit that documents no example: the module-example law's
       // finding, named at the unit.
       put(
