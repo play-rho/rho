@@ -28,9 +28,18 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * `allocEnum` answer boxes per Result, and the cell read is a direct
  * indexed load, so no array copy can hide on the accessor path; the
  * answer-free reads (`rank`/`len`/`dim`) and the equality walk contain no
- * allocation of any kind. The copy-taking operations (`from`, `zeros`,
- * `filled`, `reshape`, `flatten`, `toArray`, `clone`, `shape`) are the
- * documented passes — deliberately not pinned here; the suites hold their
+ * allocation of any kind. The slice-b no-temporary family rides the same
+ * walker: every checked `*Into` form and `mulAddInto` contains zero real
+ * allocations at all four widths (its enumerations are only the answer
+ * boxes its return paths spell, the language's own Result layout — the
+ * delegated kernels allocate their boxes in their own bodies), and
+ * `scaleInPlace` — infallible, unit — contains no allocation of any
+ * kind. The fused `mulAddCore` and the shape gates contain no allocation
+ * a hidden copy could hide in. The copy-taking operations (`from`,
+ * `zeros`, `filled`, `reshape`, `flatten`, `toArray`, `clone`, `shape`,
+ * and the allocating elementwise conveniences: `add` and its scalar
+ * forms, `map`/`zipMap`, the six mask comparisons) are the documented
+ * passes — deliberately not pinned here; the suites hold their
  * independence and their costs to the docs' words.
  */
 
@@ -177,6 +186,115 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       "  let wv = w.get([0]);",
       "  let wd = w.dim(0);",
       '  println("${w} ${wv.unwrapOr(0)} ${wd.unwrapOr(0)}");',
+      "",
+      "  let mut oa = match dense.zeros([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ia = match dense.filled([2, 2], 2.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ib = match dense.filled([2, 2], 3.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ic = match dense.filled([2, 2], 1.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  dense.addInto(oa, ia, ib);",
+      "  dense.subInto(oa, ia, ib);",
+      "  dense.mulInto(oa, ia, ib);",
+      "  dense.divInto(oa, ia, ib);",
+      "  dense.mulAddInto(oa, ia, ib, ic);",
+      "  dense.addScalarInto(oa, ia, 1.0);",
+      "  dense.subScalarInto(oa, ia, 1.0);",
+      "  dense.mulScalarInto(oa, ia, 2.0);",
+      "  dense.divScalarInto(oa, ia, 2.0);",
+      "  dense.scaleInPlace(ia, 2.0);",
+      "",
+      "  let of = match densef32.zeros([2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let iff = match densef32.filled([2], 2.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let jf = match densef32.filled([2], 3.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let kf = match densef32.filled([2], 1.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densef32.addInto(of, iff, jf);",
+      "  densef32.subInto(of, iff, jf);",
+      "  densef32.mulInto(of, iff, jf);",
+      "  densef32.divInto(of, iff, jf);",
+      "  densef32.mulAddInto(of, iff, jf, kf);",
+      "  densef32.addScalarInto(of, iff, 1.0);",
+      "  densef32.subScalarInto(of, iff, 1.0);",
+      "  densef32.mulScalarInto(of, iff, 2.0);",
+      "  densef32.divScalarInto(of, iff, 2.0);",
+      "  densef32.scaleInPlace(iff, 2.0);",
+      "",
+      "  let oi = match densei32.zeros([2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ii = match densei32.filled([2], 2) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ji = match densei32.filled([2], 3) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let ki = match densei32.filled([2], 1) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densei32.addInto(oi, ii, ji);",
+      "  densei32.subInto(oi, ii, ji);",
+      "  densei32.mulInto(oi, ii, ji);",
+      "  densei32.divInto(oi, ii, ji);",
+      "  densei32.mulAddInto(oi, ii, ji, ki);",
+      "  densei32.addScalarInto(oi, ii, 1);",
+      "  densei32.subScalarInto(oi, ii, 1);",
+      "  densei32.mulScalarInto(oi, ii, 2);",
+      "  densei32.divScalarInto(oi, ii, 2);",
+      "  densei32.scaleInPlace(ii, 2);",
+      "",
+      "  let ow = match densei64.zeros([2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let iw = match densei64.filled([2], 2) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let jw = match densei64.filled([2], 3) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let kw = match densei64.filled([2], 1) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densei64.addInto(ow, iw, jw);",
+      "  densei64.subInto(ow, iw, jw);",
+      "  densei64.mulInto(ow, iw, jw);",
+      "  densei64.divInto(ow, iw, jw);",
+      "  densei64.mulAddInto(ow, iw, jw, kw);",
+      "  densei64.addScalarInto(ow, iw, 1);",
+      "  densei64.subScalarInto(ow, iw, 1);",
+      "  densei64.mulScalarInto(ow, iw, 2);",
+      "  densei64.divScalarInto(ow, iw, 2);",
+      "  densei64.scaleInPlace(iw, 2);",
+      '  println("${oa} ${of} ${oi} ${ow}");',
       "  0",
       "}",
       "",
@@ -230,6 +348,62 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         0,
         `${unit}.flatOf makes a real allocation — the validator allocates`,
       );
+    }
+
+    // The slice-b no-temporary family: every Into form and scaleInPlace
+    // contains ZERO real allocations at every width — the writes land in
+    // the caller's array, and any hidden copy (a cells clone, a shape
+    // clone, a grown buffer) would be a real allocation. The enumerations
+    // are answer boxes only: the form's own gate refusals and Ok, plus —
+    // on the delegated widths — the folded kernels call's own Result
+    // layout, which the inliner merges into the caller's body; eight
+    // admits every measured shape while a stray ninth box still trips it.
+    const intoFamily = [
+      "addInto",
+      "subInto",
+      "mulInto",
+      "divInto",
+      "mulAddInto",
+      "scaleInPlace",
+      "addScalarInto",
+      "subScalarInto",
+      "mulScalarInto",
+      "divScalarInto",
+    ];
+    for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
+      for (const method of intoFamily) {
+        const { real, enums } = allocsIn(ir, (name) => name === `${unit}.${method}`);
+        assert.equal(
+          real,
+          0,
+          `${unit}.${method} makes a real allocation — a temporary hid on the no-temporary path`,
+        );
+        assert.ok(
+          enums <= 8,
+          `${unit}.${method} allocates beyond its answer boxes (${enums} enum allocations)`,
+        );
+      }
+      // The fused core and the boolean shape walk: no allocation of any
+      // kind — the fused pass reads then writes, the walk compares, and
+      // neither delegates anything the inliner could fold in.
+      for (const helper of ["sameShape", "mulAddCore"]) {
+        const { real, enums } = allocsIn(ir, (name) => name === `${unit}.${helper}`);
+        assert.equal(
+          real + enums,
+          0,
+          `${unit}.${helper} allocates (${real} real, ${enums} enum) — the core allocates`,
+        );
+      }
+      // The integer widths' divisor pre-pass: its Option answer is enum
+      // boxes alone, no real allocation a divisor re-copy could hide in.
+      if (unit === "densei32" || unit === "densei64") {
+        const { real } = allocsIn(ir, (name) => name === `${unit}.firstZeroDivisor`);
+        assert.equal(
+          real,
+          0,
+          `${unit}.firstZeroDivisor makes a real allocation — the pre-pass allocates`,
+        );
+      }
     }
   });
 });
