@@ -2,9 +2,10 @@
 /// `Array[i32]`, written in rho; `kernels/vector`'s integer twin.
 ///
 /// Plain scalar loops only, exactly as the f64 unit states: the compiler's
-/// vectorizer owns any widening, and integer and lane-exact operations are
-/// bit-identical under every build, engine and vectorizer — an integer op
-/// has no reassociation question at all. The shape law is the f64 unit's:
+/// vectorizer owns any widening, and integer operations are bit-identical
+/// under every build, engine and vectorizer — an integer op has no
+/// reassociation question at all, and each element's answer is one
+/// element's computation. The shape law is the f64 unit's:
 /// allocation-free `*Into` cores, allocating one-call wrappers, an output
 /// may be longer than needed (extras keep their values) but never shorter,
 /// and the output may be the same array as any input (same-index reads

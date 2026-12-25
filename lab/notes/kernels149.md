@@ -1,6 +1,6 @@
 # kernels149 — the @rho-libs/kernels A/B record
 
-Item 149's package: the numeric kernels (fill/copy, map/zipMap, scale/axpy,
+The package: the numeric kernels (fill/copy, map/zipMap, scale/axpy,
 elementwise add/sub/mul/div with scalar forms, exact reductions, dot,
 row-major gemm) as plain scalar loops the compiler's element-wise vectorizer
 is free to widen. This note is the measured reading beside
@@ -89,9 +89,9 @@ Three findings, in the order a reader needs them:
 ## The dependency, stated
 
 The accelerated arm's numbers are the vectorizer's, and the vectorizer is
-item 148's moving edge: a wider recognizer (guarded prefixes, strided
-offsets, two-lane reductions) or a leaner emitted window moves these ratios
-with no change to this package or this harness. The drivers and sizes are
+the vectorization lane's moving edge: a wider recognizer (guarded prefixes,
+strided offsets, two-lane reductions) or a leaner emitted window moves these
+ratios with no change to this package or this harness. The drivers and sizes are
 pinned in `lab/kernels149-ab.mjs` so a re-run after vec148 lands re-takes
 the same record rather than a new one.
 

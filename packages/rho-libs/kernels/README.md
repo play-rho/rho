@@ -21,8 +21,8 @@ under every build, every engine and every vectorizer.
 
 Per operation the contract is:
 
-- **Deterministic order, documented.** Integer and lane-exact operations are
-  bit-identical under any build. Float reductions and dot accumulate strictly
+- **Deterministic order, documented.** Integer operations are bit-identical
+  under any build. Float reductions and dot accumulate strictly
   left to right (element 0, element 1, …, one multiply then one add per
   element where the formula says so); gemm accumulates each output cell over
   `k` ascending. `+Inf`/`-Inf`/`-0.0` and the float `.min()`/`.max()` NaN law
