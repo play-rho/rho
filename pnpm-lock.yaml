@@ -257,6 +257,9 @@ importers:
       '@play-rho/std':
         specifier: workspace:^
         version: link:../../std
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
 
   packages/rho-libs/web:
     dependencies:

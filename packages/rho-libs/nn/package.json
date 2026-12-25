@@ -23,7 +23,8 @@
   "type": "module",
   "sideEffects": false,
   "dependencies": {
-    "@play-rho/std": "workspace:^"
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/kernels": "workspace:^"
   },
   "scripts": {
     "prepublishOnly": "pnpm -w test"

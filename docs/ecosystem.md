@@ -60,8 +60,9 @@ Rho source libraries a program installs when it needs them; each carries its
 (the same package shape as std), and the CLI ships none of them — a program
 that imports one declares the dependency and installs it like any package.
 The catalog (`tools/package-catalog.mjs`) is the dependency table in data
-form; every package declares std in its manifest, and `graphics` alone adds
-a sibling dependency (`binary`).
+form; every package declares std in its manifest, `graphics` adds a sibling
+dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
+(`kernels`).
 
 | Package | Goal | Depends on | Units |
 | --- | --- | --- | --- |
@@ -77,7 +78,7 @@ a sibling dependency (`binary`).
 | `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_midi` (the recorded device session, the SMF reader/writer beside it), `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `midi`, `webgl`, `webcodecs`, `webgpu` |
 | `@rho-libs/kernels` | The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — plain scalar loops the compiler's vectorizer widens, allocation-free `*Into` cores, typed shape errors. | std | `vector`, `vectorf32`, `intvector`, `gemm` |
 | `@rho-libs/ndarray` | The dense row-major ndarray over f64/f32/i32/i64: shape-checked construction from flat arrays, bounds-checked `get`/`set` with the one typed shape error, contiguous `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display — the f64/f32/i32 copies ride the kernels package's widened `copyInto`, the i64 copy an ordinary loop. | std, kernels | `dense`, `densef32`, `densei32`, `densei64` |
-| `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std | `nn` |
+| `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std, kernels | `nn` |
 
 `tools/packages.test.mjs` holds both tables against the disk set-equality
 both ways — a unit moved, added or removed without its catalog row (or this
