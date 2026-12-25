@@ -295,7 +295,7 @@
             family — never a reassociation), and the exact-order reductions
             (<code>total += a[i]</code> and its <code>-=</code>/<code>*=</code>/min/max spellings,
             the lanes chained onto the accumulator in the scalar order, so every accumulation is
-            bit-identical to the scalar loop). The laws the rewrite keeps: a widening that would
+            bit-identical to the scalar loop). The guarantees the rewrite keeps: a widening that would
             trap earlier, change overflow behavior, drop an element's ownership (an
             <code>Array[string]</code> copy stays scalar) or reorder observable effects refuses;
             integer division and remainder stay scalar (no per-lane trap parity); a build without
