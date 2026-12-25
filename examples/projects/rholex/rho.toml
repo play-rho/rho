@@ -1,0 +1,17 @@
+[package]
+name = "rholex"
+version = "0.1.0"
+
+# The rholex showcase: a tokenizer for the rho language itself, written in
+# rho. rho source on stdin becomes one JSON object per token on stdout
+# ({"col":C,"kind":"K","lexeme":"...","line":L}, in order, Eof last); the
+# token set mirrors the compiler's lexer, diagnostics go to stderr and
+# make the exit status nonzero, and the scan always runs to Eof.
+# src/srcin.rho reads stdin to end of input with blank lines preserved;
+# src/rholex.rho is the lexer, src/main.rho the entry.
+# src/rholex.test.rho is the in-rho fixture suite; the corpus-law harness
+# (every .rho file in the repository tokenizes clean, spans agree with the
+# source, the stream is a fixed point) lives in tools/rholex.test.mjs.
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

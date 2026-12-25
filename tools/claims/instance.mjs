@@ -794,7 +794,7 @@ fn main() -> i32 {
 `, "-0.00\n0.00\n-1.50\n-1.50\n-1\n0\n0.00\n0.00\n1234.57\n1000000000000000000000.00\n3\n0.500000000000000000000000000\nnan\ninf\n-inf\n", 0],
 
   // std/text 1.5's signature law, end to end: the ASCII predicates take
-  // `char`, and the byte-scanner shape std/json and demo/tools/rholex use
+  // `char`, and the byte-scanner shape std/json and the rholex project use
   // converts each peeked byte at the interpretation point with
   // `c as byte as char` — the Latin-1 ride that puts every byte 0..=255
   // on its own code point and lands EOF (-1) on U+00FF. The probe walks

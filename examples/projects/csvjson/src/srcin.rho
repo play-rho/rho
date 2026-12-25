@@ -1,0 +1,78 @@
+// srcin — stdin reading and source-text bookkeeping for this project.
+//
+// The reader works the same way every stdin tool reads: readLine to end
+// of input with blank lines preserved, then one byte image built from
+// those lines (LF after every line) that csv.parse scans, plus the
+// per-line strings and character snapshots the printers slice ranges
+// out of. Nothing here owns an escaping rule or a document writer —
+// output goes through the csv package's own serializer (csv.writeJson),
+// whose bytes are what the fixtures pin. The byte image itself is each
+// line's UTF-8 bytes (string's intoBytes), one line at a time.
+//
+// Printing is the callers' business; when a caller needs a document as
+// a string it converts the serializer's Bytes with string.fromBytes.
+
+// Read stdin to end of input as lines, blank lines preserved as "".
+//
+// The readLine builtin answers the line protocol: Some("") is a blank
+// line, None is exactly end of input — the two the old string protocol
+// could not tell apart. The loop pushes every Some line (blank ones
+// included) and stops at the first None; a blank run never truncates,
+// and trailing blank lines ride along like any other line (they carry
+// no tokens or records, and the parsers skip them).
+pub fn readAllLines() -> Array[string] {
+  let mut lines: Array[string] = Array.new();
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Some(l) => l,
+      None => {
+        done = true;
+        ""
+      },
+    };
+    if done == false {
+      lines.push(line);
+    }
+  }
+  lines
+}
+
+// The whole input: the byte image the std parsers scan, and the lines
+// it was built from so lexemes and ranges can be printed back out as
+// strings. lineChars holds each line's characters as a snapshot array
+// taken once at build time — per-character printing indexes it at O(1).
+pub struct SrcText {
+  src: Bytes,
+  lines: Array[string],
+  lineChars: Array[Array[char]],
+  lineBytes: Array[i32],
+  lineStarts: Array[i32],
+}
+
+// Build the SrcText from the lines readLine produced: the byte image
+// with LF after every line, plus the per-line byte lengths and offsets
+// the printers slice ranges with. A source whose last line has no
+// newline gains one, which no token or record depends on.
+pub fn buildSrc(lines: Array[string]) -> SrcText {
+  let mut src = Bytes.new();
+  let mut lcs: Array[Array[char]] = Array.new();
+  let mut lbs: Array[i32] = Array.new();
+  let mut lss: Array[i32] = Array.new();
+  for line in lines {
+    lss.push(src.len());
+    lcs.push(line.chars());
+    // The line's UTF-8 bytes in one call (intoBytes is the same encoding
+    // text.utf8Push spelled per character); its length is the line's
+    // byte count for the offset table.
+    let bytes = line.intoBytes();
+    lbs.push(bytes.len());
+    for b in bytes {
+      src.push(b);
+    }
+    src.push(0x0A);
+  }
+  // `src` and `lines` pun their same-named bindings; the three snapshot
+  // arrays spell their fields out.
+  SrcText { src, lines, lineChars: lcs, lineBytes: lbs, lineStarts: lss }
+}

@@ -112,9 +112,10 @@ probes/*.stdout         each probe's byte-exact CLI answer, captured from `rho r
 ```
 
 The std layer is not a copy. At first request the main process reads the
-repository's own trees live — `std/` for the toolchain's units (the
-`std/tests/` drivers excluded) and `packages/rho-libs/` for the @rho-libs
-packages — and serves them as one `rho-demo://app/std-layer.json` document
+repository's own trees live — `packages/std/src` for the toolchain's units
+(the std tree's own `tests/` drivers excluded) and `packages/rho-libs/` for
+the @rho-libs packages — and serves them as one
+`rho-demo://app/std-layer.json` document
 over the same origin, each source keyed by the display path the compiler's
 candidate law spells (`std/<stem>.rho`, a directory unit's
 `std/<dir>/mod.rho`, an @rho-libs unit's `<pkg>/<module>/...`). The

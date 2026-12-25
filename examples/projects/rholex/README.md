@@ -1,12 +1,13 @@
 # rholex — a tokenizer for rho, written in rho
 
-`demo/tools/rholex` is a complete lexer for the rho language implemented in rho
-itself: the same keyword set, numeric literal rules (hex and binary
-prefixes, `_` separators, maximal munch at suffix boundaries), the
-maximal-munch operator table, string interpolation with nested strings,
-character literals and comments inside `${...}`, nested block comments,
-and the same recovery behavior as the compiler's own lexer. It reads a
-.rho source on stdin and writes one JSON object per token on stdout:
+`examples/projects/rholex` is a complete lexer for the rho language
+implemented in rho itself: the same keyword set, numeric literal rules
+(hex and binary prefixes, `_` separators, maximal munch at suffix
+boundaries), the maximal-munch operator table, string interpolation
+with nested strings, character literals and comments inside `${...}`,
+nested block comments, and the same recovery behavior as the compiler's
+own lexer. It reads a .rho source on stdin and writes one JSON object
+per token on stdout:
 
 ```
 {"col":C,"kind":"K","lexeme":"...","line":L}
@@ -19,8 +20,8 @@ complete map of the source — this is the shape the formatter needs.
 ## Run it
 
 ```sh
-rho run demo/tools/rholex/main.rho < file.rho
-rho test demo/tools            # the fixtures in demo/tools/rholex/rholex.test.rho
+rho run examples/projects/rholex < file.rho
+rho test examples/projects/rholex   # the fixtures in src/rholex.test.rho
 ```
 
 Both need only the `rho` command, run from this repository's root: the
@@ -37,7 +38,7 @@ diagnostic was raised; diagnostics also go to stderr as
 A real transcript, on a small source:
 
 ```text
-$ rho run demo/tools/rholex/main.rho < t1.rho
+$ rho run examples/projects/rholex < t1.rho
 {"col":1,"kind":"Fn","lexeme":"fn","line":1}
 {"col":4,"kind":"Ident","lexeme":"main","line":1}
 {"col":8,"kind":"LParen","lexeme":"(","line":1}
@@ -54,7 +55,7 @@ On malformed input the tool still streams the whole source map, to the
 end, with positioned diagnostics on stderr and exit status 1:
 
 ```text
-$ rho run demo/tools/rholex/main.rho < t2.rho
+$ rho run examples/projects/rholex < t2.rho
 rholex: 1:9: unterminated string literal
 rholex: 2:9: unknown numeric literal suffix 'q'
 {"col":1,"kind":"Let","lexeme":"let","line":1}
@@ -90,27 +91,23 @@ $ echo $?
   and each token reports its first diagnostic. One diagnostic per token
   (the compiler reports several); stderr output is capped at 20 notes
   plus a `too many diagnostics; stopped reporting` note.
-- **Blank lines.** rho 0.1's `readLine` returns `""` for a blank line
-  AND for end of input, so the two are indistinguishable at the call.
-  The reader (`srcin.readAllLines` in `demo/tools/shared/srcin.rho`, shared
-  by the demo tools) disambiguates by look-ahead: empty results count
-  up while a non-empty line proves they were blank lines; at true end
-  of input the empties never stop, so the count is bounded at 64 and
-  the read ends. Trailing blank lines are dropped (they carry no
-  tokens); a mid-file blank run longer than 63 lines would truncate
-  there — no real source does that.
+- **Blank lines.** `readLine` answers the line protocol: `Some("")` is
+  a blank line, `None` is exactly end of input — the two a stdin tool
+  must tell apart. The reader (`src/srcin.rho`) pushes every `Some`
+  line, blank ones included, and stops at the first `None`, so blank
+  lines keep their line numbers and a blank run never truncates.
 
 ## How it is tested
 
-- `demo/tools/rholex/rholex.test.rho` — in-rho fixtures: exact token kinds and
+- `src/rholex.test.rho` — in-rho fixtures: exact token kinds and
   spans for keywords, every numeric literal shape, strings with nested
   interpolation, multi-line block comments, and the recovery forms; the
   JSON escaper is validated by reparsing with the real JSON library
   (`json.parse`), and the output format round-trips byte-exactly
   through `serialize(parse(...))`.
 - `tools/rholex.test.mjs` — the corpus law: every `.rho` file in the
-  repo (the examples tree and the demo tree, recursively) tokenizes
-  with zero diagnostics; every line is valid JSON with the
+  repo (the examples tree, the demo tree and showcase/, recursively)
+  tokenizes with zero diagnostics; every line is valid JSON with the
   exact four-key schema; spans are monotonic and non-overlapping; every
   lexeme equals the file's own UTF-8 bytes at its span (Node's decoder,
   an independent cross-check); and a whitespace-normalized
@@ -122,7 +119,7 @@ $ echo $?
 
 ## Measurements (from `tools/rholex.test.mjs`, machine-dependent)
 
-- compile `demo/tools/rholex/main.rho`: ~15 ms, wasm ~48 KB.
+- compile `examples/projects/rholex`: ~15 ms, wasm ~48 KB.
 - ~1.9 MB synthetic source (~250,000 tokens, blank lines included):
   ~0.5 s in-process (Node engine), ~2.3 s wall through
   `rho run --wasmtime` including CLI and engine startup — a few MB/s
@@ -131,26 +128,25 @@ $ echo $?
   of JSONL — one recovered Error token per byte — in ~2 s through the
   CLI (linear; see the notes below).
 
-## Why the code looks the way it does (dogfooding notes)
+## Why the code looks the way it does
 
-- **The input is carried twice: as bytes and as lines.** The shared
-  reader (`demo/tools/shared/srcin.rho`) keeps the `string`s `readLine`
-  produced, rebuilds one byte image for the byte-wise scanner with each
-  line's `intoBytes()`, and takes per-line `chars()` snapshots for
-  slicing lexemes back out. Token lines are
-  printed through the value's own `serialize` — the escape law IS the std
-  serializer's, lexeme bytes included — and the tests hold the output
-  to that law by reparsing it with real JSON parsers.
+- **The input is carried twice: as bytes and as lines.** The reader
+  (`src/srcin.rho`) keeps the `string`s `readLine` produced, rebuilds
+  one byte image for the byte-wise scanner with each line's
+  `intoBytes()`, and takes per-line `chars()` snapshots for slicing
+  lexemes back out. Token lines are printed through the value's own
+  `serialize` — the escape law IS the std serializer's, lexeme bytes
+  included — and the tests hold the output to that law by reparsing it
+  with real JSON parsers.
 - **`str_char_at(i)` walks the string from byte 0 on every call** (and
   allocates an `Option` per call), so per-character work over a long
   line is quadratic if built on it. The first draft of this lexer was;
   the fix is `chars()` snapshots taken once per line
-  (`srcin.SrcText.lineChars`) indexed at O(1) — the fix lives in
-  srcin, so every demo tool gets it. A 400,000-character line went
-  from minutes to milliseconds.
-- **`readLine`'s EOF protocol** (blank line vs end of input) is the
+  (`srcin.SrcText.lineChars`) indexed at O(1). A 400,000-character
+  line went from minutes to milliseconds.
+- **`readLine`'s line protocol** (blank line vs end of input) is the
   sharpest edge in the platform for stdin tools; see the law above and
-  the shared reader's documentation.
+  the reader's documentation.
 - **Enums cannot be compared with `==`**, so kind checks go through
   `match`; and a `let` always needs an initializer, so scanner branches
   assign over a pre-declared value.

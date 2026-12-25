@@ -22,7 +22,7 @@
  * `stdScopes()` registers the repo's whole dependency table exactly the way
  * the CLI's `singleFileScopes` does — the builtin std over the repo's std/
  * tree plus every @rho-libs package over its own root — so a test compiling
- * `demo/tools/x/main.rho` resolves `import "std/csv";` and
+ * `examples/projects/csvjson/src/main.rho` resolves `import "std/json";` and
  * `import "csv/csv";` alike without spelling the relative climb the tree
  * retired. The resolver pulls only the modules the program actually
  * imports, so the wide table is the honest spelling of "the repo's packages".

@@ -1,6 +1,6 @@
 // title: rholex fixtures — kinds, spans, literals, recovery, JSON shape
 //
-// Fixture suite for the rho-in-rho tokenizer. `rho test demo/tools` and
+// Fixture suite for the rho-in-rho tokenizer. `rho test examples/projects/rholex` and
 // `pnpm test` (through tools/rholex.test.mjs) run it. Each section renders
 // its token lines, asserts the exact text it must produce with a std/test
 // check — the expectation lives in code, never in a comment — and prints
@@ -9,8 +9,8 @@
 // tool's output format parses back through the real JSON library and
 // round-trips byte-exactly.
 
-import "../shared/srcin";
 import "rholex";
+import "srcin";
 import "std/json";
 import "std/test";
 import "std/text";
@@ -24,8 +24,8 @@ import "std/text";
 // serializer's output.
 fn jsonEscapeStr(s: string) -> string {
   match string.fromBytes(json.Json.Str(s.intoBytes()).serialize()) {
-    Option.Some(full) => full.substring(1, full.chars().len() - 1),
-    Option.None => "",
+    Some(full) => full.substring(1, full.chars().len() - 1),
+    None => "",
   }
 }
 
@@ -143,7 +143,7 @@ fn main() -> i32 {
   let esc = jsonEscapeStr(nasty);
   let r = json.parse(("\"" + esc + "\"").intoBytes());
   let mut escOk = false;
-  if let Result.Ok(v) = r {
+  if let Ok(v) = r {
     let want: json.Json = json.Json.Str(nasty.intoBytes());
     escOk = v.equal(want);
   }
@@ -162,7 +162,7 @@ fn main() -> i32 {
   let l1 = "{\"col\":${st.tok.col},\"kind\":\"${rholex.kindName(st.tok.kind)}\",\"lexeme\":\"${jsonEscapeStr(text)}\",\"line\":${st.tok.line}}";
   let rt = json.parse(l1.intoBytes());
   let mut rtOk = false;
-  if let Result.Ok(v) = rt {
+  if let Ok(v) = rt {
     let back = v.serialize();
     rtOk = json.bytesEqual(back, l1.intoBytes());
   }

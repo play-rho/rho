@@ -1,6 +1,6 @@
 /// csv — an RFC 4180-shaped CSV parser and writers, written in rho.
 ///
-/// GRAMMAR (the law demo/tools/csvjson pinned, promoted unchanged). Records end
+/// GRAMMAR (the law examples/projects/csvjson's fixtures pin). Records end
 /// at LF; fields end at a comma; a field may be quoted with `"`, and a
 /// quoted field may contain commas, newlines and `""` (an escaped quote).
 /// Whitespace is data, everywhere. A UTF-8 BOM at the very start is
