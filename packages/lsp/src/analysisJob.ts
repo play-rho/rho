@@ -37,6 +37,7 @@ import {
   type LspDiagnostic,
   type ProjectTables,
 } from "./analysis/index.js";
+import type { BlockExpr, Module, Span } from "./analysis/compiler-types.js";
 
 /** The compiler entry points the single-file analysis needs. */
 const COMPILER: AnalysisCompiler = { tokenize, check, parse, scanComments };
@@ -327,7 +328,7 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       status: "ok",
       published,
       importedGroups,
-      state: finalState,
+      state: pruneStateForQueries(finalState, spec.rootText.length),
       projectCheckThrew,
     };
   } catch (err) {
@@ -412,6 +413,204 @@ export function slimCheckResultForQueries(check: CheckResult): CheckResult {
   const slim: Record<string, unknown> = { ...check };
   for (const field of QUERY_UNREAD_CHECK_FIELDS) delete slim[field];
   return slim as unknown as CheckResult;
+}
+
+// ---------------------------------------------------------------------------
+// The query-surface prune, round two: imported bodies and foreign table
+// entries leave the retained state.
+// ---------------------------------------------------------------------------
+
+/**
+ * The check-result fields the prune never rebuilds. Two families live here:
+ * the name-keyed tables (`functions`, `fnDecls`, `consts`, `overloads` and
+ * the four default-impl sets) hold the header-shaped records the signature,
+ * hover, completion and go-to-definition surfaces render from — their keys
+ * are strings, so the span law cannot select within them and nothing in
+ * them is dead weight; and the fields below the tables (`module`, `ctx`,
+ * `flow`, `diagnostics`) are either the graph itself, the one context the
+ * queries share, or too small to be worth a walk. Everything else the slim
+ * result carries whose keys (or elements) are AST nodes gets the foreign
+ * cut.
+ */
+const PRUNE_KEEP_CHECK_FIELDS: ReadonlySet<string> = new Set([
+  "ok",
+  "diagnostics",
+  "module",
+  "ctx",
+  "flow",
+  "functions",
+  "fnDecls",
+  "consts",
+  "overloads",
+  "showDefaults",
+  "eqDefaults",
+  "cmpDefaults",
+  "cloneDefaults",
+]);
+
+/**
+ * True when `span` sits past the root text's end — the composite-span law's
+ * exact foreign test. The project loader clones every imported unit into the
+ * run at a base of (previous base + that unit's text length + 1), so the
+ * first import's nodes start one past the root text's end and every later
+ * unit's start further; root-file nodes always carry spans inside the root
+ * text. A span starting at or past `rootTextLength` is therefore an imported
+ * node, deterministically, for every node of every merged program.
+ */
+function isForeignSpan(span: Span | undefined, rootTextLength: number): boolean {
+  return span !== undefined && span.start >= rootTextLength;
+}
+
+/**
+ * True when `key` is an AST node carrying a foreign span — the generic test
+ * that separates the node-keyed tables from every other field a check
+ * result carries. A non-node key (a string, a number) has no span and never
+ * selects as foreign, so the walk is safe over any field it meets.
+ */
+function isForeignTableKey(key: unknown, rootTextLength: number): boolean {
+  const span = (key as { span?: Span } | null | undefined)?.span;
+  return isForeignSpan(span, rootTextLength);
+}
+
+/**
+ * One imported declaration's body, replaced by the empty block that keeps
+ * its span. The cut is what the queries' license buys: every body read in
+ * the analysis modules is offset-gated by the composite-span law (a
+ * cursor-anchored walk descends only when the cursor is inside the span,
+ * and the cursor is always inside the root text), so no query ever descends
+ * into an imported body — the mass below the header is dead weight in the
+ * retained state, ~76% of it per the retention audit. The empty block (not
+ * `undefined`) keeps the AST's declared shape: a hypothetical reader sees
+ * an empty body, never a missing one. `ConstDecl.init` keeps its literal —
+ * the checker's const-initializer law caps every initializer at one scalar
+ * literal node, so there is no mass to cut and no honest empty shape to
+ * fabricate into the required field.
+ */
+function prunedBody(body: BlockExpr): BlockExpr {
+  const empty: BlockExpr = { ...body, stmts: [] };
+  delete empty.tail;
+  return empty;
+}
+
+/** The body cut over one module's top-level items: fns, trait defaults,
+ * impl and ext methods — everything the merged program carries as a body. */
+function pruneModuleBodies(module: Module, rootTextLength: number): number {
+  let cut = 0;
+  for (const item of module.items) {
+    if (item.kind === "FnDecl") {
+      if (isForeignSpan(item.span, rootTextLength)) {
+        item.body = prunedBody(item.body);
+        cut++;
+      }
+    } else if (item.kind === "TraitDecl") {
+      for (const method of item.methods) {
+        if (method.body !== undefined && isForeignSpan(method.span, rootTextLength)) {
+          method.body = prunedBody(method.body);
+          cut++;
+        }
+      }
+    } else if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
+      for (const method of item.methods) {
+        if (isForeignSpan(method.span, rootTextLength)) {
+          method.body = prunedBody(method.body);
+          cut++;
+        }
+      }
+    }
+  }
+  return cut;
+}
+
+/**
+ * The retained state cut to what the queries can observe: imported function
+ * bodies leave the merged AST (and every per-module view of it), and every
+ * node-keyed table entry whose key sits past the root text's end leaves the
+ * check result. One deterministic cut per analysis, run at the end of
+ * `runAnalysis` — after the publish assembly, before the state is stored or
+ * posted — so the document store, the analysis memo and the worker wire all
+ * ride the same pruned graph.
+ *
+ * What the cut must never touch, and why it cannot:
+ *
+ * - The parsed-module supplies (the inline server's and the worker's) hold
+ *   each imported unit's PRISTINE parse. The loader consumes a supply entry
+ *   only as a pristine object and clones it into the run (`shiftSpans` — a
+ *   structural copy per `project.ts`), and a fresh root parse is never
+ *   recorded to the supply at all, so every node this walk mutates is the
+ *   run's own object. The cut is one more downstream mutation of the class
+ *   the merge's own name rewrites already perform — no cache sees it.
+ * - The name-keyed tables stay whole (see `PRUNE_KEEP_CHECK_FIELDS`): their
+ *   values are the header-only declarations and signatures the query
+ *   surfaces render from, and `fnDecls`' values are the same header nodes
+ *   the body cut already slimmed.
+ * - The maps are REBUILT, never filtered in place: the slim result shares
+ *   its table references with the project check's own result, and the
+ *   original tables die with that local — nothing else holds them, so the
+ *   rebuild releases the foreign entries (the mass) without writing through
+ *   to any object another consumer could read.
+ *
+ * Observable answers are preserved by the same law that licenses the cut:
+ * the surfaces that render imported symbols read the kept headers, the
+ * cursor-anchored walks never match a foreign span, and the project-wide
+ * walks (references, rename, call hierarchy's reverse half) run their own
+ * fresh candidate checks, which are full unpruned graphs.
+ */
+export function pruneStateForQueries(state: AnalysisDoc, rootTextLength: number): AnalysisDoc {
+  if (rootTextLength <= 0) return state;
+  pruneModuleBodies(state.module, rootTextLength);
+  const project = state.project;
+  if (project !== undefined) {
+    // The per-module ASTs are (near-entirely) the same objects the merged
+    // module carries — the walk is idempotent, so covering both views costs
+    // one pass over already-cut items and keeps the law independent of the
+    // merge's sharing shape.
+    for (const module of project.modules) pruneModuleBodies(module.ast, rootTextLength);
+  }
+  const analysis = state.analysis as unknown as Record<string, unknown> | undefined;
+  if (analysis !== undefined) {
+    for (const field of Object.keys(analysis)) {
+      if (PRUNE_KEEP_CHECK_FIELDS.has(field)) continue;
+      const value = analysis[field];
+      if (value instanceof Map) {
+        let hasForeign = false;
+        for (const key of value.keys()) {
+          if (isForeignTableKey(key, rootTextLength)) {
+            hasForeign = true;
+            break;
+          }
+        }
+        if (hasForeign) {
+          const kept = new Map();
+          for (const [key, entry] of value) {
+            if (!isForeignTableKey(key, rootTextLength)) kept.set(key, entry);
+          }
+          analysis[field] = kept;
+        }
+      } else if (value instanceof Set) {
+        let hasForeign = false;
+        for (const entry of value) {
+          if (isForeignTableKey(entry, rootTextLength)) {
+            hasForeign = true;
+            break;
+          }
+        }
+        if (hasForeign) {
+          analysis[field] = new Set(
+            [...value].filter((entry) => !isForeignTableKey(entry, rootTextLength)),
+          );
+        }
+      } else if (Array.isArray(value)) {
+        // The span-bearing record arrays (the associated-member uses): one
+        // entry per site, the site's span the identity a references/rename
+        // answer reads — foreign sites are occurrences in imported bodies,
+        // which no cursor in the root text can reach.
+        if (value.some((entry) => isForeignTableKey(entry, rootTextLength))) {
+          analysis[field] = value.filter((entry) => !isForeignTableKey(entry, rootTextLength));
+        }
+      }
+    }
+  }
+  return state;
 }
 
 /**
