@@ -208,4 +208,82 @@ describe("the trait-visibility diagnostic and its quick fix", () => {
     const hits = published.filter((d) => d.message.includes("takes no 'pub'"));
     assert.deepEqual(hits, [], JSON.stringify(published.map((d) => d.message)));
   });
+
+  it("the fix survives a doc comment between the modifier and the member", () => {
+    // The edit deletes the modifier and one trailing space, never crossing
+    // the comment: the doc comment still documents the member in the fixed
+    // buffer, which compiles.
+    const source = [
+      "trait Greet {",
+      "  pub /// the trait's voice",
+      "  fn hi(self) -> i32;",
+      "}",
+      "",
+      "struct Cat {",
+      "  w: i32,",
+      "}",
+      "",
+      "impl Greet for Cat {",
+      "  fn hi(self) -> i32 { self.w }",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const h = createHarness();
+    h.open("file:///workspace/doc-pub.rho", source);
+    const published = h.lastDiagnostics("file:///workspace/doc-pub.rho")?.diagnostics ?? [];
+    const hit = published.find((d) => d.message.includes("a trait method takes no 'pub'"));
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.message)));
+    const actions = actionsFor(h, "file:///workspace/doc-pub.rho", hit);
+    const fix = actions.find((a) => a.title === "Remove 'pub' — trait methods inherit the trait's visibility");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const edits = fix.edit.changes["file:///workspace/doc-pub.rho"]!;
+    const fixed = applyEdits(source, edits);
+    assert.ok(fixed.includes("/// the trait's voice"), `the doc comment survived the deletion: ${fixed}`);
+    assert.ok(fixed.includes("  /// the trait's voice\n  fn hi(self) -> i32;"), fixed);
+    const rechecked = check(fixed);
+    assert.deepEqual(
+      rechecked.diagnostics.filter((d) => d.severity === "error"),
+      [],
+      JSON.stringify(rechecked.diagnostics),
+    );
+  });
+
+  it("the quick fix applies when the diagnostic sits on the file's last line", () => {
+    // The impl block closes the file and carries no trailing newline: the
+    // diagnostic and its edit reach the end-of-file boundary, where the
+    // position/offset conversions have no further line to lean on.
+    const source = [
+      "trait Greet {",
+      "  fn hi(self) -> i32;",
+      "}",
+      "",
+      "struct Cat {",
+      "  w: i32,",
+      "}",
+      "",
+      "impl Greet for Cat { pub fn hi(self) -> i32 { self.w } }",
+    ].join("\n");
+    const h = createHarness();
+    h.open("file:///workspace/last-line-pub.rho", source);
+    const published = h.lastDiagnostics("file:///workspace/last-line-pub.rho")?.diagnostics ?? [];
+    const hit = published.find((d) => d.message.includes("a trait impl's methods take no 'pub'"));
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.message)));
+    const lastLine = source.split("\n").length - 1;
+    assert.equal(hit.range.start.line, lastLine, "the diagnostic sits on the last line");
+    const actions = actionsFor(h, "file:///workspace/last-line-pub.rho", hit);
+    const fix = actions.find((a) => a.title === "Remove 'pub' — a trait impl's methods take no modifier");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const edits = fix.edit.changes["file:///workspace/last-line-pub.rho"]!;
+    const fixed = applyEdits(source, edits);
+    assert.ok(fixed.includes("impl Greet for Cat { fn hi(self) -> i32 { self.w } }"), fixed);
+    assert.ok(!fixed.includes("pub"), fixed);
+    const rechecked = check(fixed);
+    assert.deepEqual(
+      rechecked.diagnostics.filter((d) => d.severity === "error"),
+      [],
+      JSON.stringify(rechecked.diagnostics),
+    );
+  });
 });

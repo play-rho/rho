@@ -708,3 +708,87 @@ describe("the publication projection", () => {
       assert.equal(syncState(projection.json, "not json"), "drift", "an unparseable copy");
     }));
 });
+
+describe("the sync law's substitution and shape edges", () => {
+  it("the workspace range's bare operators substitute the projection's own version, both directions", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      // Each operator's substitution is pinned against the authored range it
+      // must equal: the bare operators ride the package's OWN version (the
+      // identity check already holds the versions equal), a spelled range
+      // keeps its text, and any other spelling is the author's verbatim.
+      const projectionFor = (authored) =>
+        publicationProjection({
+          name: "app",
+          version: "0.2.0",
+          description: "an ordinary rho package",
+          license: "MIT",
+          source: "src",
+          manifestDir: dir,
+          dependencies: [{ key: "words", route: "words", kind: "registry", spelling: "package", packageName: "words", version: authored }],
+        });
+      const materialized = (projection, range) =>
+        syncState(
+          projection.json,
+          JSON.stringify({
+            name: "app",
+            version: "0.2.0",
+            description: "an ordinary rho package",
+            license: "MIT",
+            files: projection.fields.files,
+            dependencies: { words: range },
+          }) + "\n",
+        );
+      const caret = projectionFor("^0.2.0");
+      const tilde = projectionFor("~0.2.0");
+      const exact = projectionFor("0.2.0");
+      assert.equal(materialized(caret, "workspace:^"), "synced", "the bare caret substitutes ^0.2.0");
+      assert.equal(materialized(tilde, "workspace:~"), "synced", "the bare tilde substitutes ~0.2.0");
+      assert.equal(materialized(exact, "workspace:*"), "synced", "the bare star substitutes the version itself");
+      assert.equal(materialized(caret, "workspace:^0.2.0"), "synced", "a spelled range keeps its text");
+      // The unsatisfiable shapes: the substitution's answer must equal the
+      // author's range, not merely be a workspace spelling.
+      assert.equal(materialized(caret, "workspace:~"), "drift", "~0.2.0 is not the authored ^0.2.0");
+      assert.equal(materialized(caret, "workspace:*"), "drift", "the bare version is not the authored ^0.2.0");
+      assert.equal(materialized(caret, "workspace:^0.3.0"), "drift", "a spelled substitute the author never wrote");
+      assert.equal(materialized(caret, "workspace:1.2.3"), "drift", "a pinned substitute the author never wrote");
+      assert.equal(materialized(caret, "workspace:"), "drift", "the empty rest substitutes to nothing");
+    }));
+
+  it("a projected field of the wrong shape is drift, whichever side carries it", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      const projection = publicationProjection({
+        name: "app",
+        version: "0.2.0",
+        description: "an ordinary rho package",
+        license: "MIT",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [{ key: "words", route: "words", kind: "registry", spelling: "package", packageName: "words", version: "^0.2.0" }],
+      });
+      const base = { name: "app", version: "0.2.0", description: "an ordinary rho package", license: "MIT" };
+      assert.equal(
+        syncState(projection.json, JSON.stringify({ ...base, files: "src" }) + "\n"),
+        "drift",
+        "the projection states a files list; a materialized string is not the ship-set",
+      );
+      assert.equal(
+        syncState(projection.json, JSON.stringify({ ...base, files: ["rho.toml", "src", "README.md"], dependencies: ["words"] }) + "\n"),
+        "drift",
+        "the dependencies field must be a table, not an array",
+      );
+      assert.equal(
+        syncState(projection.json, JSON.stringify({ ...base, files: ["rho.toml", "src", "README.md"], dependencies: null }) + "\n"),
+        "drift",
+        "a null dependencies field is not a table",
+      );
+      // And the identity's own shape: a non-string version compares unequal
+      // to the projection's, whatever its type.
+      assert.equal(
+        syncState(projection.json, JSON.stringify({ ...base, version: 2 }) + "\n"),
+        "drift",
+        "an integer version is not the projection's version",
+      );
+    }));
+});

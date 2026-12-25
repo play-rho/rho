@@ -778,6 +778,96 @@ describe("the project-aware DAP session: the three-tier law", () => {
     }
   });
 
+  it("a wasm-only dependency that cannot be linked refuses the launch, naming the file and the cure", async () => {
+    // The link reads its memory law from the dependency's own artifacts; a
+    // package whose bytes arrive without the abi.json that carries them, or
+    // whose shipped windows collide with another's, refuses BEFORE any
+    // compile — the launch fails with the same line the CLI's link prints.
+    // The missing-artifact and overlapping-window shapes are the two laws
+    // binaryDependenciesOf enforces; the unparseable and memory-less
+    // records are the file's own corruption shapes.
+    const dir = scratch("wasmrefuse");
+    try {
+      // The abi.json missing beside the wasm: the cure names the rebuild.
+      const missing = writeBinaryDepProject(join(dir, "missing-abi"), "pub fn scale(x: i32) -> i32 {\n  x * 10\n}\n", ["  let x = g.scale(3);", "  0"]);
+      rmSync(join(dir, "missing-abi", "app", "vendor", "geom", "geom.abi.json"));
+      const clientA = new ProjectDapStub();
+      await clientA.request("initialize", {});
+      const refusedA = await clientA.request("launch", { program: missing.main });
+      assert.equal(refusedA.success, false, "the launch refuses a dependency that ships no abi.json");
+      assert.match(refusedA.message ?? "", /ships no geom\.abi\.json/);
+      assert.match(refusedA.message ?? "", /rho build --lib/, "the refusal names the rebuild cure");
+      await clientA.request("disconnect", {});
+
+      // An abi.json that carries no memory block: the link cannot place the
+      // dependency's pool.
+      const noMemory = writeBinaryDepProject(join(dir, "no-memory"), "pub fn scale(x: i32) -> i32 {\n  x * 10\n}\n", ["  let x = g.scale(3);", "  0"]);
+      writeFileSync(join(dir, "no-memory", "app", "vendor", "geom", "geom.abi.json"), JSON.stringify({ name: "geom" }));
+      const clientB = new ProjectDapStub();
+      await clientB.request("initialize", {});
+      const refusedB = await clientB.request("launch", { program: noMemory.main });
+      assert.equal(refusedB.success, false);
+      assert.match(refusedB.message ?? "", /carries no memory block/);
+      await clientB.request("disconnect", {});
+
+      // An abi.json that does not parse: the read names the file.
+      const badAbi = writeBinaryDepProject(join(dir, "bad-abi"), "pub fn scale(x: i32) -> i32 {\n  x * 10\n}\n", ["  let x = g.scale(3);", "  0"]);
+      writeFileSync(join(dir, "bad-abi", "app", "vendor", "geom", "geom.abi.json"), "not json at all");
+      const clientC = new ProjectDapStub();
+      await clientC.request("initialize", {});
+      const refusedC = await clientC.request("launch", { program: badAbi.main });
+      assert.equal(refusedC.success, false);
+      assert.match(refusedC.message ?? "", /failed to read '.*geom\.abi\.json'/);
+      await clientC.request("disconnect", {});
+
+      // Two dependencies whose shipped static-data windows overlap: both
+      // libraries pool at the dynamic base, and two linked modules sharing
+      // one memory would corrupt each other's literals.
+      const overlapDir = join(dir, "overlap");
+      const reportGeom: { heapStart?: number } = {};
+      const reportAlt: { heapStart?: number } = {};
+      // A static string gives each library a non-empty pool: heapStart sits
+      // above staticDataBase, so both windows genuinely overlap at the
+      // dynamic base. (An empty pool leaves the two windows disjoint — the
+      // zero-width shape never overlaps.)
+      const libGeom = compile("pub fn scale(x: i32) -> i32 {\n  x * 10\n}\n\npub fn label() -> string {\n  \"geom-literal-pool-data\"\n}\n", {
+        path: join(overlapDir, "geom-src", "geom.rho"),
+        build: { library: true, dynamicCore: true, poolBase: DYNAMIC_POOL_BASE, onReport: (r) => { reportGeom.heapStart = r.heapStart; } },
+      });
+      const libAlt = compile("pub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn label() -> string {\n  \"alt-literal-pool-data\"\n}\n", {
+        path: join(overlapDir, "alt-src", "alt.rho"),
+        build: { library: true, dynamicCore: true, poolBase: DYNAMIC_POOL_BASE, onReport: (r) => { reportAlt.heapStart = r.heapStart; } },
+      });
+      assert.equal(libGeom.ok, true, "the geom library build compiles");
+      assert.equal(libAlt.ok, true, "the alt library build compiles");
+      const abiGeom = generateAbiJson(libGeom.wasm!, { moduleName: "geom", dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: reportGeom.heapStart! } });
+      const abiAlt = generateAbiJson(libAlt.wasm!, { moduleName: "alt", dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: reportAlt.heapStart! } });
+      assert.ok(abiGeom !== undefined && abiAlt !== undefined);
+      mkdirSync(join(overlapDir, "app", "src"), { recursive: true });
+      mkdirSync(join(overlapDir, "app", "vendor", "geom"), { recursive: true });
+      mkdirSync(join(overlapDir, "app", "vendor", "alt"), { recursive: true });
+      writeFileSync(join(overlapDir, "app", "vendor", "geom", "geom.wasm"), libGeom.wasm!);
+      writeFileSync(join(overlapDir, "app", "vendor", "geom", "geom.abi.json"), abiGeom);
+      writeFileSync(join(overlapDir, "app", "vendor", "alt", "alt.wasm"), libAlt.wasm!);
+      writeFileSync(join(overlapDir, "app", "vendor", "alt", "alt.abi.json"), abiAlt);
+      writeFileSync(
+        join(overlapDir, "app", "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\nalt = "vendor/alt"\n',
+      );
+      const overlapMain = join(overlapDir, "app", "src", "main.rho");
+      writeFileSync(overlapMain, ['import "geom" as g;', 'import "alt" as a;', "", "fn main() -> i32 {", "  let x = g.scale(3);", "  let y = a.twice(x);", "  println(y);", "  0", "}", ""].join("\n"));
+      const clientD = new ProjectDapStub();
+      await clientD.request("initialize", {});
+      const refusedD = await clientD.request("launch", { program: realpathSync(overlapMain) });
+      assert.equal(refusedD.success, false, "overlapping shipped windows refuse the launch");
+      assert.match(refusedD.message ?? "", /overlapping static-data windows/);
+      assert.match(refusedD.message ?? "", /'geom' and 'alt'/, "the refusal names both dependencies");
+      await clientD.request("disconnect", {});
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("a wasm-only dependency whose doors carry heap values degrades to the linked plain run, and the launch names the door", async () => {
     const dir = scratch("wasmheapdep");
     try {

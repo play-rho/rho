@@ -11,6 +11,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,20 @@ function makeProject(dir) {
   return project;
 }
 
+
+/**
+ * Attest the entry record to the bytes already sitting in the cache's .wasm
+ * file: the record is the bytes' authority, so a swap the record carries is
+ * a hit the build serves.
+ */
+function attestEntry(project, bytes) {
+  const cache = join(project, ".rho-cache");
+  const jsonPath = join(cache, readdirSync(cache).find((f) => f.endsWith(".json")));
+  const entry = JSON.parse(readFileSync(jsonPath, "utf8"));
+  entry.wasmSha = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(jsonPath, JSON.stringify(entry));
+}
+
 describe("the shared compile cache under rho build", () => {
   it("a warm rebuild serves the cache's bytes, byte-identically", async () => {
     await inScratch(async (dir) => {
@@ -77,9 +92,13 @@ describe("the shared compile cache under rho build", () => {
       assert.deepEqual(readFileSync(join(project, ".rho-cache", cacheFiles[0])), coldWasm);
       // The warm build: point the cache at a sentinel — if the second
       // build answers from the cache, the artifact carries the sentinel.
+      // The record is the bytes' authority, so the swap attests itself in
+      // the record; a swap the record does not carry is the integrity
+      // law's miss, pinned in run-cache.test.mjs.
       const sentinel = Buffer.from(coldWasm);
       sentinel[64] = (sentinel[64] + 1) % 256;
       writeFileSync(join(project, ".rho-cache", cacheFiles[0]), sentinel);
+      attestEntry(project, sentinel);
       const second = rhoIn(project, "build");
       assert.equal(second.status, 0, `the warm build failed:\n${second.stderr}`);
       assert.deepEqual(readFileSync(join(project, "target", "app", "app.wasm")), sentinel, "the warm build answers the cache's bytes");
