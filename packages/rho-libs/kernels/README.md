@@ -6,17 +6,18 @@ reductions, dot and row-major dense matmul — as safe, typed operations over
 contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage. Pure rho; no
 host, no unsafe surface, no vector types in any signature.
 
-## The design law
+## Design
 
 Every hot loop in this package is **plain scalar code** — a simple counting
-loop over one or more whole arrays, no `#[cfg(simd)]` arm, no lane types,
-no step-4 window spelling. The compiler's element-wise loop vectorizer owns
-the widening: where a loop's shape is one it can prove safe (and under the
-default SIMD tier) it rewrites the loop into a windowed main pass plus the
-scalar tail, bit-identically. Where it cannot, the same source stays scalar
-and still answers the documented order. A kernel's speed may therefore move
-with the compiler's vectorizer coverage; its **results never do** — every
-operation's accumulation order is fixed by this package's source and holds
+loop over one or more whole arrays, no `#[cfg(simd)]` arm, no SIMD lane
+types in any signature, no step-4 window spelling. The compiler's
+element-wise loop vectorizer owns the widening: where a loop's shape is one
+it can prove safe (and under the default SIMD tier) it rewrites the loop
+into a windowed main pass plus the scalar tail, bit-identically. Where it
+cannot, the same source stays scalar and still answers the documented
+order. A kernel's speed may therefore move with the compiler's vectorizer
+coverage; its **results never do** — every operation's accumulation order
+is fixed by this package's source and holds
 under every build, every engine and every vectorizer.
 
 Per operation the contract is:
@@ -25,10 +26,10 @@ Per operation the contract is:
   under any build. Float reductions and dot accumulate strictly
   left to right (element 0, element 1, …, one multiply then one add per
   element where the formula says so); gemm accumulates each output cell over
-  `k` ascending. `+Inf`/`-Inf`/`-0.0` and the float `.min()`/`.max()` NaN law
-  follow the language's own builtin semantics, stated per function.
+  `k` ascending. `+Inf`/`-Inf`/`-0.0` and the float `.min()`/`.max()` NaN
+  behavior follow the language's own builtin semantics, stated per function.
 - **Allocation-free cores.** Every `*Into` function writes into a
-  caller-provided output array and allocates nothing (pinned by
+  caller-provided output array and allocates nothing (guarded by
   `std/memory` allocation-delta checks in the package's test suite). The
   allocating convenience forms (`fill`, `copy`, `scale`, `add`, …) are
   one-call wrappers over the cores.
@@ -40,14 +41,15 @@ Per operation the contract is:
   array may be the same object as any input (in-place `axpyInto(out, a, x,
   out)` is defined and exact). gemm reads cells other iterations still need:
   its `out` must be a third array, a documented caller obligation (rho has
-  no identity test, so the check is the law, not a runtime branch).
+  no identity test, so nothing enforces this at runtime — the signature and
+  this page are the contract).
 
 ## The modules
 
 | module | element | surface |
 | --- | --- | --- |
 | `kernels/vector` | `f64` | the full one-dimensional set plus `KerErr` |
-| `kernels/vectorf32` | `f32` | the same set, f32 accumulation law |
+| `kernels/vectorf32` | `f32` | the same set, f32 accumulation order |
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
 | `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32` |
 
@@ -57,25 +59,24 @@ Per operation the contract is:
 import "kernels/vector";
 import "kernels/gemm";
 
-fn main() -> i32 {
+fn main() {
   let x: Array[f64] = [1.0, 2.0, 3.0, 4.0];
   let y: Array[f64] = [10.0, 20.0, 30.0, 40.0];
   let mut z: Array[f64] = Array.new(4, 0.0);
   match vector.axpyInto(z, 2.0, x, y) {
-    Ok(()) => println("${vector.sum(z)} ${vector.dot(x, y).unwrapOr(0.0)}"),
-    Err(_) => println("shape law refused"),
+    Ok(_) => println("${vector.sum(z)} ${vector.dot(x, y).unwrapOr(0.0)}"),
+    Err(_) => println("shape refused"),
   }
   let a: Array[f64] = [1.0, 2.0, 3.0, 4.0];
   let b: Array[f64] = [5.0, 6.0, 7.0, 8.0];
   match gemm.matmul(a, b, 2, 2, 2) {
     Ok(c) => println("${c[0]} ${c[1]} ${c[2]} ${c[3]}"),
-    Err(_) => println("shape law refused"),
+    Err(_) => println("shape refused"),
   }
-  0
 }
 ```
 
-Prints `120 300`, then `19 22 43 50`.
+Prints `120.0 300.0`, then `19.0 22.0 43.0 50.0`.
 
 ## License
 

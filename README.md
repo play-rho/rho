@@ -464,7 +464,8 @@ the same canonical bytes `rho fmt` writes), `register`
 (`node --import @play-rho/register app.mjs` runs `.rho` files from Node) and
 `resolver` (the shared manifest reader). **`@rho-libs/*`** are the extension
 libraries a program installs on purpose — `collections`, `binary`, `crypto`,
-`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn` — each
+`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn`, `kernels` —
+each
 naming exactly its catalog's dependencies, so installing one package brings
 what its imports need and nothing else.
 
