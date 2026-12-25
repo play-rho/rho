@@ -1,0 +1,515 @@
+// title: kernels — the f64 vector kernels against naive scalar references
+//
+// Every f64 kernel's answer, held to the naive spelling's exact bits over
+// empty, singleton, odd, tail and non-power-of-two sizes; the aliasing law
+// (out may be any input) exercised in place; the typed refusals matched by
+// variant and payload; and the allocation pins (the *Into cores allocate
+// nothing, read through std/memory's counters). Expectations live in code,
+// never in a comment header.
+
+import "kernels/vector";
+import "std/memory";
+import "std/test";
+
+// ------------------------------------------------- the naive references --
+
+fn naiveFill(n: i32, v: f64) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for _ in 0..n {
+    out.push(v);
+  }
+  out
+}
+
+fn naiveCopy(src: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..src.len() {
+    out.push(src[i]);
+  }
+  out
+}
+
+fn naiveScale(src: Array[f64], k: f64) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..src.len() {
+    out.push(src[i] * k);
+  }
+  out
+}
+
+fn naiveAxpy(alpha: f64, x: Array[f64], y: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..x.len() {
+    out.push(alpha * x[i] + y[i]);
+  }
+  out
+}
+
+fn naiveBin(a: Array[f64], b: Array[f64], which: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + b[i]
+    } else if which == 1 {
+      a[i] - b[i]
+    } else if which == 2 {
+      a[i] * b[i]
+    } else {
+      a[i] / b[i]
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveScalar(a: Array[f64], s: f64, which: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + s
+    } else if which == 1 {
+      a[i] - s
+    } else {
+      a[i] / s
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveSum(a: Array[f64]) -> f64 {
+  let mut acc = 0.0;
+  for i in 0..a.len() {
+    acc += a[i];
+  }
+  acc
+}
+
+fn naiveDot(a: Array[f64], b: Array[f64]) -> f64 {
+  let mut acc = 0.0;
+  for i in 0..a.len() {
+    acc += a[i] * b[i];
+  }
+  acc
+}
+
+fn naiveMin(a: Array[f64]) -> Option[f64] {
+  if a.len() == 0 {
+    return None;
+  }
+  let mut cur = a[0];
+  for i in 1..a.len() {
+    cur = cur.min(a[i]);
+  }
+  Some(cur)
+}
+
+fn naiveCountEq(a: Array[f64], v: f64) -> i32 {
+  let mut c = 0;
+  for i in 0..a.len() {
+    if a[i] == v {
+      c += 1;
+    }
+  }
+  c
+}
+
+// ---------------------------------------------------------------- helpers --
+
+// Bit-exact f64 equality: the laws promise one bit pattern, so the checks
+// compare bits (a NaN equals another NaN of the same payload).
+fn sameBits(a: f64, b: f64) -> bool {
+  a.toBits() == b.toBits()
+}
+
+// Every cell bit-equal, lengths equal first; records one failure naming the
+// suite label (not every cell — one bad cell is one finding).
+fn checkCells(mut s: test.Suite, label: string, want: Array[f64], got: Array[f64]) {
+  if want.len() != got.len() {
+    s.eqI32("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..want.len() {
+    if !sameBits(want[i], got[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The seeded LCG the whole suite fills with — deterministic inputs, no
+// host clock anywhere.
+fn fillLcg(mut a: Array[f64], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = (state >> 8 & 65535) as f64 / 32768.0 - 1.0;
+  }
+}
+
+// An input whose cells carry a few exact values (zeros, a negative, a
+// quarter) so division and the scalar forms see non-random structure.
+fn fillExact(mut a: Array[f64], n: i32) {
+  for i in 0..n {
+    let m = i % 6;
+    a[i] = if m == 0 {
+      0.0
+    } else if m == 1 {
+      1.0
+    } else if m == 2 {
+      -2.5
+    } else if m == 3 {
+      4.0
+    } else if m == 4 {
+      0.5
+    } else {
+      -1.0
+    };
+  }
+}
+
+// The sizes the shape laws answer over: empty, singleton, the window's own
+// width, one past it (the tail), odd, non-power-of-two, and one big enough
+// that a widened main loop plus scalar tail both run.
+const SIZES: i32 = 12;
+
+fn sizeAt(i: i32) -> i32 {
+  if i == 0 {
+    0
+  } else if i == 1 {
+    1
+  } else if i == 2 {
+    2
+  } else if i == 3 {
+    3
+  } else if i == 4 {
+    4
+  } else if i == 5 {
+    5
+  } else if i == 6 {
+    7
+  } else if i == 7 {
+    8
+  } else if i == 8 {
+    13
+  } else if i == 9 {
+    16
+  } else if i == 10 {
+    100
+  } else {
+    257
+  }
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // fill/copy over every size.
+  for k in 0..SIZES {
+    let n = sizeAt(k);
+    let got = vector.fill(n, 2.5);
+    checkCells(s, "fill ${n}", naiveFill(n, 2.5), got);
+    let src = vector.fill(n, 1.25);
+    checkCells(s, "copy ${n}", naiveCopy(src), vector.copy(src));
+    let mut dst: Array[f64] = Array.new(n, 9.0);
+    if n > 0 {
+      dst[0] = 7.0;
+    }
+    match vector.copyInto(dst, src) {
+      Ok(_) => {
+        checkCells(s, "copyInto ${n}", src, dst);
+      },
+      Err(e) => s.isTrue("copyInto ${n} refused: ${vector.errMsg(e)}", false),
+    }
+    let mut whole: Array[f64] = Array.new(n, 0.0);
+    vector.fillInto(whole, 3.75);
+    checkCells(s, "fillInto ${n}", naiveFill(n, 3.75), whole);
+  }
+
+  // copyInto's short-dst refusal, and nothing written.
+  let src3: Array[f64] = [1.0, 2.0, 3.0];
+  let mut small: Array[f64] = [9.5, 9.5];
+  match vector.copyInto(small, src3) {
+    Ok(_) => s.isTrue("copyInto short dst answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eqI32("copyInto short dst need", 3, need);
+      s.eqI32("copyInto short dst have", 2, have);
+    },
+    Err(_) => s.isTrue("copyInto short dst: wrong variant", false),
+  }
+  s.approx("copyInto short dst wrote nothing", 9.5, small[0], 0, 0.0);
+  s.approx("copyInto short dst wrote nothing (1)", 9.5, small[1], 0, 0.0);
+
+  // The elementwise and scalar-operand families over every size, each
+  // against its naive spelling bit for bit. Division rides the exact-value
+  // fill (a zero divisor is the IEEE answer, checked once explicitly).
+  for k in 2..SIZES {
+    let n = sizeAt(k);
+    let mut a: Array[f64] = Array.new(n, 0.0);
+    let mut b: Array[f64] = Array.new(n, 0.0);
+    fillLcg(a, n, 123456789 + n);
+    fillLcg(b, n, 987654321 - n);
+    let mut e: Array[f64] = Array.new(n, 0.0);
+    fillExact(e, n);
+
+    let mut out: Array[f64] = Array.new(n, 0.0);
+    match vector.addInto(out, a, b) {
+      Ok(_) => checkCells(s, "addInto ${n}", naiveBin(a, b, 0), out),
+      Err(_) => s.isTrue("addInto ${n} refused", false),
+    }
+    match vector.subInto(out, a, b) {
+      Ok(_) => checkCells(s, "subInto ${n}", naiveBin(a, b, 1), out),
+      Err(_) => s.isTrue("subInto ${n} refused", false),
+    }
+    match vector.mulInto(out, a, b) {
+      Ok(_) => checkCells(s, "mulInto ${n}", naiveBin(a, b, 2), out),
+      Err(_) => s.isTrue("mulInto ${n} refused", false),
+    }
+    match vector.divInto(out, e, e) {
+      Ok(_) => {},
+      Err(_) => s.isTrue("divInto ${n} refused", false),
+    }
+    let mut eOut: Array[f64] = Array.new(n, 0.0);
+    match vector.divInto(eOut, e, e) {
+      Ok(_) => checkCells(s, "divInto ${n}", naiveBin(e, e, 3), eOut),
+      Err(_) => s.isTrue("divInto ${n} refused (2)", false),
+    }
+    match vector.axpyInto(out, 1.5, a, b) {
+      Ok(_) => checkCells(s, "axpyInto ${n}", naiveAxpy(1.5, a, b), out),
+      Err(_) => s.isTrue("axpyInto ${n} refused", false),
+    }
+    match vector.scaleInto(out, a, -2.0) {
+      Ok(_) => checkCells(s, "scaleInto ${n}", naiveScale(a, -2.0), out),
+      Err(_) => s.isTrue("scaleInto ${n} refused", false),
+    }
+    match vector.addScalarInto(out, a, 0.5) {
+      Ok(_) => checkCells(s, "addScalarInto ${n}", naiveScalar(a, 0.5, 0), out),
+      Err(_) => s.isTrue("addScalarInto ${n} refused", false),
+    }
+    match vector.subScalarInto(out, a, 0.5) {
+      Ok(_) => checkCells(s, "subScalarInto ${n}", naiveScalar(a, 0.5, 1), out),
+      Err(_) => s.isTrue("subScalarInto ${n} refused", false),
+    }
+    match vector.mulScalarInto(out, a, 3.0) {
+      Ok(_) => checkCells(s, "mulScalarInto ${n}", naiveScale(a, 3.0), out),
+      Err(_) => s.isTrue("mulScalarInto ${n} refused", false),
+    }
+    match vector.divScalarInto(out, e, 4.0) {
+      Ok(_) => checkCells(s, "divScalarInto ${n}", naiveScalar(e, 4.0, 2), out),
+      Err(_) => s.isTrue("divScalarInto ${n} refused", false),
+    }
+
+    // The allocating wrappers agree with the cores.
+    match vector.add(a, b) {
+      Ok(c) => checkCells(s, "add ${n}", naiveBin(a, b, 0), c),
+      Err(_) => s.isTrue("add ${n} refused", false),
+    }
+    match vector.axpy(2.0, a, b) {
+      Ok(c) => checkCells(s, "axpy ${n}", naiveAxpy(2.0, a, b), c),
+      Err(_) => s.isTrue("axpy ${n} refused", false),
+    }
+
+    // The reductions: sum, dot, min, countEq — bit for bit.
+    s.isTrue("sum ${n} bits", sameBits(naiveSum(a), vector.sum(a)));
+    match vector.dot(a, b) {
+      Ok(d) => s.isTrue("dot ${n} bits", sameBits(naiveDot(a, b), d)),
+      Err(_) => s.isTrue("dot ${n} refused", false),
+    }
+    match naiveMin(a) {
+      Some(want) => match vector.min(a) {
+        Some(got) => s.isTrue("min ${n} bits", sameBits(want, got)),
+        None => s.isTrue("min ${n} answered None", false),
+      },
+      None => s.isTrue("min ${n} naive None", false),
+    }
+    s.eqI32("countEq ${n}", naiveCountEq(a, a[0]), vector.countEq(a, a[0]));
+  }
+
+  // The empty-input answers, each its documented value.
+  let empty: Array[f64] = Array.new();
+  s.approx("sum empty", 0.0, vector.sum(empty), 0, 0.0);
+  match vector.dot(empty, empty) {
+    Ok(d) => s.approx("dot empty", 0.0, d, 0, 0.0),
+    Err(_) => s.isTrue("dot empty refused", false),
+  }
+  match vector.min(empty) {
+    Some(_) => s.isTrue("min empty answered Some", false),
+    None => s.isTrue("min empty is None", true),
+  }
+  match vector.max(empty) {
+    Some(_) => s.isTrue("max empty answered Some", false),
+    None => s.isTrue("max empty is None", true),
+  }
+  s.eqI32("countEq empty", 0, vector.countEq(empty, 1.0));
+  checkCells(s, "copy empty", empty, vector.copy(empty));
+
+  // fill's non-positive count answers empty (a count never traps).
+  s.eqI32("fill -1 is empty", 0, vector.fill(-1, 1.0).len());
+  s.eqI32("fill 0 is empty", 0, vector.fill(0, 1.0).len());
+
+  // NaN poisons min/max through the builtin fold, and never counts.
+  let nan: Array[f64] = [1.0, 0.0 / 0.0, 2.0];
+  match vector.min(nan) {
+    Some(m) => s.isTrue("min NaN poisons", m != m),
+    None => s.isTrue("min NaN answered None", false),
+  }
+  match vector.max(nan) {
+    Some(m) => s.isTrue("max NaN poisons", m != m),
+    None => s.isTrue("max NaN answered None", false),
+  }
+  s.eqI32("countEq NaN never counts", 0, vector.countEq(nan, 0.0 / 0.0));
+
+  // The aliasing law: out may be any input — each cell is computed from
+  // same-index reads before its own write, so the in-place spellings are
+  // the naive fresh-output answers bit for bit.
+  let n = 61;
+  let mut a: Array[f64] = Array.new(n, 0.0);
+  let mut b: Array[f64] = Array.new(n, 0.0);
+  fillLcg(a, n, 4242);
+  fillLcg(b, n, 909);
+  let mut aliased: Array[f64] = Array.new(n, 0.0);
+  vector.copyInto(aliased, a);
+  match vector.addInto(aliased, aliased, b) {
+    Ok(_) => checkCells(s, "addInto out=left", naiveBin(a, b, 0), aliased),
+    Err(_) => s.isTrue("addInto out=left refused", false),
+  }
+  vector.copyInto(aliased, b);
+  match vector.addInto(aliased, a, aliased) {
+    Ok(_) => checkCells(s, "addInto out=right", naiveBin(a, b, 0), aliased),
+    Err(_) => s.isTrue("addInto out=right refused", false),
+  }
+  vector.copyInto(aliased, a);
+  match vector.addInto(aliased, aliased, aliased) {
+    Ok(_) => checkCells(s, "addInto out=both", naiveBin(a, a, 0), aliased),
+    Err(_) => s.isTrue("addInto out=both refused", false),
+  }
+  vector.copyInto(aliased, a);
+  match vector.scaleInto(aliased, aliased, 3.0) {
+    Ok(_) => checkCells(s, "scaleInto in place", naiveScale(a, 3.0), aliased),
+    Err(_) => s.isTrue("scaleInto in place refused", false),
+  }
+  vector.copyInto(aliased, b);
+  match vector.axpyInto(aliased, 2.0, a, aliased) {
+    Ok(_) => checkCells(s, "axpyInto y += alpha*x", naiveAxpy(2.0, a, b), aliased),
+    Err(_) => s.isTrue("axpyInto in place refused", false),
+  }
+  vector.copyInto(aliased, a);
+  match vector.copyInto(aliased, aliased) {
+    Ok(_) => checkCells(s, "copyInto self is a no-op", a, aliased),
+    Err(_) => s.isTrue("copyInto self refused", false),
+  }
+
+  // The typed refusals, matched by variant and payload: a length pair
+  // asked to agree, an output without room, and nothing written on
+  // either.
+  let a3: Array[f64] = [1.0, 2.0, 3.0];
+  let b4: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  match vector.add(a3, b4) {
+    Ok(_) => s.isTrue("add mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eqI32("add mismatch want", 3, want);
+      s.eqI32("add mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("add mismatch: wrong variant", false),
+  }
+  let mut tight: Array[f64] = [0.0, 0.0];
+  match vector.addInto(tight, a3, a3) {
+    Ok(_) => s.isTrue("addInto small out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eqI32("addInto small out need", 3, need);
+      s.eqI32("addInto small out have", 2, have);
+    },
+    Err(_) => s.isTrue("addInto small out: wrong variant", false),
+  }
+  s.approx("addInto small out wrote nothing", 0.0, tight[0], 0, 0.0);
+  match vector.axpyInto(tight, 1.0, a3, a3) {
+    Ok(_) => s.isTrue("axpyInto small out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(_, _)) => s.isTrue("axpyInto small out refused", true),
+    Err(_) => s.isTrue("axpyInto small out: wrong variant", false),
+  }
+  match vector.zipMap(a3, b4, pairSum) {
+    Ok(_) => s.isTrue("zipMap mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eqI32("zipMap mismatch want", 3, want);
+      s.eqI32("zipMap mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("zipMap mismatch: wrong variant", false),
+  }
+  match vector.dot(a3, b4) {
+    Ok(_) => s.isTrue("dot mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(3, 4)) => s.isTrue("dot mismatch refused", true),
+    Err(_) => s.isTrue("dot mismatch: wrong variant", false),
+  }
+
+  // map/zipMap against their naive spellings (a named fn, the spell a
+  // caller without closures takes), with the output-longer-than-needed
+  // law: extra cells keep their values.
+  let mut wide: Array[f64] = [7.5, 7.5, 7.5, 7.5];
+  match vector.mapInto(wide, a3, negate) {
+    Ok(_) => {
+      s.approx("mapInto cell 0", 0.0 - 1.0, wide[0], 0, 0.0);
+      s.approx("mapInto cell 2", 0.0 - 3.0, wide[2], 0, 0.0);
+      s.approx("mapInto extra keeps its value", 7.5, wide[3], 0, 0.0);
+    },
+    Err(_) => s.isTrue("mapInto refused", false),
+  }
+  match vector.zipMapInto(wide, a3, b4, pairSum) {
+    Ok(_) => s.isTrue("zipMapInto accepted mismatched inputs", false),
+    Err(_) => s.isTrue("zipMapInto mismatch refused", true),
+  }
+  let c3: Array[f64] = [10.0, 20.0, 30.0];
+  match vector.zipMapInto(wide, a3, c3, pairSum) {
+    Ok(_) => {
+      s.approx("zipMapInto cell 0", 11.0, wide[0], 0, 0.0);
+      s.approx("zipMapInto extra keeps its value", 7.5, wide[3], 0, 0.0);
+    },
+    Err(_) => s.isTrue("zipMapInto refused", false),
+  }
+  match vector.zipMap(a3, c3, pairSum) {
+    Ok(z) => s.approx("zipMap fresh cell 1", 22.0, z[1], 0, 0.0),
+    Err(_) => s.isTrue("zipMap fresh refused", false),
+  }
+  let mapped = vector.map(a3, negate);
+  s.approx("map fresh cell 1", 0.0 - 2.0, mapped[1], 0, 0.0);
+
+  // The allocation pins. This batch holds the kernels whose ANSWER is not
+  // a boxed enum — the unit walk, the f64 reductions, the Option extremes
+  // the escape analysis keeps off the heap — and it must read the same
+  // allocation count before and after: the walks themselves allocate
+  // nothing. The Result-returning cores' walks carry the same law and are
+  // pinned one level sharper by the tools leg (tools/kernels-tests.test.mjs
+  // walks the compiled IR and requires zero allocation instructions inside
+  // every bare core); a Result answer's own box is the language's enum
+  // layout, not a kernel temporary.
+  let n2 = 129;
+  let pa2: Array[f64] = Array.new(n2, 0.0);
+  fillLcg(pa2, n2, 777);
+  let mut po2: Array[f64] = Array.new(n2, 0.0);
+  let before = memory.allocations();
+  vector.fillInto(po2, 1.0);
+  let s2 = vector.sum(pa2);
+  let mn = vector.min(pa2);
+  let mx = vector.max(pa2);
+  let ce = vector.countEq(pa2, 0.5);
+  let after = memory.allocations();
+  s.eqI64("the answer-free walks allocate nothing", before, after);
+  if s2 == 0.0 || mn.isNone() || mx.isNone() || ce < 0 {
+    s.isTrue("the reduction answers stay live", false);
+  }
+
+  println(s.report());
+  s.exitCode()
+}
+
+// The named fns the map/zipMap checks spell (a caller without closures
+// takes exactly this shape).
+fn negate(v: f64) -> f64 {
+  0.0 - v
+}
+
+fn pairSum(x: f64, y: f64) -> f64 {
+  x + y
+}

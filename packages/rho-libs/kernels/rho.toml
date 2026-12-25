@@ -1,0 +1,17 @@
+# @rho-libs/kernels — an ordinary rho source package.
+#
+# rho.toml is the authored authority: this table carries the package's
+# identity and its dependency routes, and the `package.json` a publication
+# carries is generated from it at pack time (`rho pack`) — never authored
+# beside it. The source root defaults to `src`, where the modules live:
+# `import "kernels/<module>";` resolves under it, and each dependency route
+# below resolves through the declaring package's own Node tree.
+
+[package]
+name = "@rho-libs/kernels"
+version = "0.1.0"
+description = "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays, every hot loop plain scalar code the compiler's vectorizer is free to widen."
+license = "MIT"
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

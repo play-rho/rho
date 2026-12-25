@@ -1,0 +1,443 @@
+// title: kernels — the f32 and i32 twins against naive scalar references
+//
+// The vectorf32 and intvector surfaces, held to the naive spellings' exact
+// bits over the same shape sweep as the f64 suite: empty, singleton, odd,
+// tail and non-power-of-two sizes, the aliasing law in place, the typed
+// refusals by variant and payload (integer division's checked faces), and
+// the answer-free walks' zero-allocation pin. f32 accumulation and i64
+// dot/sum products are the documented orders, compared bit for bit.
+
+import "kernels/intvector";
+import "kernels/vector";
+import "kernels/vectorf32";
+import "std/memory";
+import "std/test";
+
+// ------------------------------------------------- the naive references --
+
+fn naiveScaleF32(src: Array[f32], k: f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new();
+  for i in 0..src.len() {
+    out.push(src[i] * k);
+  }
+  out
+}
+
+fn naiveBinF32(a: Array[f32], b: Array[f32], which: i32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + b[i]
+    } else if which == 1 {
+      a[i] - b[i]
+    } else if which == 2 {
+      a[i] * b[i]
+    } else {
+      a[i] / b[i]
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveSumF32(a: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  for i in 0..a.len() {
+    acc += a[i];
+  }
+  acc
+}
+
+fn naiveDotF32(a: Array[f32], b: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  for i in 0..a.len() {
+    acc += a[i] * b[i];
+  }
+  acc
+}
+
+fn naiveBinI32(a: Array[i32], b: Array[i32], which: i32) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  for i in 0..a.len() {
+    let v = if which == 0 {
+      a[i] + b[i]
+    } else if which == 1 {
+      a[i] - b[i]
+    } else {
+      a[i] * b[i]
+    };
+    out.push(v);
+  }
+  out
+}
+
+fn naiveDivI32(a: Array[i32], b: Array[i32]) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  for i in 0..a.len() {
+    out.push(a[i] / b[i]);
+  }
+  out
+}
+
+fn naiveSumI32(a: Array[i32]) -> i64 {
+  let mut acc: i64 = 0;
+  for i in 0..a.len() {
+    acc += a[i];
+  }
+  acc
+}
+
+fn naiveDotI32(a: Array[i32], b: Array[i32]) -> i64 {
+  let mut acc: i64 = 0;
+  for i in 0..a.len() {
+    acc += a[i] * b[i];
+  }
+  acc
+}
+
+// ---------------------------------------------------------------- helpers --
+
+fn sameBitsF32(a: f32, b: f32) -> bool {
+  a.toBits() == b.toBits()
+}
+
+fn checkCellsF32(mut s: test.Suite, label: string, want: Array[f32], got: Array[f32]) {
+  if want.len() != got.len() {
+    s.eqI32("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..want.len() {
+    if !sameBitsF32(want[i], got[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn checkCellsI32(mut s: test.Suite, label: string, want: Array[i32], got: Array[i32]) {
+  if want.len() != got.len() {
+    s.eqI32("${label}: len", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..want.len() {
+    if want[i] != got[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn fillLcgF32(mut a: Array[f32], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = (state >> 8 & 65535) as f32 / 32768.0 - 1.0;
+  }
+}
+
+fn fillLcgI32(mut a: Array[i32], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = state >> 10 & 1023 - 512;
+  }
+}
+
+// The divisor fill never carries a zero — the zero-divisor faces have
+// their own checks below.
+fn fillDivisorsI32(mut a: Array[i32], n: i32) {
+  for i in 0..n {
+    let m = i % 4;
+    a[i] = if m == 0 {
+      1
+    } else if m == 1 {
+      -2
+    } else if m == 2 {
+      4
+    } else {
+      7
+    };
+  }
+}
+
+const SIZES: i32 = 12;
+
+fn sizeAt(i: i32) -> i32 {
+  if i == 0 {
+    0
+  } else if i == 1 {
+    1
+  } else if i == 2 {
+    2
+  } else if i == 3 {
+    3
+  } else if i == 4 {
+    4
+  } else if i == 5 {
+    5
+  } else if i == 6 {
+    7
+  } else if i == 7 {
+    8
+  } else if i == 8 {
+    13
+  } else if i == 9 {
+    16
+  } else if i == 10 {
+    100
+  } else {
+    257
+  }
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The f32 sweep.
+  for k in 2..SIZES {
+    let n = sizeAt(k);
+    let mut a: Array[f32] = Array.new(n, 0.0);
+    let mut b: Array[f32] = Array.new(n, 0.0);
+    fillLcgF32(a, n, 123456789 + n);
+    fillLcgF32(b, n, 987654321 - n);
+    let mut out: Array[f32] = Array.new(n, 0.0);
+    match vectorf32.addInto(out, a, b) {
+      Ok(_) => checkCellsF32(s, "f32 addInto ${n}", naiveBinF32(a, b, 0), out),
+      Err(_) => s.isTrue("f32 addInto ${n} refused", false),
+    }
+    match vectorf32.subInto(out, a, b) {
+      Ok(_) => checkCellsF32(s, "f32 subInto ${n}", naiveBinF32(a, b, 1), out),
+      Err(_) => s.isTrue("f32 subInto ${n} refused", false),
+    }
+    match vectorf32.mulInto(out, a, b) {
+      Ok(_) => checkCellsF32(s, "f32 mulInto ${n}", naiveBinF32(a, b, 2), out),
+      Err(_) => s.isTrue("f32 mulInto ${n} refused", false),
+    }
+    match vectorf32.divInto(out, a, b) {
+      Ok(_) => checkCellsF32(s, "f32 divInto ${n}", naiveBinF32(a, b, 3), out),
+      Err(_) => s.isTrue("f32 divInto ${n} refused", false),
+    }
+    match vectorf32.axpyInto(out, 1.5, a, b) {
+      Ok(_) => {
+        let mut want: Array[f32] = Array.new();
+        for i in 0..n {
+          want.push(1.5 * a[i] + b[i]);
+        }
+        checkCellsF32(s, "f32 axpyInto ${n}", want, out);
+      },
+      Err(_) => s.isTrue("f32 axpyInto ${n} refused", false),
+    }
+    match vectorf32.scaleInto(out, a, -2.0) {
+      Ok(_) => checkCellsF32(s, "f32 scaleInto ${n}", naiveScaleF32(a, -2.0), out),
+      Err(_) => s.isTrue("f32 scaleInto ${n} refused", false),
+    }
+    s.isTrue("f32 sum ${n} bits", sameBitsF32(naiveSumF32(a), vectorf32.sum(a)));
+    match vectorf32.dot(a, b) {
+      Ok(d) => s.isTrue("f32 dot ${n} bits", sameBitsF32(naiveDotF32(a, b), d)),
+      Err(_) => s.isTrue("f32 dot ${n} refused", false),
+    }
+    match vectorf32.min(a) {
+      Some(got) => {
+        let mut cur = a[0];
+        for i in 1..n {
+          cur = cur.min(a[i]);
+        }
+        s.isTrue("f32 min ${n} bits", sameBitsF32(cur, got));
+      },
+      None => s.isTrue("f32 min ${n} answered None", false),
+    }
+  }
+
+  // The i32 sweep: add/sub/mul, checked division, the i64-accumulating
+  // reductions.
+  for k in 2..SIZES {
+    let n = sizeAt(k);
+    let mut a: Array[i32] = Array.new(n, 0);
+    let mut b: Array[i32] = Array.new(n, 0);
+    let mut d: Array[i32] = Array.new(n, 0);
+    fillLcgI32(a, n, 555 + n);
+    fillLcgI32(b, n, 444 - n);
+    fillDivisorsI32(d, n);
+    let mut out: Array[i32] = Array.new(n, 0);
+    match intvector.addInto(out, a, b) {
+      Ok(_) => checkCellsI32(s, "i32 addInto ${n}", naiveBinI32(a, b, 0), out),
+      Err(_) => s.isTrue("i32 addInto ${n} refused", false),
+    }
+    match intvector.subInto(out, a, b) {
+      Ok(_) => checkCellsI32(s, "i32 subInto ${n}", naiveBinI32(a, b, 1), out),
+      Err(_) => s.isTrue("i32 subInto ${n} refused", false),
+    }
+    match intvector.mulInto(out, a, b) {
+      Ok(_) => checkCellsI32(s, "i32 mulInto ${n}", naiveBinI32(a, b, 2), out),
+      Err(_) => s.isTrue("i32 mulInto ${n} refused", false),
+    }
+    match intvector.divInto(out, a, d) {
+      Ok(_) => checkCellsI32(s, "i32 divInto ${n}", naiveDivI32(a, d), out),
+      Err(_) => s.isTrue("i32 divInto ${n} refused", false),
+    }
+    match intvector.divScalarInto(out, a, -2) {
+      Ok(_) => {
+        let mut want: Array[i32] = Array.new();
+        for i in 0..n {
+          want.push(a[i] / -2);
+        }
+        checkCellsI32(s, "i32 divScalarInto ${n}", want, out);
+      },
+      Err(_) => s.isTrue("i32 divScalarInto ${n} refused", false),
+    }
+    match intvector.addScalarInto(out, a, 5) {
+      Ok(_) => {
+        let mut want: Array[i32] = Array.new();
+        for i in 0..n {
+          want.push(a[i] + 5);
+        }
+        checkCellsI32(s, "i32 addScalarInto ${n}", want, out);
+      },
+      Err(_) => s.isTrue("i32 addScalarInto ${n} refused", false),
+    }
+    match intvector.mulScalarInto(out, a, 3) {
+      Ok(_) => {
+        let mut want: Array[i32] = Array.new();
+        for i in 0..n {
+          want.push(a[i] * 3);
+        }
+        checkCellsI32(s, "i32 mulScalarInto ${n}", want, out);
+      },
+      Err(_) => s.isTrue("i32 mulScalarInto ${n} refused", false),
+    }
+    s.eqI64("i32 sum ${n}", naiveSumI32(a), intvector.sum(a));
+    match intvector.dot(a, b) {
+      Ok(got) => s.eqI64("i32 dot ${n}", naiveDotI32(a, b), got),
+      Err(_) => s.isTrue("i32 dot ${n} refused", false),
+    }
+    let mut cur = a[0];
+    for i in 1..n {
+      if a[i] < cur {
+        cur = a[i];
+      }
+    }
+    match intvector.min(a) {
+      Some(got) => s.eqI32("i32 min ${n}", cur, got),
+      None => s.isTrue("i32 min ${n} answered None", false),
+    }
+    let mut curMax = a[0];
+    for i in 1..n {
+      if a[i] > curMax {
+        curMax = a[i];
+      }
+    }
+    match intvector.max(a) {
+      Some(got) => s.eqI32("i32 max ${n}", curMax, got),
+      None => s.isTrue("i32 max ${n} answered None", false),
+    }
+  }
+
+  // The empty answers, both widths.
+  let ef: Array[f32] = Array.new();
+  s.approx("f32 sum empty", 0.0, vectorf32.sum(ef), 0, 0.0);
+  match vectorf32.min(ef) {
+    Some(_) => s.isTrue("f32 min empty answered Some", false),
+    None => s.isTrue("f32 min empty is None", true),
+  }
+  let ei: Array[i32] = Array.new();
+  s.eqI64("i32 sum empty", 0, intvector.sum(ei));
+  match intvector.dot(ei, ei) {
+    Ok(d) => s.eqI64("i32 dot empty", 0, d),
+    Err(_) => s.isTrue("i32 dot empty refused", false),
+  }
+  match intvector.min(ei) {
+    Some(_) => s.isTrue("i32 min empty answered Some", false),
+    None => s.isTrue("i32 min empty is None", true),
+  }
+
+  // The aliasing law, both widths: in-place is the naive answer.
+  let n = 33;
+  let mut fa: Array[f32] = Array.new(n, 0.0);
+  let mut fb: Array[f32] = Array.new(n, 0.0);
+  fillLcgF32(fa, n, 31337);
+  fillLcgF32(fb, n, 70007);
+  let fbOrig = vectorf32.copy(fb);
+  match vectorf32.axpyInto(fb, 2.0, fa, fb) {
+    Ok(_) => {
+      let mut want: Array[f32] = Array.new();
+      for i in 0..n {
+        want.push(2.0 * fa[i] + fbOrig[i]);
+      }
+      checkCellsF32(s, "f32 axpyInto in place", want, fb);
+    },
+    Err(_) => s.isTrue("f32 axpyInto in place refused", false),
+  }
+  let mut ia: Array[i32] = Array.new(n, 0);
+  let mut ib: Array[i32] = Array.new(n, 0);
+  fillLcgI32(ia, n, 60606);
+  fillLcgI32(ib, n, 70707);
+  let iaOrig = intvector.copy(ia);
+  match intvector.mulInto(ia, ia, ib) {
+    Ok(_) => checkCellsI32(s, "i32 mulInto out=left", naiveBinI32(iaOrig, ib, 2), ia),
+    Err(_) => s.isTrue("i32 mulInto out=left refused", false),
+  }
+
+  // The integer division refusals: the divisor scan answers before any
+  // write, the payload names the first zero cell (or -1 for the scalar
+  // form), and the sentinel output proves nothing was written.
+  let sentinel: Array[i32] = [7, 7, 7, 7];
+  let mut out4: Array[i32] = [7, 7, 7, 7];
+  let zeroAt2: Array[i32] = [2, 4, 0, 6];
+  let nums: Array[i32] = [8, 4, 9, 6];
+  match intvector.divInto(out4, nums, zeroAt2) {
+    Ok(_) => s.isTrue("divInto zero divisor answered Ok", false),
+    Err(vector.KerErr.DivZero(idx)) => s.eqI32("divInto names the zero cell", 2, idx),
+    Err(_) => s.isTrue("divInto zero divisor: wrong variant", false),
+  }
+  checkCellsI32(s, "divInto wrote nothing", sentinel, out4);
+  match intvector.divScalarInto(out4, nums, 0) {
+    Ok(_) => s.isTrue("divScalarInto zero answered Ok", false),
+    Err(vector.KerErr.DivZero(idx)) => s.eqI32("divScalarInto scalar payload", -1, idx),
+    Err(_) => s.isTrue("divScalarInto zero: wrong variant", false),
+  }
+  checkCellsI32(s, "divScalarInto wrote nothing", sentinel, out4);
+  match intvector.divScalar(nums, 0) {
+    Ok(_) => s.isTrue("divScalar zero answered Ok", false),
+    Err(vector.KerErr.DivZero(_)) => s.isTrue("divScalar zero refused", true),
+    Err(_) => s.isTrue("divScalar zero: wrong variant", false),
+  }
+  let three: Array[i32] = [1, 2, 3];
+  match intvector.add(nums, three) {
+    Ok(_) => s.isTrue("i32 add mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eqI32("i32 add mismatch want", 4, want);
+      s.eqI32("i32 add mismatch got", 3, got);
+    },
+    Err(_) => s.isTrue("i32 add mismatch: wrong variant", false),
+  }
+
+  // The answer-free walks' zero-allocation pin, both widths (the same law
+  // the f64 suite pins; the Result-returning walks' accounting rides the
+  // tools leg's IR pin).
+  let n2 = 65;
+  let fa2: Array[f32] = Array.new(n2, 0.0);
+  fillLcgF32(fa2, n2, 12321);
+  let mut fo: Array[f32] = Array.new(n2, 0.0);
+  let mut io: Array[i32] = Array.new(n2, 0);
+  let ia2: Array[i32] = Array.new(n2, 0);
+  fillLcgI32(ia2, n2, 45654);
+  let before = memory.allocations();
+  vectorf32.fillInto(fo, 1.0);
+  intvector.fillInto(io, 1);
+  let fs = vectorf32.sum(fa2);
+  let fm = vectorf32.min(fa2);
+  let isv = intvector.sum(ia2);
+  let im = intvector.min(ia2);
+  let after = memory.allocations();
+  s.eqI64("the answer-free walks allocate nothing (widths)", before, after);
+  if fs == 0.0 || fm.isNone() || isv == 0 || im.isNone() {
+    s.isTrue("the width reductions answer", false);
+  }
+
+  println(s.report());
+  s.exitCode()
+}
