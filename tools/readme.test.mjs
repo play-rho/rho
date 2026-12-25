@@ -12,10 +12,10 @@ const README = fileURLToPath(new URL("../README.md", import.meta.url));
 const markdown = readFileSync(README, "utf8");
 
 /** Every fenced block with its info string, the code and what follows it. */
-function fencedBlocks() {
+function fencedBlocks(text = markdown) {
   const blocks = [];
   const pattern = /```([a-z]*)\n([\s\S]*?)\n```/g;
-  for (const match of markdown.matchAll(pattern)) {
+  for (const match of text.matchAll(pattern)) {
     const rest = markdown.slice(match.index + match[0].length);
     const next = rest.search(/\n```|^## /m);
     blocks.push({ language: match[1], code: match[2], after: next === -1 ? rest : rest.slice(0, next) });
@@ -224,19 +224,29 @@ describe("README", () => {
     );
   });
 
-  it("opens with the first playground example, word for word", () => {
-    const first = blocks.find((block) => block.language === "rho");
+  it("opens the language taste with the first playground example, word for word", () => {
+    // The front door's first block is the library scaffold's public module;
+    // the first block of "A taste of the language" is the playground's own
+    // opening example, verbatim.
+    const taste = markdown.slice(markdown.indexOf("## A taste of the language"));
+    const first = fencedBlocks(taste).find((block) => block.language === "rho");
     const fibonacci = listExamples(fileURLToPath(new URL("../examples/", import.meta.url))).find(
       (example) => example.file === "fibonacci.rho",
     );
     assert.equal(first.code + "\n", fibonacci.program);
   });
 
-  it("opens 'Get started' with the install-and-scaffold session the project tests cover", () => {
+  it("opens the front door with the library session the quickstart itself runs", () => {
     // The install block tells the truth: the packages are not on a registry
-    // yet, so the command builds the CLI from this repository.
-    assert.match(markdown, /pnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```\n\n.*?\n\n```sh\nrho init hello\ncd hello\nrho run\n# hello, world\n```/s);
-    assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — Get started must not recommend installing it");
+    // yet, so the command builds the CLI from this repository. The session
+    // that follows is the library one — scaffold, test, build, pack — the
+    // same commands the front door teaches.
+    assert.match(markdown, /pnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```\n\n.*?\n\n```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\n```/s);
+    assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — the front door must not recommend installing it");
+    // The consumer session the README prints is the one that runs: install
+    // the packed tarball in a fresh directory and call it.
+    assert.match(markdown, /```sh\nmkdir \.\.\/consumer && cd \.\.\/consumer\nnpm init -y\nnpm install \.\.\/sample\/dist\/sample-0\.1\.0\.tgz\n```/);
+    assert.match(markdown, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);
   });
 
   it("shows a checkout session whose two commands are covered by the CLI tests", () => {

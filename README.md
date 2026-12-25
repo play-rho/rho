@@ -8,51 +8,99 @@ A small, statically typed language that compiles to plain WebAssembly, with
 reference-counted memory: no garbage collector, no pauses, and modules from a
 few hundred bytes up — the emitted runtime is only what the program uses.
 
+The first-stage job: **write a library in rho, publish it to npm, and call it
+from JavaScript or TypeScript** — the consumer installs a normal package,
+imports a normal ES module, and never needs to know rho exists. The browser is
+the primary experience, Node works with the same package, and wasmtime and
+other WASI hosts run the same source through its own artifacts
+([the charter](spec/charter.md)).
+
 **[Try it in your browser](https://play-rho.github.io/rho/playground/)** ·
-**[The docs](https://play-rho.github.io/rho/docs/)** — guide, cookbook, FAQ,
-spec, style and interop under one roof · [Language overview](spec/overview.md) ·
-[Charter](spec/charter.md) · [Changelog](CHANGELOG.md)
+**[The docs](https://play-rho.github.io/rho/docs/)** — getting started, the
+language guide, errors, modules, interop, publishing, the CLI reference and
+the FAQ · [Language overview](spec/overview.md) · [Changelog](CHANGELOG.md)
 
 > rho is early work: the language and the tools still change often.
-> [Status](#status) pins exactly what works today and what does not.
+> [Status](#status) lists exactly what works today and what does not.
 
-## Why rho
+## Write a library, call it from TypeScript
 
-- **Deterministic memory.** Objects are reference-counted and freed the moment
-  their last owner goes away. No collector runs by default and no pause
-  interrupts the program, and `Weak[T]` observes a value without keeping it
-  alive.
-- **No null, no exceptions.** Absence is `Option[T]`, failure is `Result[T, E]`,
-  and `?` hands an error straight back to the caller.
-- **Data types, matched exhaustively.** `struct` and `enum` — with one or
-  several payloads per variant, generic if you like — taken apart by a `match`
-  that must cover every value, with or-patterns, guards, struct patterns,
-  range patterns and float arms.
-- **Strict numbers.** `i32`, `i64`, `f32`, `f64`, `byte`, `bool`, `char` and
-  `string`. Nothing converts on its own; `as` converts what you ask for.
-- **Code is a value.** Closures capture by value — a captured `let mut`
-  variable becomes a shared cell — function types sit in parameters, fields and
-  collection elements, and your own generic types and functions are checked
-  once per instantiation.
-- **One compiler, every tool.** The command line, the language server, the
-  formatter and the playground call the same package, written in TypeScript
-  with no runtime dependencies.
+The packages are not on a registry yet, so the `rho` command builds from this
+repository (Node.js 24 and pnpm 10 are the only requirements):
 
-## The target
+```sh
+pnpm install && pnpm build
+alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
+```
 
-rho is a general-purpose, statically typed, WebAssembly-first language built
-around deterministic behavior and performance. The first stage makes
-JavaScript/TypeScript libraries excellent on the web and painless on Node —
-write a library in rho, publish it to npm, and call it from JS/TS without
-knowing rho exists. wasmtime, CLI programs and other component/WASI hosts use
-the same compiler through their own artifacts; file, image and data-format
-libraries grow incrementally.
+`rho init --lib` scaffolds a library project — the public module, its test
+suite and the npm dev scripts. Test it, build it, pack it:
 
-rho compiles to standard WebAssembly (linear memory, WASI preview1 for I/O:
-`fd_write` for output, `fd_read` for input). The IR and the memory model stay
-portable, and native backends remain an open future direction — possibly in
-rho, possibly as a separate `rho-native` project — with no commitment today
-([the charter](spec/charter.md)).
+```sh
+rho init --lib sample
+cd sample
+npm test         # runs rho test: the suite passes before you write a line
+npm run build    # rho build --lib: the artifact set lands in dist/
+npm run pack     # build, then npm pack: dist/sample-0.1.0.tgz
+```
+
+`npm run build` writes the publishable set into `dist/`: the static
+`sample.wasm`, the ES-module glue `sample.js` (one validated method per
+export), the declarations `sample.d.ts`, the ABI record `sample.abi.json` and
+the publish manifest `package.json`. The tarball is the whole package — a
+consumer needs nothing but it, and npm never sees the rho sources.
+
+The scaffold's public module is the smallest honest surface, and every `pub
+fn` on it is one export:
+
+```rho
+/// Double an integer — the boundary carries it out as a JS number.
+pub fn twice(x: i32) -> i32 {
+  x * 2
+}
+
+/// Greet one name; the boundary carries the string out as a JS string.
+pub fn greet(name: string) -> string {
+  "hello, ${name}!"
+}
+```
+
+In a fresh directory, install the tarball and call it — plain ES module,
+plain types, `tsc --strict` green with no extra configuration:
+
+```sh
+mkdir ../consumer && cd ../consumer
+npm init -y
+npm install ../sample/dist/sample-0.1.0.tgz
+```
+
+```ts
+import sample, { loadSample, type SampleRhoModule } from "sample";
+
+const n: number = sample.twice(21); // 42
+const s: string = sample.greet("TS"); // hello, TS!
+const lib: SampleRhoModule = await loadSample(); // a fresh instance
+console.log(lib.liveObjects()); // 0 — the call left nothing behind
+```
+
+JavaScript reads the same package without the declarations:
+
+```js
+import sample, { twice, greet } from "sample";
+
+console.log(sample.twice(21)); // 42
+console.log(greet("JS")); // hello, JS!
+console.log(sample.liveObjects()); // 0
+```
+
+A mis-typed call is refused by `tsc` before any wasm runs; a wrong value is
+refused by the glue at the call, naming the parameter. Publishing is `npm
+publish dist/sample-<version>.tgz` after a version bump — the manifest's
+`[package] version` is the npm version. The whole author story — the two
+library shapes, versioning, the consumer spellings — is the
+[publishing guide](https://play-rho.github.io/rho/docs/publishing/); a program
+`rho init hello` (no `--lib`) scaffolds the everyday hello-world instead, and
+`rho run` inside it prints `hello, world`.
 
 ## A taste of the language
 
@@ -75,16 +123,14 @@ fn main() {
 The run prints `fib(10) = 55` and exits 0 — the program's observable is its
 output, not an exit code.
 
-Errors are values. `?` leaves the enclosing function early with the `Err`, so
-the happy path stays flat, and string templates interpolate with
-compile-time checked format specs — `"${x:.2}"` pins a float to two decimals
-(the [guide's strings stop](https://play-rho.github.io/rho/docs/guide/) walks
-every spec knob in one page):
+Errors are values: absence is `Option[T]`, failure is `Result[T, E]`, and `?`
+hands an error straight back to the caller so the happy path stays flat.
+String templates interpolate with compile-time checked format specs —
+`"${x:.2}"` pins a float to two decimals:
 
 ```rho
-// Errors are values: failure is Result[T, E], and `?` hands
-// the error straight back to the caller. The constructors spell
-// bare — Some/None/Ok/Err resolve by the expected type.
+// Failure is Result[T, E]; the constructors spell bare —
+// Some/None/Ok/Err resolve by the expected type.
 fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
     return Err("division by zero");
@@ -109,18 +155,18 @@ fn main() {
 The run prints `84 / 2 = 42` and `pi is about 3.14`.
 
 The error type is the program's own choice, in two tiers. A reusable
-library's public API answers a nameable, matchable error type — a `pub`
-enum or struct the caller matches, like `std/fs`'s `IoError` — while an
-application, a script or an example may return `Result[T, string]`, reuse
-the library's error type as its own, or mint a small project enum, and
-`From` bridges are written only where two distinct error types actually
-meet. The JSON example below carries a plain `string` error: one bridge
-where `std/json`'s positioned `JErr` meets it, then `?` at every crossing:
+library's public API answers a nameable, matchable error type — a `pub` enum
+or struct the caller matches, like `std/fs`'s `IoError` — while an
+application, a script or an example may return `Result[T, string]`, reuse the
+library's error type as its own, or mint a small project enum. `From` bridges
+are written only where two distinct error types actually meet. The JSON
+program below carries a plain `string` error: one bridge where `std/json`'s
+positioned `JErr` meets it, then `?` at every crossing:
 
 ```rho
-// The JSON example: plain application errors. One bridge — where the
-// library's JErr meets the program's string error — and every
-// crossing after it is a plain `?`.
+// Plain application errors: one bridge where the library's
+// JErr meets this program's string error, then a plain `?`
+// at every crossing after it.
 import "std/json";
 
 impl From[json.JErr] for string {
@@ -137,7 +183,9 @@ fn sumLots(text: string) -> Result[i64, string] {
   while i < lots.arrLen() {
     let n = lots.at(i).unwrapOr(json.Json.Null);
     match n.asInt() {
-      Some(v) => { total += v; },
+      Some(v) => {
+        total += v;
+      },
       None => return Err("element ${i} is not an integer"),
     }
     i += 1;
@@ -161,24 +209,73 @@ fn main() -> i32 {
 The run prints `sum 13` and `bad json: unexpected character`, and `main`
 answers `0`. Reading a file is the same shape with even less: a function
 carrying `fs`'s own `IoError` answers `fs.readText(path)?` — one `?`, no
-error enum and no bridge (the
-[guide's errors stop](https://play-rho.github.io/rho/docs/guide/) runs the
-file-reading command and matches the library's error at the call).
+error enum and no bridge.
 
-The surface around these two programs: control flow is expression-shaped —
-`for` walks ranges (`for n in 1..5`), arrays, strings and map entries
-(`for (key, value) in map`), `if let` / `while let` unwrap one pattern, and
-`let ... else` binds one and leaves on a miss. Trait bounds dispatch
-statically, `dyn Trait` boxes a value behind a vtable,
-and the operator traits let `+` and `==` work on your own types. Value
-structs, fixed arrays `[T; N]`, slices (`Slice[T]`), `mut self` methods,
-`Show` printers and top-level `const` round out the types. Printing goes out
-over WASI `fd_write`, a program can span files (`import "std/json";` names a
-standard-library unit, used qualified like any module), and `rho init`
-scaffolds a whole project. The [language overview](spec/overview.md) tours
-the language and maps the rule-by-rule reference (`spec/reference/`); the
-[docs hub](https://play-rho.github.io/rho/docs/) teaches it with runnable
-cards.
+The rest of the surface: control flow is expression-shaped — `for` walks
+ranges (`for n in 1..5`), arrays, strings and map entries (`for (key, value)
+in map`), `if let` / `while let` unwrap one pattern, and `let ... else` binds
+one and leaves on a miss. `struct` and `enum` — with payloads, generics and
+exhaustive `match` — take programs apart; trait bounds dispatch statically,
+`dyn Trait` boxes a value behind a vtable, and the operator traits let `+`
+and `==` work on your own types. Fixed arrays `[T; N]`, slices (`Slice[T]`),
+`mut self` methods, closures that capture by value, `Show` printers and
+top-level `const` round out the types. Printing goes out over WASI
+`fd_write`, and a program can span files (`import "std/json";` names a
+standard-library unit, used qualified like any module). The
+[language overview](spec/overview.md) tours all of it, and the
+[guide](https://play-rho.github.io/rho/docs/guide/) teaches it one runnable
+step at a time.
+
+## Why rho
+
+- **Deterministic memory.** Objects are reference-counted and freed the
+  moment their last owner goes away. No collector runs by default and no
+  pause interrupts the program, and `Weak[T]` observes a value without
+  keeping it alive.
+- **No null, no exceptions.** Absence is `Option[T]`, failure is
+  `Result[T, E]`, and `?` hands an error straight back to the caller.
+- **Strict numbers.** `i32`, `i64`, `f32`, `f64`, `byte`, `bool`, `char` and
+  `string`. Nothing converts on its own; `as` converts what you ask for.
+- **Code is a value.** Closures capture by value — a captured `let mut`
+  variable becomes a shared cell — function types sit in parameters, fields
+  and collection elements, and your own generic types and functions are
+  checked once per instantiation.
+- **One compiler, every tool.** The command line, the language server, the
+  formatter and the playground call the same package, written in TypeScript
+  with no runtime dependencies.
+
+## The docs
+
+The site carries one reading path, in this order — every page links the next:
+
+1. **[Getting started](https://play-rho.github.io/rho/docs/start/)** — from an
+   empty directory to a tested, built, JavaScript-consumed library.
+2. **[The language guide](https://play-rho.github.io/rho/docs/guide/)** — the
+   language, one runnable step at a time.
+3. **[Errors](https://play-rho.github.io/rho/docs/errors/)** — reading a
+   diagnostic, `Result` and `Option` in practice, `rho --explain` and the
+   code index.
+4. **[Modules and packages](https://play-rho.github.io/rho/docs/modules/)** —
+   `rho.toml`, imports, dependencies and the npm projection.
+5. **[JavaScript/TypeScript interop](https://play-rho.github.io/rho/docs/interop/)**
+   — the typed boundary, both directions, with a live demo.
+6. **[Publishing and hosts](https://play-rho.github.io/rho/docs/publishing/)** —
+   the artifact set, npm, and the hosts a module runs on.
+7. **[CLI reference](https://play-rho.github.io/rho/docs/cli/)** — every
+   command, its flags and its exit statuses.
+8. **[FAQ and troubleshooting](https://play-rho.github.io/rho/docs/faq/)** —
+   the traps written down, each answered with a runnable card.
+
+Beside them: the [migration guides](https://play-rho.github.io/rho/docs/migration/)
+(from TypeScript, Rust or AssemblyScript), the
+[cookbook](https://play-rho.github.io/rho/docs/cookbook/)'s task-shaped
+recipes, the one-page [cheat sheet](https://play-rho.github.io/rho/docs/cheatsheet/),
+the [glossary](https://play-rho.github.io/rho/docs/glossary/) of rho's own
+words, the [examples gallery](https://play-rho.github.io/rho/docs/examples/),
+and the reference shelves — the [standard library](https://play-rho.github.io/rho/std/),
+the [extension libraries](https://play-rho.github.io/rho/libs/), the
+[generated API reference](https://play-rho.github.io/rho/api/) and the
+[spec](https://play-rho.github.io/rho/docs/spec/).
 
 Every fenced `rho` program in this file is compiled — and run, when it has a
 `main` — by the test suite, straight from this file; the results live in the
@@ -193,16 +290,15 @@ the module beside a generated glue — `mod.js` and its declarations
 `extern` parameter typed as an `fn` hands the host a rho closure as a real
 callable; inbound, `#[export(handle)]` gives a struct's instances a
 generated JavaScript class that holds the live object, and
-`extern "ns" class` declares a host object rho calls into. The heap law
-holds across the boundary: the glue exposes the module's exit-time leak
-counter as `liveObjects()`, and a crossing that leaves nothing behind
-reads `0`.
+`extern "ns" class` declares a host object rho calls into. The glue exposes
+the module's exit-time leak counter as `liveObjects()`, and a crossing that
+leaves nothing behind reads `0`.
 
 Closures out. The host stores the callable and fires it on its own turns —
-an event listener is the shape. The run prints `the host fired 42`: the
-host fired the callable twice between the registering call and the read
-back, the closure's captured `hits` stayed alive across the turns, and the
-mutation came home.
+an event listener is the shape. The run prints `the host fired 42`: the host
+fired the callable twice between the registering call and the read back, the
+closure's captured `hits` stayed alive across the turns, and the mutation
+came home.
 
 ```rho
 extern "env" fn addEventListener(target: string, cb: (i32) -> string);
@@ -241,7 +337,7 @@ The declarations spell the parameter as the callable it is —
 `"addEventListener"(target: string, cb: (p0: number) => string): void;`.
 
 Handles in. A `#[export(handle)]` struct crosses as an instance of a
-generated class: construction hands JavaScript a live pointer the class
+generated class: construction hands JavaScript a live object the class
 holds, the type's `pub` methods are the members, and `dispose()` /
 `[Symbol.dispose]()` release once — a use after dispose refuses by name:
 
@@ -275,17 +371,15 @@ console.log(app.liveObjects()); // 0 again
 ```
 
 `d.scale(2)` answers `42` and `d.greet()` answers `hi`; after `d.dispose()`
-the same method call refuses — `Decoder.scale: use after dispose is
-refused — the instance was released; construct a new Decoder` — and the
-declarations carry the class whole, `[Symbol.dispose]()` included, so a
-TypeScript `using` block releases the instance the way the language's own
-scope exit does.
+the same method call refuses by name, and the declarations carry the class
+whole — `[Symbol.dispose]()` included, so a TypeScript `using` block
+releases the instance the way the language's own scope exit does.
 
 A long call answers a Promise. `#[export(worker)]` marks an export whose
-call runs on a worker instance of the same module — its own memory and
-heap, its own trap record — the result crossing by value and a trap
-rejecting with the error the main instance would have thrown. The run
-prints `crunch(1000) = 499500`; the declarations spell the same row
+call runs on a worker instance of the same module — its own memory and heap,
+its own trap record — the result crossing by value and a trap rejecting with
+the error the main instance would have thrown. The run prints
+`crunch(1000) = 499500`; the declarations spell the same row
 `crunch(n: number): Promise<number>;`, and a wrong argument (`crunch(1.5)`)
 refuses with the parameter's name before the worker even spawns:
 
@@ -308,8 +402,8 @@ fn main() {
 ```
 
 Host objects are declared, not hand-written. `rho externs from` reads a
-package's `.d.ts` and writes the extern declarations as ordinary rho, in
-the formatter's own shape, for the project to edit and commit:
+package's `.d.ts` and writes the extern declarations as ordinary rho, in the
+formatter's own shape, for the project to edit and commit:
 
 ```sh
 rho externs from ./window.d.ts --ns dom
@@ -319,8 +413,7 @@ rho externs from ./window.d.ts --ns dom
 
 ```rho
 // Extern declarations for window — generated by `rho externs from`;
-// ordinary rho: edit and commit. Each class is one host object; the
-// members map the .d.ts's surface onto the boundary value table's kinds.
+// ordinary rho: edit and commit. Each class is one host object.
 
 extern "dom" class Window {
   new(title: string);
@@ -337,15 +430,15 @@ extern "dom" class Pane {
 }
 ```
 
-The types map onto the boundary's value table — numbers to `f64`, a
-callback to an `fn` value, `T | null` to `Option[T]`, a class reference to
-an opaque handle — and a member the mapping cannot carry is skipped and
-named, never guessed at. A `throws` extern group goes further: the
-generated wrapper catches the host's exception into the call's own
-`Result[T, JsError]`, so a `TypeError` and its message read back in rho as
-`Err` fields. The [interop page](https://play-rho.github.io/rho/interop/)
-walks both directions with full hosts, and [spec/abi.md](spec/abi.md) is the
-boundary's contract.
+The types map onto the boundary's value table — numbers to `f64`, a callback
+to an `fn` value, `T | null` to `Option[T]`, a class reference to an opaque
+handle — and a member the mapping cannot carry is skipped and named, never
+guessed at. A `throws` extern group catches the host's exception into the
+call's own `Result[T, JsError]`, so a `TypeError` and its message read back
+in rho as `Err` fields. The
+[interop page](https://play-rho.github.io/rho/docs/interop/) walks both
+directions with full hosts, and [spec/abi.md](spec/abi.md) is the boundary's
+contract.
 
 ## Status
 
@@ -353,142 +446,27 @@ The complete, tested list of what works is [docs/status.md](docs/status.md) —
 one line per claimcheck probe, generated from the registry
 `tools/claimcheck.mjs` runs, so every line is a claim the real pipeline
 (compile, run, leak check) verifies. `tools/syntax-index.test.mjs` holds the
-language's syntax surface to the same law: one compiling, running index file
-per construct under `tests/syntax/`, each checked against the spec. Not on
-the VS Code Marketplace yet.
-
-## Get started
-
-The packages are not on a registry yet — build the `rho` command from this
-repository (Node.js 24 or later is the only requirement):
-
-```sh
-pnpm install && pnpm build
-alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
-```
-
-`rho init` scaffolds a project — `rho.toml`, `src/main.rho`, a
-`src/main.test.rho`, a README and a `.gitignore` for `/target` — and `rho run`
-inside it compiles the project and runs the built module:
-
-```sh
-rho init hello
-cd hello
-rho run
-# hello, world
-```
-
-`rho init --lib sample` scaffolds a library project the same way — the public
-module, its std/test suite and the npm dev scripts, with `rho build --lib`
-writing the publishable artifact set; the authoring guide is
-[docs/libraries.md](docs/libraries.md).
-
-`rho run` exits with the status `main()` returned, truncated to 0..255 like
-any POSIX process — unless the run leaked: a program whose objects are still
-alive when `main` returns fails with exit 1 and a report naming each leaked
-type and its allocation site (`rho test` fails such a file the same way; the
-report's fix note names the `Weak[T]` spelling that breaks a cycle, and
-`[build] allow-leaks = true` opts a build out). With
-[wasmtime](https://wasmtime.dev/) on your `PATH`,
-`rho run <file> --wasmtime` runs the same module there as a WASI command, and
-a compiled module runs as it stands — `rho run app.wasm`, including the file
-the playground's Download button hands you. One rho source builds into every
-artifact path — the npm library, the component and the WASI command, each on
-its own host; the host matrix and the exact commands live in
-[docs/hosts.md](docs/hosts.md). `rho build`, `rho check`, `rho
-fmt`, `rho test`, `rho bench`, `rho doc` and `rho package` follow the same
-shape, all project-aware when a `rho.toml` is present. `rho bench` measures
-`*.bench.rho` files — each one's `main` speaks std/bench's summarize line
-per kernel, the runner guards the machine's quiet before reporting (the
-wall-measurement recipe in `lab/notes/`), and `rho bench --baseline` holds
-today's numbers against a results record as the per-commit regression gate.
-
-Or skip the terminal: the
-[playground](https://play-rho.github.io/rho/playground/) runs the same
-compiler in your browser, with the language server's analysis behind the
-editor — completion from the receiver's real type, hover, rename, an outline
-panel and formatting.
-
-### Run it on your desktop
-
-The same compiler runs as a native desktop program:
-[demo/electron](demo/electron/README.md) is a minimal Electron app with an
-editor, live stdout/stderr panes and four built-in programs:
-
-```sh
-cd demo/electron
-pnpm install && pnpm build
-npx electron .          # the window
-npx electron . --smoke  # the pinned headless proof: runs every built-in, exits 0
-```
-
-The host-harness integrations — running rho from JavaScript, a
-TypeScript host, npm and the Electron runtime — are indexed with one
-purpose, one run command and one pin apiece, in
-[demo/README.md](demo/README.md).
-
-### From a checkout
-
-To run the CLI from the sources — or to work on rho itself — you need
-Node.js 24 and pnpm 10:
-
-```bash
-git clone https://github.com/play-rho/rho.git
-cd rho
-pnpm install
-pnpm build
-
-node packages/cli/dist/cli.js run examples/fibonacci.rho
-# fib(10) = 55
-node packages/cli/dist/cli.js check examples/result.rho
-# examples/result.rho: ok
-```
-
-## Tools
-
-`rho help` is the manual. Bare `rho --help` lists every command with one line
-— `build`, `check`, `run`, `watch`, `test`, `fmt`, `lint`, `doc`, `init` /
-`new`, `package` — and `rho help <command>` (or `rho <command> --help`)
-prints that command's page: its usage line, its flags as an options list, at
-least one worked example, and the command's exit status. The pages never
-enumerate what another surface owns — `rho lint --list` prints the lint
-registry, and `rho --explain E0200` explains any diagnostic code, whose
-generated index lives at [docs/errors.md](docs/errors.md).
-
-A diagnostic can carry more than its message. Where the checker knows a root
-cause's second place it attaches a NOTE — the written annotation a type
-mismatch came from, the pattern whose dropped bindings a use reads through —
-and the report prints it under the main diagnostic in the rustc shape, its
-own labeled snippet:
-
-```text
-main.rho:1:33: error[E0200]: initializing 'x': expected 'i32', found 'string'
-  |
-1 | fn main() -> i32 { let x: i32 = "s"; 0 }
-  |                                 ^^^
-
-note: expected 'i32' because of this annotation
-  |
-1 | fn main() -> i32 { let x: i32 = "s"; 0 }
-  |                           ^^^
-```
-
-A typo'd name carries a structured suggestion (`help: did you mean 'count'?`),
-and a refusal whose cure is one sentence away carries a `help:` footer. The
-language server maps the notes to related information and the quick fixes
-match on the diagnostic's structured data, never on the message text.
+language's syntax surface to the same standard: one compiling, running index
+file per construct under `tests/syntax/`, each checked against the spec. Not
+on the VS Code Marketplace yet.
 
 ## Packages
 
-The npm story splits the project in two, on purpose: **`@play-rho/compiler`
-is the toolchain** (browser-safe, zero Node-only APIs in its main entry —
-everything a program needs to compile) and **`@play-rho/std` is the library**
-(the `.rho` units as npm-packageable sources — everything a program needs to
-import). Beside the compiler sits **`@play-rho/core`**, the toolchain's
-runtime package: the allocator, reference counting, container layouts and
-primitives the compiler emits into every module, documented as an interface
-by its generated surface record. Kept separate, each consumer depends on
-exactly what it uses.
+The npm story splits the toolchain in two: **`@play-rho/compiler` is the
+compiler** (browser-safe, zero Node-only APIs in its main entry) and
+**`@play-rho/std` is the standard library** (the `.rho` units as
+npm-packageable sources). Beside them ship the `rho` command
+(`@play-rho/cli`), the language server (`@play-rho/lsp`), the playground,
+the three bundler plugins (`vite-plugin`, `esbuild-plugin`,
+`webpack-plugin` — import `.rho` files directly at build time), the prettier
+plugin (`prettier-plugin-rho` — `.rho` formatting through prettier, answering
+the same canonical bytes `rho fmt` writes), `register`
+(`node --import @play-rho/register app.mjs` runs `.rho` files from Node) and
+`resolver` (the shared manifest reader). **`@rho-libs/*`** are the extension
+libraries a program installs on purpose — `collections`, `binary`, `crypto`,
+`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn` — each
+naming exactly its catalog's dependencies, so installing one package brings
+what its imports need and nothing else.
 
 The packages are not on a registry yet. A checkout consumes them as tarballs:
 `pnpm pack` rewrites the inter-package `workspace:^` ranges to plain
@@ -518,79 +496,96 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
 ```
 
 Every workspace package declares the compiler's `VERSION`, so the eleven
-tarballs share one `<version>` (`rho version` prints it). What each package
-is: `compiler`, `cli` (the `rho` command), `std`, `lsp` (the language
-server), `playground`, the three bundler plugins (`vite-plugin`,
-`esbuild-plugin`, `webpack-plugin` — import `.rho` files directly at build
-time), the prettier plugin (`prettier-plugin-rho` — `.rho` formatting
-through prettier, answering the same canonical bytes `rho fmt` writes),
-`register` (`node --import @play-rho/register app.mjs` runs `.rho`
-files from Node) and `resolver` (the shared manifest reader the CLI
-resolves projects through) are the eleven the recipe packs; `packages/vscode` (the `rho`
-extension, not on the Marketplace yet) and `packages/site` (the website) are
-workspace-only. The third-party dependencies — vite, esbuild, webpack, the
-CodeMirror packages — come from the registry as usual.
-
-Beside the toolchain sit the **`@rho-libs/*` extension libraries** — the
-packages a program installs on purpose: `collections` (deque, pqueue,
-bitset, lru), `binary` (the byte-cursor Reader/Writer, the wire-format
-codec, DEFLATE), `crypto`, `decimal`, `csv`, `ini`, `xml`, `graphics`
-(images, 2D geometry, 3D linear algebra, color, TrueType fonts, SVG, the
-design compositor, hyphenation, TeX typesetting, PDF writing, meshes),
-`audio` (clips, DSP, WAV, video, streaming blocks), `web` (canvas,
-WebAudio, serial, WebGL, WebGPU, WebCodecs — the host-bound surfaces riding
-the JavaScript boundary above) and `nn`. The law is one directory per
-package under `packages/rho-libs/`: a single-module package takes its
-module's name (`@rho-libs/csv` ships `csv.rho`), a multi-module one ships
-its modules and its `rho.toml` manifest at the package root. Every package
-releases at the toolchain's version and names exactly its catalog's
-dependencies — graphics pulls std and binary, every other package std
-alone — so installing one package brings what its imports need and nothing
-else.
-
-A consumer declares the dependency and imports under the unscoped name —
-the scope is the npm identity, the prefix is the import path (npm installs;
-the compiler never fetches):
-
-```toml
-[dependencies]
-"@rho-libs/graphics" = { npm = "^0.1.0" }
-```
-
-`import "graphics/color";` then resolves under
-`node_modules/@rho-libs/graphics`; the
-[site's libs reference](https://play-rho.github.io/rho/libs/) documents every
-module from its `rho doc` output.
+tarballs share one `<version>` (`rho version` prints it). The third-party
+dependencies — vite, esbuild, webpack, the CodeMirror packages — come from
+the registry as usual.
 
 ## Written in rho
 
 `std/` is the standard library — verified rho units covering JSON and TOML,
 regular expressions, text and Unicode, the number and byte kits (bigint,
 math, hex, base64), the system services (`fs`, `net`, `process`, `clock`,
-`env`), property-based testing, benchmarking and more. It is an ordinary
-npm package like any other: `@play-rho/std` (`packages/std`) ships the
-units as plain `.rho` sources, a program declares the dependency in its
-`rho.toml` (`std = { package = "@play-rho/std", version = "^0.1.0" }`) and
-installs it with npm, and nothing injects it — an undeclared `std/…` import
-is refused with the declaration-and-install cure, so a custom std is one
-manifest entry away. The
-[site's std reference](https://play-rho.github.io/rho/std/) documents every
-unit from its `rho doc` output. The extension libraries — CSV and
-INI, XML, DEFLATE and the byte-level kit, crypto, fixed-point decimals,
-PNG images and 2D geometry, TrueType fonts, TeX typesetting, PDF writing,
-audio and DSP, neural networks, the web bindings — are the `@rho-libs/*`
-packages ([Packages](#packages)), installed only when a program imports
-them. An unused unit contributes nothing: dead-code elimination runs per
-function from the program's roots.
+`env`), property-based testing, benchmarking and more. It is an ordinary npm
+package like any other: a program declares the dependency in its `rho.toml`
+(`std = { package = "@play-rho/std", version = "^0.1.0" }`) and installs it
+with npm, and nothing injects it — an undeclared `std/…` import is refused
+with the declaration named, so a custom std is one manifest entry away. The
+site documents every unit from its `rho doc` output
+([std](https://play-rho.github.io/rho/std/),
+[libs](https://play-rho.github.io/rho/libs/)). The multi-file showcases are
+`rho.toml` projects too: `examples/projects/` holds the std-library
+applications, and `showcase/` holds the sized programs — logsum, mathpaper
+and imgkit — each with its own test suite.
 
-The multi-file showcases are `rho.toml` projects too: `examples/projects/`
-holds the std-library applications (among them `csvjson`, the CSV-to-JSON
-converter, and `rholex`, a tokenizer for rho itself), and `showcase/` holds
-the sized programs: logsum (a service-log summarizer), mathpaper (a math
-paper typesetter) and imgkit (an image toolkit), each with its own test
-suite. [demo/README.md](demo/README.md) indexes the host-harness
-integrations; the [examples gallery](https://play-rho.github.io/rho/docs/examples/)
-lists the showcased programs, every one compiled and run by the test suite.
+## The command line
+
+`rho help` is the manual. Bare `rho --help` lists every command with one
+line — `build`, `check`, `run`, `watch`, `test`, `fmt`, `lint`, `doc`,
+`init` / `new`, `package`, `pack`, `sync`, `externs` — and `rho help
+<command>` prints that command's page: its usage line, its flags, at least
+one worked example, and its exit statuses. `rho --explain E0200` explains any
+diagnostic code; the generated code index lives at
+[docs/errors.md](docs/errors.md). A diagnostic can carry more than its
+message — where the checker knows a root cause's second place it attaches a
+NOTE with its own labeled snippet, a typo'd name carries a structured
+suggestion, and the language server maps both to related information and
+quick fixes:
+
+```text
+main.rho:1:33: error[E0200]: initializing 'x': expected 'i32', found 'string'
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                                 ^^^
+
+note: expected 'i32' because of this annotation
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                           ^^^
+```
+
+`rho run` exits with the status `main()` returned, truncated to 0..255 like
+any POSIX process — unless the run leaked: a program whose objects are still
+alive when `main` returns fails with exit 1 and a report naming each leaked
+type and its allocation site (`rho test` fails such a file the same way, and
+`[build] allow-leaks = true` opts a build out). With
+[wasmtime](https://wasmtime.dev/) on your `PATH`, `rho run <file>
+--wasmtime` runs the same module there as a WASI command, and a compiled
+module runs as it stands — `rho run app.wasm`. One source builds into every
+artifact path — the npm library, the component and the WASI command; the
+host matrix and the exact commands live in
+[docs/hosts.md](docs/hosts.md).
+
+Or skip the terminal: the
+[playground](https://play-rho.github.io/rho/playground/) runs the same
+compiler in your browser, with the language server's analysis behind the
+editor — completion from the receiver's real type, hover, rename, an outline
+panel and formatting.
+
+### From a checkout
+
+To run the CLI from the sources — or to work on rho itself — you need
+Node.js 24 and pnpm 10:
+
+```bash
+git clone https://github.com/play-rho/rho.git
+cd rho
+pnpm install
+pnpm build
+
+node packages/cli/dist/cli.js run examples/fibonacci.rho
+# fib(10) = 55
+node packages/cli/dist/cli.js check examples/result.rho
+# examples/result.rho: ok
+```
+
+### Run it on your desktop
+
+The same compiler runs as a native desktop program:
+[demo/electron](demo/electron/README.md) is a minimal Electron app with an
+editor, live stdout/stderr panes and four built-in programs. The
+host-harness integrations — running rho from JavaScript, a TypeScript host,
+npm and the Electron runtime — are indexed in
+[demo/README.md](demo/README.md).
 
 ## Benchmarks
 
@@ -627,15 +622,14 @@ pnpm test         # the fast suite: unit tests, end-to-end WebAssembly runs, CLI
 pnpm typecheck
 ```
 
-The release gates — the runnable checklist a release must clear, each gate
-naming its verifying command — live in
+The release checklist a release must clear lives in
 [docs/release-gates.md](docs/release-gates.md); `node tools/release-gate.mjs`
-runs them in order (`--fast` skips the slow ones, `--list` prints them).
+runs it in order (`--fast` skips the slow ones, `--list` prints them).
 
 A few rules the repository keeps:
 
 - **`examples/*.rho` are the only place showcased programs are written.** What
-  an example computes is pinned by the real suites under
+  an example computes is held by the real suites under
   `tests/examples/*.test.rho`; a multi-file example is a project under
   `examples/projects/`.
 - **Every fenced `rho` block in this README is compiled** — and run, when it
@@ -655,16 +649,16 @@ node packages/site/test/browser.mjs --out /tmp/rho-site   # screenshots for revi
 
 ## Roadmap
 
-The first milestone is a usable JavaScript/TypeScript library toolchain:
-write a library in rho, publish it to npm, and call it from JS/TS without
-knowing rho exists — with the browser as the primary experience, Node working
-with the same package, and wasmtime/component artifacts from the same source.
+The first goal is a usable JavaScript/TypeScript library toolchain: write a
+library in rho, publish it to npm, and call it from JS/TS without knowing
+rho exists — with the browser as the primary experience, Node working with
+the same package, and wasmtime/component artifacts from the same source.
 File formats and more host APIs are added incrementally as separate library
-items. There is no fixed 1.0 scope yet, and native backends are an open
+packages. There is no fixed 1.0 scope yet, and native backends are an open
 direction rather than a forbidden one ([the charter](spec/charter.md)).
 
-The working list is [todo.md](todo.md); the stage-by-stage landed state is
-[spec/roadmap.md](spec/roadmap.md).
+The working list is [todo.md](todo.md); the release record is
+[spec/roadmap.md](spec/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## History
 
