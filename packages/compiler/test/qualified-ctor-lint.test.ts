@@ -167,6 +167,53 @@ describe("qualified-builtin-constructor lint W0217: the exceptions stay silent",
     assert.equal(check(source).ok, true);
   });
 
+  it("a qualified builtin beside a user variant of the same name keeps its head", () => {
+    // The disambiguation shape: `Maybe` owns a `Some` variant visible in
+    // this module, so the bare `Some(4)` spelling would build the USER's
+    // constructor — `Option.Some(4)` is the only spelling that selects the
+    // built-in, and the lint must not offer a rewrite that changes what the
+    // site constructs.
+    const source = [
+      "enum Maybe { Some(i32), None }",
+      "fn main() -> i32 {",
+      "  let m = Maybe.Some(3);",
+      "  let o: Option[i32] = Option.Some(4);",
+      "  match m {",
+      "    Maybe.Some(v) => v,",
+      "    Maybe.None => 0,",
+      "  }",
+      "}",
+    ].join("\n");
+    expectSilent(source);
+    assert.equal(check(source).ok, true);
+  });
+
+  it("an inferred let's qualification warns — bare resolution needs no expected type", () => {
+    // The no-expected-type positions are NOT exceptions in this checker:
+    // the bare call infers its payload from the argument (the same checking
+    // function both spellings share), so `Some(3)` in an inferred let
+    // builds exactly the `Option[i32]` the qualified spelling builds. The
+    // proof holds without an expectation, the warning fires, and its fix
+    // compiles — the qualification is genuinely redundant there.
+    const source =
+      "fn main() -> i32 { let x = Option.Some(3); match x { Some(v) => v, None => 0 } }";
+    expectOneWarning(source, "Option", "Some");
+    const patched = applyFixes(source);
+    assert.equal(check(patched).ok, true, JSON.stringify(check(patched).diagnostics));
+  });
+
+  it("a generic call argument's qualification warns and its fix compiles", () => {
+    // A generic parameter carries no concrete expectation, but the bare
+    // constructor still infers `Result[i32, string]` from the payload —
+    // the same type the qualified spelling produces — so the warning fires
+    // and the rewrite compiles identically.
+    const source =
+      'fn g[T](v: T) -> T { v }\nfn main() -> i32 { let r = g(Result.Err("x")); match r { Ok(v) => v, Err(e) => e.len() } }';
+    expectOneWarning(source, "Result", "Err");
+    const patched = applyFixes(source);
+    assert.equal(check(patched).ok, true, JSON.stringify(check(patched).diagnostics));
+  });
+
   it("the bare spellings never warn", () => {
     const source = [
       "fn find(n: i32) -> Option[i32] {",
@@ -231,5 +278,35 @@ describe("qualified-builtin-constructor lint W0217: the quick fix", () => {
     assert.match(patched, /Err\(e\) => e\.len\(\)/, "the payload binding survives");
     assert.ok(!patched.includes("Result."), "no qualified head survives");
     assert.equal(check(patched).ok, true);
+  });
+});
+
+describe("qualified-builtin-constructor lint W0217: the formatter never rewrites identifiers", () => {
+  it("format prints qualified and bare constructor paths exactly as written", () => {
+    // The formatter is an AST printer over the written segments — no
+    // canonicalizing pass may turn `Option.Some[T](x)` into `Some(x)` or
+    // back. Both spellings round-trip verbatim: the qualified one at a
+    // load-bearing site (explicit type arguments), the bare one where the
+    // quick fix leaves it.
+    const qualified = [
+      "fn f(n: i32) -> Option[i32] {",
+      "  Option.Some[i32](n)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n");
+    assert.equal(format(qualified + "\n"), qualified + "\n");
+    const bare = [
+      "fn f(n: i32) -> Option[i32] {",
+      "  Some(n)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n");
+    assert.equal(format(bare + "\n"), bare + "\n");
   });
 });
