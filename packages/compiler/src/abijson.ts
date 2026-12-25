@@ -21,6 +21,11 @@
 
 import { readRhoAbi } from "./abi.js";
 
+/** The wasm import section's name decoder: import module and field names
+ * are UTF-8 (the wasm spec's own rule, and the writer's TextEncoder),
+ * never byte-per-char latin1. */
+const NAME_UTF8 = new TextDecoder("utf-8");
+
 /** The dynamic-layout facts a `rho build --lib` build reports for its module. */
 export interface AbiJsonDynamic {
   /**
@@ -84,8 +89,8 @@ export function generateAbiJson(wasm: Uint8Array, opts?: AbiJsonOptions): string
   };
   const readName = (): string => {
     const len = readU32();
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    const text = NAME_UTF8.decode(wasm.subarray(p, p + len));
+    p += len;
     return text;
   };
   let importPairs: { module: string; name: string; kind: number }[] | undefined;

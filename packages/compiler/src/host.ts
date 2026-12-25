@@ -108,6 +108,10 @@ const STDIN_FD = 0;
 const STDIO = new Set([1, 2]);
 /** WASI errno: bad file descriptor. */
 const EBADF = 8;
+/** The wasm sections' name decoder: import module and field names are
+ * UTF-8 (the wasm spec's rule, the writer's TextEncoder), never
+ * byte-per-char latin1. */
+const NAME_UTF8 = new TextDecoder("utf-8");
 
 /**
  * Extra host-side imports a module binds beyond the compiler's own shims:
@@ -602,8 +606,8 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
   };
   const name = (len: number): string | undefined => {
     if (p + len > wasm.length) return undefined;
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    const text = NAME_UTF8.decode(wasm.subarray(p, p + len));
+    p += len;
     return text;
   };
   while (p < wasm.length) {
