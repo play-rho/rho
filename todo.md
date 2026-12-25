@@ -717,41 +717,170 @@ English/Chinese parity and site tests pass; a fresh reader can follow
 README and guide from an empty directory to a tested, built and
 JS-consumed rho library without opening `spec/internals` or `lab/notes`.
 
-### 147. Source comment and module-documentation diet
+## Numeric computing
 
-**Why.** The cleanup pass removed work records and dead comments, but
-many source comments and public `///` blocks still read as engineering
-essays: repeated rationale, long hypothetical failure stories, history
-of a bug and the test that proved it. Public API docs should state the
-contract a caller needs; internal comments should state the invariant or
-the non-obvious why beside the code that depends on it. Volume hides the
-actual contract and makes the standard library and compiler harder for a
-new contributor to enter.
+### 148. SIMD for users: compiler vectorization, typed vectors, raw intrinsics last
 
-**Change.** Add a concise comment section to the style guide with two
-shapes. Public `///` on modules, types, functions and traits: one
-summary line, arguments and return, error variants and ownership or
-resource lifetime notes where they matter, and at most a short example
-that a doc test runs; move long derivations, proofs and background into
-the reference or internals docs and link there. Inline comments: keep
-contracts, invariants, safety or ABI constraints and genuinely
-non-obvious reasons; delete restatement of the next line, repeated
-explanations, self-congratulatory test narration and prose addressed to
-a reviewer. Start with the most-read surfaces — std public docs,
-rho-libs public docs, compiler/checker pass headers, LSP/CLI public
-options — then sweep tools/demo roots. Rename nearby test descriptions
-that narrate the change rather than the behavior. Preserve every
-normative rule, diagnostic contract and invariant: a moved sentence must
-land in the owning spec/reference page, never disappear. This is an
-editorial pass, not a mechanical deletion quota.
+**Why.** `std/simd` exposes 170 one-line wrappers named after the wasm
+instruction families (`f32x4Mul`, `i32x4TruncSatF32x4S`,
+`i32x4DotI16x8S`, ...). A single untyped `V128` carries no lane type, so
+every operation repeats its family in its name and the checker cannot stop
+a float vector from being passed to an integer operation. There are no
+vector literals, lane access is tied to compile-time literals, and `V128`
+cannot live in a struct, array, enum payload or closure capture. This is an
+assembler surface, not the language most performance-minded library authors
+should meet. Meanwhile the automatic vectorizer in `compiler/src/vec.ts`
+recognizes only a narrow set of counting loops, so std and rho-libs hot
+routines carry hand-written `#[cfg(simd)]` arms over the raw wrappers. Most
+ordinary scalar loops should be accelerated by the compiler; explicit
+vectors are the exception, and wasm mnemonics belong to the implementation.
 
-**Acceptance.** The style guide carries the public-doc and inline
-comment rules; the rewritten public `///` blocks render cleanly in
-`rho doc` and the generated std/library pages; every referenced
-reference anchor resolves; no diagnostic wording or documented contract
-is lost — the affected compiler, std and rho-libs suites and the doc
-coverage tests stay green; the longest comment blocks carry a recorded
-disposition (shortened, moved to reference, or kept with the invariant
-they state); the prose audit finds no historical or development-record
-phrasing in public docs and source comments; a sample module and a
-sample compiler pass read in the new shape in review.
+**Change.** Treat automatic vectorization as the primary SIMD feature and
+the raw wasm surface as an internal escape hatch. Slices:
+
+- **Vectorizer coverage.** Extend the loop vectorizer over contiguous
+  `Array`, `Bytes` and fixed-array/slice windows for proven-safe pure
+  elementwise bodies and reductions: integer arithmetic, lane-exact float
+  chains, map/window shapes, tails and empty inputs, and the exact-order
+  reduction shapes the bit-identity law admits. Preserve the trap-parity
+  law: a widening that would trap earlier, change overflow behavior or
+  reorder observable side effects stays scalar. Floating-point
+  reassociation is never implied; an opt-in spelling for approximate
+  reductions, if added, is a distinct documented mode whose results are
+  allowed to differ from the scalar order. A SIMD-off build remains
+  byte-identical to today's scalar result for every accepted program.
+- **Vectorization remarks.** Give the compiler a readable account of every
+  decision on request: loops that vectorized (width and operation family)
+  and loops that stayed scalar with the reason (unsupported call, alias,
+  bounds, trap parity, integer division, reassociation). The report is a
+  diagnostic surface, never a gate on unrelated programs.
+- **Typed explicit vectors.** Replace the primary user-facing vector API
+  with typed values — a compiler-provided `Vec[T, N]` over the supported
+  lane families or typed family values (`F32x4`, `I32x4`, `F64x2`,
+  `I16x8`, ...), the choice settled by design. Operators and methods carry
+  the lane type: `a * b + c`, splat, checked load/store windows, compile-
+  time lane extract/replace, compare masks, conversions, shuffle, dot and
+  reductions. Mixing lane families is a type error; vector values stay
+  pure values with no heap allocation. Lower every operation to the
+  existing V128 emitter machinery with no runtime call in a hot loop.
+- **Demote the raw surface.** Move the wasm-mnemonic functions to an
+  explicit low-level module (`std/simd/raw` or an internal primitive
+  surface the compiler and tuned kernels import), keep their instruction
+  coverage and tests, and stop presenting them as the normal SIMD API in
+  README, guide, cookbook or examples. Re-express the std/rho-libs
+  accelerated arms (`audio/dsp.convolve`, `audio/audio.resample`,
+  `graphics/image` colour converts and the mixer/nn kernels) on the typed
+  layer or as ordinary scalar loops for the vectorizer, keeping the
+  bit-identical two-arm pins and A/B records.
+
+**Acceptance.** The user guide teaches scalar loops and vectorized library
+calls first, never a wasm mnemonic list; an unsupported vector width or a
+float/integer family mix is a compile error; typed vector expressions
+compile to V128 operations and allocate nothing; the vectorizer report
+names both vectorized loops and refused loops with reasons, and new
+representative kernels (elementwise map, axpy, dot, exact-order integer
+reduction, float chain, padded/tail lengths) show measured speedups over
+their scalar baselines with SIMD on/off results identical where the law
+promises exactness; existing bit-identical FIR/resampler/YUV pins, the
+SIMD library A/B record and the compiler suite stay green; the raw wasm
+layer remains tested as an implementation surface.
+
+### 149. `@rho-libs/kernels` — reusable high-performance numeric kernels
+
+**Why.** The tree has generic `Array`/`iter` helpers and domain packages
+(`audio/dsp`, `graphics/image`, `nn`, graphics image loops) that each write
+their own hot loops and, in places, their own `#[cfg(simd)]` arms. There is
+no shared foundation of tuned, reusable numeric kernels over contiguous
+memory. A library author who needs fast `axpy`, elementwise mapping,
+reductions, dot product or matrix multiplication either re-derives the
+loop and its vectorization proof or reaches for the raw wasm wrappers,
+which is exactly the burden an ordinary user should not carry.
+
+**Change.** Add a `@rho-libs/kernels` package whose public surface is
+safe scalar-typed operations over `Array`, fixed arrays and slices, with
+no `V128` and no wasm instruction names in any public signature. Start
+with the compute primitives the ecosystem actually reuses: fill/copy,
+map/zipMap into a caller-provided output, scale/axpy, elementwise add/
+sub/mul/div with scalar and scalar-operand forms, exact reductions
+(sum/min/max/count), dot, and dense matrix multiply (`gemm`/matmul) with
+the shapes and row-major layout documented. Every operation has an
+allocation-free `*Into`/in-place core over preallocated buffers where the
+output shape allows it, and the allocating convenience wrapper is built
+on that core. Bounds, overlapping-output aliasing and shape mismatch are
+defined per operation and answered with a typed error where the caller
+can recover; no user-input shape mistake traps. Each kernel carries a
+scalar baseline and an internal accelerated arm selected by the available
+SIMD capability/vectorizer, with the numerical order documented: integer
+and lane-exact operations stay bit-identical between arms, floating
+operations whose reassociation would change bits either keep the scalar
+order or expose an explicitly named approximate variant. Domain
+packages reuse these primitives where they fit rather than duplicating
+loops.
+
+**Acceptance.** Tests compare every kernel against a naive scalar
+reference over empty, singleton, odd, tail, non-power-of-two and
+overlapping-buffer cases; exact operations are bit-identical with SIMD
+on and off and under every engine in the matrix; kernel cores allocate
+nothing (allocation-log pins); A/B records under `lab/results/` show the
+accelerated arms against their scalar baselines and name honest no-gos;
+`@rho-libs/audio`, `graphics` and `nn` adopt the shared primitives where
+their callers benefit without changing existing output; the package ships
+as an ordinary `@rho-libs/*` npm package with formatted docs, examples
+and standard-library-style API tests.
+
+### 150. `@rho-libs/ndarray` — NumPy-shaped dense numeric arrays on the kernels
+
+**Why.** `Array[T]` is a growable generic sequence, not a numeric array
+abstraction: it has no shape, no strided view, no vectorized elementwise
+operators, no reductions or matrix operations. Compute-heavy programs
+therefore write index loops or call one-off domain helpers, and every
+would-be library author rebuilds shapes, iteration and performance logic.
+NumPy's lesson is that most users should write `c = a * b + c`,
+`sum(xs)`, `dot(x, y)` or `matmul(a, b)` against a well-typed array
+library whose operations are already tuned; the tuning proves out in the
+library's kernels, not in every caller's loop.
+
+**Change.** Add `@rho-libs/ndarray` as an ordinary package layered on
+`@rho-libs/kernels`: dense, row-major numeric arrays with a static element
+type, at least `f32`, `f64`, `i32` and `i64`, a checked shape, and a
+typed shape error for recoverable mistakes. Land in slices, each
+independently useful and green:
+
+- **150a — Core layout.** `NdArray[T]` construction from `Array[T]` with
+  a checked shape, zeros/filled, `shape`, `rank`, `len`, `get`/`set`,
+  contiguous reshape/flatten, `toArray`, `clone`, equality/debug display
+  for the supported element types. One canonical memory order and no
+  hidden copy in the accessors that do not need one.
+- **150b — Elementwise operations and no-temporary forms.** `+ - * /`
+  over equal-shape arrays (scalar operand forms too), `map`, `zipMap`,
+  comparisons/masks, and explicit `addInto`/`mulAddInto`/`scaleInPlace`
+  outputs that avoid intermediate allocations. Operator expressions are
+  readable convenience; hot loops can choose the fused/in-place form,
+  and the docs state which one allocates.
+- **150c — Reductions and linear algebra.** `sum`, `product`, `min`/`max`
+  (with the empty-input and NaN laws explicit), `dot`, `matmul`/`gemm`,
+  transpose (copy first; strided zero-copy view only where the borrow
+  model can carry it), and norms. Every one delegates to the shared
+  kernels or an ordinary loop the vectorizer handles; none exposes V128
+  or raw wasm operations.
+- **150d — Views and broadcasting where the cost is justified.** Slice
+  windows, simple broadcasting and strided transpose once the core is
+  stable; otherwise a clear shape refusal beats a slow hidden copy.
+
+All floating reductions keep a documented deterministic order; faster
+reassociated variants, if offered, are separate operations with their
+own names and tests. Public examples exercise a compute-heavy workload
+through the package (and may compare it with the scalar loop), and the
+package works in Node and browser bundles through the ordinary library
+packaging law.
+
+**Acceptance.** Each slice has compiled-and-run API tests against naive
+scalar references, shape/error cases, empty/singleton/non-contiguous
+cases where applicable, and allocation pins for the documented no-copy
+and no-temporary paths; `dot`/matmul match hand-computed and naive
+results exactly for integers and under the declared float law; a
+benchmark record states array-library speeds against naive rho loops and
+the point at which kernel calls pay off; the package docs and guide page
+show a user writing only high-level numeric expressions, with no `V128`
+or wasm mnemonic anywhere; package, publish, browser and Node consumer
+gates stay green.
