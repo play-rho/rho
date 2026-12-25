@@ -41,6 +41,7 @@ import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import {
   defaultEntry,
   ManifestError as SharedManifestError,
+  mergeAuthoredSurface,
   normalizePackageSource,
   parseDependenciesGrammar,
   projectSourceRoot,
@@ -49,6 +50,7 @@ import {
   routeName,
   validateEntryPath,
   validatePackageSourceRoot,
+  type MergedPublication,
   type ParsedDependency,
   type PublicationProjection,
 } from "@play-rho/resolver";
@@ -181,6 +183,21 @@ export interface BuildConfig {
    * key is byte-identical to the plain shape. Absent: no map, no section.
    */
   sourcemap?: "external" | "embedded";
+  /**
+   * What a built map's `sources` carry, spelled as the `sourcemap-sources`
+   * key: `"embed"` (the default) writes each source's display path and
+   * embeds its full text in `sourcesContent` — the DevTools Sources panel
+   * shows the `.rho` file without a fetch. `"paths"` is the publishable
+   * spelling for a package that ships its maps: the `sources` entries are
+   * the paths relative to the package root (`src/main.rho`, never an
+   * absolute or machine-shaped path) and the map omits `sourcesContent`
+   * entirely — the mappings still resolve, against the files the package
+   * already ships. `rho pack` holds a `paths` package to that law: a
+   * staged `.wasm.map` that still embeds content or absolute paths refuses
+   * the pack naming the file (a stale embedded build in the tree). Absent:
+   * `"embed"`.
+   */
+  sourcemapSources?: "embed" | "paths";
   /**
    * The allocation log behind `rho run --leak-report`: true builds the
    * module with the leak-report side table (every heap allocation records
@@ -1269,6 +1286,13 @@ function parseBuildTable(
         );
       }
       build.sourcemap = value;
+    } else if (key === "sourcemap-sources") {
+      if (value !== "embed" && value !== "paths") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'sourcemap-sources' must be "embed" or "paths", found ${typeName(value)}`,
+        );
+      }
+      build.sourcemapSources = value;
     } else if (key === "allow-leaks") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1340,7 +1364,7 @@ function parseBuildTable(
       }
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, sourcemap-sources, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
       );
     }
   }
@@ -1664,6 +1688,54 @@ export function publicationProjectionFor(manifest: Manifest): PublicationProject
     manifestDir: manifest.dir,
     dependencies: manifest.dependencies.map(toParsedDependency),
   });
+}
+
+/**
+ * The package document `rho pack` stages, and the authored entries that
+ * ride with it: the pure projection for a pure rho package, or — when the
+ * package root carries an authored `package.json` spelling a JS surface
+ * (`exports`, `main`, `types`, `bin`) — the mixed package's merged document
+ * (the authored JS surface preserved, the rho-owned identity and dependency
+ * entries from the projection, `files` the authored list extended with the
+ * projection's own entries) plus the authored `files` entries the staging
+ * copies beside the source tree. The merge errors are ManifestErrors: a
+ * dependency both surfaces spell with different ranges. A document that
+ * spells no JS surface — a materialized cache or a stale copy — answers the
+ * plain projection and no authored entries, the pure package's pack exactly.
+ */
+export function publicationForPack(manifest: Manifest): {
+  json: string;
+  files: string[];
+  authoredFiles: string[];
+  merged: boolean;
+} {
+  const projection = publicationProjectionFor(manifest);
+  let authored: string | null = null;
+  try {
+    authored = readFileSync(join(manifest.dir, "package.json"), "utf8");
+  } catch {
+    authored = null;
+  }
+  if (authored !== null) {
+    let merged: MergedPublication | null;
+    try {
+      merged = mergeAuthoredSurface(projection, authored);
+    } catch (err) {
+      // The merge's refusals are the shared grammar's errors — the CLI's
+      // own `ManifestError` is the shape every pack failure line rides.
+      if (err instanceof SharedManifestError) throw new ManifestError(err.message);
+      throw err;
+    }
+    if (merged !== null) {
+      return {
+        json: merged.json,
+        files: merged.files,
+        authoredFiles: merged.authoredFiles,
+        merged: true,
+      };
+    }
+  }
+  return { json: projection.json, files: projection.fields.files, authoredFiles: [], merged: false };
 }
 
 /**

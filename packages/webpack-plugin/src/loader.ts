@@ -288,6 +288,12 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
           if (existsSync(target)) watched.push(target);
         },
         ...projectOptions,
+        // The `"paths"` map spelling's base: the package root (the
+        // manifest's directory), the same law the CLI's build applies, so
+        // the emitted `<module>.wasm.map` names package-relative sources.
+        ...(buildOptions?.sourcemapSources === "paths" && manifestPath !== null
+          ? { sourcemapSourcesRoot: path.dirname(manifestPath) }
+          : {}),
       });
       // The rho-side import graph joins webpack's watch graph — both on a
       // miss (the compile's resolution) and on a hit (the entry's recorded

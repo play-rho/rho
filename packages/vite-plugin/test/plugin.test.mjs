@@ -630,6 +630,38 @@ describe("@play-rho/vite-plugin", () => {
       }
     }
   });
+
+  it("a manifest spelling sourcemap-sources = \"paths\" emits the map with package-relative sources and no embedded text", async () => {
+    // A manifest project of its own: the plugin consumes `[build]
+    // sourcemap-sources` exactly as the CLI's build does — the emitted
+    // `app.wasm.map` names the sources relative to the manifest's
+    // directory (the package root) and omits `sourcesContent` entirely,
+    // the shape `rho pack`'s privacy gate holds a paths package's maps to.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-paths-"));
+    try {
+      writeFileSync(
+        join(dir, "rho.toml"),
+        ['[package]', 'name = "paths-app"', 'version = "0.1.0"', "", "[build]", 'sourcemap-sources = "paths"', "", ""].join("\n"),
+      );
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src", "app.rho"), "import \"util\";\n\npub fn twice(n: i32) -> i32 {\n  return util.twice(n);\n}\n");
+      writeFileSync(join(dir, "src", "util.rho"), "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+      writeFileSync(join(dir, "index.ts"), 'import { twice } from "./src/app.rho";\nexport const value = twice;\n');
+      const outDir = await buildApp(dir, join(dir, "index.ts"), {});
+      const assets = readdirSync(join(outDir, "assets"));
+      const wasmAsset = assets.find((name) => name.startsWith("app") && name.endsWith(".wasm"));
+      assert.ok(wasmAsset, `no app wasm asset in ${assets.join(", ")}`);
+      const mapAsset = assets.find((name) => name === "app.wasm.map");
+      assert.ok(mapAsset, `no map asset beside ${wasmAsset} in ${assets.join(", ")}`);
+      const map = JSON.parse(readFileSync(join(outDir, "assets", mapAsset), "utf8"));
+      assert.deepEqual(map.sources, ["src/app.rho", "src/util.rho"], "the sources are package-relative");
+      assert.ok(!("sourcesContent" in map), "the paths spelling embeds no source text");
+      const wasmBytes = readFileSync(join(outDir, "assets", wasmAsset));
+      assert.equal(sourceMappingURLSection(wasmBytes), mapAsset, "the section names the emitted map");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
 });
 
 describe("@play-rho/vite-plugin: the shared compile cache", () => {

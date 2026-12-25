@@ -29,6 +29,12 @@
  * One real package has one canonical identity: when several routes map to
  * one package, their ranges must agree or the projection refuses naming the
  * routes, the package and the disagreeing ranges.
+ *
+ * A MIXED package — rho sources plus an authored JS surface — merges this
+ * projection with the authored `package.json` at pack time
+ * (`mergeAuthoredSurface`): the rho-owned identity and dependency entries
+ * come from the projection, every authored JS-surface field is preserved,
+ * and the files lists join.
  */
 
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -246,6 +252,119 @@ function refuseEscapingTarget(manifestDir: string, dep: ParsedDependency): void 
 function pathDependencyIdentity(manifestDir: string, dep: ParsedDependency): string {
   const root = dep.root ?? join(manifestDir, dep.path!);
   return packageTableField(root, "name") ?? dep.route;
+}
+
+/**
+ * The mixed package's merged publication document (`rho pack` over a rho
+ * project that authors a JS surface in `package.json`): the authored
+ * document with the projection's rho-owned fields merged in — the identity
+ * (name, version, description, license) and the dependency entries come
+ * from rho.toml's projection, every other authored field (the `exports` the
+ * JS consumers resolve through, `types`, `scripts`, `engines`, keywords,
+ * repository — the whole JS surface) is preserved verbatim, and the `files`
+ * list is the authored list extended with the projection's own entries.
+ *
+ * The direction is the mixed package's law: rho.toml stays the authored
+ * authority for the rho identity and the rho dependencies even in a package
+ * whose JS surface is hand-maintained, and the authored file stays the
+ * authority for the JS surface — the merge replaces the authored identity
+ * fields and ADDS the rho dependency entries, never the reverse. A name
+ * both surfaces spell with different ranges refuses (one package, one
+ * identity), under the workspace protocol's own spelling: a `workspace:`
+ * range names its published form, the same substitution the drift check
+ * reads.
+ *
+ * Null when the authored document spells no JS surface (none of `exports`,
+ * `main`, `types`, `bin`): it is a materialized cache or a stale copy, and
+ * packing regenerates the plain projection exactly as a pure rho package's
+ * pack does — the caller prints its not-read note and the merged path never
+ * runs. An unparseable file is the same null: a document rho cannot read is
+ * not a JS surface it can merge.
+ */
+export interface MergedPublication {
+  /** The merged document bytes: JSON, two-space indent, trailing newline. */
+  json: string;
+  /**
+   * The merged `files` list: the authored entries first (negations
+   * included — npm's own reading), the projection's entries appended when
+   * the authored list does not already name them. The staged document's
+   * own field.
+   */
+  files: string[];
+  /**
+   * The authored `files` entries that name content to stage, in authored
+   * order — non-negation strings only. The negations ride the merged
+   * document alone (npm's own reading); the caller stages these entries
+   * beside the projection's own tree.
+   */
+  authoredFiles: string[];
+}
+
+export function mergeAuthoredSurface(
+  projection: PublicationProjection,
+  authoredText: string,
+): MergedPublication | null {
+  const authored = parseDoc(authoredText);
+  if (authored === null) return null;
+  if (!["exports", "main", "types", "bin"].some((field) => authored[field] !== undefined)) {
+    return null;
+  }
+  const merged: Record<string, unknown> = { ...authored };
+  // The rho-owned identity: rho.toml's words, replacing whatever the
+  // authored document spells there (the authored file's identity rows are
+  // the author's convenience copy, aligned or stale — the projection's are
+  // the law).
+  merged["name"] = projection.fields.name;
+  merged["version"] = projection.fields.version;
+  merged["description"] = projection.fields.description;
+  merged["license"] = projection.fields.license;
+  // The dependencies table: the authored JS dependencies preserved, the
+  // projected rho dependency entries added, and a name both spell must
+  // agree — the workspace spelling's published form is the comparison, the
+  // same reading the drift check applies.
+  const authoredDeps = depsTable(authored["dependencies"]);
+  if (authoredDeps === null) {
+    throw new ManifestError(
+      `cannot publish: the authored package.json carries a 'dependencies' field that is not a table — a mixed package's JS dependencies and rho.toml's projected rho dependencies share one table`,
+    );
+  }
+  const table: ProjectedDependencies = {};
+  for (const [name, range] of Object.entries(authoredDeps)) {
+    if (typeof range !== "string") {
+      throw new ManifestError(
+        `cannot publish: the authored package.json dependency '${name}' must be a range string, found ${typeof range}`,
+      );
+    }
+    table[name] = range;
+  }
+  for (const [name, range] of Object.entries(projection.fields.dependencies)) {
+    const authoredRange = table[name];
+    if (authoredRange !== undefined && publishedRange(authoredRange, projection.fields.version) !== range) {
+      throw new ManifestError(
+        `cannot publish: the authored package.json and rho.toml disagree on the dependency '${name}' ('${authoredRange}' and '${range}') — one package has one identity; give both surfaces the same range, or drop the duplicate from package.json`,
+      );
+    }
+    table[name] = range;
+  }
+  merged["dependencies"] = table;
+  // The files list: the authored entries first (negations included — npm's
+  // own reading), the projection's entries appended when the authored list
+  // does not already name them, so the staged document names everything the
+  // package ships.
+  const authoredFilesRaw = authored["files"];
+  const authoredFilesList = Array.isArray(authoredFilesRaw)
+    ? authoredFilesRaw.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const files = [...authoredFilesList];
+  for (const entry of projection.fields.files) {
+    if (!files.includes(entry)) files.push(entry);
+  }
+  merged["files"] = files;
+  return {
+    json: JSON.stringify(merged, null, 2) + "\n",
+    files,
+    authoredFiles: authoredFilesList.filter((entry) => !entry.startsWith("!")),
+  };
 }
 
 /**

@@ -119,6 +119,11 @@ function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
     ...(build.overflow !== undefined ? { overflow: build.overflow } : {}),
     ...(build.panic !== undefined ? { panic: build.panic } : {}),
+    // The map's sources mode (`[build] sourcemap-sources`): the same key
+    // the CLI's build applies — a host that emits the map (the bundler
+    // plugins' asset) publishes package-relative sources and no embedded
+    // text when the package spells `paths`.
+    ...(build.sourcemapSources !== undefined ? { sourcemapSources: build.sourcemapSources } : {}),
     ...(build.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),

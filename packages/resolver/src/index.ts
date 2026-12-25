@@ -26,7 +26,7 @@ export type { AuthoringManifest, AuthoringPackage, ParsedDependency } from "./ma
 export { nodeModulesPackageRoot, resolveDependency } from "./resolve.js";
 export type { DependencyOrigin, ResolvedDependency } from "./resolve.js";
 export { packageTableField } from "./pkgtable.js";
-export { publicationProjection, syncState } from "./projection.js";
-export type { ProjectedDependencies, PublicationProjection, SyncState } from "./projection.js";
+export { mergeAuthoredSurface, publicationProjection, syncState } from "./projection.js";
+export type { MergedPublication, ProjectedDependencies, PublicationProjection, SyncState } from "./projection.js";
 export { parseToml } from "./toml.js";
 export type { TomlError, TomlResult, TomlTable, TomlValue } from "./toml.js";

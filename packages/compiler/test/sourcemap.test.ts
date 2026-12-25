@@ -19,6 +19,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compileProject, type ProjectScope } from "../src/index.js";
+import { displayPathRelativeTo } from "../src/wasm/emit/sourcemap.js";
 import { diskModuleResolver } from "./disk-module-resolver.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -282,5 +283,75 @@ describe("source maps: the DevTools layer", () => {
     // emitter's own, pinned by the byte-prefix shape above).
     const map = JSON.parse(project.result.sourceMap!) as { sources: string[] };
     assert.equal(map.sources.length, 1, "the project compile names the root file");
+  });
+});
+
+/**
+ * The `"paths"` sources spelling (`build.sourcemap-sources`, the
+ * publishable mode): the map's `sources` are the compile's file paths made
+ * relative to the caller's package root (`sourcemapSourcesRoot`) and the
+ * JSON omits `sourcesContent` entirely — the mappings themselves are
+ * byte-identical to the embed spelling's, since only the source NAMES and
+ * the content field differ. The lexical relativization is its own pin: a
+ * path under the base drops the prefix, one outside it climbs, a foreign
+ * root stays as given, and a bare file against its own directory stays
+ * bare.
+ */
+describe("source maps: the paths sources spelling", () => {
+  interface PathsBuildResult {
+    wasm: Uint8Array;
+    sourceMap?: string;
+  }
+
+  function compilePaths(build: Record<string, unknown>, opts?: { sourcemapSourcesRoot?: string }): PathsBuildResult {
+    const project = compileProject(TRAP_SOURCE, {
+      path: "/proj/src/main.rho",
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+      ...(opts?.sourcemapSourcesRoot !== undefined ? { sourcemapSourcesRoot: opts.sourcemapSourcesRoot } : {}),
+      build: { sourcemap: "external", ...build } as never,
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics, null, 2));
+    return {
+      wasm: project.result.wasm!,
+      ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
+    };
+  }
+
+  it("the paths spelling names package-relative sources and omits sourcesContent; the mappings match the embed build's", () => {
+    const embed = compilePaths({ sourcemapSources: "embed" });
+    const paths = compilePaths({ sourcemapSources: "paths" }, { sourcemapSourcesRoot: "/proj" });
+    assert.ok(embed.sourceMap !== undefined && paths.sourceMap !== undefined);
+    const embedMap = JSON.parse(embed.sourceMap) as { sources: string[]; sourcesContent: string[]; mappings: string };
+    const pathsMap = JSON.parse(paths.sourceMap) as { sources: string[]; sourcesContent?: string[]; mappings: string };
+    assert.deepEqual(embedMap.sources, ["/proj/src/main.rho"], "the embed spelling keeps the display path");
+    assert.deepEqual(pathsMap.sources, ["src/main.rho"], "the paths spelling is relative to the package root");
+    assert.ok(!("sourcesContent" in pathsMap), "the field is omitted entirely, never an empty array");
+    assert.equal(pathsMap.mappings, embedMap.mappings, "the mappings are byte-identical — only the names differ");
+    // The default (no key spelled) is the embed spelling.
+    const defaulted = compilePaths({});
+    assert.ok(defaulted.sourceMap !== undefined);
+    const defaultedMap = JSON.parse(defaulted.sourceMap) as { sources: string[]; sourcesContent: string[] };
+    assert.deepEqual(defaultedMap.sources, ["/proj/src/main.rho"]);
+    assert.equal(defaultedMap.sourcesContent.length, 1);
+  });
+
+  it("the lexical relativization: under drops the prefix, outside climbs, a foreign root stays", () => {
+    assert.equal(displayPathRelativeTo("/proj", "/proj/src/main.rho"), "src/main.rho");
+    assert.equal(displayPathRelativeTo("/proj/src", "/proj/src/main.rho"), "main.rho");
+    assert.equal(displayPathRelativeTo("/proj", "/proj/main.rho"), "main.rho");
+    assert.equal(displayPathRelativeTo("/proj", "/proj"), "proj");
+    // An installed dependency outside the package climbs, still relative —
+    // no absolute path ever rides a published map.
+    assert.equal(displayPathRelativeTo("/app/pkg", "/app/pkg/src/main.rho"), "src/main.rho");
+    assert.equal(displayPathRelativeTo("/app/pkg", "/consumer/node_modules/dep/vec.rho"), "../../consumer/node_modules/dep/vec.rho");
+    // A foreign root the lexical walk cannot cross stays as given — the
+    // honest spelling the map has. (The base is a directory by contract:
+    // the bare-file case reaches the helper through the dirname default.)
+    assert.equal(displayPathRelativeTo("/proj", "src/main.rho"), "src/main.rho");
+    assert.equal(displayPathRelativeTo("src", "src/util.rho"), "util.rho");
+    // A bare file against its own (empty) directory keeps its spelling.
+    assert.equal(displayPathRelativeTo("", "app.rho"), "app.rho");
+    assert.equal(displayPathRelativeTo("", "/abs/path/app.rho"), "/abs/path/app.rho");
   });
 });

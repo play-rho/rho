@@ -2549,7 +2549,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         sites.push({ at: bodyStart + site.at, src: site.src });
       }
     }
-    const map = buildWasmSourceMap(sites, smSpec.sourceFiles);
+    const map = buildWasmSourceMap(sites, smSpec.sourceFiles, opts?.sourcemapSources);
     const url =
       smSpec.mode === "embedded"
         ? embeddedSourceMapUrl(map)

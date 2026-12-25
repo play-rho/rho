@@ -22,6 +22,7 @@ import {
   writeFileSync,
   writeSync,
   type Dirent,
+  type Stats,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -189,6 +190,7 @@ import {
   ManifestError,
   packageArchivePath,
   packStagingPath,
+  publicationForPack,
   publicationProjectionFor,
   scaffoldFiles,
   scaffoldLibFiles,
@@ -1594,7 +1596,14 @@ function resolveBuildOptions(
     // to the compiler the checker drain reads.
     ...(base.comptime !== undefined ? { comptime: base.comptime } : {}),
     ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
-    ...(overrides.sourcemap !== undefined ? { sourcemap: overrides.sourcemap } : {}),
+    // The source map: the flag overrides the manifest key (the help's law —
+    // "[build] sourcemap spells the same"), and the sources mode rides the
+    // active configuration alone (`embed` by default, `paths` the
+    // publishable spelling `rho pack`'s privacy gate holds maps to).
+    ...(overrides.sourcemap !== undefined || base.sourcemap !== undefined
+      ? { sourcemap: overrides.sourcemap ?? base.sourcemap }
+      : {}),
+    ...(base.sourcemapSources !== undefined ? { sourcemapSources: base.sourcemapSources } : {}),
     // The [host].target: the cfg(target(…)) arms' selection input, and the
     // name the module's rho_abi section records (the target-<name> policy).
     ...(hostTarget !== undefined ? { target: hostTarget } : {}),
@@ -1806,6 +1815,15 @@ function writeLibPackage(
   /** The package shape: "standalone" — the default, self-contained — or the dynamic-core loader flavors ("explicit", "shared", or both). */
   shape: "standalone" | readonly ("explicit" | "shared")[],
   report?: { coreVersion: { major: number; minor: number }; heapStart: number },
+  /**
+   * The build's source map JSON (`--sourcemap`), for the external spelling:
+   * written as `<name>.wasm.map` beside `<name>.wasm` — the exact name the
+   * module's `sourceMappingURL` section spells — and added to the package's
+   * `files`, so a published facade's map rides the tarball and DevTools
+   * resolves the section against a real sibling. Absent (embedded or no
+   * map): no side file, and `files` names none.
+   */
+  sourceMap?: string,
 ): void {
   const moduleTsName = moduleName ?? name;
   let declaredImports: ModuleImport[];
@@ -1990,8 +2008,13 @@ function writeLibPackage(
     exportsMap["./core"] = { types: `./${dtsNameOf("explicit")}`, default: `./${jsNameOf("explicit")}` };
   }
   const files: string[] = standalone
-    ? [wasmName, jsName, dtsName, abiJsonName]
-    : [wasmName, ...ordered.flatMap((flavor) => [jsNameOf(flavor), dtsNameOf(flavor)]), abiJsonName];
+    ? [wasmName, ...(sourceMap !== undefined ? [`${wasmName}.map`] : []), jsName, dtsName, abiJsonName]
+    : [
+        wasmName,
+        ...(sourceMap !== undefined ? [`${wasmName}.map`] : []),
+        ...ordered.flatMap((flavor) => [jsNameOf(flavor), dtsNameOf(flavor)]),
+        abiJsonName,
+      ];
   const packageJson = JSON.stringify(
     standalone
       ? {
@@ -2042,6 +2065,13 @@ function writeLibPackage(
   try {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(wasmPath, wasm);
+    if (sourceMap !== undefined) {
+      // The map rides as `<name>.wasm.map` — the exact name the module's
+      // `sourceMappingURL` section spells — so a shipped facade's section
+      // resolves against a real sibling in the tarball.
+      writeFileSync(join(outDir, `${wasmName}.map`), sourceMap, "utf8");
+      console.log(`wrote ${displayPath(join(outDir, `${wasmName}.map`))} (${Buffer.byteLength(sourceMap, "utf8")} bytes)`);
+    }
     if (standalone) {
       writeFileSync(join(outDir, jsName), standaloneTail!.js, "utf8");
       writeFileSync(join(outDir, dtsName), standaloneTail!.dts, "utf8");
@@ -2694,6 +2724,10 @@ function compileManifestEntry(
     project = compileProject(source, {
       path: entryDisplay,
       modulePath: manifest.entry,
+      // The `"paths"` map spelling's base: the package root, so a shipped
+      // map's sources are package-relative (`src/main.rho`), never the
+      // caller's machine shape.
+      ...(build.sourcemapSources === "paths" ? { sourcemapSourcesRoot: manifest.dir.split(sep).join("/") } : {}),
       resolve,
       // The `[host]` table rides the compile options beside the `[build]`
       // ones: the host-surface setting (`wasi = "none" | "streams" | "fs" |
@@ -6343,6 +6377,13 @@ async function runCommand(): Promise<void> {
             ? { onReport: (r: EmitReport) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; } }
             : {}),
         };
+        if (buildOpts.sourcemap === "external") {
+          // The section's URL names the SHIPPED asset: `<name>.wasm.map`
+          // beside `<name>.wasm` in the package's output directory, whatever
+          // `-o` spelled (lib mode's artifacts are the package set, not the
+          // bare module path).
+          buildOpts = { ...buildOpts, sourcemapUrl: `${manifest.name}.wasm.map` };
+        }
         const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
         wasm = project.result.wasm!;
         wasm = wasmOptPass(wasm, {
@@ -6368,6 +6409,11 @@ async function runCommand(): Promise<void> {
           libFlavors.length > 0
             ? { coreVersion: libReport.coreVersion!, heapStart: libReport.heapStart! }
             : undefined,
+          // The external map ships as `<name>.wasm.map` — the name the
+          // module's section spells (the wall above bakes it from the
+          // artifact's basename; `-o` beside `--lib` re-targets it at the
+          // shipped wasm's own name).
+          buildOpts.sourcemap === "external" ? project.result.sourceMap : undefined,
         );
         process.exit(0);
       }
@@ -6527,6 +6573,13 @@ async function runCommand(): Promise<void> {
         componentBuild = true;
       }
       if (buildOpts.sourcemap !== undefined) {
+        // The same composition wall as the project path: the offline
+        // optimizer rewrites the offsets the map names — the flag and the
+        // manifest above the file refuse alike.
+        if (wasmOptExplicit || fileManifestWasmOpt === true) {
+          console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
+          process.exit(USAGE_EXIT);
+        }
         buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
       }
       if (reportValue !== undefined) {
@@ -6559,12 +6612,23 @@ async function runCommand(): Promise<void> {
         libName = stemOf(input);
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
+        if (buildOpts.sourcemap === "external") {
+          // The section's URL names the SHIPPED asset: `<name>.wasm.map`
+          // beside `<name>.wasm` in the package's output directory.
+          buildOpts = { ...buildOpts, sourcemapUrl: `${libName}.wasm.map` };
+        }
         singleFileLibReport = { flavors: libFlavors, report: libReport };
       }
       const runStandalone = (): ProjectCompileResult =>
         resolverGuard(() =>
           compileProject(source, {
             path: input,
+            // The `"paths"` map spelling's base: the package root when a
+            // manifest sits above the file, the file's own directory
+            // otherwise (the compiler's default).
+            ...(buildOpts.sourcemapSources === "paths" && fileManifest !== undefined
+              ? { sourcemapSourcesRoot: fileManifest.dir.split(sep).join("/") }
+              : {}),
             resolve: diskResolverFor(buildScopes),
             // File mode honors the manifest's `[host]` table the same way:
             // the wasi setting gates the module's WASI needs at their sites.
@@ -6689,6 +6753,9 @@ async function runCommand(): Promise<void> {
                 heapStart: singleFileLibReport!.report.heapStart!,
               }
             : undefined,
+          // The external map ships as `<name>.wasm.map`, the name the
+          // module's section spells.
+          buildOpts.sourcemap === "external" ? compiled?.result.sourceMap : undefined,
         );
         process.exit(0);
       }
@@ -7304,6 +7371,12 @@ async function runCommand(): Promise<void> {
         resolverGuard(() =>
           compileProject(source, {
             path: resolve(process.cwd(), input).split(sep).join("/"),
+            // The `"paths"` map spelling's base, the same law the build's
+            // file mode applies: the package root when a manifest sits
+            // above the file.
+            ...(runBuildOpts.sourcemapSources === "paths" && fileManifest !== undefined
+              ? { sourcemapSourcesRoot: fileManifest.dir.split(sep).join("/") }
+              : {}),
             resolve: diskResolverFor(runScopes),
             // File mode honors the manifest's `[host]` table the same way:
             // the wasi setting gates the module's WASI needs at their sites.
@@ -9691,11 +9764,14 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "pack") {
-    // `rho pack` — stage the npm publication from rho.toml alone. The
-    // staging package.json is the one-way publication projection, generated
-    // fresh every run: an on-disk package.json beside rho.toml (a
-    // materialized install manifest) is never read here, so packing cannot
-    // drift toward a stale cache.
+    // `rho pack` — stage the npm publication from rho.toml. The staging
+    // package.json is the one-way publication projection, generated fresh
+    // every run — or, for a MIXED package (the root's authored package.json
+    // spells a JS surface), the merged document: the authored JS surface
+    // preserved, the rho-owned identity and dependency entries from the
+    // projection. A package.json spelling no JS surface (a materialized
+    // install manifest, a stale copy) is never read as authority, so
+    // packing cannot drift toward a stale cache.
     const { input, values } = parseArgs(
       "pack",
       args.slice(1),
@@ -9712,7 +9788,7 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
-    const projection = withManifestErrors(() => publicationProjectionFor(manifest));
+    const publication = withManifestErrors(() => publicationForPack(manifest));
     const staging = resolve(values.get("--out") ?? packStagingPath(manifest));
     const skipEntry = (name: string): boolean =>
       name === "node_modules" || name === "target" || name.startsWith(".");
@@ -9733,21 +9809,36 @@ async function runCommand(): Promise<void> {
     };
     try {
       mkdirSync(staging, { recursive: true });
-      writeFileSync(join(staging, "package.json"), projection.json, "utf8");
+      writeFileSync(join(staging, "package.json"), publication.json, "utf8");
       writeFileSync(join(staging, "rho.toml"), new Uint8Array(readFileSync(manifest.filePath)));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`error: failed to write the publication staging into '${displayPath(staging)}': ${msg}`);
       process.exit(1);
     }
-    console.log(`wrote ${displayPath(join(staging, "package.json"))} (the npm publication projection of rho.toml)`);
+    console.log(
+      publication.merged
+        ? `wrote ${displayPath(join(staging, "package.json"))} (the authored JS surface merged with the projection of rho.toml)`
+        : `wrote ${displayPath(join(staging, "package.json"))} (the npm publication projection of rho.toml)`,
+    );
     console.log(`wrote ${displayPath(join(staging, "rho.toml"))}`);
     // The source tree, under its configured root.
     const sourceDir = join(manifest.dir, manifest.source);
     if (manifest.source === ".") {
-      for (const name of projection.fields.files) {
-        if (name === "rho.toml" || name === "README.md" || name === "LICENSE") continue;
-        if (manifest.dependencies.some((d) => d.kind === "path" && d.path === name)) continue;
+      // The sources sit at the package root: stage the staged document's
+      // own file list (the projection's carried-rho-source entries, the
+      // authored surface's entries) minus the entries the dedicated steps
+      // below write — the manifest, the README/LICENSE pair, the vendored
+      // path targets.
+      const dedicated = new Set<string>([
+        "rho.toml",
+        "README.md",
+        "LICENSE",
+        ...manifest.dependencies.filter((d) => d.kind === "path").map((d) => d.path!),
+        ...publication.authoredFiles,
+      ]);
+      for (const name of publication.files) {
+        if (dedicated.has(name)) continue;
         const full = join(manifest.dir, name);
         if (!existsSync(full)) continue;
         if (statSync(full).isDirectory()) copyTree(full, join(staging, name), name);
@@ -9775,12 +9866,88 @@ async function runCommand(): Promise<void> {
         console.log(`wrote ${displayPath(join(staging, name))}`);
       }
     }
+    // The mixed package's authored surface entries: the generated facade
+    // (`dist/`, the `rho build --lib` artifact set the author built before
+    // packing) and the authored TS host, at the paths the merged document's
+    // authored `files` list names. A missing entry stages nothing — npm's
+    // own tolerance; the exports map is the author's contract with their
+    // consumers, and packing before building ships exactly what is on disk.
+    const stagedNames = new Set<string>([
+      "rho.toml",
+      "package.json",
+      "README.md",
+      "LICENSE",
+      manifest.source,
+      ...manifest.dependencies.filter((d) => d.kind === "path").map((d) => d.path!),
+    ]);
+    for (const name of publication.authoredFiles) {
+      if (stagedNames.has(name)) continue;
+      const full = join(manifest.dir, name);
+      if (!existsSync(full)) continue;
+      if (statSync(full).isDirectory()) copyTree(full, join(staging, name), name);
+      else writeFileSync(join(staging, name), new Uint8Array(readFileSync(full)));
+    }
+    // The paths-mode privacy gate: a package whose `[build]` spells
+    // `sourcemap-sources = "paths"` publishes package-relative source paths
+    // and no embedded source text. Every staged `.wasm.map` is held to that
+    // law — a stale map from an embedded build (content or an absolute
+    // path) refuses the pack naming the file and its cure.
+    if (manifest.build.sourcemapSources === "paths") {
+      const mapFiles: string[] = [];
+      const walkMaps = (dir: string): void => {
+        let entries: string[];
+        try {
+          entries = readdirSync(dir);
+        } catch {
+          return;
+        }
+        for (const name of entries.sort()) {
+          if (skipEntry(name)) continue;
+          const full = join(dir, name);
+          let stat: Stats;
+          try {
+            stat = statSync(full);
+          } catch {
+            continue;
+          }
+          if (stat.isDirectory()) walkMaps(full);
+          else if (name.endsWith(".wasm.map")) mapFiles.push(full);
+        }
+      };
+      walkMaps(staging);
+      for (const mapFile of mapFiles) {
+        let doc: { sources?: unknown; sourcesContent?: unknown };
+        try {
+          doc = JSON.parse(readFileSync(mapFile, "utf8")) as { sources?: unknown; sourcesContent?: unknown };
+        } catch {
+          console.error(
+            `error: cannot publish: ${displayPath(mapFile)} is not a readable source map — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map and pack again`,
+          );
+          process.exit(1);
+        }
+        if (doc.sourcesContent !== undefined) {
+          console.error(
+            `error: cannot publish: ${displayPath(mapFile)} embeds the sources ('sourcesContent') — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map with the key set and pack again`,
+          );
+          process.exit(1);
+        }
+        const sources = Array.isArray(doc.sources) ? doc.sources : [];
+        for (const entry of sources) {
+          if (typeof entry !== "string") continue;
+          if (entry.startsWith("/") || entry.startsWith("file:") || /^[A-Za-z]:[\\/]/.test(entry)) {
+            console.error(
+              `error: cannot publish: ${displayPath(mapFile)} names an absolute source path ('${entry}') — [build] sourcemap-sources = "paths" publishes package-relative paths only; rebuild the map with the key set and pack again`,
+            );
+            process.exit(1);
+          }
+        }
+      }
+    }
     const count = readdirSync(staging).length;
     console.log(
       `staged ${displayPath(staging)} (${count} top-level entries) — 'npm pack' inside it builds the tarball`,
     );
-    const materialized = join(manifest.dir, "package.json");
-    if (existsSync(materialized)) {
+    if (!publication.merged && existsSync(join(manifest.dir, "package.json"))) {
       console.log(
         `note: the package.json beside rho.toml was not read — packing regenerates the projection from rho.toml`,
       );
