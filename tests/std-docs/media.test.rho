@@ -552,6 +552,18 @@ fn exWebcodecsCanvas() -> string {
   }
 }
 
+// The absence probe, once per device-bound pin: the same create the pin
+// itself makes. A farm-present host answers the encoder — it drops with
+// the probe's return, so the pin's own create re-arms the transcript
+// fresh — and a host without the recorded farm answers the refusal the
+// suite skips on.
+fn probeEncoder(name: string, w: i32, h: i32) -> Result[unit, webcodecs.CodecErr] {
+  match webcodecs.newEncoder(name, w, h) {
+    Result.Err(e) => Result.Err(e),
+    Result.Ok(_) => Result.Ok(()),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   check(s, "audio.Clip.mix", "1.0\n0.5\n", exAudioMix());
@@ -578,7 +590,16 @@ fn main() -> i32 {
   check(s, "video.Y4mSpec.write/read", "2\n255.0\n255.0\n", exVideoY4m());
   check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
   check(s, "webcodecs.frame", "frame 64x48 fmt rgba copied 12288 first 0\n", exWebcodecsFrame());
-  check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode());
+  // The recorded encoders: each device-bound pin probes its encoder once
+  // with the same create the pin makes — a refusal records the named skip
+  // (the empty farm's no-such-encoder is the reason, the exit stays 0), a
+  // present farm runs the pin unchanged and pins the same values it always
+  // pinned. The frame, short-bytes and pool fences ride the host's own
+  // per-run frame and pool state, so they run on every host.
+  match probeEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(e) => s.skip("webcodecs.encode", webcodecs.errMsg(e)),
+    Result.Ok(_) => check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode()),
+  }
   check(
     s,
     "webcodecs.short-bytes",
@@ -586,8 +607,18 @@ fn main() -> i32 {
     exWebcodecsShortBytes(),
   );
   check(s, "webcodecs.pool", "released, outstanding 0 close true\n", exWebcodecsPool());
-  check(s, "webcodecs.canvas", "canvas law: want 32x24\n", exWebcodecsCanvas());
-  if s.failed() {
+  // The canvas fence's subject is the refusal itself: a farm-present host
+  // answers the create with the canvas mismatch the pin pins, and only the
+  // empty farm's no-such-encoder is the absence the suite skips on.
+  match probeEncoder("/replay/avc-baseline", 32, 24) {
+    Result.Err(webcodecs.CodecErr.NotFound) => s.skip("webcodecs.canvas", "no such encoder"),
+    _ => check(s, "webcodecs.canvas", "canvas law: want 32x24\n", exWebcodecsCanvas()),
+  }
+  // The report prints whenever it carries a line — a failure or a named
+  // skip (a bare `rho test` without the transcript flags keeps this suite
+  // green and names the two device-bound pins it skipped); a fully
+  // checked green run reports nothing.
+  if s.report() != "" {
     println(s.report());
   }
   s.exitCode()
