@@ -34,7 +34,10 @@ import {
   isHalfFloat,
   valueStructMembers,
   wasmOf,
+  SimdLanes,
+  simdFamilyOf,
 } from "../types.js";
+import { SIMD_FAMILY_OPERATORS } from "../checker/surfaces.js";
 import { groupArrayLayout } from "../grouparray.js";
 
 /**
@@ -178,8 +181,36 @@ export function irOpForDivRem(op: "/" | "%", type: RhoType): IrBinOp {
   return op === "/" ? "udiv" : "urem";
 }
 
+/**
+ * The lane-typed SIMD surface's builtin operator per (operator, family) —
+ * the same table the checker judged the operands with. Answers undefined
+ * for the operators a family does not carry (`%`, an integer `/`, the bit
+ * and shift forms on the floats); the checker refused those sites, so the
+ * lowering never sees them — the undefined is the internal checksum.
+ */
+export function simdLaneBinOp(op: string, lanes: SimdLanes): IrBinOp | undefined {
+  const surface = SIMD_FAMILY_OPERATORS.get(lanes)?.get(op);
+  if (surface === undefined) return undefined;
+  // The surface's camelCase SimdOp names and the IR's snake_case binop
+  // names are one mechanical conversion (i16x8Q15MulrSatS's q15mulr
+  // spelling is the one exception, and no operator reaches it).
+  return surface.replace(/([A-Z])/g, "_$1").toLowerCase() as IrBinOp;
+}
+
+/** The per-lane neg of a float family (the integer families have none). */
+export function simdLaneNegOp(lanes: SimdLanes): import("../ir.js").IrUnOp {
+  return lanes === "f32x4" ? "f32x4_neg" : "f64x2_neg";
+}
+
 /** The IR operator each compound assignment lowers to (except `=` and string `+=`). */
 export function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | undefined {
+  // The typed SIMD surface first: a family place keeps its own family's
+  // ops (`v += w` on an F32x4 local is f32x4_add; `/=` and `%=` refuse at
+  // the checker, so the undefined here is the checksum).
+  const lanes = simdFamilyOf(targetType);
+  if (lanes !== undefined) {
+    return simdLaneBinOp(op.slice(0, -1), lanes);
+  }
   switch (op) {
     case "+=":
       return "add";

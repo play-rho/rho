@@ -446,6 +446,64 @@ export function isSimdFamilyHead(head: string): boolean {
   );
 }
 
+/**
+ * The typed surface's builtin OPERATORS per family, keyed family then
+ * operator: `a * b + c` over `F32x4` lowers to the same 0xFD instructions
+ * the method spelling emits — the scalar primitives' own arrangement (the
+ * operator-trait-impl rejection keeps them builtin). The float families
+ * carry `+ - * /` (the per-lane IEEE laws); the wide integer families
+ * (i32x4, i64x2) carry `+ - *`, the lane-blind `& | ^` (the
+ * v128.and/or/xor instructions the 32-bit families' names spell) and
+ * `<< >>` (the count in an i32 operand, wrapping modulo the lane width —
+ * the scalar shifts' own law; `>>` is the signed shift, `shrU` the method
+ * for the logical one). The narrow families shift and add without the bit
+ * ops (the wasm set spells no i16x8/i8x16 and/or/xor) and i8x16 has no
+ * lane multiply either; nothing carries `%` or an integer `/` (extract,
+ * divide as scalars, re-pack), and the integer families have no unary
+ * minus (spell `I32x4.splat(0).sub(v)`). The compare MASKS stay methods (`a.lt(b)`
+ * answering the family's lane mask) — rho's `==` answers `bool`, and the
+ * mask is not one; the operators here produce the family's own type.
+ */
+const familyOperators = (entries: [string, SimdOp][]): ReadonlyMap<string, SimdOp> => new Map(entries);
+
+export const SIMD_FAMILY_OPERATORS: ReadonlyMap<SimdLanes, ReadonlyMap<string, SimdOp>> = new Map<
+  SimdLanes,
+  ReadonlyMap<string, SimdOp>
+>([
+  ["f32x4", familyOperators([["+", "f32x4Add"], ["-", "f32x4Sub"], ["*", "f32x4Mul"], ["/", "f32x4Div"]])],
+  ["f64x2", familyOperators([["+", "f64x2Add"], ["-", "f64x2Sub"], ["*", "f64x2Mul"], ["/", "f64x2Div"]])],
+  [
+    "i32x4",
+    familyOperators([
+      ["+", "i32x4Add"], ["-", "i32x4Sub"], ["*", "i32x4Mul"],
+      ["&", "i32x4And"], ["|", "i32x4Or"], ["^", "i32x4Xor"],
+      ["<<", "i32x4Shl"], [">>", "i32x4ShrS"],
+    ]),
+  ],
+  [
+    "i64x2",
+    familyOperators([
+      ["+", "i64x2Add"], ["-", "i64x2Sub"], ["*", "i64x2Mul"],
+      ["&", "i64x2And"], ["|", "i64x2Or"], ["^", "i64x2Xor"],
+      ["<<", "i64x2Shl"], [">>", "i64x2ShrS"],
+    ]),
+  ],
+  [
+    "i16x8",
+    familyOperators([
+      ["+", "i16x8Add"], ["-", "i16x8Sub"], ["*", "i16x8Mul"],
+      ["<<", "i16x8Shl"], [">>", "i16x8ShrS"],
+    ]),
+  ],
+  [
+    "i8x16",
+    familyOperators([
+      ["+", "i8x16Add"], ["-", "i8x16Sub"],
+      ["<<", "i8x16Shl"], [">>", "i8x16ShrS"],
+    ]),
+  ],
+]);
+
 /** The family whose surface type name `head` spells (undefined otherwise). */
 export function simdFamilyHeadOf(head: string): SimdLanes | undefined {
   switch (head) {

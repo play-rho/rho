@@ -387,7 +387,7 @@ describe("typed SIMD: the lowering is the raw spelling's", () => {
   it("the emitted module carries the same 0xFD census as the raw spelling", () => {
     // Same three operations, same value flow: the raw spelling rides the
     // V128 methods, the typed spelling rides the family methods. The census
-    // must match sub-opcode for sub-opcode (f32x4.mul 222, f32x4.add 219,
+    // must match sub-opcode for sub-opcode (f32x4.add 228, f32x4.mul 230,
     // splat 15, extract_lane 21).
     const raw = compileOk(`
       fn main() -> i32 {
@@ -407,7 +407,7 @@ describe("typed SIMD: the lowering is the raw spelling's", () => {
         return (s.lane(0) * 10.0) as i32;
       }
     `);
-    for (const sub of [219, 222, 15, 21]) {
+    for (const sub of [228, 230, 15, 21]) {
       assert.equal(countSub(typed, sub), countSub(raw, sub), `0xFD ${sub} census must match the raw spelling`);
     }
     // And the run answers the same number: (2*3)+3 = 9 -> 90.
@@ -460,6 +460,161 @@ describe("typed SIMD: the lowering is the raw spelling's", () => {
     `);
     assert.equal(value, 30);
     assert.equal(live, 0);
+  });
+});
+
+describe("typed SIMD: the operators", () => {
+  it("a * b + c compiles to the same three 0xFD instructions the method spelling emits", () => {
+    const methods = compileOk(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = F32x4.splat(3.0);
+        let c = F32x4.splat(1.0);
+        let m = a.mul(b).add(c);
+        return (m.lane(0) * 10.0) as i32;
+      }
+    `);
+    const operators = compileOk(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = F32x4.splat(3.0);
+        let c = F32x4.splat(1.0);
+        let m = a * b + c;
+        return (m.lane(0) * 10.0) as i32;
+      }
+    `);
+    // f32x4.add 228, f32x4.mul 230, splat 15, extract_lane 21.
+    for (const sub of [228, 230, 15, 21]) {
+      assert.equal(countSub(operators, sub), countSub(methods, sub), `0xFD ${sub} census must match the method spelling`);
+    }
+  });
+
+  it("runs the operator kernel: the per-lane laws the scalar operators carry", async () => {
+    const { stdout, value } = await runMain(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = F32x4.splat(3.0);
+        let c = a * b + b;
+        println("\${c.lane(0)}");
+        let mut x = I32x4.splat(7);
+        let y = I32x4.splat(3);
+        println("\${(x * y + y).lane(0)} \${(x - y).lane(1)} \${(x & y).lane(0)} \${(x | y).lane(0)} \${(x ^ y).lane(0)}");
+        println("\${(x << 2).lane(1)} \${(x >> 1).lane(2)}");
+        x += y;
+        println("\${x.lane(2)}");
+        let d = -a;
+        println("\${d.lane(1)}");
+        let q = a / b;
+        println("\${q.lane(3)}");
+        return (c.lane(0) * 10.0) as i32;
+      }
+    `);
+    assert.equal(stdout, "9.0\n24 4 3 7 4\n28 3\n10\n-2.0\n0.6666667\n");
+    assert.equal(value, 90);
+  });
+
+  it("a == b on F32x4 refuses, naming the mask law", () => {
+    const eq = check(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = F32x4.splat(3.0);
+        let m = a == b;
+        return 0;
+      }
+    `);
+    assert.equal(eq.ok, false);
+    assert.match(eq.diagnostics[0]!.message, /a SIMD compare answers the family's lane mask, not bool/);
+    assert.equal(eq.diagnostics[0]!.code, "E0206");
+    const lt = check(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = F32x4.splat(3.0);
+        let m = a < b;
+        return 0;
+      }
+    `);
+    assert.equal(lt.ok, false);
+    assert.match(lt.diagnostics[0]!.message, /the ordering masks are the methods/);
+  });
+
+  it("shifts take the i32 count with the modulo law; an i64 count refuses", () => {
+    const i64Count = check(`
+      fn main() -> i32 {
+        let x = I32x4.splat(7);
+        let c = 2i64;
+        let y = x << c;
+        return 0;
+      }
+    `);
+    assert.equal(i64Count.ok, false);
+    assert.match(i64Count.diagnostics[0]!.message, /count of '<<' on 'I32x4'/);
+  });
+
+  it("the operator set is per family: %, an integer /, and the narrow/float bit ops refuse", () => {
+    const cases: [string, RegExp][] = [
+      ["fn main() -> i32 { let x = I32x4.splat(7); let y = x / 2; return 0; }", /no lane division/],
+      ["fn main() -> i32 { let x = I32x4.splat(7); let y = x % 2; return 0; }", /no lane remainder/],
+      ["fn main() -> i32 { let x = I16x8.splat(7); let y = x & I16x8.splat(1); return 0; }", /the lane-blind bit instructions are the wide integer families' spellings/],
+      ["fn main() -> i32 { let x = F32x4.splat(1.0); let y = x & F32x4.splat(1.0); return 0; }", /the lane-blind bit instructions are the wide integer families' spellings/],
+      ["fn main() -> i32 { let x = I8x16.splat(7); let y = x * I8x16.splat(1); return 0; }", /operator '\*' is not defined for 'I8x16'/],
+      ["fn main() -> i32 { let x = I32x4.splat(7); let y = -x; return 0; }", /no integer lane neg/],
+    ];
+    for (const [src, pattern] of cases) {
+      const result = check(src);
+      assert.equal(result.ok, false, `expected refusal: ${src}`);
+      assert.match(result.diagnostics[0]!.message, pattern);
+    }
+  });
+
+  it("the operator-mixing refusal names both families", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let a = F32x4.splat(2.0);
+        let b = I32x4.splat(3);
+        let c = a * b;
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics[0]!.message, /mismatched operand types for '\*': 'F32x4' and 'I32x4'/);
+    assert.equal(result.diagnostics[0]!.code, "E0200", "the operand-law voice");
+  });
+
+  it("the v128.const fold survives the operator spelling", () => {
+    const wasm = compileOk(`
+      fn main() -> i32 {
+        let f = F32x4.splat(1.5) * F32x4.splat(2.0);
+        return (f.lane(1) * 10.0) as i32;
+      }
+    `);
+    assert.ok(countSub(wasm, 12) >= 2, "both constant splats fold to v128.const literals");
+    assert.equal(countSub(wasm, 15), 0, "no runtime splat remains");
+    assert.ok(countSub(wasm, 230) >= 1, "the operator spelling's f32x4.mul is there");
+  });
+
+  it("an operator-trait impl targeting a family primitive refuses (the builtins' own law)", () => {
+    const result = check(`
+      impl Add for F32x4 {
+        fn add(self, other: F32x4) -> F32x4 { return self; }
+      }
+      fn main() -> i32 { return 0; }
+    `);
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics[0]!.message, /primitives keep their built-in operators/);
+  });
+
+  it("the compound form stores back into the family place", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let mut v = F32x4.splat(1.0);
+        v += F32x4.splat(2.5);
+        v *= F32x4.splat(2.0);
+        let mut w = I32x4.splat(10);
+        w <<= 1;
+        return (v.lane(0) + w.lane(0) as f32) as i32;
+      }
+    `);
+    assert.equal(value, 27); // (1.0 + 2.5) * 2.0 = 7.0; 10 << 1 = 20 -> 7 + 20 = 27.
   });
 });
 

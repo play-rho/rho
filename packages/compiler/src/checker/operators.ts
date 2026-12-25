@@ -17,6 +17,8 @@ import {
   isIntLike,
   isNumeric,
   isSlice,
+  isVecValue,
+  simdFamilyOf,
   typeName,
   typesEqual,
   wideningTarget,
@@ -29,9 +31,73 @@ import {
   intFloatMixHint,
 } from "./int-literals.js";
 import { BINARY_OPERATOR_TRAITS, COMPOUND_BINARY_OP } from "./trait-decls.js";
+import { SIMD_FAMILY_OPERATORS } from "./surfaces.js";
 
 export function WithOperators<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
+
+  /**
+   * The typed SIMD surface's operand law, shared by the binary operators
+   * and their compound `op=` forms over a family receiver. The receiver's
+   * TYPE carries the family, so the law is: both operands one family (the
+   * mixing refusal names both — the raw surface's silent reinterpret is
+   * here the ordinary type error), the shift count an i32 operand (the
+   * instruction wraps it modulo the lane width), and the operator one the
+   * family's builtin set carries (SIMD_FAMILY_OPERATORS — `%` and an
+   * integer `/` are refusals naming the cure, the masks are methods). The
+   * LOWERING derives the same family op from (operator, receiver family) —
+   * no checker record rides the node, and the emitted instructions are the
+   * method spelling's.
+   */
+  checkSimdArithOperands(
+    op: BinaryOp,
+    lanes: import("../types.js").SimdLanes,
+    rightType: RhoType,
+    span: Span,
+    context: string,
+  ): boolean {
+    const famType = this.ctx.simd(lanes);
+    const famName = typeName(famType);
+    const familyOp = SIMD_FAMILY_OPERATORS.get(lanes)?.get(op);
+    if (familyOp === undefined) {
+      if (op === "%" || op === "/") {
+        this.error(
+          `operator '${op}' is not defined for '${famName}': the wasm SIMD set has no lane ${op === "%" ? "remainder" : "division"} — extract the lanes, divide as scalars, and re-pack with withLane, or work in a wider family`,
+          span,
+          "E0206",
+        );
+      } else if (op === "&" || op === "|" || op === "^") {
+        this.error(
+          `operator '${op}' is not defined for '${famName}': the lane-blind bit instructions are the wide integer families' spellings (i32x4/i64x2) — work in I32x4, or blend lane values with 'a.select(b, mask)'`,
+          span,
+          "E0206",
+        );
+      } else {
+        this.error(
+          `operator '${op}' is not defined for '${famName}': the float families carry '+ - * /' and the integer families '+ - *' with '<< >>' on every family and '& | ^' on the wide ones`,
+          span,
+          "E0206",
+        );
+      }
+      return false;
+    }
+    if (op === "<<" || op === ">>") {
+      // The count is an i32 operand: a byte literal coerces up, an i64
+      // count refuses — the vector shifts keep the scalar count's own
+      // width law, only the wrapping is the lane width's. unify reports
+      // its own diagnostic on the mismatch.
+      this.unify(rightType, this.ctx.i32, span, `${context}count of '${op}' on '${famName}'`);
+      return true;
+    }
+    if (!typesEqual(rightType, famType)) {
+      this.error(
+        `mismatched operand types for '${op}': '${famName}' and '${typeName(rightType)}' — a SIMD operator's operands are one family (the receiver's); splat or convert the other side first`,
+        span,
+      );
+      return false;
+    }
+    return true;
+  }
   /**
    * Shared operand rule of a binary operator and its compound `op=` form:
    * validates the operand types and returns the result type. `& | ^` require
@@ -221,6 +287,17 @@ return class extends Base {
       this.compoundAssignCalls.set(stmt, sig.name);
       return;
     }
+    // The typed SIMD surface's compound form: `v += w` over a family place
+    // is the binary operator's law with the place's own family — the value
+    // must be the same family (shifts keep the i32 count), and the result
+    // stores back into the place. Never widens: families have no lattice.
+    const placeLanes = simdFamilyOf(placeType);
+    if (placeLanes !== undefined) {
+      const familyOp = COMPOUND_BINARY_OP[op];
+      if (familyOp === undefined) return;
+      this.checkSimdArithOperands(familyOp, placeLanes, valueType, span, "");
+      return;
+    }
     if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
       // A char appends directly (the interpolation's scalar-append helper
       // takes it); a string rides the plain concat; anything else points at
@@ -379,6 +456,23 @@ return class extends Base {
         this.operatorCalls.set(expr, sig.name);
         return sig.returnType;
       }
+      // The float families carry the per-lane neg (one 0xFD instruction,
+      // the scalar law per lane); the integer families have no lane neg
+      // instruction (the wasm set has none) — the refusal names the
+      // splat-and-subtract spelling.
+      const negLanes = simdFamilyOf(operandType);
+      if (negLanes !== undefined) {
+        if (negLanes !== "f32x4" && negLanes !== "f64x2") {
+          const surface = negLanes === "i32x4" ? "I32x4" : negLanes === "i64x2" ? "I64x2" : negLanes === "i16x8" ? "I16x8" : "I8x16";
+          this.error(
+            `cannot negate '${typeName(operandType)}': the wasm SIMD set has no integer lane neg — spell '${surface}.splat(0).sub(v)'`,
+            expr.span,
+            "E0206",
+          );
+          return { kind: "error" };
+        }
+        return operandType;
+      }
       if (!isNumeric(operandType)) {
         this.error(
           `cannot negate value of type '${typeName(operandType)}'`,
@@ -411,6 +505,20 @@ return class extends Base {
       const rightType = this.checkExpr(expr.right, leftType);
       if (leftType.kind === "error" || rightType.kind === "error") {
         return this.ctx.bool;
+      }
+      // The SIMD vectors' compare MASKS stay methods: rho's `==` answers
+      // `bool`, and the compare instructions answer the family's lane mask
+      // (all-ones / all-zeros per lane), which is not one. The refusal
+      // names the mask methods — the all-lanes `==` bool (mask +
+      // all-true) is a distinct semantic, deferred with its own pin if a
+      // use asks for it.
+      if (isVecValue(leftType) || isVecValue(rightType)) {
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.lt(b)', ...), and 'a.select(b, mask)' blends through one`,
+          resultSpan,
+          "E0206",
+        );
+        return { kind: "error" };
       }
       if (leftType.kind === "fn" || rightType.kind === "fn") {
         this.error("function values cannot be compared", resultSpan);
@@ -523,6 +631,17 @@ return class extends Base {
       if (leftType.kind === "error" || rightType.kind === "error") {
         return this.ctx.bool;
       }
+      // The SIMD vectors order through their mask methods too: the lane
+      // mask is not bool, and the signed/unsigned pair the integer
+      // families carry (ltS/ltU) is a method choice, not an operator one.
+      if (isVecValue(leftType) || isVecValue(rightType)) {
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the ordering masks are the methods ('a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats)`,
+          resultSpan,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
       // User-type ordering dispatches to `impl Cmp for T`: `a < b` compares
       // `a.cmp(b)` against zero. A tuple with no user impl orders through the
       // synthesized structural walk (elements pairwise, lexicographic) when
@@ -628,6 +747,22 @@ return class extends Base {
       }
       return this.ctx.string;
     }
+    // The typed SIMD surface: the receiver's family carries the builtin
+    // operators (SIMD_FAMILY_OPERATORS). Both operands one family, the
+    // shift count an i32 operand, the result the family's own type; the
+    // lowering derives the same family op from (operator, family), so the
+    // emitted instructions are the method spelling's.
+    const leftLanes = simdFamilyOf(leftType);
+    if (leftLanes !== undefined) {
+      const simdRight =
+        op === "<<" || op === ">>"
+          ? this.checkExpr(expr.right, this.ctx.i32)
+          : this.checkExpr(expr.right, leftType);
+      if (simdRight.kind === "error") return { kind: "error" };
+      this.checkSimdArithOperands(op, leftLanes, simdRight, resultSpan, "");
+      return this.ctx.simd(leftLanes);
+    }
+
     // A shift count is not coerced to the left operand's type: any int type is
     // accepted, so integer literals stay i32 even next to an i64 left operand.
     const rightType =
