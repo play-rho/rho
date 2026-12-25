@@ -14,8 +14,8 @@ Three small projects, run for real, prove the npm story end to end:
   npm packages, neither covered by std — into the wasm imports, and the
   rho code assembles the answers into its report.
 - **rho → npm → rho** (`third-party/`): a rho project consuming a rho
-  SOURCE npm package. `rho-demo-cipher` is two `.rho` files and a
-  package.json — npm packs them, npm installs them, and the consumer's
+  SOURCE npm package. `rho-demo-cipher` is two `.rho` files, a package.json
+  and a rho.toml — npm packs them, npm installs them, and the consumer's
   rho.toml routes `import "rho-demo-cipher/caesar";` into the installed
   sources. The compiler resolves; npm installs; nothing fetches.
 
@@ -243,9 +243,9 @@ set one way, host functions the other. The third leg moves SOURCES: a
 npm package whose payload is `.rho` files, consumed by a rho project the
 way any language consumes an npm library.
 
-### 1. The package: sources only
+### 1. The package: sources and a manifest
 
-`pkg/` is the whole story — a package.json and two modules:
+`pkg/` is the whole story — a rho.toml, a package.json and two modules:
 
 ```rho
 // pkg/caesar.rho
@@ -257,8 +257,10 @@ The convention is deliberately boring, the way JS imports resolve: **a
 rho npm package ships `.rho` files under its package root**, and
 `import "name/module";` resolves `node_modules/name/module.rho` —
 subdirectories give qualified sub-imports, and nothing else is declared.
-No manifest key, no build, no glue; `npm pack` emits exactly the
-`files` list (`*.rho`), and that tarball IS the package
+No build, no glue. The package root carries its rho.toml — the identity
+and the source root the dependency route resolves through, the same
+manifest every rho package answers to — and `npm pack` emits exactly the
+`files` list (`*.rho` plus the manifest), so that tarball IS the package
 (`tarballs/rho-demo-cipher-1.0.0.tgz`, committed beside the consumer).
 Compiled wasm packages — the `rho build --lib` artifact sets of the
 b32 leg — are the other kind; a `rho` field naming a module is their
