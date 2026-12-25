@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, compileProject, instantiateRho, rhoClockGroupFor, rhoEnvGroupFor, rhoProcessGroupFor } from "../../../packages/compiler/dist/src/index.js";
+import { wasiByteImports } from "../../../packages/cli/dist/wasi.js";
 import { diskResolver } from "../../../tools/import-resolver.mjs";
 import { listExamples } from "../../../tools/examples.mjs";
 import { GUIDE_SECTIONS, GUIDE_FACTS, quizAnswers, GUIDE_QUIZ_ANSWERS } from "../src/assets/guide-blocks.ts";
@@ -49,9 +50,14 @@ function hostGroups(wasm) {
 }
 
 /** Compile one source, run it with the given stdin bytes, and answer the
- * run: `main()`'s return, the live-object count and the stdout text. */
-async function runCard(label, source, { path, needs = [], input } = {}) {
+ * run: `main()`'s return, the live-object count and the stdout text. A
+ * card carrying `fsInput` runs against the same file seam `rho run` binds:
+ * the seeded bytes land in a fresh temp dir's `input.txt` (the one file the
+ * file-seam examples open), the CLI's preview1 shim roots the host there,
+ * and the dir is removed when the run ends. */
+async function runCard(label, source, { path, needs = [], input, fsInput } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "guide-corpus-"));
+  let fsDir = null;
   try {
     const sourcePath = path ?? join(dir, label);
     if (path === undefined) writeFileSync(sourcePath, source, "utf8");
@@ -96,6 +102,19 @@ async function runCard(label, source, { path, needs = [], input } = {}) {
         })();
     const stdout = { text: "" };
     const groups = hostGroups(wasm);
+    let fsHost = null;
+    if (fsInput !== undefined) {
+      fsDir = mkdtempSync(join(tmpdir(), "guide-corpus-fs-"));
+      writeFileSync(join(fsDir, "input.txt"), fsInput, "utf8");
+      fsHost = wasiByteImports(
+        (bytes, fd) => {
+          if (fd === 1) stdout.text += new TextDecoder().decode(bytes);
+        },
+        undefined,
+        { root: fsDir },
+      );
+      groups.wasi_snapshot_preview1 = fsHost.imports.wasi_snapshot_preview1;
+    }
     const instance = await instantiateRho(
       wasm.slice(),
       (chunk) => {
@@ -104,11 +123,13 @@ async function runCard(label, source, { path, needs = [], input } = {}) {
       fed,
       Object.keys(groups).length > 0 ? { imports: groups } : undefined,
     );
+    fsHost?.attach(instance);
     const ret = instance.exports.main();
     const live = instance.exports.__rho_live_objects();
     return { ret, live, stdout: stdout.text };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
   }
 }
 
@@ -229,6 +250,7 @@ describe("the guide corpus (the typed block model)", () => {
         const run = await runCard(card.name, card.source, {
           needs: card.needs ?? [],
           input: card.stdin === undefined ? undefined : Buffer.from(card.stdin, "utf8"),
+          fsInput: card.fsInput,
         });
         assertReturn(`${section}/${card.name}`, run.ret, card.expect);
         assert.equal(run.live, 0, `${section}/${card.name}: the run leaked ${run.live} objects`);

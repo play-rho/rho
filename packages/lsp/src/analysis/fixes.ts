@@ -84,8 +84,38 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     fixes.push(...exportClosureFixes(doc, diagnostic));
     const exportPub = exportAttrPubFix(doc, diagnostic);
     if (exportPub !== null) fixes.push(exportPub);
+    const removePub = removePubModifierFix(doc, diagnostic);
+    if (removePub !== null) fixes.push(removePub);
   }
   return fixes;
+}
+
+/**
+ * The trait-visibility refusals' quick fix — the parser's two pointed
+ * E0100s (`pub` inside a trait body, `pub` on a trait impl's method):
+ * delete the `pub` modifier the diagnostic spans, one trailing space with
+ * it so the member's keyword lands where the modifier sat. The edit always
+ * yields the accepted spelling — the member without the modifier compiles —
+ * and it never crosses a token boundary, so a comment between the modifier
+ * and the member survives (the formatter's never-lose-a-comment law). A
+ * diagnostic whose span no `pub` token anchors (a stale one) gets no fix.
+ */
+function removePubModifierFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.data?.fix !== "remove-pub-modifier") return null;
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Pub") return null;
+  let end = token.span.end;
+  if (doc.text[end] === " " || doc.text[end] === "\t") end += 1;
+  return {
+    title:
+      diagnostic.data.scope === "trait-impl"
+        ? "Remove 'pub' — a trait impl's methods take no modifier"
+        : "Remove 'pub' — trait methods inherit the trait's visibility",
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, { start: token.span.start, end }), newText: "" },
+  };
 }
 
 /**

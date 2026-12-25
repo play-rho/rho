@@ -179,7 +179,7 @@ impl View for Lazy[T, U] {
   /// filter installs `p` directly (the dormant accept-all never runs); a
   /// second composes (`old(x) && p(x)`, one closure allocation); order
   /// preserved; the input view untouched.
-  pub fn filter(self, p: (T) -> bool) -> Lazy[T, U] {
+  fn filter(self, p: (T) -> bool) -> Lazy[T, U] {
     let oldKeep = self.keep;
     let newKeep = if self.hasKeep {
       fn(x: T) -> bool {
@@ -203,7 +203,7 @@ impl View for Lazy[T, U] {
   /// spells, on the survivor count: a negative n answers nothing, an n
   /// past the end answers everything that passes; two takes clamp to the
   /// smaller bound. The input view untouched.
-  pub fn take(self, n: i32) -> Lazy[T, U] {
+  fn take(self, n: i32) -> Lazy[T, U] {
     let lim = if n < 0 {
       0
     } else {
@@ -231,7 +231,7 @@ impl View for Lazy[T, U] {
   /// How many elements of the chain pass — the fused walk counting
   /// survivors within the take bound. 0 for an empty root, for a
   /// filter that accepts nothing, and for take(0).
-  pub fn count(self) -> i32 {
+  fn count(self) -> i32 {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -257,7 +257,7 @@ impl View for Lazy[T, U] {
   /// comment has the law), so calling `.sum` on a view whose element is
   /// not i32 refuses at the call site, naming the operation; sumI64 and
   /// sumF64 are the wide and floating spellings.
-  pub fn sum(self) -> i32 {
+  fn sum(self) -> i32 {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -280,7 +280,7 @@ impl View for Lazy[T, U] {
   /// The chain's elements' sum, the i64 spelling (the i32 walk's exact
   /// wide twin). Empty in, 0 out; non-i64 elements refuse at the call
   /// site, naming the operation.
-  pub fn sumI64(self) -> i64 {
+  fn sumI64(self) -> i64 {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -303,7 +303,7 @@ impl View for Lazy[T, U] {
   /// The chain's elements' sum, the f64 spelling — plain left-to-right
   /// `+`, the language's own float law. Empty in, 0.0 out; non-f64
   /// elements refuse at the call site, naming the operation.
-  pub fn sumF64(self) -> f64 {
+  fn sumF64(self) -> f64 {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -327,7 +327,7 @@ impl View for Lazy[T, U] {
   /// one terminal that allocates an answer array, because the caller
   /// asked for one. Empty in, empty out; the root is never aliased into
   /// the answer (each element rides the map stage first).
-  pub fn collect(self) -> Array[U] {
+  fn collect(self) -> Array[U] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -350,7 +350,7 @@ impl View for Lazy[T, U] {
   /// Run `visit` on every surviving element, in input order, for the side
   /// effects; answers unit. The fused walk's forEach shape — the honest
   /// spelling of a view consumed for its effects (print, push, mutate).
-  pub fn forEach(self, visit: (U) -> unit) -> unit {
+  fn forEach(self, visit: (U) -> unit) -> unit {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -373,7 +373,7 @@ impl View for Lazy[T, U] {
   /// The chain's short circuit: the walk stops at the first hit, which is
   /// where the laziness pays — a pipeline answered by `.first` never
   /// touches the elements past it.
-  pub fn first(self) -> Option[U] {
+  fn first(self) -> Option[U] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -396,7 +396,7 @@ impl View for Lazy[T, U] {
   /// separator rides BETWEEN answers, never before the first or after the
   /// last; empty in, "" out). Each answer prints through the language's
   /// interpolation law, so the view's element type only needs to print.
-  pub fn join(self, sep: string) -> string {
+  fn join(self, sep: string) -> string {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -467,7 +467,7 @@ impl View for Lazy[T, U] {
   /// ```
   ///
   /// Prints `0: 21`, then `1: 43`.
-  pub fn enumerate(self) -> Array[(i32, U)] {
+  fn enumerate(self) -> Array[(i32, U)] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -528,7 +528,7 @@ impl View for Lazy[T, U] {
   /// ```
   ///
   /// Prints `1 2`, `3 4`, then `5` — the tail chunk carries the remainder.
-  pub fn chunks(self, n: i32) -> Array[Array[U]] {
+  fn chunks(self, n: i32) -> Array[Array[U]] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -606,7 +606,7 @@ impl View for Lazy[T, U] {
   /// ```
   ///
   /// Prints `1 2`, then `2 3` — overlapping by n - 1.
-  pub fn windows(self, n: i32) -> Array[Array[U]] {
+  fn windows(self, n: i32) -> Array[Array[U]] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;
@@ -678,7 +678,7 @@ impl View for Lazy[T, U] {
   /// ```
   ///
   /// Prints `2 9 7` — the tail rides whole past the take bound.
-  pub fn chain(self, more: Array[U]) -> Array[U] {
+  fn chain(self, more: Array[U]) -> Array[U] {
     let data = self.data;
     let keep = self.keep;
     let f = self.f;

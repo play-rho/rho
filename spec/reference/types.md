@@ -204,11 +204,21 @@ arm, and a build without it runs the bit-identical scalar twin.
   value can be boxed behind a `dyn Trait` trait object — see the generics section's Dynamic
 dispatch.
   The predefined operator traits (the
-generics section) ride the same machinery: `impl Add for Vec2
+  generics section) ride the same machinery: `impl Add for Vec2
   { ... }` needs no trait declaration of the language user. A trait's name is not a type:
   it is written after `impl`, in a bound or after `dyn`. Where a type is expected
   (`fn area(s: Shape)`), the checker reports it and names both spellings, `dyn Shape`
   and `[T: Shape]`.
+  A trait method carries no `pub` modifier and shares the trait's visibility: `pub`
+  belongs on the trait declaration and makes the trait and its methods part of that
+  trait's public surface, a trait impl's method implements the requirement and takes
+  no modifier, and only an inherent impl's methods spell `pub` for exported access
+  (an `ext` block's methods keep theirs). The built-in operator traits (`Eq`, `Cmp`,
+  `Add` and their kin) are public traits whose methods are public through the trait.
+  `pub` on a trait method or a trait impl's method is refused by the parser's pointed
+  diagnostic (E0100), which names the fix — delete `pub` here, or spell `pub` on the
+  trait declaration if the trait is meant to be public — and the language server
+  offers the quick fix deleting the modifier.
 - Trait bounds: a generic function declares what it needs from its type parameters with
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each

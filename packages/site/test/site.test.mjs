@@ -3532,7 +3532,7 @@ describe("website in a real browser", () => {
       // data-needs, and the interactive lesson card runs against its
       // pre-filled stdin form. Raise the count when the guide teaches a new
       // card.
-      assert.equal(report.cards.length, 44, "every guide card runs");
+      assert.equal(report.cards.length, 46, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);

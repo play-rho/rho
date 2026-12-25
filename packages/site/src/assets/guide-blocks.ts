@@ -54,6 +54,15 @@ export type RhoCard =
       stdin?: string;
       /** The stdout the card's run produces under `stdin`, stated in code. */
       printed?: string;
+      /**
+       * The bytes of `input.txt`, the one file the file-seam examples open:
+       * the run binds the in-memory preview1 root over them (the page's
+       * engine seeds `data-fs-input`, the corpus test writes the file and
+       * binds the same preview1 shim `rho run` binds), so a file-reading
+       * card answers here exactly what the same program answers under
+       * `rho run` over the seeded file.
+       */
+      fsInput?: string;
     }
   | {
       shape: "project";
@@ -571,12 +580,96 @@ fn main() -> i32 {
         blocks: [
           { kind: "p", key: "guide.errors.body" },
           { kind: "p", key: "guide.errors.body2" },
+          { kind: "p", key: "guide.errors.body3" },
         ],
       },
       {
         cls: "guide-cards",
         blocks: [
           { kind: "rho", card: { shape: "example", file: "03-result.rho", expect: 20 } },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "cat-one-question.rho",
+              expect: 0,
+              needs: ["std/fs", "std/io"],
+              fsInput: "hello from the file seam",
+              printed: "hello from the file seam\n",
+              source: `// The first file-reading command: one \`?\`, no error enum of the
+// program's own. The library's typed error is the application's too —
+// cat carries fs's own IoError, the \`?\` hands it straight back, and
+// the match at the top decides what a failure means.
+import "std/fs";
+import "std/io";
+
+fn cat(path: string) -> Result[string, io.IoError] {
+  let text = fs.readText(path)?;
+  Result.Ok(text)
+}
+
+fn main() -> i32 {
+  match cat("input.txt") {
+    Result.Ok(text) => println(text),
+    Result.Err(e) => {
+      eprintln("cat: \${io.errMsg(e)}");
+      return 1;
+    },
+  }
+  0
+}`,
+            },
+          },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "json-app-errors.rho",
+              expect: 0,
+              needs: ["std/json"],
+              printed: "sum 13\nbad json: unexpected character\n",
+              source: `// The JSON example: plain application errors. One bridge — the point
+// where the library's JErr meets the program's string error — and every
+// crossing after it is a plain \`?\`.
+import "std/json";
+
+impl From[json.JErr] for string {
+  fn from(e: json.JErr) -> string {
+    e.errMsg()
+  }
+}
+
+fn sumLots(text: string) -> Result[i64, string] {
+  let doc = json.parse(text.intoBytes())?;
+  let lots = doc.getOr("lots", json.Json.Null);
+  let mut total = 0i64;
+  let mut i = 0;
+  while i < lots.arrLen() {
+    let n = lots.at(i).unwrapOr(json.Json.Null);
+    match n.asInt() {
+      Option.Some(v) => { total += v; },
+      Option.None => return Result.Err("element \${i} is not an integer"),
+    }
+    i += 1;
+  }
+  Result.Ok(total)
+}
+
+fn main() -> i32 {
+  // The well-formed document sums; the malformed one takes the same path:
+  // the parse \`?\` turned the library's error into the program's string.
+  match sumLots("{\\"lots\\": [2, 7, 4]}") {
+    Result.Ok(total) => println("sum \${total}"),
+    Result.Err(msg) => println("bad json: \${msg}"),
+  }
+  match sumLots("{\\"lots\\": [2, ]}") {
+    Result.Ok(total) => println("sum \${total}"),
+    Result.Err(msg) => println("bad json: \${msg}"),
+  }
+  0
+}`,
+            },
+          },
           { kind: "quiz", id: "errors", options: 3, answer: 1 },
         ],
       },
