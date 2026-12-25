@@ -275,6 +275,27 @@ through `rho build --web`.
   contract: arguments, the return, the error members, the bounds. What
   `rho doc` renders is this contract, so write it for the reader of the
   API, not the reader of the file.
+- **A public doc is the contract a caller needs, at the length a caller
+  needs.** The shape has five slots, filled only when they exist:
+  one summary line; arguments and return; the error variants a caller
+  can match, each with what it means; ownership and resource-lifetime
+  notes where they matter (who frees, what borrows, what invalidates a
+  handle); and at most one short example that a doc test runs. A law is
+  stated once, as the rule that now holds — the derivation behind it,
+  the proof, the grammar enumeration and the background live in the
+  reference or internals page that owns them, and the doc names that
+  page in one clause instead of re-deriving (`… the full grammar is
+  spec/reference/stdlib.md's std/json section`). A doc run longer than
+  a printed page is a reference page wearing a comment's clothes: move
+  the deep material to its owner and link, keep the caller-facing law.
+- **A doc run never narrates development.** No stage or version
+  narration ("since 1.7", "the 1.8 rewrite"), no item numbers, no
+  history of when something arrived or which bug proved it. Where the
+  boundary of current behavior matters, state the boundary ("no
+  hyphenation: a word never splits"), not the change that drew it. This
+  is the same register rule "Writing for rho's readers" applies to user
+  documentation, applied at the source: `rho doc` renders a std unit's
+  run onto the site's API pages, so the run is user documentation.
 - A module opens with its first `///` doc comment naming the module —
   `/// sort — stable merge sort and ordered-array helpers, …`. Sources
   carry no version lines: a module's version is its package's `[package]`
@@ -282,6 +303,25 @@ through `rho build --web`.
   Where a module has laws worth pinning, CAPS section headers (`// SIZE
   LAW.`, `// DETERMINISM.`, `// LAW (pinned by std/tests/…)`) state the
   law. Comments state law, not mechanics — the code shows the mechanics.
+  A module header carries the unit-wide laws (index units, error shapes,
+  determinism, feature gates) a few lines each; per-item detail sits on
+  the item it describes, not in the header.
+- **Inline comments keep what the code cannot say.** A contract, an
+  invariant, a safety or ABI constraint, a genuinely non-obvious why
+  beside the line that depends on it — those stay. Restatement of the
+  next line, a second telling of an explanation the file already gave,
+  self-congratulatory test narration ("this test proves the fix works")
+  and prose addressed to a reviewer ("note that we considered…") go.
+  The test is the reader: if deleting the comment loses nothing a
+  reader of the code would otherwise miss, it was noise.
+- **Shortening a comment is a move, not an erasure.** A normative rule,
+  diagnostic contract or invariant a tighter doc displaces lands in the
+  reference or internals page that owns it — never disappears — and
+  when no owning page exists, the entry is created there or the
+  sentence stays put. The formatter's law (never lose a comment, never
+  drop a file it cannot place) binds the tools; a deliberate hand edit
+  is the other half of the same discipline, and a diet pass records
+  where each displaced block went in a `lab/notes/` disposition record.
 
 ## Tests and examples
 
