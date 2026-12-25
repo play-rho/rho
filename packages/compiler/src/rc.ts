@@ -1000,13 +1000,14 @@ class RcInserter {
    * full-stack backward scan used to find — and the drops iterate the
    * slot-bearing list above it: frames without homes contribute nothing, and
    * the list's order makes the emitted sequence identical to the stack scan's.
-   * Returns the boundary frame's push-order stamp, -1 when no frame of the
-   * kind is live (the callers ignore the stamp; only the absence matters).
+   * Returns the boundary frame itself, null when no frame of the
+   * kind is live (most callers ignore the frame; only the absence matters —
+   * the `leaveBlock` caller records its landing state on the region's frame).
    */
-  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): number {
+  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | null {
     const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
     const boundary = tops[tops.length - 1];
-    if (boundary === undefined) return -1;
+    if (boundary === undefined) return null;
     const homed = this.framesWithSlots;
     for (let fi = homed.length - 1; fi >= 0; fi--) {
       const frame = homed[fi]!;
@@ -1020,7 +1021,7 @@ class RcInserter {
         }
       }
     }
-    return boundary;
+    return this.frames.find((f) => f.seq === boundary) ?? null;
   }
 
   /**
@@ -1962,9 +1963,9 @@ class RcInserter {
           // the region held, then branch past the block. The carrier local
           // was homed outside the scope, so the value just stored into it
           // survives for the caller's continuation.
-          const at = this.dropFramesUpTo("scope", out, state);
-          if (at >= 0) {
-            this.recordLeaveState(this.frames[at]!, state);
+          const regionFrame = this.dropFramesUpTo("scope", out, state);
+          if (regionFrame !== null) {
+            this.recordLeaveState(regionFrame, state);
           }
           out.push(instr);
           fr.terminated = true;
