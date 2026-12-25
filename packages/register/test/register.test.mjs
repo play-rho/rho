@@ -164,8 +164,11 @@ describe("@play-rho/register", () => {
     const f = fixture("manifest");
     try {
       // The dependency table is the observable: without the manifest walk,
-      // `import "geom/len";` cannot resolve at all.
+      // `import "geom/len";` cannot resolve at all. The vendored package
+      // carries its own manifest — only a package whose root has one
+      // enters the rho source graph.
       f.write("rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"));
+      f.write("vendor/geom/rho.toml", ['[package]', 'name = "geom"', 'version = "0.1.0"', "# The module ships at the package root.", 'source = "."', ""].join("\n"));
       f.write("vendor/geom/len.rho", `pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n`);
       f.write("src/lib.rho", `import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
