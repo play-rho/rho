@@ -108,7 +108,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--sourcemap[=embedded|external]",
-        text: "emit a Source Map beside the module — the .wasm.map side file the module's sourceMappingURL section names (=external, the bare flag's spelling), or embedded as a data: URL for one self-contained file — code generation unchanged, the browsers' DevTools reading the .rho sources, breakpoints and stack lines; [build] sourcemap spells the same, and the offline wasm-opt pass refuses the map (it rewrites the offsets the map names). [build] sourcemap-sources = \"embed\" (the default) embeds each source's text in the map; \"paths\" publishes the package-relative paths alone — no sourcesContent, no absolute path — the shape `rho pack`'s privacy gate holds a paths package's maps to",
+        text: "emit a Source Map beside the module — the .wasm.map side file the module's sourceMappingURL section names (=external, the bare flag's spelling), or embedded as a data: URL for one self-contained file — code generation unchanged, the browsers' DevTools reading the .rho sources, breakpoints and stack lines; [build] sourcemap spells the same, and the offline wasm-opt pass refuses the map (it rewrites the offsets the map names). [build] sourcemap-sources = \"embed\" (the default) embeds each source's text in the map; \"paths\" publishes the package-relative paths alone — no sourcesContent, no absolute path — the shape `rho pack`'s privacy gate holds published maps to: a staged map embedding source text refuses the pack unless the manifest spells this key",
       },
       {
         flag: "--set NAME=value",

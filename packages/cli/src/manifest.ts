@@ -192,10 +192,12 @@ export interface BuildConfig {
    * the paths relative to the package root (`src/main.rho`, never an
    * absolute or machine-shaped path) and the map omits `sourcesContent`
    * entirely — the mappings still resolve, against the files the package
-   * already ships. `rho pack` holds a `paths` package to that law: a
-   * staged `.wasm.map` that still embeds content or absolute paths refuses
-   * the pack naming the file (a stale embedded build in the tree). Absent:
-   * `"embed"`.
+   * already ships. `rho pack`'s privacy gate holds every staged `.wasm.map`
+   * to the sources law: a map embedding content refuses the pack unless the
+   * manifest spells this key — a `paths` package additionally refuses
+   * absolute source paths (a stale embedded build in the tree), while an
+   * explicit `"embed"` acknowledges that the source text rides the
+   * published map. Absent: `"embed"`.
    */
   sourcemapSources?: "embed" | "paths";
   /**
