@@ -1,7 +1,7 @@
 # The host matrix
 
 One rho source delivers every artifact path the toolchain ships, and each
-path answers to the host it exists for. The sample that proves the law is
+path answers to the host it exists for. The sample that proves the rule is
 [examples/projects/multihost](../examples/projects/multihost/) — one
 project, one entry module, whose exports carry every boundary kind the
 component ABI accepts (scalars, bool, string, a record, a variant, an
@@ -68,7 +68,7 @@ The module object rides the default export with the members beside it:
 `import m, { MultihostRhoError } from "multihost"` spells the same calls
 through the instance the import initialized.
 
-The laws the harness pins: `tsc --strict` accepts a bare-specifier import
+The guarantees the harness checks: `tsc --strict` accepts a bare-specifier import
 against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
@@ -89,7 +89,7 @@ no marker, no redirect: the import resolves through the package's ordinary
   package; the wasm it ships is the wasm the app runs. Build with a
   relative `base` when the output should also run from disk. An explicit
   `.rho` import keeps its compile path.
-- **esbuild and webpack** — the same law: the shipped glue answers (the
+- **esbuild and webpack** — the same rule: the shipped glue answers (the
   standalone package initializes at import and rides the module object)
   and reads its sibling `<name>.wasm` at run time (Node `fs`, browser
   `fetch`), so a browser bundle serves the wasm beside the bundle.
@@ -106,8 +106,8 @@ compile injects the canonical lift/lower adapters and `cabi_realloc`,
 generates the WIT world from the module's `rho_abi` section — the same
 export table the `.d.ts` reads, so the world and the declarations cannot
 disagree — and wraps the pair into the component binary. A program's
-`main` lifts as the world's `wasi:cli/run` door (exit status 0 is `Ok`); a
-library build spells no run door. The component face refuses a module that
+`main` lifts as the world's `wasi:cli/run` entry point (exit status 0 is `Ok`); a
+library build declares no run entry. The component face refuses a module that
 imports WASI (the command body must be I/O-free to ride this face).
 
 wasmtime drives the api face with the WAVE syntax; the multihost sample's
@@ -137,16 +137,16 @@ wasmtime run --invoke 'maybe(3)' …                                        # so
 wasmtime run --invoke 'divide(1, 0)' …                                    # err("division by zero")
 wasmtime run --invoke 'minmax(9, 2)' …                                    # (2, 9)
 wasmtime run --invoke 'live-count()' …                                    # 0
-wasmtime run multihost.component.wasm                                     # exit 0 — the run door
+wasmtime run multihost.component.wasm                              # exit 0 — the command export
 ```
 
 Every call round-trips bit-exactly through the WAVE text (the shortest
 round-trip spelling of an f64 is the value's own bits; an i64 past 2^53
 answers exact), and the leak probe rides the api face itself — the same
 live count every other host reads — so a host without a module-level probe
-still answers it. The command door's run calls the allocating exports and
+still answers it. The command export's run calls the allocating exports and
 reads that probe before it answers, so its exit 0 is the multi-call leak
-law in one host run.
+check in one host run.
 
 The canonical ABI's option encoding spells none=0/some=1; rho's own
 Option object numbers Some first, and the component face's adapter carries
@@ -168,7 +168,7 @@ wasmtime run multihost.wasm   # exit status = main()'s value: 0
 
 The module imports only `wasi_snapshot_preview1.proc_exit`. The Node shim
 instantiates the built bytes against that one import and calls `main`
-directly — the status and the leak counter are the same law the in-process
+directly — the status and the leak counter are the same guarantees the in-process
 engine applies:
 
 ```js

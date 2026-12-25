@@ -165,10 +165,10 @@ declaring the package.
 ## The columns
 
 - **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.
-- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). The tables' `exception-handling` column is the panic mode's tier: its switch is `[build] panic = "unwind"`, not the features list, and the recording is per-byte like tail-call's — an abort build emits no EH byte and records nothing, an unwind build records the tier so every glue probes before instantiate and refuses by name (the engine floors live in `lab/results/exception-handling.json`; until every target engine measures clean the default panic mode stays abort). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
+- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier table and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). The tables' `exception-handling` column is the panic mode's tier: its switch is `[build] panic = "unwind"`, not the features list, and the recording is per-byte like tail-call's — an abort build emits no EH byte and records nothing, an unwind build records the tier so every glue probes before instantiate and refuses by name (the engine floors live in `lab/results/exception-handling.json`; until every target engine measures clean the default panic mode stays abort). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection rule, named at every dropped use.
 - The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.
-- The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name (`none | streams | fs | full`; absent is `full`). The setting is enforced, not advisory: the print family and `readLine` refuse under `none` at their call sites, a status-returning `main` refuses (its `_start` wrapper imports `proc_exit`; a unit main imports nothing), and an extern declaration whose tier the setting withholds refuses at the declaration (E0238, each naming the setting) — a `none` build instantiates from the empty import object. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap; the shared loader (`@play-rho/runtime`'s `instantiateModule`) applies the same gate. The recording follows the imports, not the setting: print's `fd_write` alone records `wasi-streams`, a std/fs call records both tiers, a `none` build records none.
-- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The same law selects by the build's TARGET: `#[cfg(target(browser))]` / `#[cfg(target(node))]` / `#[cfg(target(wasm))]` (and the `not` twins) select by the manifest's `[host].target`, with the fallback law — a target-armed name keeps an arm under the build's target or the build refuses by name (E0239, `target-arm-coverage`). The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+- The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name (`none | streams | fs | full`; absent is `full`). The setting is enforced, not advisory: the print family and `readLine` refuse under `none` at their call sites, a status-returning `main` refuses (its `_start` wrapper imports `proc_exit`; a unit main imports nothing), and an extern declaration whose tier the setting withholds refuses at the declaration (E0238, each naming the setting) — a `none` build instantiates from the empty import object. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the fix (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap; the shared loader (`@play-rho/runtime`'s `instantiateModule`) applies the same gate. The recording follows the imports, not the setting: print's `fd_write` alone records `wasi-streams`, a std/fs call records both tiers, a `none` build records none.
+- Conditional compilation is the vocabulary's selection rule: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The same rule selects by the build's TARGET: `#[cfg(target(browser))]` / `#[cfg(target(node))]` / `#[cfg(target(wasm))]` (and the `not` twins) select by the manifest's `[host].target`, with the fallback rule — a target-armed name keeps an arm under the build's target or the build refuses by name (E0239, `target-arm-coverage`). The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair checked under both builds.
 
 ## The build policies
 
@@ -193,7 +193,7 @@ the host groups. Eight exist today:
 - `canonical-flat` — the manifest spelled `[abi] canonical = "flat"`
   (the boundary wire, spec/abi.md chapter 5): every flat-eligible
   composite crossing an export's signature rides the flat wire — one
-  wasm value per slot — with the module's own door validating tags,
+  wasm value per slot — with the module's own entry validating tags,
   ranges and rich parameters' spans in wasm before the body runs. The
   export rows still describe the shapes; this name is what says the
   wire is their flat expansion. A host that does not implement the
@@ -208,13 +208,13 @@ the host groups. Eight exist today:
   module also carries the boundary region (the invoke area, the
   entry-context save stack, the registration table), and its entries
   save and restore the frame budget per entry depth (chapter 3's
-  entry law).
+  entry contract).
 - `handles` — the handle face is present (the handle kind, spec/abi.md
   chapter 5): an exported struct's instances cross as live pointers the
   host class holds across calls — the type's `pub` inherent methods are
   the boundary's method exports (`Type.method`, the exported-type
   rows' method table), and the module carries the `rho_release(ptr)`
-  door, the one-release spelling the class's `dispose()` /
+  export, the one-release spelling the class's `dispose()` /
   `[Symbol.dispose]()` and the finalizer fallback drive. A handle
   parameter is answered with the class's own live instance and checked
   against it; a handle result wraps, never copies.
@@ -222,29 +222,30 @@ the host groups. Eight exist today:
   `[build] component = true`): the module's exports speak the canonical
   ABI the component model embeds — flattened parameters, one flat word
   or a layout-area pointer per result — with `cabi_realloc` exported
-  beside the API and a `cabi_post_return_<name>` door per area result.
-  The build's WIT world (the `#[export]` surface as interface
-  functions) is what a wasmtime-class host binds; the JS glue's door
-  names are absent from this build, and a host speaking the heap
-  convention to these exports corrupts the crossings.
+  beside the API and a `cabi_post_return_<name>` cleanup function per
+  area result. The build's WIT world (the `#[export]` surface as
+  interface functions) is what a wasmtime-class host binds; the JS
+  glue's function names are absent from this build, and a host
+  speaking the heap convention to these exports corrupts the
+  crossings.
 - `extern-handles` — an `extern "ns" type/class` declaration's value
-  crosses a signature (the opaque-handle law, spec/abi.md chapter
+  crosses a signature (the opaque-handle contract, spec/abi.md chapter
   5): the module holds the host's object as a
   `[RC header][namespace][id]` record, its member calls go through the
-  `rho_extern_<ns>` doors the host binding implements, and the record's
+  `rho_extern_<ns>` functions the host binding implements, and the record's
   last drop fires the `rho.js_release(id)` import — one release per
   object death, so the host's table stays bounded (the count the release
   answers is the table's live entries).
-- `dynamic` — the bare `dynamic` type name appears in a signature (item
-  132's JavaScript values held opaque, spec/abi.md chapter 5): a
+- `dynamic` — the bare `dynamic` type name appears in a signature
+  (JavaScript values held opaque, spec/abi.md chapter 5): a
   JavaScript value crosses as a `[RC header][namespace][id]` record over
-  the extern handles' own object table and release law, the module
-  drives it through the synthesized `rho_extern_js` doors (`get`,
+  the extern handles' own object table and release rule, the module
+  drives it through the synthesized `rho_extern_js` functions (`get`,
   `has`, `index`, `set`, `call`, the JSON form's `json`, the `for`
   walk's `iter`/`next`/`doneOf`, and the leaf conversion `as` — one
-  door per boundary leaf; the runtime's own bridge, never a user
+  function per boundary leaf; the runtime's own bridge, never a user
   binding), and the shell's last drop fires the same
-  `rho.js_release(id)` import. The doors keep the value opaque: a
+  `rho.js_release(id)` import. The bridge keeps the value opaque: a
   composite is never on the surface — the `as?` cast converts a
   boundary leaf through `Result[T, JsError]`, every other spelling
   refuses.
@@ -253,8 +254,9 @@ the host groups. Eight exist today:
   the build target (`[host] target = "browser"`), and the
   conditional-compilation grammar's `#[cfg(target(…))]` arms were
   selected against it: this is the record of WHICH ARM BUILT, read
-  straight off the section (the selection law above; the language law
-  is spec/reference/modules.md's conditional compilation section). The
+  straight off the section (the selection rule above; the
+  conditional-compilation rules are spec/reference/modules.md's
+  conditional compilation section). The
   default target (`wasm`) records nothing — a build that names no
   `[host].target` stays byte-identical to the shape before the
   vocabulary existed.
@@ -271,7 +273,7 @@ wire it must speak, and which arm of every target group compiled.
 ## The engines
 
 The matrix above is crossed with [the engine matrix](engine-matrix.md)
-(which owns the tier grid and its probe law): an engine runs a unit
+(which owns the tier grid and its probe rules): an engine runs a unit
 when its probe row answers yes to every tier the unit's maximal set
 names — a tier it refuses is a named refusal at validate or
 instantiate, never a bare compile error. The host groups are not the
