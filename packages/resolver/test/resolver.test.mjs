@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   loadAuthoringManifest,
   ManifestError,
+  mergeAuthoredSurface,
   normalizePackageSource,
   parseDependenciesGrammar,
   publicationProjection,
@@ -251,34 +252,35 @@ describe("route resolution", () => {
       assert.equal(resolved.readonly, true);
     }));
 
-  it("a workspace link onto a manifest-less tree keeps the root as its source root, off the link's spelling", () =>
+  it("a workspace link onto a manifest-less tree refuses: only rho.toml opts a package into rho source imports", () =>
     inScratch((dir) => {
-      // The authored tree the link points at is a plain source tree: no
-      // rho.toml — the files are their own declaration.
+      // The authored tree the link points at carries no rho.toml: however
+      // the install spelled it (here a workspace-style link), the route
+      // law's entry gate refuses — the files are never their own
+      // declaration.
       const authored = join(dir, "packages", "plain");
       put(authored, "unit.rho", "pub fn two() -> i32 { 2 }\n");
       mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
       symlinkSync(authored, join(dir, "app", "node_modules", "plain"), "dir");
       put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
 
-      const resolved = resolveDependency(join(dir, "app"), {
-        key: "plain",
-        route: "plain",
-        kind: "registry",
-        spelling: "package",
-        packageName: "plain",
-        version: "^1.0.0",
-      });
-      const authoredReal = realpathSync(authored).split("\\").join("/");
-      assert.equal(resolved.origin, "workspace");
-      assert.equal(resolved.canonicalRoot, authoredReal);
-      // The two laws compose: the manifest-less tree's root is its source
-      // root, and that root hangs off `root` — the link's spelling, the
-      // one the consuming host passes to the compiler — while the
-      // canonical root stays the identity the origin law compares against.
-      assert.equal(resolved.source, ".");
-      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/node_modules/plain`);
-      assert.equal(resolved.readonly, true);
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "plain",
+            route: "plain",
+            kind: "registry",
+            spelling: "package",
+            packageName: "plain",
+            version: "^1.0.0",
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'plain' ({ version = \"^1.0.0\" }) resolves to") &&
+          err.message.includes("carries no rho.toml") &&
+          err.message.includes("only a package whose root carries rho.toml enters the rho source graph") &&
+          err.message.includes("consume it from JS/TS through its package.json exports"),
+      );
     }));
 
   it("a store link inside the node_modules tree stays registry material, not workspace", () =>
@@ -315,6 +317,7 @@ describe("route resolution", () => {
   it("a path dependency resolves in place as file origin, authored and writable", () =>
     inScratch((dir) => {
       put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      put(dir, "app/vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\nsource = "."\n');
       put(dir, "app/vendor/geom/vec.rho", "pub fn three() -> i32 { 3 }\n");
       const resolved = resolveDependency(join(dir, "app"), {
         key: "geom",
@@ -327,25 +330,105 @@ describe("route resolution", () => {
       assert.equal(resolved.origin, "file");
       assert.equal(resolved.packageName, "");
       assert.equal(resolved.readonly, false);
-      // No rho.toml: the files are their own declaration, the root is the
-      // source root.
+      // The target's own rho.toml is the law: `source = "."` reads the
+      // flat layout, and the root the target declares is its source root.
       assert.equal(resolved.source, ".");
       assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/vendor/geom`);
     }));
 
-  it("a manifest-less npm package keeps the root as its source root", () =>
+  it("a manifest-less path target refuses, naming the path and the cures", () =>
     inScratch((dir) => {
-      put(dir, "node_modules/words/case.rho", "pub fn shout(s: string) -> string { s }\n");
-      const resolved = resolveDependency(dir, {
-        key: "words",
-        route: "words",
-        kind: "registry",
-        spelling: "npm",
-        packageName: "words",
-        version: "^1.0.0",
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      put(dir, "app/vendor/geom/vec.rho", "pub fn three() -> i32 { 3 }\n");
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "geom",
+            route: "geom",
+            kind: "path",
+            spelling: "path",
+            path: "vendor/geom",
+            root: join(dir, "app", "vendor", "geom"),
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'geom' path 'vendor/geom' resolves to") &&
+          err.message.includes("carries no rho.toml") &&
+          err.message.includes("give the package a rho.toml"),
+      );
+    }));
+
+  it("a compiled-only JS package named as a rho dependency route refuses with the cure; JS consumption is the other door", () =>
+    inScratch((dir) => {
+      // The `rho build --lib` artifact set, installed: wasm, glue, typed
+      // declarations and a complete package.json whose exports aim at the
+      // emitted artifacts — and no rho.toml anywhere. This is the JS-only
+      // shape the acceptance names: it serves JavaScript consumers through
+      // its exports (that side is pinned end to end by the consumer and
+      // isolated-consumer gates, tools/libpack.test.mjs and
+      // tools/isolated-consumer.test.mjs — the same tarball installs,
+      // typechecks strict and runs under Node), and rho source imports
+      // refuse it.
+      put(
+        dir,
+        "node_modules/compiledlib/package.json",
+        JSON.stringify({
+          name: "compiledlib",
+          version: "1.0.0",
+          type: "module",
+          exports: { ".": "./glue.js" },
+          files: ["glue.js", "compiledlib.wasm", "compiledlib.d.ts"],
+        }) + "\n",
+      );
+      put(dir, "node_modules/compiledlib/compiledlib.wasm", "\0asm\n");
+      put(dir, "node_modules/compiledlib/glue.js", "export function answer() { return 42; }\n");
+      put(dir, "node_modules/compiledlib/compiledlib.d.ts", "export function answer(): number;\n");
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+
+      assert.throws(
+        () =>
+          resolveDependency(join(dir, "app"), {
+            key: "compiledlib",
+            route: "compiledlib",
+            kind: "registry",
+            spelling: "package",
+            packageName: "compiledlib",
+            version: "^1.0.0",
+          }),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("dependency 'compiledlib' ({ version = \"^1.0.0\" }) resolves to") &&
+          err.message.includes("/node_modules/compiledlib', which carries no rho.toml") &&
+          err.message.includes("give the package a rho.toml (its identity and source root) to consume it from rho source") &&
+          err.message.includes("consume it from JS/TS through its package.json exports instead of a rho dependency route"),
+      );
+    }));
+
+  it("a compiled-only artifact set a path dependency links resolves opaque to sources", () =>
+    inScratch((dir) => {
+      // The linked shape: `rho build --lib`'s artifacts staged inside the
+      // consumer's tree (wasm beside its abi.json and the consumer
+      // skeleton), no rho.toml, no `.rho` source under the root. The route
+      // is the link flow's transport — never a rho source import — so the
+      // entry gate passes it with the package root as its (unused) source
+      // root, and the consumer's build links the doors.
+      put(dir, "app/rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\n');
+      mkdirSync(join(dir, "app", "packages", "image"), { recursive: true });
+      writeFileSync(join(dir, "app", "packages", "image", "image.wasm"), "\0asm\n");
+      writeFileSync(join(dir, "app", "packages", "image", "image.abi.json"), JSON.stringify({ memory: { staticDataBase: 1048576, heapStart: 1048576 } }) + "\n");
+      writeFileSync(join(dir, "app", "packages", "image", "package.json"), JSON.stringify({ name: "image", version: "1.0.0", type: "module" }) + "\n");
+      const resolved = resolveDependency(join(dir, "app"), {
+        key: "image",
+        route: "image",
+        kind: "path",
+        spelling: "path",
+        path: "packages/image",
+        root: join(dir, "app", "packages", "image"),
       });
+      assert.equal(resolved.origin, "file");
+      assert.equal(resolved.readonly, false);
       assert.equal(resolved.source, ".");
-      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/node_modules/words`);
+      assert.equal(resolved.sourceRoot, `${dir.split("\\").join("/")}/app/packages/image`);
     }));
 
   it("a missing install is the error, naming the install step in the spelling declared", () =>
@@ -706,6 +789,66 @@ describe("the publication projection", () => {
       assert.equal(drift({ dependencies: { words: "^4.0.0", extra: "^1.0.0" } }), "drift", "a dependency rho.toml does not declare");
       assert.equal(drift({ dependencies: {} }), "drift", "a dropped dependency");
       assert.equal(syncState(projection.json, "not json"), "drift", "an unparseable copy");
+    }));
+
+  it("the authored-surface merge refuses a .rho-reaching exports entry, naming the package and the cure", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      const projection = publicationProjection({
+        name: "pure-pkg",
+        version: "0.1.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [],
+      });
+      // The wildcard passthrough: a pure package's would-be surface that
+      // maps every staged file — the .rho sources npm must never resolve.
+      assert.throws(
+        () => mergeAuthoredSurface(projection, JSON.stringify({ exports: { "./*": "./*" } }) + "\n"),
+        (err) =>
+          err instanceof ManifestError &&
+          err.message.includes("the authored package.json of 'pure-pkg' spells 'exports' entries reaching .rho sources ('./*')") &&
+          err.message.includes("rho sources serve rho imports through rho.toml") &&
+          err.message.includes("drop the .rho-reaching exports entries"),
+      );
+      // Conditional exports walk too: a .rho target nested under a
+      // condition table reaches a source exactly as a plain string does.
+      assert.throws(
+        () =>
+          mergeAuthoredSurface(
+            projection,
+            JSON.stringify({ exports: { "./unit": { types: "./dist/unit.d.ts", default: "./src/unit.rho" } } }) + "\n",
+          ),
+        (err) => err instanceof ManifestError && err.message.includes("reaching .rho sources ('./src/unit.rho')"),
+      );
+    }));
+
+  it("the authored-surface merge keeps a compiled-artifact facade: mixed packages merge, non-rho wildcards ride", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      const projection = publicationProjection({
+        name: "mixed-pkg",
+        version: "0.2.0",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [],
+      });
+      // The genuinely mixed package: an authored facade whose exports aim
+      // at compiled artifacts — the merge path runs untouched.
+      const facade =
+        JSON.stringify({
+          name: "mixed-pkg",
+          exports: { "./index": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
+          files: ["dist"],
+        }) + "\n";
+      const merged = mergeAuthoredSurface(projection, facade);
+      assert.ok(merged !== null, "an authored facade merges");
+      const doc = JSON.parse(merged.json);
+      assert.deepEqual(doc.exports, { "./index": { types: "./dist/index.d.ts", default: "./dist/index.js" } });
+      // A wildcard with a literal extension cannot name a .rho source, so
+      // it rides the merge as the authored surface it is.
+      const globbed = mergeAuthoredSurface(projection, JSON.stringify({ exports: { "./*.js": "./dist/*.js" } }) + "\n");
+      assert.ok(globbed !== null, "an extension-constrained wildcard is not a .rho reach");
     }));
 });
 

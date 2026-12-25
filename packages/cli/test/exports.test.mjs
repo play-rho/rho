@@ -428,6 +428,9 @@ describe("cli: generateGlueDeclarations", () => {
         join(dir, "proj", "rho.toml"),
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
       );
+      // The vendored route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(dir, "proj", "vendor", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(dir, "proj", "vendor", "geom", "len.rho"), "pub fn len(x: i32) -> i32 { x }\n");
       // A file OUTSIDE the project directory: the walk-up law finds no
       // manifest for it, but the pinned manifest answers.

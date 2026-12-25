@@ -146,6 +146,9 @@ describe("the declared standard library", () => {
       // the std route the manifest pinned.
       const vendored = join(dir, "vendor", "std");
       mkdirSync(vendored, { recursive: true });
+      // The vendored route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(vendored, "rho.toml"), '[package]\nname = "std"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(
         join(vendored, "one.rho"),
         ["/// one — a vendored stand-in unit.", "pub fn answer() -> i32 {", "  41 + 1", "}", ""].join("\n"),

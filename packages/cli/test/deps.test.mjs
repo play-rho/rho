@@ -183,7 +183,8 @@ describe("rho path dependencies", () => {
         "vendor/a/lib.rho",
         ['import "b/util";', "", "pub fn answer() -> i32 {", "  return util.answer();", "}", ""].join("\n"),
       );
-      put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
+      put(dir, "vendor/a/vendor/b/rho.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nsource = \".\"\n");
+put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
       put(
         dir,
         "src/main.rho",
@@ -207,7 +208,8 @@ describe("rho path dependencies", () => {
         "vendor/a/rho.toml",
         ['[package]', 'name = "a"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
       );
-      put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
+      put(dir, "vendor/a/vendor/b/rho.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nsource = \".\"\n");
+put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
       put(
         dir,
         "vendor/a/own.test.rho",
@@ -251,6 +253,7 @@ describe("rho path dependencies", () => {
         "vendor/a/vendor/b/y.rho",
         ['import "y";', "", "pub fn f() -> i32 {", "  return 1;", "}", ""].join("\n"),
       );
+      put(dir, "vendor/a/vendor/b/rho.toml", '[package]\nname = "b"\nversion = "0.1.0"\nsource = "."\n');
       put(
         dir,
         "src/main.rho",
@@ -517,6 +520,7 @@ describe("rho path dependencies", () => {
           "",
         ].join("\n"),
       );
+      put(dir, "vendor/shared/rho.toml", '[package]\nname = "shared"\nversion = "0.1.0"\nsource = "."\n');
       put(dir, "vendor/shared/lib.rho", "pub fn answer() -> i32 { return 7; }\n");
       put(
         dir,
@@ -633,12 +637,15 @@ describe("rho npm dependencies ({ npm = ... })", () => {
           version: "1.0.0",
           description: "word shaping, as .rho sources",
           license: "MIT",
-          files: ["*.rho"],
+          files: ["*.rho", "rho.toml"],
         },
         null,
         2,
       ) + "\n",
     );
+    // The package is a rho source package: its rho.toml is the law the
+    // route resolution reads (the manifest-less npm shape is refused).
+    put(pkg, "rho.toml", '[package]\nname = "words"\nversion = "1.0.0"\nsource = "."\n');
     put(pkg, "case.rho", WORDS_CASE);
     return pkg;
   }
@@ -691,13 +698,15 @@ describe("rho npm dependencies ({ npm = ... })", () => {
 
   it("a transitive npm dependency resolves through the package's own rho.toml", () =>
     inScratch((dir) => {
-      // beta: a plain .rho module, no manifest.
+      // beta: a rho source package, its rho.toml the manifest the route
+      // resolution reads (the manifest-less npm shape is refused).
       const beta = join(dir, "beta-src");
       mkdirSync(beta, { recursive: true });
       writeFileSync(
         join(beta, "package.json"),
-        JSON.stringify({ name: "beta", version: "1.0.0", files: ["*.rho"] }, null, 2) + "\n",
+        JSON.stringify({ name: "beta", version: "1.0.0", files: ["*.rho", "rho.toml"] }, null, 2) + "\n",
       );
+      put(beta, "rho.toml", '[package]\nname = "beta"\nversion = "1.0.0"\nsource = "."\n');
       put(beta, "beta.rho", "pub fn three() -> i32 { return 3; }\n");
       // alpha: carries its own rho.toml declaring beta the npm way, and a
       // module that reaches through it.
@@ -813,6 +822,7 @@ describe("the transitive walk's route isolation", () => {
       ].join("\n"),
     );
     put(dir, "src/main.rho", 'import "geom/vec";\nimport "alpha/lib";\n\nfn main() -> i32 {\n  println(vec.three());\n  println(lib.three());\n  0\n}\n');
+    put(dir, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
     put(dir, "vendor/geom/vec.rho", "pub fn three() -> i32 { return 42; }\n");
     put(
       dir,
@@ -823,6 +833,7 @@ describe("the transitive walk's route isolation", () => {
     );
     put(dir, "node_modules/alpha/lib.rho", 'import "geom/vec";\n\npub fn three() -> i32 { return vec.three(); }\n');
     if (withGeom) {
+      put(dir, "node_modules/alpha/vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       put(dir, "node_modules/alpha/vendor/geom/vec.rho", "pub fn three() -> i32 { return 99; }\n");
     }
   }

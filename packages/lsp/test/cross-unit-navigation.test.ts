@@ -406,6 +406,9 @@ describe("std units in references and rename", () => {
     try {
       mkdirSync(join(dir, "vendor", "std"), { recursive: true });
       writeFileSync(join(dir, "rho.toml"), '[dependencies]\nstd = "vendor/std"\n');
+      // The vendored route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(dir, "vendor", "std", "rho.toml"), '[package]\nname = "std"\nversion = "0.1.0"\nsource = "."\n');
       const text = ["pub fn toUpper(s: string) -> string {", "  s", "}", ""].join("\n");
       writeFileSync(join(dir, "vendor", "std", "text.rho"), text);
       const main = [

@@ -26,9 +26,6 @@
     "@play-rho/std": "workspace:^",
     "@rho-libs/binary": "workspace:^"
   },
-  "exports": {
-    "./*": "./*"
-  },
   "scripts": {
     "prepublishOnly": "pnpm -w test"
   },

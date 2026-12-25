@@ -200,11 +200,13 @@ export interface ProjectOptions {
    * by the host (the CLI and the LSP read and validate them; this driver only
    * routes with the result). Index 0 is the root project whose manifest
    * directory owns the compiled sources; each further scope is a dependency
-   * that declares its own rho.toml, or an un-manifested dependency directory.
-   * A file's scope is the deepest scope whose directory prefixes its display
-   * path, and that scope's table — never another project's — routes the
-   * file's `name/…` imports. Absent: every import resolves against the
-   * importing file's directory only, exactly as before.
+   * that declares its own rho.toml — only rho.toml opts a package into rho
+   * source consumption, so a host refusing manifest-less dependency roots
+   * never hands the driver an un-manifested scope. A file's scope is the
+   * deepest scope whose directory prefixes its display path, and that
+   * scope's table — never another project's — routes the file's `name/…`
+   * imports. Absent: every import resolves against the importing file's
+   * directory only, exactly as before.
    */
   scopes?: ProjectScope[];
   /**

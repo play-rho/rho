@@ -12,14 +12,14 @@
  *   the nearest node_modules wins, exactly the way Node itself resolves a
  *   bare specifier. A project that installed a package shadows anything a
  *   parent workspace installed.
- * - An npm dependency's rho root is the installed package directory itself:
- *   a rho npm package simply ships its `.rho` files under the package root
- *   (subdirectories give qualified sub-imports), so `import "pkg/mod";`
- *   resolves `node_modules/pkg/mod.rho`. No manifest key declares this;
- *   the files are the declaration. A package carrying its own rho.toml is
- *   a rho project: the source root its `[package].source` declares (the
- *   default `src`) is where its route imports answer — the resolution
- *   itself lives in @play-rho/resolver; this module only finds roots.
+ * - An npm dependency's rho root is the installed package directory itself;
+ *   what answers under it is the package's own rho.toml's law: a package
+ *   carrying rho.toml is a rho project, and the source root its
+ *   `[package].source` declares (the default `src`) is where its route
+ *   imports answer. Only rho.toml opts a package into rho source
+ *   consumption — a manifest-less install is a JS-only package, refused as
+ *   a rho dependency route (the refusal lives in @play-rho/resolver, the
+ *   hosts' shared walk); this module only finds roots.
  *
  * Installing is npm's job; nothing here fetches. The module reads the
  * filesystem with `statSync` only — no package.json parsing, no network,

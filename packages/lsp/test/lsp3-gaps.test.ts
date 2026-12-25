@@ -392,6 +392,9 @@ describe("document links", () => {
     try {
       mkdirSync(join(dir, "vendor", "geom"), { recursive: true });
       writeFileSync(join(dir, "rho.toml"), '[dependencies]\ngeom = "vendor/geom"\n');
+      // The vendored route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(dir, "vendor", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(dir, "vendor", "geom", "vec.rho"), "pub struct V3 { x: i32 }\n");
       const mainPath = join(dir, "main.rho");
       const main = [
