@@ -8,7 +8,8 @@
 /// truncated, misnested, half-escaped. A refusing lexer answers "no"; this
 /// tokenizer answers "here is what the input said, and here is everything
 /// wrong with it" — the recovery law the rho lexer itself follows
-/// (demo/tools/rholex): the scan never stops and never traps, recovered
+/// (the rholex example project, examples/projects/rholex): the scan never
+/// stops and never traps, recovered
 /// constructs still yield their natural token with everything the input
 /// carried, and each problem is one positioned Recovery the caller can
 /// count, print or ignore.

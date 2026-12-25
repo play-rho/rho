@@ -1,6 +1,6 @@
 // title: rholex — the rho tokenizer, written in rho
 //
-// Run with: rho run demo/tools/rholex/main.rho < file.rho
+// Run with: rho run examples/projects/rholex < file.rho
 //
 // Reads a .rho source on stdin and writes one JSON object per token on
 // stdout ({"col":C,"kind":"K","lexeme":"...","line":L}, one per line).
@@ -8,8 +8,8 @@
 // diagnostic was raised; diagnostics also go to stderr, and the token
 // stream always runs to Eof.
 
-import "../shared/srcin";
 import "rholex";
+import "srcin";
 
 fn main() -> i32 {
   let lines = srcin.readAllLines();

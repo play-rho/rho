@@ -1,5 +1,7 @@
 /// ini — an INI parser and writers (JSON document, normalized INI),
-/// written in rho. The engine demo/tools/initool pinned, promoted unchanged.
+/// written in rho. The writers answer exactly what an INI-to-JSON or
+/// INI-to-normalized-INI command-line tool prints (see the examples tree's
+/// ini showcase, examples/58-ini.rho).
 ///
 /// GRAMMAR. Line-based. A record is one line; callers that read text
 /// lines normalize CRLF, and the parser also accepts a `\r` before the
@@ -60,7 +62,7 @@
 /// position; a reopen is exactly insert-if-absent — a present name
 /// answers the stored index, a new one inserts.
 ///
-/// WRITERS. `writeJson` emits the document the initool tool prints:
+/// WRITERS. `writeJson` emits the document an INI-to-JSON command prints
 /// section name to object of key to value, sections in first-seen order,
 /// "" first, one line ending in a newline, with std/json's escaping law.
 /// `writeIni` emits the normalized INI form: keys and section names raw
@@ -739,7 +741,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
   }
 }
 
-/// The JSON document the initool tool prints: section name to object of
+/// The JSON document an INI-to-JSON command prints: section name to object of
 /// key to string value, sections in first-seen order, "" first (it can
 /// only precede other sections), one line ending in a newline. An empty
 /// document is `{}\n`. The output reparses with `json.parse` to the same
@@ -752,7 +754,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///
 /// # Returns
 ///
-/// - the initool document's bytes, one line ending in LF
+/// - the JSON document's bytes, one line ending in LF
 ///
 /// # Example
 ///

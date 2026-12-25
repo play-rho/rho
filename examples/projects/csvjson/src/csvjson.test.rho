@@ -1,7 +1,8 @@
 // title: csvjson fixtures — records, quoted fields, errors, JSON shape
 //
-// Fixture suite for the CSV-to-JSON tool. `rho test demo/tools` and `pnpm
-// test` (through tools/csvjson.test.mjs) run it. Each case builds a
+// Fixture suite for the CSV-to-JSON tool. `rho test
+// examples/projects/csvjson` and `pnpm test` (through tools/csvjson.test.mjs)
+// run it. Each case builds a
 // source (raw bytes, so BOM and quote shapes are exact), parses it, and
 // asserts the exact line it must print with a std/test check — the
 // expectation lives in code, never in a comment — then prints the line.
@@ -10,8 +11,8 @@
 // treats as a leading mark's other spelling — what the pre-fix decoder
 // produced from a raw BOM over readLine (see csv.rho's bomSkip).
 
-import "../shared/srcin";
 import "csv/csv";
+import "srcin";
 import "std/json";
 import "std/test";
 
@@ -20,10 +21,10 @@ fn runCase(mut s: test.Suite, label: string, want: string, src: Bytes) {
   let r = csv.parse(src);
   let mut out = "";
   match r {
-    Result.Ok(plan) => {
+    Ok(plan) => {
       out = "ok";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
@@ -48,11 +49,11 @@ fn main() -> i32 {
   let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   let mut gotA = false;
   match ra {
-    Result.Ok(p) => {
+    Ok(p) => {
       planA = p;
       gotA = true;
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("A err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
@@ -61,7 +62,7 @@ fn main() -> i32 {
   println(parseLine);
   let mut docA = "";
   if gotA {
-    if let Option.Some(doc) = string.fromBytes(csv.writeJson(tA.src, planA)) {
+    if let Some(doc) = string.fromBytes(csv.writeJson(tA.src, planA)) {
       docA = doc;
     }
   }
@@ -124,7 +125,7 @@ fn main() -> i32 {
   let doc = "{\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}";
   let rt = json.parse(doc.intoBytes());
   let mut rtOk = false;
-  if let Result.Ok(v) = rt {
+  if let Ok(v) = rt {
     rtOk = json.bytesEqual(v.serialize(), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";

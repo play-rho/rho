@@ -1,17 +1,18 @@
 /**
- * Integration and property tests for `demo/tools/rholex` — a tokenizer for the
- * rho language, written in rho.
+ * Integration and property tests for `examples/projects/rholex` — a tokenizer
+ * for the rho language, written in rho.
  *
  * Covers, in order:
- * 1. `demo/tools/rholex/rholex.test.rho` — the fixture suite — passes
+ * 1. `examples/projects/rholex/src/rholex.test.rho` — the fixture suite — passes
  *    `rho test` (its verdict is the run's exit status; the suite asserts
  *    its own expectations in code), runs leak-free, and a corrupted copy
  *    of it fails the run: the negative control proves the verdict can
  *    actually fail.
- * 2. Formatter-clean sources (same law as `tools/demo.test.mjs`).
- * 3. THE CORPUS LAW: every `.rho` file in the repo (examples and demo —
- *    tools, std drivers, interop and the desktop demo's own programs,
- *    fixtures included) tokenizes with zero diagnostics. For every token
+ * 2. Formatter-clean sources (same law as the other source-bearing suites).
+ * 3. THE CORPUS LAW: every `.rho` file in the repo (the examples tree with
+ *    its projects, the demo tree with the desktop demo's own programs and
+ *    probes, and showcase/ — fixtures included) tokenizes with zero
+ *    diagnostics. For every token
  *    stream, in order:
  *      - each line is valid JSON with the exact four-key schema;
  *      - spans are monotonic: (line, col) never goes back, and within a
@@ -38,7 +39,7 @@ import { describe, it } from "node:test";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureStdInstall } from "./std-install.mjs";
@@ -52,9 +53,9 @@ import {
 ensureStdInstall(["std"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const demoDir = join(rootDir, "demo");
+const projectDir = join(rootDir, "examples", "projects", "rholex");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
-const mainPath = join(demoDir, "tools", "rholex", "main.rho");
+const mainPath = join(projectDir, "src", "main.rho");
 
 
 /** Run the compiled tool binary over stdin bytes; returns what it printed.
@@ -107,6 +108,7 @@ function corpusFiles() {
   const files = [];
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
+      if (name.startsWith(".")) continue; // scratch and cache dirs stay out
       const p = join(dir, name);
       if (statSync(p).isDirectory()) {
         walk(p);
@@ -116,7 +118,8 @@ function corpusFiles() {
     }
   };
   walk(join(rootDir, "examples"));
-  walk(demoDir);
+  walk(join(rootDir, "demo"));
+  walk(join(rootDir, "showcase"));
   return files.sort();
 }
 
@@ -141,14 +144,14 @@ describe("rholex programs", () => {
   });
 
   it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
-    const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "rholex")], {
+    const run = spawnSync(process.execPath, [cliPath, "test", join("examples", "projects", "rholex")], {
       cwd: rootDir,
       encoding: "utf8",
     });
     assert.equal(
       run.status,
       0,
-      `rho test demo/tools/rholex must pass:\n${run.stdout}\n${run.stderr}`,
+      `rho test examples/projects/rholex must pass:\n${run.stdout}\n${run.stderr}`,
     );
     assert.equal(
       run.stdout,
@@ -161,12 +164,21 @@ describe("rholex programs", () => {
     // Copy the suite beside itself (its imports resolve against its own
     // directory), corrupt one expected span, run the copy directly, and
     // require a nonzero exit whose output names the broken check. The
-    // copy is discarded afterwards.
-    const testPath = join(demoDir, "tools", "rholex", "rholex.test.rho");
-    const copyPath = join(demoDir, "tools", "rholex", "rholex-corrupted.test.rho");
+    // copy is discarded afterwards. It parks under src/.scratch/ — a dot
+    // directory every project walker skips — because node --test runs
+    // these files in parallel and the examples-tree walkers (the
+    // showcase-project legs, `prettier --check examples`) must never see
+    // the half-existence of a scratch copy. The copy's directory-less
+    // imports gain the one-level climb.
+    const scratchDir = join(projectDir, "src", ".scratch");
+    const testPath = join(projectDir, "src", "rholex.test.rho");
+    const copyPath = join(scratchDir, "rholex-corrupted.test.rho");
     const source = readFileSync(testPath, "utf8");
-    const corrupted = source.replace("Mut@1:5[mut]", "Mut@1:6[mut]");
+    const corrupted = source
+      .replace("Mut@1:5[mut]", "Mut@1:6[mut]")
+      .replaceAll('import "srcin";', 'import "../srcin";');
     assert.notEqual(corrupted, source, "the corruption must change the fixture");
+    mkdirSync(scratchDir, { recursive: true });
     writeFileSync(copyPath, corrupted);
     try {
       const run = spawnSync(process.execPath, [cliPath, "test", copyPath], {
@@ -180,14 +192,14 @@ describe("rholex programs", () => {
       // continuation lines carry that indent.
       assert.match(run.stderr, /A keywords and spans: want "Let@1:1\[let\]\n {2}Mut@1:6\[mut\]/);
     } finally {
-      rmSync(copyPath, { force: true });
+      rmSync(scratchDir, { recursive: true, force: true });
     }
   });
 
   it("the fixture suite compiles and runs leak-free", async () => {
-    const source = readFileSync(join(demoDir, "tools", "rholex", "rholex.test.rho"), "utf8");
+    const source = readFileSync(join(projectDir, "src", "rholex.test.rho"), "utf8");
     const project = compileProject(source, {
-      path: join(demoDir, "tools", "rholex", "rholex.test.rho"),
+      path: join(projectDir, "src", "rholex.test.rho"),
       resolve: diskResolver(), scopes: stdScopes(),
     });
     assert.equal(project.result.ok, true);
@@ -196,22 +208,17 @@ describe("rholex programs", () => {
     assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
   });
 
-  it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
-    // json.rho moved to std/json/; the std suite formatter-checks it.
+  it("the project's .rho sources are formatter-clean", () => {
     // formatResult, not format: a plain `format(x) === x` holds also when
     // the printer REFUSED the file (unplaced comments), which is the
     // drift this leg exists to catch.
     for (const file of [
-      join("tools", "json", "main.rho"),
-      join("tools", "json", "json.test.rho"),
-      join("tools", "json", "bench-json.rho"),
-      join("tools", "json", "bench-build.rho"),
-      join("tools", "rholex", "main.rho"),
-      join("tools", "rholex", "rholex.rho"),
-      join("tools", "rholex", "rholex.test.rho"),
-      join("tools", "shared", "srcin.rho"),
+      join("src", "main.rho"),
+      join("src", "rholex.rho"),
+      join("src", "rholex.test.rho"),
+      join("src", "srcin.rho"),
     ]) {
-      const source = readFileSync(join(demoDir, file), "utf8");
+      const source = readFileSync(join(projectDir, file), "utf8");
       const result = formatResult(source);
       assert.equal(
         result.unplacedComments,
@@ -230,7 +237,7 @@ describe("rholex programs", () => {
     const sample = readFileSync(join(rootDir, "examples", "01-fibonacci.rho"));
     const run = spawnSync(
       "node",
-      [cliPath, "run", join("demo", "tools", "rholex", "main.rho"), "--wasmtime"],
+      [cliPath, "run", join("examples", "projects", "rholex"), "--wasmtime"],
       { input: sample, encoding: "utf8", maxBuffer: 1 << 28 },
     );
     assert.equal(run.status, 0, `wasmtime run failed: ${run.stderr}`);
@@ -480,7 +487,7 @@ describe("rholex measurements (reported, not asserted hard)", () => {
 
     const t0 = performance.now();
     const wasm = await compileTool();
-    report.push(`compile demo/tools/rholex/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
+    report.push(`compile examples/projects/rholex: ${(performance.now() - t0).toFixed(1)} ms`);
     report.push(`wasm size: ${wasm.length.toLocaleString("en-US")} bytes`);
 
     // A synthetic ~2 MB source with every token shape, blank lines
@@ -526,7 +533,7 @@ describe("rholex measurements (reported, not asserted hard)", () => {
         const t = performance.now();
         const proc = spawnSync(
           "node",
-          [cliPath, "run", join("demo", "tools", "rholex", "main.rho"), "--wasmtime"],
+          [cliPath, "run", join("examples", "projects", "rholex"), "--wasmtime"],
           { input: big, encoding: "utf8", maxBuffer: 1 << 28 },
         );
         walls.push(performance.now() - t);

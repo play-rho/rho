@@ -1,6 +1,6 @@
 // title: csvjson — CSV to JSON, written in rho
 //
-// Run with: rho run demo/tools/csvjson/main.rho < file.csv
+// Run with: rho run examples/projects/csvjson < file.csv
 //
 // Reads CSV on stdin and writes one JSON document on stdout:
 // {"header":[...],"rows":[[...],...]}, the first record as the header,
@@ -9,8 +9,8 @@
 // document on stdout — the tool itself writes nothing to fd 1 there
 // (`rho run` echoes the quiet main's status in that case).
 
-import "../shared/srcin";
 import "csv/csv";
+import "srcin";
 
 fn main() -> i32 {
   let lines = srcin.readAllLines();
@@ -18,16 +18,16 @@ fn main() -> i32 {
   let r = csv.parse(t.src);
   let mut exit = 0;
   match r {
-    Result.Ok(plan) => {
+    Ok(plan) => {
       // The std writer emits the same bytes the cursor printer used to;
       // the fixtures pin them. fromBytes cannot fail on the writer's
       // own output (valid UTF-8 by construction), so the unwrap is
       // `if let`: no empty `None` arm.
-      if let Option.Some(doc) = string.fromBytes(csv.writeJson(t.src, plan)) {
+      if let Some(doc) = string.fromBytes(csv.writeJson(t.src, plan)) {
         print(doc);
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       eprintln("csvjson: ${e.line}:${e.col}: ${e.msg}");
       exit = 1;
     },

@@ -15,7 +15,7 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { diskResolver } from "./import-resolver.mjs";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { LIBRARIES, libRoot, repoDependencyTable } from "./package-catalog.mjs";
 import { gatedDescribe, root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
 
@@ -2020,3 +2020,207 @@ gatedDescribe("std/xml", () => {
   });
 });
 
+// ------------------------------------------------- json number law fuzz --
+
+// The unit-level cross-check behind the number law the json driver pins:
+// generated and hand-picked numeric inputs are parsed by std/json and
+// re-serialized, and each printed form is held bit-for-bit against what
+// Node's own JSON.parse/Number give — the independent oracle the in-rho
+// fixtures cannot be. (Moved here from the retired demo JSON showcase,
+// whose unique verification role this file now carries.)
+
+/** Deterministic LCG so the suite never flakes. */
+const WIDTH = 28; // padding width for one fuzz case, spaces to the right
+
+function pushCaseLines(cases) {
+  const lines = [];
+  lines.push("fn c28(mut b: Bytes, p1: char, p2: char, p3: char, p4: char, p5: char, p6: char, p7: char, p8: char, p9: char, p10: char, p11: char, p12: char, p13: char, p14: char, p15: char, p16: char, p17: char, p18: char, p19: char, p20: char, p21: char, p22: char, p23: char, p24: char, p25: char, p26: char, p27: char, p28: char) {");
+  for (let i = 1; i <= 28; i++) {
+    lines.push(`  b.push(p${i} as i32);`);
+  }
+  lines.push("}");
+  lines.push("");
+  lines.push("fn printAscii(b: Bytes) {");
+  lines.push("  let mut i = 0;");
+  lines.push("  while i < b.len() {");
+  lines.push("    let c = b.get(i);");
+  lines.push("    if c >= 0x20 && c < 0x7F {");
+  lines.push('      print("${c as byte as char}");');
+  lines.push("    } else {");
+  lines.push('      print("?");');
+  lines.push("    }");
+  lines.push("    i += 1;");
+  lines.push("  }");
+  lines.push("}");
+  lines.push("");
+  lines.push("fn main() -> i32 {");
+  for (const digits of cases) {
+    lines.push("  let f = Bytes.new();");
+    const chars = [...digits.padEnd(WIDTH, " ")];
+    const args = chars
+      .map((ch) => (ch === " " ? "' '" : `'${ch}'`))
+      .join(", ");
+    lines.push(`  c28(f, ${args});`);
+    lines.push("  let r = json.parse(f);");
+    lines.push("  match r {");
+    lines.push("    Ok(v) => {");
+    lines.push("      let text = v.serialize();");
+    lines.push("      printAscii(text);");
+    lines.push('      println("");');
+    lines.push("    },");
+    lines.push("    Err(_) => {");
+    lines.push('      println("!");');
+    lines.push("    },");
+    lines.push("  }");
+  }
+  lines.push("  0");
+  lines.push("}");
+  return lines.join("\n");
+}
+
+function fuzzCases() {
+  const random = makeRandom(20261211);
+  const cases = [];
+  const digitChar = (r) => "0123456789"[Math.floor(r * 10)];
+
+  // Fast-path region: 1..16 mantissa digits, exponent -22..22.
+  for (let i = 0; i < 60; i++) {
+    const len = 1 + Math.floor(random() * 16);
+    let d = digitChar(0.1 + random() * 0.9); // 1..9: JSON forbids leading zeros
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = Math.floor(random() * 45) - 22;
+    if (random() < 0.5) {
+      cases.push(`${d}.${d}e${e}`);
+    } else {
+      cases.push(`${d}e${e}`);
+    }
+  }
+  // Slow-path region: wide exponents.
+  for (let i = 0; i < 60; i++) {
+    const len = 1 + Math.floor(random() * 16);
+    let d = digitChar(0.1 + random() * 0.9); // 1..9: JSON forbids leading zeros
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = Math.floor(random() * 620) - 320;
+    cases.push(`${d}e${e}`);
+  }
+  // Subnormal cluster.
+  for (let i = 0; i < 40; i++) {
+    const len = 1 + Math.floor(random() * 8);
+    let d = "";
+    for (let k = 0; k < len; k++) {
+      d += digitChar(random());
+    }
+    const e = -(320 + Math.floor(random() * 5));
+    cases.push(`0.${d}e${e}`);
+  }
+  // Power-of-two boundary integers.
+  for (const bits of [52, 53, 62, 63, 64]) {
+    const base = 2n ** BigInt(bits);
+    for (const off of [-2n, -1n, 0n, 1n, 2n]) {
+      cases.push((base + off).toString());
+    }
+  }
+  // Random pure integers, in and out of i64 range.
+  for (let i = 0; i < 30; i++) {
+    const len = 1 + Math.floor(random() * 25);
+    let d = digitChar(random() * 0.9 + 0.05); // 1..9 leading
+    for (let k = 1; k < len; k++) {
+      d += digitChar(random());
+    }
+    cases.push(random() < 0.5 ? "-" + d : d);
+  }
+  // Doubles from Node's own shortest repr (includes e-notation inputs).
+  for (let i = 0; i < 20; i++) {
+    const v = (random() * 2 - 1) * 10 ** (random() * 600 - 300);
+    cases.push(String(v));
+  }
+  // Hand-picked specials.
+  cases.push(
+    "0",
+    "-0",
+    "0.0",
+    "-0.0",
+    "1e999",
+    "-1e999",
+    "1e-999",
+    "9007199254740993",
+    "9223372036854775807",
+    "-9223372036854775808",
+    String(1.7976931348623157e308),
+    String(2.2250738585072014e-308),
+    String(Number.MIN_VALUE),
+    "0.0000001",
+  );
+  // The push width is fixed; keep only cases that fit.
+  return cases.filter((c) => c.length <= WIDTH - 2);
+}
+
+describe("json number fuzz vs Node", () => {
+  const cases = fuzzCases();
+
+  it(`parses and re-serializes ${cases.length} cases bit-exactly`, async () => {
+    // The generated driver is the root program and imports std/json;
+    // the library's `pub` stays inert there (public-surface notation), the
+    // way every consumer of the unit compiles it.
+    const driver = 'import "json";\n\n' + pushCaseLines(cases) + "\n";
+    const project = compileProject(driver, {
+      path: join(stdDir, "fuzz_driver.rho"),
+      resolve: diskResolver(),
+      scopes: stdScopes(),
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `fuzz program failed to compile:\n${project.result.diagnostics
+        .map((d) => d.message)
+        .join("\n")}`,
+    );
+    const stdout = { text: "" };
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    });
+    assert.equal(instance.exports.main(), 0);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "fuzz leaked");
+
+    const lines = stdout.text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    assert.equal(lines.length, cases.length, "one output line per case");
+
+    let checked = 0;
+    for (let i = 0; i < cases.length; i++) {
+      const digits = cases[i];
+      const rhoText = lines[i];
+      assert.ok(!rhoText.startsWith("!"), `case ${digits} failed to parse`);
+      if (/^-?\d+$/.test(digits) && digits !== "-0") {
+        // Integer law: fits i64 -> exact decimal out.
+        const v = BigInt(digits);
+        if (
+          v >= -(2n ** 63n) &&
+          v <= 2n ** 63n - 1n
+        ) {
+          assert.equal(BigInt(rhoText), v, `integer case ${digits}`);
+          checked += 1;
+          continue;
+        }
+      }
+      // Float law: the printed decimal denotes the identical double.
+      const expected = JSON.parse(digits);
+      const actual = Number(rhoText);
+      assert.ok(
+        Object.is(actual, expected),
+        `float case ${digits}: rho printed ${rhoText} (=${actual}), Node gives ${expected}`,
+      );
+      // The printed form must itself be valid JSON that parses back.
+      assert.ok(
+        Object.is(JSON.parse(rhoText), expected),
+        `reparse of ${rhoText} diverged from ${expected}`,
+      );
+      checked += 1;
+    }
+    assert.ok(checked >= cases.length);
+  });
+});

@@ -1,9 +1,9 @@
 /**
- * Integration and property tests for `demo/tools/csvjson` — an RFC 4180-ish
- * CSV-to-JSON converter written in rho.
+ * Integration and property tests for `examples/projects/csvjson` — the
+ * RFC 4180-ish CSV-to-JSON converter written in rho.
  *
  * Covers, in order:
- * 1. `demo/tools/csvjson/csvjson.test.rho` — the fixture suite — passes
+ * 1. `examples/projects/csvjson/src/csvjson.test.rho` — the fixture suite — passes
  *    `rho test` (its verdict is the run's exit status; the suite asserts
  *    its own expectations in code), runs leak-free, and is formatter-
  *    clean. A corrupted copy of the suite must fail the run: the negative
@@ -39,7 +39,7 @@ import { describe, it } from "node:test";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureStdInstall } from "./std-install.mjs";
@@ -51,10 +51,10 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const demoDir = join(rootDir, "demo");
+const projectDir = join(rootDir, "examples", "projects", "csvjson");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 ensureStdInstall(["std", "csv"]);
-const mainPath = join(demoDir, "tools", "csvjson", "main.rho");
+const mainPath = join(projectDir, "src", "main.rho");
 
 
 async function compileTool() {
@@ -224,14 +224,14 @@ function generateCase(random) {
 
 describe("csvjson programs", () => {
   it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
-    const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "csvjson")], {
+    const run = spawnSync(process.execPath, [cliPath, "test", join("examples", "projects", "csvjson")], {
       cwd: rootDir,
       encoding: "utf8",
     });
     assert.equal(
       run.status,
       0,
-      `rho test demo/tools/csvjson must pass:\n${run.stdout}\n${run.stderr}`,
+      `rho test examples/projects/csvjson must pass:\n${run.stdout}\n${run.stderr}`,
     );
     assert.equal(
       run.stdout,
@@ -244,15 +244,24 @@ describe("csvjson programs", () => {
     // The verdict must be able to fail: copy the suite beside itself (its
     // imports resolve against its own directory), corrupt one expected
     // string, run the copy directly, and require a nonzero exit whose
-    // output names the broken check. The copy is discarded afterwards.
-    const testPath = join(demoDir, "tools", "csvjson", "csvjson.test.rho");
-    const copyPath = join(demoDir, "tools", "csvjson", "csvjson-corrupted.test.rho");
+    // output names the broken check. The copy is discarded afterwards. It
+    // parks under src/.scratch/ — a dot directory every project walker
+    // skips — because node --test runs these files in parallel and the
+    // examples-tree walkers (the showcase-project legs, `prettier --check
+    // examples`) must never see the half-existence of a scratch copy.
+    // The copy's directory-less imports gain the one-level climb.
+    const scratchDir = join(projectDir, "src", ".scratch");
+    const testPath = join(projectDir, "src", "csvjson.test.rho");
+    const copyPath = join(scratchDir, "csvjson-corrupted.test.rho");
     const source = readFileSync(testPath, "utf8");
-    const corrupted = source.replace(
-      '"ragged: err 2:1: row 2 has 1 fields, header has 2"',
-      '"ragged: err 2:1: row 2 has 9 fields, header has 2"',
-    );
+    const corrupted = source
+      .replace(
+        '"ragged: err 2:1: row 2 has 1 fields, header has 2"',
+        '"ragged: err 2:1: row 2 has 9 fields, header has 2"',
+      )
+      .replaceAll('import "srcin";', 'import "../srcin";');
     assert.notEqual(corrupted, source, "the corruption must change the fixture");
+    mkdirSync(scratchDir, { recursive: true });
     writeFileSync(copyPath, corrupted);
     try {
       const run = spawnSync(process.execPath, [cliPath, "test", copyPath], {
@@ -266,14 +275,14 @@ describe("csvjson programs", () => {
         /ragged: want "ragged: err 2:1: row 2 has 9 fields, header has 2", got "ragged: err 2:1: row 2 has 1 fields, header has 2"/,
       );
     } finally {
-      rmSync(copyPath, { force: true });
+      rmSync(scratchDir, { recursive: true, force: true });
     }
   });
 
   it("the fixture suite compiles and runs leak-free", async () => {
-    const source = readFileSync(join(demoDir, "tools", "csvjson", "csvjson.test.rho"), "utf8");
+    const source = readFileSync(join(projectDir, "src", "csvjson.test.rho"), "utf8");
     const project = compileProject(source, {
-      path: join(demoDir, "tools", "csvjson", "csvjson.test.rho"),
+      path: join(projectDir, "src", "csvjson.test.rho"),
       resolve: diskResolver(), scopes: stdScopes(),
     });
     assert.equal(project.result.ok, true);
@@ -284,8 +293,8 @@ describe("csvjson programs", () => {
 
   it("csvjson sources are formatter-clean", () => {
     // csv.rho moved to csv/csv.rho; the std suite formatter-checks it.
-    for (const file of ["main.rho", "csvjson.test.rho"]) {
-      const source = readFileSync(join(demoDir, "tools", "csvjson", file), "utf8");
+    for (const file of ["main.rho", "csvjson.test.rho", "srcin.rho"]) {
+      const source = readFileSync(join(projectDir, "src", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }
   });
@@ -297,7 +306,7 @@ describe("csvjson programs", () => {
     }
     const run = spawnSync(
       "node",
-      [cliPath, "run", join("demo", "tools", "csvjson", "main.rho"), "--wasmtime"],
+      [cliPath, "run", join("examples", "projects", "csvjson"), "--wasmtime"],
       { input: "id,name\n1,ada\n2,grace\n", encoding: "utf8" },
     );
     assert.equal(run.status, 0, `wasmtime run failed: ${run.stderr}`);
@@ -448,7 +457,7 @@ describe("csvjson through the real CLI", () => {
     // of the quiet main's return value — exactly `1\n`.
     const run = spawnSync(
       process.execPath,
-      [cliPath, "run", join("demo", "tools", "csvjson", "main.rho")],
+      [cliPath, "run", join("examples", "projects", "csvjson")],
       { input: 'a,b\n"x\n', encoding: "utf8" },
     );
     assert.equal(run.status, 1);
@@ -472,7 +481,7 @@ describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one cha
     // BOM-led document parses to the clean header below.
     const encoder = new TextEncoder();
     const project = compileProject(
-      readFileSync(join(demoDir, "tools", "csvjson", "main.rho"), "utf8"),
+      readFileSync(join(projectDir, "src", "main.rho"), "utf8"),
       { path: mainPath, resolve: diskResolver(), scopes: stdScopes() },
     );
     let fed = false;
@@ -505,7 +514,7 @@ describe("csvjson measurements (reported, not asserted hard)", () => {
     const report = [];
     const t0 = performance.now();
     const wasm = await compileTool();
-    report.push(`compile demo/tools/csvjson/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
+    report.push(`compile examples/projects/csvjson: ${(performance.now() - t0).toFixed(1)} ms`);
     report.push(`wasm size: ${wasm.length.toLocaleString("en-US")} bytes`);
 
     // ~2 MB of realistic CSV: quoted fields with commas and doubled
@@ -562,7 +571,7 @@ describe("csvjson measurements (reported, not asserted hard)", () => {
         const t = performance.now();
         const proc = spawnSync(
           "node",
-          [cliPath, "run", join("demo", "tools", "csvjson", "main.rho"), "--wasmtime"],
+          [cliPath, "run", join("examples", "projects", "csvjson"), "--wasmtime"],
           { input: big, encoding: "utf8", maxBuffer: 1 << 28 },
         );
         walls.push(performance.now() - t);

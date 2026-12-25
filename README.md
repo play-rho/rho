@@ -424,8 +424,10 @@ npx electron .          # the window
 npx electron . --smoke  # the pinned headless proof: runs every built-in, exits 0
 ```
 
-The runnable demos are indexed by kind, with one-line proofs and exact
-commands, in [demo/README.md](demo/README.md).
+The host-harness integrations — running rho from JavaScript, a
+TypeScript host, npm and the Electron runtime — are indexed with one
+purpose, one run command and one pin apiece, in
+[demo/README.md](demo/README.md).
 
 ### From a checkout
 
@@ -583,12 +585,13 @@ packages ([Packages](#packages)), installed only when a program imports
 them. An unused unit contributes nothing: dead-code elimination runs per
 function from the program's roots.
 
-`demo/tools/` carries the verified command-line tools written in rho — a JSON
-tool, a CSV-to-JSON converter, an INI parser and a tokenizer for rho itself —
-and `showcase/` holds the sized programs: logsum (a service-log summarizer),
-mathpaper (a math paper typesetter) and imgkit (an image toolkit), each a
-`rho.toml` project with its own test suite. [demo/README.md](demo/README.md)
-indexes the demos; the [examples gallery](https://play-rho.github.io/rho/docs/examples/)
+The multi-file showcases are `rho.toml` projects too: `examples/projects/`
+holds the std-library applications (among them `csvjson`, the CSV-to-JSON
+converter, and `rholex`, a tokenizer for rho itself), and `showcase/` holds
+the sized programs: logsum (a service-log summarizer), mathpaper (a math
+paper typesetter) and imgkit (an image toolkit), each with its own test
+suite. [demo/README.md](demo/README.md) indexes the host-harness
+integrations; the [examples gallery](https://play-rho.github.io/rho/docs/examples/)
 lists the showcased programs, every one compiled and run by the test suite.
 
 ## Benchmarks
@@ -610,7 +613,7 @@ rewrites `lab/results/baseline.json`, the committed record the page renders.
 
 ```text
 examples/          Showcased rho programs; multi-file ones live in examples/projects/
-demo/              The runnable demos, by kind (demo/README.md indexes them)
+demo/              The host-harness integrations (demo/README.md indexes them)
 packages/          compiler, cli, std (the standard library, an ordinary rho package), lsp, playground, vite/esbuild/webpack plugins, the prettier plugin, register, the @rho-libs libraries, vscode, site
 lab/               The performance lab: kernels, benchmark runners, committed results
 tools/             Shared build helpers and the tests for examples/, demo/ and this file

@@ -1,0 +1,17 @@
+[package]
+name = "csvjson"
+version = "0.1.0"
+
+# The csvjson showcase: CSV on stdin becomes one JSON document on stdout —
+# the first record the header, every following record a row, every value a
+# string — and malformed input is one positioned stderr line with exit 1
+# and no document (the document is complete or absent, never partial).
+# src/srcin.rho reads stdin to end of input with blank lines preserved;
+# the parsing and the JSON writing are the @rho-libs/csv package's own
+# (csv.parse and csv.writeJson) — the project carries no rule of its own.
+# src/csvjson.test.rho is the in-rho fixture suite; the reference-law
+# property harness lives in tools/csvjson.test.mjs.
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+csv = { package = "@rho-libs/csv", version = "^0.1.0" }
