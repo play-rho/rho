@@ -3,14 +3,15 @@
 Two measurement channels, both through
 the real pipeline:
 
-- **Byte-exact ABI microscope** (the `backup/lab-scratch-2026-12` branch's
-  `lab/scratch/memabi.mjs`): the rich boundary's
+- **Byte-exact ABI microscope**
+  (`backup/lab-scratch-2026-12:lab/scratch/memabi.mjs`): the rich boundary's
   `rho_abi_alloc(len, kind)` / `rho_abi_free(ptr)` run the module's own
   `rho_alloc` / `rho_raw_alloc` / `rho_drop` bodies, so consecutive returned
   pointers measure block strides, LIFO reuse and the no-split law with zero
   page quantization. Each section runs on a fresh instance (empty lists).
-- **Page-delta channel** (the same branch's `lab/scratch/memsurvey.mjs` and
-  `lab/scratch/memscale.mjs`):
+- **Page-delta channel**
+  (`backup/lab-scratch-2026-12:lab/scratch/memsurvey.mjs` and
+  `backup/lab-scratch-2026-12:lab/scratch/memscale.mjs`):
   `memory.buffer.byteLength` deltas are deterministic but quantized — the
   grow policy reserves `pages-short + current-size/2 + 1` pages, so peak pages
   read as ~1.25–1.5x the bump high-water (+1 page), and the initial memory is
