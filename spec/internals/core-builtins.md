@@ -9,11 +9,11 @@ synthesizes the calls and the inline expansions, and the type checker
 (`src/checker/methods.ts`) resolves the surface. The placement law says
 what this layer IS: what the compiler emits calls to is core; what is
 reachable without an import is core.builtins; what needs an import is std.
-The move of the method surface into rho source began —
+The move of the method surface into rho source is underway —
 `packages/core/builtins/`, embedded in the compiler, loaded into every
-compile — and this document records the census that decided the slice, the
-design the rest of the move follows, and the vocabulary the landing
-supplied: the raw bootstrap primitives, resolved only inside the core
+compile — and this document records the census behind the slice, the
+design the rest of the move follows, and the vocabulary the move rides:
+the raw bootstrap primitives, resolved only inside the core
 route, and the `no_core` module that proves core's own law expressible in
 rho.
 
@@ -71,12 +71,12 @@ raw memory, or spelling a wasm instruction rho has no operator for?
 | `get` / `getUnchecked` | inline | intrinsic — header read (+20), bounds record |
 | `set` / `setUnchecked` | inline | intrinsic — header read/write, RC drop of the overwritten element |
 | `len` | inline (one +12 load, shared with every collection) | intrinsic — header read |
-| `insert` | loop over push/get/set | rho — landed `arrayInsert` |
-| `removeAt` | loop over get/set/pop | rho — landed `arrayRemoveAt` |
-| `contains` / `indexOf` | loop, structural `==` walk | rho — landed `arrayContains` / `arrayIndexOf` |
-| `first` / `last` | loop-shaped, builds the `Option` | rho — landed `arrayFirst` / `arrayLast` |
-| `clear` / `truncate` | pop-until-empty loops | rho — landed `arrayClear` / `arrayTruncate` |
-| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); lands with the flip |
+| `insert` | loop over push/get/set | rho — implemented: `arrayInsert` |
+| `removeAt` | loop over get/set/pop | rho — implemented: `arrayRemoveAt` |
+| `contains` / `indexOf` | loop, structural `==` walk | rho — implemented: `arrayContains` / `arrayIndexOf` |
+| `first` / `last` | loop-shaped, builds the `Option` | rho — implemented: `arrayFirst` / `arrayLast` |
+| `clear` / `truncate` | pop-until-empty loops | rho — implemented: `arrayClear` / `arrayTruncate` |
+| `toArray` (fixed array) | alloc + member-wise pushes | rho — expressible (fixed-array members read with the language's own indexing); the dispatch rides the flip |
 | the SIMD windows (`loadF32x4`, …) | inline v128 expansion | intrinsic — one wasm instruction family |
 
 ### Bytes / Slice[T]
@@ -111,9 +111,9 @@ builtin methods — they are std's `text` unit, rho source already.)
 | Method | Class |
 | --- | --- |
 | `Weak.upgrade` | intrinsic — the header's strong-count read |
-| `isSome` / `isNone` / `isOk` / `isErr` | rho — landed |
-| `unwrapOr` (both enums) | rho — landed |
-| `map` / `mapErr` / `andThen` (both enums) | rho — landed |
+| `isSome` / `isNone` / `isOk` / `isErr` | rho — implemented |
+| `unwrapOr` (both enums) | rho — implemented |
+| `map` / `mapErr` / `andThen` (both enums) | rho — implemented |
 | `Option.unwrap` | intrinsic — the kind-8 trap record (fixed pool message "unwrap on None", the call site's offset); rho's `assert` produces the kind-5 record, so the language cannot spell this trap today |
 
 ### The scalars
@@ -129,7 +129,7 @@ builtin methods — they are std's `text` unit, rho source already.)
 
 Of the builtin METHOD surface's ~95 spellings (the constructors, the
 extern-group callers, iteration and the compiler-provided `show` impls are
-separate surfaces): **24 are rho-expressible today** — 19 landed in
+separate surfaces): **24 are rho-expressible** — 19 implemented in
 `packages/core/builtins/mod.rho`, 5 in `std/checked.rho` — and **~71 require
 the raw intrinsics**: roughly 40 read headers or raw memory (every
 container primitive, all of Bytes/Slice/Map/Set/string/Weak), ~25 spell one

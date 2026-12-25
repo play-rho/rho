@@ -7,9 +7,9 @@
   translate it, exactly as before. The card grid reuses the std index's
   card classes; the first group is the reading path in the order the
   section's pager reads it (start, guide, errors, modules, interop,
-  publishing, cli, faq, glossary), the second gathers the supplementary
-  pages (migration, cookbook, cheatsheet, spec, style, abi, examples), so
-  the hub, the nav and the pager tell one story.
+  publishing, cli, perf, faq, glossary), the second gathers the
+  supplementary pages (migration, cookbook, cheatsheet, spec, style, abi,
+  examples), so the hub, the nav and the pager tell one story.
 -->
 
 <main>
@@ -21,9 +21,9 @@
           One reading path carries a newcomer from an empty directory to a published,
           JavaScript-consumed library: get started, the language guide, errors, modules
           and rho.toml, the JavaScript boundary, publishing and hosts, the CLI
-          reference, the FAQ — with the glossary of rho's own words and the
-          supplementary pages beside them. Every card on the pages that teach compiles
-          right here in your browser.
+          reference, the performance walkthrough, the FAQ — with the glossary of
+          rho's own words and the supplementary pages beside them. Every card on the
+          pages that teach compiles right here in your browser.
         </p>
       </div>
     </section>
@@ -67,6 +67,11 @@
           <span class="std-unit-card-path">docs/cli</span>
           <span class="std-unit-card-desc" data-i18n="docs.card.cli">Every command's usage, flags, worked examples and exit statuses — generated from the help tables rho help renders.</span>
         </a>
+        <a class="std-unit-card" href="perf/">
+          <span class="std-unit-card-name" data-i18n="nav.perf">Performance</span>
+          <span class="std-unit-card-path">docs/perf</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.perf">Why is my module slow or large? The run and build reports, the leak check, the bench gate — each walked against a real program.</span>
+        </a>
         <a class="std-unit-card" href="faq/">
           <span class="std-unit-card-name" data-i18n="nav.faq">FAQ</span>
           <span class="std-unit-card-path">docs/faq</span>
@@ -75,7 +80,7 @@
         <a class="std-unit-card" href="glossary/">
           <span class="std-unit-card-name" data-i18n="nav.glossary">Glossary</span>
           <span class="std-unit-card-path">docs/glossary</span>
-          <span class="std-unit-card-desc" data-i18n="docs.card.glossary">The words rho uses its own way — host, boundary, handle, receiver, view, dynamic, package projection — each defined once.</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.glossary">The words rho uses its own way — host, boundary, module, extern, glue, handle, receiver, view, dynamic, package projection — each defined once.</span>
         </a>
         </div>
       </section>

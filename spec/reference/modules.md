@@ -261,8 +261,16 @@ project's own bare-name imports answer under it, the executable entry defaults t
 still manifest-relative), and every route import resolves under the route's
 dependency's source root the same way — so the physical prefix never appears in an
 import path. A layout that keeps its sources at the package root says so
-(`source = "."`); a dependency that carries no `rho.toml` is not a rho package and its
-files are their own declaration — its route imports answer at its root.
+(`source = "."`). A dependency that carries no `rho.toml` is not a rho
+package, and a route into it refuses: only the presence of `rho.toml` opts a
+package into rho source consumption, so the diagnostic names the dependency
+and the cure — give the target a `rho.toml` (its identity and source root),
+or consume the package from JS/TS through its own `exports` instead of a rho
+dependency route. The one manifest-less shape a route still carries is the
+compiled-only artifact set a path dependency links (`rho build --lib`'s
+output: the route's own `.wasm` beside its `abi.json`, no `.rho` source under
+the root) — it enters no source graph, because its doors are the link's
+subject, never a source import.
 
 The law:
 
@@ -281,7 +289,9 @@ The law:
 - Each project's table routes only **its own files**: a file's owner is the deepest
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own
-  table. A dependency without a manifest is a plain source directory.
+  table. A dependency without a manifest is not a rho package: the route refuses (the
+  compiled-only artifact set a path dependency links is the one exception — it ships
+  no sources, so there is nothing to route).
 - Module names are **per file**: a dependency's `vec.rho` is reached as `vec.` wherever
   its stem is the bound name, two dependencies can both ship a `vec.rho` (imported side
   by side under two aliases), and one file binding the same name to two different
@@ -329,14 +339,13 @@ The convention a rho npm package follows is the simplest one that mirrors how
 JavaScript imports resolve. A package that carries **rho.toml** is a rho package: its
 identity, its source root and its own `[dependencies]` live there, and its route
 imports answer under the source root the same way the previous section states. A
-directory that carries no `rho.toml` keeps the one-law-for-all npm shape: **the
-package ships `.rho` files under its package root**, `import "words/case";` resolves
-`node_modules/words/case.rho`, and subdirectories give qualified sub-imports —
-`import "pkg/sub/mod";` finds `node_modules/pkg/sub/mod.rho`. No manifest key
-declares anything: the files are the declaration. (A compiled rho package — the
-`rho build --lib` artifact set, its package.json carrying a `rho` field that names
-the module — is the other kind of npm rho package: it serves JavaScript consumers
-through its glue, not rho sources through the compiler.)
+package that carries no `rho.toml` is a JS-only package: rho source imports refuse it
+naming the cure, and it serves JavaScript consumers through its `package.json`
+`exports` — the compiled `rho build --lib` artifact set is exactly this shape, its
+wasm's `rho_abi` section the canonical ABI record and its glue the JS surface. (A
+compiled-only artifact set a project vendors as a PATH dependency is the one
+manifest-less shape a rho project still consumes — through the link's doors, never
+through a source import.)
 
 **rho.toml is the authoring manifest; `package.json` is its npm publication
 projection.** For a pure rho package the projection is generated, never authored:
@@ -356,8 +365,14 @@ resolve dependencies: bump `rho.toml`, regenerate. The drift check is the law's
 two-surface reading: it compares only the fields the projection owns — the
 identity (name, version, description, license), `files` and `dependencies` — so a
 materialization carrying authored npm-surface fields on top of the projection's
-answers (scripts, engines, keywords, repository, exports, any field the projection
+answers (scripts, engines, keywords, repository, any field the projection
 does not own) is not drift; those fields are the workspace and npm surface's own.
+`exports` sits outside the drift check's reading too, but under a harder file law:
+a pure rho package authors no JavaScript surface — its tracked `package.json`
+carries no `exports` table at all (the metadata and pack gates hold this, and the
+authored-surface merge refuses a `.rho`-reaching entry for any package) — and only
+a genuinely mixed package, whose authored `package.json` spells a JS facade pointing
+at compiled artifacts, merges its surface.
 The owned fields are the whole contract: an identity, a projected file entry or a
 dependency range that stops answering `rho.toml` is drift, and the strict mode
 (`rho sync --check` in the release gate) refuses it.

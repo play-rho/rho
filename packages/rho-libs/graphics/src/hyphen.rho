@@ -426,14 +426,11 @@ fn hyphenateRun(run: Array[char], tcs: string, ends: Array[i32], at: i32, mut br
     return;
   }
   // Exceptions first: the pinned points, verbatim.
-  match exceptionBreaks(run) {
-    Some(pts) => {
-      for p in pts {
-        breaks.push(at + p);
-      }
-      return;
-    },
-    None => {},
+  if let Some(pts) = exceptionBreaks(run) {
+    for p in pts {
+      breaks.push(at + p);
+    }
+    return;
   }
   // The padded run ".run." and the value table (gaps keep the maximum).
   let m = n + 2;

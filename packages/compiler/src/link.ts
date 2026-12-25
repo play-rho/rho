@@ -37,6 +37,11 @@ import { readRhoAbi, type RhoAbi, type RhoAbiLink, type RhoAbiValueType } from "
 import { CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES } from "./wasm/emit/dynamiccore.js";
 import { ByteWriter } from "./wasm/encoder.js";
 
+/** The wasm sections' name decoder: section and import names are UTF-8
+ * (the wasm spec's rule, the writer's TextEncoder), never byte-per-char
+ * latin1. */
+const NAME_UTF8 = new TextDecoder("utf-8");
+
 /** The door name of a link key: `$` + the key (no rho identifier can collide). */
 export function doorNameOf(key: string): string {
   return `$${key}`;
@@ -232,8 +237,7 @@ export function pruneLinkedModule(
   };
   const readName = (p: number): [string, number] => {
     const [len, n] = readU32(p);
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(readByte(p + n + i));
+    const text = NAME_UTF8.decode(wasm.subarray(p + n, p + n + len));
     return [text, n + len];
   };
 

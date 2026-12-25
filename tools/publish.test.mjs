@@ -282,7 +282,15 @@ describe("publish gate", () => {
         assert.ok(packageJson.repository?.url?.includes("github.com/play-rho/rho"), "repository");
         assert.deepEqual(packageJson.engines, { node: ">=24" }, "engines");
         assert.equal(packageJson.sideEffects, false, "sideEffects");
-        assert.ok(packageJson.exports || packageJson.bin, "exports or bin");
+        if (SOURCE_PACKAGES.includes(pkg)) {
+          // A pure rho source package's publication surface is rho source
+          // through rho.toml: no JavaScript surface is authored, so no
+          // exports table (and nothing for bin to point at) rides the
+          // tarball — the staged-projection legs below hold the same law.
+          assert.equal(packageJson.exports, undefined, "a pure rho package authors no JS surface");
+        } else {
+          assert.ok(packageJson.exports || packageJson.bin, "exports or bin");
+        }
       });
 
       it("every exports condition and bin entry exists in the tarball", () => {

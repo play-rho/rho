@@ -50,8 +50,8 @@ The canonical layout is the whole truth for a `.rho` file:
   write; there is exactly one canonical form, wherever you meet it.
 - **Fixpoint** — formatting the output again changes nothing (`fmt∘fmt` is
   `fmt`).
-- **The comment law** — a file the formatter refuses comes back exactly as
-  it arrived. That covers a program that does not parse and, most
+- **The comment guarantee** — a file the formatter refuses comes back
+  exactly as it arrived. That covers a program that does not parse and, most
   importantly, a comment the printer cannot place without moving it: like
   `rho fmt`, the plugin never drops or moves a comment it cannot stand
   behind. Prettier reports such a file as unchanged — the same verdict
@@ -74,9 +74,9 @@ extension for rho, and the bytes never differ. Set `[rho]`'s
 ## Development
 
 From the repository root: `pnpm build` compiles the plugin (and its
-compiler dependency) into `dist/`, `pnpm --filter @play-rho/prettier-plugin-rho
-test` runs the suite — the fixpoint and parity contracts over every
-`examples/` and `std/` `.rho` file through real prettier invocations, the
-`rho fmt` CLI parity leg, the refusal-law fixtures, the boundary shapes
-prettier's front end adds (range offsets, cursor mapping, `endOfLine` over a
-refused file, the pragma options), and the markdown embedding surface.
+compiler dependency) into `dist/`, and `pnpm --filter
+@play-rho/prettier-plugin-rho test` runs its suite — the fixpoint and
+parity contracts over every `examples/` and `std/` `.rho` file through real
+prettier invocations, plus the boundary shapes prettier's front end adds
+(range offsets, cursor mapping, `endOfLine` over a refused file, the pragma
+options).

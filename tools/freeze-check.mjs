@@ -6,13 +6,15 @@
  *
  * The criterion's three legs:
  *
- * 1. The changelog calm — CHANGELOG.md's [Unreleased] section carries no
- *    `### Breaking` entry, and has carried none for FREEZE_DAYS consecutive
- *    days. Read from the section's own git history: the newest commit whose
- *    Unreleased carried a breaking entry ends the previous window, and the
- *    days count from the commit that removed it. A breaking entry sitting in
- *    Unreleased today (committed or not) is red on sight. A shallow checkout
- *    cannot compute this leg and is red for that reason, never green.
+ * 1. The changelog calm — CHANGELOG.md's unreleased section (`## [Unreleased]`,
+ *    or `## [<version>] - Unreleased` once the content is settled under its
+ *    one version name) carries no `### Breaking` entry, and has carried none
+ *    for FREEZE_DAYS consecutive days. Read from the section's own git
+ *    history: the newest commit whose Unreleased carried a breaking entry
+ *    ends the previous window, and the days count from the commit that
+ *    removed it. A breaking entry sitting in Unreleased today (committed or
+ *    not) is red on sight. A shallow checkout cannot compute this leg and is
+ *    red for that reason, never green.
  * 2. The syntax index — `node --test tools/syntax-index.test.mjs`, the
  *    executable form of the reference (tests/syntax/), compiles, runs and
  *    stays formatter-clean.
@@ -33,11 +35,25 @@ const CHANGELOG = join(ROOT, "CHANGELOG.md");
 const FREEZE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The Unreleased section's text of a changelog document, or null. */
+/**
+ * The Unreleased section's text of a changelog document, or null.
+ *
+ * The unreleased section is the release heading whose date slot says
+ * Unreleased: `## [Unreleased]`, or — once the release's content is
+ * settled under its one version name — `## [0.1.0] - Unreleased`.
+ */
 function unreleasedOf(text) {
-  const start = text.search(/^## \[Unreleased\]/m);
+  let start = -1;
+  let headerLength = 0;
+  for (const match of text.matchAll(/^## \[(.+?)\](?: - (.+))?$/gm)) {
+    if (match[1] === "Unreleased" || match[2] === "Unreleased") {
+      start = match.index;
+      headerLength = match[0].length;
+      break;
+    }
+  }
   if (start === -1) return null;
-  const rest = text.slice(start + "## [Unreleased]".length);
+  const rest = text.slice(start + headerLength);
   const next = rest.search(/^## /m);
   return next === -1 ? rest : rest.slice(0, next);
 }
@@ -69,9 +85,9 @@ if (shallow.stdout.trim() === "true") {
 
 const head = breakingLines(unreleasedOf(readFileSync(CHANGELOG, "utf8")));
 if (head.length > 0) {
-  fail(`a breaking entry sits in [Unreleased] today:\n    ${head.join("\n    ")}`);
+  fail(`a breaking entry sits in the unreleased section today:\n    ${head.join("\n    ")}`);
 }
-calm.lines.push("leg 1: [Unreleased] carries no `### Breaking` entry");
+calm.lines.push("leg 1: the unreleased section carries no `### Breaking` entry");
 
 // The newest commit whose Unreleased section carried a breaking entry. The
 // walk is newest-first; the calm starts at the commit right after it.

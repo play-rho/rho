@@ -1528,7 +1528,10 @@ export interface DependencyScope {
    * same law the compiler's candidate search applies. Absolute.
    */
   dir: string;
-  /** Absolute path of the project's rho.toml, or null for a plain source directory. */
+  /**
+   * Absolute path of the project's rho.toml; null only for a compiled-only
+   * dependency's empty scope (the linked artifact set ships no manifest).
+   */
   manifestPath: string | null;
   /**
    * The project's dependency table, in manifest order; each root is the
@@ -1544,12 +1547,15 @@ export interface DependencyScope {
  * installed package for a registry dependency's ACTUAL name through the
  * declaring project's Node tree, the in-place directory of a path
  * dependency, each tree's configured source root — is the shared resolver's
- * (`@play-rho/resolver`); a missing install or a missing path target is a
- * manifest error with the resolver's cure. When a dependency holds a
- * rho.toml of its own, that manifest is loaded and validated like any other
- * (its table, its lexical laws), which is how transitive dependencies
- * resolve; without one it is a plain source directory whose files are their
- * own declaration — its route imports answer at its root.
+ * (`@play-rho/resolver`); a missing install, a missing path target, or a
+ * resolved root without rho.toml is a manifest error with the resolver's
+ * cure (only rho.toml opts a package into rho source consumption — a
+ * JS-only package stays outside the graph). Every resolved dependency
+ * therefore holds a rho.toml of its own — that manifest is loaded and
+ * validated like any other (its table, its lexical laws), which is how
+ * transitive dependencies resolve — except the compiled-only artifact set
+ * a path dependency links: it ships no sources, so it answers an empty
+ * scope at its root and the link flow owns its doors.
  *
  * The walk's identity is the canonical realpath of a directory: one
  * directory on disk is one scope, answered once, however many names or
@@ -1611,7 +1617,10 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       // A dependency that declares its own rho.toml is a project: load and
       // validate that manifest like any other (a bad table surfaces as the
       // positioned error naming the dependency's manifest) and recurse into
-      // its own table. A dependency without one is a plain source directory.
+      // its own table. The one manifest-less shape the resolver's entry
+      // gate lets through is the compiled-only artifact set a path
+      // dependency links — it ships no sources, so it answers as an empty
+      // scope at its root and never recurses; the link flow owns its doors.
       const depManifestPath = join(packageRoot, "rho.toml");
       let depHasManifest = false;
       try {
@@ -1802,8 +1811,8 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the located record, no debug_assert, no shadow stack — for the",
       "# protocol and money code that wants the trap in production too. The",
       "# spelling rides the module's rho_abi record (the overflow-trap",
-      '# policy name). The default ("wrap") keeps the wasm wrapping law:',
-      "# 2147483647 + 1 is -2147483648, silent, documented.",
+      '# policy name). The default ("wrap") keeps the silent wasm wrap:',
+      "# 2147483647 + 1 is -2147483648.",
       '# overflow = "wrap"',
       '# The panic mode: "unwind" lowers traps and std/process',
       "# exit to throws that unwind through try_table landing pads, so",
@@ -1837,8 +1846,8 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# nothing — byte-identical to the plain shape.",
       "# heap-reset = false",
       "# Static closures: every non-capturing closure creation folds into a",
-      "# static immortal pool object below the bump heap (the string",
-      "# literal's law), so it is one address constant — no allocation, no",
+      "# static immortal pool object below the bump heap, where string",
+      "# literals live, so it is one address constant — no allocation, no",
       "# free-list traffic, no per-instance drop work; the value is the",
       "# function's own identity. Capturing closures and trait objects keep",
       "# today's heap objects. The default (false) emits none of it —",

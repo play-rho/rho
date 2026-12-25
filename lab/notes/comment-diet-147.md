@@ -1,6 +1,6 @@
 # Comment diet 147 — disposition record
 
-Lane branch `lane-comments147`, base master `225c1e05b`. This is the
+Base master `225c1e05b`. This is the
 audit trail for the editorial pass: every long comment block this lane
 shortened, moved or deliberately kept, with where the displaced
 normative text landed. The rule the pass worked under

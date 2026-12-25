@@ -454,8 +454,7 @@ impl Biquad {
     let mut x2 = 0.0;
     let mut y1 = 0.0;
     let mut y2 = 0.0;
-    for i in 0..x.len() {
-      let x0 = x[i];
+    for x0 in x {
       let y0 = self.b0 * x0 + self.b1 * x1 + self.b2 * x2 - self.a1 * y1 - self.a2 * y2;
       out.push(y0);
       x2 = x1;

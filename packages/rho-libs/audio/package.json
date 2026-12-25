@@ -25,9 +25,6 @@
   "dependencies": {
     "@play-rho/std": "workspace:^"
   },
-  "exports": {
-    "./*": "./*"
-  },
   "scripts": {
     "prepublishOnly": "pnpm -w test"
   },

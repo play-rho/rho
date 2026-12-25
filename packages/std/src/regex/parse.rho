@@ -463,8 +463,8 @@ fn parseClass(
             ranges.push(CharRange { lo: cp, hi: cp });
           },
           EscOut.Ranges(list) => {
-            for k in 0..list.len() {
-              ranges.push(list[k]);
+            for r in list {
+              ranges.push(r);
             }
           },
         }

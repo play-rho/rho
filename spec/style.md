@@ -512,7 +512,8 @@ uses that stay legal:
   for a recorded expectation (a pinned dependency version or pinned
   memory stays), not *landed* for "was merged" (a landing page stays).
 - **Item numbers and commit hashes.** A user-facing page never cites
-  a work item ("item 137", "### 146") or a commit hash; the changelog
+  a work item by number (the `item <number>` shape, a bare `### <number>`
+  heading) or a commit hash; the changelog
   and the design notes are where those live.
 - **Stale scaffold snippets.** A runnable example whose `main` ends in
   a bare trailing `0` for an exit status it never uses — the shape the
@@ -527,8 +528,10 @@ top of `tools/prose-audit.mjs`; a match survives only when none of its
 word's patterns fires on the line, and a new domain sense is added
 there — with its sentence in this list — rather than argued in review.
 
-The glossary (`docs/glossary.md`) is the one definition of every term
-a newcomer meets — host, boundary, module, extern, glue, handle,
-receiver, view, dynamic, package projection — and the rest of rho's
-own vocabulary. User documentation uses the plain replacement wherever
-one exists and links the glossary for the terms it must keep.
+The glossary — the site's glossary page (`packages/site/src/glossary/`,
+published at the site's `/docs/glossary/`, its copy layer in
+`packages/site/src/assets/glossary-copy.ts`) — is the one definition of
+every term a newcomer meets — host, boundary, module, extern, glue,
+handle, receiver, view, dynamic, package projection — and the rest of
+rho's own vocabulary. User documentation uses the plain replacement
+wherever one exists and links the glossary for the terms it must keep.

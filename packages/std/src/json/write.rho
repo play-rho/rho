@@ -271,15 +271,14 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
 }
 
 fn pushDigitRun(d: Array[byte], out: Bytes) {
-  for i in 0..d.len() {
-    pushChar(out, (d[i] + 0x30) as byte as char);
+  for digit in d {
+    pushChar(out, (digit + 0x30) as byte as char);
   }
 }
 
 fn writeString(s: Bytes, out: Bytes) {
   pushChar(out, '"');
-  for i in 0..s.len() {
-    let c = s[i];
+  for c in s {
     if c == 0x22 {
       pushChar(out, '\\');
       pushChar(out, '"');

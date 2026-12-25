@@ -278,7 +278,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   {
     code: "E0008",
     name: "report-truncated",
-    phase: "all phases",
+    // The lexing block's slot (E0001-E0011, one code per family); the note
+    // itself is phase-wide — any phase appends it at the cap — which the
+    // summary, the block's purpose note and the header comment each state.
+    phase: "lexer",
     family: "report limit",
     summary:
       "truncation note appended when a phase stops reporting at 100 diagnostics (phase-wide, not a family)",

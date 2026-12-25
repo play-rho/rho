@@ -75,6 +75,7 @@ import {
   wasiFileRootImports,
 } from "../packages/runtime/dist/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
+import { exitStatusOf } from "./example-harness.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 
@@ -2080,8 +2081,11 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
         );
         host.attach(instance);
         const exit = instance.exports.main();
+        // The file tools are unit mains: the export returns no value and
+        // the run's exit status is the one rho run answers — 0 for the
+        // unit shape (tools/example-harness.mjs's exitStatusOf is the law).
         assert.equal(
-          exit,
+          exitStatusOf(exit),
           0,
           `${label}: the Node twin ran clean (stdout:\n${printed.text})`,
         );
@@ -2093,7 +2097,11 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
           null,
           `${label}: the page run trapped: ${chrome.trap}`,
         );
-        assert.equal(chrome.exit, 0, `${label}: the page run's exit status`);
+        assert.equal(
+          exitStatusOf(chrome.exit),
+          0,
+          `${label}: the page run's exit status`,
+        );
         assert.equal(chrome.live, 0, `${label}: the page run ends leak-free`);
         assert.equal(
           chrome.printed,

@@ -33,9 +33,6 @@
   },
   "type": "module",
   "sideEffects": false,
-  "exports": {
-    "./*": "./*"
-  },
   "scripts": {
     "prepublishOnly": "pnpm -w test"
   }

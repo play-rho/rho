@@ -887,12 +887,12 @@
   {
    "record": "threads2-parallel.json",
    "kind": "absolute",
-   "harness": "lab/threads2/run.mjs",
+   "harness": "lab/threads-parallel/run.mjs",
    "engines": "rho on V8 (the CLI's worker pool: Node worker_threads, one `rho run` process spawn per timed run on a prebuilt module)",
    "retake": {
     "command": [
      "node",
-     "lab/threads2/run.mjs",
+     "lab/threads-parallel/run.mjs",
      "--out",
      "{out}"
     ],
@@ -905,7 +905,7 @@
      "kernels.reduce:w2.ratio_vs_serial"
     ]
    },
-   "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+   "note": "the threads phase-2 probe's A/B (the parallelism lever's probe, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
   },
   {
    "record": "static-closures-ab.json",
@@ -1151,7 +1151,7 @@
      "verdict"
     ]
    },
-   "note": "todo 97's mandated hand-scheduled fir probe (lab/notes/fir-scheduling-probe.md): the tap stream's 32 unrolled groups are reordered at depths 2/4/8/16/31 — each tap's two element loads move D groups ahead of their mul/add consumers, acc chain order untouched, checksum bit-identical (the committed golden) asserted on every run; verdict NO-GO (every depth holds ratio 1.000 on V8 default and Liftoff-locked; wasmtime shows no sustained win and its deep parkings regress from the +12-bytes-per-moved-pair parking traffic); the item closed on this record"
+   "note": "the mandated hand-scheduled fir probe (lab/notes/fir-scheduling.md): the tap stream's 32 unrolled groups are reordered at depths 2/4/8/16/31 — each tap's two element loads move D groups ahead of their mul/add consumers, acc chain order untouched, checksum bit-identical (the committed golden) asserted on every run; verdict NO-GO (every depth holds ratio 1.000 on V8 default and Liftoff-locked; wasmtime shows no sustained win and its deep parkings regress from the +12-bytes-per-moved-pair parking traffic); the item closed on this record"
   },
   {
    "record": "scheduling-probe-liftoff.json",
@@ -1227,12 +1227,12 @@
   {
    "record": "threads4-heaps.json",
    "kind": "absolute",
-   "harness": "lab/threads4/run.mjs",
+   "harness": "lab/threads-heaps/run.mjs",
    "engines": "node's V8 via `rho run` spawns (CLI process included, spawn_baseline_ms measured apart); the natural and encoded serial spellings, the encoded body pooled at 2 and 4 workers over the phase's shared region",
    "retake": {
     "command": [
      "node",
-     "lab/threads4/run.mjs",
+     "lab/threads-heaps/run.mjs",
      "--out",
      "{out}"
     ],
@@ -1246,7 +1246,7 @@
      "spawn_baseline_ms"
     ]
    },
-   "note": "the threads phase-4 probe's record (item 102's gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
+   "note": "the threads phase-4 probe's record (the gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
   },
   {
    "record": "simd-library.json",
@@ -2005,12 +2005,72 @@
     "headlines": [
      "retained_old_bytes",
      "retained_new_bytes",
-     "retained_old_per_doc_bytes",
-     "retained_new_per_doc_bytes",
+     "composition_old.exclusive_per_doc_bytes",
+     "composition_new.exclusive_per_doc_bytes",
+     "marginal_old.per_doc_marginal_bytes",
+     "marginal_new.per_doc_marginal_bytes",
+     "composition_old.wire_state_bytes",
+     "composition_new.wire_state_bytes",
      "open_settle_median_pair_ratio"
     ]
    },
-   "note": "K open documents' retention in worker mode: fresh real servers per round, the gc'd heap the open documents' analysis states retain, the open-to-settled wall as the paired ratio. The old side is master's whole server pinned at run time, so the committed record is the pre-merge era's evidence and a post-merge retake reads both eras as the same code — the retention delta collapses to zero and the paired ratio stays the canary. `--out` writes beside the original instead of over it."
+   "note": "K open documents' retention in worker mode: fresh real servers per interleaved round, the gc'd heap the open documents' analysis states retain (the rounds' MIN the headline statistic), the open-to-settled wall as the paired ratio, and beside them the record's corrected per-document basis — the drop-ladder exclusive mass, the one-at-a-time marginal slope, one state's v8.serialize byte length (the wire clone) and the byte-equal query corpus (hover, completion, signature help, highlight, definition, references, document symbols, call hierarchy over a fixed cursor set on every document). The fixture routes the std closure through a real rho.toml manifest plus the node_modules/@play-rho/std install link — the route the manifest walk resolves std imports through. The harness this row carried before could not reproduce its own record: its fixture wrote no manifest, the closure never resolved, five cannot-resolve import diagnostics rode every publish and both legs read equal at delta 0% — a zero the old fingerprint law (which only ever pinned the legs against each other) passed silently. The positive gates close the hole: clean publishes and the resolved store demanded before anything measures, and when exactly one leg carries the query-surface prune the retention and wire deltas must both measure at or under 0.9x, the gate skipping with a named line when the calibration kernel reports a misbiased clock. The old side is master's whole server pinned at run time, so a post-merge retake reads both eras as the same code and the retention delta collapses to zero by construction; the paired ratio stays the canary. The per-doc basis is the ladders', not the whole-heap division: the retained-bytes field is the harness's whole process (TypeScript transpiler baseline, the server's module heap, the once-per-session mass), and the retired 16.98 MB/doc figure — the old record's whole-heap division — is dead; the corrected basis measured ~9 MiB/doc exclusive and ~8.78 MiB/doc marginal on the pre-prune tree. Both committed runs of this family rode a loaded machine (1-minute load 12.9-69.2 against the recipe's 1.5 quiet bar, calibration healthy throughout) and the records name it; the walls quote only beside their load. `--out` writes beside the original instead of over it. Pair members: lsp-documents-prune.json (the prune toggle) and lsp-documents-rider.json (the prune toggle plus the tier-2 intern)."
+  },
+  {
+   "record": "lsp-documents-prune.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-documents-ab.mjs",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-documents-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/lsp-documents-prune.json",
+    "headlines": [
+     "retained_old_bytes",
+     "retained_new_bytes",
+     "composition_old.exclusive_per_doc_bytes",
+     "composition_new.exclusive_per_doc_bytes",
+     "marginal_old.per_doc_marginal_bytes",
+     "marginal_new.per_doc_marginal_bytes",
+     "composition_old.wire_state_bytes",
+     "composition_new.wire_state_bytes",
+     "open_settle_median_pair_ratio"
+    ]
+   },
+   "note": "the same harness over the query-surface prune's toggle: master's unpruned server against the built one (pruneStateForQueries — imported fn bodies cut to span-keeping empty blocks, every node-keyed table entry keyed past the root text's end dropped, name-keyed tables whole), so the committed record is the prune's own evidence: retained 144.09 -> 101.25 MiB at the rounds' min (-29.7%), exclusive per doc 9.06 -> 1.65 MiB, marginal per doc 8.78 -> 1.63 MiB, one state's wire clone 4.34 -> 1.76 MB (-60%), the open-to-settled wall to 0.708x the old leg. The toggle gate held (retention 70.3% and wire 40.6% of the old leg, both under the 0.9x demand); the query corpus is byte-equal across the legs (858 answers) and the publishes equal per document. The run rode a loaded machine (1-minute load 12.9 against the recipe's 1.5 quiet bar, calibration healthy at 0.98x) and the record names it; the walls quote only beside their load. A post-merge retake reads both eras as the same code — the retention delta collapses toward zero and the paired ratio stays the canary, exactly the lsp-documents.json row's law. The rider record (lsp-documents-rider.json) sits on top of this one."
+  },
+  {
+   "record": "lsp-documents-rider.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-documents-ab.mjs",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-documents-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/lsp-documents-rider.json",
+    "headlines": [
+     "retained_old_bytes",
+     "retained_new_bytes",
+     "composition_old.exclusive_per_doc_bytes",
+     "composition_new.exclusive_per_doc_bytes",
+     "marginal_old.per_doc_marginal_bytes",
+     "marginal_new.per_doc_marginal_bytes",
+     "composition_old.wire_state_bytes",
+     "composition_new.wire_state_bytes",
+     "open_settle_median_pair_ratio"
+    ]
+   },
+   "note": "the prune toggle's record with the tier-2 rider intern landed beside it (internProjectEntries at the internServedSources revival point: the name-keyed project surfaces' imported entries — signatures, overload sets, constants — re-point at session tables keyed (declaring file, merged name) when the value's display identity matches, spans included, so K documents of one project hold the closure's headers once; the wire is untouched, the intern rides post-arrival). Against the prune-only record: exclusive per doc 1.65 -> 1.34 MiB, marginal per doc 1.63 -> 1.35 MiB (-17%), the wire clone unchanged at 1.76 MB, retained 144.14 -> 100.23 MiB at the rounds' min, the corpus byte-equal across the legs (858 answers) and the toggle gate held (retention 69.5%, wire 40.6%). The run rode a loaded machine (1-minute load 42.8, calibration healthy at 1.00x) and names it. The same post-merge law as the pair's other rows: a retake reads both eras as the same code, the delta collapses toward zero, the paired ratio stays the canary."
   },
   {
    "record": "method-scan.json",
@@ -2220,7 +2280,7 @@
     ]
    },
    "note": "the loaded-era walls re-take (lane walls-retake, 2026-12-25): the machine carried sibling compiling agents all session (1-minute load 3.7-10.5, measurement windows 3.6-6.3 against the 120 saturation bar; 77 A/B rounds read calibration 0.984-1.046x, inside the 2.5x factor on every round, no round flagged), so the ABSOLUTE walls are floors and the claims are the within-record ratios and the byte identity: the walk lever's win reproduced on all seven compile-scaling kernels (whole 0.936-0.963, part2 0.896-0.976), the fresh lever side sits within noise of the perfaudit session (+0.4..+6.1 percent whole; wide-struct@4000's part2 min in the small-kernel churn band), the differential corpus read ALL EQUAL on every family with the five synthetic kernels' byte counts reproducing the committed session exactly (imgkit -3 / heart-svg -153 bytes are the two families whose SOURCES moved: the receiver-first migration and the gallery rename), and the four-kernel and compute benches re-measured beside walls-retake.json and compute-baseline.json (flat to better, mandel +5.3 percent the one named exception for the quiet re-visit); the record also observes the lab kernels' modules ~2.2 KB larger than the 12-19 era in two steps (by the 12-21 baseline.json, then by the 12-25 base) - load-independent fact, inside the lab pins' byte budgets, unexplained, named for the codegen owners; the quiet re-visit is this command plus node lab/run.mjs --out <file> and node lab/compute-run.mjs --out <file> on a machine under the recipe's load < 1.5 bar; the three raw runner JSONs staged under results/walls-retake/ were lost uncommitted the same day - the coverage test's real-gate leg wipes that staging directory by design and ran while the lane's records sat inside it - so this summary record (whose distilled blocks were transcribed from the raws and checked column-for-column against them before the loss) is the surviving form, its raw_loss section spelling the whole story; the lane also re-pointed perfaudit-ab.mjs's heart-svg corpus entry (dead path since the gallery rename)"
- },
+  },
   {
    "record": "constprop-flatten.json",
    "kind": "ab-eras",

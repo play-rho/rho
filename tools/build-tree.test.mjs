@@ -54,7 +54,6 @@ const TRACKED_FIXTURES = {
 
 /** The trees one unpinned bundler walk flooded, spelled as sample paths. */
 const FLOOD_SAMPLES = [
-  "concat.rho.d.ts",
   "examples/closures.rho.d.ts",
   "examples/projects/linalg/src/linalg.rho.d.ts",
   "lab/kernels/mandel.rho.d.ts",

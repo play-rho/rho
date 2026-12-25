@@ -955,8 +955,7 @@ pub fn uvarintLen(v: i64) -> i32 {
 pub fn cobsEncode(payload: Bytes) -> Bytes {
   let mut out = Bytes.new(payload.len() + payload.len() / 254 + 2);
   let mut block = Bytes.new();
-  for i in 0..payload.len() {
-    let b = payload[i];
+  for b in payload {
     if b != 0 {
       block.push(b);
       if block.len() == 254 {

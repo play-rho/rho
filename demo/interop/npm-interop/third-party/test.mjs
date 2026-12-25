@@ -86,6 +86,9 @@ describe("the third-party leg: a rho npm source package", () => {
     assert.equal(listed.status, 0, listed.stderr);
     assert.ok(listed.stdout.includes("package/caesar.rho"));
     assert.ok(listed.stdout.includes("package/roman.rho"));
+    // The dependency law: only a package whose root carries rho.toml
+    // enters the rho source graph, so the manifest rides the tarball.
+    assert.ok(listed.stdout.includes("package/rho.toml"));
   });
 
   it("npm install unpacks the tarball into the consumer's node_modules", () => {

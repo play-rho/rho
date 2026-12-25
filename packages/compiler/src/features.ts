@@ -235,13 +235,14 @@ export function missingWasmFeatures(features: readonly string[]): string[] {
 /**
  * Whether a build's options leave the SIMD surface available. `features`
  * spelled is EXACT — the surface is available only when the list names
- * `"simd"`; the deprecated `simd` alias maps onto that law (`false` is the
- * empty list). Absent: the compiler's default applies (the surface on).
- * The check stage calls this to place the E0213 gate.
+ * `"simd"`. Absent: the compiler's default applies (the surface on). The
+ * retired `simd` boolean spelling has no say here (the manifest refuses the
+ * key and the API's type no longer carries it). The check stage calls this
+ * to place the E0213 gate.
  */
-export function simdSurfaceEnabled(build?: { features?: string[]; simd?: boolean }): boolean {
+export function simdSurfaceEnabled(build?: { features?: string[] }): boolean {
   if (build?.features !== undefined) return build.features.includes("simd");
-  return build?.simd !== false;
+  return true;
 }
 
 /**

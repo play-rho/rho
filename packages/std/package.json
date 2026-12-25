@@ -22,9 +22,6 @@
   },
   "type": "module",
   "sideEffects": false,
-  "exports": {
-    "./*": "./*"
-  },
   "files": [
     "rho.toml",
     "src",

@@ -609,7 +609,8 @@ fn main() -> i32 {
 });
 
 describe("constprop: the arm-count sharing law (the copy-on-write views)", () => {
-  // The optsurvey's finding 2 (lab/notes/optsurvey-2026-12-24.md): the per-arm
+  // The compile-speed survey finding (the copy-on-write landing's corpus
+  // record: lab/results/constprop-cow-corpus.json): the per-arm
   // table clones were the top compile phase — 1753ms of ~4843ms phase totals,
   // 51% of the match-20000 wall (lab/results/compspeed-after.json) — because
   // every arm cloned the entry tables and the joins re-walked them. The tables

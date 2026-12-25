@@ -4,7 +4,7 @@ import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
-import { Span, closestName, makeWarning } from "../span.js";
+import { Span, closestName, makeWarning, MAX_DIAGNOSTICS } from "../span.js";
 import { FnSignature, RhoType, isPackedView, isSlice, isV128, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -449,15 +449,21 @@ return class extends Base {
    * the walk touches every scope frame and both name tables, so nothing on
    * the check's hot path consults it. The `did-you-mean` clause a caller
    * appends from this is the same voice every suggestion in the compiler
-   * speaks: `— did you mean 'count'?`.
+   * speaks: `— did you mean 'count'?`. Budget gate: a tape already at the cap
+   * drops whatever this name's raise would record, so the walk is pure waste
+   * there — the callers raise through `error` immediately after, which
+   * applies the same condition, and nothing between the two moves the tape.
+   * The iterables go in directly in the same order the concatenated list had.
    */
   suggestIdentifiers(name: string): string | undefined {
-    const candidates: string[] = [];
-    for (const frame of this.scope) candidates.push(...frame.keys());
-    candidates.push(...this.consts.keys());
-    candidates.push(...this.functions.keys());
-    candidates.push(...this.genericFns.keys());
-    return closestName(name, candidates);
+    if (this.diagnostics.length >= MAX_DIAGNOSTICS) return undefined;
+    return closestName(
+      name,
+      ...this.scope.map((frame) => frame.keys()),
+      this.consts.keys(),
+      this.functions.keys(),
+      this.genericFns.keys(),
+    );
   }
 
   /** The `— did you mean 'x'?` clause, or the empty string when nothing fires. */

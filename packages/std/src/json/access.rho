@@ -291,12 +291,6 @@ impl Json {
   ///
   /// Prints `attic`, then `true true` — the one None law, two ways.
   pub fn asText(self) -> Option[string] {
-    match self.asStr() {
-      Some(b) => match string.fromBytes(b) {
-        Some(s) => Some(s),
-        None => None,
-      },
-      None => None,
-    }
+    self.asStr().andThen(fn(b) => string.fromBytes(b))
   }
 }

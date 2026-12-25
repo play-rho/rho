@@ -682,6 +682,9 @@ describe("the run's cache laws observed directly: the verbose hit line, the mani
       mkdirSync(join(project, "src"), { recursive: true });
       mkdirSync(join(project, "vendor-std"), { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "app"\n\n[dependencies]\nstd = "vendor-std"\n');
+      // The vendored std route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(project, "vendor-std", "rho.toml"), '[package]\nname = "std"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(project, "vendor-std", "math.rho"), "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n");
       writeFileSync(join(project, "src", "main.rho"), 'import "std/math" as m;\n\nfn main() -> i32 {\n  println(m.triple(14));\n  0\n}\n');
       const first = rhoIn(project, "run", "--verbose");

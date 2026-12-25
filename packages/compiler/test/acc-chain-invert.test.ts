@@ -15,7 +15,7 @@ import { compile, instantiateRho } from "../src/index.js";
  * pin below holds the rounding law: each add rounds, so a reassociated or
  * deferred rounding would change the bits).
  *
- * Two unsound shapes are on record (lab/notes/fir-tap-loop-gap.md) and their
+ * Two unsound shapes are on record (lab/notes/fir-scheduling.md) and their
  * laws are encoded in the plan scan; both refusal pins assert the values AND
  * the un-fused local traffic:
  * (a) INTERLEAVED accumulators (`n += 1; s += c` unrolled) park deferred

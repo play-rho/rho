@@ -22,7 +22,10 @@
  *    outside the scope by construction: the working list is the source of
  *    the `item <number>` vocabulary, and the changelog narrates releases.
  *  - This file is outside the scan: its header has to spell the patterns
- *    it enforces.
+ *    it enforces. The same reason spares `tools/prose-audit.test.mjs`
+ *    (its self-test seeds violations, so its cases spell the patterns to
+ *    prove the rules fire) and `spec/style.md` (the citation rule's own
+ *    examples name the banned shapes it defines).
  *
  * Beside the vocabulary, the file holds the retired-spelling law: an
  * import names a module, so the retired std key spelling — the `../std/`
@@ -54,7 +57,16 @@ const TEXT_EXT = new Set([
   ".txt", ".wit", ".d.ts",
 ]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".rho-cache", "target", ".git"]);
-const SKIP_FILES = new Set([SELF]);
+const SKIP_FILES = new Set([
+  SELF,
+  // The prose audit's self-test seeds violations on purpose: its cases must
+  // spell the patterns to prove the rules fire — the same reason SELF is
+  // outside the scan.
+  join(REPO, "tools", "prose-audit.test.mjs"),
+  // The style guide's citation rule names the banned shapes' examples
+  // ("item 137", "### 146") because it is the law defining them.
+  join(REPO, "spec", "style.md"),
+]);
 
 // The work-lane spellings the sweep already named lawful — every one a
 // SIMD lane compound.

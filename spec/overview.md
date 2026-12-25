@@ -76,7 +76,9 @@ editors complete (`spec/reference/builtins.md`), the diagnostics registry behind
 - `spec/internals/` — the contributor-facing law: `memory.md` (the memory model),
   `pipeline.md` (the compiler pipeline and the emitter analyses), `diagnostics.md` (the code
   registry and its allocation policy), `abi.md` (the module boundary: exports, imports,
-  WASI), `primitives.md` (the runtime primitives' table).
+  WASI), `primitives.md` (the runtime primitives' table), `security-review.md` (the
+  boundary's standing review: what the host trusts, the hostile-module probes, the fixed
+  holes and the accepted risks).
 - `spec/style.md` — the style guide the formatter and the lints enforce.
 - `spec/versions.md` — the package and std versioning rules, the `rho_abi` versioning law, and open release decisions.
 - `spec/roadmap.md` — the stage-by-stage plan.

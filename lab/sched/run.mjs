@@ -3,7 +3,7 @@
  * The instruction-scheduling probe.
  *
  * The fir tap loop's remaining gap was attributed to codegen scheduling
- * quality (`lab/notes/fir-tap-loop-gap.md`): "the next fir lever is compiler
+ * quality (`lab/notes/fir-scheduling.md`): "the next fir lever is compiler
  * scheduling quality". The probe answers
  * the lever's worth question with a HAND-SCHEDULED fir: the tap loop is
  * fully unrolled into a straight-line stream of 32 tap groups inside the

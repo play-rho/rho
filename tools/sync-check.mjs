@@ -6,7 +6,12 @@
  * projection-owned fields only — identity (name, version, description,
  * license), files, dependencies — so the authored npm-surface fields the
  * workspace maintains in the same files (scripts, engines, keywords,
- * repository, exports) are not drift. A red package here means its
+ * repository) are not drift. `exports` sits outside the drift check's
+ * reading too, but under a harder file law the metadata and pack gates
+ * hold: a pure rho source package authors no JavaScript surface, so its
+ * tracked package.json carries no exports table at all (the pack gate's
+ * staged-projection legs and the authored-surface merge hold the same
+ * law). A red package here means its
  * materialized copy no longer carries rho.toml's answers: rerun
  * `rho sync --force` on it after fixing the manifest (or the copy's owner).
  *

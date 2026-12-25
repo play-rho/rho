@@ -34,7 +34,11 @@
  * projection with the authored `package.json` at pack time
  * (`mergeAuthoredSurface`): the rho-owned identity and dependency entries
  * come from the projection, every authored JS-surface field is preserved,
- * and the files lists join.
+ * and the files lists join. One rule holds for every package, pure or
+ * mixed: no `exports` entry may reach a `.rho` source file — rho sources
+ * serve rho imports through rho.toml, and an authored facade points at
+ * compiled artifacts — so the merge refuses a `.rho`-reaching entry naming
+ * the package and the cure.
  */
 
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -280,6 +284,13 @@ function pathDependencyIdentity(manifestDir: string, dep: ParsedDependency): str
  * pack does — the caller prints its not-read note and the merged path never
  * runs. An unparseable file is the same null: a document rho cannot read is
  * not a JS surface it can merge.
+ *
+ * A `.rho`-reaching `exports` entry refuses for every package, pure or
+ * mixed: a pure rho package's publication surface is rho source through
+ * rho.toml — a `./*`-style wildcard would expose every staged source to
+ * npm's module resolution — and even a mixed package's authored facade
+ * points only at compiled artifacts, never at `.rho` files. The refusal
+ * names the package, the offending entries and the cure.
  */
 export interface MergedPublication {
   /** The merged document bytes: JSON, two-space indent, trailing newline. */
@@ -309,6 +320,7 @@ export function mergeAuthoredSurface(
   if (!["exports", "main", "types", "bin"].some((field) => authored[field] !== undefined)) {
     return null;
   }
+  refuseRhoReachingExports(projection.fields.name, authored["exports"]);
   const merged: Record<string, unknown> = { ...authored };
   // The rho-owned identity: rho.toml's words, replacing whatever the
   // authored document spells there (the authored file's identity rows are
@@ -365,6 +377,55 @@ export function mergeAuthoredSurface(
     files,
     authoredFiles: authoredFilesList.filter((entry) => !entry.startsWith("!")),
   };
+}
+
+/**
+ * The one rule every publication obeys, pure or mixed: no `exports` entry
+ * may reach a `.rho` source file. The staged tarball ships the package's
+ * rho sources, so a wildcard target (`./*` -> `./*`) or a spelled `.rho`
+ * path hands npm's module resolution the sources a pure package serves
+ * through rho.toml — and even an authored mixed facade points only at
+ * compiled artifacts. The refusal names the package, the offending entries
+ * and the cure.
+ */
+function refuseRhoReachingExports(packageName: string, exportsField: unknown): void {
+  const targets: string[] = [];
+  collectExportsTargets(exportsField, targets);
+  const reaching = targets.filter(reachesRhoSource);
+  if (reaching.length === 0) return;
+  throw new ManifestError(
+    `cannot publish: the authored package.json of '${packageName}' spells 'exports' entries reaching .rho sources (${reaching
+      .map((target) => `'${target}'`)
+      .join(", ")}) — a rho package's rho sources serve rho imports through rho.toml, never through a JavaScript surface; drop the .rho-reaching exports entries, or point an authored JS facade only at compiled artifacts (a mixed package's facade never exports .rho sources)`,
+  );
+}
+
+/** The string targets an `exports` field can resolve, conditions and arrays included. */
+function collectExportsTargets(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectExportsTargets(item, out);
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const nested of Object.values(value)) collectExportsTargets(nested, out);
+  }
+}
+
+/**
+ * True when an `exports` target can resolve a `.rho` source file: a spelled
+ * `.rho` path does directly, and a wildcard does whenever its trailing
+ * segment carries no literal extension that excludes `.rho` (`"./*"` can
+ * name a staged source; `"./*.js"` cannot).
+ */
+function reachesRhoSource(target: string): boolean {
+  if (target.includes(".rho")) return true;
+  if (!target.includes("*")) return false;
+  const tail = target.slice(target.lastIndexOf(".") + 1);
+  return tail.includes("*");
 }
 
 /**

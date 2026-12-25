@@ -235,8 +235,8 @@ pub fn overBytes(b: Bytes) -> Reader {
 /// Prints `9 2` — the first byte consumed, two bytes left.
 pub fn overArray(xs: Array[byte]) -> Reader {
   let mut copy = Bytes.new(xs.len());
-  for i in 0..xs.len() {
-    copy.push(xs[i]);
+  for x in xs {
+    copy.push(x);
   }
   Reader { src: IoSrc.Content(copy), fill: fn(m: i32) -> Bytes {
     let _ = m;
@@ -570,8 +570,8 @@ impl Reader {
           if chunk.len() == 0 {
             self.atEnd = true;
           } else {
-            for i in 0..chunk.len() {
-              out.push(chunk[i]);
+            for byte in chunk {
+              out.push(byte);
               self.pos += 1;
             }
           }

@@ -42,7 +42,7 @@ fn main() -> i32 {
   let mut allPositioned = true;
   let mut t = 1;
   while t <= doc.len() {
-    let prefix = text.substring(doc, 0, t);
+    let prefix = doc.substring(0, t);
     let (toks, r, ok) = drainCount(prefix);
     recs += r;
     if r > 0 {

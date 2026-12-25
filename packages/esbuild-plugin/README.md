@@ -65,8 +65,8 @@ Options (all optional):
   `import "std/…"` with an error naming the setting — std is a dependency,
   not a root (there is no `stdRoot` to point at; a vendored std is a path
   dependency in `rho.toml`).
-- `config` — the pinned `rho.toml` (a path, or `null` to remove the
-  manifest walk); the default walks up from each source.
+- `config` — the `rho.toml` every compile runs with (a path, or `null` to
+  remove the manifest walk); the default walks up from each source.
 - `mode` — `"dev"` / `"release"` / `"auto"`: the mode the build compiles
   under. esbuild keys on `NODE_ENV` ("production" → release, "development"
   → dev; unset — a build tool — release, and the decision line says so);

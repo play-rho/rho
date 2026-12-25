@@ -40,12 +40,12 @@ fn scaleCorpus(n: i32) -> string {
   while i < n {
     let k = i % cycle;
     if k < p1n {
-      out += text.substring(piece1, k, k + 1);
+      out += piece1.substring(k, k + 1);
     } else {
       if k < p1n + p2n {
-        out += text.substring(piece2, k - p1n, k - p1n + 1);
+        out += piece2.substring(k - p1n, k - p1n + 1);
       } else {
-        out += text.substring(piece3, k - p1n - p2n, k - p1n - p2n + 1);
+        out += piece3.substring(k - p1n - p2n, k - p1n - p2n + 1);
       }
     }
     i += 1;
@@ -81,7 +81,7 @@ fn main() -> i32 {
     let mut line = "row " + "${start}" + ":";
     let mut k = 0;
     while k < 16 {
-      let c = text.substring(all, start + k, start + k + 1);
+      let c = all.substring(start + k, start + k + 1);
       line += " " + "${cpOf(case.upper(c), 0)}" + "," + "${cpOf(case.lower(c), 0)}";
       k += 1;
     }
@@ -95,7 +95,7 @@ fn main() -> i32 {
     let mut line = "trow " + "${start}" + ":";
     let mut k = 0;
     while k < 16 {
-      let c = text.substring(all, start + k, start + k + 1);
+      let c = all.substring(start + k, start + k + 1);
       line += " " + "${cpOf(text.toUpper(c), 0)}" + "," + "${cpOf(text.toLower(c), 0)}";
       k += 1;
     }

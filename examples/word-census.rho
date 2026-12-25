@@ -71,7 +71,7 @@ fn main() {
   // take bounds the survivors: the first three re-words in reading
   // order, joined by the terminal that builds the string directly.
   let re = iter.lazy(tokens).filter(fn(w: string) -> bool {
-    text.startsWith(w, "re")
+    w.startsWith("re")
   }).take(3).join(" ");
   println("re words: ${re}");
 }

@@ -112,8 +112,7 @@ pub fn digitChar(d: i32, upper: bool = false) -> i32 {
 /// Prints `00ff`, `00FF`, then `72686f`.
 pub fn encode(b: Bytes, upper: bool) -> string {
   let mut out = "";
-  for i in 0..b.len() {
-    let byte = b[i];
+  for byte in b {
     out += "${digitChar(byte >> 4 & 0xF, upper) as byte as char}";
     out += "${digitChar(byte as i32 & 0xF, upper) as byte as char}";
   }

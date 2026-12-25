@@ -94,7 +94,17 @@ describe("release metadata", () => {
       assert.ok(manifest_.homepage, `packages/${pkg}: homepage`);
       assert.deepEqual(manifest_.engines, { node: ">=24" }, `packages/${pkg}: engines`);
       assert.equal(manifest_.sideEffects, false, `packages/${pkg}: sideEffects`);
-      assert.ok(manifest_.exports || manifest_.bin, `packages/${pkg}: exports or bin`);
+      if (pkg === "std" || pkg.startsWith("rho-libs/")) {
+        // A pure rho source package authors no JavaScript surface: its
+        // publication surface is rho source through rho.toml, so the
+        // tracked package.json carries no exports table at all — a
+        // .rho-reaching wildcard would expose the staged sources to npm's
+        // module resolution, and the pack gate stages the plain projection
+        // for exactly this reason.
+        assert.equal(manifest_.exports, undefined, `packages/${pkg}: a pure rho package authors no JS surface`);
+      } else {
+        assert.ok(manifest_.exports || manifest_.bin, `packages/${pkg}: exports or bin`);
+      }
       // The library packages build their tests into dist/test as well; only
       // dist/src ships. The CLI and the vite plugin build src only, so their
       // whole dist ships.

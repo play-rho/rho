@@ -404,8 +404,7 @@ impl Regex {
     let matches = self.findAll(s);
     let mut out: Array[string] = Array.new();
     let mut last = 0;
-    for i in 0..matches.len() {
-      let m = matches[i];
+    for m in matches {
       out.push(sliceOf(cs, last, m.start));
       last = m.end;
     }
@@ -440,8 +439,7 @@ impl Regex {
     let matches = self.findAll(s);
     let mut out = "";
     let mut last = 0;
-    for i in 0..matches.len() {
-      let m = matches[i];
+    for m in matches {
       out += sliceOf(cs, last, m.start);
       let exp = expand(self, m, replacement, cs)?;
       out += exp;
@@ -475,6 +473,6 @@ impl Match {
     if s < 0 || e < s {
       return None;
     }
-    Some(text.substring(self.text, s, e))
+    Some(self.text.substring(s, e))
   }
 }

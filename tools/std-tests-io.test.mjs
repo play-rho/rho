@@ -694,7 +694,7 @@ gatedDescribe("std/io", () => {
       "alias=2 last=6",
       "twin=3",
     ]);
-    // The overFill law table (the stdedge8 round): the pull reader's
+    // The overFill law table: the pull reader's
     // asks pin the still-needed counts (4, then 1 — the second pull's
     // overshoot stays buffered for the next read; the truncated pull's
     // 4-then-2 asks land the two bytes it keeps), and a zero-length read

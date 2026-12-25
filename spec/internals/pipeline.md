@@ -78,10 +78,8 @@ type law untouched.
 
 ### Constant folding and propagation
 
-*Landed 2026-12-18 (from the capability survey: the measured
-`x += k()` where `k() = 360.0 * pi() / 180.0` tax). The compiler suite's
-`constprop.test.ts` holds the pins below; `lab/constprop-bench.mjs` measures
-the survey shape precisely.*
+The compiler suite's `constprop.test.ts` holds the pins below;
+`lab/constprop-bench.mjs` measures the folded shapes.
 
 A dedicated IR pass sits directly after user-function inlining and before
 bounds-check elision — after inlining because inlining is what turns a
@@ -101,8 +99,8 @@ never a general dead-code pass). Dataflow through control flow is explicit:
 local keeps a value only when both arms still carry the same one — a
 binding either arm killed joins as killed, never as the pre-branch value
 (the `if-join merge laws` pins in `constprop.test.ts`; a stale pre-branch
-binding folding a later read was a real miscompile the claimcheck's
-std/checked digit probes caught).
+binding folding a later read is exactly the miscompile shape the
+claimcheck's std/checked digit probes hold).
 
 The safety laws, each pinned: every folded value is bit-for-bit what the
 emitted wasm instruction answers — integers wrap, shift counts mask, byte
@@ -191,7 +189,7 @@ decision, while a dead local's entry stops riding every later branch copy.
 Without it the guard constants of a deeply nested match chain accumulated
 into the map (one per arm level, both branches agreeing) and every `if`
 merge copied, compared and serialized an O(depth) map — the quadratic the
-big-match compile-scaling pin red on this pass's first landing. The loop
+big-match compile-scaling pin refuses. The loop
 phases snapshot the counts and restore them between the recording walk,
 the gated walk and the post-loop code (each phase re-walks the same text,
 so no phase may see another's decrements), and every walk runs on its own
@@ -199,7 +197,7 @@ copy of an instance's seed — the walk mutates its facts map in place, and
 a stored seed must reach round N+1's collect exactly as round N's rewrite
 walked it in.
 
-The budget is the item's pair: total cloned volume is capped in the
+The budget is a two-sided pair: total cloned volume is capped in the
 inliner's own instruction metric at the inliner's global budget value
 (`SPECIALIZE_GLOBAL_INSTR_BUDGET`), and the instance law is the
 monomorphizer's in miniature — one clone per distinct seed key per base
@@ -217,9 +215,9 @@ The specialization's direct calls are created after the pipeline's inline
 round, so the pipeline runs a SECOND `inlineFunctions` round right after
 this pass (the same budgets and eligibility laws; the size level's halves
 apply there too). That round is what turns the proven dispatches into
-ordinary spliced code — the item's motivating sentence was that a callee
-whose concrete type flows in from a caller "cannot inline", and the splice
-is the compiler-side answer (the wasm engine's own inliner was the
+ordinary spliced code — a callee whose concrete type flows in from a
+caller "cannot inline" at the engine, and the splice is the compiler-side
+answer (the wasm engine's own inliner is the
 same-frame pass's fuel; this one shares it). The round rides a widening of
 the inliner's site law: a borrowed-env call site — `borrowRecv` on the
 call, the callee's first parameter `borrowedRecv` (every devirtualized
@@ -457,7 +455,7 @@ against the caller's own result types), and the stack-budget discharge and
 the debug shadow-stack pop run before the opcode, so both accounting views
 stay exact through any length of tail chain.
 
-The honest wall of this landing is the INDIRECT form: every lowered
+The honest wall is the INDIRECT form: every lowered
 fn-value and trait-object dispatch holds at least one owned reference alive
 at the tail — the let-bound value's own release, or the method receiver's —
 so its release always sits between the dispatch and the return, the
@@ -542,8 +540,9 @@ replaces:
   refuses the pairing. The compile-time budget is one linear walk per
   function list, and the compile-scaling pins hold on the composite.
 
-The same landing carries std/atomic's rmw family (`sub/and/or/xor/xchg`
+Beside these, std/atomic's rmw family (`sub/and/or/xor/xchg`
 in both widths, every one answering the OLD value through the plan's
 one-instruction `atomicRmw` inline) and `memory.atomic.wait64` as
-`pollI64`/`AtomicI64.poll` — `tools/threads.test.mjs`'s API driver pins
+`pollI64`/`AtomicI64.poll` ride the same emit plan —
+`tools/threads.test.mjs`'s API driver pins
 the whole surface's answers.

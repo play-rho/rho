@@ -965,17 +965,18 @@ export class Checker {
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
   /**
-   * The build's SIMD feature gate (EmitOptions.simd, default on): when false,
-   * every SIMD builtin call — the V128 arithmetic methods, the splats and the
-   * window loads/stores — is rejected with E0213 at its call site, so a
-   * profile that turns the surface off cannot be defeated by program code.
-   * A pure check-time gate: no emit-time rewrite exists to strip v128 ops.
+   * The build's SIMD feature gate (the `features` list's law, default on):
+   * when false, every SIMD builtin call — the V128 arithmetic methods, the
+   * splats and the window loads/stores — is rejected with E0213 at its call
+   * site, so a profile that turns the surface off cannot be defeated by
+   * program code. A pure check-time gate: no emit-time rewrite exists to
+   * strip v128 ops.
    */
   readonly simdDisabled: boolean;
 
   /**
-   * The build's enabled feature set (the `[build].features` list, the
-   * deprecated `simd` alias folded; absent = the default surface). The
+   * The build's enabled feature set (the `[build].features` list spelled
+   * exactly; absent = the default surface). The
    * E0213 capability gate reads it: a stated `#[requires(...)]` contract
    * whose tier the set lacks refuses at every use. Only the wasm tiers are
    * features — the host groups are imports the host binds, never build

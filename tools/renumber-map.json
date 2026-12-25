@@ -1,0 +1,671 @@
+{
+  "$meta": {
+    "tool": "tools/renumber-map.mjs",
+    "registry": "packages/compiler/src/diagnostics.ts",
+    "narrowE0206": false,
+    "decisions": {
+      "clusterOrder": [
+        "1 driver & imports",
+        "2 type core (incl. the export/extern boundary)",
+        "3 statements, patterns & data-shape laws",
+        "4 calls, inference & generics",
+        "5 traits & impls",
+        "6 the export surface (attribute, names, privacy, closure boundary)",
+        "7 capabilities, features & host gates -> the E03xx block",
+        "8 comptime & build",
+        "9 link, extern marks, worker, async & real-time"
+      ],
+      "e03xxMove": true,
+      "keptBlocks": [
+        "E0001-E0011",
+        "E0100",
+        "E0900-E0901"
+      ],
+      "narrowE0206Flag": "--narrow-e0206 (default OFF)"
+    },
+    "blocksAfter": {
+      "E02": {
+        "next": "E0251"
+      },
+      "E03": {
+        "next": "E0306",
+        "wasReserved": true
+      },
+      "W02": {
+        "next": "W0218"
+      }
+    },
+    "counts": {
+      "codes": 89,
+      "moved": 69,
+      "unchanged": 20,
+      "registryRows": 89,
+      "addedFamilies": 0
+    },
+    "addedFamilies": [],
+    "shape": "every other key is a registry code (the old code) mapping to { old, new, family, phase, note }"
+  },
+  "E0001": {
+    "old": "E0001",
+    "new": "E0001",
+    "family": "comment scanning",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0002": {
+    "old": "E0002",
+    "new": "E0002",
+    "family": "radix literals",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0003": {
+    "old": "E0003",
+    "new": "E0003",
+    "family": "float literals",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0004": {
+    "old": "E0004",
+    "new": "E0004",
+    "family": "literal suffixes",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0005": {
+    "old": "E0005",
+    "new": "E0005",
+    "family": "string escapes",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0006": {
+    "old": "E0006",
+    "new": "E0006",
+    "family": "string literals",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0007": {
+    "old": "E0007",
+    "new": "E0007",
+    "family": "character literals",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0008": {
+    "old": "E0008",
+    "new": "E0008",
+    "family": "report limit",
+    "phase": "all phases",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0009": {
+    "old": "E0009",
+    "new": "E0009",
+    "family": "unknown characters",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0010": {
+    "old": "E0010",
+    "new": "E0010",
+    "family": "path separators",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0011": {
+    "old": "E0011",
+    "new": "E0011",
+    "family": "raw string literals",
+    "phase": "lexer",
+    "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
+  },
+  "E0100": {
+    "old": "E0100",
+    "new": "E0100",
+    "family": "syntax",
+    "phase": "parser",
+    "note": "kept: the parser's one code keeps its slot"
+  },
+  "E0200": {
+    "old": "E0200",
+    "new": "E0205",
+    "family": "types & bindings (fallback)",
+    "phase": "type checker",
+    "note": "reclustered — 2. type core (incl. the export/extern boundary), family 1 of 4 (types & bindings (fallback)), slot 1"
+  },
+  "E0201": {
+    "old": "E0201",
+    "new": "E0206",
+    "family": "export boundary",
+    "phase": "type checker",
+    "note": "reclustered — 2. type core (incl. the export/extern boundary), family 2 of 4 (export boundary), slot 1"
+  },
+  "E0202": {
+    "old": "E0202",
+    "new": "E0207",
+    "family": "extern boundary",
+    "phase": "type checker",
+    "note": "reclustered — 2. type core (incl. the export/extern boundary), family 3 of 4 (extern boundary), slot 1"
+  },
+  "E0203": {
+    "old": "E0203",
+    "new": "E0209",
+    "family": "deferred init",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 1 of 9 (deferred init), slot 1"
+  },
+  "E0204": {
+    "old": "E0204",
+    "new": "E0210",
+    "family": "match & patterns",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 2 of 9 (match & patterns), slot 1"
+  },
+  "E0205": {
+    "old": "E0205",
+    "new": "E0218",
+    "family": "calls & overloads",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 1 of 7 (calls & overloads), slot 1"
+  },
+  "E0206": {
+    "old": "E0206",
+    "new": "E0225",
+    "family": "traits, impls & methods",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 1 of 6 (traits, impls & methods), slot 1"
+  },
+  "E0207": {
+    "old": "E0207",
+    "new": "E0219",
+    "family": "type inference",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 2 of 7 (type inference), slot 1"
+  },
+  "E0208": {
+    "old": "E0208",
+    "new": "E0223",
+    "family": "closures & captures",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 6 of 7 (closures & captures), slot 1"
+  },
+  "E0209": {
+    "old": "E0209",
+    "new": "E0200",
+    "family": "modules & paths",
+    "phase": "type checker",
+    "note": "reclustered — 1. driver & imports, family 1 of 5 (modules & paths), slot 1"
+  },
+  "E0210": {
+    "old": "E0210",
+    "new": "E0201",
+    "family": "import paths & module names",
+    "phase": "project driver",
+    "note": "reclustered — 1. driver & imports, family 2 of 5 (import paths & module names), slot 1"
+  },
+  "E0211": {
+    "old": "E0211",
+    "new": "E0202",
+    "family": "unresolved imports",
+    "phase": "project driver",
+    "note": "reclustered — 1. driver & imports, family 3 of 5 (unresolved imports), slot 1"
+  },
+  "E0212": {
+    "old": "E0212",
+    "new": "E0203",
+    "family": "ambiguous imports",
+    "phase": "project driver",
+    "note": "reclustered — 1. driver & imports, family 4 of 5 (ambiguous imports), slot 1"
+  },
+  "E0213": {
+    "old": "E0213",
+    "new": "E0300",
+    "family": "build feature gates",
+    "phase": "type checker",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 1 of 6 (build feature gates), slot 1"
+  },
+  "E0214": {
+    "old": "E0214",
+    "new": "E0214",
+    "family": "value-type placements",
+    "phase": "type checker",
+    "note": "slot unchanged — 3. statements, patterns & data-shape laws, family 6 of 9 (value-type placements), slot 1"
+  },
+  "E0215": {
+    "old": "E0215",
+    "new": "E0215",
+    "family": "fixed-array indexing",
+    "phase": "type checker",
+    "note": "slot unchanged — 3. statements, patterns & data-shape laws, family 7 of 9 (fixed-array indexing), slot 1"
+  },
+  "E0216": {
+    "old": "E0216",
+    "new": "E0216",
+    "family": "slice laws",
+    "phase": "type checker",
+    "note": "slot unchanged — 3. statements, patterns & data-shape laws, family 8 of 9 (slice laws), slot 1"
+  },
+  "E0217": {
+    "old": "E0217",
+    "new": "E0211",
+    "family": "top-level constants",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 3 of 9 (top-level constants), slot 1"
+  },
+  "E0218": {
+    "old": "E0218",
+    "new": "E0212",
+    "family": "the one mutability law (writes through a binding)",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 4 of 9 (the one mutability law (writes through a binding)), slot 1"
+  },
+  "E0219": {
+    "old": "E0219",
+    "new": "E0226",
+    "family": "the conversion impls (From, TryFrom)",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 2 of 6 (the conversion impls (From, TryFrom)), slot 1"
+  },
+  "E0220": {
+    "old": "E0220",
+    "new": "E0220",
+    "family": "explicit type arguments",
+    "phase": "type checker",
+    "note": "slot unchanged — 4. calls, inference & generics, family 3 of 7 (explicit type arguments), slot 1"
+  },
+  "E0221": {
+    "old": "E0221",
+    "new": "E0227",
+    "family": "the drop hook (`impl Drop`)",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 3 of 6 (the drop hook (`impl Drop`)), slot 1"
+  },
+  "E0222": {
+    "old": "E0222",
+    "new": "E0228",
+    "family": "trait impl membership",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 4 of 6 (trait impl membership), slot 1"
+  },
+  "E0223": {
+    "old": "E0223",
+    "new": "E0217",
+    "family": "inline enums",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 9 of 9 (inline enums), slot 1"
+  },
+  "E0224": {
+    "old": "E0224",
+    "new": "E0204",
+    "family": "import file spellings",
+    "phase": "project driver",
+    "note": "reclustered — 1. driver & imports, family 5 of 5 (import file spellings), slot 1"
+  },
+  "E0225": {
+    "old": "E0225",
+    "new": "E0231",
+    "family": "the #[export] attribute",
+    "phase": "type checker",
+    "note": "reclustered — 6. the export surface (attribute, names, privacy, closure boundary), family 1 of 4 (the #[export] attribute), slot 1"
+  },
+  "E0226": {
+    "old": "E0226",
+    "new": "E0232",
+    "family": "export names",
+    "phase": "type checker",
+    "note": "reclustered — 6. the export surface (attribute, names, privacy, closure boundary), family 2 of 4 (export names), slot 1"
+  },
+  "E0227": {
+    "old": "E0227",
+    "new": "E0233",
+    "family": "the export closure (privacy)",
+    "phase": "type checker",
+    "note": "reclustered — 6. the export surface (attribute, names, privacy, closure boundary), family 3 of 4 (the export closure (privacy)), slot 1"
+  },
+  "E0228": {
+    "old": "E0228",
+    "new": "E0234",
+    "family": "the export closure (the boundary)",
+    "phase": "type checker",
+    "note": "reclustered — 6. the export surface (attribute, names, privacy, closure boundary), family 4 of 4 (the export closure (the boundary)), slot 1"
+  },
+  "E0229": {
+    "old": "E0229",
+    "new": "E0221",
+    "family": "generic declarations & methods",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 4 of 7 (generic declarations & methods), slot 1"
+  },
+  "E0230": {
+    "old": "E0230",
+    "new": "E0222",
+    "family": "closure inference",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 5 of 7 (closure inference), slot 1"
+  },
+  "E0231": {
+    "old": "E0231",
+    "new": "E0213",
+    "family": "Map/Set key types",
+    "phase": "type checker",
+    "note": "reclustered — 3. statements, patterns & data-shape laws, family 5 of 9 (Map/Set key types), slot 1"
+  },
+  "E0232": {
+    "old": "E0232",
+    "new": "E0224",
+    "family": "collection construction without type information",
+    "phase": "type checker",
+    "note": "reclustered — 4. calls, inference & generics, family 7 of 7 (collection construction without type information), slot 1"
+  },
+  "E0233": {
+    "old": "E0233",
+    "new": "E0235",
+    "family": "build-time constant overrides",
+    "phase": "type checker",
+    "note": "reclustered — 8. comptime & build, family 1 of 4 (build-time constant overrides), slot 1"
+  },
+  "E0234": {
+    "old": "E0234",
+    "new": "E0208",
+    "family": "float literal fit",
+    "phase": "type checker",
+    "note": "reclustered — 2. type core (incl. the export/extern boundary), family 4 of 4 (float literal fit), slot 1"
+  },
+  "E0235": {
+    "old": "E0235",
+    "new": "E0301",
+    "family": "the panic hook's registration surface",
+    "phase": "type checker",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 2 of 6 (the panic hook's registration surface), slot 1"
+  },
+  "E0236": {
+    "old": "E0236",
+    "new": "E0229",
+    "family": "associated types and consts",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 5 of 6 (associated types and consts), slot 1"
+  },
+  "E0237": {
+    "old": "E0237",
+    "new": "E0230",
+    "family": "impl ownership & extension methods",
+    "phase": "type checker",
+    "note": "reclustered — 5. traits & impls, family 6 of 6 (impl ownership & extension methods), slot 1"
+  },
+  "E0238": {
+    "old": "E0238",
+    "new": "E0302",
+    "family": "the host surface's wasi-tier gate",
+    "phase": "type checker",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 3 of 6 (the host surface's wasi-tier gate), slot 1"
+  },
+  "E0239": {
+    "old": "E0239",
+    "new": "E0303",
+    "family": "target arm coverage",
+    "phase": "project driver",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 4 of 6 (target arm coverage), slot 1"
+  },
+  "E0240": {
+    "old": "E0240",
+    "new": "E0236",
+    "family": "the comptime evaluation law",
+    "phase": "type checker",
+    "note": "reclustered — 8. comptime & build, family 2 of 4 (the comptime evaluation law), slot 1"
+  },
+  "E0241": {
+    "old": "E0241",
+    "new": "E0239",
+    "family": "binary dependency link surfaces",
+    "phase": "type checker, project driver",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 1 of 12 (binary dependency link surfaces), slot 1"
+  },
+  "E0242": {
+    "old": "E0242",
+    "new": "E0240",
+    "family": "[lib.instantiate] instantiation lists",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 2 of 12 ([lib.instantiate] instantiation lists), slot 1"
+  },
+  "E0243": {
+    "old": "E0243",
+    "new": "E0241",
+    "family": "the link door boundary",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 3 of 12 (the link door boundary), slot 1"
+  },
+  "E0244": {
+    "old": "E0244",
+    "new": "E0237",
+    "family": "const generic arguments",
+    "phase": "type checker",
+    "note": "reclustered — 8. comptime & build, family 3 of 4 (const generic arguments), slot 1"
+  },
+  "E0245": {
+    "old": "E0245",
+    "new": "E0242",
+    "family": "the real-time allocation law",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 4 of 12 (the real-time allocation law), slot 1"
+  },
+  "E0246": {
+    "old": "E0246",
+    "new": "E0243",
+    "family": "the throws extern's Result wrap",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 5 of 12 (the throws extern's Result wrap), slot 1"
+  },
+  "E0247": {
+    "old": "E0247",
+    "new": "E0244",
+    "family": "the throws extern (the optional dispatch)",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 6 of 12 (the throws extern (the optional dispatch)), slot 1"
+  },
+  "E0248": {
+    "old": "E0248",
+    "new": "E0245",
+    "family": "the throws extern (the unit return)",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 7 of 12 (the throws extern (the unit return)), slot 1"
+  },
+  "E0249": {
+    "old": "E0249",
+    "new": "E0246",
+    "family": "the fn-value boundary",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 8 of 12 (the fn-value boundary), slot 1"
+  },
+  "E0250": {
+    "old": "E0250",
+    "new": "E0247",
+    "family": "the fn invoke set",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 9 of 12 (the fn invoke set), slot 1"
+  },
+  "E0251": {
+    "old": "E0251",
+    "new": "E0238",
+    "family": "the layout constants (sizeOf / alignOf / offsetOf)",
+    "phase": "type checker",
+    "note": "reclustered — 8. comptime & build, family 4 of 4 (the layout constants (sizeOf / alignOf / offsetOf)), slot 1"
+  },
+  "E0252": {
+    "old": "E0252",
+    "new": "E0248",
+    "family": "the worker export's module law",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 10 of 12 (the worker export's module law), slot 1"
+  },
+  "E0253": {
+    "old": "E0253",
+    "new": "E0304",
+    "family": "the handle capability law",
+    "phase": "type checker",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 5 of 6 (the handle capability law), slot 1"
+  },
+  "E0254": {
+    "old": "E0254",
+    "new": "E0249",
+    "family": "the extern class member law",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 11 of 12 (the extern class member law), slot 1"
+  },
+  "E0255": {
+    "old": "E0255",
+    "new": "E0250",
+    "family": "the async marks' laws",
+    "phase": "type checker",
+    "note": "reclustered — 9. link, extern marks, worker, async & real-time, family 12 of 12 (the async marks' laws), slot 1"
+  },
+  "E0256": {
+    "old": "E0256",
+    "new": "E0305",
+    "family": "the shared region's build contract",
+    "phase": "type checker, project driver",
+    "note": "capability/features/host gate moved into the reserved E03xx block — 7. capabilities, features & host gates, family 6 of 6 (the shared region's build contract), slot 1"
+  },
+  "E0900": {
+    "old": "E0900",
+    "new": "E0900",
+    "family": "RC balance tripwire",
+    "phase": "emit",
+    "note": "kept: the internal emit codes keep their slots"
+  },
+  "E0901": {
+    "old": "E0901",
+    "new": "E0901",
+    "family": "unwind landing pad verification",
+    "phase": "emit",
+    "note": "kept: the internal emit codes keep their slots"
+  },
+  "W0200": {
+    "old": "W0200",
+    "new": "W0200",
+    "family": "warnings (fallback)",
+    "phase": "type checker",
+    "note": "slot unchanged — W1. checker warnings (the type checker's voice), family 1 of 8 (warnings (fallback)), slot 1"
+  },
+  "W0201": {
+    "old": "W0201",
+    "new": "W0201",
+    "family": "naming style",
+    "phase": "type checker",
+    "note": "slot unchanged — W1. checker warnings (the type checker's voice), family 2 of 8 (naming style), slot 1"
+  },
+  "W0202": {
+    "old": "W0202",
+    "new": "W0212",
+    "family": "camelCase law",
+    "phase": "language server",
+    "note": "reclustered — W3. server lints (the language server's voice), family 1 of 5 (camelCase law), slot 1"
+  },
+  "W0203": {
+    "old": "W0203",
+    "new": "W0213",
+    "family": "discarded statement values",
+    "phase": "language server",
+    "note": "reclustered — W3. server lints (the language server's voice), family 2 of 5 (discarded statement values), slot 1"
+  },
+  "W0204": {
+    "old": "W0204",
+    "new": "W0214",
+    "family": "float equality",
+    "phase": "language server",
+    "note": "reclustered — W3. server lints (the language server's voice), family 3 of 5 (float equality), slot 1"
+  },
+  "W0205": {
+    "old": "W0205",
+    "new": "W0215",
+    "family": "reference cycles",
+    "phase": "language server",
+    "note": "reclustered — W3. server lints (the language server's voice), family 4 of 5 (reference cycles), slot 1"
+  },
+  "W0206": {
+    "old": "W0206",
+    "new": "W0202",
+    "family": "struct reference cycles",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 3 of 8 (struct reference cycles), slot 1"
+  },
+  "W0207": {
+    "old": "W0207",
+    "new": "W0208",
+    "family": "missing doc paragraphs",
+    "phase": "documentation",
+    "note": "reclustered — W2. doc & style lints (the lint command's voice), family 1 of 4 (missing doc paragraphs), slot 1"
+  },
+  "W0208": {
+    "old": "W0208",
+    "new": "W0209",
+    "family": "module example coverage",
+    "phase": "documentation",
+    "note": "reclustered — W2. doc & style lints (the lint command's voice), family 2 of 4 (module example coverage), slot 1"
+  },
+  "W0209": {
+    "old": "W0209",
+    "new": "W0210",
+    "family": "manual index loops",
+    "phase": "style lint",
+    "note": "reclustered — W2. doc & style lints (the lint command's voice), family 3 of 4 (manual index loops), slot 1"
+  },
+  "W0210": {
+    "old": "W0210",
+    "new": "W0217",
+    "family": "module shadowing",
+    "phase": "project driver",
+    "note": "reclustered — W4. driver lints (the project driver's voice), family 1 of 1 (module shadowing), slot 1"
+  },
+  "W0211": {
+    "old": "W0211",
+    "new": "W0203",
+    "family": "redundant widening casts",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 4 of 8 (redundant widening casts), slot 1"
+  },
+  "W0212": {
+    "old": "W0212",
+    "new": "W0211",
+    "family": "manual unwrap-or matches",
+    "phase": "style lint",
+    "note": "reclustered — W2. doc & style lints (the lint command's voice), family 4 of 4 (manual unwrap-or matches), slot 1"
+  },
+  "W0213": {
+    "old": "W0213",
+    "new": "W0204",
+    "family": "unknown build-time overrides",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 5 of 8 (unknown build-time overrides), slot 1"
+  },
+  "W0214": {
+    "old": "W0214",
+    "new": "W0216",
+    "family": "oversized document",
+    "phase": "language server",
+    "note": "reclustered — W3. server lints (the language server's voice), family 5 of 5 (oversized document), slot 1"
+  },
+  "W0215": {
+    "old": "W0215",
+    "new": "W0205",
+    "family": "the worker export's discarded output",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 6 of 8 (the worker export's discarded output), slot 1"
+  },
+  "W0216": {
+    "old": "W0216",
+    "new": "W0206",
+    "family": "unawaited futures",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 7 of 8 (unawaited futures), slot 1"
+  },
+  "W0217": {
+    "old": "W0217",
+    "new": "W0207",
+    "family": "redundant qualified constructors",
+    "phase": "type checker",
+    "note": "reclustered — W1. checker warnings (the type checker's voice), family 8 of 8 (redundant qualified constructors), slot 1"
+  }
+}

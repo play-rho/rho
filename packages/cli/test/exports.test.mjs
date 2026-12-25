@@ -74,7 +74,7 @@ function stripCustomSection(wasm, name) {
 }
 
 describe("cli: the exports map", () => {
-  it("declares exactly the browserslist, cache, doc, embed, glue, hostmode, manifest and profiles subpaths, and every target exists", () => {
+  it("declares exactly the browserslist, cache, doc, embed, glue, help, hostmode, manifest and profiles subpaths, and every target exists", () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
     // The CLI itself is a bin, not a library entry: importing the package
     // root would run the command, so `.` stays undeclared on purpose.
@@ -85,12 +85,15 @@ describe("cli: the exports map", () => {
     // is the feature-gate mapping the vite and webpack plugins apply.
     // `./hostmode` is the mode law itself: the per-host detection
     // and the one precedence chain the plugins and the CLI resolve through.
+    // `./help` is the command manual the site's prepare step renders from
+    // (packages/site/prepare.mjs imports @play-rho/cli/help).
     assert.deepEqual(Object.keys(pkg.exports).sort(), [
       "./browserslist",
       "./cache",
       "./doc",
       "./embed",
       "./glue",
+      "./help",
       "./hostmode",
       "./manifest",
       "./profiles",
@@ -428,6 +431,9 @@ describe("cli: generateGlueDeclarations", () => {
         join(dir, "proj", "rho.toml"),
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
       );
+      // The vendored route is a rho source package: its rho.toml opts it
+      // into rho source consumption (the manifest-less shape refuses).
+      writeFileSync(join(dir, "proj", "vendor", "geom", "rho.toml"), '[package]\nname = "geom"\nversion = "0.1.0"\nsource = "."\n');
       writeFileSync(join(dir, "proj", "vendor", "geom", "len.rho"), "pub fn len(x: i32) -> i32 { x }\n");
       // A file OUTSIDE the project directory: the walk-up law finds no
       // manifest for it, but the pinned manifest answers.

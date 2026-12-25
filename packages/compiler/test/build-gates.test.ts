@@ -1,14 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, compileProject } from "../src/index.js";
+import { compile, compileProject, type EmitOptions } from "../src/index.js";
 
 /**
  * The build feature gates: a build whose `features` list omits "simd"
  * rejects every SIMD builtin call at its site with a pointed E0213
  * diagnostic — the gate the compile PROFILE system sets (a
  * `[profiles.<name>] features = []` row, the `[build] features = []` key, or
- * a host's `build: { features: [] }`). The deprecated `simd = false`
- * spelling feeds the same gate. Four surfaces to gate, one law: the V128
+ * a host's `build: { features: [] }`). The retired `simd = false` spelling
+ * has no say: the manifest refuses the key and the API's type no longer
+ * carries it. Four surfaces to gate, one law: the V128
  * arithmetic methods, the splats, and the window loads/stores over Array
  * and Bytes. The default (the SIMD tier available) compiles every one of
  * them, and the gate must not disturb any other build option's behavior.
@@ -46,11 +47,21 @@ describe("build gates: the SIMD tier off", () => {
       assert.ok(diag.start > 0, "the diagnostic points into the source");
     });
 
-    it(`rejects ${surface.name} through the deprecated simd alias too`, () => {
-      const off = compile(surface.source, { build: { simd: false } });
-      assert.equal(off.ok, false, "the aliased gate must fail");
-      const diag = off.diagnostics.find((d) => d.code === "E0213");
-      assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    it(`ignores the retired simd boolean for ${surface.name} (the alias no longer gates)`, () => {
+      // The alias is gone: the manifest refuses the spelling and the API's
+      // option type no longer carries the field (pre-0.1.0 break). The cast
+      // stands in for an untyped caller still spelling the retired key, and
+      // the pin holds the runtime honest: the key must not turn the surface
+      // off — the default (the SIMD tier available) applies, so the compile
+      // succeeds.
+      const legacy = compile(surface.source, {
+        build: { simd: false } as unknown as EmitOptions,
+      });
+      assert.equal(
+        legacy.ok,
+        true,
+        `the retired simd key must not gate the surface: ${legacy.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`,
+      );
     });
 
     it(`compiles ${surface.name} with the default (the SIMD tier available)`, () => {

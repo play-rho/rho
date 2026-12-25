@@ -133,9 +133,10 @@ describe("rho projects", () => {
           "// Spec). A relative import stays yours: it resolves against this",
           "// file's directory.",
           "",
-          "fn main() -> i32 {",
+          // The unit main — a status main is the test suite's verdict, not
+          // a hello-world's.
+          "fn main() {",
           '  println("hello, world");',
-          "  0",
           "}",
           "",
         ].join("\n"),

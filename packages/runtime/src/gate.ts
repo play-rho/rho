@@ -9,6 +9,10 @@
 
 import { RhoAbiMismatch } from "./errors.js";
 
+/** The section headers' name decoder: a custom section's name is UTF-8
+ * (the wasm spec's rule), never byte-per-char latin1. */
+const NAME_UTF8 = new TextDecoder("utf-8");
+
 /** One side of the ABI identity: `abiMajor.abiMinor` (a module's) or `coreMajor.coreMinor`'s spelling shape. */
 export interface AbiIdentity {
   major: number;
@@ -76,8 +80,8 @@ export function readRhoAbiVersion(wasm: Uint8Array): AbiIdentity | undefined {
   };
   const name = (len: number): string => {
     if (p + len > wasm.length) return ""; // claimed length past the module: malformed
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    const text = NAME_UTF8.decode(wasm.subarray(p, p + len));
+    p += len;
     return text;
   };
   while (p < wasm.length) {

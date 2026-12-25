@@ -1,0 +1,12 @@
+# rho-demo-cipher — the rho source package the third leg ships through npm.
+# A dependency route into an installed npm package resolves only through a
+# root that carries this manifest: it is the package's identity and names
+# the directory its routes resolve under. The two modules sit at the
+# package root, so the source root is the package itself rather than the
+# src/ default, and `import "rho-demo-cipher/caesar";` lands on caesar.rho
+# beside this file.
+[package]
+name = "rho-demo-cipher"
+version = "1.0.0"
+source = "."
+entry = "caesar.rho"
