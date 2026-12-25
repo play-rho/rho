@@ -1,6 +1,6 @@
 # Typed explicit vectors: family values over the generic, the decision and the slices
 
-Todo item 148's third bullet leaves one choice open: the user-facing vector
+The typed-vectors roadmap bullet leaves one choice open: the user-facing vector
 layer is "a compiler-provided `Vec[T, N]` over the supported lane families
 **or** typed family values (`F32x4`, `I32x4`, `F64x2`, `I16x8`, ...)". This
 note settles it: **typed family values** — six builtin primitive types,
@@ -177,7 +177,7 @@ What it needs that (b) does not:
   reaches the consumer only through the list the package records"
   (generics.md:206-209; the packaging law at :275-277). Generic vector
   kernels (`fn axpy[T, const N](...)`) stay source-package items; a binary
-  kernels package (todo item 149's shape) exports only recorded concrete
+  kernels package (the @rho-libs/kernels shape) exports only recorded concrete
   instantiations, one row per (T, N).
 - **A twin-spelling hazard.** `[f32; 4]` already exists (the fixed array,
   builtins.md:1062) as a four-slot inline group. `Vec[f32, 4]` would be a
@@ -230,7 +230,7 @@ integer laws) untouched; keep `V128` for the raw mnemonic module.
 | constructor spelling | const args never infer (generics.md:159-160): `Vec[f32,4].splat(2.0)` — brackets on every construction | `F32x4.splat(2.0)` — the name is the list | **(b)** |
 | operators (`a * b + c`) | compiler-provided impls over a builtin generic, or a new monomorphization rule; user re-impl coherence to police | builtin on primitives, protected by the existing rejection law (generics.md:78-80); semantics = the lane law, like `i32 +` | **(b)** |
 | compares | methods either way — the mask is not rho's `bool`, so `==` cannot carry the mask law | same; mask methods (`a.lt(b)`), family-typed masks make `bitselect`'s operands all-one-family, which today's `(V128, V128, V128)` cannot say | **(b) slightly** — typed masks close a real silent-mix hole |
-| binary-interface reach | generic kernels are source-package items forever; exports ride the recorded instantiation list (generics.md:206-209) | concrete primitives cross every package signature like `f32`; item 149's kernels package exports normally | **(b)** |
+| binary-interface reach | generic kernels are source-package items forever; exports ride the recorded instantiation list (generics.md:206-209) | concrete primitives cross every package signature like `f32`; the kernels package exports normally | **(b)** |
 | Array/Bytes conversions | `a.loadVec(0)` with N from the parameter/expectation — or another bracket | `a.loadF32x4(0)` — today's names, the family in the return type | tie; (b) keeps existing spellings |
 | `[T; N]` interaction | two spellings for "four f32s" with different reprs | `F32x4` vs `[f32; 4]` are visibly unrelated kinds | **(b)** |
 | lane literals / extract-replace | compile-time literal law either way (methods.ts:1140-1160; the E0215 precedent at builtins.md:1062 if `[i]` indexing is later adopted) | same | tie |
@@ -406,5 +406,5 @@ layer whose supported (T, N) set maps onto the family primitives — the
 reverse migration (family values as derived sugar over a generic) has no
 clean path, because the primitive operators and the boundary law would
 rest on machinery built for the generic first. Nothing in this decision
-forecloses item 149's kernels package: its exported signatures are
+forecloses the kernels package: its exported signatures are
 concrete either way.
