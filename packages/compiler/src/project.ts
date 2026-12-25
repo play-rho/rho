@@ -222,6 +222,14 @@ export interface ProjectOptions {
    */
   dependencyUnits?: ReadonlyMap<string, readonly string[]>;
   /**
+   * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
+   * result's `vectorizeReport`: the loops that vectorized (window width,
+   * lane family, shape) and the loops that stayed scalar with the reason.
+   * A diagnostic surface only — never a gate; the compiled bytes are
+   * identical with and without it.
+   */
+  vectorizeReport?: boolean;
+  /**
    * Internal switch for the self-tail-recursion IR pass (default on). Test
    * code passes false to compile the plain recursive form for comparison.
    */

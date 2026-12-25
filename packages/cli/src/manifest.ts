@@ -300,6 +300,16 @@ export interface BuildConfig {
    */
   wasmOpt?: boolean;
   /**
+   * Collect the loop vectorizer's per-loop remarks onto the build's
+   * `vectorizeReport` (rendered by `rho build --vectorize-report`, which
+   * the key shares the report build with): the loops that vectorized
+   * (window width, lane family, shape) and the loops that stayed scalar
+   * with the reason. Diagnostic only — the compiled bytes are identical
+   * with and without it, and a reporting build always compiles fresh (the
+   * compile cache does not carry the report).
+   */
+  vectorizeReport?: boolean;
+  /**
    * The run/test exit check's opt-out: true records the `allow-leaks` name
    * into the module's `rho_abi` section and turns the hosts' exit-time
    * live-objects check OFF for this build — `rho run` and `rho test` stop
@@ -1267,6 +1277,13 @@ function parseBuildTable(
         );
       }
       build.coverage = value;
+    } else if (key === "vectorize-report") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'vectorize-report' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.vectorizeReport = value;
     } else if (key === "wasm-opt") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
