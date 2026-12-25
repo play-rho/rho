@@ -476,6 +476,74 @@ fn main() -> i32 {
     ],
   },
   {
+    id: "comptime",
+    titleKey: "guide.comptime.title",
+    groups: [
+      {
+        blocks: [
+          { kind: "p", key: "guide.comptime.body" },
+          { kind: "p", key: "guide.comptime.body2" },
+          {
+            kind: "code",
+            text: `main.rho:8:13: error[E0240]: comptime evaluation of 'FIB' exceeded the step budget (4000000 steps — raise [build.comptime] max-steps or simplify the computation)`,
+          },
+          { kind: "p", key: "guide.comptime.body3" },
+        ],
+      },
+      {
+        cls: "guide-cards",
+        blocks: [
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "comptime-squares.rho",
+              printed:
+                "fib(24) = 46368\nsquares has 20 entries, [9] is 81\nthe runtime rebuild equal: true\n",
+              source: `// \`comptime\` runs an ordinary pure function while the compiler works:
+// the result lands in the module's static data, and every read of the
+// constant answers from it — nothing rebuilds at run time.
+fn fib(n: i32) -> i64 {
+  if n < 2 {
+    n as i64
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn squares(n: i32) -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(i * i);
+    i += 1;
+  }
+  t
+}
+
+const COUNT: i32 = 10;
+
+// A scalar folds into the constant; a table becomes static data; the
+// argument is any constant expression over values declared before it.
+const FIB_24: i64 = comptime fib(24);
+
+const SQUARES: Array[i32] = comptime squares(COUNT * 2);
+
+fn main() {
+  println("fib(24) = \${FIB_24}");
+  println("squares has \${SQUARES.len()} entries, [9] is \${SQUARES[9]}");
+
+  // The same builder rebuilt at run time answers the same values.
+  let again = squares(COUNT * 2);
+  println("the runtime rebuild equal: \${again == SQUARES}");
+}`,
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "slices",
     titleKey: "guide.slices.title",
     groups: [

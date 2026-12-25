@@ -11,7 +11,7 @@ export const COOKBOOK_COPY: Copy = {
   en: {
     "cookbook.title": "rho — the cookbook",
     "cookbook.meta":
-      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, an AudioWorklet filter's block math, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
+      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, an AudioWorklet filter's block math, checksum verification, a varint frame decoder, a word-frequency count and a compile-time sine table — every card compiles and runs in your browser.",
     "cookbook.eyebrow": "The cookbook",
     "cookbook.head": "Recipes for <em>jobs that come up</em>",
     "cookbook.lede":
@@ -52,12 +52,16 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.words.title": "Count word frequencies",
     "cookbook.words.body":
       "The task <code>Map[string, i32]</code> exists for: split the corpus into words, count each one, report. <code>std/text</code>'s <code>splitWhitespace</code> tokenizes in one call, the map counts through the fallback a lookup spells, and the ranking walks the map's live table — the loop allocates nothing and touches no order contract (the FAQ has the order trap in full). The repository's word-frequency example takes the same count further: a <code>Cmp</code> impl ranks by count for a printed podium.",
+
+    "cookbook.comptime.title": "Build a lookup table once, at compile time",
+    "cookbook.comptime.body":
+      "The table a hot loop reads a thousand times a frame — a sine table for a graphics or audio pass — need not be hand-written, rebuilt per call, or initialized lazily: a pure builder function plus <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code> folds the whole table into the module's static data at compile time. The per-sample read is one index; the same builder run at run time answers bit for bit what the constant stores, and the card holds the two against each other. The builder must stay pure and inside the compile's own source — <code>std/math</code>'s <code>sin</code> evaluates, a clock or a host call does not — and the budgets are <code>[build.comptime]</code>'s to raise when a table is genuinely large; every refusal is <code>E0240</code>, naming the builder and the reason (the guide's compile-time stop carries the full rules).",
   },
 
   zh: {
     "cookbook.title": "rho — 实战菜谱",
     "cookbook.meta":
-      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、AudioWorklet 滤镜的逐块运算、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
+      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、AudioWorklet 滤镜的逐块运算、校验和验证、varint 帧解码、词频统计与一张编译期正弦表——每张卡片都在你的浏览器里编译并运行。",
     "cookbook.eyebrow": "实战菜谱",
     "cookbook.head": "为<em>常遇到的活儿</em>准备的配方",
     "cookbook.lede":
@@ -98,5 +102,9 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.words.title": "统计词频",
     "cookbook.words.body":
       "这正是 <code>Map[string, i32]</code> 存在的任务：把语料切成词，数每一个，给出答案。<code>std/text</code> 的 <code>splitWhitespace</code> 一次调用完成分词，映射经查找写明的兜底计数，排名则直接走映射的活表——循环不分配任何东西，也不依赖任何顺序契约（顺序陷阱在 FAQ 里有完整一问）。仓库的词频示例把同一个计数再推进一步：<code>Cmp</code> impl 按次数定序，打印领奖台。",
+
+    "cookbook.comptime.title": "把查找表在编译期一次建好",
+    "cookbook.comptime.body":
+      "热循环一帧读上千次的那张表——图形或音频处理里的正弦表——既不必手写、也不必每次调用重建、更不必懒初始化：一个纯构建器函数加一句 <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code>，整张表就在编译期折叠进模块的静态数据。每个样本的读取就是一次索引；同一个构建器在运行时再跑一遍，答案与常量存下的逐位相同，卡片也把两边对齐验证。构建器必须保持纯粹、且在本次编译自己的源码之内——<code>std/math</code> 的 <code>sin</code> 可以求值，时钟或宿主调用不行——表真的很大时由 <code>[build.comptime]</code> 调大预算；每次拒绝都是 <code>E0240</code>，点名构建器与原因（指南的编译期一节写有全部规则）。",
   },
 };
