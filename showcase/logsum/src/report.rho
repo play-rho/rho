@@ -160,7 +160,7 @@ fn stamp(secs: i64, millis: i32) -> string {
 // A bucket's label: the minute, truncated off the RFC 3339 seconds —
 // "2026-12-19T10:31" — day-inclusive because windows cross midnight.
 fn minute(bucket: i64) -> string {
-  text.substring(time.formatRfc3339(bucket, 0), 0, 16)
+  time.formatRfc3339(bucket, 0).substring(0, 16)
 }
 
 // The English plural, the only inflection this report needs.

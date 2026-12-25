@@ -475,6 +475,6 @@ impl Match {
     if s < 0 || e < s {
       return None;
     }
-    Some(text.substring(self.text, s, e))
+    Some(self.text.substring(s, e))
   }
 }

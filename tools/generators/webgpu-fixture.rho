@@ -16,8 +16,7 @@ import "web/webgpu";
 // One byte as its two lowercase hex digits.
 fn byteHex(prefix: string, v: i32) -> string {
   let digits = "0123456789abcdef";
-  prefix + text.substring(digits, v >> 4 & 15, (v >> 4 & 15) + 1) +
-    text.substring(digits, v & 15, (v & 15) + 1)
+  prefix + digits.substring(v >> 4 & 15, (v >> 4 & 15) + 1) + digits.substring(v & 15, (v & 15) + 1)
 }
 
 // A Bytes buffer as its hex spelling (no separators — the transcript

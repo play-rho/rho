@@ -498,7 +498,7 @@ fn grepHitsEx89(content: string, needle: string) -> (string, i32) {
       Some(p) => p,
       None => whole.len(),
     };
-    let line = match text.stripSuffix(string.fromBytesLossy(io.slice(data, at, end - at)), "\r") {
+    let line = match string.fromBytesLossy(io.slice(data, at, end - at)).stripSuffix("\r") {
       Some(l) => l,
       None => string.fromBytesLossy(io.slice(data, at, end - at)),
     };

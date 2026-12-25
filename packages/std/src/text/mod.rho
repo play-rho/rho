@@ -93,8 +93,8 @@
 ///   // five characters (six bytes), so 'é' sits at index 1 and a slice
 ///   // never splits a code point.
 ///   let s = "héllo";
-///   println(text.substring(s, 1, s.charsCount()));
-///   println(text.substring(s, 1, 2));
+///   println(s.substring(1, s.charsCount()));
+///   println(s.substring(1, 2));
 ///   0
 /// }
 /// ```
