@@ -201,21 +201,13 @@ const STALE_MAIN_ALLOW = [
  * leaves the list in the same change that cures it — the test fails on
  * a pending entry the full run no longer flags, so the list cannot
  * quietly outlive the findings it names. Every site page, the docs
- * files, the CLI's help text and the scaffolds ride the full scope
- * conforming already; what remains here is the two package READMEs the
- * package-README documentation lane owns — registered the day they were
- * found, so the wired check stays honest until that pass cures them.
+ * files, the CLI's help text, the scaffolds and every public package's
+ * README ride the full scope conforming now: the kernels and csv
+ * READMEs — the last two registered entries — were cured by their own
+ * passes, and the list below is empty by the same mechanism that will
+ * re-extend it if a future page lands un-cured.
  */
-export const PENDING_CURES = [
-  // @rho-libs/kernels' README carries the internal vocabulary ("the
-  // design law", "pinned by", a stale `main() -> i32 { ... 0 }` fence)
-  // and a SIMD-lane line the stage check reads as the development-stage
-  // sense; the kernels lane's own documentation pass owns the rewrite.
-  "packages/rho-libs/kernels/README.md",
-  // @rho-libs/csv's README opens on "the record-shape laws" — the
-  // metaphor's plural; the same package-README lane owns the cure.
-  "packages/rho-libs/csv/README.md",
-];
+export const PENDING_CURES = [];
 
 /** Every path the audit's contract names, in walk order. */
 export function fullScopePaths() {
