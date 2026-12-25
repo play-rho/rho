@@ -497,6 +497,15 @@ const TOML_API_OUT = [
   "m16=some",
   "m17=1979-05-27T07:32:00Z",
   "m18=none",
+  // The remaining accessors: shape-strict asBool/asFloat (only the exact
+  // variant answers Some, the Null stand-in included), asArray over an
+  // array of tables (the [[fruit]] element list) and its None law, and
+  // findEntry's hit/miss/non-table scan.
+  "m19=some none none",
+  "m20=false 2.5 none",
+  "m21=2 1 none none",
+  "m22=none none",
+  "m23=some none none",
   "q1=true",
   "q2=true",
   "q3=false",

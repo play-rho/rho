@@ -144,5 +144,22 @@ fn main() -> i32 {
   let sr = bigint.shrRem(up, 100);
   println(showSR(sr));
   println(bigint.toDecimalString(bigint.add(bigint.shl(sr.0, 100), sr.1)));
+
+  // bitLen: zero is 0, one is 1, the limb boundary crosses at 2^30, an
+  // unaligned top limb counts its own bits, and 2^64 - 1 is 64 bits over
+  // three limbs.
+  println("bl=${bigint.bitLen(bigOf("0"))} ${bigint.bitLen(bigOf("1"))} ${bigint.bitLen(bigint.pow2(30))} ${bigint.bitLen(bigint.pow2(100))} ${bigint.bitLen(bigOf("18446744073709551615"))}");
+  // divmodBig's division law: q * b + r == a with 0 <= r < b — over a
+  // boundary magnitude (2^64 + 5 by 10^5), the divisor-equals-dividend
+  // identity, the a < b zero quotient, and the by-one pass-through.
+  println("dv1=${showSR(bigint.divmodBig(bigOf("18446744073709551621"), bigOf("100000")))}");
+  println(
+    "dv2=${showSR(bigint.divmodBig(bigOf("18446744073709551615"), bigOf("18446744073709551615")))}",
+  );
+  println("dv3=${showSR(bigint.divmodBig(bigOf("5"), bigOf("7")))}");
+  println("dv4=${showSR(bigint.divmodBig(bigOf("18446744073709551616"), bigOf("1")))}");
+  // A zero-magnitude divisor is out of domain: (zero, zero), the
+  // divmodSmall law — never a trap, never a nonsense quotient.
+  println("dv0=${showSR(bigint.divmodBig(bigOf("18446744073709551616"), bigOf("0")))}");
   0
 }

@@ -1421,6 +1421,15 @@ gatedDescribe("std/regex", () => {
   "splitEE=2=[,]",
   "repFirstNone=abc",
   "repRun=true repLit=axby",
+  // The empty-match replace law: findAll's one-character advance bounds
+  // every replace spelling — an always-empty pattern splices once per
+  // position (terminating), a greedy star keeps its middle match between
+  // the framing empties, and the empty text answers its one splice.
+  "repEmptyAll=-a-b-",
+  "repEmptyKeep=-a--",
+  "repEmptyFirst=-ab",
+  "repEmptyText=-",
+  "repEmptyLoop=true",
   // The scratch-reuse pin: std/memory's allocator counters around twenty
   // public calls on one Regex. The law is the SHAPE — per call, exactly
   // the input snapshot (1) plus the matches returned (find: match struct

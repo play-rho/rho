@@ -135,6 +135,19 @@ gatedDescribe("std/bigint", () => {
       `1:7`, // (2^100 + 7) >> 100 = 1, rem 7
       (2n ** 100n + 7n).toString(), // the round-trip back
     );
+    // bitLen (zero, one, the limb boundary, an unaligned top limb, and
+    // 2^64 - 1's 64 bits over three limbs).
+    expected.push("bl=0 1 31 101 64");
+    // divmodBig (q:r per case; a zero-magnitude divisor is out of
+    // domain: 0:0, the divmodSmall law).
+    const dmb = (a, b) => `${a / b}:${a % b}`;
+    expected.push(
+      `dv1=${dmb(big("18446744073709551621"), big("100000"))}`,
+      `dv2=${dmb(big("18446744073709551615"), big("18446744073709551615"))}`,
+      `dv3=${dmb(big("5"), big("7"))}`,
+      `dv4=${dmb(big("18446744073709551616"), 1n)}`,
+      "dv0=0:0",
+    );
     assert.equal(lines.length, expected.length + 1, "one line per pinned value plus the trailing artifact");
     for (let i = 0; i < expected.length; i++) {
       assert.equal(lines[i], expected[i], `bigint line ${i}`);

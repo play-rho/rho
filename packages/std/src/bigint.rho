@@ -21,7 +21,8 @@
 ///   go negative; compare first if you need to know).
 /// - `fromI64` of a negative i64 returns the zero magnitude (the value is
 ///   unreachable in a magnitude; callers negate first).
-/// - `divmodSmall` out of its divisor domain returns (zero, 0).
+/// - `divmodSmall` out of its divisor domain returns (zero, 0), and so
+///   does `divmodBig` with a zero-magnitude divisor.
 ///
 /// NO TRAPS. No function ever traps: every out-of-domain argument has a
 /// documented result above, and every array this module builds is
@@ -391,12 +392,19 @@ pub fn bitLen(a: Array[i64]) -> i32 {
   (n - 1) * 30 + bits
 }
 
-/// Long division of `a` by `b` (both trimmed magnitudes, `b` nonzero) as
-/// `(q, r)`, both trimmed, `a == q * b + r` with `0 <= r < b`. One bit per
-/// step: the remainder shifts left with the dividend's next bit, then
-/// compare + subtract against the divisor — the school shape, each step's
-/// work linear in the remainder's limbs.
+/// Long division of `a` by `b` (both trimmed magnitudes) as `(q, r)`,
+/// both trimmed, `a == q * b + r` with `0 <= r < b`. A zero-magnitude
+/// divisor is out of domain and answers `(zero, zero)` — the divmodSmall
+/// law, never a trap. One bit per step: the remainder shifts left with
+/// the dividend's next bit, then compare + subtract against the divisor
+/// — the school shape, each step's work linear in the remainder's limbs.
 pub fn divmodBig(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
+  if b.len() == 0 {
+    let zeroQ: Array[i64] = Array.new();
+    let zeroR: Array[i64] = Array.new();
+    let outPair = (zeroQ, zeroR);
+    return outPair;
+  }
   let mut quo: Array[i64] = Array.new();
   let mut rem: Array[i64] = Array.new();
   let mut k = bitLen(a);
