@@ -131,6 +131,8 @@ fn main() -> i32 {
   // Each i16 lane reads two 0xC8 bytes: 0xC8C8 = 51400 (zero-extended).
   let reOk = reinterp.laneU(3) == 51400;
   let extOk = bs.load8x8U(0).laneU(5) == 200;
+  // The signed twin sign-extends: 0xC8 reads -56 (the _U twin read 200).
+  let extOk = extOk && bs.load8x8S(0).laneS(0) == -56;
   let winOk = winOk && reOk && extOk;
 
   println("splat=${col(splatOk)} f32arith=${col(f32Arith)} f32minmax=${col(f32MinMax)} f32unary=${col(f32Unary)}");
