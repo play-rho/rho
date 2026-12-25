@@ -317,7 +317,11 @@ describe("rho watch — the dev loop", () => {
         await new Promise((resolve) => setTimeout(resolve, 400));
         const survivors = runnersOf(realProj);
         assert.equal(survivors.length, 0, "no run survives the shutdown:\n" + survivors.join("\n"));
-        assert.match(session.stdout, /watched 2 files, 2 builds, 0 errors\n/);
+        // The summary's build and error counts are this test's law; the
+        // file count follows the declared std route's own tree (the
+        // spinner's clock import joins std's modules and manifest to the
+        // closure), so only its shape is pinned here.
+        assert.match(session.stdout, /watched \d+ files, 2 builds, 0 errors\n/);
       });
     } finally {
       try {
@@ -344,11 +348,20 @@ describe("rho watch — the dev loop", () => {
       assert.match(wasm.stderr, /is a compiled module/);
       assert.match(wasm.stderr, /'rho run'/);
 
-      // No manifest at or above the directory.
-      const bare = spawnSync(process.execPath, [CLI, "watch"], { cwd: dir, encoding: "utf8" });
-      assert.equal(bare.status, 2);
-      assert.match(bare.stderr, /error: no rho.toml found in this directory or above/);
-      assert.equal(bare.stdout, "");
+      // No manifest at or above the directory: the probe takes a bare
+      // temporary directory of its own — the shared scratch declares the
+      // std workspace (every watch session here needs it), so a manifest
+      // always sits above `dir` and the bare walk would start watching
+      // instead of refusing.
+      const bareDir = mkdtempSync(join(tmpdir(), "rho-watch-bare-"));
+      try {
+        const bare = spawnSync(process.execPath, [CLI, "watch"], { cwd: bareDir, encoding: "utf8" });
+        assert.equal(bare.status, 2);
+        assert.match(bare.stderr, /error: no rho.toml found in this directory or above/);
+        assert.equal(bare.stdout, "");
+      } finally {
+        rmSync(bareDir, { recursive: true, force: true });
+      }
 
       // An unknown flag names the accepted flags and the manual.
       const flag = rho("watch", "--bogus");
