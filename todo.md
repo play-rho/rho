@@ -50,45 +50,6 @@ Working rules for every item:
 
 ## Language
 
-### 140. Remove `use`: `import` is the one module binding
-
-**Why.** `use graphics.linalg.transform as xf;` and
-`import "graphics/linalg/transform" as xf;` bind a module for the same
-purpose through two grammars, two resolver paths, two formatter shapes and
-two diagnostic voices. Only four rho files still write `use` — two project
-files under `examples/projects/linalg` and the syntax fixtures
-`use-path-alias.rho` and `cfg-target.rho` — while the rest of the tree and
-the standard library use `import`. Keeping both spellings past 0.1.0 makes
-a free choice look semantic and turns a later removal into a breaking
-change.
-
-**Change.** Make `import` the only module-binding declaration and leave no
-trace that another one ever existed: no migration diagnostic, no
-compatibility parser, no tombstone comment, no refusal fixture and no
-"removed" note. Convert the four existing declaration sites to `import`
-(aliases via `as`) and rewrite their comments and tests as if they had
-always used it. Remove `UseDecl` from the AST, parser, formatter, project
-loader, checker, monomorphizer, real-time walk and every other consumer;
-delete the lexer keyword and reserved-word entries so `use` is an
-ordinary identifier with no special meaning. Remove the dotted-module
-binding section from the reference, the syntax-index row and its fixture
-and inventory entry, the tree-sitter grammar production, playground and
-site copy, keyword lists, generated references and all explanatory
-comments that mention that spelling. State only that imports are the one
-module-binding form. The final changelog carries no entry for the removed
-form, and the final single-commit cleanup leaves no historical mention in
-the tracked tree.
-
-**Acceptance.** Every former declaration site compiles and runs through
-`import`/`import ... as`; `use` is accepted as a normal identifier and
-`use graphics.linalg.transform as xf;` is not a declaration; the syntax
-inventory, tree-sitter grammar and lockstep corpus, keyword and
-reserved-word tests, formatter, generated references, site pages and
-playground contain no module-binding `use` row, keyword, branch or
-comment; a repository census finds no reference to the former dotted
-binding in tracked source, comments, tests, specs or docs; the full suite
-and formatter-clean checks stay green.
-
 ### 141. Canonical bare constructors, style lint and migration
 
 **Why.** The checker already resolves bare `Some`, `None`, `Ok` and `Err`
@@ -869,62 +830,6 @@ every moved example appears in the example catalog and its project or
 example tests; no duplicated engine or orphan fixture remains; `git grep`
 for old demo paths in docs, manifests, tests and scripts is empty; the
 full fast suite stays green.
-
-### 145. Error guidance: typed library errors and plain application errors
-
-**Why.** `Result[T, E]` is already one generic enum and `?` already
-converts through `From` impls; the universal layer is not missing. The
-style guide's "one `<Thing>Err` per unit" rule is stricter than the
-language or other ecosystems require — Rust, OCaml and F# expose one
-generic Result and leave the error type to the API, while Rust's optional
-`Error` trait and application wrappers are ecosystem choices. Requiring
-a fresh enum and `From` ladder in every std unit and tutorial example
-makes ordinary application code look heavy and suggests
-`Result[T, string]` is second-class when it is the right shape for
-scripts, examples and small programs.
-
-**Change.** Keep `Result[T, E]`, `?`, `From` and main's error reporting
-unchanged; add no universal `Error` trait and no `std/error.Report`.
-Revise the style guide and reference: a reusable library's public API
-returns a nameable, matchable error type when callers need to
-distinguish failures; one package may share one error type across its
-units, and internal helpers reuse it rather than minting another.
-Applications, examples and scripts may return `Result[T, string]` or a
-small project enum; `From` bridges are written only where two distinct
-error types actually meet. Existing std and rho-libs typed errors stay
-as they are. In the same style-guide and reference pass, state the trait
-visibility law: a trait method has no `pub` modifier and shares the
-trait's visibility; trait impl methods take no `pub`; only inherent impl
-methods spell `pub` for exported access. Replace the parser's generic
-expected-`fn` complaint for `pub fn` inside a trait with the pointed
-visibility diagnostic and LSP quick fix described in the acceptance.
-Rewrite the error lessons and README examples around this
-two-tier guidance: the first file-reading example and JSON example use
-plain application errors with `?`, while a library example shows a
-smart-error matched in a call; delete any claim that every unit must
-own a `*Err` declaration or that string errors are forbidden outside
-std. State the bare built-in constructor shorthand rule in the same
-documentation pass.
-
-**Acceptance.** The style guide carries the two-tier rule and no longer
-demands a new error type per unit; no universal Error type, trait or
-module is added; all existing typed error APIs and their tests remain
-green; README, guide and cookbook examples show both a matched library
-error and a plain `Result[_, string]` application path, every fence
-compiles and runs, and a guide reader can write a file-reading command
-with one `?` and no hand-written error enum. The style guide and
-reference also state that a trait method has no `pub` modifier: `pub`
-belongs on the trait declaration and makes its methods part of that
-trait's public surface, trait impl methods take no `pub`, and only
-inherent impl methods spell `pub` for exported access; the built-in
-operator traits such as `Eq` are public traits whose `eq` method is
-public through the trait, and examples/tests pin both accepted and
-refused spellings. Writing `pub` before a trait method is refused by a
-diagnostic that says methods inherit the trait's visibility and names the
-fix (delete `pub`, and put `pub` on the trait declaration if the trait
-is meant to be public); the LSP publishes that diagnostic and offers a
-quick fix removing the modifier, while `pub` on the trait declaration,
-inherent impl methods and `ext` methods keeps its present meaning.
 
 ### 146. Public documentation rewrite and terminology cleanup
 
