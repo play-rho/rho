@@ -1167,6 +1167,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (const helper of fixDefs) {
     for (const dep of helper.calls) called.add(dep);
   }
+  // A group-family member the width suffix spells as v128 puts 0xFD-prefixed
+  // ops in a runtime body — the feature mark the signatures-and-bodies walk
+  // below cannot see (it reads user functions and type signatures only).
+  const helpersV128 =
+    groupDefs.some((h) => h.params.includes(ValType.V128) || h.results.includes(ValType.V128)) ||
+    fixDefs.some((h) => h.params.includes(ValType.V128) || h.results.includes(ValType.V128));
   // The optional-extern lookup's inclusion edges, before the fixed graph closes.
   if (called.has(OPTIONAL_EXTERN_HELPER)) {
     called.add("rho_str_eq_borrow");
@@ -1984,13 +1990,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const stackEmitGlobalTypes = stackEmit.on
     ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32]
     : [ValType.I32, ValType.I32, ValType.I32];
-  // The module's v128 usage, from the two places it can appear: a type
-  // signature (a v128 parameter or result) and the kept function bodies
-  // (v128 local slots and 0xFD-prefixed opcodes — FuncEmitter records both).
-  // The runtime helpers are scalar, so the kept user functions and the
-  // signatures are the whole truth; a dead SIMD function the tree-shaking
-  // dropped records nothing.
-  let usedV128 = types.sigs.some((s) => s.params.includes(ValType.V128) || s.results.includes(ValType.V128));
+  // The module's v128 usage, from the three places it can appear: a type
+  // signature (a v128 parameter or result), the kept function bodies
+  // (v128 local slots and 0xFD-prefixed opcodes — FuncEmitter records both),
+  // and the included group-family runtime helpers whose member widths spell
+  // v128 (`helpersV128`, read off the helper names above). A dead SIMD
+  // function the tree-shaking dropped records nothing.
+  let usedV128 = helpersV128 || types.sigs.some((s) => s.params.includes(ValType.V128) || s.results.includes(ValType.V128));
   // The tail-call tier's mark: true once any kept function emitted a
   // return_call (the per-site detection the `rho_abi` section records —
   // features.ts's used-tier law).

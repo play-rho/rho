@@ -613,12 +613,16 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("keeps the V128 field refusal with its own code", () => {
-    const errs = errorsOf("value struct P { v: V128 }\nfn main() -> i32 { 0 }");
-    assert.ok(
-      errs.some((e) => e.code === "E0214" && e.message.includes("field 'v' of value struct 'P' cannot hold V128")),
-      JSON.stringify(errs),
+  it("carries a V128 field inline (the 16-byte slot), member reads and writes intact", async () => {
+    // The layout widening: the vector field rides the group as one 16-byte
+    // member at its natural alignment; the reads, the writes and the
+    // parameter ABI flatten it like any member.
+    const result = await run(
+      "value struct P { v: V128, tag: i64 }\nfn main() -> i32 { let a = (2.0f32).f32x4Splat(); let p = P { v: a, tag: 9 }; let mut q = p; q.v = (5.0f32).f32x4Splat(); print(q.v.f32x4ExtractLane(0)); print(p.tag + q.tag); return 0; }",
     );
+    assert.ok(result.stdout.includes("5.0"), result.stdout);
+    assert.ok(result.stdout.includes("18"), result.stdout);
+    assert.equal(result.liveObjects, 0);
   });
 
   it("refuses self-containment, direct and mutual, before layout", () => {

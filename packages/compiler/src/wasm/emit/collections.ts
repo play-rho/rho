@@ -1,6 +1,6 @@
 // The collection primitives: slot widths, the array/bytes bodies and array pop.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, SUB_V128_LOAD, SUB_V128_STORE, loadOp, storeOp } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
@@ -30,8 +30,8 @@ import { rt } from "./state.js";
  */
 export interface SlotWidth {
   /** Byte width of one slot. */
-  size: 1 | 2 | 4 | 8;
-  /** The slot's Wasm value type ("i32" for word, byte and half slots, "i64"/"f64" for wide ones). */
+  size: 1 | 2 | 4 | 8 | 16;
+  /** The slot's Wasm value type ("i32" for word, byte and half slots, "i64"/"f64" for wide ones, "v128" for a vector slot). */
   wasm: WasmVal;
   /** True for the byte-packed slot: loads/stores use the 8-bit forms. */
   byte?: boolean;
@@ -51,6 +51,14 @@ export const WIDE_SLOT: SlotWidth = { size: 8, wasm: "i64" };
 export const F64_SLOT: SlotWidth = { size: 8, wasm: "f64" };
 /** Group members keep their real f32 width (loads/stores and the ABI). */
 export const F32_SLOT: SlotWidth = { size: 4, wasm: "f32" };
+/**
+ * A SIMD vector member's slot: the whole 16-byte vector, v128.load/store
+ * (0xFD 0/11) at the natural-width alignment hint. The memarg alignment is
+ * an optimization HINT — an address that is only 8-aligned (the class
+ * allocator's floor) stays well-defined — so the hint never turns a
+ * placement into a trap.
+ */
+export const V128_SLOT: SlotWidth = { size: 16, wasm: "v128" };
 /** Array[byte] storage: one byte per element (the Bytes layout), byte loads/stores. */
 export const BYTE_SLOT: SlotWidth = { size: 1, wasm: "i32", byte: true };
 /** A packed struct's 2-byte member (u16/i16): one half word, 16-bit loads/stores. */
@@ -58,6 +66,10 @@ export const HALF_SLOT: SlotWidth = { size: 2, wasm: "i32", half: true };
 
 /** Load one slot value; the slot address is already on the stack. */
 export function emitSlotLoad(w: ByteWriter, slot: SlotWidth, offset = 0): void {
+  if (slot.wasm === "v128") {
+    w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(4).u32(offset >>> 0);
+    return;
+  }
   if (slot.byte === true) {
     w.byte(slot.signed === true ? OP_I32_LOAD8_S : OP_I32_LOAD8_U).u32(0).u32(offset >>> 0);
     return;
@@ -72,6 +84,10 @@ export function emitSlotLoad(w: ByteWriter, slot: SlotWidth, offset = 0): void {
 
 /** Store one slot value; address and value are already on the stack. */
 export function emitSlotStore(w: ByteWriter, slot: SlotWidth, offset = 0): void {
+  if (slot.wasm === "v128") {
+    w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(4).u32(offset >>> 0);
+    return;
+  }
   if (slot.byte === true) {
     // The store keeps only the value's low byte — the same eight bits the
     // byte masking law produces, so the stored element is the byte value.
@@ -145,6 +161,11 @@ export function emitPackedLoadInto(w: ByteWriter, pushAddr: () => void, slot: Sl
     emitSlotLoad(w, slot, base);
     return;
   }
+  // A vector member has no byte-assembly: the layouts place v128 members at
+  // 16-byte-aligned offsets with 16-byte-aligned strides, so the direct
+  // form is the only form. Reaching this guard means a layout broke the
+  // placement law.
+  if (slot.wasm === "v128") throw new Error("internal: a v128 member needs a 16-byte-aligned placement");
   const intWasm: "i32" | "i64" = slot.wasm === "i64" || slot.wasm === "f64" ? "i64" : "i32";
   if (intWasm === "i64") {
     // Low half: bytes 0..3 as one i32, zero-extended to i64. High half:
@@ -200,6 +221,8 @@ export function emitPackedStoreFrom(w: ByteWriter, pushAddr: () => void, pushVal
     emitSlotStore(w, slot, base);
     return;
   }
+  // The load side's guard: a v128 member never byte-assembles.
+  if (slot.wasm === "v128") throw new Error("internal: a v128 member needs a 16-byte-aligned placement");
   const intWasm: "i32" | "i64" = slot.wasm === "i64" || slot.wasm === "f64" ? "i64" : "i32";
   const count = intWasm === "i64" ? 8 : slot.size;
   for (let k = 0; k < count; k++) {

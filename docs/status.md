@@ -1172,7 +1172,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `simd/v128-loop-leak-free`
 - `simd/extern-v128-reject`
-- `simd/struct-field-reject`
+- `simd/struct-field-carried`
+- `simd/map-value-reject`
 - `simd/window-trap-record`
 - `simd/store-window-trap-record`
 - `simd/window-negative-trap`
