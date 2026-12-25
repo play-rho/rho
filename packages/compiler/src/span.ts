@@ -230,23 +230,46 @@ function identifierDistance(a: string, b: string): number {
  * must not read as `main`), never a distance as large as the written name is
  * long, and the winner must be unique — a tie says the evidence cannot pick,
  * so nothing fires and a typo never earns a false hint.
+ *
+ * The candidate sets are walked in argument order, exactly as if the caller
+ * had concatenated them into one list — duplicates across sets keep counting
+ * as ties — so the hot error paths can hand the name tables' iterables
+ * directly instead of materializing a fresh array per miss site.
+ *
+ * The scan prefilters losslessly by length: the edit distance is never
+ * smaller than the length difference, so a candidate whose length differs
+ * from the written name by more than the best distance so far can neither
+ * win nor tie, and it skips the DP walk entirely. The window starts at the
+ * acceptance law's own ceiling (one edit for a short name, two edits — and
+ * never more than the name has letters — otherwise) and tightens as better
+ * candidates arrive. Answers are unchanged: every skipped candidate's
+ * distance provably exceeds the current best, so it could neither beat nor
+ * tie it, and the window only ever shrinks.
  */
-export function closestName(name: string, candidates: Iterable<string>): string | undefined {
+export function closestName(name: string, ...candidateSets: Iterable<string>[]): string | undefined {
   let best: string | undefined;
   let bestDistance = Infinity;
   let ties = 0;
-  for (const candidate of candidates) {
-    if (candidate === name) continue;
-    const distance = identifierDistance(name, candidate);
-    if (distance > 2) continue;
-    if (distance >= name.length) continue;
-    if (distance > 1 && name.length < 6) continue;
-    if (distance < bestDistance) {
-      best = candidate;
-      bestDistance = distance;
-      ties = 1;
-    } else if (distance === bestDistance) {
-      ties++;
+  let window = name.length < 6 ? 1 : Math.min(2, name.length - 1);
+  for (const candidates of candidateSets) {
+    for (const candidate of candidates) {
+      if (candidate === name) continue;
+      if (Math.abs(name.length - candidate.length) > window) continue;
+      const distance = identifierDistance(name, candidate);
+      if (distance > 2) continue;
+      if (distance >= name.length) continue;
+      if (distance > 1 && name.length < 6) continue;
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+        // The best distance is also the window: a later candidate with a
+        // larger length difference cannot reach it (distance >= length
+        // difference), so it cannot win or tie.
+        window = distance;
+        ties = 1;
+      } else if (distance === bestDistance) {
+        ties++;
+      }
     }
   }
   return ties === 1 ? best : undefined;

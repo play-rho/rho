@@ -4,7 +4,7 @@ import {
   ConstArgTypeExpr,
   IndexExpr,
   TypeExpr, CallExpr, Expr, FieldExpr, IdentExpr, PathExpr } from "../ast.js";
-import { mergeSpans, closestName } from "../span.js";
+import { mergeSpans, closestName, MAX_DIAGNOSTICS } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -308,14 +308,17 @@ return class extends Base {
           // A typo one edit from a callable name earns the did-you-mean
           // clause: the overload sets and generic functions are callable
           // spellings too, and a constant is named so the retry can meet the
-          // constants-are-not-callable voice one step later.
-          const candidates = [
-            ...this.functions.keys(),
-            ...this.genericFns.keys(),
-            ...this.overloadSets.keys(),
-            ...this.consts.keys(),
-          ];
-          const suggestion = closestName(name, candidates);
+          // constants-are-not-callable voice one step later. The name tables'
+          // iterables go in directly (the same order a concatenated list had,
+          // duplicates included) — no fresh ~N-element array per miss site.
+          // Budget gate: a tape already at the cap drops whatever this site
+          // raises, so the walk over every callable spelling is pure waste
+          // there. `error` applies the same condition at raise time and
+          // nothing between here and the raise moves the tape.
+          const suggestion =
+            this.diagnostics.length >= MAX_DIAGNOSTICS
+              ? undefined
+              : closestName(name, this.functions.keys(), this.genericFns.keys(), this.overloadSets.keys(), this.consts.keys());
           // A link dependency's generic item called through an unlisted
           // spelling (the door surface offers only the listed
           // instantiations, under their `__`-mangled names): E0239 names the
