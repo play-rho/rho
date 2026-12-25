@@ -92,10 +92,10 @@ fn simdEx53() -> i32 {
   let n = xs.len();
   let mut p = 0;
   while p < n {
-    xs.storeF32x4(p, xs.loadF32x4(p).f32x4Mul(scale));
+    xs.storeF32x4(p, xs.loadF32x4(p).bits().f32x4Mul(scale).asF32x4());
     p += 4;
   }
-  let last = xs.loadF32x4(4).f32x4ExtractLane(3);
+  let last = xs.loadF32x4(4).bits().f32x4ExtractLane(3);
   let mut total: i32 = 0;
   for x in xs {
     total += x as i32;
