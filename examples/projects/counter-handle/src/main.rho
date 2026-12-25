@@ -13,6 +13,10 @@
 //
 // A method that writes (`tick`, `reset`) takes `mut self`; the write lands
 // in the live object the host holds, so the reads after it see it.
+
+/// The counter the host holds as a live object: the class's instances
+/// cross by handle, tick and reset in place, and dispose releases them
+/// once.
 #[export(handle)]
 pub struct Counter {
   count: i32,

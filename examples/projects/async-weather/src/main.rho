@@ -10,6 +10,8 @@
 // own answer) spelled twice — awaited, and hand-written callbacks — with
 // the equality pinned. src/main.test.rho holds the same table and
 // advisory answers in rho.
+/// One forecast row the host awaits by value: the day's high, its low,
+/// and the sky it walks.
 pub struct Day {
   high: i32,
   low: i32,
@@ -54,11 +56,16 @@ fn advisory(high: i32) -> string {
 
 // The exports: the only marked surface, so the glue's rows spell
 // `Promise<Day[]>` and `Promise<string>` — the host awaits these.
+
+/// The awaited export: the forecast table, one Day per requested day in
+/// day order.
 #[export(worker)]
 pub fn forecastTable(days: i32) -> Array[Day] {
   forecast(days)
 }
 
+/// The awaited export: the advisory one high temperature earns — coat,
+/// shade, or none.
 #[export(worker)]
 pub fn advisoryFor(high: i32) -> string {
   advisory(high)

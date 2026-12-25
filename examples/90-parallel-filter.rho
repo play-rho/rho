@@ -103,7 +103,7 @@ fn blurSerial(frame: Array[i32]) -> (Array[i32], i64) {
     while x < W {
       let v = blurAt(frame, x, y);
       out.push(v);
-      total += v as i64;
+      total += v;
       x += 1;
     }
     y += 1;
@@ -179,6 +179,9 @@ fn run() -> i32 {
   0
 }
 
+/// The pool's worker arm: claim the next strip until none is left, filter
+/// its rows into the output plane, and store the strip's exact sum into
+/// its own cell.
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
   let db = parallel.dataBase();

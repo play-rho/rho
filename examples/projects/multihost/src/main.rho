@@ -10,40 +10,51 @@
 
 import "std/memory";
 
+/// The record crossing: two f64 fields, lifted onto the WIT world by value.
 pub struct Vec2 {
   x: f64,
   y: f64,
 }
 
+/// The variant crossing: a bare Dot or a Named string.
 pub enum Shape {
   Dot,
   Named(string),
 }
 
+/// The i32 scalar crossing: one addition, answered by value on every face.
 pub fn add(a: i32, b: i32) -> i32 {
   a + b
 }
 
+/// The bool crossing: both arguments, conjunct.
 pub fn both(a: bool, b: bool) -> bool {
   a && b
 }
 
+/// The i64 scalar crossing: one multiplication, the wide scalar answered
+/// by value.
 pub fn widen(v: i64) -> i64 {
   v * 3
 }
 
+/// The f64 scalar crossing: one multiplication, the float answered by value.
 pub fn shrink(v: f64) -> f64 {
   v * 3.0
 }
 
+/// The string crossing: the greeting one name builds.
 pub fn greet(name: string) -> string {
   "hello, " + name
 }
 
+/// The record-argument crossing: one dot product over the two Vec2s,
+/// answered f64.
 pub fn dot(a: Vec2, b: Vec2) -> f64 {
   a.x * b.x + a.y * b.y
 }
 
+/// The variant-argument crossing: the name a Shape spells, answered string.
 pub fn label(s: Shape) -> string {
   match s {
     Shape.Dot => "dot",
@@ -51,6 +62,7 @@ pub fn label(s: Shape) -> string {
   }
 }
 
+/// The option crossing: Some for a positive input, None otherwise.
 pub fn maybe(v: i32) -> Option[string] {
   if v > 0 {
     Option.Some("positive")
@@ -59,6 +71,7 @@ pub fn maybe(v: i32) -> Option[string] {
   }
 }
 
+/// The result crossing: the quotient, or the division-by-zero Err.
 pub fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
     Result.Err("division by zero")
@@ -67,6 +80,7 @@ pub fn divide(a: i32, b: i32) -> Result[i32, string] {
   }
 }
 
+/// The tuple crossing: the two inputs in ascending order.
 pub fn minmax(a: i32, b: i32) -> (i32, i32) {
   if a < b {
     (a, b)
@@ -75,9 +89,9 @@ pub fn minmax(a: i32, b: i32) -> (i32, i32) {
   }
 }
 
-// The leak probe every host leg reads: the allocator's live-object count
-// through the component surface itself, so a host without a module-level
-// probe (wasmtime among them) still answers it after every call.
+/// The leak probe every host leg reads: the allocator's live-object count
+/// through the component surface itself, so a host without a module-level
+/// probe (wasmtime among them) still answers it after every call.
 pub fn liveCount() -> i32 {
   memory.liveObjects()
 }

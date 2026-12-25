@@ -13,17 +13,14 @@ import "std/sort";
 import "std/test";
 import "std/text";
 
-// --- 04-collections.rho: map lookups through match ---
+// --- 04-collections.rho: map lookups through unwrapOr ---
 
 fn collectionsEx04() -> i32 {
   let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
   let names: Array[string] = ["rho", "wasm"];
   let mut total = 0;
   for name in names {
-    let score = match scores.get(name) {
-      Some(value) => value,
-      None => 0,
-    };
+    let score = scores.get(name).unwrapOr(0);
     total += score;
   }
   total

@@ -249,20 +249,16 @@ fn tomlConfigEx93() -> (i32, string) {
   let mut zoneCount = 0;
   if let Option.Some(zones) = toml.asArray(toml.getOr(doc, "zones", toml.TomlValue.Null)) {
     zoneCount = zones.len();
-    let mut z = 0;
-    while z < zones.len() {
+    for z in 0..zones.len() {
       if z > 0 {
         names += ", ";
       }
       names += toml.asText(toml.getOr(zones[z], "name", toml.TomlValue.Null)).unwrapOr("?");
       if let Option.Some(vs) = toml.asArray(toml.getOr(zones[z], "valves", toml.TomlValue.Null)) {
-        let mut v = 0;
-        while v < vs.len() {
+        for v in 0..vs.len() {
           valveSum += toml.asInt(vs[v]).unwrapOr(0i64);
-          v += 1;
         }
       }
-      z += 1;
     }
   }
   out += "\nzones ${names} hold ${valveSum} valves in all";

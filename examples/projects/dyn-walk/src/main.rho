@@ -31,6 +31,9 @@
 // conversion carries. Nothing the walk holds stays live past the call:
 // the bridge's shells release at each binding's scope end, so the driver
 // ends with the live count at zero.
+/// The browser arm: the gross over the catalog the caller hands over —
+/// every item's price-times-qty folded, a wrong leaf refused with the
+/// sentinel the driver asserts never fires.
 #[cfg(target(browser))]
 pub fn grossTotal(catalog: dynamic) -> i32 {
   let mut total = 0;
@@ -50,11 +53,15 @@ pub fn grossTotal(catalog: dynamic) -> i32 {
   total
 }
 
+/// The plain wasm arm: the same gross over the module's own replica of
+/// the catalog, by the same arithmetic.
 #[cfg(target(wasm))]
 pub fn grossTotal() -> i32 {
   replicaGross(replicaCatalog())
 }
 
+/// The browser arm: the gross discounted through the host object's round
+/// method and carried back as i32.
 #[cfg(target(browser))]
 pub fn netTotal(catalog: dynamic) -> i32 {
   let gross = grossTotal(catalog);
@@ -69,11 +76,15 @@ pub fn netTotal(catalog: dynamic) -> i32 {
   }
 }
 
+/// The plain wasm arm: the same discount over the replica's gross,
+/// rounded nearest.
 #[cfg(target(wasm))]
 pub fn netTotal() -> i32 {
   (replicaGross(replicaCatalog()) as f64 * 0.9).nearest() as i32
 }
 
+/// The browser arm: the store's name read through the doors, tagged by
+/// the host object's method.
 #[cfg(target(browser))]
 pub fn storeLabel(catalog: dynamic) -> string {
   let store = match catalog.get("store") as? string {
@@ -86,11 +97,15 @@ pub fn storeLabel(catalog: dynamic) -> string {
   }
 }
 
+/// The plain wasm arm: the replica's store name — the same answer the
+/// recorded catalog serves the browser build.
 #[cfg(target(wasm))]
 pub fn storeLabel() -> string {
   "harbor-goods"
 }
 
+/// The browser arm: a wrong-type leaf read on purpose — the Err arm's
+/// message IS the answer, the refusal carried out as a string.
 #[cfg(target(browser))]
 pub fn leafRefusal(catalog: dynamic) -> string {
   match catalog.get("store") as? i32 {
@@ -99,8 +114,8 @@ pub fn leafRefusal(catalog: dynamic) -> string {
   }
 }
 
-// The refusal is a boundary fact: the plain wasm build has no boundary to
-// refuse, and its arm says so instead of inventing the phrase.
+/// The refusal is a boundary fact: the plain wasm build has no boundary
+/// to refuse, and its arm says so instead of inventing the phrase.
 #[cfg(target(wasm))]
 pub fn leafRefusal() -> string {
   "no boundary to refuse"

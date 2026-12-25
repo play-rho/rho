@@ -29,7 +29,7 @@ struct Frame {
 fn frameLine(mut buf: Bytes, at: i32) -> i32 {
   let f = Frame.view(buf, at);
   println("frame ${f.tag}: gain ${f.gain}, stamp ${f.stamp}");
-  f.gain as i32
+  f.gain
 }
 
 // One write through a view: the store lands in the bytes, and a copy
@@ -38,7 +38,7 @@ fn bumpGain(mut buf: Bytes, at: i32, gain: u16) -> i32 {
   let mut f = Frame.view(buf, at);
   f.gain = gain;
   let alias = f;
-  alias.gain as i32
+  alias.gain
 }
 
 fn main() -> i32 {

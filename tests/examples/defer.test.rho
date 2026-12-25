@@ -65,10 +65,7 @@ fn cleanupEx88() -> i64 {
   let ok = wrapEx88(audit);
 
   let value = fn(r: Result[i64, string]) -> i64 {
-    match r {
-      Ok(v) => v,
-      Err(_) => -1,
-    }
+    r.unwrapOr(-1)
   };
   let a = value(moved);
   let d = value(declined);

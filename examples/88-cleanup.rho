@@ -78,10 +78,7 @@ fn main() -> i64 {
   }
 
   let value = fn(r: Result[i64, string]) -> i64 {
-    match r {
-      Ok(v) => v,
-      Err(_) => -1,
-    }
+    r.unwrapOr(-1)
   };
 
   // The three answers, and the two laws the cleanup demonstrates: the

@@ -30,7 +30,7 @@ const QUIET: i32 = 7;
 fn sectorSum(win: Slice[byte]) -> i32 {
   let mut sum = 0;
   for b in win {
-    sum += b as i32;
+    sum += b;
   }
   sum
 }
@@ -100,7 +100,7 @@ fn main() -> i32 {
     if sums.get(k) > LIMIT {
       let mut p = k * SECTOR;
       while p < (k + 1) * SECTOR {
-        check += buf[p] as i32 - QUIET;
+        check += buf[p] - QUIET;
         p += 1;
       }
     }
@@ -112,7 +112,7 @@ fn main() -> i32 {
     let grown = buf[0..buf.len()];
     let mut p = N - 4;
     while p < grown.len() {
-      tailSum += grown[p] as i32;
+      tailSum += grown[p];
       p += 1;
     }
   }

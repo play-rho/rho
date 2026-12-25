@@ -2125,6 +2125,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `bitLen`'s bit counts) — every internal caller (fmt, parse,
   json's bignum) divides by nonzero magnitudes, so no existing printed
   line moves.
+- **The examples tree lints clean: 47 findings cured at the source** —
+  `rho lint examples` exits 0 again, zero findings over its 132 files
+  (it stood at 47 across 18: 30 W0207 missing-doc, 10 W0211
+  redundant-widening-cast, 4 W0212 manual-unwrap-or, 3 W0209
+  manual-index-loop). Every pub item the examples ship now carries its
+  `///` paragraph — the threads tier's three `workerMain` arms, the
+  host-face projects' whole pub surface, dyn-walk's four dual-target
+  export pairs; the two-arm unwrap matches spell `unwrapOr`
+  (04-collections' Map lookups, 88-cleanup's result fold,
+  parse-results' digit read in the entry and its suite); the
+  redundant widening casts and the one identity cast are gone
+  (12-casts-and-bytes teaches the widening law the language's own
+  way, `5i32 == 5i64`, the value kept where it flows); and the manual
+  index loops pace with `for i in 0..xs.len()` (93-toml-config's
+  zones and valves, 95-device-session's chunk cuts). Every example's
+  printed lines are unchanged — `rho test tests/examples` passes
+  byte-identical — and the pins' replications follow the cured
+  spellings. Examples carry no lint-keeps.toml and none was added:
+  every cure is in the source.
 
 - **One stale call site in the std-docs numeric suite returns to the
   printer's form** — the dogimpl migration's call-site rewrite left

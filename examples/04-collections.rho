@@ -5,13 +5,11 @@ fn main() -> i32 {
 
   let names: Array[string] = ["rho", "wasm"];
 
-  // `for` walks the Array; `match` unwraps the Option a Map lookup returns.
+  // `for` walks the Array; `unwrapOr` answers the default when a Map
+  // lookup misses.
   let mut total = 0;
   for name in names {
-    let score = match scores.get(name) {
-      Some(value) => value,
-      None => 0,
-    };
+    let score = scores.get(name).unwrapOr(0);
     total += score;
   }
   total
