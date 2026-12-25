@@ -98,7 +98,7 @@
     "old": "E0008",
     "new": "E0008",
     "family": "report limit",
-    "phase": "all phases",
+    "phase": "lexer",
     "note": "kept: the lexer block keeps its slots; E0008 stays in place and phase-wide (the apply pass relabels the block note)"
   },
   "E0009": {
