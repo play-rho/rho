@@ -48,6 +48,8 @@ export const CHEATSHEET_COPY: Copy = {
     "cheat.patterns.variant": "an enum variant, its payload a nested pattern",
     "cheat.patterns.struct": "a struct pattern binds by name; .. covers the rest",
     "cheat.patterns.tuple": "a tuple pattern matches element-wise",
+    "cheat.patterns.at": "an at-binding binds the whole value while the sub-pattern checks it",
+    "cheat.patterns.slice": "a slice pattern matches an array's prefix; the rest binds as a view",
     "cheat.patterns.guard": "a guard falls through to the next arm when false",
     "cheat.patterns.wildcard": "the wildcard covers everything left",
 
@@ -140,6 +142,8 @@ export const CHEATSHEET_COPY: Copy = {
     "cheat.patterns.variant": "枚举变体，载荷可以是嵌套的模式",
     "cheat.patterns.struct": "结构体模式按名绑定；.. 盖住其余",
     "cheat.patterns.tuple": "元组模式逐元素匹配",
+    "cheat.patterns.at": "@ 绑定在子模式检查值的同时把整个值绑定下来",
+    "cheat.patterns.slice": "切片模式匹配数组的前缀；剩余部分绑成一个视图",
     "cheat.patterns.guard": "守卫为假时落到下一个臂",
     "cheat.patterns.wildcard": "通配符盖住剩下的一切",
 

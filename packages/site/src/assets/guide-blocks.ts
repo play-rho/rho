@@ -196,6 +196,81 @@ fn main() -> i32 {
           { kind: "rho", card: { shape: "example", file: "match-guards.rho" } },
           { kind: "rho", card: { shape: "example", file: "struct-patterns.rho" } },
           { kind: "rho", card: { shape: "example", file: "patterns-strings.rho" } },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "at-bindings.rho",
+              printed: "mild: 21, raw: 31\npick 10 -> 20, pick 12 -> 12\n",
+              source: `// An at-binding \`name @ subpattern\` binds the whole value while the
+// sub-pattern checks it: outside the sub-pattern the arm does not fire,
+// and the next arm takes the value with its own plain binding.
+enum Reading {
+  Cels(i32),
+  Skip,
+}
+
+fn label(r: Reading) -> string {
+  match r {
+    Reading.Cels(t @ 15..=25) => "mild: \${t}",
+    Reading.Cels(t) => "raw: \${t}",
+    Reading.Skip => "skipped",
+  }
+}
+
+// The name the at-binding binds rides or-alternatives too: the arms
+// share one binding, and each alternative checks its own shape.
+fn pick(r: Reading) -> i32 {
+  match r {
+    Reading.Cels(t @ 10) | Reading.Cels(t @ 30) => t * 2,
+    Reading.Cels(t) => t,
+    Reading.Skip => 0,
+  }
+}
+
+fn main() {
+  println("\${label(Reading.Cels(21))}, \${label(Reading.Cels(31))}");
+  println("pick 10 -> \${pick(Reading.Cels(10))}, pick 12 -> \${pick(Reading.Cels(12))}");
+}`,
+            },
+          },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "slice-patterns.rho",
+              printed:
+                "empty\none: 7\npair: 3 4\nhead 3 plus 3: 4 ..\nleading 21, 3 behind\n",
+              source: `// A slice pattern takes an array apart by shape: fixed pieces first,
+// then \`..rest\` binding what remains as a view. The length is checked at
+// run time — a wrong length falls through to the next arm, never traps.
+fn describe(xs: Array[i32]) -> string {
+  match xs {
+    [] => "empty",
+    [only] => "one: \${only}",
+    [a, b] => "pair: \${a} \${b}",
+    [first, ..rest] => "head \${first} plus \${rest.len()}: \${rest[0]} ..",
+    _ => "unreachable: the four shapes above cover every length",
+  }
+}
+
+fn main() {
+  println(describe([]));
+  println(describe([7]));
+  println(describe([3, 4]));
+  println(describe([3, 4, 5, 6]));
+
+  // The pieces are patterns, not just names: an at-binding rides a
+  // slice piece the same way it rides an enum payload.
+  let scored = match [21, 5, 9, 40] {
+    [top @ 15..=25, ..rest] => "leading \${top}, \${rest.len()} behind",
+    [..all] => "open field of \${all.len()}",
+    _ => "no",
+  };
+  println(scored);
+}`,
+            },
+          },
         ],
       },
     ],
