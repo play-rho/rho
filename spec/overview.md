@@ -72,11 +72,17 @@ editors complete (`spec/reference/builtins.md`), the diagnostics registry behind
 - `spec/reference/` — the language's rules, one page per area: `syntax.md` (generated from the
   syntax index's inventory: every construct and the program that pins it), `types.md`,
   `statements.md`, `generics.md`, `modules.md`, `builtins.md` (generated from
-  `rho doc --builtins`'s machinery), `formatting.md`.
+  `rho doc --builtins`'s machinery), `formatting.md`, `async.md` (the asynchronous calls:
+  the callback form and `async fn` + `await` under one delivery law), `atomics.md` (the
+  threads tier's shared region and its atomic orderings), `realtime.md` (the
+  `#[real_time]` allocation-free contract), `stdlib.md` (the behavioral notes the std doc
+  comments link to).
 - `spec/internals/` — the contributor-facing law: `memory.md` (the memory model),
   `pipeline.md` (the compiler pipeline and the emitter analyses), `diagnostics.md` (the code
   registry and its allocation policy), `abi.md` (the module boundary: exports, imports,
-  WASI), `primitives.md` (the runtime primitives' table), `security-review.md` (the
+  WASI), `primitives.md` (the runtime primitives' table), `core-builtins.md` (the builtin
+  method surface the compiler emits calls to, and its move into rho source),
+  `security-review.md` (the
   boundary's standing review: what the host trusts, the hostile-module probes, the fixed
   holes and the accepted risks).
 - `spec/style.md` — the style guide the formatter and the lints enforce.
