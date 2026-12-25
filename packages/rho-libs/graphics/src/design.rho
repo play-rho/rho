@@ -740,12 +740,7 @@ pub fn gradLinear(
   p1y: f64,
   stops: Array[GradStop],
 ) -> Result[Shader, DesignErr] {
-  match checkStops(stops) {
-    Err(e) => {
-      return Err(e);
-    },
-    Ok(_) => {},
-  }
+  checkStops(stops)?;
   if !math.isFin(p0x) || !math.isFin(p0y) || !math.isFin(p1x) || !math.isFin(p1y) {
     return Err(DesignErr.BadArgs("the gradient axis carries a non-finite coordinate"));
   }
@@ -768,12 +763,7 @@ pub fn gradLinear(
 /// must be positive and finite, the center finite, the stops a valid
 /// ascending list — every refusal a positioned BadArgs.
 pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Shader, DesignErr] {
-  match checkStops(stops) {
-    Err(e) => {
-      return Err(e);
-    },
-    Ok(_) => {},
-  }
+  checkStops(stops)?;
   if !math.isFin(cx) || !math.isFin(cy) || !math.isFin(r) {
     return Err(DesignErr.BadArgs("the gradient carries a non-finite coordinate"));
   }
@@ -1206,14 +1196,7 @@ pub fn textOnto(
     if prev >= 0 {
       penX += face.kern(prev, cp) * scale;
     }
-    match glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c) {
-      Err(e) => {
-        return Err(e);
-      },
-      Ok(p) => {
-        painted += p;
-      },
-    }
+    painted += glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c)?;
     penX += face.advance(cp) * scale;
     prev = cp;
     i += 1;

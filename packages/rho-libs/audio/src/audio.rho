@@ -1082,10 +1082,7 @@ fn triFromSquare(hz: f32, seconds: f32, rate: i32, sq: Array[f32]) -> Array[f32]
 /// and the first partial period's walk is the pinned exact function of
 /// the arguments). Same argument law as the naive `triangle`.
 pub fn triangleBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
-  let sq = match squareBandLimited(hz, seconds, rate) {
-    Err(e) => return Err(e),
-    Ok(c) => c,
-  };
+  let sq = squareBandLimited(hz, seconds, rate)?;
   Ok(Clip { samples: triFromSquare(hz, seconds, rate, sq.samples), rate, channels: 1 })
 }
 
