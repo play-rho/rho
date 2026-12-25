@@ -42,6 +42,11 @@ const BARE_KEY = /[A-Za-z0-9_-]/;
 
 /** Parse one whole TOML document. Never throws; errors carry a position. */
 export function parseToml(text: string): TomlResult {
+  // A UTF-8 BOM (U+FEFF) at the very start of the file is an encoding mark,
+  // not content: editors add it silently, so it is skipped instead of
+  // rejected — the same law the compiler's lexer keeps for .rho sources.
+  // Anywhere else it stays an ordinary unexpected character.
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const root: TomlTable = {};
   const definedTables = new Set<string>([""]);
   /** The table the next key/value pair lands in; a path of bare keys. */

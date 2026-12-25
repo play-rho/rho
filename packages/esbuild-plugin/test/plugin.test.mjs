@@ -22,6 +22,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import esbuild from "esbuild";
+import { check } from "@play-rho/compiler";
+import { rhoDiagnosticsMessage } from "@play-rho/cli/embed";
 import { rhoEsbuildPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
@@ -95,6 +97,18 @@ describe("@play-rho/esbuild-plugin", () => {
           // The diagnostic names the file, the line:col and the caret line.
           assert.match(text, /bad\.rho:6:3: error\[E0200\]: undefined variable 'nope'/);
           assert.match(text, /6 \|   nope\n/);
+          // And it is the compiler's diagnostic VERBATIM: byte-for-byte the
+          // shared formatter's answer (the same string `rho check` and the
+          // other bundler plugins print) — no plugin-added prefix, no
+          // rewriting, no lost caret line.
+          const badPath = join(BROKEN_FIXTURE, "bad.rho");
+          const badSource = readFileSync(badPath, "utf8");
+          const checked = check(badSource, { path: badPath });
+          assert.deepEqual(
+            err.errors.map((e) => e.text),
+            [rhoDiagnosticsMessage(badPath, checked.diagnostics, [{ path: badPath, name: "bad", base: 0, source: badSource }])],
+            `the refusal text is the formatter's own, verbatim:\n${text}`,
+          );
           // The structured location rides the error: the .rho file, the
           // 1-based line and the 0-based column, the line's own text — an
           // editor's problem list points at the rho source.

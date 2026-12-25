@@ -3607,10 +3607,12 @@ function traceLine(
 /**
  * Call an instantiated module's `main()` and report what that did. A run that
  * cannot happen — there is no `main` to call — or cannot finish — the
- * allocator hit the memory limit, or a checked runtime failure (an
- * out-of-bounds access) filled the trap record and trapped — comes back as
- * `ok: false`; anything else, a wasm trap above all, is thrown, and the
- * callers differ on what that should do to the process. `printed` is read
+ * allocator hit the memory limit, a checked runtime failure (an
+ * out-of-bounds access) filled the trap record and trapped, or a host
+ * function the module called raised (an `--extern` shim's own throw, an
+ * answer whose shape the wasm boundary refuses) or refused — comes back as
+ * `ok: false`, and the callers render the failure their command's way.
+ * `printed` is read
  * through a getter AFTER `main()` returns (it records whether the module
  * wrote anything to fd 1 along the way, in which case its return value stays
  * quiet). `afterMain`, when given, runs over the instance after a finished
@@ -3641,9 +3643,11 @@ function callModuleMain(
     if (err instanceof RhoExit) {
       return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
     }
-    // A host-side refusal at the call (the process group's interrupt
-    // registration is the only one): the message names the surface and the
-    // alternative, no trap record was written, and the instance stays.
+    // A host-side refusal at the call: the process group's interrupt
+    // registration, and (the fall-through arm below) any host function the
+    // module called raising or answering off-shape. The message names the
+    // surface and the alternative, no trap record was written, and the
+    // instance stays.
     if (err instanceof RhoRefused) {
       return { ok: false, kind: "refused", reason: err.message, instance };
     }
@@ -3676,7 +3680,15 @@ function callModuleMain(
         return { ok: false, kind: "trap", reason: trapWhat(trap), trap, instance };
       }
     }
-    throw err;
+    // Any other error the call raised comes from a HOST function the module
+    // called — a `--extern` shim that threw, or an answer whose shape the
+    // wasm boundary refuses (an i64 door answered with a Number). It is a
+    // failure of the run the caller renders, never a crash of the CLI: the
+    // reason carries the error's own text, the shape every other failure
+    // kind reports under, and the process exits 1 instead of printing a
+    // raw engine stack.
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: "refused", reason: `a host function failed: ${message}`, instance };
   }
   if (timings !== undefined) timings.firstCallMs = performance.now() - callStart;
   if (afterMain !== undefined) afterMain(instance);
