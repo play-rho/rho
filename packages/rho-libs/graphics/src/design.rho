@@ -351,10 +351,10 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 ///   paintGreen(bottom.canvas);
 ///   let under = design.layerNew(2, 2);
 ///   match design.composite([under, bottom], 2, 2) {
-///     Result.Ok(surface) => {
+///     Ok(surface) => {
 ///       println("${surface.pixels[0]},${surface.pixels[1]},${surface.pixels[2]},${surface.pixels[3]}");
 ///     },
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println(design.errMsg(e));
 ///     },
 ///   }
@@ -511,10 +511,10 @@ fn bilinearCh(src: image.Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   }
 ///   let dst = image.rgbaNew(3, 2);
 ///   match design.drawImage(dst, src, geom.matIdentity()) {
-///     Result.Ok(n) => {
+///     Ok(n) => {
 ///       println("${n == 6 && dst.pixelsEqual( src)}");
 ///     },
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println(design.errMsg(e));
 ///     },
 ///   }

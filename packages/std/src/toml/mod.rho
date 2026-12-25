@@ -80,7 +80,7 @@
 ///     .unwrapOr("?");
 ///   println(name);
 ///   println(doc.formatDoc());
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -322,7 +322,7 @@ impl TomlValue {
   ///   let miss = doc.getPath("dependencies.ini");
   ///   println("${spec.isSome()}");
   ///   println("${miss.isNone()}");
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///
@@ -568,13 +568,13 @@ impl TomlValue {
   /// the failing member, position 0 — a tree carries no document offsets.
   pub fn decode[T: json.FromJson](self) -> Result[T, ParseErr] {
     match self.toTree() {
-      Result.Ok(tree) => {
+      Ok(tree) => {
         match T.fromJson(tree) {
-          Result.Ok(t) => Result.Ok(t),
-          Result.Err(e) => Result.Err(tomlErr(e.msg)),
+          Ok(t) => Ok(t),
+          Err(e) => Err(tomlErr(e.msg)),
         }
       },
-      Result.Err(e) => Result.Err(e),
+      Err(e) => Err(e),
     }
   }
 }
@@ -677,13 +677,13 @@ pub fn encode[T: json.ToJson](v: T) -> Result[TomlValue, ParseErr] {
 /// fn main() -> Result[i32, string] {
 ///   let text = "[deps]\nleft = { npm = \"^1.0\" }\n".intoBytes();
 ///   let doc: toml.TomlValue = toml.parse(text).mapErr(fn(e) => e.msg)?;
-///   if let Option.Some(t) = doc.getPath("deps.left") {
+///   if let Some(t) = doc.getPath("deps.left") {
 ///     match t.decode[Dep]() {
-///       Result.Ok(d) => println(d.npm),
-///       Result.Err(e) => println("err: ${e.msg}"),
+///       Ok(d) => println(d.npm),
+///       Err(e) => println("err: ${e.msg}"),
 ///     }
 ///   }
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///

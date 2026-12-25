@@ -193,14 +193,14 @@ impl Ray[T] {
       }
     }
     if !hit || !(tNear <= tFar) || tFar < 0.0 {
-      return Option.None;
+      return None;
     }
     let t = if tNear < 0.0 {
       0.0
     } else {
       tNear
     };
-    Option.Some(t)
+    Some(t)
   }
 
   /// The ray-sphere hit — the quadratic: `t = -b -/+ sqrt(disc)` over
@@ -239,18 +239,18 @@ impl Ray[T] {
     let c = oc.dot(oc) - s.radius * s.radius;
     let disc = b * b - c;
     if disc < 0.0 {
-      return Option.None;
+      return None;
     }
     let sq = disc.sqrt();
     let t0 = -b - sq;
     if t0 >= 0.0 {
-      return Option.Some(t0);
+      return Some(t0);
     }
     let t1 = -b + sq;
     if t1 >= 0.0 {
-      return Option.Some(t1);
+      return Some(t1);
     }
-    Option.None
+    None
   }
 }
 

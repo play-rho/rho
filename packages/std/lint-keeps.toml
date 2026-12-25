@@ -133,7 +133,7 @@ reason = "the body touches the sequence by name: the sort driver mutates the wal
 [keep.tests-utf8feed-chunks]
 code = "W0209"
 path = "tests/utf8feed_api.rho"
-line = 49
+line = 48
 reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"
 
 [keep.tests-audio-blocks-stream-same-walk]

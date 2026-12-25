@@ -110,16 +110,16 @@ impl Json {
   /// fn main() -> Result[i32, string] {
   ///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
   ///     .mapErr(fn(e) => e.msg)?;
-  ///   if let Option.Some(v) = doc.get("zone") {
-  ///     if let Option.Some(s) = v.asText() {
+  ///   if let Some(v) = doc.get("zone") {
+  ///     if let Some(s) = v.asText() {
   ///       println(s);
   ///     }
   ///   }
   ///   match doc.get("absent") {
-  ///     Option.Some(_) => println("some"),
-  ///     Option.None => println("none"),
+  ///     Some(_) => println("some"),
+  ///     None => println("none"),
   ///   }
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///
@@ -153,7 +153,7 @@ impl Json {
   ///   println("${doc.getOr("n", json.Json.Null).asInt().unwrapOr(0 - 1)}");
   ///   println("${doc.getOr("absent", json.Json.Null).asInt().unwrapOr(0 - 1)}");
   ///   println(doc.getOr("absent", json.Json.Str("dflt".intoBytes())).asText().unwrapOr("?"));
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///
@@ -183,7 +183,7 @@ impl Json {
   ///   println("${doc.atOr(1, json.Json.Null).asInt().unwrapOr(0 - 1)}");
   ///   println("${doc.atOr(9, json.Json.Null).asInt().unwrapOr(0 - 1)}");
   ///   println("${doc.atOr(0, json.Json.Null).asInt().isNone()}");
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///
@@ -222,16 +222,16 @@ impl Json {
   ///     .mapErr(fn(e) => e.msg)?;
   ///   let mut exact = false;
   ///   let mut nearest = false;
-  ///   if let Option.Some(v) = doc.at(0) {
+  ///   if let Some(v) = doc.at(0) {
   ///     exact = v.asInt().isSome();
   ///   }
-  ///   if let Option.Some(v) = doc.at(1) {
+  ///   if let Some(v) = doc.at(1) {
   ///     nearest = v.asInt().isSome();
   ///   }
   ///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
   ///   // answers Some. 21.5 is the nearest f64; asInt answers None.
   ///   println("exact: ${exact}, nearest: ${nearest}");
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///
@@ -279,13 +279,13 @@ impl Json {
   ///   // The string member reads back in one call. An Int member and a
   ///   // missing key both answer None through the same andThen chain
   ///   // (not a Str / absent) — the one None law, two ways.
-  ///   if let Option.Some(v) = doc.get("zone") {
+  ///   if let Some(v) = doc.get("zone") {
   ///     println(v.asText().unwrapOr("?"));
   ///   }
   ///   let n = doc.get("n").andThen(fn(v) => v.asText());
   ///   let absent = doc.get("nope").andThen(fn(v) => v.asText());
   ///   println("${n.isNone()} ${absent.isNone()}");
-  ///   Result.Ok(0)
+  ///   Ok(0)
   /// }
   /// ```
   ///

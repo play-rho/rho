@@ -136,12 +136,12 @@ impl Matrix {
 // before any weight is read: a square kernel, and one that fits its input.
 fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
   if kernel.rows != kernel.cols {
-    return Result.Err(NnErr.BadKernel("kernel must be square"));
+    return Err(NnErr.BadKernel("kernel must be square"));
   }
   if kernel.rows > input.rows || kernel.cols > input.cols {
-    return Result.Err(NnErr.BadKernel("kernel larger than the input"));
+    return Err(NnErr.BadKernel("kernel larger than the input"));
   }
-  Result.Ok(kernel.rows)
+  Ok(kernel.rows)
 }
 
 // The accelerated/baseline pair behind `conv2dValid` (the capability pair law):
@@ -193,7 +193,7 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `conv2dValid` pair: under a build whose features
@@ -228,7 +228,7 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The accelerated/baseline pair behind `conv2dSame` (the capability pair law):
@@ -293,7 +293,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `conv2dSame` pair: under a build whose features
@@ -321,7 +321,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // One same-padding cell the scalar way — the padded rim and the rows whose

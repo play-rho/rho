@@ -142,8 +142,8 @@ pub fn levelOf(rank: i32) -> Level {
 ///
 /// fn main() -> i32 {
 ///   match log.levelParse("WARN") {
-///     Option.Some(l) => println(l.name()),
-///     Option.None => println("none"),
+///     Some(l) => println(l.name()),
+///     None => println("none"),
 ///   }
 ///   println(log.levelParse("verbose").isNone());
 ///   println(log.levelParse("").isNone());
@@ -170,7 +170,7 @@ pub fn levelParse(s: string) -> Option[Level] {
   if folded == "error" {
     return someLevel(Level.Error);
   }
-  let none: Option[Level] = Option.None;
+  let none: Option[Level] = None;
   none
 }
 
@@ -194,7 +194,7 @@ fn foldAscii(s: string) -> string {
 // The Some spelling target-typed positions refuse to infer from a bare
 // variant (the std/style note): one annotated local per construction site.
 fn someLevel(l: Level) -> Option[Level] {
-  let some: Option[Level] = Option.Some(l);
+  let some: Option[Level] = Some(l);
   some
 }
 

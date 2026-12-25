@@ -160,21 +160,21 @@
 ///     i += 1;
 ///   }
 ///   let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, stride)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(frame) => frame,
+///     Ok(frame) => frame,
 ///   };
 ///   // The plane reads back packed: 64*48*4 logical bytes, the strides
 ///   // applied per source row.
 ///   let mut out = Bytes.new(64 * 48 * 4, 0);
 ///   let n = match f.copyTo(out, 0) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("copy refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(bytes) => bytes,
+///     Ok(bytes) => bytes,
 ///   };
 ///   println("frame ${f.width()}x${f.height()} fmt rgba copied ${n} first ${out[0]}");
 ///   0
@@ -196,60 +196,60 @@
 ///   // it — a key frame, then a delta — and the flushed chunk list read
 ///   // back and decoded through the field walker.
 ///   let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("create refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(e) => e,
+///     Ok(e) => e,
 ///   };
 ///   let data = Bytes.new(64 * 48 * 4, 7);
 ///   let f1 = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
-///     Result.Err(_) => return 1,
-///     Result.Ok(frame) => frame,
+///     Err(_) => return 1,
+///     Ok(frame) => frame,
 ///   };
 ///   let f2data = Bytes.new(64 * 48 * 4, 9);
 ///   let f2 = match webcodecs.makeFrame(f2data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
-///     Result.Err(_) => return 1,
-///     Result.Ok(frame) => frame,
+///     Err(_) => return 1,
+///     Ok(frame) => frame,
 ///   };
 ///   match enc.encode(f1, webcodecs.encodeOpts(true)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("encode refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(_) => {},
+///     Ok(_) => {},
 ///   }
 ///   match enc.encode(f2, webcodecs.encodeOpts(false)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("encode refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(_) => {},
+///     Ok(_) => {},
 ///   }
 ///   let chunks = match enc.flush() {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("flush refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(cs) => cs,
+///     Ok(cs) => cs,
 ///   };
 ///   let first = chunks[0];
 ///   let payload = match codec.unframeCrc32(first.data) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("chunk frame bad");
 ///       return 1;
 ///     },
-///     Result.Ok(pl) => pl,
+///     Ok(pl) => pl,
 ///   };
 ///   let mut r = io.overBytes(payload);
 ///   let mut d = codec.decoder(r);
 ///   let seq = match d.uvarintField(1) {
-///     Result.Ok(v) => v,
-///     Result.Err(_) => 0 - 1i64,
+///     Ok(v) => v,
+///     Err(_) => 0 - 1i64,
 ///   };
 ///   let label = match d.bytesField(2) {
-///     Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
-///     Result.Err(_) => "?",
+///     Ok(b) => string.fromBytes(b).unwrapOr("?"),
+///     Err(_) => "?",
 ///   };
 ///   let want = if first.key { "key" } else { "delta" };
 ///   if label != want {
@@ -674,16 +674,16 @@ impl VideoFrame {
       let uPacked = Bytes.new(self.planeBytes(1), 0);
       let vPacked = Bytes.new(self.planeBytes(2), 0);
       match self.copyTo(yPacked, 0) {
-        Result.Err(_) => return out,
-        Result.Ok(_) => {},
+        Err(_) => return out,
+        Ok(_) => {},
       }
       match self.copyTo(uPacked, 1) {
-        Result.Err(_) => return out,
-        Result.Ok(_) => {},
+        Err(_) => return out,
+        Ok(_) => {},
       }
       match self.copyTo(vPacked, 2) {
-        Result.Err(_) => return out,
-        Result.Ok(_) => {},
+        Err(_) => return out,
+        Ok(_) => {},
       }
       let mut row = 0;
       while row < self.height {
@@ -709,8 +709,8 @@ impl VideoFrame {
     } else {
       let packed = Bytes.new(self.planeBytes(0), 0);
       match self.copyTo(packed, 0) {
-        Result.Err(_) => return out,
-        Result.Ok(_) => {},
+        Err(_) => return out,
+        Ok(_) => {},
       }
       let mut row = 0;
       while row < self.height {
@@ -741,19 +741,19 @@ impl VideoFrame {
   /// plane the format does not carry is `BadRequest`.
   pub fn copyTo(self, view: Bytes, plane: i32) -> Result[i32, CodecErr] {
     if self.planeBytes(plane) == 0 {
-      return Result.Err(CodecErr.BadRequest);
+      return Err(CodecErr.BadRequest);
     }
     let needed = self.planeBytes(plane);
     if view.len() < needed {
-      return Result.Err(CodecErr.ShortBytes(needed, view.len()));
+      return Err(CodecErr.ShortBytes(needed, view.len()));
     }
     let n = webcodecsFrameCopyHost(self.h, view, view.len(), plane);
     if n >= 0 {
-      Result.Ok(n)
+      Ok(n)
     } else if n == 0 - 4 {
-      Result.Err(CodecErr.ShortBytes(needed, view.len()))
+      Err(CodecErr.ShortBytes(needed, view.len()))
     } else {
-      Result.Err(fail(0 - n))
+      Err(fail(0 - n))
     }
   }
 
@@ -764,12 +764,12 @@ impl VideoFrame {
   /// timing, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if self.pool != 0 {
-      return Result.Err(CodecErr.Dead);
+      return Err(CodecErr.Dead);
     }
     if webcodecsFrameCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(CodecErr.Dead)
+      Err(CodecErr.Dead)
     }
   }
 
@@ -805,12 +805,12 @@ impl VideoFrame {
   ///   data[4] = 200;
   ///   data[5] = 100;
   ///   let self = match webcodecs.makeFrame(data, webcodecs.layoutI420(2, 2, 2, 1, 1)) {
-  ///     Result.Err(_) => return 1,
-  ///     Result.Ok(frame) => frame,
+  ///     Err(_) => return 1,
+  ///     Ok(frame) => frame,
   ///   };
   ///   let v = match self.yuvView() {
-  ///     Result.Err(_) => return 2,
-  ///     Result.Ok(view) => view,
+  ///     Err(_) => return 2,
+  ///     Ok(view) => view,
   ///   };
   ///   println("${v.yAt(1, 1)} ${v.uAt(0, 0)} ${v.vAt(0, 0)}");
   ///   0
@@ -886,10 +886,10 @@ fn fail(code: i32) -> CodecErr {
 ///   // rgba needs 16 bytes per row, the call gave 12.
 ///   let tiny = Bytes.new(12 * 4, 0);
 ///   match webcodecs.makeFrame(tiny, webcodecs.layoutRgba(4, 4, 12)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}");
 ///     },
-///     Result.Ok(_) => {
+///     Ok(_) => {
 ///       println("made");
 ///     },
 ///   }
@@ -901,30 +901,30 @@ fn fail(code: i32) -> CodecErr {
 /// numbers, named.
 pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
   if l.width <= 0 || l.height <= 0 {
-    return Result.Err(CodecErr.BadRequest);
+    return Err(CodecErr.BadRequest);
   }
   if isI420(l.format) {
     let w2 = chromaW(l.width);
     if l.strideY < l.width {
-      return Result.Err(CodecErr.ShortBytes(l.width, l.strideY));
+      return Err(CodecErr.ShortBytes(l.width, l.strideY));
     }
     if l.strideU < w2 {
-      return Result.Err(CodecErr.ShortBytes(w2, l.strideU));
+      return Err(CodecErr.ShortBytes(w2, l.strideU));
     }
     if l.strideV < w2 {
-      return Result.Err(CodecErr.ShortBytes(w2, l.strideV));
+      return Err(CodecErr.ShortBytes(w2, l.strideV));
     }
   } else {
     if l.strideU != 0 || l.strideV != 0 {
-      return Result.Err(CodecErr.BadRequest);
+      return Err(CodecErr.BadRequest);
     }
     if l.strideY < l.width * 4 {
-      return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
+      return Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
   let needed = l.bytes();
   if data.len() < needed {
-    return Result.Err(CodecErr.ShortBytes(needed, data.len()));
+    return Err(CodecErr.ShortBytes(needed, data.len()));
   }
   makeFrameAt(data, l, 0i64)
 }
@@ -947,30 +947,30 @@ pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
 /// - the frame, or the positioned refusal
 pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFrame, CodecErr] {
   if l.width <= 0 || l.height <= 0 {
-    return Result.Err(CodecErr.BadRequest);
+    return Err(CodecErr.BadRequest);
   }
   if isI420(l.format) {
     let w2 = chromaW(l.width);
     if l.strideY < l.width {
-      return Result.Err(CodecErr.ShortBytes(l.width, l.strideY));
+      return Err(CodecErr.ShortBytes(l.width, l.strideY));
     }
     if l.strideU < w2 {
-      return Result.Err(CodecErr.ShortBytes(w2, l.strideU));
+      return Err(CodecErr.ShortBytes(w2, l.strideU));
     }
     if l.strideV < w2 {
-      return Result.Err(CodecErr.ShortBytes(w2, l.strideV));
+      return Err(CodecErr.ShortBytes(w2, l.strideV));
     }
   } else {
     if l.strideU != 0 || l.strideV != 0 {
-      return Result.Err(CodecErr.BadRequest);
+      return Err(CodecErr.BadRequest);
     }
     if l.strideY < l.width * 4 {
-      return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
+      return Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
   let needed = l.bytes();
   if data.len() < needed {
-    return Result.Err(CodecErr.ShortBytes(needed, data.len()));
+    return Err(CodecErr.ShortBytes(needed, data.len()));
   }
   let h = webcodecsFrameCreateHost(
     data,
@@ -983,7 +983,7 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
     timestampUs,
   );
   if h > 0 {
-    Result.Ok(
+    Ok(
       VideoFrame {
         h: h,
         width: l.width,
@@ -997,9 +997,9 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
       },
     )
   } else if h == 0 - 4 {
-    Result.Err(CodecErr.ShortBytes(needed, data.len()))
+    Err(CodecErr.ShortBytes(needed, data.len()))
   } else {
-    Result.Err(fail(0 - h))
+    Err(fail(0 - h))
   }
 }
 
@@ -1040,7 +1040,7 @@ impl Pool {
   pub fn acquire(self) -> Result[VideoFrame, CodecErr] {
     let h = webcodecsPoolAcquireHost(self.h);
     if h > 0 {
-      Result.Ok(
+      Ok(
         VideoFrame {
           h: h,
           width: self.width,
@@ -1054,7 +1054,7 @@ impl Pool {
         },
       )
     } else {
-      Result.Err(fail(0 - h))
+      Err(fail(0 - h))
     }
   }
 
@@ -1064,9 +1064,9 @@ impl Pool {
   /// refuses with `Dead`.
   pub fn release(self, f: VideoFrame) -> Result[i32, CodecErr] {
     if webcodecsPoolReleaseHost(self.h, f.h) == 0 {
-      Result.Ok(self.outstanding())
+      Ok(self.outstanding())
     } else {
-      Result.Err(CodecErr.Dead)
+      Err(CodecErr.Dead)
     }
   }
 
@@ -1083,13 +1083,13 @@ impl Pool {
   /// close is about the discipline, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if webcodecsPoolCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
       let n = self.outstanding();
       if n > 0 {
-        Result.Err(CodecErr.InUse(n))
+        Err(CodecErr.InUse(n))
       } else {
-        Result.Err(CodecErr.Dead)
+        Err(CodecErr.Dead)
       }
     }
   }
@@ -1136,19 +1136,19 @@ fn packedStride(width: i32, f: PixelFormat, plane: i32) -> i32 {
 ///
 /// fn main() -> i32 {
 ///   let mut p = match webcodecs.newPool(16, 16, webcodecs.PixelFormat.Rgba) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webcodecs.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(pool) => pool,
+///     Ok(pool) => pool,
 ///   };
 ///   let f = match p.acquire() {
-///     Result.Err(_) => return 1,
-///     Result.Ok(frame) => frame,
+///     Err(_) => return 1,
+///     Ok(frame) => frame,
 ///   };
 ///   let held = match p.release(f) {
-///     Result.Err(_) => return 1,
-///     Result.Ok(n) => n,
+///     Err(_) => return 1,
+///     Ok(n) => n,
 ///   };
 ///   println("released, outstanding ${held}");
 ///   let _ = p.close();
@@ -1160,13 +1160,13 @@ fn packedStride(width: i32, f: PixelFormat, plane: i32) -> i32 {
 /// acquire, one release, the count back to zero, the close answers.
 pub fn newPool(width: i32, height: i32, f: PixelFormat) -> Result[Pool, CodecErr] {
   if width <= 0 || height <= 0 {
-    return Result.Err(CodecErr.BadRequest);
+    return Err(CodecErr.BadRequest);
   }
   let h = webcodecsPoolCreateHost(width, height, formatCode(f));
   if h > 0 {
-    Result.Ok(Pool { h: h, width: width, height: height, format: f })
+    Ok(Pool { h: h, width: width, height: height, format: f })
   } else {
-    Result.Err(fail(0 - h))
+    Err(fail(0 - h))
   }
 }
 
@@ -1248,7 +1248,7 @@ impl Encoder {
   /// The answer is the chunk's index in the transcript.
   pub fn encode(mut self, f: VideoFrame, opts: EncodeOpts) -> Result[i32, CodecErr] {
     if f.width != self.width || f.height != self.height {
-      return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
+      return Err(CodecErr.CanvasMismatch(f.width, f.height));
     }
     let keyBit = if opts.keyFrame { 1 } else { 0 };
     let r = webcodecsEncoderEncodeHost(self.h, f.h, keyBit);
@@ -1256,19 +1256,19 @@ impl Encoder {
       let pos = self.total;
       let code = 0 - r;
       if code == 6 {
-        return Result.Err(CodecErr.KeyMismatch(pos));
+        return Err(CodecErr.KeyMismatch(pos));
       }
       if code == 7 {
-        return Result.Err(CodecErr.TranscriptEnd(pos));
+        return Err(CodecErr.TranscriptEnd(pos));
       }
       if code == 5 {
-        return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
+        return Err(CodecErr.CanvasMismatch(f.width, f.height));
       }
-      return Result.Err(fail(code));
+      return Err(fail(code));
     }
     self.pendingKeys.push(opts.keyFrame);
     self.total += 1;
-    Result.Ok(r)
+    Ok(r)
   }
 
   /// Flush: the chunks encoded since the last flush freeze into the
@@ -1279,29 +1279,29 @@ impl Encoder {
   pub fn flush(mut self) -> Result[Array[Chunk], CodecErr] {
     let count = webcodecsEncoderFlushHost(self.h);
     if count < 0 {
-      return Result.Err(fail(0 - count));
+      return Err(fail(0 - count));
     }
     let mut out: Array[Chunk] = Array.new();
     let mut i = 0;
     while i < count {
       let len = webcodecsEncoderChunkLenHost(self.h, i);
       if len < 0 {
-        return Result.Err(fail(0 - len));
+        return Err(fail(0 - len));
       }
       let data = Bytes.new(len, 0);
       let n = webcodecsEncoderChunkCopyHost(self.h, i, data, len);
       if n < 0 {
-        return Result.Err(fail(0 - n));
+        return Err(fail(0 - n));
       }
       let ts = webcodecsEncoderChunkTimeHost(self.h, i);
       if ts < 0i64 {
-        return Result.Err(CodecErr.Dead);
+        return Err(CodecErr.Dead);
       }
       out.push(Chunk { data: data, key: self.pendingKeys[i], ts: ts });
       i += 1;
     }
     self.pendingKeys = Array.new();
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// Close the encoder now: the host encoder releases, the name frees
@@ -1310,9 +1310,9 @@ impl Encoder {
   /// timing, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if webcodecsEncoderCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(CodecErr.Dead)
+      Err(CodecErr.Dead)
     }
   }
 
@@ -1382,7 +1382,7 @@ impl Encoder {
 ///   // A canvas the recording does not carry: the create refuses naming
 ///   // the requested numbers.
 ///   match webcodecs.newEncoder("/replay/avc-baseline", 32, 24) {
-///     Result.Err(e) => match e {
+///     Err(e) => match e {
 ///       webcodecs.CodecErr.CanvasMismatch(w, h) => {
 ///         println("canvas law: want ${w}x${h}");
 ///       },
@@ -1390,7 +1390,7 @@ impl Encoder {
 ///         println("refused: ${webcodecs.errMsg(e)}");
 ///       },
 ///     },
-///     Result.Ok(_) => {
+///     Ok(_) => {
 ///       println("opened");
 ///     },
 ///   }
@@ -1404,15 +1404,15 @@ impl Encoder {
 /// empty recorded farm's answer.
 pub fn newEncoder(name: string, width: i32, height: i32) -> Result[Encoder, CodecErr] {
   if width <= 0 || height <= 0 {
-    return Result.Err(CodecErr.BadRequest);
+    return Err(CodecErr.BadRequest);
   }
   let h = webcodecsEncoderCreateHost(name, width, height);
   if h > 0 {
-    Result.Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
+    Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
   } else if h == 0 - 5 {
-    Result.Err(CodecErr.CanvasMismatch(width, height))
+    Err(CodecErr.CanvasMismatch(width, height))
   } else {
-    Result.Err(fail(0 - h))
+    Err(fail(0 - h))
   }
 }
 
@@ -1589,18 +1589,18 @@ pub struct Pipeline {
 ///   // the pipeline states the cadence, the processor doubles the luma,
 ///   // the flush answers the chunk list.
 ///   let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
-///     Result.Err(_) => return 1,
-///     Result.Ok(e) => e,
+///     Err(_) => return 1,
+///     Ok(e) => e,
 ///   };
 ///   let d1 = Bytes.new(64 * 48 * 4, 7);
 ///   let d2 = Bytes.new(64 * 48 * 4, 9);
 ///   let f1 = match webcodecs.makeFrameAt(d1, webcodecs.layoutRgba(64, 48, 64 * 4), 0i64) {
-///     Result.Err(_) => return 2,
-///     Result.Ok(frame) => frame,
+///     Err(_) => return 2,
+///     Ok(frame) => frame,
 ///   };
 ///   let f2 = match webcodecs.makeFrameAt(d2, webcodecs.layoutRgba(64, 48, 64 * 4), 33333i64) {
-///     Result.Err(_) => return 3,
-///     Result.Ok(frame) => frame,
+///     Err(_) => return 3,
+///     Ok(frame) => frame,
 ///   };
 ///   let mut frames: Array[webcodecs.VideoFrame] = Array.new();
 ///   frames.push(f1);
@@ -1619,11 +1619,11 @@ pub struct Pipeline {
 ///     },
 ///     2,
 ///   ) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println(webcodecs.errMsg(e));
 ///       return 4;
 ///     },
-///     Result.Ok(cs) => cs,
+///     Ok(cs) => cs,
 ///   };
 ///   let first = chunks[0];
 ///   println("chunks ${chunks.len()} key ${first.key} ts ${first.timestampUs()}");
@@ -1652,15 +1652,15 @@ impl Pipeline {
     let wantKey = self.steps % self.keyEvery == 0;
     let next = process(f.copyAll(), f.layoutOf());
     let pf = match makeFrameAt(next, f.layoutOf(), f.timestampUs()) {
-      Result.Err(e) => return Result.Err(e),
-      Result.Ok(frame) => frame,
+      Err(e) => return Err(e),
+      Ok(frame) => frame,
     };
     let r = self.enc.encode(pf, encodeOpts(wantKey));
     match r {
-      Result.Err(e) => Result.Err(e),
-      Result.Ok(idx) => {
+      Err(e) => Err(e),
+      Ok(idx) => {
         self.steps += 1;
-        Result.Ok(idx)
+        Ok(idx)
       },
     }
   }

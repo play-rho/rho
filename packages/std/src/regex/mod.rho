@@ -123,20 +123,20 @@
 ///   // features that would force backtracking. Captures come back as
 ///   // Options over character-index spans.
 ///   match regex.compile("(\\w+)=(\\w+)") {
-///     Result.Ok(re) => {
-///       if let Option.Some(m) = re.find( "  key=val  ") {
-///         if let Option.Some(g1) = m.group( 1) {
-///           if let Option.Some(g2) = m.group( 2) {
+///     Ok(re) => {
+///       if let Some(m) = re.find( "  key=val  ") {
+///         if let Some(g1) = m.group( 1) {
+///           if let Some(g2) = m.group( 2) {
 ///             println("${g1}=${g2}");
 ///           }
 ///         }
 ///       }
 ///     },
-///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   match regex.compile("(a)\\1") {
-///     Result.Ok(_) => println("ok"),
-///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Ok(_) => println("ok"),
+///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -261,9 +261,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
     let c = cs[i];
     if c == '$' {
       if i + 1 >= cs.len() {
-        return Result.Err(
-          failErr("dangling '$' in replacement (write $$ for a literal dollar)", i),
-        );
+        return Err(failErr("dangling '$' in replacement (write $$ for a literal dollar)", i));
       }
       let c2 = cs[i + 1];
       if c2 == '$' {
@@ -283,7 +281,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           if v > nG {
             let msg = "unknown group reference $${v}";
-            return Result.Err(failErr(msg, i));
+            return Err(failErr(msg, i));
           }
           // The group's span read straight from the match's caps: an
           // unset group (negative start, or end behind start) expands
@@ -295,7 +293,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           i = j;
         } else {
-          return Result.Err(failErr("unknown group reference", i));
+          return Err(failErr("unknown group reference", i));
         }
       }
     } else {
@@ -303,7 +301,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
       i += 1;
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 import "text";
@@ -393,28 +391,28 @@ impl Regex {
   ///   // one character: a* against "aba" is ["a", "", "a", ""]. replaceAll
   ///   // expands $0 to the whole match ($$ is a literal dollar).
   ///   match regex.compile("a*") {
-  ///     Result.Ok(re) => {
+  ///     Ok(re) => {
   ///       let ms = re.findAll( "aba");
   ///       let mut pieces: Array[string] = Array.new();
   ///       let mut i = 0;
   ///       while i < ms.len() {
-  ///         if let Option.Some(t) = ms[i].group( 0) {
+  ///         if let Some(t) = ms[i].group( 0) {
   ///           pieces.push("\"${t}\"");
   ///         }
   ///         i += 1;
   ///       }
   ///       println(text.join(pieces, "|"));
   ///     },
-  ///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+  ///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
   ///   }
   ///   match regex.compile("o") {
-  ///     Result.Ok(re) => {
+  ///     Ok(re) => {
   ///       match re.replaceAll( "foo boo",  "<$0>") {
-  ///         Result.Ok(s) => println(s),
-  ///         Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+  ///         Ok(s) => println(s),
+  ///         Err(e) => println("err at ${e.pos}: ${e.msg}"),
   ///       }
   ///     },
-  ///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+  ///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
   ///   }
   ///   0
   /// }
