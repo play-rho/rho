@@ -1275,6 +1275,31 @@ export class Checker {
     return true;
   }
 
+  /**
+   * The simd-off gate for the raw surface's own type spelling: the `V128`
+   * name in a type position (a local, a parameter, a return, a fn type,
+   * a type argument). Every VALUE the type could take is a gated builtin
+   * call, so on an off build an accepted annotation is dead weight at best —
+   * and a reachable v128 local slips a v128 slot into the emitted module,
+   * whose `rho_abi` section then records the `simd` tier the build asked to
+   * omit. The gate refuses the spelling with the same E0213 voice the calls
+   * use, so a `features = []` build cannot produce a module that needs the
+   * tier through a type annotation alone. Returns true when the gate fired;
+   * the caller stops resolving the annotation.
+   */
+  v128TypeGateFired(span: Span): boolean {
+    if (!this.simdDisabled) return false;
+    this.error(
+      `the SIMD vector type 'V128' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every use of the raw SIMD surface, its type spelling included; drop the annotation, or add 'simd' to the build's features`,
+      span,
+      "E0213",
+      {
+        help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
+      },
+    );
+    return true;
+  }
+
   /** Name spans the naming lint already reported (one warning per declaration). */
   namingWarned = new Set<string>();
 

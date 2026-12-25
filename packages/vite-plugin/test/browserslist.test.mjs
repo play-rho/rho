@@ -241,6 +241,29 @@ describe("browserslist auto-config in a vite build", () => {
     }
   });
 
+  it("a pre-SIMD browserslist outranks the manifest's own [build] features list", async () => {
+    // The precedence law the plugin's doc comment spells: explicit plugin
+    // configuration wins, then the project's browserslist (the run target's
+    // own statement), then the manifest's [build] features, then the
+    // compiler's default. A manifest that spells ["simd"] under a
+    // pre-SIMD browserslist still compiles the scalar build.
+    const dir = makeApp({
+      ".browserslistrc": "chrome 88\n",
+      "rho.toml": ['[package]', 'name = "app"', "[build]", 'features = ["simd"]', ""].join("\n"),
+    });
+    try {
+      const logger = captureLogger();
+      await assert.rejects(
+        () => buildFixture(dir, {}, logger),
+        /E0213/,
+        "the browserslist's off decision beats the manifest's spelled tier",
+      );
+      assert.match(captured(logger), /'chrome 88' includes versions before Chrome 91/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the INFO log fires even when the program carries no SIMD call (the gate, not the program, is logged)", async () => {
     const dir = makeApp(
       { ".browserslistrc": "chrome 88\n" },
