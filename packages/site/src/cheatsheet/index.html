@@ -101,6 +101,8 @@
               <tr><td class="cheat-code"><code>Tag.Id(x) =&gt;</code> <code>Tag.None2 =&gt;</code></td><td data-i18n="cheat.patterns.variant">an enum variant, its payload a nested pattern</td></tr>
               <tr><td class="cheat-code"><code>Point { x, y: 0 } =&gt;</code> <code>Point { x: 0, .. } =&gt;</code></td><td data-i18n="cheat.patterns.struct">a struct pattern binds by name; .. covers the rest</td></tr>
               <tr><td class="cheat-code"><code>(0, b) =&gt;</code></td><td data-i18n="cheat.patterns.tuple">a tuple pattern matches element-wise</td></tr>
+              <tr><td class="cheat-code"><code>v @ sub =&gt;</code> <code>Tag.Id(x @ 1..=9) =&gt;</code></td><td data-i18n="cheat.patterns.at">an at-binding binds the whole value while the sub-pattern checks it</td></tr>
+              <tr><td class="cheat-code"><code>[a, b, ..rest] =&gt;</code> <code>[] =&gt;</code></td><td data-i18n="cheat.patterns.slice">a slice pattern matches an array's prefix; the rest binds as a view</td></tr>
               <tr><td class="cheat-code"><code>n if n &gt; 10 =&gt;</code></td><td data-i18n="cheat.patterns.guard">a guard falls through to the next arm when false</td></tr>
               <tr><td class="cheat-code"><code>_ =&gt;</code></td><td data-i18n="cheat.patterns.wildcard">the wildcard covers everything left</td></tr>
             </tbody>

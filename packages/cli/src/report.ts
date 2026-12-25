@@ -189,7 +189,7 @@ export function renderWhyReport(report: EmitReport, symbol: string): string {
     const name = report.dropped.includes(symbol) ? symbol : tail;
     lines.push(`why ${symbol}`);
     lines.push(
-      `${name} was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library doors, and the rooted hook families.`,
+      `${name} was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library link imports, and the rooted hook families.`,
     );
     return lines.join("\n");
   }

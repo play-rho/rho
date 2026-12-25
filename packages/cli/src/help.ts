@@ -84,7 +84,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--shared, --both",
-        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, the flavor the entry is); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
+        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, the flavor the entry is); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader spelling one contract",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
@@ -127,7 +127,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process; panic = "abort" | "unwind" (abort the default) chooses what a trap — and a std/process exit — does to the frames it passes through: unwind lowers both to throws that run every defer and drop between the failure and the export boundary in reverse order before the host sees the trap or the exit status (the exception-handling tier recorded, so hosts probe before instantiate and refuse by name).',
       `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for. The [features] table is the project's own vocabulary beside it: each name = true|false row declares a #[cfg(name)] selection key with its default state, and --features a,b adds to the defaults for this build — a compiled-out item's code and literals never reach the module, and no project name records into the module's feature list (that is the wasm tiers' wire).`,
-      "The project can be named, not just cd-ed into: a directory (or a rho.toml path) — 'rho build examples/app' — names the project the manifest at or above it describes; a directory with no manifest at or above it is refused, naming 'rho init' as the cure.",
+      "The project can be named, not just cd-ed into: a directory (or a rho.toml path) — 'rho build examples/app' — names the project the manifest at or above it describes; a directory with no manifest at or above it is refused, naming 'rho init' as the fix.",
     ],
     examples: [
       { line: "rho build", comment: "build the enclosing project" },
@@ -157,13 +157,13 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "abi",
     usage: "abi <file.wasm> [--out <dir>]",
-    summary: "Spell a module's rho_abi section out: declarations, abi.json, capabilities, doors",
+    summary: "Spell a module's rho_abi section out: declarations, abi.json, capabilities, link doors",
     options: [
       { flag: "<file.wasm>", text: "any rho module — a program, a library, a pruned link artifact" },
       { flag: "--out <dir>", text: "where the .d.ts and .abi.json land (default: beside the module)" },
     ],
     notes: [
-      "The one reader walks the section; a module without a readable rho_abi refuses naming the reason. The declarations are the raw flavor (every composite one pointer), the abi.json the identity, memory law and boundary a consumer reads with JSON.parse, and the capability list the one answer to 'what does this module need'. A library build's link doors print beside them.",
+      "The one reader walks the section; a module without a readable rho_abi refuses naming the reason. The declarations are the raw flavor (every composite one pointer), the abi.json the identity, memory rules and boundary a consumer reads with JSON.parse, and the capability list the one answer to 'what does this module need'. A library build's link doors — the cross-module imports the link record names — print beside them.",
     ],
     examples: [
       { line: "rho abi dist/app.wasm", comment: "write app.d.ts and app.abi.json beside the module" },
@@ -212,7 +212,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A file that compiles only inside its project's imports gets no declarations (importing it directly would not compile either); the pass never fails the build — rho check is the gate.",
     ],
     examples: [{ line: "rho dts --project .", comment: "declarations for the whole project, then the TypeScript check" }],
-    exit: "Exit status: 0; 2 a usage refusal — a project spelled with no rho.toml anywhere above it (the refusal names the cure).",
+    exit: "Exit status: 0; 2 a usage refusal — a project spelled with no rho.toml anywhere above it (the refusal names the fix).",
   },
   {
     name: "run",
@@ -269,7 +269,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "Leaks fail the run by default: a main that returns but leaves heap objects alive exits 1, with the leak report — the type and the allocation site per object — printed under the failing line, and the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off (the setting rides the module's rho_abi record, so a prebuilt module keeps its opt-out); a .wasm build without the log reports the bare count.",
-      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl, rho_webgpu and rho_midi the @rho-libs/web modules web/serial, web/webcodecs, web/webgl, web/webgpu and web/midi wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays; --midi-transcripts <dir> names the recorded devices web/midi's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
+      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input. The program's argv: the input's name as spelled is args()[0] (std/env's rule — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way. Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl, rho_webgpu and rho_midi the @rho-libs/web modules web/serial, web/webcodecs, web/webgl, web/webgpu and web/midi wrap, and rho_env the program environment std/env wraps, and rho_process the process surface std/process wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays; --midi-transcripts <dir> names the recorded devices web/midi's group replays. An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run. run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
     ],
     examples: [
@@ -418,7 +418,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--diff", text: "print the unified diff of what would change; writes nothing, fails like --check" },
       {
         flag: "--format <human|json>",
-        text: "the pass as one JSON document on stdout — the mode, the changed files, the already-canonical ones, the unplaced-comment law's untouched files, the failures and the counts; --diff refuses it (one channel, one document)",
+        text: "the pass as one JSON document on stdout — the mode, the changed files, the already-canonical ones, the unplaced-comment rule's untouched files, the failures and the counts; --diff refuses it (one channel, one document)",
       },
     ],
     notes: [
@@ -461,7 +461,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A file with a finding that has no mechanical fix is left untouched, never half-edited; a fully fixed run exits 0.",
       "A finding a tree's authors judged and chose to leave is a deliberate keep: a lint-keeps.toml beside the linted tree (the nearest one walking up names it) lists one [keep.<label>] table per keep — code, path, line, and the reason — and the run suppresses exactly those findings. A keep whose finding moved or was fixed is stale: the run names it and exits 1, so the list stays every keep's honest home.",
       "A file lints as the module it ships as; a *.test.rho file or a file declaring fn main lints as the root it is.",
-      "The std profile is the module-example law's one selection: 'rho lint --std-profile std' is the std tree's own gate; a plain 'rho lint std' runs the general lints and no profile.",
+      "The std profile is the one selection the module-example rule defines: 'rho lint --std-profile std' is the std tree's own gate; a plain 'rho lint std' runs the general lints and no profile.",
     ],
     examples: [
       { line: "rho lint", comment: "lint everything under the working directory" },
@@ -639,7 +639,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "The file is generated, never authored: edit rho.toml and rerun 'rho sync'; rho never reads it to decide identity, routes or dependencies.",
       "The drift check reads the fields the projection owns — identity (name, version, description, license), files, dependencies. Authored npm-surface fields (scripts, engines, keywords, repository, exports and anything else the projection does not own) are the workspace's own; carrying them is not drift.",
       "A package.json rho did not generate is an authored JS surface — 'rho sync' refuses to overwrite it without --force.",
-      "Strict CI runs 'rho sync --check': drift or a missing copy fails with the rerun cure.",
+      "Strict CI runs 'rho sync --check': drift or a missing copy fails, and the failure names rerunning 'rho sync' as the fix.",
     ],
     examples: [
       { line: "rho sync", comment: "materialize the publication projection beside rho.toml" },

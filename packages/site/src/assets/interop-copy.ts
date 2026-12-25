@@ -23,14 +23,14 @@ export const INTEROP_COPY: Copy = {
     "boundary.eyebrow": "The boundary",
     "boundary.title": "What crosses, and as what",
     "boundary.lede":
-      "The boundary is typed on both sides. Each row is pinned by round-trip tests, and the generated glue validates every argument against it before the call. Anything beyond the table — a collection of heap elements (<code>Array[string]</code>, <code>Map</code>, <code>Set</code>), a fn type — is rejected at the build, naming the offending parameter.",
+      "The boundary is typed on both sides. Each row is checked by round-trip tests, and the generated glue validates every argument against it before the call. Anything beyond the table — a collection of heap elements (<code>Array[string]</code>, <code>Map</code>, <code>Set</code>), a fn type — is rejected at the build, naming the offending parameter.",
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "Notes",
     "boundary.unit.result": "(result)",
     "boundary.note.scalar": "Range-checked before the call; a wrong argument is a <code>TypeError</code>, never a trap.",
     "boundary.note.i64":
-      "Exact in both directions: no <code>Number</code> rounding. A parameter takes a <code>bigint</code> or a safe integer <code>number</code> (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with <code>BigInt(v)</code>); anything else is refused by name (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). A result stays <code>bigint</code>: <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.",
+      "Exact in both directions: no <code>Number</code> rounding. A parameter takes a <code>bigint</code> or a safe integer <code>number</code> (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with <code>BigInt(v)</code>); anything else is refused by name (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). A result stays <code>bigint</code>: <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same rule holds element-wise for <code>Array[i64]</code>.",
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
     "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
     "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.",
@@ -64,13 +64,13 @@ export const INTEROP_COPY: Copy = {
     "contract.eyebrow": "The contract",
     "contract.title": "What a host can rely on",
     "contract.lede":
-      "Each claim is pinned by tests that fail if it stops holding. The full statements, with their honest edges, live in the spec's safety section.",
+      "Each claim is checked by tests that fail if it stops holding. The full statements, with their honest edges, live in the spec's safety section.",
     "contract.validate.title": "The boundary validates before it crosses",
     "contract.validate.body":
       "The glue checks every argument in JavaScript — type, range, length — and a wrong call raises a <code>TypeError</code> naming the parameter, never a trap. A rejected call leaves the module untouched.",
     "contract.traps.title": "Traps carry locations",
     "contract.traps.body":
-      "A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap record filled — kind, operands, and the failing site's <code>line:col</code>. All four trap classes are pinned in the reliability tests.",
+      "A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap record filled — kind, operands, and the failing site's <code>line:col</code>. All four trap classes are covered by the reliability tests.",
     "contract.instance.title": "Fresh instances for a clean slate",
     "contract.instance.body":
       "A trapped call unwinds without the reference-counting cleanups, so its objects stay stranded: the instance is reusable for clean calls but never pristine. A host that needs a clean slate instantiates fresh — as this page's demo and the playground both do. Two instances of one module keep independent heaps.",
@@ -107,9 +107,9 @@ export const INTEROP_COPY: Copy = {
     "twolibs.eyebrow": "Many libraries",
     "twolibs.title": "Two libraries, one app",
     "twolibs.lede":
-      "Every generated TypeScript name carries the module's name as a prefix — <code>geom</code> declares <code>GeomRhoModule</code> and <code>GeomPoint</code>, <code>gfx</code> declares <code>GfxRhoModule</code> and <code>GfxPoint</code> — and the prefix's source is a derivation law: the manifest's <code>module-name</code> when set, else the artifact's basename without its extension (<code>-o out.wasm</code> names <code>OutRhoImports</code>). So two libraries with the same function names and the same struct names import into one <code>strict</code> source and collide on nothing — and each library's own <code>Point</code> stays its own type.",
+      "Every generated TypeScript name carries the module's name as a prefix — <code>geom</code> declares <code>GeomRhoModule</code> and <code>GeomPoint</code>, <code>gfx</code> declares <code>GfxRhoModule</code> and <code>GfxPoint</code> — and the prefix's source is a fixed rule: the manifest's <code>module-name</code> when set, else the artifact's basename without its extension (<code>-o out.wasm</code> names <code>OutRhoImports</code>). So two libraries with the same function names and the same struct names import into one <code>strict</code> source and collide on nothing — and each library's own <code>Point</code> stays its own type.",
     "twolibs.app.caption":
-      "The artifact sets <code>rho build --lib</code> writes (<code>geom.wasm</code>, <code>geom.js</code>, <code>geom.d.ts</code>, <code>geom.abi.json</code>, a <code>package.json</code>) install side by side like any npm packages — the generated package.json declares <code>\"type\": \"module\"</code>, so the installed glue imports as ESM from any consumer, a CommonJS app included. The default package is the standalone shape: the import initializes the module once, the module object rides the default export, and one direct named export per exported member sits beside the named <code>load&lt;Name&gt;</code> — no options, no core anywhere; each standalone library carries its own runtime copy. When several rho libraries ship into one app, <code>rho build --lib --shared</code> keeps the callable loader instead — its <code>core</code> option optional, a load without one acquiring the default core through the <code>@play-rho/runtime</code> package the skeleton declares, an explicit core staying the override, one runtime serving every library built this way — and <code>--both</code> adds the explicit-core loader beside it at <code>./core</code>. The same law covers the plugin path: the <code>.d.ts</code> beside each <code>.rho</code> file prefixes with the file's own name — <code>app.rho</code> declares <code>AppRhoImports</code> — so two sources' imports interfaces never meet.",
+      "The artifact sets <code>rho build --lib</code> writes (<code>geom.wasm</code>, <code>geom.js</code>, <code>geom.d.ts</code>, <code>geom.abi.json</code>, a <code>package.json</code>) install side by side like any npm packages — the generated package.json declares <code>\"type\": \"module\"</code>, so the installed glue imports as ESM from any consumer, a CommonJS app included. The default package is the standalone shape: the import initializes the module once, the module object rides the default export, and one direct named export per exported member sits beside the named <code>load&lt;Name&gt;</code> — no options, no core anywhere; each standalone library carries its own runtime copy. When several rho libraries ship into one app, <code>rho build --lib --shared</code> keeps the callable loader instead — its <code>core</code> option optional, a load without one acquiring the default core through the <code>@play-rho/runtime</code> package the skeleton declares, an explicit core staying the override, one runtime serving every library built this way — and <code>--both</code> adds the explicit-core loader beside it at <code>./core</code>. The same rule covers the plugin path: the <code>.d.ts</code> beside each <code>.rho</code> file prefixes with the file's own name — <code>app.rho</code> declares <code>AppRhoImports</code> — so two sources' imports interfaces never meet.",
 
     "native.eyebrow": "The same module",
     "native.title": "Run it natively",
@@ -159,14 +159,14 @@ export const INTEROP_COPY: Copy = {
     "boundary.eyebrow": "边界",
     "boundary.title": "什么能过边界，以什么形态",
     "boundary.lede":
-      "边界在两侧都是类型化的。每一行映射都有往返测试钉住，生成的胶水会在调用前按这张表校验每个参数。超出这张表的东西——堆元素集合（<code>Array[string]</code>、<code>Map</code>、<code>Set</code>）、fn 类型——会在构建时被拒绝，并指名出问题的参数。",
+      "边界在两侧都是类型化的。每一行映射都有往返测试验证，生成的胶水会在调用前按这张表校验每个参数。超出这张表的东西——堆元素集合（<code>Array[string]</code>、<code>Map</code>、<code>Set</code>）、fn 类型——会在构建时被拒绝，并指名出问题的参数。",
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "说明",
     "boundary.unit.result": "（结果）",
     "boundary.note.scalar": "调用前先做范围检查；错误的参数得到 <code>TypeError</code>，而不是模块陷阱。",
     "boundary.note.i64":
-      "两个方向都精确：没有 <code>Number</code> 的舍入。参数接收 <code>bigint</code>，也接收安全整数范围内的 <code>number</code>（|v| ≤ 2<sup>53</sup> − 1——胶水会用 <code>BigInt(v)</code> 转换）；其余一律点名拒绝（先在 tsc 报错，运行时则是点名参数的 <code>TypeError</code>）。结果保持 <code>bigint</code>：<code>Number(y)</code> 出仅在 |y| ≤ 2<sup>53</sup> − 1 内精确，值可能超过这个范围就留在 bigint。<code>Array[i64]</code> 的元素也遵循同一条法律。",
+      "两个方向都精确：没有 <code>Number</code> 的舍入。参数接收 <code>bigint</code>，也接收安全整数范围内的 <code>number</code>（|v| ≤ 2<sup>53</sup> − 1——胶水会用 <code>BigInt(v)</code> 转换）；其余一律点名拒绝（先在 tsc 报错，运行时则是点名参数的 <code>TypeError</code>）。结果保持 <code>bigint</code>：<code>Number(y)</code> 出仅在 |y| ≤ 2<sup>53</sup> − 1 内精确，值可能超过这个范围就留在 bigint。<code>Array[i64]</code> 的元素也遵循同一条规则。",
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
     "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
     "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint8Array</code>——字节按每元素一槽连续紧排。",
@@ -199,13 +199,13 @@ export const INTEROP_COPY: Copy = {
     "contract.eyebrow": "契约",
     "contract.title": "宿主可以依赖什么",
     "contract.lede":
-      "每一条声明都有测试钉住，一旦不再成立测试就会失败。完整的表述与诚实的边界在语言规范的安全性一节。",
+      "每一条声明都有测试验证，一旦不再成立测试就会失败。完整的表述与诚实的边界在语言规范的安全性一节。",
     "contract.validate.title": "边界在校验之后才放行",
     "contract.validate.body":
       "胶水在 JavaScript 里检查每个参数——类型、范围、长度——错误的调用抛出指名参数的 <code>TypeError</code>，绝不会变成模块陷阱。被拒绝的调用不触碰模块。",
     "contract.traps.title": "陷阱带有位置",
     "contract.traps.body":
-      "陷入陷阱的调用以 <code>WebAssembly.RuntimeError</code> 逃出，陷阱记录填写完整——类别、操作数，以及出错位置的 <code>line:col</code>。全部四类陷阱都在可靠性测试中钉死。",
+      "陷入陷阱的调用以 <code>WebAssembly.RuntimeError</code> 逃出，陷阱记录填写完整——类别、操作数，以及出错位置的 <code>line:col</code>。全部四类陷阱都在可靠性测试中逐类验证。",
     "contract.instance.title": "干净的状态来自全新实例",
     "contract.instance.body":
       "陷入陷阱的调用展开时不会执行引用计数清理，它建出的对象因此滞留：实例上干净的调用仍能继续，但堆不再是全然纯净的。需要干净状态的宿主就实例化新的——本页的演示和 playground 都是这么做的。同一模块的两个实例拥有相互独立的堆。",
@@ -242,9 +242,9 @@ export const INTEROP_COPY: Copy = {
     "twolibs.eyebrow": "多个库",
     "twolibs.title": "两个库，一个应用",
     "twolibs.lede":
-      "每个生成的 TypeScript 类型名都以模块名为前缀——<code>geom</code> 声明 <code>GeomRhoModule</code> 和 <code>GeomPoint</code>，<code>gfx</code> 声明 <code>GfxRhoModule</code> 和 <code>GfxPoint</code>——而前缀的来源是一条推导律：设了清单的 <code>module-name</code> 就用它，否则取产物去掉扩展名的文件名（<code>-o out.wasm</code> 的类型名是 <code>OutRhoImports</code>）。于是两个函数同名、结构体同名的库并进同一个 <code>strict</code> 源码，什么都不会撞名——每个库自己的 <code>Point</code> 也仍是自己的类型。",
+      "每个生成的 TypeScript 类型名都以模块名为前缀——<code>geom</code> 声明 <code>GeomRhoModule</code> 和 <code>GeomPoint</code>，<code>gfx</code> 声明 <code>GfxRhoModule</code> 和 <code>GfxPoint</code>——而前缀的来源是一条固定规则：设了清单的 <code>module-name</code> 就用它，否则取产物去掉扩展名的文件名（<code>-o out.wasm</code> 的类型名是 <code>OutRhoImports</code>）。于是两个函数同名、结构体同名的库并进同一个 <code>strict</code> 源码，什么都不会撞名——每个库自己的 <code>Point</code> 也仍是自己的类型。",
     "twolibs.app.caption":
-      "<code>rho build --lib</code> 写出的那组产物（<code>geom.wasm</code>、<code>geom.js</code>、<code>geom.d.ts</code>、<code>geom.abi.json</code>、一个 <code>package.json</code>）像普通 npm 包一样并排安装——生成的 <code>package.json</code> 已写明 <code>\"type\": \"module\"</code>，装好的胶水在任何消费方（CommonJS 应用也算）那里都按 ES 模块导入。默认的包是独立（standalone）形态：import 时就把模块初始化一次，模块对象放在默认导出上，每个导出成员都有一个直接的具名导出，与具名的 <code>load&lt;Name&gt;</code> 并列——无需任何选项，也不涉及 core；每个独立库都自带一份运行时。当多个 rho 库一起进入一个应用时，<code>rho build --lib --shared</code> 保留可调用的 loader——它的 <code>core</code> 选项可省略（不传就由骨架声明的 <code>@play-rho/runtime</code> 包获取默认核心），显式传入的核心仍是覆盖法则，一个运行时服务所有这样构建的库——<code>--both</code> 则在 <code>./core</code> 另放显式核心 loader。同一条律也覆盖插件路径：每个 <code>.rho</code> 文件旁的 <code>.d.ts</code> 以文件自己的名字为前缀——<code>app.rho</code> 声明 <code>AppRhoImports</code>——两个源文件的 imports 接口永远不会相遇。",
+      "<code>rho build --lib</code> 写出的那组产物（<code>geom.wasm</code>、<code>geom.js</code>、<code>geom.d.ts</code>、<code>geom.abi.json</code>、一个 <code>package.json</code>）像普通 npm 包一样并排安装——生成的 <code>package.json</code> 已写明 <code>\"type\": \"module\"</code>，装好的胶水在任何消费方（CommonJS 应用也算）那里都按 ES 模块导入。默认的包是独立（standalone）形态：import 时就把模块初始化一次，模块对象放在默认导出上，每个导出成员都有一个直接的具名导出，与具名的 <code>load&lt;Name&gt;</code> 并列——无需任何选项，也不涉及 core；每个独立库都自带一份运行时。当多个 rho 库一起进入一个应用时，<code>rho build --lib --shared</code> 保留可调用的 loader——它的 <code>core</code> 选项可省略（不传就由骨架声明的 <code>@play-rho/runtime</code> 包获取默认核心），显式传入的核心仍是覆盖它的方式，一个运行时服务所有这样构建的库——<code>--both</code> 则在 <code>./core</code> 另放显式核心 loader。同一条规则也覆盖插件路径：每个 <code>.rho</code> 文件旁的 <code>.d.ts</code> 以文件自己的名字为前缀——<code>app.rho</code> 声明 <code>AppRhoImports</code>——两个源文件的 imports 接口永远不会相遇。",
 
     "native.eyebrow": "同一个模块",
     "native.title": "原生环境照样运行",

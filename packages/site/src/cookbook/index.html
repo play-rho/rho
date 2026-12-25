@@ -726,6 +726,84 @@ fn main() -> i32 {
           </figure>
         </div>
       </section>
+
+      <section class="guide-stop" id="comptime">
+        <div>
+          <h2 data-i18n="cookbook.comptime.title">Build a lookup table once, at compile time</h2>
+          <p data-i18n-html="cookbook.comptime.body">
+            The table a hot loop reads a thousand times a frame — a sine table for a graphics
+            or audio pass — need not be hand-written, rebuilt per call, or initialized lazily:
+            a pure builder function plus <code>const SINE: Array[f64] = comptime
+            sineTable(STEPS);</code> folds the whole table into the module's static data at
+            compile time. The per-sample read is one index; the same builder run at run time
+            answers bit for bit what the constant stores, and the card holds the two against
+            each other. The builder must stay pure and inside the compile's own source —
+            <code>std/math</code>'s <code>sin</code> evaluates, a clock or a host call does
+            not — and the budgets are <code>[build.comptime]</code>'s to raise when a table is
+            genuinely large; every refusal is <code>E0240</code>, naming the builder and the
+            reason (the guide's compile-time stop carries the full rules).
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/math" data-expect="1" data-name="comptime-sine.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">comptime-sine.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/math";
+
+const STEPS: i32 = 64;
+
+// One period sampled into STEPS entries: entry i answers sin(2*pi*i/n).
+// The builder is an ordinary pure function — `comptime` runs it while
+// the compiler works and stores the table as static data.
+fn sineTable(n: i32) -> Array[f64] {
+  let mut t: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(math.sin(i as f64 / n as f64 * 2.0 * 3.141592653589793));
+    i += 1;
+  }
+  t
+}
+
+const SINE: Array[f64] = comptime sineTable(STEPS);
+
+// A phase in 0.0..1.0 reads the table: the whole sample is an index away.
+fn sample(phase: f64) -> f64 {
+  SINE[(phase * STEPS as f64) as i32 % STEPS]
+}
+
+fn main() -> i32 {
+  println("entries ${SINE.len()}, peak ${SINE[16]:.4}");
+
+  // The compile-time table and the runtime-built one agree bit for bit —
+  // the same function built both.
+  let runtime = sineTable(STEPS);
+  let mut drift = 0;
+  for i, v in SINE {
+    if v != runtime[i] {
+      drift += 1;
+    }
+  }
+  println("drift ${drift}");
+  println("sample(0.25) = ${sample(0.25):.4}, sample(0.75) = ${sample(0.75):.4}");
+
+  // The status says the fold held: 1 when every entry agrees.
+  if drift == 0 {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
       </div>
     </div>
   </main>

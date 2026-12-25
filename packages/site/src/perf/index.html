@@ -418,7 +418,7 @@
 <span class="out">kept: main (program entry) -&gt; numeric.windowSum (called by main)</span>
 <span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:numeric.rescale
 <span class="out">why numeric.rescale</span>
-<span class="out">numeric.rescale was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library doors, and the rooted hook families.</span>
+<span class="out">numeric.rescale was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library link imports, and the rooted hook families.</span>
 <span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:rho_drop
 <span class="out">why rho_drop</span>
 <span class="out">fn runtime 2265 bytes</span>
