@@ -2074,6 +2074,24 @@
    "kind": "ab-eras",
    "harness": "lab/rc-dropwalk-ab.mjs",
    "engines": "rho compiler A/B on V8 in one process (the pre-cure pass rides the pristine dist copy rc-base.js beside the cured rc.js; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/rc-dropwalk-ab.mjs",
+     "--rounds",
+     "6",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/rc-dropwalk.json",
+    "headlines": [
+     "kernels.big-match@20000.part2Ratio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.wholeRatio",
+     "differential"
+    ]
+   },
    "eras": [
     {
      "name": "rc-base",
@@ -2081,8 +2099,7 @@
      "note": "the base side is a build artifact outside the tree (dist/src/rc-base.js, wiped by a clean build) — regenerate it from the pre-cure source per the harness header recipe: check the landing commit parent's packages/compiler/src/rc.ts out, build, copy dist/src/rc.js to dist/src/rc-base.js, restore the cured source, rebuild"
     }
    ],
-   "note": "the rc insertion pass's bulk drop walks read the slot-bearing frame list (the cure rides one file, packages/compiler/src/rc.ts): a return inside arm N of a lowered match scanned N+1 ownership frames before the change — 200,050,003 empty frame visits and zero drops among them, counted on the 20,000-arm kernel where the walk was 9.4% of the whole compile; the published session rode per-kernel 1-minute loads of 59-112 (under the saturation bar, calibration worst 1.263x) so the ratios are claims and the walls floors: the big-match kernel's rc-to-emit window 1149.02 -> 749.07 ms (0.652) and whole compile 2247.17 -> 1941.65 ms (0.864), the 8-round confirmation session reads the no-deep-return kernels flat (generic-heavy 0.989 part2 / 1.028 whole — the published session's 1.13 was burst alignment), byte identity ALL EQUAL on every round of every kernel in both sessions, claimcheck GREEN=1034 RED=0, and the fast suite's failure set is identical on both sides of the change (the one red is the base's own pre-existing std-docs formatter drift, stash-bisected)",
-   "reason": "the record on disk is the instrumented ground truth (counted dropAllFrames calls and frame visits, no measured walls among its leaves), so nothing here refreshes: the A/B harness (node lab/rc-dropwalk-ab.mjs --rounds 6 --json <out>) reruns as-is whenever the walls are taken again and lands its own dated record, with the base side regenerated from the pre-cure rc.ts per the era note and byte identity asserted per kernel per round"
+   "note": "the rc insertion pass's bulk drop walks read the slot-bearing frame list (the cure rides one file, packages/compiler/src/rc.ts): a return inside arm N of a lowered match scanned N+1 ownership frames before the change — 200,050,003 empty frame visits and zero drops among them, counted on the 20,000-arm kernel where the walk was 9.4% of the whole compile; the published session rode per-kernel 1-minute loads of 59-112 (under the saturation bar, calibration worst 1.263x) so the ratios are claims and the walls floors: the big-match kernel's rc-to-emit window 1149.02 -> 749.07 ms (0.652) and whole compile 2247.17 -> 1941.65 ms (0.864), the 8-round confirmation session reads the no-deep-return kernels flat (generic-heavy 0.989 part2 / 1.028 whole — the published session's 1.13 was burst alignment), byte identity ALL EQUAL on every round of every kernel in both sessions, claimcheck GREEN=1034 RED=0, and the fast suite's failure set is identical on both sides of the change (the one red is the base's own pre-existing std-docs formatter drift, stash-bisected)"
   },
   {
    "record": "lsp-workerjobs.json",
