@@ -748,6 +748,10 @@ function shadowedTable(t) {
 // garbage).
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
+// The byte-kind result doors' poison pool is the fuzz's own: a DataView is
+// exactly the accepted view for a Bytes/Array[byte] return (the byte-view
+// law), so the poison loop may never feed one to those doors.
+const BYTE_KIND_RESULT_GARBAGE = RESULT_GARBAGE.filter((v) => !(v instanceof DataView));
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
 
 // The extern-handle door's garbage: every entry that is not reference-shaped
@@ -1204,8 +1208,8 @@ function buildImportBattery(calls) {
     // (1) One poisoned result position per seed, on a FRESH instance (the
     // raising call strands what it allocated — the instance is discarded).
     const poisoned = r.int(0, 2);
-    const fetch = poisoned === 0 ? r.pick(RESULT_GARBAGE) : null;
-    const rows = poisoned === 1 ? r.pick(RESULT_GARBAGE) : null;
+    const fetch = poisoned === 0 ? r.pick(BYTE_KIND_RESULT_GARBAGE) : null;
+    const rows = poisoned === 1 ? r.pick(BYTE_KIND_RESULT_GARBAGE) : null;
     const flip = poisoned === 2 ? r.pick(BOOL_GARBAGE) : null;
     const n = r.int(-1000, 1000);
     calls.push({
