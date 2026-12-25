@@ -32,7 +32,9 @@ describe("the sync-check release gate over the tracked rho source packages", { s
       `sync-check went RED (exit ${run.status}):\n${run.stdout}\n${run.stderr}`,
     );
     // The tally line names the whole set: one package count, no drift list.
-    assert.match(run.stdout, /sync-check: GREEN — 12 rho source packages in sync with their rho\.toml projections/);
+    // The count tracks the catalog's rho source packages — 12 before
+    // @rho-libs/kernels (item 149) joined them, 13 since.
+    assert.match(run.stdout, /sync-check: GREEN — 13 rho source packages in sync with their rho\.toml projections/);
     assert.match(run.stdout, /packages\/std — in sync/);
     assert.ok(!run.stdout.includes("drift"), JSON.stringify(run.stdout));
   });

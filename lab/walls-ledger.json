@@ -2305,6 +2305,33 @@
     ]
    },
    "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
+  },
+  {
+   "record": "kernels149.json",
+   "kind": "absolute",
+   "harness": "lab/kernels149-ab.mjs",
+   "engines": "rho on V8 (one instance per arm per round, 3 warm-ups, min-of-3 interleaved rounds with one calibrationReading between rounds; the bit-exactness law asserted per config before any timing counts — byte-identical stdout across the builds and the spellings, live objects 0 after every run)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/kernels149-ab.mjs",
+     "--outDir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "configs.axpy-f64-4096.ratios.naive on/off",
+     "configs.sum-f64-4096.ratios.kernels on/off",
+     "configs.gemm-24x24x24.ratios.naive on/off"
+    ]
+   },
+   "note": "the @rho-libs/kernels A/B (item 149): every kernel's accelerated arm (the default build) against the SAME driver compiled with features: [], over the three spellings — the package call, the naive in-driver loop, the naive-checked helper; era-free, so the quiet re-take re-runs both builds on the current tree, and only within-record ratios are claims (the record's loadCaveat names the loaded machine it was taken on). The accelerated arm's numbers are the vectorizer's moving edge: the record's methodDependency pins the drivers and sizes so a re-run after vec148 lands re-takes the same record"
+  },
+  {
+   "record": "suggest-quadratic-ab.json",
+   "kind": "dated-copy",
+   "reason": "the did-you-mean error-path A/B (the complexity survey's item-1 lever, landed in be82161c3): the pre-fix side is master a4091c253 built in a scratch tree and the post-fix side was that lane's own tree — both sides are pinned to one era each, the paired harness lived in that lane's scratch (no lab script carries it), so the record's numbers hold only within the era its base field names and there is no re-take of its own",
+   "note": "row exists so the coverage law sees the file; the lever's live-tree effect is re-observable only by rebuilding both eras under a new harness, which a future lever record would carry"
   }
  ]
 }
