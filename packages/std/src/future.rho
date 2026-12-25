@@ -105,8 +105,8 @@ pub fn withTimeout[T](
     if decided == 0 {
       decided = 1;
       match r {
-        Result.Ok(v) => consume(Timed.Ran(v)),
-        Result.Err(_) => consume(Timed.TimedOut),
+        Ok(v) => consume(Timed.Ran(v)),
+        Err(_) => consume(Timed.TimedOut),
       }
     }
   });

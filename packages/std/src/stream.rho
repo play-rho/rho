@@ -36,13 +36,13 @@
 ///   // The standard doors compose with the generic free functions.
 ///   let mut r = stream.stdin();
 ///   match io.readLine(r) {
-///     Result.Ok(Option.Some(line)) => println("got ${line.len()} bytes"),
-///     Result.Ok(Option.None) => println("end of input"),
-///     Result.Err(e) => println("err ${io.errMsg(e)}"),
+///     Ok(Some(line)) => println("got ${line.len()} bytes"),
+///     Ok(None) => println("end of input"),
+///     Err(e) => println("err ${io.errMsg(e)}"),
 ///   }
 ///   match io.writeAll(stream.stdout(), "ok\n".intoBytes()) {
-///     Result.Ok(_) => {},
-///     Result.Err(e) => eprintln("write failed: ${io.errMsg(e)}"),
+///     Ok(_) => {},
+///     Err(e) => eprintln("write failed: ${io.errMsg(e)}"),
 ///   }
 ///   0
 /// }
@@ -129,15 +129,15 @@ impl io.Reader for Stdin {
   fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
     if self.pos >= self.fill {
       if self.eof {
-        return Result.Ok(0);
+        return Ok(0);
       }
       let n = fdRead(0, self.stage, self.scratch);
       if n < 0 {
-        return Result.Err(io.ofErrno(-n));
+        return Err(io.ofErrno(-n));
       }
       if n == 0 {
         self.eof = true;
-        return Result.Ok(0);
+        return Ok(0);
       }
       self.fill = n;
       self.pos = 0;
@@ -150,7 +150,7 @@ impl io.Reader for Stdin {
       i += 1;
     }
     self.pos += take;
-    Result.Ok(take)
+    Ok(take)
   }
 }
 
@@ -184,8 +184,8 @@ impl io.Writer for FdSink {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
     let n = fdWrite(self.fd, buf, buf.len(), self.scratch);
     if n < 0 {
-      return Result.Err(io.ofErrno(-n));
+      return Err(io.ofErrno(-n));
     }
-    Result.Ok(n)
+    Ok(n)
   }
 }

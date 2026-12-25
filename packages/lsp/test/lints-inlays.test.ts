@@ -176,14 +176,14 @@ describe("the discarded-result lint (W0203)", () => {
       "}",
       "",
       "fn mayFail() -> Result[i32, string] {",
-      "  Result.Ok(5)",
+      "  Ok(5)",
       "}",
       "",
       "fn fallible() -> Result[i32, string] {",
       "  // A `?` unwrap in statement position: the value after the unwrap is",
       "  // the caller's to ignore, the same idiom as a bare call.",
       "  mayFail()?;",
-      "  Result.Ok(2)",
+      "  Ok(2)",
       "}",
       "",
       "fn main() -> i32 {",
@@ -363,8 +363,8 @@ describe("the reference-cycle lint (W0205)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option.None, id: 1 };",
-      "  a.next = Option.Some(a);",
+      "  let mut a = Node { next: None, id: 1 };",
+      "  a.next = Some(a);",
       "  0",
       "}",
     ].join("\n");
@@ -411,9 +411,9 @@ describe("the reference-cycle lint (W0205)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { alt: Option.None, mate: Pair { first: Option.None, second: 1 } };",
-      "  a.alt = Option.Some(Option.Some(a));",
-      "  a.mate = Pair { first: Option.Some(a), second: 2 };",
+      "  let mut a = Node { alt: None, mate: Pair { first: None, second: 1 } };",
+      "  a.alt = Some(Some(a));",
+      "  a.mate = Pair { first: Some(a), second: 2 };",
       "  0",
       "}",
     ].join("\n");
@@ -432,9 +432,9 @@ describe("the reference-cycle lint (W0205)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option.None };",
-      "  let b = Node { next: Option.Some(a) };",
-      "  a.next = Option.Some(b);",
+      "  let mut a = Node { next: None };",
+      "  let b = Node { next: Some(a) };",
+      "  a.next = Some(b);",
       "  0",
       "}",
     ].join("\n");
@@ -454,10 +454,10 @@ describe("the reference-cycle lint (W0205)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option.None };",
-      "  let mut b = Node { next: Option.Some(a) };",
-      "  a.next = Option.Some(b);",
-      "  b.next = Option.Some(a);",
+      "  let mut a = Node { next: None };",
+      "  let mut b = Node { next: Some(a) };",
+      "  a.next = Some(b);",
+      "  b.next = Some(a);",
       "  0",
       "}",
     ].join("\n");
@@ -501,9 +501,9 @@ describe("the reference-cycle lint (W0205)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { obs: Option.None, crew: Array.new() };",
-      "  let b = Node { obs: Option.None, crew: Array.new() };",
-      "  a.obs = Option.Some(Weak.new(a));",
+      "  let mut a = Node { obs: None, crew: Array.new() };",
+      "  let b = Node { obs: None, crew: Array.new() };",
+      "  a.obs = Some(Weak.new(a));",
       "  a.crew.push(b);",
       "  0",
       "}",
@@ -631,15 +631,16 @@ describe("the lint codes' allocation law", () => {
     // build-define override's unknown-key warning took the next free
     // code, W0213, the server's too-large-document skip (the degrade
     // law's one diagnostic) takes the next free code, W0214, and the worker
-    // mark's discarded-output warning takes W0215, and the async face's
-    // future-never-awaited warning takes W0216.
+    // mark's discarded-output warning takes W0215, the async face's
+    // future-never-awaited warning takes W0216, and the checker's
+    // qualified-builtin-constructor style lint takes W0217.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 206, 207, 208, 209, 210, 211, 212, 213, 215, 216],
-      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, the unknown-build-define warning takes W0213, the worker export's discarded-output warning takes W0215, and the async future-never-awaited warning takes W0216",
+      [200, 201, 206, 207, 208, 209, 210, 211, 212, 213, 215, 216, 217],
+      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, the unknown-build-define warning takes W0213, the worker export's discarded-output warning takes W0215, the async future-never-awaited warning takes W0216, and the qualified-builtin-constructor lint takes W0217",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),
@@ -1039,5 +1040,96 @@ describe("inlay hints (parameter names at call sites)", () => {
       `only the plain fn's call hints: ${JSON.stringify(hints)}`,
     );
     assert.deepEqual(hints.map((hint) => hint.label), ["f:", "a:", "b:"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W0217 — redundant qualified constructors (the compiler's voice, published
+// here with the path-only quick fix)
+// ---------------------------------------------------------------------------
+
+describe("the qualified-builtin-constructor lint (W0217)", () => {
+  const URI = "file:///workspace/bare-ctor.rho";
+
+  it("publishes the compiler's W0217 and the fix rewrites the path only", () => {
+    const h = createHarness();
+    const source = [
+      "fn find(n: i32) -> Option[i32] {",
+      "  if n > 0 { Option.Some(n) } else { Option.None }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  match find(2) {",
+      "    Option.Some(v) => v,",
+      "    Option.None => 0,",
+      "  }",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, "W0217");
+    assert.equal(hits.length, 4, JSON.stringify(hits.map((d) => d.message)));
+    // Each warning spans exactly the written qualified path.
+    const lines = source.split("\n");
+    for (const hit of hits) {
+      const text = lines[hit.range.start.line]!.slice(
+        hit.range.start.character,
+        hit.range.end.character,
+      );
+      assert.match(text, /^Option\.(Some|None)$/, text);
+    }
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri: URI },
+      range: { start: { line: 1, character: 0 }, end: { line: 7, character: 40 } },
+      context: {
+        diagnostics: h.lastDiagnostics(URI)!.diagnostics.filter((d) => d.code === "W0217"),
+      },
+    }) as CodeAction[];
+    const fixes = actions.filter((a) => /^Write the bare constructor/.test(a.title));
+    assert.equal(fixes.length, 4, `every site gets its fix: ${actions.map((a) => a.title).join("; ")}`);
+    // Apply every fix right-to-left over the source.
+    const edits = fixes
+      .flatMap((fix) => fix.edit!.changes![URI]!)
+      .sort((a, b) => {
+        const aOff = a.range.start.line * 10000 + a.range.start.character;
+        const bOff = b.range.start.line * 10000 + b.range.start.character;
+        return bOff - aOff;
+      });
+    let patched = source;
+    for (const edit of edits) {
+      const ls = patched.split("\n");
+      const line = ls[edit.range.start.line]!;
+      ls[edit.range.start.line] =
+        line.slice(0, edit.range.start.character) + edit.newText +
+        line.slice(edit.range.end.character);
+      patched = ls.join("\n");
+    }
+    assert.equal(
+      patched,
+      [
+        "fn find(n: i32) -> Option[i32] {",
+        "  if n > 0 { Some(n) } else { None }",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  match find(2) {",
+        "    Some(v) => v,",
+        "    None => 0,",
+        "  }",
+        "}",
+      ].join("\n"),
+      "the fix deletes the Option. head and leaves every argument in place",
+    );
+    // Re-opened, the patched source warns nothing.
+    h.open(URI, patched);
+    const after = codeDiagnostics(h, URI, "W0217");
+    assert.equal(after.length, 0, JSON.stringify(after));
+  });
+
+  it("stays quiet on explicit type arguments", () => {
+    const h = createHarness();
+    const source =
+      "fn main() -> i32 { let x: Option[i32] = Option.Some[i32](3); match x { Some(v) => v, None => 0 } }";
+    h.open(URI, source);
+    assert.deepEqual(codeDiagnostics(h, URI, "W0217"), []);
   });
 });

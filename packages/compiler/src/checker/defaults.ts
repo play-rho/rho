@@ -205,6 +205,12 @@ return class extends Base {
         break;
       case "IdentExpr":
         if (this.consts.has(expr.name)) return true;
+        // The bare builtin `None` value: the canonical spelling of the
+        // zero-payload variant, as constant as the qualified path (the type
+        // law resolves it against the parameter's expected type; a shadowing
+        // name is a constant or a function there, and this shape answer is
+        // the same over-approximation the qualified path's arm makes).
+        if (expr.name === "None") return true;
         this.error(
           `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.name}' names no constant (E0200)`,
           expr.span,
@@ -221,6 +227,21 @@ return class extends Base {
       }
       case "CallExpr":
         if (expr.callee.kind === "PathExpr" && expr.callee.segments.length >= 2) {
+          for (const arg of expr.args) {
+            if (!this.constDefaultShape(arg, what)) return false;
+          }
+          return true;
+        }
+        // The bare builtin constructors (`Some(0)`, `Ok(n)`, `Err(e)`): the
+        // canonical spellings ride the same shape law as the qualified
+        // two-segment path. A bare name a user fn shadows is a call with
+        // side effects, and the gate keeps the shape law honest about it
+        // (the signatures all register before any default validates).
+        if (
+          expr.callee.kind === "IdentExpr" &&
+          (expr.callee.name === "Some" || expr.callee.name === "Ok" || expr.callee.name === "Err") &&
+          !this.functions.has(expr.callee.name)
+        ) {
           for (const arg of expr.args) {
             if (!this.constDefaultShape(arg, what)) return false;
           }

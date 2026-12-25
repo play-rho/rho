@@ -2865,7 +2865,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-ok-relay";
   const src = [
     "fn work(n: i64) -> Result[i64, string] {",
-    "  if n > 0 { Result.Ok(n * 2) } else { Result.Err(\"n must be positive\") }",
+    "  if n > 0 { Ok(n * 2) } else { Err(\"n must be positive\") }",
     "}",
     "",
     "fn main() -> Result[i64, string] {",
@@ -2903,12 +2903,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-unit-ok";
   const src = [
     "fn may(n: i32) -> Result[unit, string] {",
-    "  if n >= 0 { Result.Ok(()) } else { Result.Err(\"negative\") }",
+    "  if n >= 0 { Ok(()) } else { Err(\"negative\") }",
     "}",
     "",
     "fn main() -> Result[unit, string] {",
     "  may(1)?;",
-    "  Result.Ok(())",
+    "  Ok(())",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-unit.rho" });
@@ -2943,12 +2943,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-err-line";
   const src = [
     "fn work(n: i64) -> Result[i64, string] {",
-    "  if n > 0 { Result.Ok(n * 2) } else { Result.Err(\"n must be positive\") }",
+    "  if n > 0 { Ok(n * 2) } else { Err(\"n must be positive\") }",
     "}",
     "",
     "fn main() -> Result[i64, string] {",
     "  work(-5)?;",
-    "  Result.Ok(0)",
+    "  Ok(0)",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-err.rho" });
@@ -3009,7 +3009,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // RESULT-MAIN ERR ENUM: an enum error type renders the payload in the Show
 // source shape (`Over(3)` — the value, not just the variant), rc-verified
-// through the real pipeline, and an explicit `return Result.Err(..)` site
+// through the real pipeline, and an explicit `return Err(..)` site
 // points at the return.
 {
   const name = "main/result-err-enum-payload-shape";
@@ -3017,7 +3017,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "enum Load { Fine, Over(i32) }",
     "",
     "fn main() -> Result[unit, Load] {",
-    "  return Result.Err(Load.Over(3));",
+    "  return Err(Load.Over(3));",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-enum.rho" });
@@ -3103,7 +3103,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "optres/methods-e2e";
   const src = [
     "fn half(v: i32) -> Result[i32, string] {",
-    "  if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err(\"odd\") }",
+    "  if v % 2 == 0 { Ok(v / 2) } else { Err(\"odd\") }",
     "}",
     "",
     "fn main() -> i32 {",
@@ -3123,7 +3123,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  let missChain = miss.andThen(fn(s: string) -> Option[i32] { Some(s.charsCount()) });",
     "  // Result: map keeps the Err, mapErr re-renders it, andThen propagates",
     "  // the payload it copied.",
-    "  let r = Result.Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });",
+    "  let r = Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });",
     "  let e = half(3).mapErr(fn(msg: string) -> string { \"was: ${msg}\" });",
     "  let okHalf = r.unwrapOr(0);",
     "  if !e.isErr() { return -2; }",
@@ -3167,7 +3167,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  for i, x in xs {",
     "    if x == v { return Some(i); }",
     "  }",
-    "  Option.None",
+    "  None",
     "}",
     "",
     "fn spell(xs: Array[i32]) -> Option[string] {",
@@ -3188,8 +3188,8 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  // the None arm's early return drops the operand cleanly.",
     "  let h = hit.unwrap();",
     "  let nested = peel(Some(Some(7)));",
-    "  let outerNone = peel(Some(Option.None));",
-    "  let allNone = peel(Option.None);",
+    "  let outerNone = peel(Some(None));",
+    "  let allNone = peel(None);",
     "  if nested.unwrapOr(-1) != 7 { return -2; }",
     "  if !outerNone.isNone() { return -3; }",
     "  if !allNone.isNone() { return -4; }",
@@ -3961,17 +3961,17 @@ for (const [name, src, wantOut, wantRet] of P) {
     "}",
     "",
     "fn inner() -> Result[i32, ParseErr] {",
-    "  return Result.Err(ParseErr.BadStart('x'));",
+    "  return Err(ParseErr.BadStart('x'));",
     "}",
     "",
     "fn outer(s: string) -> Result[i32, NetErr] {",
     "  let v = inner()?;",
-    "  return Result.Ok(v);",
+    "  return Ok(v);",
     "}",
     "",
     "fn lift(r: Result[i32, ParseErr]) -> Result[i32, NetErr] {",
     "  let v = r?;",
-    "  return Result.Ok(v);",
+    "  return Ok(v);",
     "}",
     "",
     "fn score(v: Result[i32, NetErr]) -> i32 {",
@@ -3994,7 +3994,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "fn main() -> i32 {",
     "  let a = score(lift(inner()));",
-    '  let b = score(Result.Err(build(NetErr.Offline, "abcd")));',
+    '  let b = score(Err(build(NetErr.Offline, "abcd")));',
     "  let c = apply(fn(p, q) => p * 10 + q, 4, 2);",
     "  return a + b + c;",
     "}",
@@ -4169,7 +4169,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  }",
     "  let mut sum = 0;",
     "  let mut pops = 0;",
-    "  while let Option.Some(v) = h.pop() {",
+    "  while let Some(v) = h.pop() {",
     "    sum += v;",
     "    pops += 1;",
     "  }",
@@ -4183,12 +4183,12 @@ for (const [name, src, wantOut, wantRet] of P) {
     "    d.pushFront(j);",
     "    j += 1;",
     "  }",
-    "  while let Option.Some(v) = d.popFront() {",
+    "  while let Some(v) = d.popFront() {",
     "    match d.popBack() {",
-    "      Option.Some(w) => {",
+    "      Some(w) => {",
     "        sum += v - w;",
     "      },",
-    "      Option.None => {",
+    "      None => {",
     "        return -2;",
     "      },",
     "    }",
@@ -4273,17 +4273,17 @@ for (const [name, src, wantOut, wantRet] of P) {
     "}",
     "",
     "fn inner() -> Result[i32, ParseErr] {",
-    "  return Result.Err(ParseErr.BadStart('x'));",
+    "  return Err(ParseErr.BadStart('x'));",
     "}",
     "",
     "fn outer(s: string) -> Result[i32, NetErr] {",
     "  let v = inner()?;",
-    "  return Result.Ok(v);",
+    "  return Ok(v);",
     "}",
     "",
     "fn lift(r: Result[i32, ParseErr]) -> Result[i32, NetErr] {",
     "  let v = r?;",
-    "  return Result.Ok(v);",
+    "  return Ok(v);",
     "}",
     "",
     "fn score(v: Result[i32, NetErr]) -> i32 {",
@@ -4306,7 +4306,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "fn main() -> i32 {",
     "  let a = score(lift(inner()));",
-    '  let b = score(Result.Err(build(NetErr.Offline, "abcd")));',
+    '  let b = score(Err(build(NetErr.Offline, "abcd")));',
     "  let c = apply(fn(p, q) => p * 10 + q, 4, 2);",
     "  return a + b + c;",
     "}",
@@ -5086,7 +5086,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 // its event record answering errno 0.
 {
   const name = "clock/sleep-floor-and-named-refusal";
-  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 1,\n  }\n  if start.sinceMs() < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Result.Ok(_) => {},\n    Result.Err(_) => return 4,\n  }\n  0\n}\n';
+  const src = 'import "std/clock";\n\nfn main() -> i32 {\n  let start = clock.now();\n  match clock.sleep(15) {\n    Ok(_) => {},\n    Err(_) => return 1,\n  }\n  if start.sinceMs() < 15.0 { return 2; }\n  match clock.sleep(0) {\n    Ok(_) => {},\n    Err(_) => return 3,\n  }\n  match clock.sleep(-5) {\n    Ok(_) => {},\n    Err(_) => return 4,\n  }\n  0\n}\n';
   const why = [];
   const pc = compileProject(src, {
     path: join(claimDir, "sleep-probe.rho"),
@@ -5241,7 +5241,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 // through the named span, the run ending leak-free.
 {
   const name = "net/socket-readline-and-named-refusal";
-  const src = 'import "std/io";\nimport "std/net";\n\nfn main() -> i32 {\n  let mut s = match net.connect("127.0.0.1", 8080) {\n    Result.Ok(s) => s,\n    Result.Err(_) => return 1,\n  };\n  match io.writeAll(s, "hello\\n".intoBytes()) {\n    Result.Err(_) => return 2,\n    Result.Ok(_) => {},\n  }\n  match io.readLine(s) {\n    Result.Ok(Option.Some(line)) => println("peer: ${line}"),\n    _ => return 3,\n  }\n  match s.close() {\n    Result.Err(_) => return 4,\n    Result.Ok(_) => {},\n  }\n  0\n}\n';
+  const src = 'import "std/io";\nimport "std/net";\n\nfn main() -> i32 {\n  let mut s = match net.connect("127.0.0.1", 8080) {\n    Ok(s) => s,\n    Err(_) => return 1,\n  };\n  match io.writeAll(s, "hello\\n".intoBytes()) {\n    Err(_) => return 2,\n    Ok(_) => {},\n  }\n  match io.readLine(s) {\n    Ok(Some(line)) => println("peer: ${line}"),\n    _ => return 3,\n  }\n  match s.close() {\n    Err(_) => return 4,\n    Ok(_) => {},\n  }\n  0\n}\n';
   const why = [];
   const pc = compileProject(src, {
     path: join(claimDir, "net-probe.rho"),
@@ -5368,13 +5368,13 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  let mut xs: Array[Option[i32]] = Array.new(100000);",
     "  let mut filled = 0;",
     "  for k in 0..100000 {",
-    "    xs.push(if k % 3 == 0 { Option.Some(k) } else { Option.None });",
-    "    if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Option.Some(k) } else { Option.None }); filled += 1; }",
+    "    xs.push(if k % 3 == 0 { Some(k) } else { None });",
+    "    if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Some(k) } else { None }); filled += 1; }",
     "  }",
     "  let mut sum = 0;",
     "  let mut nones = 0;",
     "  for v in xs {",
-    "    match v { Option.Some(n) => { sum += n; } Option.None => { nones += 1; } }",
+    "    match v { Some(n) => { sum += n; } None => { nones += 1; } }",
     "  }",
     "  if filled != 50000 || nones != 66666 || sum != 1666683333 { return -1; }",
     "  0",

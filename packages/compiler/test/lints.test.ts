@@ -613,16 +613,16 @@ describe("W0211 redundant-widening-cast", () => {
       "fn addChecked(a: i32, b: i32) -> Option[i32] {",
       "  let p = a as i64 + b as i64;",
       "  if p < -2147483648i64 || p > 2147483647i64 {",
-      "    Option.None",
+      "    None",
       "  } else {",
-      "    Option.Some(p as i32)",
+      "    Some(p as i32)",
       "  }",
       "}",
       "",
       "fn main() -> i32 {",
       "  match addChecked(2147483647, 1) {",
-      "    Option.Some(v) => println(v),",
-      "    Option.None => println(\"none\"),",
+      "    Some(v) => println(v),",
+      "    None => println(\"none\"),",
       "  }",
       "  0",
       "}",
@@ -774,7 +774,7 @@ describe("W0211 redundant-widening-cast", () => {
 const optionSource = (body: string): string =>
   [
     "fn take(v: i32) -> Option[i32] {",
-    "  if v > 0 { Option.Some(v) } else { Option.None }",
+    "  if v > 0 { Some(v) } else { None }",
     "}",
     "",
     "fn main() -> i32 {",
@@ -786,8 +786,8 @@ describe("W0212 manual-unwrap-or", () => {
   it("the exact two-arm shape warns once and the fix compiles, runs and answers the same value", async () => {
     const source = optionSource([
       "  let v = match take(3) {",
-      "    Option.Some(x) => x,",
-      "    Option.None => 0,",
+      "    Some(x) => x,",
+      "    None => 0,",
       "  };",
       "  v",
     ].join("\n"));
@@ -818,12 +818,12 @@ describe("W0212 manual-unwrap-or", () => {
       optionSource(["  let v = match take(0) { None => 7, Some(x) => x };", "  v"].join("\n")),
       // the Result twin, qualified, Err first, negative-literal fallback
       [
-        "fn g() -> Result[i32, string] { Result.Err(\"x\") }",
+        "fn g() -> Result[i32, string] { Err(\"x\") }",
         "",
         "fn main() -> i32 {",
         "  let a = match g() {",
-        "    Result.Err(_) => -1,",
-        "    Result.Ok(v) => v,",
+        "    Err(_) => -1,",
+        "    Ok(v) => v,",
         "  };",
         "  a",
         "}",
@@ -887,7 +887,7 @@ describe("W0212 manual-unwrap-or", () => {
   silent(
     "a block fallback with a return (the early-exit shape)",
     [
-      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "fn g() -> Result[i32, i32] { Ok(1) }",
       "",
       "fn main() -> i32 {",
       "  let v = match g() { Ok(x) => x, Err(_) => { return 2; } };",
@@ -914,14 +914,14 @@ describe("W0212 manual-unwrap-or", () => {
     "a guard on the carrying arm",
     [
       "fn take(v: i32) -> Option[i32] {",
-      "  if v > 0 { Option.Some(v) } else { Option.None }",
+      "  if v > 0 { Some(v) } else { None }",
       "}",
       "",
       "fn main() -> i32 {",
       "  let v = match take(2) {",
-      "    Option.Some(x) if x > 1 => x,",
-      "    Option.Some(x) => 0 - x,",
-      "    Option.None => 0,",
+      "    Some(x) if x > 1 => x,",
+      "    Some(x) => 0 - x,",
+      "    None => 0,",
       "  };",
       "  v",
       "}",
@@ -936,7 +936,7 @@ describe("W0212 manual-unwrap-or", () => {
   silent(
     "an Err(e) payload the fallback names",
     [
-      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "fn g() -> Result[i32, i32] { Ok(1) }",
       "",
       "fn main() -> i32 {",
       "  let v = match g() { Ok(x) => x, Err(e) => e };",
@@ -960,7 +960,7 @@ describe("W0212 manual-unwrap-or", () => {
   silent(
     "a guard on the absent arm, Err-first order (the shape needs both arms unguarded)",
     [
-      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "fn g() -> Result[i32, i32] { Ok(1) }",
       "",
       "fn main() -> i32 {",
       "  let v = match g() { Err(e) if e > 0 => 0 - e, Ok(x) => x };",
@@ -983,7 +983,7 @@ describe("W0212 manual-unwrap-or", () => {
     // carries the tuple's parens verbatim.
     const source = [
       "fn pair() -> Option[(i32, i32)] {",
-      "  Option.Some((1, 2))",
+      "  Some((1, 2))",
       "}",
       "",
       "fn main() -> i32 {",

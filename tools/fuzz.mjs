@@ -1015,11 +1015,11 @@ function genQuestionProgram(r) {
   const lim = r.int(5, 40);
   let s = "";
   if (stringErr) {
-    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result.Err("too big");\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Err("too big");\n  }\n  Ok(n * ${k} + 1)\n}\n`;
   } else {
     const withPayload = r.chance(0.5);
     s += `enum Fail {\n  Bad,\n${withPayload ? "  Worse(i32),\n" : ""}}\n`;
-    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result.Err(Fail.Bad);\n  }\n${withPayload ? `  if n < 0 {\n    return Result.Err(Fail.Worse(n));\n  }\n` : ""}  Result.Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Err(Fail.Bad);\n  }\n${withPayload ? `  if n < 0 {\n    return Err(Fail.Worse(n));\n  }\n` : ""}  Ok(n * ${k} + 1)\n}\n`;
   }
   const steps = r.int(2, 3);
   s += `fn run(n: i32) -> Result[i32, ${errType}] {\n`;
@@ -1027,11 +1027,11 @@ function genQuestionProgram(r) {
   for (let i = 0; i < steps; i++) {
     s += `  let ${names[i]} = step(${i === 0 ? "n" : names[i - 1]})?;\n`;
   }
-  s += `  Result.Ok(${names.slice(0, steps).join(" + ")})\n}\n`;
+  s += `  Ok(${names.slice(0, steps).join(" + ")})\n}\n`;
   const n0 = r.int(-4, 20);
   const n1 = r.int(-4, 20);
-  let main = `fn main() -> i32 {\n  let v = match run(${n0}) {\n    Result.Ok(v) => v % 1000,\n    Result.Err(_) => -1,\n  };\n`;
-  main += `  let v2 = match run(${n1}) {\n    Result.Ok(v) => v % 1000,\n    Result.Err(_) => -2,\n  };\n  return v + v2;\n}\n`;
+  let main = `fn main() -> i32 {\n  let v = match run(${n0}) {\n    Ok(v) => v % 1000,\n    Err(_) => -1,\n  };\n`;
+  main += `  let v2 = match run(${n1}) {\n    Ok(v) => v % 1000,\n    Err(_) => -2,\n  };\n  return v + v2;\n}\n`;
   return sprinkleComment(r, s + main);
 }
 
@@ -1670,7 +1670,7 @@ function genIfLetProgram(r) {
   const m1 = r.int(2, 5);
   const midC = r.int(20, 29);
   main += `  let oA: Option[i32] = ${optSome ? `Some(${someVal})` : "None"};\n`;
-  main += `  let rA: Result[i32, string] = ${resOk ? `Result.Ok(${okVal})` : 'Result.Err("gone")'};\n`;
+  main += `  let rA: Result[i32, string] = ${resOk ? `Ok(${okVal})` : 'Err("gone")'};\n`;
   main += `  let vA = if let Some(x) = oA {\n    x * ${m1} + 1\n  } else if let Ok(y) = rA {\n    y\n`;
   if (midBool) {
     main += `  } else if ${r.int(30, 40)} > ${r.int(1, 29)} {\n    ${midC}\n`;
@@ -1822,10 +1822,10 @@ function genResultMainProgram(r) {
   const floor = -(r.int(0, 8));
   let s = "";
   if (stringErr) {
-    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result.Err("too big");\n  }\n  if n < ${floor} {\n    return Result.Err("too small");\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Err("too big");\n  }\n  if n < ${floor} {\n    return Err("too small");\n  }\n  Ok(n * ${k} + 1)\n}\n`;
   } else {
     s += `enum Fail {\n  Bad,\n  Worse(i32),\n}\n`;
-    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result.Err(Fail.Bad);\n  }\n  if n < ${floor} {\n    return Result.Err(Fail.Worse(n));\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Err(Fail.Bad);\n  }\n  if n < ${floor} {\n    return Err(Fail.Worse(n));\n  }\n  Ok(n * ${k} + 1)\n}\n`;
   }
   const n0 = r.int(1, 20);
   const a = n0 * k + 1;
@@ -1844,7 +1844,7 @@ function genResultMainProgram(r) {
     ifLetAdd = (t * k + 1) % 1000;
     s += `  if let Ok(v) = step(t) {\n    t += v % 1000;\n  }\n`;
   }
-  s += `  Result.Ok(t)\n}\n`;
+  s += `  Ok(t)\n}\n`;
   return { src: sprinkleComment(r, s), expect: t + ifLetAdd };
 }
 
@@ -1873,23 +1873,23 @@ function genOptMethodsProgram(r) {
     } else if (site === "resultOk") {
       const ok = r.chance(0.5);
       const k2 = r.int(1, 9);
-      main += `  let rInt: Result[i32, string] = ${ok ? `Result.Ok(${k2})` : 'Result.Err("msg")'};\n`;
+      main += `  let rInt: Result[i32, string] = ${ok ? `Ok(${k2})` : 'Err("msg")'};\n`;
       main += `  if rInt.isOk() {\n    x0 += rInt.unwrapOr(0) * 10;\n  } else {\n    x0 += 7;\n  }\n`;
       x0 += ok ? k2 * 10 : 7;
     } else if (site === "mapErr") {
-      // The receiver is a typed local: a bare `Result.Ok(k)` spells no E,
+      // The receiver is a typed local: a bare `Ok(k)` spells no E,
       // and the chained mapErr fns cannot infer it. The remapped payload is
       // observed through a match, not unwrapOr — on an Err, unwrapOr answers
       // the FALLBACK and the remap would stay unobservable.
       const ok = r.chance(0.4);
       const word = r.pick(["abc", "oops", "z"]);
       const k4 = r.int(2, 8);
-      main += `  let rErr: Result[i32, string] = ${ok ? `Result.Ok(${k4})` : `Result.Err("${word}")`};\n`;
-      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Result.Ok(v) => v,\n    Result.Err(code) => code,\n  };\n`;
+      main += `  let rErr: Result[i32, string] = ${ok ? `Ok(${k4})` : `Err("${word}")`};\n`;
+      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Ok(v) => v,\n    Err(code) => code,\n  };\n`;
       x0 += ok ? k4 : word.length * 3;
     } else if (site === "andThenRes") {
       const t6 = r.int(3, 12);
-      main += `  x0 += Result.Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Result.Ok(x + 1) } else { Result.Err("small") } }).unwrapOr(0);\n`;
+      main += `  x0 += Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Ok(x + 1) } else { Err("small") } }).unwrapOr(0);\n`;
       x0 += k > t6 ? k + 1 : 0;
     } else if (site === "mapGet") {
       const has = r.chance(0.6);
@@ -1946,7 +1946,7 @@ function genOptMethodsProgram(r) {
         main += `  if oInt.isNone() {\n    x0 += 31;\n  }\n`;
         x0 += !present ? 31 : 0;
       } else {
-        main += `  if Result.Err("no").isErr() {\n    x0 += 41;\n  }\n`;
+        main += `  if Err("no").isErr() {\n    x0 += 41;\n  }\n`;
         x0 += 41;
       }
     }
@@ -2139,14 +2139,14 @@ function genCrossUnitProject(r) {
     "pub fn weigh(flag: Result[bool, i32], n: Option[i32]) -> i32 {",
     "  let mut acc = n.unwrapOr(7);",
     "  match flag {",
-    "    Result.Ok(b) => {",
+    "    Ok(b) => {",
     "      if b {",
     "        acc += 10;",
     "      } else {",
     "        acc += 20;",
     "      }",
     "    }",
-    "    Result.Err(code) => { acc += code; }",
+    "    Err(code) => { acc += code; }",
     "  }",
     "  acc",
     "}",
@@ -2603,8 +2603,8 @@ function genFromChainProgram(r) {
   let s = `enum NetErr {\n  Denied,\n}\n`;
   s += `enum AppErr {\n  Wrapped(NetErr),\n}\n`;
   s += `impl From[NetErr] for AppErr {\n  fn from(e: NetErr) -> AppErr {\n    return AppErr.Wrapped(e);\n  }\n}\n`;
-  s += `fn load(n: i32) -> Result[i32, NetErr] {\n  if n > ${lim} {\n    return Result.Err(NetErr.Denied);\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
-  s += `fn run(n: i32) -> Result[i32, AppErr] {\n  let v = load(n)?;\n  let w = load(v)?;\n  Result.Ok(v + w)\n}\n`;
+  s += `fn load(n: i32) -> Result[i32, NetErr] {\n  if n > ${lim} {\n    return Err(NetErr.Denied);\n  }\n  Ok(n * ${k} + 1)\n}\n`;
+  s += `fn run(n: i32) -> Result[i32, AppErr] {\n  let v = load(n)?;\n  let w = load(v)?;\n  Ok(v + w)\n}\n`;
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
   const ns = [r.int(-4, 20), r.int(-4, 20)];
@@ -2622,7 +2622,7 @@ function genFromChainProgram(r) {
       }
     }
     const add = ok ? (v % 1000) + 1 : errAdd;
-    main += `  match run(${n}) {\n    Result.Ok(v) => { x0 += v % 1000 + 1; }\n    Result.Err(_) => { x0 += ${errAdd}; }\n  }\n`;
+    main += `  match run(${n}) {\n    Ok(v) => { x0 += v % 1000 + 1; }\n    Err(_) => { x0 += ${errAdd}; }\n  }\n`;
     x0 += add;
   }
   main += `  return x0;\n}\n`;
@@ -3763,9 +3763,9 @@ function genAsTryProgram(r) {
   const rejectedWords = ["nope", "zz", "", "miss", "xx"];
   s += `struct Seed {\n  n: i32,\n}\n`;
   s += `impl TryFrom[string] for Seed {\n  fn tryFrom(s: string) -> Result[Seed, string] {\n`;
-  s += `    if s == "${ok1}" {\n      return Result.Ok(Seed { n: ${payload} });\n    }\n`;
-  s += `    if s == "${ok2}" {\n      return Result.Ok(Seed { n: ${payload + bump} });\n    }\n`;
-  s += `    return Result.Err("${errMsg}");\n  }\n}\n`;
+  s += `    if s == "${ok1}" {\n      return Ok(Seed { n: ${payload} });\n    }\n`;
+  s += `    if s == "${ok2}" {\n      return Ok(Seed { n: ${payload + bump} });\n    }\n`;
+  s += `    return Err("${errMsg}");\n  }\n}\n`;
   const withFrom = r.chance(0.5);
   if (withFrom) {
     s += `impl From[string] for Seed {\n  fn from(s: string) -> Seed {\n    return Seed { n: s.len() };\n  }\n}\n`;
@@ -3776,7 +3776,7 @@ function genAsTryProgram(r) {
     const accepted = w === ok1 ? payload : w === ok2 ? payload + bump : -1;
     const shape = r.int(0, 2);
     if (shape === 0) {
-      main += `  match "${w}" as? Seed {\n    Result.Ok(sd) => { x0 += sd.n * 10; }\n    Result.Err(e) => { x0 += e.len(); }\n  }\n`;
+      main += `  match "${w}" as? Seed {\n    Ok(sd) => { x0 += sd.n * 10; }\n    Err(e) => { x0 += e.len(); }\n  }\n`;
       x0 += accepted >= 0 ? accepted * 10 : errMsg.length;
     } else if (shape === 1) {
       const fb = r.int(1, 6);
@@ -3784,13 +3784,13 @@ function genAsTryProgram(r) {
       x0 += accepted >= 0 ? accepted : fb;
     } else {
       const miss = r.int(1, 9);
-      main += `  if let Result.Ok(sd) = "${w}" as? Seed {\n    x0 += sd.n;\n  } else {\n    x0 += ${miss};\n  }\n`;
+      main += `  if let Ok(sd) = "${w}" as? Seed {\n    x0 += sd.n;\n  } else {\n    x0 += ${miss};\n  }\n`;
       x0 += accepted >= 0 ? accepted : miss;
     }
   }
   // The conversion crossing a helper parameter: the Err arm answers -1.
   if (r.chance(0.5)) {
-    s += `fn probe(word: string) -> i32 {\n  match word as? Seed {\n    Result.Ok(sd) => sd.n,\n    Result.Err(_) => -1,\n  }\n}\n`;
+    s += `fn probe(word: string) -> i32 {\n  match word as? Seed {\n    Ok(sd) => sd.n,\n    Err(_) => -1,\n  }\n}\n`;
     const hw = r.chance(0.6) ? r.pick([ok1, ok2]) : r.pick(rejectedWords.slice(1));
     main += `  x0 += probe("${hw}") * 100 + 7;\n`;
     const pv = hw === ok1 ? payload : hw === ok2 ? payload + bump : -1;
@@ -3801,10 +3801,10 @@ function genAsTryProgram(r) {
     const lim = r.int(3, 40);
     s += `enum Tag {\n  On(i32),\n  Off,\n}\n`;
     s += `impl TryFrom[i32] for Tag {\n  fn tryFrom(v: i32) -> Result[Tag, string] {\n`;
-    s += `    if v > ${lim} {\n      return Result.Err("big");\n    }\n`;
-    s += `    if v % 2 == 0 {\n      return Result.Ok(Tag.On(v));\n    }\n    return Result.Ok(Tag.Off);\n  }\n}\n`;
+    s += `    if v > ${lim} {\n      return Err("big");\n    }\n`;
+    s += `    if v % 2 == 0 {\n      return Ok(Tag.On(v));\n    }\n    return Ok(Tag.Off);\n  }\n}\n`;
     const tv = r.int(0, 60);
-    main += `  match ${tv} as? Tag {\n    Result.Ok(Tag.On(k)) => { x0 += k * 2; }\n    Result.Ok(Tag.Off) => { x0 += 1; }\n    Result.Err(_) => { x0 += 50; }\n  }\n`;
+    main += `  match ${tv} as? Tag {\n    Ok(Tag.On(k)) => { x0 += k * 2; }\n    Ok(Tag.Off) => { x0 += 1; }\n    Err(_) => { x0 += 50; }\n  }\n`;
     x0 += tv > lim ? 50 : tv % 2 === 0 ? tv * 2 : 1;
     const tv2 = r.int(0, 60);
     main += `  if (${tv2} as? Tag).isErr() {\n    x0 += 9;\n  }\n`;
@@ -4329,7 +4329,7 @@ function genAsyncProgram(r) {
       // The completion form: the print rides the delivery turn.
       const a = r.int(0, 20);
       const wi = pickWork();
-      main += `  work${wi}(${a}, fn(r: Result[i32, JsError]) -> unit {\n    match r {\n      Result.Ok(v) => println("w${s}=\${v}"),\n      Result.Err(_) => println("w${s}!"),\n    }\n  });\n`;
+      main += `  work${wi}(${a}, fn(r: Result[i32, JsError]) -> unit {\n    match r {\n      Ok(v) => println("w${s}=\${v}"),\n      Err(_) => println("w${s}!"),\n    }\n  });\n`;
       queue.push({ cb: `w${s}=${a * 2 + 1}` });
     } else if (kind === 1) {
       // The two-await chain; main drops the future (the machine still
@@ -4337,7 +4337,7 @@ function genAsyncProgram(r) {
       const name = `run${fnCounter++}`;
       const a = r.int(0, 20);
       const segs = [`${name}a=${a * 2 + 1}`, `${name}b=${(a + 1) * 2 + 1}`];
-      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  let x = await work${pickWork()}(a);\n  match x {\n    Result.Ok(v) => println("${segs[0].split("=")[0]}=\${v}"),\n    Result.Err(_) => println("${name}a!"),\n  }\n  let y = await work${pickWork()}(a + 1);\n  match y {\n    Result.Ok(v) => println("${segs[1].split("=")[0]}=\${v}"),\n    Result.Err(_) => println("${name}b!"),\n  }\n  a\n}\n`;
+      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  let x = await work${pickWork()}(a);\n  match x {\n    Ok(v) => println("${segs[0].split("=")[0]}=\${v}"),\n    Err(_) => println("${name}a!"),\n  }\n  let y = await work${pickWork()}(a + 1);\n  match y {\n    Ok(v) => println("${segs[1].split("=")[0]}=\${v}"),\n    Err(_) => println("${name}b!"),\n  }\n  a\n}\n`;
       main += `  ${name}(${a});\n`;
       queue.push({ machine: { prints: segs }, seg: 0 });
     } else if (kind === 2) {
@@ -4354,7 +4354,7 @@ function genAsyncProgram(r) {
       const name = `lp${fnCounter++}`;
       const a = r.int(0, 9);
       const wi = pickWork();
-      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  for i in 0..2 {\n    let r = await work${wi}(a + i);\n    match r {\n      Result.Ok(v) => println("${name}=\${v} + i"),\n      Result.Err(_) => println("${name}!"),\n    }\n  }\n  a\n}\n`;
+      asyncFns += `async fn ${name}(a: i32) -> i32 {\n  for i in 0..2 {\n    let r = await work${wi}(a + i);\n    match r {\n      Ok(v) => println("${name}=\${v} + i"),\n      Err(_) => println("${name}!"),\n    }\n  }\n  a\n}\n`;
       main += `  ${name}(${a});\n`;
       // The loop's two awaits share one println shape; the mirror spells
       // each delivery's exact line (v = (a + i) * 2 + 1; the printed text
@@ -4541,8 +4541,8 @@ import "binary/inflate";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => {
+    Ok(b) => b,
+    Err(_) => {
       Bytes.new()
     },
   }
@@ -4550,10 +4550,10 @@ fn dec64(s: string) -> Bytes {
 
 fn main() -> i32 {
   match inflate.inflate${wrapper === "raw" ? "Raw" : wrapper === "zlib" ? "Zlib" : "Gzip"}(dec64("${buf.toString("base64")}")) {
-    Result.Ok(b) => {
+    Ok(b) => {
       println("ok len=\${b.len()} crc=\${hash.u32Hex(hash.crc32Bytes(b))}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err \${e.msg}@\${e.pos}");
     },
   }
@@ -4923,7 +4923,7 @@ function genStress(r) {
     }
     case 7: { // wide else-if-let chain: the flat chain spelling, n arms deep
       let s = "fn main() -> i32 {\n";
-      s += '  let r: Result[i32, string] = Result.Err("miss");\n  let mut acc = 0;\n';
+      s += '  let r: Result[i32, string] = Err("miss");\n  let mut acc = 0;\n';
       s += "  if let Ok(v0) = r {\n    acc += v0;\n";
       for (let i = 1; i < Math.min(n, 60); i++) s += `  } else if let Ok(v${i}) = r {\n    acc += v${i};\n`;
       s += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";

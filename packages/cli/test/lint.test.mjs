@@ -409,7 +409,7 @@ describe("rho lint reports and exits", () => {
 /** The manual-unwrap-or program the keep tests suppress. */
 const UNWRAP_SOURCE = [
   "fn take(v: i32) -> Option[i32] {",
-  "  if v > 0 { Option.Some(v) } else { Option.None }",
+  "  if v > 0 { Some(v) } else { None }",
   "}",
   "",
   "fn main() -> i32 {",
@@ -496,7 +496,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
         join(dir, "use.rho"),
         [
           "fn take(v: i32) -> Option[i32] {",
-          "  if v > 0 { Option.Some(v) } else { Option.None }",
+          "  if v > 0 { Some(v) } else { None }",
           "}",
           "",
           "fn main() -> i32 {",

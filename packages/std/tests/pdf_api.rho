@@ -35,10 +35,10 @@ fn errOf(e: pdf.PdfErr) -> string {
 // addPage's Result as one line.
 fn showAdd(r: Result[i32, pdf.PdfErr]) -> string {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       errOf(e)
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       "ok page=${p}"
     },
   }
@@ -47,10 +47,10 @@ fn showAdd(r: Result[i32, pdf.PdfErr]) -> string {
 // The i32-surface refusals (addPage, every drawing call).
 fn errOfR(r: Result[i32, pdf.PdfErr]) -> string {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       errOf(e)
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       "UNEXPECTED-OK"
     },
   }
@@ -59,10 +59,10 @@ fn errOfR(r: Result[i32, pdf.PdfErr]) -> string {
 // The string-surface twin (pageContent, drawText's escape walk).
 fn errOfS(r: Result[string, pdf.PdfErr]) -> string {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       errOf(e)
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       "UNEXPECTED-OK"
     },
   }
@@ -71,11 +71,11 @@ fn errOfS(r: Result[string, pdf.PdfErr]) -> string {
 // Print a page's content stream, one non-empty line per operator.
 fn printContent(doc: pdf.Pdf, page: i32) -> i32 {
   match pdf.pageContent(doc, page) {
-    Result.Err(e) => {
+    Err(e) => {
       println("content ${errOf(e)}");
       return 1;
     },
-    Result.Ok(content) => {
+    Ok(content) => {
       let lines = text.split(content, "\n");
       let mut i = 0;
       while i < lines.len() {
@@ -117,11 +117,11 @@ fn main() -> i32 {
   let doc = pdf.pdfNew();
   println("new count=${pdf.pageCount(doc)}");
   match pdf.addPage(doc, 612.0, 792.0) {
-    Result.Err(e) => {
+    Err(e) => {
       println("add ${errOf(e)}");
       return 1;
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       println("add ok page=${p} count=${pdf.pageCount(doc)}");
     },
   }
@@ -137,68 +137,68 @@ fn main() -> i32 {
 
   // -------------------------------------------------- the page stream --
   match pdf.setLineWidth(doc, 0, 2.5) {
-    Result.Err(e) => {
+    Err(e) => {
       println("width ${errOf(e)}");
       return 2;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.setStrokeRgb(doc, 0, color.red()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.moveTo(doc, 0, 10.5, 20.25) {
-    Result.Err(_) => {
+    Err(_) => {
       return 4;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.lineTo(doc, 0, 30.0, 40.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.curveTo(doc, 0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 6;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.closePath(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 7;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.setFillRgb(doc, 0, color.navy()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 8;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   // The number edges in one rectangle: -0.0004 snaps to "0.000" (the
   // rounded magnitude is zero, the minus goes), 1234.56789 rounds to
   // "1234.568", 0.125 is exact.
   match pdf.rect(doc, 0, -0.0004, 1234.56789, 5.0, 0.125) {
-    Result.Err(_) => {
+    Err(_) => {
       return 9;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.fill(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 10;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.stroke(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 11;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   if printContent(doc, 0) != 0 {
     return 12;
@@ -212,27 +212,27 @@ fn main() -> i32 {
 
   // -------------------------------------------------------- two texts --
   match pdf.drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
-    Result.Err(e) => {
+    Err(e) => {
       println("text ${errOf(e)}");
       return 13;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   // The escape law: parens and the backslash lean on their backslashes,
   // é rides as octal 351, the tab as octal 011 — the document stays ASCII.
   match pdf.drawText(doc, 0, 1.5, 2.5, 12.0, "a(b)\\cé\t") {
-    Result.Err(e) => {
+    Err(e) => {
       println("esc ${errOf(e)}");
       return 14;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let mut tail = 0;
   match pdf.pageContent(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 15;
     },
-    Result.Ok(content) => {
+    Ok(content) => {
       // The last 11 operator lines of the page: the two text blocks.
       let lines = text.split(content, "\n");
       let mut i = lines.len() - 11;
@@ -256,22 +256,22 @@ fn main() -> i32 {
 
   // ------------------------------------------- embedded-glyph honest text --
   match base64.decode(fontB64()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 17;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(e) => {
+        Err(e) => {
           println("face ${font.errMsg(e)}");
           return 18;
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           match pdf.addPage(doc, 200.0, 100.0) {
-            Result.Err(e) => {
+            Err(e) => {
               println("gp ${errOf(e)}");
               return 19;
             },
-            Result.Ok(p) => {
+            Ok(p) => {
               println("gpage ok page=${p}");
             },
           }
@@ -280,20 +280,20 @@ fn main() -> i32 {
           // small; a quadrillion points prints in full, and 0.0005 rounds
           // ties-away to 0.001) — the twin recomputes both spellings.
           match pdf.moveTo(doc, 1, 1000000000000000.0, 0.0005) {
-            Result.Err(e) => {
+            Err(e) => {
               println("huge ${errOf(e)}");
               return 31;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           // tol 1e9: every chord is already inside the tolerance, so each
           // segment emits its endpoint only — the short, fully pinned walk.
           match pdf.drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 1000000000.0, "AB") {
-            Result.Err(e) => {
+            Err(e) => {
               println("gABbig ${errOf(e)}");
               return 20;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           if printContent(doc, 1) != 0 {
             return 21;
@@ -301,17 +301,17 @@ fn main() -> i32 {
           // tol 0.25: the working tolerance — pinned by line count and
           // checksum, recomputed through the oracle's flattening twin.
           match pdf.drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 0.25, "AB") {
-            Result.Err(e) => {
+            Err(e) => {
               println("gAB ${errOf(e)}");
               return 22;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.pageContent(doc, 1) {
-            Result.Err(_) => {
+            Err(_) => {
               return 23;
             },
-            Result.Ok(content) => {
+            Ok(content) => {
               let mut lines = 0;
               let mut i = 0;
               while i < content.len() {
@@ -354,22 +354,22 @@ fn main() -> i32 {
           // holds — pinned by length and checksum.
           let three = pdf.pdfNew();
           match pdf.addPage(three, 100.0, 200.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 24;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.addPage(three, 300.0, 400.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 25;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.addPage(three, 500.0, 600.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 26;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           let threeBytes = pdf.writePdf(three);
           println("three bytes=${threeBytes.len()} crc=${hash.crc32Bytes(threeBytes)}");
@@ -446,101 +446,101 @@ fn main() -> i32 {
           // extract; the glyph outlines must not).
           let demo = pdf.pdfNew();
           match pdf.addPage(demo, 612.0, 792.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 32;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.setStrokeRgb(demo, 0, color.red()) {
-            Result.Err(_) => {
+            Err(_) => {
               return 33;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.setLineWidth(demo, 0, 1.5) {
-            Result.Err(_) => {
+            Err(_) => {
               return 34;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.rect(demo, 0, 72.0, 700.0, 200.0, 40.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 35;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.moveTo(demo, 0, 90.0, 300.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 36;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.curveTo(demo, 0, 120.0, 340.0, 150.0, 260.0, 180.0, 300.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 37;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.closePath(demo, 0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 38;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.setFillRgb(demo, 0, color.navy()) {
-            Result.Err(_) => {
+            Err(_) => {
               return 39;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.fill(demo, 0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 40;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.stroke(demo, 0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 41;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.drawText(demo, 0, 72.0, 760.0, 18.0, "Rho writes PDFs") {
-            Result.Err(_) => {
+            Err(_) => {
               return 42;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.drawText(demo, 0, 72.0, 680.0, 12.0, "paths above, text below") {
-            Result.Err(_) => {
+            Err(_) => {
               return 43;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.addPage(demo, 200.0, 100.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 44;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.setFillRgb(demo, 1, color.red()) {
-            Result.Err(_) => {
+            Err(_) => {
               return 45;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.drawTextGlyphs(demo, 1, face, 10.0, 50.0, 12.0, 1000000000.0, "AC") {
-            Result.Err(e) => {
+            Err(e) => {
               println("demoAC ${errOf(e)}");
               return 46;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           match pdf.drawText(demo, 1, 10.0, 20.0, 8.0, "tiny") {
-            Result.Err(_) => {
+            Err(_) => {
               return 47;
             },
-            Result.Ok(_) => {},
+            Ok(_) => {},
           }
           println(bytesText(pdf.writePdf(demo)));
           0

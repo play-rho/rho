@@ -4,15 +4,15 @@ import "std/parse";
 
 fn show32(r: Result[i32, parse.ParseErr]) -> string {
   match r {
-    Result.Ok(v) => "ok ${v}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(v) => "ok ${v}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
 fn show64(r: Result[i64, parse.ParseErr]) -> string {
   match r {
-    Result.Ok(v) => "ok ${v}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(v) => "ok ${v}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 

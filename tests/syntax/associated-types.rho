@@ -27,9 +27,9 @@ impl Iter for Counter {
     let v = self.n;
     self.n += 1;
     if v < 4 {
-      Option.Some(v * v)
+      Some(v * v)
     } else {
-      Option.None
+      None
     }
   }
 }
@@ -70,10 +70,10 @@ fn squares[T: Iter](mut it: T) -> i32 {
   let mut more = true;
   while more {
     match it.next() {
-      Option.Some(v) => {
+      Some(v) => {
         total += v;
       },
-      Option.None => {
+      None => {
         more = false;
       },
     }

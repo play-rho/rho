@@ -6,11 +6,11 @@ import "std/bytesio";
 
 fn showI(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   match r {
-    Result.Ok((v, next)) => {
+    Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -19,11 +19,11 @@ fn showI(r: Result[(i32, i32), bytesio.BioErr]) -> string {
 
 fn showL(r: Result[(i64, i32), bytesio.BioErr]) -> string {
   match r {
-    Result.Ok((v, next)) => {
+    Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -32,7 +32,7 @@ fn showL(r: Result[(i64, i32), bytesio.BioErr]) -> string {
 
 fn showB(r: Result[(Bytes, i32), bytesio.BioErr]) -> string {
   match r {
-    Result.Ok((b, next)) => {
+    Ok((b, next)) => {
       let mut out = "ok";
       for i in 0..b.len() {
         out += " ${b[i]}";
@@ -40,7 +40,7 @@ fn showB(r: Result[(Bytes, i32), bytesio.BioErr]) -> string {
       out += "@${next}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -49,11 +49,11 @@ fn showB(r: Result[(Bytes, i32), bytesio.BioErr]) -> string {
 
 fn showPos(r: Result[i32, bytesio.BioErr]) -> string {
   match r {
-    Result.Ok(pos) => {
+    Ok(pos) => {
       let mut out = "ok ${pos}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -246,8 +246,8 @@ fn main() -> i32 {
   bytesio.writeU16LE(blob, 300);
   let chain = decodeBlob(blob);
   match chain {
-    Result.Ok(s) => println("chain=${s}"),
-    Result.Err(e) => println("chain err ${e.msg}@${e.pos}"),
+    Ok(s) => println("chain=${s}"),
+    Err(e) => println("chain err ${e.msg}@${e.pos}"),
   }
   0
 }
@@ -264,5 +264,5 @@ fn decodeBlob(blob: Bytes) -> Result[string, bytesio.BioErr] {
   }
   let (tail, _) = bytesio.readU16LE(blob, pos)?;
   s += ":${tail}";
-  Result.Ok(s)
+  Ok(s)
 }

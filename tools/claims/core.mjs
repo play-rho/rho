@@ -261,7 +261,7 @@ export const core = [
       } }],
   // The method and match surface on the inline layout: Option and Result
   // alike (Result has no unwrap — unwrapOr/mapErr/isErr are its vocabulary).
-  ["enum/inline-methods", 'enum Fail {\n  Bad(i32),\n}\nfn raise(r: Result[i32, Fail]) -> i64 {\n  match r {\n    Result.Ok(v) => v as i64,\n    Result.Err(e) => {\n      match e {\n        Fail.Bad(n) => (n * 10) as i64,\n      }\n    },\n  }\n}\nfn quess(r: Result[i32, Fail]) -> Result[i64, Fail] {\n  let v = r?;\n  Ok((v * 3) as i64)\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  acc += (if Option.Some(21).isSome() { Option.Some(21).unwrap() * 2 } else { 0 - 1 });\n  acc += (if Option.None.isNone() { 0 - 1 } else { 99 });\n  acc += Option.None.unwrapOr(7);\n  acc += Option.Some(3).map(fn(x) => x * 5).unwrapOr(0);\n  acc += raise(Result.Ok(100)) as i32;\n  acc += raise(Result.Err(Fail.Bad(9))) as i32;\n  acc += quess(Result.Ok(7)).unwrapOr(0 - 1) as i32;\n  acc += (if quess(Result.Err(Fail.Bad(2))).isErr() { 5 } else { 0 });\n  let shifted: Result[i32, i32] = Result.Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });\n  match shifted {\n    Result.Err(n) => {\n      acc += n;\n    }\n    Result.Ok(_) => {},\n  }\n  acc\n}\n', "", 284],
+  ["enum/inline-methods", 'enum Fail {\n  Bad(i32),\n}\nfn raise(r: Result[i32, Fail]) -> i64 {\n  match r {\n    Ok(v) => v as i64,\n    Err(e) => {\n      match e {\n        Fail.Bad(n) => (n * 10) as i64,\n      }\n    },\n  }\n}\nfn quess(r: Result[i32, Fail]) -> Result[i64, Fail] {\n  let v = r?;\n  Ok((v * 3) as i64)\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  acc += (if Some(21).isSome() { Some(21).unwrap() * 2 } else { 0 - 1 });\n  acc += (if Option.None.isNone() { 0 - 1 } else { 99 });\n  acc += Option.None.unwrapOr(7);\n  acc += Some(3).map(fn(x) => x * 5).unwrapOr(0);\n  acc += raise(Ok(100)) as i32;\n  acc += raise(Err(Fail.Bad(9))) as i32;\n  acc += quess(Ok(7)).unwrapOr(0 - 1) as i32;\n  acc += (if quess(Err(Fail.Bad(2))).isErr() { 5 } else { 0 });\n  let shifted: Result[i32, i32] = Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });\n  match shifted {\n    Err(n) => {\n      acc += n;\n    }\n    Ok(_) => {},\n  }\n  acc\n}\n', "", 284],
   // A payload-less enum is trivially inline: pure tag words, no allocation.
   ["enum/payload-less", 'enum Gate {\n  Open,\n  Shut,\n}\nfn toggle(g: Gate) -> Gate {\n  match g {\n    Gate.Open => Gate.Shut,\n    Gate.Shut => Gate.Open,\n  }\n}\nfn main() -> i32 {\n  let mut g = Gate.Shut;\n  let mut flips = 0;\n  while flips < 10 {\n    g = toggle(g);\n    flips += 1;\n  }\n  match g {\n    Gate.Open => 1,\n    Gate.Shut => 0,\n  }\n}\n', "", 0],
   // A value-struct payload round-trips through locals, params, returns and
@@ -273,18 +273,18 @@ export const core = [
   ["enum/width-law", 'enum Tag {\n  T(i32),\n}\nenum Found {\n  Yes(i64),\n  No(Tag),\n}\nstruct Slot {\n  f: Found,\n}\nfn widen(f: Found) -> Found {\n  match f {\n    Found.Yes(v) => Found.Yes(v),\n    Found.No(t) => Found.No(t),\n  }\n}\nfn main() -> i64 {\n  let mut s = Slot { f: Found.Yes(1234567890123) };\n  s.f = widen(s.f);\n  let mut acc: i64 = 0;\n  match s.f {\n    Found.Yes(v) => {\n      acc += v;\n    }\n    Found.No(t) => {\n      match t {\n        Tag.T(n) => {\n          acc += 0 - (n as i64);\n        }\n      }\n    }\n  }\n  s.f = Found.No(Tag.T(9));\n  match s.f {\n    Found.Yes(_) => {\n      acc += 1000000;\n    }\n    Found.No(t) => {\n      match t {\n        Tag.T(n) => {\n          acc += (n * 100) as i64;\n        }\n      }\n    }\n  }\n  acc\n}\n', "", 1234567891023n],
   // An inline-enum field of a heap struct stores and loads with zero
   // allocation and the RC traffic a plain i32 field has — none.
-  ["enum/heap-field", 'struct Cell {\n  v: Option[i32],\n  tag: i32,\n}\nfn store(mut c: Cell, v: i32) {\n  c.v = Option.Some(v);\n  c.tag = v;\n}\nfn load(c: Cell) -> i32 {\n  c.v.unwrapOr(0) + c.tag\n}\nfn main() -> i32 {\n  let mut c = Cell { v: Option.None, tag: 0 };\n  store(c, 41);\n  load(c)\n}\n', "", 82],
+  ["enum/heap-field", 'struct Cell {\n  v: Option[i32],\n  tag: i32,\n}\nfn store(mut c: Cell, v: i32) {\n  c.v = Some(v);\n  c.tag = v;\n}\nfn load(c: Cell) -> i32 {\n  c.v.unwrapOr(0) + c.tag\n}\nfn main() -> i32 {\n  let mut c = Cell { v: None, tag: 0 };\n  store(c, 41);\n  load(c)\n}\n', "", 82],
   // The boxed half of the law: a heap payload keeps the enum on the boxed
   // layout — the find allocates its box per call and every answer is the
   // pre-inline behavior.
   ["enum/boxed-still-boxes", 'fn find(xs: Array[string], t: string) -> Option[string] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let mut xs: Array[string] = Array.new();\n  xs.push("alpha");\n  xs.push("beta");\n  find(xs, "beta").unwrapOr("").len()\n}\n', "", 4],
   // The boxed method/match surface is unchanged.
-  ["enum/boxed-methods", 'fn pick(names: Array[string]) -> Result[string, string] {\n  if names.len() == 0 {\n    return Result.Err("empty");\n  }\n  Result.Ok(names[0])\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let good = pick(["zeta"]);\n  match good {\n    Result.Ok(s) => {\n      acc += s.len();\n    }\n    Result.Err(_) => {},\n  }\n  acc += pick([]).unwrapOr("xy").len();\n  let o: Option[string] = Option.Some("abcd");\n  if o.isSome() {\n    acc += o.unwrap().len();\n  }\n  acc\n}\n', "", 10],
+  ["enum/boxed-methods", 'fn pick(names: Array[string]) -> Result[string, string] {\n  if names.len() == 0 {\n    return Err("empty");\n  }\n  Ok(names[0])\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let good = pick(["zeta"]);\n  match good {\n    Ok(s) => {\n      acc += s.len();\n    }\n    Err(_) => {},\n  }\n  acc += pick([]).unwrapOr("xy").len();\n  let o: Option[string] = Some("abcd");\n  if o.isSome() {\n    acc += o.unwrap().len();\n  }\n  acc\n}\n', "", 10],
   // The element and capture lifts: an array element rides the packed group
   // slot and a capture packs the member words into the env span. The
   // refusal that stays is
   // the Map value side (the slots are reference-sized words there).
-  ["enum/element-and-capture", 'fn main() -> i32 {\n  let mut xs: Array[Option[i32]] = Array.new();\n  xs.push(Option.Some(1));\n  xs.push(Option.None);\n  let mut acc = 0;\n  for v in xs {\n    match v {\n      Option.Some(n) => { acc += n; }\n      Option.None => { acc += 10; }\n    }\n  }\n  let held: Option[i32] = Option.Some(5);\n  let f = fn() -> i32 {\n    match held {\n      Option.Some(v) => v,\n      Option.None => 0,\n    }\n  };\n  acc * 10 + f()\n}\n', "", 115],
+  ["enum/element-and-capture", 'fn main() -> i32 {\n  let mut xs: Array[Option[i32]] = Array.new();\n  xs.push(Some(1));\n  xs.push(None);\n  let mut acc = 0;\n  for v in xs {\n    match v {\n      Some(n) => { acc += n; }\n      None => { acc += 10; }\n    }\n  }\n  let held: Option[i32] = Some(5);\n  let f = fn() -> i32 {\n    match held {\n      Some(v) => v,\n      None => 0,\n    }\n  };\n  acc * 10 + f()\n}\n', "", 115],
   ["enum/refuse-map-value", 'fn main() -> i32 {\n  let m: Map[i32, Option[i32]] = Map.new();\n  0\n}\n',
     "DIAG",
     { message: "collections cannot hold 'Option[i32]'" }],
@@ -495,11 +495,11 @@ fn main() -> i32 {
   return n;
 }
 fn main() -> i32 {
-  let a = match readLine() { Option.Some(s) => s, Option.None => "" };
+  let a = match readLine() { Some(s) => s, None => "" };
   let n1 = probe(a);
-  let b = match readLine() { Option.Some(s) => s, Option.None => "" };
+  let b = match readLine() { Some(s) => s, None => "" };
   let n2 = probe(b);
-  let c = match readLine() { Option.Some(s) => s, Option.None => "" };
+  let c = match readLine() { Some(s) => s, None => "" };
   let n3 = probe(c);
   return n1 * 1000000 + n2 * 100 + n3;
 }
@@ -567,7 +567,7 @@ fn main() -> i32 {
   // through the list, and the typed constructor sugar and variant constructor
   // resolve nominally. Every probe's run ends leak-free by the runner's law.
   ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
-  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let mut s = newStack[i64]();\n  s.items.push(3i64);\n  let mut m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result.Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result.Ok(v) => {\n      total += v;\n    }\n    Result.Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option.Some(v) => {\n      total += v;\n    }\n    Option.None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
+  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let mut s = newStack[i64]();\n  s.items.push(3i64);\n  let mut m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result.Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Ok(v) => {\n      total += v;\n    }\n    Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Some(v) => {\n      total += v;\n    }\n    None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
 
   // ---- synthesized Eq and Cmp ----
@@ -579,7 +579,7 @@ fn main() -> i32 {
   ["eqcmp/struct-memberwise", 'struct P { x: i32, tag: string }\nfn main() -> i32 {\n  let mut hits = 0;\n  let a = P { x: 1, tag: "a" };\n  let b = P { x: 1, tag: "a" };\n  let c = P { x: 1, tag: "b" };\n  if a == b { hits += 1; }\n  if a != c { hits += 1; }\n  return hits;\n}\n', "", 2],
   ["eqcmp/enum-tag-then-payload", 'enum V { A(i32), B(i64) }\nfn main() -> i32 {\n  let mut hits = 0;\n  if V.A(1) == V.A(1) { hits += 1; }\n  if V.A(1) != V.B(1) { hits += 1; }\n  if V.B(100) > V.A(999) { hits += 1; }\n  if V.A(1) < V.A(2) { hits += 1; }\n  return hits;\n}\n', "", 4],
   ["eqcmp/tuple-order", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (1, 3);\n  let c = (1, 2);\n  let mut hits = 0;\n  if a < b { hits += 1; }\n  if (a < c) == false { hits += 1; }\n  if a == c { hits += 1; }\n  return hits;\n}\n', "", 3],
-  ["eqcmp/option-result", 'fn main() -> i32 {\n  let mut hits = 0;\n  if Some(5) == Some(5) { hits += 1; }\n  if Some(1) < Some(2) { hits += 1; }\n  let ok = Result.Ok(1);\n  let err = Result.Err(9);\n  if ok < err { hits += 1; }\n  return hits;\n}\n', "", 3],
+  ["eqcmp/option-result", 'fn main() -> i32 {\n  let mut hits = 0;\n  if Some(5) == Some(5) { hits += 1; }\n  if Some(1) < Some(2) { hits += 1; }\n  let ok = Ok(1);\n  let err = Err(9);\n  if ok < err { hits += 1; }\n  return hits;\n}\n', "", 3],
   ["eqcmp/value-struct-inline-enum", 'value struct Vec2i { a: i32, b: i32 }\nenum Mode { On, Off(i32) }\nfn main() -> i32 {\n  let mut hits = 0;\n  let v1 = Vec2i { a: 1, b: 2 };\n  let v2 = Vec2i { a: 1, b: 2 };\n  let v3 = Vec2i { a: 1, b: 3 };\n  if v1 == v2 { hits += 1; }\n  if v1 < v3 { hits += 1; }\n  if Mode.On < Mode.Off(0) { hits += 1; }\n  return hits;\n}\n', "", 3],
   ["eqcmp/user-impl-overrides", 'struct P { x: i32 }\nimpl Eq for P {\n  fn eq(self, other: P) -> bool { self.x % 2 == other.x % 2 }\n}\nfn main() -> i32 {\n  let a = P { x: 1 };\n  let b = P { x: 3 };\n  let c = P { x: 2 };\n  if a == b && a != c { return 1; }\n  return 0;\n}\n', "", 1],
   ["eqcmp/map-key-agrees", 'struct Key { a: i32, b: string }\nfn main() -> i32 {\n  let mut m: Map[Key, i32] = Map.new();\n  m.set(Key { a: 1, b: "x" }, 42);\n  let probe = Key { a: 1, b: "x" };\n  let twin = Key { a: 1, b: "x" };\n  if probe == twin && m.has(probe) {\n    return m.get(probe).unwrapOr(0);\n  }\n  return 0;\n}\n', "", 42],

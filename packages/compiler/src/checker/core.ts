@@ -1278,6 +1278,14 @@ export class Checker {
   namingWarned = new Set<string>();
 
   /**
+   * Site spans the qualified-builtin-constructor lint (W0217) already
+   * reported (one warning per site, keyed like the naming lint above): a
+   * generic body checks once per monomorphized instance, and each replay
+   * would re-report the same written text.
+   */
+  qualifiedCtorWarned = new Set<string>();
+
+  /**
    * Span-start-plus-width keys the float literal fit law already reported:
    * one error per site per width, so the checker's replays (the method-sugar
    * receiver replay, the overload adaptation's re-type) stay single-report
@@ -1387,6 +1395,7 @@ export interface Checker {
     nameSpan: Span,
     kind: "function" | "local" | "type" | "member",
   ): void;
+  lintQualifiedCtor(base: "Option" | "Result", variant: string, span: Span): void;
   lintStructReferenceCycles(module: Module): void;
   checkRealTimeFunctions(module: Module): void;
   warnWorkerExports(module: Module): void;

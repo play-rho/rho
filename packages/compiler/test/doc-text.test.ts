@@ -234,7 +234,7 @@ describe("docRefOf", () => {
     // plain code span and no link law applies to it.
     assert.equal(docRefOf("Json.Int"), undefined);
     assert.equal(docRefOf("Option.Some"), undefined);
-    assert.equal(docRefOf("Result.Err(Base64Err { msg, pos })"), undefined);
+    assert.equal(docRefOf("Err(Base64Err { msg, pos })"), undefined);
   });
 
   it("signatures, paths with arguments and prose are not reference shapes", () => {

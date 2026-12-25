@@ -631,7 +631,7 @@ describe("slices: the placement refusals (E0216)", () => {
       "'Slice[i32]' cannot be hashed — a slice borrows its owner instead of owning its bytes",
     );
     expectE0216(
-      sliceSrc("  let o: Option[Slice[i32]] = Option.None;\n  return 0;\n"),
+      sliceSrc("  let o: Option[Slice[i32]] = None;\n  return 0;\n"),
       "enum variants cannot carry 'Slice[i32]'",
     );
     // The inferred construction rides the same law: a bare `Some(view)` /

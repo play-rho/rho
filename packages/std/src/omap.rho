@@ -192,7 +192,7 @@ impl Omap[K, V] {
   ///   for (k, v) in m.pairs() {
   ///     println("${k} ${v}");
   ///   }
-  ///   if let Option.Some((minK, _)) = m.min() {
+  ///   if let Some((minK, _)) = m.min() {
   ///     println("min ${minK}");
   ///   }
   ///   0
@@ -247,12 +247,12 @@ impl Omap[K, V] {
   ///   m = m.insert(7, "apple");
   ///   m = m.insert(2, "pear");
   ///   match m.get(7) {
-  ///     Option.Some(v) => println(v),
-  ///     Option.None => println("none"),
+  ///     Some(v) => println(v),
+  ///     None => println("none"),
   ///   }
   ///   match m.get(9) {
-  ///     Option.Some(v) => println(v),
-  ///     Option.None => println("none"),
+  ///     Some(v) => println(v),
+  ///     None => println("none"),
   ///   }
   ///   0
   /// }
@@ -260,12 +260,12 @@ impl Omap[K, V] {
   ///
   /// Prints `apple`, then `none`.
   pub fn get(self, k: K) -> Option[V] {
-    let none: Option[V] = Option.None;
+    let none: Option[V] = None;
     let idx = sort.lowerBound(self.ks, k, self.less);
     if !self.slotHas(idx, k) {
       return none;
     }
-    let some: Option[V] = Option.Some(self.vs[idx]);
+    let some: Option[V] = Some(self.vs[idx]);
     some
   }
 
@@ -330,8 +330,8 @@ impl Omap[K, V] {
   ///   let gone = m.remove(3).remove(99);
   ///   println(gone.len());
   ///   match gone.get(3) {
-  ///     Option.Some(_) => println("some"),
-  ///     Option.None => println("none"),
+  ///     Some(_) => println("some"),
+  ///     None => println("none"),
   ///   }
   ///   0
   /// }
@@ -435,7 +435,7 @@ impl Omap[K, V] {
   ///   let hi = m.upperBound(8);
   ///   let mut i = lo;
   ///   while i < hi {
-  ///     if let Option.Some((k, v)) = m.at(i) {
+  ///     if let Some((k, v)) = m.at(i) {
   ///       println("${k} ${v}");
   ///     }
   ///     i += 1;
@@ -447,34 +447,34 @@ impl Omap[K, V] {
   ///
   /// Prints `5 e`, `7 g`, then `true` — the bracketed range, slot by slot.
   pub fn at(self, i: i32) -> Option[(K, V)] {
-    let none: Option[(K, V)] = Option.None;
+    let none: Option[(K, V)] = None;
     if i < 0 || i >= self.ks.len() {
       return none;
     }
-    let some: Option[(K, V)] = Option.Some((self.ks[i], self.vs[i]));
+    let some: Option[(K, V)] = Some((self.ks[i], self.vs[i]));
     some
   }
 
   /// The (key, value) entry with the least key, None on an empty map — slot
   /// 0, the front of the sorted arrays.
   pub fn min(self) -> Option[(K, V)] {
-    let none: Option[(K, V)] = Option.None;
+    let none: Option[(K, V)] = None;
     if self.ks.len() == 0 {
       return none;
     }
-    let some: Option[(K, V)] = Option.Some((self.ks[0], self.vs[0]));
+    let some: Option[(K, V)] = Some((self.ks[0], self.vs[0]));
     some
   }
 
   /// The (key, value) entry with the greatest key, None on an empty map —
   /// the last slot of the sorted arrays.
   pub fn max(self) -> Option[(K, V)] {
-    let none: Option[(K, V)] = Option.None;
+    let none: Option[(K, V)] = None;
     let n = self.ks.len();
     if n == 0 {
       return none;
     }
-    let some: Option[(K, V)] = Option.Some((self.ks[n - 1], self.vs[n - 1]));
+    let some: Option[(K, V)] = Some((self.ks[n - 1], self.vs[n - 1]));
     some
   }
 }
@@ -581,8 +581,8 @@ pub fn sortedEntries[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[(K, V)] 
   let mut out: Array[(K, V)] = Array.new();
   for k in ks {
     match m.get(k) {
-      Option.Some(v) => out.push((k, v)),
-      Option.None => {},
+      Some(v) => out.push((k, v)),
+      None => {},
     }
   }
   out

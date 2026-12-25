@@ -45,7 +45,7 @@ impl From[NetErr] for AppErr {
 
 fn parseHead(s: string) -> Result[i32, ParseErr] {
   if s.len() == 0 {
-    return Result.Err(ParseErr.TooLong);
+    return Err(ParseErr.TooLong);
   }
   // charAt answers Option[char]; the empty case already returned, so the
   // None arm never fires and c is the head character.
@@ -54,9 +54,9 @@ fn parseHead(s: string) -> Result[i32, ParseErr] {
     None => ' ',
   };
   if c == '?' {
-    return Result.Err(ParseErr.BadStart(c));
+    return Err(ParseErr.BadStart(c));
   }
-  Result.Ok(c as i32)
+  Ok(c as i32)
 }
 
 fn fetch(s: string, hops: i32) -> Result[i32, NetErr] {
@@ -65,16 +65,16 @@ fn fetch(s: string, hops: i32) -> Result[i32, NetErr] {
   // body (the Offline arm) never runs.
   let head = parseHead(s)?;
   if hops > 3 {
-    return Result.Err(NetErr.Offline("too deep"));
+    return Err(NetErr.Offline("too deep"));
   }
-  Result.Ok(head + hops)
+  Ok(head + hops)
 }
 
 fn app(s: string) -> Result[i32, AppErr] {
   // The second crossing: the already-converted NetErr lifts again, so a
   // parse failure arrives wrapped twice and stays matched-able.
   let v = fetch(s, 1)?;
-  Result.Ok(v * 2)
+  Ok(v * 2)
 }
 
 fn main() -> i32 {
@@ -84,10 +84,10 @@ fn main() -> i32 {
   let ok = app("k");
   let mut okText = "err";
   match ok {
-    Result.Ok(v) => {
+    Ok(v) => {
       okText = "${v}";
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   s.eqStr("two ? crossings flow through untouched", "216", okText);
 
@@ -97,18 +97,18 @@ fn main() -> i32 {
   let mut badCode = 0;
   let mut badShape = "ok";
   match bad {
-    Result.Ok(_) => {},
-    Result.Err(AppErr.Net(NetErr.Bad(ParseErr.BadStart(c)))) => {
+    Ok(_) => {},
+    Err(AppErr.Net(NetErr.Bad(ParseErr.BadStart(c)))) => {
       badCode = c as i32;
       badShape = "bad-start";
     },
-    Result.Err(AppErr.Net(NetErr.Offline(m))) => {
+    Err(AppErr.Net(NetErr.Offline(m))) => {
       badShape = "offline:${m}";
     },
-    Result.Err(AppErr.Denied(_, _)) => {
+    Err(AppErr.Denied(_, _)) => {
       badShape = "denied";
     },
-    Result.Err(_) => {
+    Err(_) => {
       badShape = "other";
     },
   }
@@ -120,11 +120,11 @@ fn main() -> i32 {
   let early = fetch("?", 9);
   let mut earlyShape = "offline";
   match early {
-    Result.Err(NetErr.Bad(_)) => {
+    Err(NetErr.Bad(_)) => {
       earlyShape = "bad";
     },
-    Result.Err(NetErr.Offline(_)) => {},
-    Result.Ok(_) => {
+    Err(NetErr.Offline(_)) => {},
+    Ok(_) => {
       earlyShape = "ok";
     },
   }

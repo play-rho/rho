@@ -247,8 +247,8 @@ describe("generateWit — the world text", () => {
     const generated = witOf(
       [
         "pub fn o(x: Option[string]) -> Option[string] { x }",
-        "pub fn r(x: i32) -> Result[i32, string] { Result.Ok(x) }",
-        'pub fn u(x: i32) -> Result[unit, string] { Result.Err("e") }',
+        "pub fn r(x: i32) -> Result[i32, string] { Ok(x) }",
+        'pub fn u(x: i32) -> Result[unit, string] { Err("e") }',
         "pub fn t(v: (i32, string)) -> (string, f64) { (v.1, 1.0) }",
         "pub fn m(mm: Map[string, i32]) -> i32 { 0 }",
         "pub fn s(ss: Set[i32]) -> i32 { 0 }",
@@ -439,7 +439,7 @@ describe("generateWit — the naming laws", () => {
 
   it("spells a unit-ok result with the bare ok arm on the component face", () => {
     const generated = witOf(
-      'pub fn u(x: i32) -> Result[unit, string] { Result.Err("e") }\n',
+      'pub fn u(x: i32) -> Result[unit, string] { Err("e") }\n',
       {
         component: true,
       },
@@ -449,7 +449,7 @@ describe("generateWit — the naming laws", () => {
 
   it("keeps the throw-face law on the plain build: a unit-ok Result records no row", () => {
     const generated = witOf(
-      'pub fn u(x: i32) -> Result[unit, string] { Result.Err("e") }\n',
+      'pub fn u(x: i32) -> Result[unit, string] { Err("e") }\n',
     );
     assert.match(generated.text, /u: func\(x: s32\);/);
   });
@@ -462,7 +462,7 @@ describe("generateWit — the byte law and the whole surface", () => {
         "pub struct P { x: i32, y: string }",
         "pub enum E { A, B(i32), C(string) }",
         "/// Docs ride.",
-        'pub fn a(p: P, e: E) -> Result[P, string] { Result.Err("x") }',
+        'pub fn a(p: P, e: E) -> Result[P, string] { Err("x") }',
         "pub fn b(x: Option[string]) -> Array[P] { let out: Array[P] = []; out }",
       ].join("\n"),
     );
@@ -492,7 +492,7 @@ describe("generateWit — the byte law and the whole surface", () => {
         "  Failed(string),",
         "}",
         "pub fn put(v: Value) -> Status { Status.Idle }",
-        "pub fn get(name: string) -> Option[Value] { Option.None }",
+        "pub fn get(name: string) -> Option[Value] { None }",
         "pub fn scan(prefix: string, limit: u32 = 10) -> Array[Value] { let out: Array[Value] = []; out }",
       ].join("\n"),
     );

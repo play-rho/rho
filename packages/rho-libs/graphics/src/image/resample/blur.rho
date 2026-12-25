@@ -42,8 +42,8 @@ fn boxRound(sum: i64, count: i64) -> i32 {
 ///   img.pixels[1] = 200;
 ///   img.pixels[2] = 200;
 ///   match image.blurBox(img, 1) {
-///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(b) => println("${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -53,7 +53,7 @@ fn boxRound(sum: i64, count: i64) -> i32 {
 /// times.
 pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
   if radius < 0 || radius > 23169 {
-    return Result.Err(ImageErr.BadArgs("blur radius must sit in 0..23169", 0));
+    return Err(ImageErr.BadArgs("blur radius must sit in 0..23169", 0));
   }
   if radius == 0 {
     let mut out = blankImage(img.width, img.height);
@@ -63,7 +63,7 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
       out.pixels.push(img.pixels[i]);
       i += 1;
     }
-    return Result.Ok(out);
+    return Ok(out);
   }
   let w = img.width;
   let h = img.height;
@@ -180,7 +180,7 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
     }
     x += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The Gaussian kernel's fixed-point scale: weights are integers in units of
@@ -229,8 +229,8 @@ fn gaussRound(sum: i64) -> i32 {
 ///     i += 1;
 ///   }
 ///   match image.blurGaussian(img, 1.5) {
-///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[4]} ${b.pixels[11]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(b) => println("${b.pixels[0]} ${b.pixels[4]} ${b.pixels[11]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -240,7 +240,7 @@ fn gaussRound(sum: i64) -> i32 {
 /// and the divide is the identity on it.
 pub fn blurGaussian(img: Image, sigma: f64) -> Result[Image, ImageErr] {
   if !math.isFin(sigma) || sigma <= 0.0 || sigma > 100.0 {
-    return Result.Err(ImageErr.BadArgs("sigma must sit in (0, 100]", 0));
+    return Err(ImageErr.BadArgs("sigma must sit in (0, 100]", 0));
   }
   let w = img.width;
   let h = img.height;
@@ -349,5 +349,5 @@ pub fn blurGaussian(img: Image, sigma: f64) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

@@ -1178,11 +1178,11 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
       i += 1;
     }
     if same && w == n {
-      return Option.Some(pts);
+      return Some(pts);
     }
     at = end + 1;
   }
-  Option.None
+  None
 }
 
 /// The legal hyphenation points of one word: character offsets p meaning
@@ -1218,13 +1218,13 @@ fn hyphenateRun(
   }
   // Exceptions first: the pinned points, verbatim.
   match exceptionBreaks(run, exc) {
-    Option.Some(pts) => {
+    Some(pts) => {
       for p in pts {
         breaks.push(at + p);
       }
       return;
     },
-    Option.None => {},
+    None => {},
   }
   // The padded run ".run." and the value table (gaps keep the maximum).
   let m = n + 2;

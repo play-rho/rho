@@ -33,7 +33,7 @@ commit that adds the raise site.
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0217` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning, W0217 the qualified-builtin-constructor style lint; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0218` |
 
 ## The codes
 
@@ -2416,7 +2416,7 @@ exact `==`/`!=` between two computed float operands, where rounding makes equali
 
 `W0205` · language server · reference cycles
 
-a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check
+a store that ties a reference-counted object to itself — `a.next = Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check
 
 **Cause.** an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the host's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet
 
@@ -2646,13 +2646,13 @@ match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write
 
 ```rho
 fn take(v: i32) -> Option[i32] {
-  if v > 0 { Option.Some(v) } else { Option.None }
+  if v > 0 { Some(v) } else { None }
 }
 
 fn main() -> i32 {
   let v = match take(3) {
-    Option.Some(x) => x,
-    Option.None => 0,
+    Some(x) => x,
+    None => 0,
   };
   v
 }
@@ -2777,4 +2777,44 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:5:7: warning[W0216]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
+```
+
+<a id="W0217"></a>
+
+### W0217 — qualified-builtin-constructor
+
+`W0217` · type checker · redundant qualified constructors
+
+a built-in Option/Result constructor spelled qualified — `Option.Some(x)`, `Result.Err(e)`, the value `Option.None`, a `Result.Ok(v)` pattern — where the bare form (`Some(x)`, `Err(e)`, `None`, `Ok(v)`) resolves to the same constructor
+
+**Cause.** the checker resolved the qualified spelling through the builtin constructor path, and its own bare resolution law proves the bare spelling resolves identically at this site: a bare constructor name resolves by the site's expected type (a pattern, by the scrutinee's) exactly when no user function and no user enum variant of the same name shadows it. The lint fires only under that same gate and stays silent on every load-bearing qualification — explicit type arguments (`Option.Some[i32](x)` resolves nominally through a different branch), a shadowing name, a constructor used as a first-class value (`xs.map(Result.Ok)`; the bare name has no value spelling), a constructor prefix under further dots (`Option.None.unwrapOr(d)`, where the bare spelling parses as a two-segment path call, never the constructor), and the compiler's synthesized bodies, whose spans carry no text any fix could rewrite
+
+**Fix.** write the bare constructor — `Some(x)`, `None`, `Ok(v)`, `Err(e)`; the qualified spelling stays canonical for explicit type arguments, disambiguation under a shadowing name, and constructor-value positions. `rho lint --fix`-style mechanical edits are unnecessary: the language server's quick fix rewrites the qualified path only (delete the `Option.`/`Result.` head), and the bare form it spells is formatter-clean by construction
+
+**Example message.**
+
+```text
+'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn find(n: i32) -> Option[i32] {
+  if n > 0 { Option.Some(n) } else { Option.None }
+}
+
+fn main() -> i32 {
+  match find(2) {
+    Option.Some(v) => v,
+    Option.None => 0,
+  }
+}
+```
+
+```text
+main.rho:2:14: warning[W0217]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:2:38: warning[W0217]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:7:5: warning[W0217]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:8:5: warning[W0217]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
 ```

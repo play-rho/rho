@@ -1212,9 +1212,10 @@ export function qualifiedDotCompletions(
   }
 
   // The builtin Option/Result qualifiers: their constructors are the
-  // checker's, not any source enum's, and `Option.Some` is a spelling an
-  // arm or a value writes — the generic letters stand where the
-  // instantiation's types go.
+  // checker's, not any source enum's, and the bare constructor is the
+  // spelling an arm or a value writes (the qualified head is only the
+  // fallback) — the generic letters stand where the instantiation's types
+  // go, and the detail spells the bare canonical form.
   if (qualifier === "Option" || qualifier === "Result") {
     const variants =
       qualifier === "Option"
@@ -1225,8 +1226,8 @@ export function qualifiedDotCompletions(
       kind: CompletionItemKind.EnumMember,
       detail:
         payloads.length > 0
-          ? `${qualifier}.${name}(${payloads.join(", ")})`
-          : `${qualifier}.${name}`,
+          ? `${name}(${payloads.join(", ")})`
+          : name,
     }));
   }
 

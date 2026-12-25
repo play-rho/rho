@@ -106,7 +106,7 @@ pub value struct Dec {
 /// One parse refusal: the short reason and the byte offset of the
 /// offending byte (strict grammar — no whitespace, no separators, no
 /// exponent; a digit is required before and after the point). fromString
-/// answers it in the pair's second slot, `Option.Some` exactly when the
+/// answers it in the pair's second slot, `Some` exactly when the
 /// parse refused.
 pub struct DecErr {
   msg: string,
@@ -165,7 +165,7 @@ pub fn fromI64Scaled(v: i64, scale: i32) -> Dec {
 
 /// The strict decimal parse, answered as the pair (value, refusal): the
 /// first slot is the parsed `Dec` (the canonical zero when the parse
-/// refused), the second is `Option.Some(err)` exactly when it did refuse,
+/// refused), the second is `Some(err)` exactly when it did refuse,
 /// with the short reason and the byte offset of the offending byte. The
 /// grammar is strict: optional sign, digits, an optional point with at
 /// least one digit after, nothing else — no whitespace, no separators, no
@@ -183,17 +183,17 @@ pub fn fromI64Scaled(v: i64, scale: i32) -> Dec {
 ///
 /// fn main() -> i32 {
 ///   match decimal.fromString("-12.75").1 {
-///     Option.None => println("ok"),
-///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
+///     None => println("ok"),
+///     Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
 ///   println(decimal.fromString("-12.75").0.toDecimalString());
 ///   match decimal.fromString("12x3").1 {
-///     Option.None => println("ok"),
-///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
+///     None => println("ok"),
+///     Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
 ///   match decimal.fromString("0.1234567890123456789").1 {
-///     Option.None => println("ok"),
-///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
+///     None => println("ok"),
+///     Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
 ///   0
 /// }
@@ -225,12 +225,12 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
     intCount += 1;
     if acc.len() > 39 || acc.len() == 39 && gtMax(reverseDigits(acc)) {
       let err = DecErr { msg: "value out of range", pos: at };
-      return (fitDec(Array.new(), false, 0), Option.Some(err));
+      return (fitDec(Array.new(), false, 0), Some(err));
     }
   }
   if intCount == 0 {
     let err = DecErr { msg: "expected a digit", pos: byte };
-    return (fitDec(Array.new(), false, 0), Option.Some(err));
+    return (fitDec(Array.new(), false, 0), Some(err));
   }
   let mut fracCount = 0;
   if i < n && cs[i] == '.' {
@@ -239,7 +239,7 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
     while i < n && cs[i] as i32 >= 48 && cs[i] as i32 <= 57 {
       if fracCount == 18 {
         let err = DecErr { msg: "too many fraction digits", pos: byte };
-        return (fitDec(Array.new(), false, 0), Option.Some(err));
+        return (fitDec(Array.new(), false, 0), Some(err));
       }
       let at = byte;
       acc.push(cs[i] as i32 - 48);
@@ -248,19 +248,19 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
       fracCount += 1;
       if acc.len() > 39 || acc.len() == 39 && gtMax(reverseDigits(acc)) {
         let err = DecErr { msg: "value out of range", pos: at };
-        return (fitDec(Array.new(), false, 0), Option.Some(err));
+        return (fitDec(Array.new(), false, 0), Some(err));
       }
     }
     if fracCount == 0 {
       let err = DecErr { msg: "expected a digit after '.'", pos: byte };
-      return (fitDec(Array.new(), false, 0), Option.Some(err));
+      return (fitDec(Array.new(), false, 0), Some(err));
     }
   }
   if i < n {
     let err = DecErr { msg: "unexpected character", pos: byte };
-    return (fitDec(Array.new(), false, 0), Option.Some(err));
+    return (fitDec(Array.new(), false, 0), Some(err));
   }
-  (fitDec(reverseDigits(acc), neg, fracCount), Option.None)
+  (fitDec(reverseDigits(acc), neg, fracCount), None)
 }
 
 // ------------------------------------------------- the value's own laws --

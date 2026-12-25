@@ -144,10 +144,10 @@
 ///
 /// fn main() -> i32 {
 ///   match wasm.readAbi(emptyAbiModule()) {
-///     Option.Some(abi) => {
+///     Some(abi) => {
 ///       println("abi ${abi.version}.${wasm.RHO_ABI_MINOR}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
 ///     },
-///     Option.None => {
+///     None => {
 ///       println("refused");
 ///     },
 ///   }
@@ -545,8 +545,8 @@ impl Reader {
       buf.push(b);
     }
     match string.fromBytes(buf) {
-      Option.Some(s) => s,
-      Option.None => {
+      Some(s) => s,
+      None => {
         self.failed = true;
         ""
       },
@@ -576,31 +576,31 @@ fn headerOk(b: Bytes) -> bool {
 /// start, and the payload is whatever follows.
 fn findAbiSection(b: Bytes) -> Option[(i32, i32)] {
   if !headerOk(b) {
-    return Option.None;
+    return None;
   }
   let mut r = Reader { b: b, pos: 8, failed: false };
   while r.pos < b.len() {
     let id = r.byte();
     let size = r.u32();
     if r.failed {
-      return Option.None;
+      return None;
     }
     let bodyEnd = r.pos + size as i32;
     if bodyEnd > b.len() || bodyEnd < r.pos {
-      return Option.None;
+      return None;
     }
     if id == 0 {
       let sectionName = r.name();
       if r.failed {
-        return Option.None;
+        return None;
       }
       if sectionName == "rho_abi" {
-        return Option.Some((r.pos, bodyEnd));
+        return Some((r.pos, bodyEnd));
       }
     }
     r.pos = bodyEnd;
   }
-  Option.None
+  None
 }
 
 /// The name of every custom section, in section order. A module without
@@ -640,16 +640,16 @@ pub fn sectionNames(module: Bytes) -> Array[string] {
 /// its decode.
 pub fn abiSection(module: Bytes) -> Option[Bytes] {
   match findAbiSection(module) {
-    Option.Some((start, end)) => {
+    Some((start, end)) => {
       let mut buf = Bytes.new();
       let mut p = start;
       while p < end {
         buf.push(module[p]);
         p += 1;
       }
-      Option.Some(buf)
+      Some(buf)
     },
-    Option.None => Option.None,
+    None => None,
   }
 }
 
@@ -659,18 +659,18 @@ pub fn abiSection(module: Bytes) -> Option[Bytes] {
 /// is the number it names.
 pub fn abiVersion(module: Bytes) -> Option[u32] {
   match findAbiSection(module) {
-    Option.Some((start, end)) => {
+    Some((start, end)) => {
       if end - start < 2 {
-        return Option.None;
+        return None;
       }
       let mut r = Reader { b: module, pos: start, failed: false };
       let major = r.u16();
       if r.failed || r.pos > end {
-        return Option.None;
+        return None;
       }
-      Option.Some(major as u32)
+      Some(major as u32)
     },
-    Option.None => Option.None,
+    None => None,
   }
 }
 
@@ -1063,21 +1063,21 @@ fn resolveRef(
 fn readDefault(mut r: Reader) -> Option[AbiDefault] {
   let row = r.byte();
   if r.failed {
-    return Option.None;
+    return None;
   }
   if row == 1 {
     let s = r.name();
     if r.failed {
-      return Option.None;
+      return None;
     }
-    return Option.Some(
+    return Some(
       AbiDefault { isString: true, typeName: "", intValue: 0, floatValue: 0.0, strValue: s },
     );
   }
   if row == 0 {
     let name = r.name();
     if r.failed {
-      return Option.None;
+      return None;
     }
     let mut d = AbiDefault {
       isString: false,
@@ -1107,12 +1107,12 @@ fn readDefault(mut r: Reader) -> Option[AbiDefault] {
       d.intValue = r.s32();
     }
     if r.failed {
-      return Option.None;
+      return None;
     }
-    return Option.Some(d);
+    return Some(d);
   }
   r.failed = true;
-  Option.None
+  None
 }
 
 /// Decode one parameter row: the EDGE (materialized into the decoded pool),
@@ -1128,35 +1128,35 @@ fn readParam(
 ) -> Option[AbiParam] {
   let edge = readEdge(r, sectionPool);
   if r.failed {
-    return Option.None;
+    return None;
   }
   let typeIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
   if typeIndex == -1 {
     r.failed = true;
-    return Option.None;
+    return None;
   }
   let name = r.name();
   if r.failed {
-    return Option.None;
+    return None;
   }
-  let mut d: Option[AbiDefault] = Option.None;
+  let mut d: Option[AbiDefault] = None;
   if allowDefaults {
     let hasDefault = r.byte();
     if r.failed {
-      return Option.None;
+      return None;
     }
     if hasDefault != 0 && hasDefault != 1 {
       r.failed = true;
-      return Option.None;
+      return None;
     }
     if hasDefault == 1 {
       d = readDefault(r);
       if r.failed {
-        return Option.None;
+        return None;
       }
     }
   }
-  Option.Some(AbiParam { name: name, typeIndex: typeIndex, defaultValue: d })
+  Some(AbiParam { name: name, typeIndex: typeIndex, defaultValue: d })
 }
 
 /// One record's [start, end) span, as the record walk collected it.
@@ -1213,10 +1213,10 @@ fn spanOf(mut spans: Array[RecordSpan], kind: i32) -> Option[(i32, i32)] {
   for i in 0..spans.len() {
     let s = spans[i];
     if s.kind == kind {
-      return Option.Some((s.start, s.end));
+      return Some((s.start, s.end));
     }
   }
-  Option.None
+  None
 }
 
 /// Decode the whole `rho_abi` section of one module, or answer None under
@@ -1229,10 +1229,10 @@ fn spanOf(mut spans: Array[RecordSpan], kind: i32) -> Option[(i32, i32)] {
 /// implement. A higher abiMinor loads: its unknown clear-bit records skip.
 pub fn readAbi(module: Bytes) -> Option[Abi] {
   match findAbiSection(module) {
-    Option.Some((start, end)) => {
+    Some((start, end)) => {
       // The prologue: four fixed-width u16s, no LEB.
       if end - start < 8 {
-        return Option.None;
+        return None;
       }
       let mut r = Reader { b: module, pos: start, failed: false };
       let abiMajor = r.u16();
@@ -1240,16 +1240,16 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let coreMajor = r.u16();
       let coreMinor = r.u16();
       if r.failed {
-        return Option.None;
+        return None;
       }
       if abiMajor as u32 != RHO_ABI_MAJOR {
-        return Option.None;
+        return None;
       }
       // The record walk: every required kind once, in the fixed order,
       // must-understand set; unknown clear-bit records skip.
       let spans = recordSpans(r, end);
       if spans.len() != RECORD_LAST_REQUIRED {
-        return Option.None;
+        return None;
       }
       // One decoded pool for the whole section: every materialized tree
       // appends (children first), the same flat layout the inline decode
@@ -1266,39 +1266,39 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let mut nodeRows: Array[i32] = Array.new();
       let mut nodeCount = 0;
       match spanOf(spans, RECORD_TYPES) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           nodeCount = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < nodeCount {
             if r.pos + 12 > e {
-              return Option.None;
+              return None;
             }
             r.pos += 8; // the structural hash (recorded, never re-derived)
             let bodyLength = r.rawU32();
             if r.failed {
-              return Option.None;
+              return None;
             }
             let nodeEnd = r.pos + bodyLength;
             if nodeEnd > e {
-              return Option.None;
+              return None;
             }
             let kindCode = r.byte();
             if r.failed {
-              return Option.None;
+              return None;
             }
             // A known composite kind decodes; anything else skips (the
             // frame makes it skippable — the forward-compatibility law).
             if kindCode >= 4 && kindCode <= 7 {
               let idx = readNodeBody(r, kindCode, sectionPool, nodeRows);
               if r.failed || idx < 0 || r.pos != nodeEnd {
-                return Option.None;
+                return None;
               }
               knownNodes.push(true);
             } else {
@@ -1310,7 +1310,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
@@ -1326,17 +1326,17 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let mut compiler = "";
       let mut buildId = "";
       match spanOf(spans, RECORD_IDENTITY) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           compiler = r.name();
           // The build id rides beside the compiler version: the string the
           // build's --build-id spelled, empty when the build named none.
           buildId = r.name();
           if r.failed || r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
@@ -1344,50 +1344,50 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let mut features: Array[string] = Array.new();
       let mut capabilities: Array[string] = Array.new();
       match spanOf(spans, RECORD_FEATURES) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           let count = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < count {
             let f = r.name();
             if r.failed {
-              return Option.None;
+              return None;
             }
             features.push(f);
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
       match spanOf(spans, RECORD_CAPABILITIES) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           let count = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < count {
             let c = r.name();
             if r.failed {
-              return Option.None;
+              return None;
             }
             capabilities.push(c);
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
@@ -1398,20 +1398,20 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let mut types: Array[i32] = Array.new();
       let mut handles: Array[AbiHandle] = Array.new();
       match spanOf(spans, RECORD_EXPORTED_TYPES) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           let count = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < count {
             let id = r.u32() as i32;
             if r.failed || id >= nodeCount || !knownNodes[id] {
-              return Option.None;
+              return None;
             }
             // The face byte (abi 1.5): 0 the value face, 1 the handle face
             // with its method table (a u32 count, then that many method
@@ -1424,30 +1424,30 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             // section refuses.
             let face = r.byte();
             if r.failed {
-              return Option.None;
+              return None;
             }
             let mut methods: Array[string] = Array.new();
             if face == 1 {
               let methodCount = r.u32() as i32;
               if r.failed {
-                return Option.None;
+                return None;
               }
               let mut m = 0;
               while m < methodCount {
                 let methodName = r.name();
                 if r.failed {
-                  return Option.None;
+                  return None;
                 }
                 methods.push(methodName);
                 m += 1;
               }
             } else if face != 0 {
-              return Option.None;
+              return None;
             }
             let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, pool);
             if resolved == -1 {
               r.failed = true;
-              return Option.None;
+              return None;
             }
             match pool[resolved].kind {
               ValueKind.StructV => {
@@ -1458,7 +1458,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               },
               _ => {
                 r.failed = true;
-                return Option.None;
+                return None;
               },
             }
             if face == 1 {
@@ -1467,72 +1467,72 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
       // The exports: the wasm export section's order, plumbing included.
       let mut exports: Array[AbiExport] = Array.new();
       match spanOf(spans, RECORD_EXPORTS) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           let count = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < count {
             let name = r.name();
             let kindByte = r.byte();
             if r.failed {
-              return Option.None;
+              return None;
             }
-            let mut kind: Option[ExportKind] = Option.None;
+            let mut kind: Option[ExportKind] = None;
             if kindByte == 0 {
-              kind = Option.Some(ExportKind.Fn);
+              kind = Some(ExportKind.Fn);
             }
             if kindByte == 2 {
-              kind = Option.Some(ExportKind.Memory);
+              kind = Some(ExportKind.Memory);
             }
             if kindByte == 3 {
-              kind = Option.Some(ExportKind.Global);
+              kind = Some(ExportKind.Global);
             }
             match kind {
-              Option.Some(k) => {
+              Some(k) => {
                 let paramCount = r.u32() as i32;
                 if r.failed {
-                  return Option.None;
+                  return None;
                 }
                 let mut params: Array[AbiParam] = Array.new();
                 let mut j = 0;
                 while j < paramCount {
                   match readParam(r, sectionPool, active, nodeRows, pool, true) {
-                    Option.Some(p) => {
+                    Some(p) => {
                       params.push(p);
                     },
-                    Option.None => {
-                      return Option.None;
+                    None => {
+                      return None;
                     },
                   }
                   j += 1;
                 }
                 let hasResult = r.byte();
                 if r.failed || hasResult != 0 && hasResult != 1 {
-                  return Option.None;
+                  return None;
                 }
                 let mut resultIndex = -1;
                 if hasResult == 1 {
                   let edge = readEdge(r, sectionPool);
                   if r.failed {
-                    return Option.None;
+                    return None;
                   }
                   resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
                   if resultIndex == -1 {
                     r.failed = true;
-                    return Option.None;
+                    return None;
                   }
                 }
                 exports.push(
@@ -1545,15 +1545,15 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                   },
                 );
               },
-              Option.None => {
+              None => {
                 r.failed = true;
-                return Option.None;
+                return None;
               },
             }
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
@@ -1573,7 +1573,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             }
           }
           if !found {
-            return Option.None;
+            return None;
           }
         }
       }
@@ -1581,14 +1581,14 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // pair; an extern refuses defaults, so no has-default bytes ride.
       let mut imports: Array[AbiImport] = Array.new();
       match spanOf(spans, RECORD_IMPORTS) {
-        Option.None => {
-          return Option.None;
+        None => {
+          return None;
         },
-        Option.Some((s, e)) => {
+        Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           let count = r.u32() as i32;
           if r.failed {
-            return Option.None;
+            return None;
           }
           let mut i = 0;
           while i < count {
@@ -1596,35 +1596,35 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             let fieldName = r.name();
             let paramCount = r.u32() as i32;
             if r.failed {
-              return Option.None;
+              return None;
             }
             let mut params: Array[AbiParam] = Array.new();
             let mut j = 0;
             while j < paramCount {
               match readParam(r, sectionPool, active, nodeRows, pool, false) {
-                Option.Some(p) => {
+                Some(p) => {
                   params.push(p);
                 },
-                Option.None => {
-                  return Option.None;
+                None => {
+                  return None;
                 },
               }
               j += 1;
             }
             let hasResult = r.byte();
             if r.failed || hasResult != 0 && hasResult != 1 {
-              return Option.None;
+              return None;
             }
             let mut resultIndex = -1;
             if hasResult == 1 {
               let edge = readEdge(r, sectionPool);
               if r.failed {
-                return Option.None;
+                return None;
               }
               resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
               if resultIndex == -1 {
                 r.failed = true;
-                return Option.None;
+                return None;
               }
             }
             // The optional cells: a 0 byte spells the hard import, a 1 byte
@@ -1632,13 +1632,13 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             // module's exported `rho_optional` table.
             let optionalByte = r.byte();
             if r.failed || optionalByte != 0 && optionalByte != 1 {
-              return Option.None;
+              return None;
             }
             let mut optionalSlot = -1;
             if optionalByte == 1 {
               optionalSlot = r.u32() as i32;
               if r.failed {
-                return Option.None;
+                return None;
               }
             }
             // The trailing throws cell: 0 the default propagate law, 1 the
@@ -1646,7 +1646,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             // own result into the JsError composite.
             let throwsByte = r.byte();
             if r.failed || throwsByte != 0 && throwsByte != 1 {
-              return Option.None;
+              return None;
             }
             imports.push(
               AbiImport {
@@ -1662,11 +1662,11 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             i += 1;
           }
           if r.pos != e {
-            return Option.None;
+            return None;
           }
         },
       }
-      Option.Some(
+      Some(
         Abi {
           version: abiMajor as u32,
           compiler: compiler,
@@ -1683,7 +1683,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
         },
       )
     },
-    Option.None => Option.None,
+    None => None,
   }
 }
 

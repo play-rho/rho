@@ -23,7 +23,7 @@ const probes = [
   ["import", "import std.io; fn main() -> i32 { return 0; }"],
   ["as-cast", "fn main() -> i64 { let x: i32 = 5; return x as i64 }"],
   ["multi-payload", "enum E { Two(i32, i32), One(i32) } fn main() -> i32 { match E.Two(1, 2) { E.Two(a, b) => { return a + b; }, E.One(v) => { return v; } } }"],
-  ["option-map-get", 'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m.set("k", 9); match m.get("k") { Option.Some(v) => { return v; }, Option.None => { return 0; } } }'],
+  ["option-map-get", 'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m.set("k", 9); match m.get("k") { Some(v) => { return v; }, None => { return 0; } } }'],
 ];
 
 let pass = 0, fail = 0, compileFail = 0;

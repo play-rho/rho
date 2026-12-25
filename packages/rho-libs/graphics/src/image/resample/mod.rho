@@ -61,7 +61,7 @@ pub fn toGray(img: Image) -> Image {
 /// precomputed once; nothing is allocated per pixel.
 pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 {
-    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+    return Err(ImageErr.BadArgs("resize needs a positive size", 0));
   }
   let mut out = blankImage(w2, h2);
   // Per destination column: the two source columns and the fractional step.
@@ -129,17 +129,17 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The sub-rectangle at (x, y) sized w x h, copied row by row. The rectangle
 /// must sit fully inside the image.
 pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageErr] {
   if w < 1 || h < 1 {
-    return Result.Err(ImageErr.BadArgs("crop needs a positive size", 0));
+    return Err(ImageErr.BadArgs("crop needs a positive size", 0));
   }
   if x < 0 || y < 0 || x + w > img.width || y + h > img.height {
-    return Result.Err(ImageErr.BadArgs("crop rectangle outside the image", 0));
+    return Err(ImageErr.BadArgs("crop rectangle outside the image", 0));
   }
   let mut out = blankImage(w, h);
   let mut row = 0;
@@ -152,7 +152,7 @@ pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageEr
     }
     row += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Mirrored left-right. Fresh image; the argument's pixels are untouched.
@@ -195,7 +195,7 @@ pub fn flipV(img: Image) -> Image {
 /// channel, rounded half up into a byte. Fresh image.
 pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
   if kernel.len() != 9 {
-    return Result.Err(ImageErr.BadArgs("kernel must hold 9 weights", 0));
+    return Err(ImageErr.BadArgs("kernel must hold 9 weights", 0));
   }
   let mut out = blankImage(img.width, img.height);
   let mut y = 0;
@@ -223,7 +223,7 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The Catmull-Rom kernel weight at signed distance `t` (the a = -0.5
@@ -276,8 +276,8 @@ fn cubicWeight(t: f64) -> f64 {
 ///   img.pixels[0] = 200;
 ///   let same = image.resizeBicubic(img, 3, 2);
 ///   match same {
-///     Result.Ok(b) => println("id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(b) => println("id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -286,7 +286,7 @@ fn cubicWeight(t: f64) -> f64 {
 /// Prints `id=true at=200` — the grid points pass through exactly.
 pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 {
-    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+    return Err(ImageErr.BadArgs("resize needs a positive size", 0));
   }
   let mut out = blankImage(w2, h2);
   let lastX = (img.width - 1) as f64;
@@ -381,7 +381,7 @@ pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // ------------------------------------------------- lanczos and area --
@@ -443,8 +443,8 @@ fn lanczosKernel(x: f64, a: f64) -> f64 {
 ///   img.pixels[4] = 50;
 ///   img.pixels[5] = 60;
 ///   match image.resizeLanczos3(img, 2, 1) {
-///     Result.Ok(out) => println("${out.pixels[0]} ${out.pixels[5]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(out) => println("${out.pixels[0]} ${out.pixels[5]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -453,11 +453,11 @@ fn lanczosKernel(x: f64, a: f64) -> f64 {
 /// Prints `10 60` — the identity law on the whole pixel run.
 pub fn resizeLanczos3(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 {
-    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+    return Err(ImageErr.BadArgs("resize needs a positive size", 0));
   }
   let mut out = resizeLanczosAxis(img, w2, img.height, true);
   out = resizeLanczosAxis(out, w2, h2, false);
-  Result.Ok(out)
+  Ok(out)
 }
 
 // One axis of the Lanczos walk: `horizontal` squeezes the width to `w2`
@@ -590,8 +590,8 @@ fn resizeLanczosAxis(img: Image, w2: i32, h2: i32, horizontal: bool) -> Image {
 ///   img.pixels[10] = 110;
 ///   img.pixels[11] = 120;
 ///   match image.resizeArea(img, 1, 1) {
-///     Result.Ok(out) => println("${out.pixels[0]} ${out.pixels[1]} ${out.pixels[2]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(out) => println("${out.pixels[0]} ${out.pixels[1]} ${out.pixels[2]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -601,10 +601,10 @@ fn resizeLanczosAxis(img: Image, w2: i32, h2: i32, horizontal: bool) -> Image {
 /// 10, 40, 70, 100 average to 55, the greens to 65, the blues to 75.
 pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 || w2 > img.width || h2 > img.height {
-    return Result.Err(ImageErr.BadArgs("area resize needs 1 <= dst <= src per axis", 0));
+    return Err(ImageErr.BadArgs("area resize needs 1 <= dst <= src per axis", 0));
   }
   if img.width as i64 * img.height as i64 > 2147483648 {
-    return Result.Err(ImageErr.BadArgs("area resize needs srcW * srcH <= 2^31", 0));
+    return Err(ImageErr.BadArgs("area resize needs srcW * srcH <= 2^31", 0));
   }
   let sw = img.width;
   let sh = img.height;
@@ -663,5 +663,5 @@ pub fn resizeArea(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     }
     dy += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

@@ -63,32 +63,32 @@ fn ppmIsDigit(c: i32) -> bool {
 /// Trailing data after the raster is refused.
 pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   if data.len() < 2 || data[0] != 0x50 || data[1] != 0x36 {
-    return Result.Err(ImageErr.BadSignature("not a ppm file", 0));
+    return Err(ImageErr.BadSignature("not a ppm file", 0));
   }
   let w = ppmToken(data, 2);
   if w.0 < 0 {
-    return Result.Err(ImageErr.Corrupt("bad ppm width", w.1));
+    return Err(ImageErr.Corrupt("bad ppm width", w.1));
   }
   let h = ppmToken(data, w.1);
   if h.0 < 0 {
-    return Result.Err(ImageErr.Corrupt("bad ppm height", h.1));
+    return Err(ImageErr.Corrupt("bad ppm height", h.1));
   }
   // Zero dimensions are refused before anything downstream consumes them
   // (PNG's IHDR law, mirrored here) — never a blank image, never a wrap.
   if w.0 < 1 || h.0 < 1 {
-    return Result.Err(ImageErr.Corrupt("bad ppm dimensions", w.1));
+    return Err(ImageErr.Corrupt("bad ppm dimensions", w.1));
   }
   let mv = ppmToken(data, h.1);
   if mv.0 == -1 {
-    return Result.Err(ImageErr.Corrupt("bad ppm maxval", mv.1));
+    return Err(ImageErr.Corrupt("bad ppm maxval", mv.1));
   }
   if mv.0 != 255 {
-    return Result.Err(ImageErr.Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
+    return Err(ImageErr.Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
   }
   // Exactly one whitespace byte after the maxval, then the raster.
   let raster = mv.1;
   if raster >= data.len() || !ppmIsWs(data[raster]) {
-    return Result.Err(ImageErr.Corrupt("missing whitespace after maxval", raster));
+    return Err(ImageErr.Corrupt("missing whitespace after maxval", raster));
   }
   let start = raster + 1;
   // The raster size is computed in i64 first: the header tokens allow up
@@ -97,14 +97,14 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   // math cannot express is refused here — never a giant allocation.
   let need64 = w.0 * h.0 as i64 * 3i64;
   if need64 > 2147483647i64 {
-    return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
+    return Err(ImageErr.Corrupt("ppm raster too large", start));
   }
   let need = need64 as i32;
   if data.len() - start < need {
-    return Result.Err(ImageErr.Corrupt("truncated ppm raster", start));
+    return Err(ImageErr.Corrupt("truncated ppm raster", start));
   }
   if data.len() - start != need {
-    return Result.Err(ImageErr.Corrupt("trailing data after ppm raster", start + need));
+    return Err(ImageErr.Corrupt("trailing data after ppm raster", start + need));
   }
   let mut out = blankImage(w.0, h.0);
   let mut i = 0;
@@ -112,7 +112,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
     out.pixels.push(data[start + i]);
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Write the canonical binary PPM: "P6", the dimensions, maxval 255, then

@@ -221,8 +221,8 @@ extern "wasi_snapshot_preview1" fn poll_oneoff(in_ptr: i32, out_ptr: i32, nsubsc
 ///   let waited = clock.sleep(20);
 ///   let ran = start.sinceMs();
 ///   let answered = match waited {
-///     Result.Ok(_) => true,
-///     Result.Err(_) => false,
+///     Ok(_) => true,
+///     Err(_) => false,
 ///   };
 ///   println("${answered} ${ran >= 20.0}");
 ///   0
@@ -258,12 +258,12 @@ pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
   raw.store8(raw.bytesPtr(s) + 41, 0);
   let err = poll_oneoff(raw.bytesPtr(s), raw.bytesPtr(s) + 48, 1, raw.bytesPtr(s) + 80);
   if err != 0 {
-    return Result.Err(io.ofErrno(err));
+    return Err(io.ofErrno(err));
   }
   // The event record's errno u16@8, composed from its two bytes.
   let evErr = raw.load8(raw.bytesPtr(s) + 56) | raw.load8(raw.bytesPtr(s) + 57) << 8;
   if evErr != 0 {
-    return Result.Err(io.ofErrno(evErr));
+    return Err(io.ofErrno(evErr));
   }
-  Result.Ok(())
+  Ok(())
 }

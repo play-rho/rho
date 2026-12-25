@@ -72,55 +72,55 @@ fn main() -> i32 {
   // fields with typed reads.
   let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result.Err(e) => {
+    Err(e) => {
       println("frame refused: ${io.errMsg(e)}");
       return 1;
     },
-    Result.Ok(frame) => {
+    Ok(frame) => {
       match codec.unframeCrc32(frame) {
-        Result.Err(e) => {
+        Err(e) => {
           println("checksum refused: ${codec.errMsg(e)} at ${codec.errPos(e)}");
           return 1;
         },
-        Result.Ok(payload) => {
+        Ok(payload) => {
           let mut pr = io.overBytes(payload);
           let mut d = codec.decoder(pr);
           match d.uvarintField(1) {
-            Result.Err(e) => {
+            Err(e) => {
               println("field 1 refused: ${codec.errMsg(e)}");
               return 1;
             },
-            Result.Ok(seq) => {
+            Ok(seq) => {
               match d.uvarintField(2) {
-                Result.Err(e) => {
+                Err(e) => {
                   println("field 2 refused: ${codec.errMsg(e)}");
                   return 1;
                 },
-                Result.Ok(flags) => {
+                Ok(flags) => {
                   match d.bytesField(3) {
-                    Result.Err(e) => {
+                    Err(e) => {
                       println("field 3 refused: ${codec.errMsg(e)}");
                       return 1;
                     },
-                    Result.Ok(label) => {
+                    Ok(label) => {
                       match d.fixed32Field(4) {
-                        Result.Err(e) => {
+                        Err(e) => {
                           println("field 4 refused: ${codec.errMsg(e)}");
                           return 1;
                         },
-                        Result.Ok(mv) => {
+                        Ok(mv) => {
                           match d.fixed64Field(5) {
-                            Result.Err(e) => {
+                            Err(e) => {
                               println("field 5 refused: ${codec.errMsg(e)}");
                               return 1;
                             },
-                            Result.Ok(us) => {
+                            Ok(us) => {
                               match d.bytesField(6) {
-                                Result.Err(e) => {
+                                Err(e) => {
                                   println("field 6 refused: ${codec.errMsg(e)}");
                                   return 1;
                                 },
-                                Result.Ok(pad) => {
+                                Ok(pad) => {
                                   println("seq=${seq} flags=${flags} label=${string.fromBytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
                                   println(
                                     "payload=${payload.len()} wire=${wire.len()} at=${r.position()}",
@@ -144,11 +144,11 @@ fn main() -> i32 {
   // The end law: after one frame the reader is at the delimiter's far
   // side; the next scan refuses at the exhausted cursor.
   match r.readUntil(0) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("second frame BAD");
       return 1;
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("next=${io.errMsg(e)}@${io.errPos(e)}");
     },
   }
@@ -167,13 +167,13 @@ fn main() -> i32 {
       k += 1;
     }
     match decodeAll(prefix) {
-      Option.Some(p) => {
+      Some(p) => {
         refused += 1;
         if p >= 0 && p <= t {
           positioned += 1;
         }
       },
-      Option.None => {
+      None => {
         println("BAD prefix ${t}");
         return 1;
       },
@@ -192,11 +192,11 @@ fn main() -> i32 {
     }
   }
   match decodeAll(bad) {
-    Option.None => {
+    None => {
       println("corrupt BAD");
       return 1;
     },
-    Option.Some(p) => {
+    Some(p) => {
       println("corrupt refused at ${p}");
     },
   }
@@ -209,32 +209,32 @@ fn main() -> i32 {
 fn decodeAll(wire: Bytes) -> Option[i32] {
   let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result.Err(e) => Option.Some(io.errPos(e)),
-    Result.Ok(frame) => {
+    Err(e) => Some(io.errPos(e)),
+    Ok(frame) => {
       match codec.unframeCrc32(frame) {
-        Result.Err(e) => Option.Some(codec.errPos(e)),
-        Result.Ok(payload) => {
+        Err(e) => Some(codec.errPos(e)),
+        Ok(payload) => {
           let mut pr = io.overBytes(payload);
           let mut d = codec.decoder(pr);
-          if let Result.Err(e) = d.uvarintField(1) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.uvarintField(1) {
+            return Some(codec.errPos(e));
           }
-          if let Result.Err(e) = d.uvarintField(2) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.uvarintField(2) {
+            return Some(codec.errPos(e));
           }
-          if let Result.Err(e) = d.bytesField(3) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.bytesField(3) {
+            return Some(codec.errPos(e));
           }
-          if let Result.Err(e) = d.fixed32Field(4) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.fixed32Field(4) {
+            return Some(codec.errPos(e));
           }
-          if let Result.Err(e) = d.fixed64Field(5) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.fixed64Field(5) {
+            return Some(codec.errPos(e));
           }
-          if let Result.Err(e) = d.bytesField(6) {
-            return Option.Some(codec.errPos(e));
+          if let Err(e) = d.bytesField(6) {
+            return Some(codec.errPos(e));
           }
-          Option.None
+          None
         },
       }
     },

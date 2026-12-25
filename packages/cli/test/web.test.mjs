@@ -416,7 +416,7 @@ describe("web glue: the boundary mappings through load()", () => {
         [
           "pub fn go() -> i32 {",
           '  println("hello glue");',
-          '  let line = match readLine() { Option.Some(l) => l, Option.None => "" };',
+          '  let line = match readLine() { Some(l) => l, None => "" };',
           '  println("read: " + line);',
           "  0",
           "}",
@@ -1214,7 +1214,7 @@ describe("web glue: the WASI shims' iovec span law against hostile modules", () 
       "pub fn probe() -> i32 { 0 }",
       "pub fn peek(a: i32) -> i32 { 0 }",
       "fn main() -> i32 {",
-      '  let l = match readLine() { Option.Some(x) => x, Option.None => "" };',
+      '  let l = match readLine() { Some(x) => x, None => "" };',
       '  println("${l.len()} bytes");',
       "  0",
       "}",

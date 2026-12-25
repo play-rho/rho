@@ -7,11 +7,11 @@ import "std/hex";
 
 fn showB(r: Result[Bytes, base64.Base64Err]) -> string {
   match r {
-    Result.Ok(b) => {
+    Ok(b) => {
       let out = "ok " + hex.encode(b, false);
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -20,11 +20,11 @@ fn showB(r: Result[Bytes, base64.Base64Err]) -> string {
 
 fn showH(r: Result[Bytes, hex.HexErr]) -> string {
   match r {
-    Result.Ok(b) => {
+    Ok(b) => {
       let out = "ok " + hex.encode(b, false);
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -82,16 +82,16 @@ fn main() -> i32 {
   // decodeToStr: ASCII ok, non-ASCII rejected at the byte index.
   println("s1=${showB(base64.decode("aGVsbG8="))}");
   match base64.decodeToStr("aGVsbG8=") {
-    Result.Ok(t) => println("s2=${t}"),
-    Result.Err(e) => println("s2=err ${e.msg}@${e.pos}"),
+    Ok(t) => println("s2=${t}"),
+    Err(e) => println("s2=err ${e.msg}@${e.pos}"),
   }
   // encodeStr of "héllo" = bytes 68 C3 A9 6C 6C 6F; decoding that back to
   // text is not expressible (non-ASCII), and rejects at byte 1.
   let enc = base64.encodeStr("héllo");
   println("s3=${enc}");
   match base64.decodeToStr(enc) {
-    Result.Ok(t) => println("s4=${t}"),
-    Result.Err(e) => println("s4=err ${e.msg}@${e.pos}"),
+    Ok(t) => println("s4=${t}"),
+    Err(e) => println("s4=err ${e.msg}@${e.pos}"),
   }
 
   // --- hex: encode lower/upper, string flavor, strict decode ---
@@ -171,8 +171,8 @@ fn main() -> i32 {
   println("b22=${showB(base64.decode("Zm v"))}");
   println("b23=${showB(base64.decode("+/++"))}");
   match base64.decodeToStr("") {
-    Result.Ok(t) => println("s5=[${t}]"),
-    Result.Err(e) => println("s5=err ${e.msg}@${e.pos}"),
+    Ok(t) => println("s5=[${t}]"),
+    Err(e) => println("s5=err ${e.msg}@${e.pos}"),
   }
   println("ef=${base64.encodeStr("")}");
   println("hf=${hex.encodeStr("", true)}");

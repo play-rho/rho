@@ -33,19 +33,19 @@ import "web/serial";
 
 fn main() -> i32 {
   let p = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {
-    Result.Ok(port) => port,
-    Result.Err(_) => return 1,
+    Ok(port) => port,
+    Err(_) => return 1,
   };
   let mut e = codec.encoder();
   let _ = e.varint(1, 4);
   match p.write(codec.frameCrc32(e.intoBytes())) {
-    Result.Ok(8) => {},
-    Result.Ok(_) => return 2,
-    Result.Err(_) => return 3,
+    Ok(8) => {},
+    Ok(_) => return 2,
+    Err(_) => return 3,
   }
   let frame = match p.readAll(64) {
-    Result.Ok(f) => f,
-    Result.Err(_) => return 4,
+    Ok(f) => f,
+    Err(_) => return 4,
   };
   // The recorded answer, rebuilt through the real codec: byte-equal.
   let mut pe = codec.encoder();
@@ -54,19 +54,19 @@ fn main() -> i32 {
   let _ = pe.text(3, "25.4C");
   if frame != codec.frameCrc32(pe.intoBytes()) { return 5; }
   match codec.unframeCrc32(frame) {
-    Result.Err(_) => return 6,
-    Result.Ok(pl) => {
+    Err(_) => return 6,
+    Ok(pl) => {
       let mut r = io.overBytes(pl);
       let mut d = codec.decoder(r);
       match d.uvarintField(1) {
-        Result.Err(_) => return 7,
-        Result.Ok(status) => {
+        Err(_) => return 7,
+        Ok(status) => {
           if status != 0 { return 8; }
         },
       }
       match d.fixed32Field(2) {
-        Result.Err(_) => return 9,
-        Result.Ok(mv) => {
+        Err(_) => return 9,
+        Ok(mv) => {
           if mv != 3300 { return 10; }
         },
       }
@@ -93,8 +93,8 @@ import "web/serial";
 
 fn dropped() {
   let p = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {
-    Result.Ok(port) => port,
-    Result.Err(_) => return,
+    Ok(port) => port,
+    Err(_) => return,
   };
   let mut e = codec.encoder();
   let _ = e.varint(1, 4);
@@ -103,18 +103,18 @@ fn dropped() {
 
 fn main() -> i32 {
   let mut p = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {
-    Result.Ok(port) => port,
-    Result.Err(_) => return 1,
+    Ok(port) => port,
+    Err(_) => return 1,
   };
   // The explicit close answers once; the second close names the state,
   // positioned at the tombstoned counter (nothing had moved yet: 0).
   match p.close() {
-    Result.Err(_) => return 2,
-    Result.Ok(_) => {},
+    Err(_) => return 2,
+    Ok(_) => {},
   }
   match p.close() {
-    Result.Ok(_) => return 3,
-    Result.Err(e) => {
+    Ok(_) => return 3,
+    Err(e) => {
       if serial.errMsg(e) != "port not open" { return 4; }
       if serial.errPos(e) != 0 { return 5; }
     },
@@ -122,8 +122,8 @@ fn main() -> i32 {
   // A read after close refuses with the positioned error.
   let scratch = Bytes.new(4, 0);
   match p.read(scratch, 4) {
-    Result.Ok(_) => return 6,
-    Result.Err(e) => {
+    Ok(_) => return 6,
+    Err(e) => {
       if serial.errMsg(e) != "port not open" { return 7; }
       if serial.errPos(e) != 0 { return 8; }
     },
@@ -132,12 +132,12 @@ fn main() -> i32 {
   // fresh device is the transcript's start, not the dropped one's wake.
   dropped();
   let p2 = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {
-    Result.Ok(port) => port,
-    Result.Err(_) => return 9,
+    Ok(port) => port,
+    Err(_) => return 9,
   };
   match p2.readAll(16) {
-    Result.Ok(_) => return 10,
-    Result.Err(e) => {
+    Ok(_) => return 10,
+    Err(e) => {
       if serial.errMsg(e) != "would block" { return 11; }
       if serial.errPos(e) != 0 { return 12; }
     },

@@ -291,50 +291,50 @@ impl Duration {
   /// Addition; None exactly when the result leaves the i64 second range.
   pub fn addChecked(self, other: Duration) -> Option[Duration] {
     if other.seconds > 0 && self.seconds > 9223372036854775807i64 - other.seconds {
-      return Option.None;
+      return None;
     }
     if other.seconds < 0 && self.seconds < -9223372036854775807i64 - 1i64 - other.seconds {
-      return Option.None;
+      return None;
     }
     let mut s = self.seconds + other.seconds;
     let mut nanos = self.nanos + other.nanos;
     if nanos >= 1000000000 {
       nanos -= 1000000000;
       if s == 9223372036854775807i64 {
-        return Option.None;
+        return None;
       }
       s += 1;
     }
-    let some: Option[Duration] = Option.Some(mk(s, nanos));
+    let some: Option[Duration] = Some(mk(s, nanos));
     some
   }
 
   /// Subtraction, same checked law.
   pub fn subChecked(self, other: Duration) -> Option[Duration] {
     if other.seconds < 0 && self.seconds > 9223372036854775807i64 + other.seconds {
-      return Option.None;
+      return None;
     }
     if other.seconds > 0 && self.seconds < -9223372036854775807i64 - 1i64 + other.seconds {
-      return Option.None;
+      return None;
     }
     let mut s = self.seconds - other.seconds;
     let mut nanos = self.nanos - other.nanos;
     if nanos < 0 {
       nanos += 1000000000;
       if s == -9223372036854775807i64 - 1i64 {
-        return Option.None;
+        return None;
       }
       s -= 1;
     }
-    let some: Option[Duration] = Option.Some(mk(s, nanos));
+    let some: Option[Duration] = Some(mk(s, nanos));
     some
   }
 
   /// Saturating addition: pinned at the i64 second bounds instead of None.
   pub fn addSat(self, other: Duration) -> Duration {
     match self.addChecked(other) {
-      Option.Some(d) => d,
-      Option.None => {
+      Some(d) => d,
+      None => {
         let bound = if other.seconds > 0 || other.seconds == 0 && other.nanos > 0 {
           9223372036854775807i64
         } else {
@@ -354,7 +354,7 @@ impl Duration {
       k
     };
     if magK > 1000000000 {
-      return Option.None;
+      return None;
     }
     let magS = if self.seconds < 0 {
       -self.seconds
@@ -362,19 +362,19 @@ impl Duration {
       self.seconds
     };
     if magS > 9223372036i64 {
-      return Option.None;
+      return None;
     }
     let secK = self.seconds * k;
     let ns = self.nanos * k;
     let carry = math.divFloor(ns, 1000000000);
     let rest = (ns - carry * 1000000000) as i32;
     if carry > 0 && secK > 9223372036854775807i64 - carry {
-      return Option.None;
+      return None;
     }
     if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
-      return Option.None;
+      return None;
     }
-    let some: Option[Duration] = Option.Some(mk(secK + carry, rest));
+    let some: Option[Duration] = Some(mk(secK + carry, rest));
     some
   }
 }
@@ -456,12 +456,12 @@ fn fracMillis(millis: i32) -> string {
 ///   println(time.formatRfc3339(1797156672, 0));
 ///   println(time.formatRfc3339(1797156672, 500));
 ///   match time.parseRfc3339("2026-12-13T10:11:12.5Z") {
-///     Result.Ok((s, ms)) => println("${s} ${ms}"),
-///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Ok((s, ms)) => println("${s} ${ms}"),
+///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   match time.parseRfc3339("2026-02-30T00:00:00Z") {
-///     Result.Ok(_) => println("ok"),
-///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Ok(_) => println("ok"),
+///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -550,7 +550,7 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
 }
 
 fn bad(msg: string, pos: i32) -> Result[(i64, i32), TimeErr] {
-  Result.Err(TimeErr { msg, pos })
+  Err(TimeErr { msg, pos })
 }
 
 /// Strict RFC 3339 parse. The result is the absolute instant (the offset,
@@ -677,5 +677,5 @@ pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
     return bad("trailing characters", i);
   }
   let local = daysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
-  Result.Ok((local - offset, millis))
+  Ok((local - offset, millis))
 }

@@ -21,15 +21,15 @@ import "std/memory";
 // failure never hides.
 fn readI(v: Result[i32, io.IoErr]) -> string {
   match v {
-    Result.Ok(x) => "${x}",
-    Result.Err(e) => "ERR(${io.errMsg(e)})",
+    Ok(x) => "${x}",
+    Err(e) => "ERR(${io.errMsg(e)})",
   }
 }
 
 fn readL(v: Result[i64, io.IoErr]) -> string {
   match v {
-    Result.Ok(x) => "${x}",
-    Result.Err(e) => "ERR(${io.errMsg(e)})",
+    Ok(x) => "${x}",
+    Err(e) => "ERR(${io.errMsg(e)})",
   }
 }
 
@@ -66,16 +66,16 @@ fn orRoundTripScope() {
   let src = sio.bytesReader(w.intoBytes());
   let mut r = io.overReader(src);
   let a = match r.readU16LE() {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0 - 1,
+    Ok(v) => v,
+    Err(_) => 0 - 1,
   };
   let b = match r.readU32BE() {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0 - 1,
+    Ok(v) => v,
+    Err(_) => 0 - 1,
   };
   let tail = match r.readAll() {
-    Result.Ok(x) => string.fromBytesLossy(x),
-    Result.Err(_) => "?",
+    Ok(x) => string.fromBytesLossy(x),
+    Err(_) => "?",
   };
   println("ortrip=${a}:${b}:${tail} left=${r.remaining()}");
 }
@@ -87,8 +87,8 @@ fn orFirstReadScope() {
   let src = sio.bytesReader("overReader seam bytes".intoBytes());
   let mut r = io.overReader(src);
   match r.readByte() {
-    Result.Ok(v) => println("orfirst=${v}"),
-    Result.Err(e) => println("orfirst=BAD ${io.errMsg(e)}"),
+    Ok(v) => println("orfirst=${v}"),
+    Err(e) => println("orfirst=BAD ${io.errMsg(e)}"),
   }
 }
 
@@ -99,8 +99,8 @@ fn orDrainScope() {
   let src = sio.bytesReader("drain me to the very end".intoBytes());
   let mut r = io.overReader(src);
   match r.readAll() {
-    Result.Ok(b) => println("ordrain=${b.len()}:${string.fromBytesLossy(b)}"),
-    Result.Err(e) => println("ordrain=BAD ${io.errMsg(e)}"),
+    Ok(b) => println("ordrain=${b.len()}:${string.fromBytesLossy(b)}"),
+    Err(e) => println("ordrain=BAD ${io.errMsg(e)}"),
   }
 }
 
@@ -151,10 +151,10 @@ fn main() -> i32 {
   line += " " + readL(r.readU64BE());
   line += " " + readL(r.readI64LE());
   match r.readAll() {
-    Result.Ok(x) => {
+    Ok(x) => {
       line += " " + string.fromBytes(x).unwrapOr("?");
     },
-    Result.Err(e) => {
+    Err(e) => {
       line += " ERR(${io.errMsg(e)})";
     },
   }
@@ -166,15 +166,15 @@ fn main() -> i32 {
   b.push(8);
   let mut r2 = io.overBytes(b);
   match r2.read(2) {
-    Result.Ok(Option.Some(bytes)) => println("read2=${bytes.len()}"),
+    Ok(Some(bytes)) => println("read2=${bytes.len()}"),
     _ => println("read2=BAD"),
   }
   match r2.read(1) {
-    Result.Ok(Option.None) => println("end=none"),
+    Ok(None) => println("end=none"),
     _ => println("end=BAD"),
   }
   match r2.read(0) {
-    Result.Ok(Option.Some(bytes)) => println("read0=${bytes.len()}"),
+    Ok(Some(bytes)) => println("read0=${bytes.len()}"),
     _ => println("read0=BAD"),
   }
   // The truncation ladder: a read of 4 over i bytes left fails at the
@@ -198,11 +198,11 @@ fn main() -> i32 {
   // The negative laws.
   let mut r3 = io.overBytes(full);
   match r3.read(0 - 1) {
-    Result.Err(e) => println("neg=${io.errMsg(e)}@${io.errPos(e)}"),
+    Err(e) => println("neg=${io.errMsg(e)}@${io.errPos(e)}"),
     _ => println("neg=BAD"),
   }
   match r3.skip(0 - 1) {
-    Result.Err(e) => println("negskip=${io.errMsg(e)}@${io.errPos(e)}"),
+    Err(e) => println("negskip=${io.errMsg(e)}@${io.errPos(e)}"),
     _ => println("negskip=BAD"),
   }
   // readUntil: through the delimiter, delimiter consumed, then the next
@@ -214,37 +214,37 @@ fn main() -> i32 {
   f.push(0);
   let mut r4 = io.overBytes(f);
   match r4.readUntil(0) {
-    Result.Ok(x) => println("until=${x.len()}@${r4.position()}"),
-    Result.Err(e) => println("until=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("until=${x.len()}@${r4.position()}"),
+    Err(e) => println("until=BAD ${io.errMsg(e)}"),
   }
   match r4.readUntil(0) {
-    Result.Ok(x) => println("until2=${x.len()}@${r4.position()}"),
-    Result.Err(e) => println("until2=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(x) => println("until2=${x.len()}@${r4.position()}"),
+    Err(e) => println("until2=${io.errMsg(e)}@${io.errPos(e)}"),
   }
   match r4.readUntil(0) {
-    Result.Ok(_) => println("until3=BAD"),
-    Result.Err(e) => println("until3=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("until3=BAD"),
+    Err(e) => println("until3=${io.errMsg(e)}@${io.errPos(e)}"),
   }
   // readAll drains, including the empty drain past the last byte.
   let mut r5 = io.overBytes(f);
   let _ = r5.skip(2);
   match r5.readAll() {
-    Result.Ok(x) => println("drain=${x.len()}@${r5.position()}"),
-    Result.Err(e) => println("drain=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("drain=${x.len()}@${r5.position()}"),
+    Err(e) => println("drain=BAD ${io.errMsg(e)}"),
   }
   match r5.readAll() {
-    Result.Ok(x) => println("drain2=${x.len()}"),
-    Result.Err(e) => println("drain2=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("drain2=${x.len()}"),
+    Err(e) => println("drain2=BAD ${io.errMsg(e)}"),
   }
   // skip answers the new position; seek refuses past the end.
   let mut r6 = io.overBytes(full);
   match r6.skip(3) {
-    Result.Ok(at) => println("skip=${at} left=${r6.remaining()}"),
-    Result.Err(e) => println("skip=BAD ${io.errMsg(e)}"),
+    Ok(at) => println("skip=${at} left=${r6.remaining()}"),
+    Err(e) => println("skip=BAD ${io.errMsg(e)}"),
   }
   match r6.seek(5) {
-    Result.Err(e) => println("seek=${io.errMsg(e)}@${io.errPos(e)}"),
-    Result.Ok(_) => println("seek=BAD"),
+    Err(e) => println("seek=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("seek=BAD"),
   }
   // overArray copies: writes to the source never show.
   let mut xs: Array[byte] = [1, 2, 3];
@@ -252,8 +252,8 @@ fn main() -> i32 {
   xs[0] = 200;
   let _ = r7.readByte();
   match r7.readAll() {
-    Result.Ok(x) => println("array=${x.len()} first=${x[0]}"),
-    Result.Err(e) => println("array=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("array=${x.len()} first=${x[0]}"),
+    Err(e) => println("array=BAD ${io.errMsg(e)}"),
   }
   // overBytes aliases: writes through the source show.
   let mut shared = Bytes.new();
@@ -261,16 +261,16 @@ fn main() -> i32 {
   let mut r8 = io.overBytes(shared);
   shared.push(6);
   match r8.readAll() {
-    Result.Ok(x) => println("alias=${x.len()} last=${x[1]}"),
-    Result.Err(e) => println("alias=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("alias=${x.len()} last=${x[1]}"),
+    Err(e) => println("alias=BAD ${io.errMsg(e)}"),
   }
   // The reader shares its cursor: a copy advances with the original.
   let mut r9 = io.overBytes(full);
   let mut twin = r9;
   let _ = twin.readByte();
   match r9.readAll() {
-    Result.Ok(x) => println("twin=${x.len()}"),
-    Result.Err(e) => println("twin=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("twin=${x.len()}"),
+    Err(e) => println("twin=BAD ${io.errMsg(e)}"),
   }
   // overFill: the PULL reader — every shortfall asks `fill` for what it
   // still needs, a short chunk is buffered (never lost), the end is the
@@ -288,18 +288,18 @@ fn main() -> i32 {
     out
   });
   match rA.read(4) {
-    Result.Ok(Option.Some(x)) => println("fill=${showBytes(x)} asks=${asksA} pos=${rA.position()} left=${rA.remaining()}"),
-    Result.Ok(Option.None) => println("fill=END asks=${asksA}"),
-    Result.Err(e) => println("fill=BAD ${io.errMsg(e)}"),
+    Ok(Some(x)) => println("fill=${showBytes(x)} asks=${asksA} pos=${rA.position()} left=${rA.remaining()}"),
+    Ok(None) => println("fill=END asks=${asksA}"),
+    Err(e) => println("fill=BAD ${io.errMsg(e)}"),
   }
   match rA.readByte() {
-    Result.Ok(x) => println("fillb=${x} exhausted=${rA.exhausted()} asks=${asksA}"),
-    Result.Err(e) => println("fillb=BAD ${io.errMsg(e)}"),
+    Ok(x) => println("fillb=${x} exhausted=${rA.exhausted()} asks=${asksA}"),
+    Err(e) => println("fillb=BAD ${io.errMsg(e)}"),
   }
   match rA.read(1) {
-    Result.Ok(Option.Some(_)) => println("fillend=BAD"),
-    Result.Ok(Option.None) => println("fillend=None"),
-    Result.Err(e) => println("fillend=BAD ${io.errMsg(e)}"),
+    Ok(Some(_)) => println("fillend=BAD"),
+    Ok(None) => println("fillend=None"),
+    Err(e) => println("fillend=BAD ${io.errMsg(e)}"),
   }
   // A TRUNCATED stream keeps what it pulled: the read that outran the
   // source refuses at the asking position, the pulled bytes stay
@@ -315,18 +315,18 @@ fn main() -> i32 {
     out
   });
   match rB.read(4) {
-    Result.Err(e) => println("ftrunc=${io.errMsg(e)}@${io.errPos(e)} asks=${asksB}"),
-    Result.Ok(_) => println("ftrunc=BAD"),
+    Err(e) => println("ftrunc=${io.errMsg(e)}@${io.errPos(e)} asks=${asksB}"),
+    Ok(_) => println("ftrunc=BAD"),
   }
   match rB.read(2) {
-    Result.Ok(Option.Some(x)) => println("fkept=${showBytes(x)}"),
-    Result.Ok(Option.None) => println("fkept=END"),
-    Result.Err(e) => println("fkept=BAD ${io.errMsg(e)}"),
+    Ok(Some(x)) => println("fkept=${showBytes(x)}"),
+    Ok(None) => println("fkept=END"),
+    Err(e) => println("fkept=BAD ${io.errMsg(e)}"),
   }
   match rB.read(1) {
-    Result.Ok(Option.None) => println("fkeptend=None"),
-    Result.Ok(Option.Some(_)) => println("fkeptend=BAD"),
-    Result.Err(e) => println("fkeptend=BAD ${io.errMsg(e)}"),
+    Ok(None) => println("fkeptend=None"),
+    Ok(Some(_)) => println("fkeptend=BAD"),
+    Err(e) => println("fkeptend=BAD ${io.errMsg(e)}"),
   }
   // A zero-length read never reports the end and never asks the pull.
   let chunksC: Array[Bytes] = [mkBytes([9])];
@@ -337,9 +337,9 @@ fn main() -> i32 {
     out
   });
   match rC.read(0) {
-    Result.Ok(Option.Some(x)) => println("fzero=${x.len()} asks=${asksC}"),
-    Result.Ok(Option.None) => println("fzero=END asks=${asksC}"),
-    Result.Err(e) => println("fzero=BAD ${io.errMsg(e)}"),
+    Ok(Some(x)) => println("fzero=${x.len()} asks=${asksC}"),
+    Ok(None) => println("fzero=END asks=${asksC}"),
+    Err(e) => println("fzero=BAD ${io.errMsg(e)}"),
   }
   // The Writer's append order and masking law.
   let mut w2 = io.writer();

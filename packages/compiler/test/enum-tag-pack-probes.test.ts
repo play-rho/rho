@@ -128,7 +128,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
       fn main() -> i32 {
         let mut m: Map[string, Option[string]] = Map.new();
         m.set("hit", Some("41"));
-        m.set("miss", Option.None);
+        m.set("miss", None);
         let mut acc = 0;
         match m.get("hit") {
           Some(inner) => match inner { Some(v) => { acc += v.len(); } None => { acc += 1000; } },
@@ -211,7 +211,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // empty arm.
     const { value, liveObjects } = await runMain(`
       fn half(v: i64) -> Option[i64] {
-        if v % 2 == 0 { Some(v / 2) } else { Option.None }
+        if v % 2 == 0 { Some(v / 2) } else { None }
       }
       fn chain(v: i64) -> Option[i64] {
         let a = half(v)?;
@@ -219,24 +219,24 @@ describe("enum tag packing: the audit's consumer probes", () => {
         Some(b)
       }
       fn div(a: i64, b: i64) -> Result[i64, string] {
-        if b == 0 { Result.Err("zero") } else { Result.Ok(a / b) }
+        if b == 0 { Err("zero") } else { Ok(a / b) }
       }
       fn rchain(a: i64, b: i64) -> Result[i64, string] {
         let q = div(a, b)?;
         let q2 = div(q, 2i64)?;
-        Result.Ok(q2)
+        Ok(q2)
       }
       fn main() -> i32 {
         let mut acc = 0;
         acc += chain(80).unwrapOr(-1i64) as i32;         // 20
         acc += chain(81).unwrapOr(-1i64) as i32;         // -1 (None ride)
         match rchain(100, 4) {
-          Result.Ok(v) => { acc += v as i32; }           // 12
-          Result.Err(e) => { acc += e.len(); }
+          Ok(v) => { acc += v as i32; }           // 12
+          Err(e) => { acc += e.len(); }
         }
         match rchain(100, 0) {
-          Result.Ok(v) => { acc += v as i32; }
-          Result.Err(e) => { acc += e.len() * 100; }  // 400
+          Ok(v) => { acc += v as i32; }
+          Err(e) => { acc += e.len() * 100; }  // 400
         }
         acc
       }

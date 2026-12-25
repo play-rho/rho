@@ -230,9 +230,9 @@ describe("structural keys: the runtime laws", () => {
         shapeSum += e.getOr(Shape.Ring(2), 0);
         let mut optSum = 0;
         let mut o: Map[Option[i32], i32] = Map.new();
-        o.set(Option.None, 1);
-        o.set(Option.Some(5), 2);
-        optSum += o.getOr(Option.None, 0) + o.getOr(Option.Some(5), 0) + o.getOr(Option.Some(6), 0);
+        o.set(None, 1);
+        o.set(Some(5), 2);
+        optSum += o.getOr(None, 0) + o.getOr(Some(5), 0) + o.getOr(Some(6), 0);
         if (t1 == 10 && tMiss == -1 && tHad && shapeSum == 6 && optSum == 3) { return 0; }
         return 1;
       }

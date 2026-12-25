@@ -411,11 +411,11 @@ fn main() -> i32 {
     wi += 1;
   }
   println("cutFirst=${flag01(text.splitOnce(big, " ").isSome())}");
-  if let Option.Some((before, after)) = text.splitOnce(big, " ") {
+  if let Some((before, after)) = text.splitOnce(big, " ") {
     println("halves=${flag01(before == "w0" && before + " " + after == big)}");
   }
   let spliced = text.replaceFirst(big, " ", "|");
-  if let Option.Some((head, tail)) = text.splitOnce(spliced, "|") {
+  if let Some((head, tail)) = text.splitOnce(spliced, "|") {
     println(
       "splice=${flag01(head + "|" + tail == spliced && text.replaceFirst(spliced, "|", " ") == big)}",
     );

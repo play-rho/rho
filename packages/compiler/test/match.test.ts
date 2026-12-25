@@ -111,7 +111,7 @@ describe("match: multi-payload variants", () => {
       enum Shape { Dot, Bar(string, i32), Wide(i64), Nest(Option[i32]) }
 
       fn none() -> Option[i32] {
-        Option.None
+        None
       }
 
       fn label(s: Shape) -> i32 {
@@ -142,9 +142,9 @@ describe("match: multi-payload variants", () => {
           if a.isSome() { acc += 1; }
           let b = none();
           if b.isNone() { acc += 1; }
-          let r = Result.Ok(i);
+          let r = Ok(i);
           if r.isOk() { acc += 1; }
-          let e = Result.Err("x");
+          let e = Err("x");
           if e.isErr() { acc += 1; }
           i += 1;
         }
@@ -688,20 +688,20 @@ describe("match: nested patterns", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("matches a string literal nested in Option.Some without consuming the scrutinee on mismatch", async () => {
+  it("matches a string literal nested in a Some pattern without consuming the scrutinee on mismatch", async () => {
     const { value, liveObjects } = await runMain(`
       fn f(o: Option[string]) -> i32 {
         match o {
-          Option.Some("x") => 1,
-          Option.Some(s) => s.len(),
-          Option.None => 0,
+          Some("x") => 1,
+          Some(s) => s.len(),
+          None => 0,
         }
       }
 
       fn main() -> i32 {
-        f(Option.Some("x")) * 100
-          + f(Option.Some("abcd")) * 10
-          + f(Option.None)
+        f(Some("x")) * 100
+          + f(Some("abcd")) * 10
+          + f(None)
       }
     `);
     // 100 + 40 + 0 = 140 (the failing literal arm must not disturb the payload)
@@ -1956,21 +1956,21 @@ describe("match: formatter", () => {
     const { value, liveObjects } = await runMain(`
       fn inner(flag: bool) -> Result[i32, string] {
         if flag {
-          Result.Ok(21)
+          Ok(21)
         } else {
-          Result.Err("bad input")
+          Err("bad input")
         }
       }
 
       fn outer(flag: bool) -> Result[i32, string] {
         let v = inner(flag)?;
-        Result.Ok(v * 2)
+        Ok(v * 2)
       }
 
       fn describe(r: Result[i32, string]) -> i32 {
         match r {
-          Result.Ok(n) => n,
-          Result.Err(msg) => msg.len(),
+          Ok(n) => n,
+          Err(msg) => msg.len(),
         }
       }
 
@@ -1989,8 +1989,8 @@ describe("match: formatter", () => {
 
       fn upgrade_val(w: Weak[Node]) -> i32 {
         match w.upgrade() {
-          Option.Some(n) => n.val,
-          Option.None => -1,
+          Some(n) => n.val,
+          None => -1,
         }
       }
 
@@ -2014,12 +2014,12 @@ describe("match: formatter", () => {
         let mut m: Map[string, i32] = Map.new();
         m.set( "k", 7);
         let hit = match m.get( "k") {
-          Option.Some(v) => v,
-          Option.None => 0,
+          Some(v) => v,
+          None => 0,
         };
         let miss = match m.get( "nope") {
-          Option.Some(v) => v,
-          Option.None => 30,
+          Some(v) => v,
+          None => 30,
         };
         hit * 10 + miss
       }

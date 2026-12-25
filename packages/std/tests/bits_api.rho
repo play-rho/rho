@@ -12,11 +12,11 @@ import "std/hex";
 fn show32M(b: Bytes, pos: i32, n: i32) -> string {
   let mut r = bits.readerMSBat(b, pos);
   match r.read(n) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v}@${r.tell()}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -26,11 +26,11 @@ fn show32M(b: Bytes, pos: i32, n: i32) -> string {
 fn show64M(b: Bytes, pos: i32, n: i32) -> string {
   let mut r = bits.readerMSBat(b, pos);
   match r.read64(n) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v}@${r.tell()}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -40,11 +40,11 @@ fn show64M(b: Bytes, pos: i32, n: i32) -> string {
 fn show32L(b: Bytes, pos: i32, n: i32) -> string {
   let mut r = bits.readerLSBat(b, pos);
   match r.read(n) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v}@${r.tell()}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -54,11 +54,11 @@ fn show32L(b: Bytes, pos: i32, n: i32) -> string {
 fn show64L(b: Bytes, pos: i32, n: i32) -> string {
   let mut r = bits.readerLSBat(b, pos);
   match r.read64(n) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v}@${r.tell()}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -183,8 +183,8 @@ fn main() -> i32 {
   let ba = wa.flush();
   let mut ra = bits.readerMSB(ba);
   let v3 = match ra.read(3) {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0 - 1,
+    Ok(v) => v,
+    Err(_) => 0 - 1,
   };
   let aligned = bits.bitsAlign(3);
   println("al=${v3}@${aligned} byte=${show32M(ba, aligned, 8)}");

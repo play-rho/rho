@@ -79,8 +79,8 @@ fn main() -> i32 {
 fn main() -> i32 {
   fetch("https://rho.example/unrecorded", fn(r: Result[string, JsError]) -> unit {
     match r {
-      Result.Ok(v) => println("got \${v}"),
-      Result.Err(e) => println("err \${e}"),
+      Ok(v) => println("got \${v}"),
+      Err(e) => println("err \${e}"),
     }
   });
   0

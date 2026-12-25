@@ -11,7 +11,7 @@
 /// std/hash rides, with the encoder's case selectable as everywhere else.
 ///
 /// DECODING IS STRICT — a failed decode is an expected outcome and comes
-/// back as `Result.Err(HexErr { msg, pos })`, following std/parse's
+/// back as `Err(HexErr { msg, pos })`, following std/parse's
 /// `ParseErr` shape; `pos` is the CHARACTER index into the input string
 /// where the failure sits:
 /// - odd length: "odd length", at `pos = charsCount(s)` — the index one
@@ -252,13 +252,13 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
 ///   // at its index — and either case is accepted per digit, mixed
 ///   // freely ("Ff" is 0xFF).
 ///   match hex.decode("666F") {
-///     Result.Ok(b) => println(string.fromBytes(b).unwrapOr("")),
-///     Result.Err(e) => println("err: ${e.msg}"),
+///     Ok(b) => println(string.fromBytes(b).unwrapOr("")),
+///     Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["abc", "6z"];
 ///   let mut i = 0;
 ///   while i < bad.len() {
-///     if let Result.Err(e) = hex.decode(bad[i]) {
+///     if let Err(e) = hex.decode(bad[i]) {
 ///       println("err at ${e.pos}: ${e.msg}");
 ///     }
 ///     i += 1;
@@ -273,7 +273,7 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
   let n = cs.len();
   if n % 2 == 1 {
     let err = HexErr { msg: "odd length", pos: n };
-    return Result.Err(err);
+    return Err(err);
   }
   let mut out: Bytes = Bytes.new(n / 2);
   let mut i = 0;
@@ -281,15 +281,15 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
     let hi = digitVal(cs[i] as i32);
     if hi < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i };
-      return Result.Err(err);
+      return Err(err);
     }
     let lo = digitVal(cs[i + 1] as i32);
     if lo < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i + 1 };
-      return Result.Err(err);
+      return Err(err);
     }
     out.push(hi << 4 | lo);
     i += 2;
   }
-  Result.Ok(out)
+  Ok(out)
 }

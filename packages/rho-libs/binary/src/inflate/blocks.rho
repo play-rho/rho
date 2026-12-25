@@ -130,9 +130,9 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
     }
   }
   if err != "" {
-    Result.Err(InflateErr { msg: err, pos: r.pos })
+    Err(InflateErr { msg: err, pos: r.pos })
   } else {
-    Result.Ok(r)
+    Ok(r)
   }
 }
 
@@ -140,16 +140,16 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
 fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
   let mut r = byteAlign(r0);
   if r.pos + 4 > r.b.len() {
-    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let ln = r.b[r.pos] as i32 | r.b[r.pos + 1] << 8;
   let nl = r.b[r.pos + 2] as i32 | r.b[r.pos + 3] << 8;
   r.pos += 4;
   if ln ^ 0xFFFF != nl {
-    return Result.Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
+    return Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
   }
   if r.pos + ln > r.b.len() {
-    return Result.Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
+    return Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
   }
   let mut i = 0;
   while i < ln {
@@ -157,7 +157,7 @@ fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
     i += 1;
   }
   r.pos += ln;
-  Result.Ok(r)
+  Ok(r)
 }
 
 // One fixed-Huffman block: the two RFC tables, then the shared LZ loop.
@@ -176,13 +176,13 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   let hclenP = take(r, 4);
   r = hclenP.1;
   if r.bad {
-    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let hlit = 257 + hlitP.0;
   let hdist = 1 + hdistP.0;
   let hclen = 4 + hclenP.0;
   if hlit > 286 || hdist > 30 {
-    return Result.Err(InflateErr { msg: "too many length or distance symbols", pos: r.pos });
+    return Err(InflateErr { msg: "too many length or distance symbols", pos: r.pos });
   }
   // The code-length code's own lengths, in the fixed transmission order.
   let order = clcOrder();
@@ -200,7 +200,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
     i += 1;
   }
   if r.bad {
-    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let clc = buildHuff(
     clens,
@@ -279,7 +279,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
     }
   }
   if err != "" {
-    return Result.Err(InflateErr { msg: err, pos: r.pos });
+    return Err(InflateErr { msg: err, pos: r.pos });
   }
   // Split into the literal/length and distance tables and build them.
   let mut litLens: Array[i32] = Array.new();
@@ -364,10 +364,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
       if btype == 0 {
         let done = doStored(r, out);
         match done {
-          Result.Ok(nr) => {
+          Ok(nr) => {
             r = nr;
           },
-          Result.Err(e) => {
+          Err(e) => {
             err = e.msg;
           },
         }
@@ -375,10 +375,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
         if btype == 1 {
           let done = doFixed(r, out);
           match done {
-            Result.Ok(nr) => {
+            Ok(nr) => {
               r = nr;
             },
-            Result.Err(e) => {
+            Err(e) => {
               err = e.msg;
             },
           }
@@ -386,10 +386,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
           if btype == 2 {
             let done = doDynamic(r, out);
             match done {
-              Result.Ok(nr) => {
+              Ok(nr) => {
                 r = nr;
               },
-              Result.Err(e) => {
+              Err(e) => {
                 err = e.msg;
               },
             }
@@ -401,15 +401,15 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
     }
   }
   if err != "" {
-    return Result.Err(InflateErr { msg: err, pos: r.pos });
+    return Err(InflateErr { msg: err, pos: r.pos });
   }
   let aligned = byteAlign(r);
-  Result.Ok(aligned.pos)
+  Ok(aligned.pos)
 }
 
 /// Raw DEFLATE (RFC 1951), no wrapper, no check values.
 pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
   let mut out = Bytes.new();
   inflateInto(atStart(data, 0), out)?;
-  Result.Ok(out)
+  Ok(out)
 }

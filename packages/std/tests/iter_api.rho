@@ -479,17 +479,17 @@ fn main() -> i32 {
   // walk is the same fused one.
   let bound = iter.lazy([1, 2, 3, 4]).andThen(fn(v: i32) -> Option[i32] {
     if v % 2 == 0 {
-      Option.Some(v * 2)
+      Some(v * 2)
     } else {
-      Option.None
+      None
     }
   }).collect();
   line("lazyandthen", show(bound));
   let boundSum = iter.lazy([1, 2, 3, 4]).andThen(fn(v: i32) -> Option[string] {
     if v % 2 == 0 {
-      Option.Some("${v}")
+      Some("${v}")
     } else {
-      Option.None
+      None
     }
   }).join(",");
   line("lazyandthen-join", boundSum);

@@ -86,11 +86,11 @@ fn hexDigit(v: i32) -> string {
 // The "ok"/"err LINE:COL: msg" verdict for one parse.
 fn verdict(src: Bytes) -> string {
   match ini.parse(src) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.line}:${e.col}: ${e.msg}";
       out
     },
@@ -100,11 +100,11 @@ fn verdict(src: Bytes) -> string {
 // writeIni of the parse (or ERR like verdict).
 fn iniOf(src: Bytes) -> string {
   match ini.parse(src) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = show(ini.writeIni(src, p));
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "ERR ${e.msg}";
       out
     },
@@ -114,11 +114,11 @@ fn iniOf(src: Bytes) -> string {
 // writeJson of the parse (or ERR like verdict).
 fn jsonOf(src: Bytes) -> string {
   match ini.parse(src) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = show(ini.writeJson(src, p));
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "ERR ${e.msg}";
       out
     },
@@ -185,7 +185,7 @@ fn main() -> i32 {
   // --- access: keyBytes and valueBytes at their bounds ---
   let srcA = doc("[a]\nx = \"one\\ntwo\"\ny = 'r\\n'\nz=\n");
   match ini.parse(srcA) {
-    Result.Ok(p) => {
+    Ok(p) => {
       println("c1=${show(ini.keyBytes(srcA, p, 0, 0))}=${show(ini.valueBytes(srcA, p, 0, 0))}");
       println("c2=${show(ini.keyBytes(srcA, p, 0, 1))}=${show(ini.valueBytes(srcA, p, 0, 1))}");
       println("c3=${show(ini.keyBytes(srcA, p, 0, 2))}=${show(ini.valueBytes(srcA, p, 0, 2))}");
@@ -194,7 +194,7 @@ fn main() -> i32 {
       println("c4=${show(ini.keyBytes(srcA, p, 9, 0))}/${show(ini.keyBytes(srcA, p, 0, 9))}/${show(ini.keyBytes(srcA, p, 0 - 1, 0))}/${show(ini.keyBytes(srcA, p, 0, 0 - 1))}");
       println("c5=${show(ini.valueBytes(srcA, p, 9, 0))}/${show(ini.valueBytes(srcA, p, 0, 9))}/${show(ini.valueBytes(srcA, p, 0 - 1, 0))}/${show(ini.valueBytes(srcA, p, 0, 0 - 1))}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("access ERR ${e.msg}");
     },
   }
@@ -214,20 +214,20 @@ fn main() -> i32 {
   // is byte-identical.
   let srcW = doc("; header\nroot = C:\\temp\n[s]\na = \"x\\ny\"\nb = ;lead\n\n[t]\nz = 'q\"x'\n");
   match ini.parse(srcW) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let once = ini.writeIni(srcW, p);
       match ini.parse(once) {
-        Result.Ok(p2) => {
+        Ok(p2) => {
           println("w6=${json.bytesEqual(ini.writeJson(once, p2), ini.writeJson(srcW, p))}");
           println("w7=${json.bytesEqual(ini.writeIni(once, p2), once)}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("w6=ERR ${e.msg}");
           println("w7=ERR");
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("w6=ERR ${e.msg}");
       println("w7=ERR");
     },

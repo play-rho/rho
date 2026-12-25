@@ -174,8 +174,8 @@ fn headerOp(
           seg.idx = last;
           path[path.len() - 1] = seg;
         },
-        4 => return Result.Err(errAt(at, 33)),
-        _ => return Result.Err(errAt(at, 39)),
+        4 => return Err(errAt(at, 33)),
+        _ => return Err(errAt(at, 39)),
       }
     }
   }
@@ -193,7 +193,7 @@ fn headerOp(
       let mut seg2 = path[path.len() - 1];
       seg2.idx = 0;
       path[path.len() - 1] = seg2;
-      return Result.Ok(path);
+      return Ok(path);
     }
     if st == 6 {
       let node = treeNode(root, path);
@@ -204,37 +204,37 @@ fn headerOp(
           let mut seg2 = path[path.len() - 1];
           seg2.idx = its.len() - 1;
           path[path.len() - 1] = seg2;
-          return Result.Ok(path);
+          return Ok(path);
         },
-        _ => return Result.Err(errAt(at, 37)),
+        _ => return Err(errAt(at, 37)),
       }
     }
-    return Result.Err(errAt(at, 37));
+    return Err(errAt(at, 37));
   }
   if st == 0 {
     treeSet(root, path, TomlValue.Table(Array.new()));
     states.set(sk, 2);
-    return Result.Ok(path);
+    return Ok(path);
   }
   if st == 1 {
     // A super-table a child's header created: [x.y.z.w] then [x] —
     // the implicit table becomes a defined one, keys and all.
     states.set(sk, 2);
-    return Result.Ok(path);
+    return Ok(path);
   }
   if st == 2 {
-    return Result.Err(errAt(at, 24));
+    return Err(errAt(at, 24));
   }
   if st == 3 {
-    return Result.Err(errAt(at, 35));
+    return Err(errAt(at, 35));
   }
   if st == 4 {
-    return Result.Err(errAt(at, 36));
+    return Err(errAt(at, 36));
   }
   if st == 6 {
-    return Result.Err(errAt(at, 38));
+    return Err(errAt(at, 38));
   }
-  Result.Err(errAt(at, 39))
+  Err(errAt(at, 39))
 }
 
 // One key-value write at the current context: the dotted path walks
@@ -263,11 +263,11 @@ fn keyOp(
     } else {
       match st {
         3 => {},
-        1 => return Result.Err(errAt(at, 32)),
-        2 => return Result.Err(errAt(at, 32)),
-        4 => return Result.Err(errAt(at, 33)),
-        5 => return Result.Err(errAt(at, 20)),
-        _ => return Result.Err(errAt(at, 34)),
+        1 => return Err(errAt(at, 32)),
+        2 => return Err(errAt(at, 32)),
+        4 => return Err(errAt(at, 33)),
+        5 => return Err(errAt(at, 20)),
+        _ => return Err(errAt(at, 34)),
       }
     }
   }
@@ -276,9 +276,9 @@ fn keyOp(
   let sk = stateKey(path);
   let st = states.getOr(sk, 0);
   if st != 0 {
-    return Result.Err(errAt(at, 25));
+    return Err(errAt(at, 25));
   }
   treeSet(root, path, val);
   states.set(sk, if isInline { 4 } else { 5 });
-  Result.Ok(0)
+  Ok(0)
 }

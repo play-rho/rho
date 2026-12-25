@@ -9,6 +9,7 @@ import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { twoSegmentPathSpan } from "./naming-lints.js";
 
 export function WithCalls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -220,9 +221,11 @@ return class extends Base {
         return assoc;
       }
         if (enumName === "Option" && variantName === "Some") {
+          this.lintQualifiedCtor("Option", "Some", twoSegmentPathSpan(path));
           return this.checkBuiltinOptionSome(expr, expected);
         }
         if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
+          this.lintQualifiedCtor("Result", variantName, twoSegmentPathSpan(path));
           return this.checkBuiltinResultCtor(expr, variantName, expected);
         }
         const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);

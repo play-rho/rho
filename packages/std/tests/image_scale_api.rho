@@ -12,8 +12,8 @@ import "std/hash";
 // Unwraps a decode result; every decode here is valid by construction.
 fn imgOf(r: Result[image.Image, image.ImageErr]) -> image.Image {
   match r {
-    Result.Ok(img) => img,
-    Result.Err(_) => image.newImage(0, 0),
+    Ok(img) => img,
+    Err(_) => image.newImage(0, 0),
   }
 }
 

@@ -151,9 +151,9 @@ fn main() -> i32 {
     // io90's Option readLine: Some(line) without its newline, None at end
     // of input — the lengths read through the matched lines.
     const source = `fn main() -> i32 {
-  let a = match readLine() { Option.Some(line) => line, Option.None => "" };
-  let b = match readLine() { Option.Some(line) => line, Option.None => "" };
-  let c = match readLine() { Option.Some(line) => line, Option.None => "" };
+  let a = match readLine() { Some(line) => line, None => "" };
+  let b = match readLine() { Some(line) => line, None => "" };
+  let c = match readLine() { Some(line) => line, None => "" };
   return a.len() + b.len() + c.len();
 }
 `;

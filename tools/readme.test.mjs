@@ -99,7 +99,7 @@ const BLOCK_RESULTS = [
   },
   {
     name: "divide, ? and format specs",
-    marker: 'return Result.Err("division by zero");',
+    marker: 'return Err("division by zero");',
     value: "0",
     stdout: "84 / 2 = 42\npi is about 3.14\n",
   },

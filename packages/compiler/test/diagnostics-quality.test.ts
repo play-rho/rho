@@ -281,7 +281,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
 
   it("the cross-kind '?' names both kinds and states the law", () => {
     expectExact(
-      "fn f() -> Result[i32, string] { let v = Some(5)?; Result.Ok(v) }\nfn main() -> i32 { 0 }",
+      "fn f() -> Result[i32, string] { let v = Some(5)?; Ok(v) }\nfn main() -> i32 { 0 }",
       "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'Result[i32, string]'; '?' does not convert between Option and Result",
       "E0200",
     );

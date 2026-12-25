@@ -65,7 +65,7 @@
 ///   println(w.channels);
 ///   println("${w.samples[0]} ${w.samples[1]}");
 ///   println("${w.samples[0] >> 16} ${w.samples[1] >> 16}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -112,7 +112,7 @@ fn fourCc(b: Bytes, i: i32, s: string) -> bool {
 }
 
 fn fail(msg: string, pos: i32) -> Result[WavData, WavErr] {
-  Result.Err(WavErr { msg, pos })
+  Err(WavErr { msg, pos })
 }
 
 // The number of bytes one sample occupies at `bits` wide; 0 for widths
@@ -286,7 +286,7 @@ pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   if end != data.len() {
     return fail("trailing data after the riff file", end);
   }
-  Result.Ok(
+  Ok(
     WavData {
       channels: channels,
       sampleRate: rate,

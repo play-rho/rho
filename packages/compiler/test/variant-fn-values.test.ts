@@ -45,13 +45,13 @@ describe("variants as functions: the constructor value", () => {
 
       fn mapErr(r: Result[i32, i32], f: (i32) -> E2) -> Result[i32, E2] {
         match r {
-          Ok(v) => Result.Ok(v),
-          Err(e) => Result.Err(f(e)),
+          Ok(v) => Ok(v),
+          Err(e) => Err(f(e)),
         }
       }
 
       fn main() -> i32 {
-        let r = mapErr(Result.Err(7), E2.A);
+        let r = mapErr(Err(7), E2.A);
         match r {
           Ok(v) => v,
           Err(e) => match e {
@@ -123,13 +123,13 @@ describe("variants as functions: the constructor value", () => {
     const { value } = await runMain(`
       fn orElse(r: Result[i32, string], f: (string) -> Result[i32, string]) -> Result[i32, string] {
         match r {
-          Ok(v) => Result.Ok(v),
+          Ok(v) => Ok(v),
           Err(e) => f(e),
         }
       }
 
       fn main() -> i32 {
-        let r = orElse(Result.Err("boom"), Result.Err);
+        let r = orElse(Err("boom"), Result.Err);
         match r {
           Ok(v) => v,
           Err(e) => e.len(),

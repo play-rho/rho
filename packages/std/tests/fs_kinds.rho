@@ -58,15 +58,15 @@ fn kindName(k: fs.FileKind) -> string {
 
 fn statLine(path: string) -> string {
   match fs.stat(path) {
-    Result.Ok(s) => "stat ${path} ${kindName(s.kind)}",
-    Result.Err(e) => "stat ${path} Err ${io.errMsg(e)}",
+    Ok(s) => "stat ${path} ${kindName(s.kind)}",
+    Err(e) => "stat ${path} Err ${io.errMsg(e)}",
   }
 }
 
 fn sizeLine(path: string) -> string {
   match fs.stat(path) {
-    Result.Ok(s) => "size ${path} ${s.size}",
-    Result.Err(e) => "size ${path} Err ${io.errMsg(e)}",
+    Ok(s) => "size ${path} ${s.size}",
+    Err(e) => "size ${path} Err ${io.errMsg(e)}",
   }
 }
 
@@ -74,14 +74,14 @@ fn sizeLine(path: string) -> string {
 // name only (`File`, `Directory`, `Symlink`, `Unknown`, `Other`).
 fn showLine(path: string) -> string {
   match fs.stat(path) {
-    Result.Ok(s) => "show ${path} ${s.kind}",
-    Result.Err(e) => "show ${path} Err ${io.errMsg(e)}",
+    Ok(s) => "show ${path} ${s.kind}",
+    Err(e) => "show ${path} Err ${io.errMsg(e)}",
   }
 }
 
 fn listLine(dir: string) -> string {
   match fs.listDir(dir) {
-    Result.Ok(es) => {
+    Ok(es) => {
       let sorted = sort.sortBy(es, nameLess);
       let mut nFile = 0;
       let mut nDir = 0;
@@ -123,7 +123,7 @@ fn listLine(dir: string) -> string {
       }
       "list ${dir} n=${sorted.len()} first=${first} last=${last} File=${nFile} Directory=${nDir} Symlink=${nLink} Unknown=${nUnknown} Other=${nOther} d=${digest}"
     },
-    Result.Err(e) => "list ${dir} Err ${io.errMsg(e)}",
+    Err(e) => "list ${dir} Err ${io.errMsg(e)}",
   }
 }
 

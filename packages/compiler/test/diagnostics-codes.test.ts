@@ -312,7 +312,7 @@ describe("diagnostics code census", () => {
     // at the compile boundary); the next new family takes E0257.
     for (let n = 200; n <= 256; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
-    // The warning block is contiguous W0200..W0214: W0200 is the fallback
+    // The warning block is contiguous W0200..W0217: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held
     // W0202 left with the bare constructor builtins it warned on, and the
     // block renumbered), and the language server's lint voice
@@ -325,10 +325,11 @@ describe("diagnostics code census", () => {
     // unknown-build-time-override warning (the build-define landing), and
     // W0214 the language server's too-large-document skip (the degrade
     // law's one diagnostic), W0215 the worker export's discarded-output
-    // warning (the #[export(worker)] landing), and W0216 the checker's
-    // unawaited-future warning (the async surface's leak law). The next
-    // lint family takes W0217.
-    for (let n = 200; n <= 216; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // warning (the #[export(worker)] landing), W0216 the checker's
+    // unawaited-future warning (the async surface's leak law), and W0217
+    // the qualified-builtin-constructor style lint (the bare-constructor
+    // landing). The next lint family takes W0218.
+    for (let n = 200; n <= 217; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

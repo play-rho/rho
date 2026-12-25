@@ -41,8 +41,8 @@ fn exClockSleep() -> string {
   let waited = clock.sleep(20);
   let ran = start.sinceMs();
   let answered = match waited {
-    Result.Ok(_) => true,
-    Result.Err(_) => false,
+    Ok(_) => true,
+    Err(_) => false,
   };
   out += "${answered} ${ran >= 20.0}\n";
   out
@@ -93,18 +93,18 @@ fn exTimeRfc3339() -> string {
   out += time.formatRfc3339(1797156672, 0) + "\n";
   out += time.formatRfc3339(1797156672, 500) + "\n";
   match time.parseRfc3339("2026-12-13T10:11:12.5Z") {
-    Result.Ok((s, ms)) => {
+    Ok((s, ms)) => {
       out += "${s} ${ms}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match time.parseRfc3339("2026-02-30T00:00:00Z") {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "ok\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }

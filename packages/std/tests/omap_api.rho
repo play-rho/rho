@@ -49,11 +49,11 @@ fn showValues(m: omap.Omap[i32, string]) -> string {
 
 fn showGet(v: Option[string]) -> string {
   match v {
-    Option.Some(s) => {
+    Some(s) => {
       let out = "Some(${s})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },
@@ -62,11 +62,11 @@ fn showGet(v: Option[string]) -> string {
 
 fn showPair(v: Option[(i32, string)]) -> string {
   match v {
-    Option.Some(p) => {
+    Some(p) => {
       let out = "Some(${p.0}=${p.1})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },
@@ -220,11 +220,11 @@ fn main() -> i32 {
 
 fn showI64Pair(v: Option[(i64, i64)]) -> string {
   match v {
-    Option.Some(p) => {
+    Some(p) => {
       let out = "Some(${p.0}=${p.1})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },

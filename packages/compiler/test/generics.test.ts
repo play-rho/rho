@@ -94,8 +94,8 @@ describe("user-defined generics: structs", () => {
           sum = sum + e.val;
         }
         match log.index.get("e3") {
-          Option.Some(v) => { sum = sum + v * 100; }
-          Option.None => { sum = sum + 9999; }
+          Some(v) => { sum = sum + v * 100; }
+          None => { sum = sum + 9999; }
         }
         return sum + log.items.len();
       }
@@ -445,9 +445,9 @@ describe("user-defined generics: functions and inference", () => {
     const { value, live } = await runMain(`
       fn find[T](xs: Array[T], at: i32) -> Option[T] {
         if at >= 0 && at < xs.len() {
-          return Option.Some(xs.get(at));
+          return Some(xs.get(at));
         }
-        return Option.None;
+        return None;
       }
 
       fn main() -> i32 {
@@ -456,18 +456,18 @@ describe("user-defined generics: functions and inference", () => {
         words.push("second");
         let mut acc = 0;
         match find(words, 1) {
-          Option.Some(w) => { acc = acc + w.len(); }
-          Option.None => { acc = acc + 1000; }
+          Some(w) => { acc = acc + w.len(); }
+          None => { acc = acc + 1000; }
         }
         match find(words, 9) {
-          Option.Some(w) => { acc = acc + 1000; }
-          Option.None => { acc = acc + 3; }
+          Some(w) => { acc = acc + 1000; }
+          None => { acc = acc + 3; }
         }
         let mut hits: Array[i32] = Array.new();
         hits.push(30);
         match find(hits, 0) {
-          Option.Some(v) => { acc = acc + v; }
-          Option.None => { acc = acc + 1; }
+          Some(v) => { acc = acc + v; }
+          None => { acc = acc + 1; }
         }
         return acc;
       }
@@ -729,7 +729,7 @@ describe("user-defined generics: inherent impls and methods", () => {
         }
         fn deepest(self) -> Option[T] {
           return match self {
-            Tree.Leaf(v) => Option.Some(v),
+            Tree.Leaf(v) => Some(v),
             Tree.Node(l, _) => l.deepest(),
           };
         }
@@ -739,13 +739,13 @@ describe("user-defined generics: inherent impls and methods", () => {
         let t: Tree[i32] = Tree.Node(Tree.Node(Tree.Leaf(9), 8), 7);
         let mut acc = t.size() * 10;
         match t.deepest() {
-          Option.Some(v) => { acc = acc + v; }
-          Option.None => { acc = acc + 1000; }
+          Some(v) => { acc = acc + v; }
+          None => { acc = acc + 1000; }
         }
         let leaf: Tree[string] = Tree.Leaf("done");
         match leaf.deepest() {
-          Option.Some(s) => { acc = acc + s.len(); }
-          Option.None => { acc = acc + 1000; }
+          Some(s) => { acc = acc + s.len(); }
+          None => { acc = acc + 1000; }
         }
         return acc;
       }
@@ -861,32 +861,32 @@ describe("user-defined generics: nesting and built-ins", () => {
       struct Box[T] { v: T }
 
       fn parse(n: i32) -> Result[string, i32] {
-        if n >= 0 { return Result.Ok("ok"); }
-        return Result.Err(n);
+        if n >= 0 { return Ok("ok"); }
+        return Err(n);
       }
 
       fn main() -> i32 {
-        let o: Option[Box[i32]] = Option.Some(Box { v: 5 });
+        let o: Option[Box[i32]] = Some(Box { v: 5 });
         let mut acc = 0;
         match o {
-          Option.Some(b) => { acc = acc + b.v; }
-          Option.None => { acc = acc + 100; }
+          Some(b) => { acc = acc + b.v; }
+          None => { acc = acc + 100; }
         }
         match parse(3) {
-          Result.Ok(s) => { acc = acc + s.len(); }
-          Result.Err(_) => { acc = acc + 100; }
+          Ok(s) => { acc = acc + s.len(); }
+          Err(_) => { acc = acc + 100; }
         }
         let held: Box[i32] = Box { v: 7 };
         let w: Weak[Box[i32]] = Weak.new(held);
         match w.upgrade() {
-          Option.Some(strong) => { acc = acc + strong.v; }
-          Option.None => { acc = acc + 100; }
+          Some(strong) => { acc = acc + strong.v; }
+          None => { acc = acc + 100; }
         }
         let mut m: Map[string, i32] = Map.new();
         m.set("k", 4);
         match m.get("k") {
-          Option.Some(v) => { acc = acc + v; }
-          Option.None => { acc = acc + 100; }
+          Some(v) => { acc = acc + v; }
+          None => { acc = acc + 100; }
         }
         let mut st: Set[i32] = Set.new();
         st.add(2);
@@ -919,8 +919,8 @@ describe("user-defined generics: nesting and built-ins", () => {
         let mut lookup: Map[i32, Pair[i32, i32]] = Map.new();
         lookup.set(9, Pair { a: 3, b: 4 });
         match lookup.get(9) {
-          Option.Some(p) => { acc = acc + p.a + p.b; }
-          Option.None => { acc = acc + 1000; }
+          Some(p) => { acc = acc + p.a + p.b; }
+          None => { acc = acc + 1000; }
         }
         return acc;
       }
@@ -1023,8 +1023,8 @@ describe("explicit type arguments at call sites", () => {
           total += v;
         }
         match m.get("a") {
-          Option.Some(v) => { total += v as i32; }
-          Option.None => { total += 1; }
+          Some(v) => { total += v as i32; }
+          None => { total += 1; }
         }
         return total;
       }

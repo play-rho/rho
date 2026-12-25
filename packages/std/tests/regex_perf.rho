@@ -35,8 +35,8 @@ fn bigHay() -> string {
 
 fn main() -> i32 {
   let evil = match regex.compile("(a+)+$") {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
+    Ok(r) => r,
+    Err(e) => {
       println("the evil pattern was refused: ${e.msg}");
       return -1;
     },
@@ -58,10 +58,10 @@ fn main() -> i32 {
   // drops when the cell is overwritten).
   let rc = bench.benchBatches("compile", 3, 20, fn() -> unit {
     match regex.compile("(a+)+$") {
-      Result.Ok(r) => {
+      Ok(r) => {
         sinkRe[0] = r;
       },
-      Result.Err(_) => {},
+      Err(_) => {},
     }
   });
   println("compile ns/op=${rc.nsPerOpMedian()}");
@@ -73,8 +73,8 @@ fn main() -> i32 {
   // The long-haystack findAll: the header's measured claim.
   let hay = bigHay();
   let pairs = match regex.compile("(\\w+)=(\\w+)") {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
+    Ok(r) => r,
+    Err(e) => {
       println("the pairs pattern was refused: ${e.msg}");
       return -1;
     },

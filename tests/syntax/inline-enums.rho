@@ -55,13 +55,13 @@ fn main() -> i32 {
   s.eqI32("the value-struct payload round-trips", 1234, acc);
 
   // A heap-struct field of inline-enum type embeds the words at the field.
-  let mut c = Cell3 { v: Option.Some(7), n: 3 };
-  c.v = Option.Some(c.v.unwrapOr(0) + c.n);
+  let mut c = Cell3 { v: Some(7), n: 3 };
+  c.v = Some(c.v.unwrapOr(0) + c.n);
   s.eqI32("the enum field reads and writes inline", 10, c.v.unwrapOr(0));
 
   // The boxed twin: a heap payload keeps the enum on the boxed layout, and
   // the surface answers identically.
-  let boxed: Option[string] = Option.Some("abcd");
+  let boxed: Option[string] = Some("abcd");
   s.eqI32("the boxed twin answers identically", 4, boxed.unwrap().len());
 
   println(s.report());

@@ -24,7 +24,7 @@ fn deadSink() -> DeadSink {
 
 impl io.Writer for DeadSink {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
-    Result.Ok(0)
+    Ok(0)
   }
 }
 
@@ -42,13 +42,13 @@ fn main() -> i32 {
   let _ = w.write("cde".intoBytes());
   println("staged=${sink1.intoBytes().len()}");
   match w.flush() {
-    Result.Ok(_) => println("flush1=ok ${sink1.intoBytes().len()}"),
-    Result.Err(e) => println("flush1=BAD ${show(e)}"),
+    Ok(_) => println("flush1=ok ${sink1.intoBytes().len()}"),
+    Err(e) => println("flush1=BAD ${show(e)}"),
   }
   // A flush with nothing staged answers ok and moves nothing.
   match w.flush() {
-    Result.Ok(_) => println("flush2=ok ${sink1.intoBytes().len()}"),
-    Result.Err(e) => println("flush2=BAD ${show(e)}"),
+    Ok(_) => println("flush2=ok ${sink1.intoBytes().len()}"),
+    Err(e) => println("flush2=BAD ${show(e)}"),
   }
   // Writes after a flush stage afresh; the sink moves only on the next
   // flush.
@@ -83,12 +83,12 @@ fn main() -> i32 {
   let mut w3 = io.bufWriter(deadSink());
   let _ = w3.write("gone".intoBytes());
   match w3.flush() {
-    Result.Err(e) => println("dead=${show(e)}"),
-    Result.Ok(_) => println("dead=BAD"),
+    Err(e) => println("dead=${show(e)}"),
+    Ok(_) => println("dead=BAD"),
   }
   match w3.flush() {
-    Result.Err(e) => println("dead2=${show(e)}"),
-    Result.Ok(_) => println("dead2=BAD"),
+    Err(e) => println("dead2=${show(e)}"),
+    Ok(_) => println("dead2=BAD"),
   }
   0
 }

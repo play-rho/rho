@@ -7,7 +7,7 @@ import "std/text";
 
 fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
   match r {
-    Result.Ok(cps) => {
+    Ok(cps) => {
       let mut out = "ok ";
       for i in 0..cps.len() {
         if i > 0 {
@@ -17,7 +17,7 @@ fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
       }
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -26,11 +26,11 @@ fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
 
 fn showL1(r: Result[Bytes, text.Latin1Err]) -> string {
   match r {
-    Result.Ok(b) => {
+    Ok(b) => {
       let out = "ok " + hex.encode(b, false);
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -117,10 +117,10 @@ fn main() -> i32 {
   }
   let back = text.latin1Decode(all);
   match text.latin1Encode(back) {
-    Result.Ok(b) => {
+    Ok(b) => {
       println("l1all=${b == all}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("l1all=err ${e.msg}");
     },
   }
@@ -130,21 +130,21 @@ fn main() -> i32 {
 // Round-trip helpers (unwrap the Results before comparing).
 fn rt16(s: string) -> bool {
   match text.utf16ToCodePoints(text.utf16Units(s)) {
-    Result.Ok(cps) => cps == cpsOf(s),
-    Result.Err(_) => false,
+    Ok(cps) => cps == cpsOf(s),
+    Err(_) => false,
   }
 }
 
 fn self16(s: string) -> bool {
   match text.utf16Self(s) {
-    Result.Ok(cps) => cps == cpsOf(s),
-    Result.Err(_) => false,
+    Ok(cps) => cps == cpsOf(s),
+    Err(_) => false,
   }
 }
 
 fn l1rt(s: string) -> bool {
   match text.latin1Encode(s) {
-    Result.Ok(b) => text.latin1Decode(b) == s,
-    Result.Err(_) => false,
+    Ok(b) => text.latin1Decode(b) == s,
+    Err(_) => false,
   }
 }

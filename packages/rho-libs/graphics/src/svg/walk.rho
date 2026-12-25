@@ -10,7 +10,7 @@ import "image";
 // law), the stroke walks all three.
 fn walkSubpaths(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
   if !(tol > 0.0) || !finOk(tol) {
-    return Result.Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
+    return Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
   }
   let cs = d.chars();
   let n = cs.len();
@@ -554,10 +554,10 @@ fn walkSubpaths(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, 
                         // A letter outside THE SUBSET: the pointed refusal
                         // THE SUBSET promises — named, never guessed.
                         let ch = cs[letter];
-                        return Result.Err(SvgErr.Unsupported("unsupported command ${ch}", letter));
+                        return Err(SvgErr.Unsupported("unsupported command ${ch}", letter));
                       } else {
                         let ch = cs[letter];
-                        return Result.Err(SvgErr.Malformed("unexpected character ${ch}", letter));
+                        return Err(SvgErr.Malformed("unexpected character ${ch}", letter));
                       }
                     }
                   }
@@ -574,7 +574,7 @@ fn walkSubpaths(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, 
     ends.push(xy.len() / 2);
     closedFlags.push(false);
   }
-  Result.Ok(Subpaths { xy: xy, ends: ends, closed: closedFlags })
+  Ok(Subpaths { xy: xy, ends: ends, closed: closedFlags })
 }
 
 // One A/a segment's append decision, shared by the first and repeated
@@ -601,14 +601,14 @@ fn arcSegment(
   if rx == 0.0 || ry == 0.0 {
     let ro = openRing(xy, m, cx, cy, ringOpen);
     pushPt(xy, m, x, y);
-    Result.Ok(ro)
+    Ok(ro)
   } else {
     if x == cx && y == cy {
-      Result.Ok(ringOpen)
+      Ok(ringOpen)
     } else {
       let ro = openRing(xy, m, cx, cy, ringOpen);
       appendArc(xy, m, cx, cy, rx, ry, rot, largeArc, sweep, x, y, tol, letter)?;
-      Result.Ok(ro)
+      Ok(ro)
     }
   }
 }
@@ -628,11 +628,11 @@ fn arcSegment(
 /// Prints `3` — the unit square's painted pixels — then `255 0 0`, pixel (1, 1)'s three bytes.
 pub fn fillPath(img: image.Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
-    return Result.Err(SvgErr.BadArgs("fill needs a non-empty image", 0));
+    return Err(SvgErr.BadArgs("fill needs a non-empty image", 0));
   }
   let poly = pathPoly(d, fill.transform, fill.tol)?;
   let painted = geom.fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b)?;
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 /// Parse (THE RENDER pipeline's stroke half) and stroke: the path walk
@@ -649,16 +649,16 @@ pub fn fillPath(img: image.Image, d: string, fill: SvgFill) -> Result[i32, SvgEr
 /// limit, an outline the recipe's own numbers overflow).
 pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
-    return Result.Err(SvgErr.BadArgs("stroke needs a non-empty image", 0));
+    return Err(SvgErr.BadArgs("stroke needs a non-empty image", 0));
   }
   if !(s.width > 0.0) || !finOk(s.width) {
-    return Result.Err(SvgErr.BadArgs("width must be positive and finite", 0));
+    return Err(SvgErr.BadArgs("width must be positive and finite", 0));
   }
   if !finOk(s.miterLimit) || s.miterLimit < 0.0 {
-    return Result.Err(SvgErr.BadArgs("miter limit must be non-negative and finite", 0));
+    return Err(SvgErr.BadArgs("miter limit must be non-negative and finite", 0));
   }
   if !(s.tol > 0.0) || !finOk(s.tol) {
-    return Result.Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
+    return Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
   }
   let sp = walkSubpaths(d, s.transform, s.tol)?;
   let nPts = sp.xy.len() / 2;
@@ -699,7 +699,7 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
       let mut j = 0;
       while j < poly.xy.len() {
         if !finOk(poly.xy[j]) {
-          return Result.Err(SvgErr.BadArgs("stroke outline not representable", 0));
+          return Err(SvgErr.BadArgs("stroke outline not representable", 0));
         }
         j += 1;
       }
@@ -715,5 +715,5 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
     total += geom.fillRings(img, outlines.get(p), geom.FillRule.Nonzero, s.r, s.g, s.b)?;
     p += 1;
   }
-  Result.Ok(total)
+  Ok(total)
 }

@@ -102,8 +102,8 @@
 ///   let src = "hello hello hello deflate".intoBytes();
 ///   let g = inflate.gzipCompress(src);
 ///   match inflate.inflateGzip(g) {
-///     Result.Ok(back) => println(bytesEq(src, back)),
-///     Result.Err(e) => println("${e.msg} at ${e.pos}"),
+///     Ok(back) => println(bytesEq(src, back)),
+///     Err(e) => println("${e.msg} at ${e.pos}"),
 ///   }
 ///   let mut bad = Bytes.new();
 ///   let mut i = 0;
@@ -113,8 +113,8 @@
 ///   }
 ///   bad.push(0);
 ///   match inflate.inflateGzip(bad) {
-///     Result.Ok(_) => println("ok"),
-///     Result.Err(e) => println(e.msg),
+///     Ok(_) => println("ok"),
+///     Err(e) => println(e.msg),
 ///   }
 ///   0
 /// }
@@ -248,7 +248,7 @@ fn buildHuff(
     left = left << 1;
     left = left - count[len];
     if left < 0 {
-      return Result.Err(InflateErr { msg: overMsg, pos });
+      return Err(InflateErr { msg: overMsg, pos });
     }
     if count[len] > 0 {
       maxLen = len;
@@ -258,7 +258,7 @@ fn buildHuff(
   if left > 0 {
     let singleEscape = !isCodeTable && maxLen == 1 && count[1] == 1 && total == 1;
     if !singleEscape {
-      return Result.Err(InflateErr { msg: incompleteMsg, pos });
+      return Err(InflateErr { msg: incompleteMsg, pos });
     }
   }
   // First code offset per length.
@@ -290,7 +290,7 @@ fn buildHuff(
     }
     i += 1;
   }
-  Result.Ok(Huff { count: count, symbol: symbol })
+  Ok(Huff { count: count, symbol: symbol })
 }
 
 // The fixed literal/length table (RFC 1951 3.2.6): 0..143 are 8 bits,
@@ -316,8 +316,8 @@ fn fixedLit() -> Huff {
   }
   let built = buildHuff(lengths, 288, false, "", "", 0);
   match built {
-    Result.Ok(h) => h,
-    Result.Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+    Ok(h) => h,
+    Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 
@@ -332,8 +332,8 @@ fn fixedDist() -> Huff {
   }
   let built = buildHuff(lengths, 32, false, "", "", 0);
   match built {
-    Result.Ok(h) => h,
-    Result.Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+    Ok(h) => h,
+    Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 

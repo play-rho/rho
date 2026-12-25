@@ -251,8 +251,8 @@ describe("freelist: correctness across reuse", () => {
             k += 1;
           }
           match w.upgrade() {
-            Option.Some(_) => {}
-            Option.None => {
+            Some(_) => {}
+            None => {
               ok += 1;
             }
           }

@@ -15,8 +15,8 @@ import "std/base64";
 
 fn unwrapEq(r: Result[Bytes, inflate.InflateErr], want: Bytes) -> bool {
   match r {
-    Result.Ok(b) => b == want,
-    Result.Err(_) => false,
+    Ok(b) => b == want,
+    Err(_) => false,
   }
 }
 

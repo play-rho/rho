@@ -108,7 +108,7 @@ impl BlockStream {
   /// the same walk that reads them (the queue law: first in, first out).
   pub fn pull(mut self) -> Option[Array[f32]] {
     if self.buf.len() < self.size {
-      return Option.None;
+      return None;
     }
     let mut out: Array[f32] = Array.new();
     let mut i = 0;
@@ -124,7 +124,7 @@ impl BlockStream {
       j += 1;
     }
     self.buf = kept;
-    Option.Some(out)
+    Some(out)
   }
 
   /// The frames still buffered — the count `push` answers and the pulls
@@ -139,7 +139,7 @@ impl BlockStream {
   /// not the flush of a nonempty tail, it answers ONLY the tail).
   pub fn finish(mut self) -> Option[Array[f32]] {
     if self.buf.len() == 0 {
-      return Option.None;
+      return None;
     }
     let mut out: Array[f32] = Array.new();
     let n = self.buf.len();
@@ -149,7 +149,7 @@ impl BlockStream {
       i += 1;
     }
     self.buf = Array.new();
-    Option.Some(out)
+    Some(out)
   }
 }
 

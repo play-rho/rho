@@ -53,15 +53,15 @@ import "std/stream";
 
 fn main() -> i32 {
   let mut f = match fs.openRead("input.txt") {
-    Result.Ok(f) => f,
-    Result.Err(e) => {
+    Ok(f) => f,
+    Err(e) => {
       eprintln("cat: \${io.errMsg(e)}");
       return 1;
     },
   };
   let n = match io.copy(stream.stdout(), f, -1) {
-    Result.Ok(n) => n,
-    Result.Err(_) => {
+    Ok(n) => n,
+    Err(_) => {
       f.close();
       return 1;
     },
@@ -76,12 +76,12 @@ import "std/io";
 
 fn main() -> i32 {
   match fs.writeFile("out.txt", "written in memory\\n".intoBytes()) {
-    Result.Err(_) => return 1,
-    Result.Ok(_) => {},
+    Err(_) => return 1,
+    Ok(_) => {},
   }
   match fs.readText("out.txt") {
-    Result.Ok(t) => print(t),
-    Result.Err(_) => return 2,
+    Ok(t) => print(t),
+    Err(_) => return 2,
   }
   0
 }

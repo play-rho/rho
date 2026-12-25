@@ -7,11 +7,11 @@ import "std/time";
 
 fn showT(r: Result[(i64, i32), time.TimeErr]) -> string {
   match r {
-    Result.Ok((sec, ms)) => {
+    Ok((sec, ms)) => {
       let out = "ok ${sec} ${ms}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -24,11 +24,11 @@ fn showDur(d: time.Duration) -> string {
 
 fn showAdd(r: Option[time.Duration]) -> string {
   match r {
-    Option.Some(d) => {
+    Some(d) => {
       let out = "some ${showDur(d)}";
       out
     },
-    Option.None => {
+    None => {
       "none"
     },
   }
@@ -158,12 +158,12 @@ fn main() -> i32 {
     let ms = (t % 1000 + 1000) % 1000;
     let text = time.formatRfc3339(t, ms as i32);
     match time.parseRfc3339(text) {
-      Result.Ok((back, backMs)) => {
+      Ok((back, backMs)) => {
         if back != t || backMs != ms as i32 {
           rtBad += 1;
         }
       },
-      Result.Err(_) => {
+      Err(_) => {
         rtBad += 1;
       },
     }
@@ -176,12 +176,12 @@ fn main() -> i32 {
   while o <= 86340 {
     let text = time.formatRfc3339Offset(1765625472, 0, o);
     match time.parseRfc3339(text) {
-      Result.Ok((back, _)) => {
+      Ok((back, _)) => {
         if back != 1765625472 {
           offBad += 1;
         }
       },
-      Result.Err(_) => {
+      Err(_) => {
         offBad += 1;
       },
     }

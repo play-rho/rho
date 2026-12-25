@@ -330,8 +330,8 @@ impl Suite {
       return;
     }
     match ulpDiff64(want, got) {
-      Option.Some(d) => self.record("${label}: want ${want}, got ${got} (off by ${d} ulp)"),
-      Option.None => self.record("${label}: want ${want}, got ${got}"),
+      Some(d) => self.record("${label}: want ${want}, got ${got} (off by ${d} ulp)"),
+      None => self.record("${label}: want ${want}, got ${got}"),
     }
   }
 
@@ -410,7 +410,7 @@ fn f64Eq(a: f64, b: f64) -> bool {
 /// whose magnitudes sum past 2^63 - 1.
 pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
   if a != a || b != b {
-    return Option.None;
+    return None;
   }
   let ba = a.toBits();
   let bb = b.toBits();
@@ -437,7 +437,7 @@ pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
       d = sum;
     }
   }
-  let some: Option[i64] = Option.Some(d);
+  let some: Option[i64] = Some(d);
   some
 }
 
@@ -466,7 +466,7 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
     return true;
   }
   match ulpDiff64(a, b) {
-    Option.Some(d) => d <= maxUlps,
-    Option.None => false,
+    Some(d) => d <= maxUlps,
+    None => false,
   }
 }
