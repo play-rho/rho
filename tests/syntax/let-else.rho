@@ -1,0 +1,91 @@
+// title: let ... else — the early-exit binding whose else block must always leave
+//
+// The expression evaluates once: a match binds the pattern into the enclosing
+// block, a miss runs the else block — with the bindings absent — which must
+// leave through return, break, continue or a trap.
+
+import "std/test";
+
+enum Course[T] {
+  Held(T),
+  Cancelled,
+}
+
+fn pickOr(o: Option[i32]) -> i32 {
+  let Some(v) = o else { return -1; };
+  v * 2
+}
+
+fn readOr(r: Result[i32, string]) -> i32 {
+  let Result.Ok(n) = r else { return -2; };
+  n + 1
+}
+
+fn courseOr(c: Course[string]) -> string {
+  let Course.Held(t) = c else { return "none"; };
+  t + "!"
+}
+
+fn unwrapTrapping(o: Option[i32]) -> i32 {
+  let Some(v) = o else { unreachable("no input reaches a Some here"); };
+  v
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eqI32("a match binds the payload into the enclosing block", 82, pickOr(Some(41)));
+  s.eqI32("a miss takes the else block's early return", -1, pickOr(None));
+  s.eqI32("Result unwraps through the same form", 6, readOr(Result.Ok(5)));
+  s.eqI32("a Result miss leaves through its own else", -2, readOr(Result.Err("bad")));
+  s.eqStr("a custom enum unwraps like the built-ins", "held!", courseOr(Course.Held("held")));
+  s.eqStr("the custom enum's miss path answers too", "none", courseOr(Course.Cancelled));
+
+  // The bindings are usable in the following statements and refused inside
+  // the else block (the else cannot name the pattern's names — the compile
+  // refuses that shape, so the positive law is all this index can run).
+  let Some(first) = Some(10) else { return 1; };
+  let doubled = first + first;
+  s.eqI32("the bindings live to the end of the enclosing block", 20, doubled);
+
+  // The else block leaves through a trap: a branch no input can reach.
+  s.eqI32("an unreachable trap leaves the else block", 5, unwrapTrapping(Some(5)));
+
+  // Multi-binding and nested patterns bind every name; the matched
+  // expression's side effects run once per execution.
+  let mut made = 0;
+  let make = fn() -> Option[(i32, string)] {
+    made += 1;
+    Some((4, "hey"))
+  };
+  let Some((n, word)) = make() else { return 2; };
+  s.eqI32("a tuple payload binds both names", 4, n);
+  s.eqStr("the second binding carries its own value", "hey", word);
+  s.eqI32("the expression evaluated exactly once", 1, made);
+
+  let held: Option[Course[i32]] = Some(Course.Held(7));
+  let Some(Course.Held(inner)) = held else { return 3; };
+  s.eqI32("a nested pattern binds through the wrap", 7, inner);
+
+  // From inside a loop: the miss path exits the iteration, the match path's
+  // bindings live across the following statements.
+  let mut sum = 0;
+  let mut rounds = 0;
+  while rounds < 5 {
+    let Some(c) = "ab".charAt(rounds) else { break; };
+    sum += c as i32;
+    rounds += 1;
+  }
+  s.eqI32("the loop's match path accumulates", 97 + 98, sum);
+  s.eqI32("the loop's miss path ends the walk", 2, rounds);
+
+  // A mutable binding through the pattern: the mut rides the statement.
+  let mut held = 0;
+  let mut Some(w) = Some(9) else { return 4; };
+  w += 1;
+  held += w;
+  s.eqI32("let mut makes the pattern's binding writable", 10, held);
+
+  println(s.report());
+  s.exitCode()
+}

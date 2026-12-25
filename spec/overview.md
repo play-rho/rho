@@ -46,8 +46,8 @@ instead of on the heap (`spec/reference/types.md`).
 
 Statements are expressions: `if`, `match` and blocks yield values; `for` iterates ranges,
 arrays, strings, bytes, maps and sets with optional index and pair bindings; `loop` hands a
-value out through `break EXPR`; patterns bind in `match`, `if let` and destructuring
-(`spec/reference/statements.md`).
+value out through `break EXPR`; patterns bind in `match`, `if let`, `while let`,
+`let ... else` and destructuring (`spec/reference/statements.md`).
 
 Errors are values: `Result[T, E]` with `?` returning the failure to the caller, `Option[T]`
 with the same method surface, and `From` impls bridging error types at the `?` crossings —

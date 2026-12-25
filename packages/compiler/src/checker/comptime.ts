@@ -383,6 +383,12 @@ class ComptimeEngine {
           env.vars.set(s.name, { value: { k: "unit" }, mutable: true, unset: true });
           return;
         }
+        if (s.pattern !== undefined) {
+          throw new ComptimeAbort(
+            "reached a `let ... else` binding, which the compile-time evaluator does not carry — unwrap with a `match`, or compute the value directly",
+            s.span,
+          );
+        }
         const init = this.evalExpr(s.init, env);
         if (s.destructure !== undefined) {
           const elems = this.tupleElemsOf(init, s.init.span);

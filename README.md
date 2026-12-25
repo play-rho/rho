@@ -109,8 +109,9 @@ The run prints `84 / 2 = 42` and `pi is about 3.14`, and `main` answers `0`.
 
 The surface around these two programs: control flow is expression-shaped —
 `for` walks ranges (`for n in 1..5`), arrays, strings and map entries
-(`for (key, value) in map`), and `if let` / `while let` unwrap one pattern.
-Trait bounds dispatch statically, `dyn Trait` boxes a value behind a vtable,
+(`for (key, value) in map`), `if let` / `while let` unwrap one pattern, and
+`let ... else` binds one and leaves on a miss. Trait bounds dispatch
+statically, `dyn Trait` boxes a value behind a vtable,
 and the operator traits let `+` and `==` work on your own types. Value
 structs, fixed arrays `[T; N]`, slices (`Slice[T]`), `mut self` methods,
 `Show` printers and top-level `const` round out the types. Printing goes out

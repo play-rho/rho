@@ -235,6 +235,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["`if let` and `while let`"],
   },
   {
+    file: "let-else.rho",
+    group: "flow",
+    spellings: ["let pat = expr else { }"],
+    spec: ["let ... else"],
+    readme: ["let ... else"],
+    sections: ["`let ... else`"],
+  },
+  {
     file: "operators.rho",
     group: "flow",
     spellings: ["a && b", "a || b", "!a", "-7 / 2"],

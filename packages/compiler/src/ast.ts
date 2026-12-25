@@ -917,6 +917,22 @@ export interface LetStmt {
    * are unused placeholders and the binding list defines the names.
    */
   destructure?: DestructurePattern;
+  /**
+   * The early-exit binding: `let PATTERN = EXPR else { BLOCK };`. When
+   * present, `name`/`nameSpan` are unused placeholders, `elseBlock` is set,
+   * and the pattern is a REFUTABLE one: the matched expression evaluates
+   * once, a match declares the pattern's bindings into the ENCLOSING block
+   * exactly like an ordinary `let`'s (mutability rides the statement's
+   * `isMut`, like a destructuring let), and a miss runs `elseBlock` without
+   * the bindings in scope. The else block must always leave — a `return`, a
+   * `break`/`continue`, an `unreachable` trap, or another never-returning
+   * shape; normal completion is a compile error. Read `pattern` before
+   * `name`, and `deferred` before `init` (an early-exit binding always has
+   * the initializer and never an annotation — the parser refuses both).
+   */
+  pattern?: Pattern;
+  /** The always-leaving block of the `let ... else` form (see `pattern`). */
+  elseBlock?: BlockExpr;
   type?: TypeExpr;
   /**
    * The initializer expression. Meaningful only when `deferred` is unset:

@@ -502,38 +502,44 @@ return class extends Base {
     }
   }
 
-  /** Declare every binding of a (possibly nested) resolved pattern in the current scope. */
-  declarePatternBindings(info: PatternInfo, span: Span): void {
+  /**
+   * Declare every binding of a (possibly nested) resolved pattern in the
+   * current scope. The mutability is the caller's law: a match arm's and an
+   * `if let`/`while let` header's bindings are immutable, and a `let ...
+   * else` statement passes its own `isMut` down (the destructuring-let rule
+   * — the mut rides the statement, every name it binds becomes writable).
+   */
+  declarePatternBindings(info: PatternInfo, span: Span, mutable = false): void {
     switch (info.kind) {
       case "wildcard":
       case "lit":
       case "range":
         return;
       case "bind":
-        this.declareLocal(info.name, info.type, false, span);
+        this.declareLocal(info.name, info.type, mutable, span);
         return;
       case "typedBind":
-        this.declareLocal(info.name, info.type, false, span);
+        this.declareLocal(info.name, info.type, mutable, span);
         return;
       case "variant":
       case "struct":
-        for (const field of info.fields) this.declarePatternBindings(field, span);
+        for (const field of info.fields) this.declarePatternBindings(field, span, mutable);
         return;
       case "or":
-        for (const alt of info.alts) this.declarePatternBindings(alt, span);
+        for (const alt of info.alts) this.declarePatternBindings(alt, span, mutable);
         return;
       case "at":
-        this.declareLocal(info.name, info.type, false, span);
-        this.declarePatternBindings(info.inner, span);
+        this.declareLocal(info.name, info.type, mutable, span);
+        this.declarePatternBindings(info.inner, span, mutable);
         return;
       case "slice":
-        for (const elemInfo of info.prefix) this.declarePatternBindings(elemInfo, span);
+        for (const elemInfo of info.prefix) this.declarePatternBindings(elemInfo, span, mutable);
         if (info.rest?.name !== undefined && info.rest.type !== undefined) {
-          this.declareLocal(info.rest.name, info.rest.type, false, span);
+          this.declareLocal(info.rest.name, info.rest.type, mutable, span);
         }
         return;
       case "guarded":
-        this.declarePatternBindings(info.inner, span);
+        this.declarePatternBindings(info.inner, span, mutable);
         return;
     }
   }

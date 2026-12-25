@@ -43,6 +43,7 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
+  LetStmt,
   UseDecl,
   Item,
   MatchExpr,
@@ -772,6 +773,16 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
       if (stmt.deferred === true) return `let ${mut}${stmt.name}${ty};`;
+      // The early-exit binding: `let P = E else { ... };` — the whole form
+      // on one line when the flat block can hold it (the enclosing
+      // comment-free net already checked the range).
+      if (stmt.pattern !== undefined) {
+        const elseBlock = formatBlockFlat(ctx, stmt.elseBlock!);
+        if (elseBlock === undefined) return undefined;
+        return flat(
+          `let ${mut}${formatPattern(ctx, stmt.pattern)} = ${formatExpr(ctx, stmt.init, 0)} else ${elseBlock};`,
+        );
+      }
       // The `mut` rides the binding, so it prints before a destructuring
       // pattern exactly as before a plain name.
       const name =
@@ -843,6 +854,32 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
       return isBlockLike && !stmt.hasSemi ? e : `${e};`;
     }
   }
+}
+
+/**
+ * The whole `let ... else` statement printed on one line — the single-line
+ * preservation law the if chain keeps, applied to the form whose point is
+ * the compact early exit: `let Some(v) = o else { return -1; };` stays one
+ * line when the author wrote it that way. `undefined` answers when it may
+ * not print flat: written across lines (never merge), a comment inside the
+ * range (the comment must keep its placed line), a piece that needs a line
+ * of its own, or a piece that placed a comment (the cursor net — rewound so
+ * the multi-line fallback sees the cursor exactly as it arrived).
+ */
+function formatLetElseFlat(ctx: FormatContext, stmt: LetStmt): string | undefined {
+  if (!sameLine(ctx, stmt.span.start, stmt.span.end)) return undefined;
+  if (hasCommentInside(ctx, stmt.span.start, stmt.span.end)) return undefined;
+  const mark = ctx.next;
+  const mut = stmt.isMut ? "mut " : "";
+  const elseBlock = formatBlockFlat(ctx, stmt.elseBlock!);
+  if (elseBlock === undefined) return undefined;
+  const out = `let ${mut}${formatPattern(ctx, stmt.pattern!)} = ${formatExpr(ctx, stmt.init, 0)} else ${elseBlock};`;
+  if (out.includes("\n")) return undefined;
+  if (ctx.next !== mark) {
+    ctx.next = mark;
+    return undefined;
+  }
+  return out;
 }
 
 /**
@@ -1347,6 +1384,17 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       // reaches the printer.
       if (stmt.deferred === true) {
         return `let ${mut}${stmt.name}${ty};`;
+      }
+      // The early-exit binding: the single-line preservation first (the form
+      // whose point is the compact early exit), then the multi-line law —
+      // the matched value takes the width treatment (` else ` closes its
+      // header line, whatever the value does) and the block prints by its
+      // own law, with the form's `;` riding the block's last line.
+      if (stmt.pattern !== undefined) {
+        const flat = formatLetElseFlat(ctx, stmt);
+        if (flat !== undefined) return flat;
+        const head = `let ${mut}${formatPattern(ctx, stmt.pattern)} = `;
+        return `${head}${fmtW(ctx, stmt.init, level, base + head.length, 0, 2)} else ${formatBlock(ctx, stmt.elseBlock!, level)};`;
       }
       // The `mut` rides the binding, so it prints before a destructuring
       // pattern exactly as before a plain name.

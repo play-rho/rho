@@ -176,6 +176,7 @@ describe("tree-sitter rho lockstep", () => {
       ["value struct and dyn trait", 'value struct Pixel {\n  a: i32,\n}\nfn f(ps: Array[dyn Draw]) -> i32 {\n  ps.len()\n}\ntrait Draw {}\n'],
       ["labeled loops and break label", 'fn f() -> i32 {\n  outer: for i in 0..4 {\n    inner: while true {\n      break outer;\n    }\n  }\n  0\n}\n'],
       ["while let and if let", 'fn f() -> i32 {\n  let mut i = 0;\n  while let Some(c) = "ab".charAt(i) {\n    i += 1;\n  }\n  if let Some(v) = "ab".charAt(0) {\n    return v as i32;\n  }\n  0\n}\n'],
+      ["let else early-exit binding", 'fn f(o: Option[i32]) -> i32 {\n  let Some(v) = o else { return -1; };\n  let Option.Some((a, b)) = Option.Some((1, 2)) else {\n    return a + b;\n  };\n  v + a + b\n}\n'],
       ["deferred init and tuple destructure", 'fn f() -> i32 {\n  let later: i32;\n  later = 7;\n  let (a, b) = (1, 2);\n  later + a + b\n}\n'],
       ["closures both spellings", 'fn f() -> i32 {\n  let g = fn(x) => x + 1;\n  let h = fn(x: i32) -> i32 {\n    x * 2\n  };\n  g(1) + h(2)\n}\n'],
       ["map set and bytes literals", 'fn f() -> i32 {\n  let m: Map[string, i32] = { "k": 1 };\n  let one: Set[i32] = { 5, };\n  let xs: Bytes = b"\\x00\\n";\n  m.get("k").unwrapOr(0) + one.len() + xs.len()\n}\n'],

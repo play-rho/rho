@@ -670,6 +670,8 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
   switch (stmt.kind) {
     case "LetStmt":
       walkExprBlocks(stmt.init, visit);
+      // The early-exit binding: its else block is part of the statement.
+      if (stmt.elseBlock !== undefined) walkExprBlocks(stmt.elseBlock, visit);
       return;
     case "AssignStmt":
       if (stmt.target.kind === "FieldTarget") walkExprBlocks(stmt.target.object, visit);
@@ -864,8 +866,12 @@ function walkFactsStmt(
   switch (stmt.kind) {
     case "LetStmt": {
       walkFactsExpr(stmt.init, counter, seq, facts, nested);
+      // The early-exit binding: the else block runs without the binds, so
+      // it walks first; the pattern's names join the bind set after.
+      if (stmt.elseBlock !== undefined) walkBlockFacts(stmt.elseBlock, counter, seq, facts, nested);
       const binds = new Set<string>();
-      if (stmt.destructure !== undefined) destructureBinds(stmt.destructure, binds);
+      if (stmt.pattern !== undefined) patternBinds(stmt.pattern, binds);
+      else if (stmt.destructure !== undefined) destructureBinds(stmt.destructure, binds);
       else binds.add(stmt.name);
       if (binds.has(counter)) facts.counterRebound = true;
       return;
@@ -1082,13 +1088,16 @@ function counterUsedAfter(block: BlockExpr, from: number, counter: string): bool
 /** True when the statement reads or writes the counter. */
 function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
   switch (stmt.kind) {
-    case "LetStmt":
+    case "LetStmt": {
       // The initializer runs before the binding exists, so even a
       // rebinding's initializer can still read the outer counter. Reads
       // after a rebinding name the new binding, and the walk stays
       // conservative there: a shadowed counter after the loop refuses the
-      // fix like any surviving reference.
+      // fix like any surviving reference. The early-exit binding's else
+      // block runs without the pattern's binds, so it counts the same way.
+      if (stmt.elseBlock !== undefined && blockUsesCounter(stmt.elseBlock, counter)) return true;
       return exprUsesCounter(stmt.init, counter);
+    }
     case "AssignStmt": {
       const target = stmt.target;
       if (target.kind === "VarTarget") {
@@ -1229,7 +1238,12 @@ function matchIndexLoop(
   comments: readonly CommentToken[],
   base: number,
 ): Diagnostic | undefined {
-  if (letStmt.isMut !== true || letStmt.destructure !== undefined || letStmt.deferred === true) {
+  if (
+    letStmt.isMut !== true ||
+    letStmt.destructure !== undefined ||
+    letStmt.pattern !== undefined ||
+    letStmt.deferred === true
+  ) {
     return undefined;
   }
   const counter = letStmt.name;

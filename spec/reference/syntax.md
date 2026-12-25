@@ -57,6 +57,7 @@ any of the three surfaces.
 | slice patterns — [a, b, ..rest] matches Array, Slice and fixed arrays with the length checked at run time | `[a, b, ..rest]` `[a, ..tail]` `[a, b, ..]` | `tests/syntax/slice-patterns.rho` |
 | if let — a flat match over a refutable pattern | `if let pat = expr { }` | `tests/syntax/if-let.rho` |
 | while let — the loop whose non-match is its normal exit | `while let pat = expr { }` | `tests/syntax/while-let.rho` |
+| let else — the early-exit binding whose else block must always leave | `let pat = expr else { }` | `tests/syntax/let-else.rho` |
 | operators — precedence, short-circuit and truncating division | `a && b` `a \|\| b` `!a` `-7 / 2` | `tests/syntax/operators.rho` |
 
 ## Types and casts

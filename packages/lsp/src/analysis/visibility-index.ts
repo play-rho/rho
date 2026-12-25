@@ -194,6 +194,28 @@ function scopeIndexForFn(
   const walkStmt = (stmt: Stmt, block: BlockExpr): void => {
     switch (stmt.kind) {
       case "LetStmt": {
+        // The early-exit binding: the pattern's bindings are visible from
+        // the statement's end to the block's end — the initializer and the
+        // else block are the holes (the else runs without them) — and the
+        // pattern itself is where the caret sees them declared.
+        if (stmt.pattern !== undefined) {
+          const pairs = patternBindingPairs(stmt.pattern, analysis);
+          record(
+            regionMinusHoles(stmt.pattern.span.start, stmt.pattern.span.end, [stmt.init.span]),
+            pairs,
+          );
+          record(
+            regionMinusHoles(
+              stmt.span.end,
+              block.span.end,
+              [stmt.init.span, ...(stmt.elseBlock !== undefined ? [stmt.elseBlock.span] : [])],
+            ),
+            pairs,
+          );
+          walkExpr(stmt.init);
+          if (stmt.elseBlock !== undefined) walkBlock(stmt.elseBlock);
+          return;
+        }
         if (stmt.destructure !== undefined) {
           // `let (a, b) = t;`: the names bind from the statement's start minus
           // the pattern and the initializer — the caret on the `let` keyword
@@ -744,6 +766,16 @@ function buildModuleIndex(module: Module): ModuleIndex {
     switch (stmt.kind) {
       case "LetStmt":
         if (stmt.type !== undefined) walkTypeExpr(stmt.type);
+        // The early-exit binding: its pattern is a context of its own
+        // (the gate answers terminally), then the initializer; the else
+        // block is the remaining position.
+        if (stmt.pattern !== undefined) {
+          walkPattern(stmt.pattern);
+          claimTerminal(stmt.pattern.span);
+          walkExpr(stmt.init);
+          if (stmt.elseBlock !== undefined) walkBlock(stmt.elseBlock);
+          return;
+        }
         walkExpr(stmt.init);
         return;
       case "AssignStmt":

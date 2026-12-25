@@ -39,7 +39,8 @@ captures), E0005 (string escapes), E0100/E0200 (format specs); the registry
   let x = x + 1;` binds `2`, and a closure written in the initializer captures the
   shadowed binding.
 - Control flow: `if`, `else if`, `else`; `if let` and `while let` over patterns
-  (below); `while`, `loop` (below), `break`, `continue`; `return`; and `for` — with
+  (below); `let ... else`, the early-exit binding (below); `while`, `loop` (below),
+  `break`, `continue`; `return`; and `for` — with
   optional loop labels naming a `while`, a `while let`, a `loop` or a `for` so
   `break` and `continue` can target an outer loop (below):
   - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
@@ -471,6 +472,37 @@ spellings of one law:
 - Both forms lower through the ordinary match machinery — no new runtime shape —
   and the formatter prints them back (`rho fmt`), so `rho fmt` output re-parses
   to the same tree.
+
+### `let ... else`
+
+- `let PATTERN = EXPR else { BLOCK };` is the early-exit binding: unwrap one
+  refutable pattern and leave on a miss, without paying the whole match ladder.
+  The expression evaluates ONCE; a match declares the pattern's bindings into
+  the enclosing block — from the statement's end to the block's end, exactly
+  like an ordinary `let`'s — and a miss runs the `else` block with the
+  bindings absent from scope. Beside `if let` and `while let` it is the third
+  flat spelling of the same dispatch; `?` keeps its own `Result`/`Option`
+  law and the match stays the tool for exhaustive or value-producing arms.
+- The pattern must be **refutable** — the same single-arm coverage law `if
+  let` runs: a pattern that matches every value of the scrutinee's type is
+  rejected (`bind with 'let' instead`), and so are the plain-binding and
+  destructuring spellings, which can never fail.
+- The `else` block must **always leave**: it ends in a `return`, a `break` or
+  `continue`, an `unreachable` trap, or another provably never-returning
+  shape (a break-less `loop`, an arm pair that both leave). Normal completion
+  is a compile error — the statements after the `let ... else` run only on
+  the match path, so a fall-out block would run on with no bindings bound.
+  A call to a user fn that happens to always return is not the proof — the
+  analysis is local, and the writer spells the exit.
+- Otherwise the statement is an ordinary `let`: `let mut` makes every name the
+  pattern binds writable (the destructuring-let rule — the mut rides the
+  statement), a mutable capture boxes or refuses like any `let mut`'s would,
+  move checking and the drop order are the binding laws', and the lowering
+  rides the match machinery with the bindings hoisted one slot per name — so
+  the RC balances hold on both paths, including from inside loops. In an
+  async fn an `await` anywhere in the statement (the matched expression or
+  the else block) is refused, like every other form the first state-machine
+  cut does not split; and the compile-time evaluator does not carry the form.
 
 ### Closures and function values
 

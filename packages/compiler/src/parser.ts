@@ -3090,6 +3090,19 @@ class Parser {
     const letTok = this.advance();
     const isMut = this.eat("Mut") !== undefined;
 
+    // The early-exit binding: `let PATTERN = EXPR else { BLOCK };`. The
+    // pattern position is decided by one token of lookahead, because the
+    // plain `let` grammar owns the bare-name shapes (`let x = v`,
+    // `let x: T = v`): a REFUTABLE pattern starts where a plain binding name
+    // cannot continue — a variant or struct pattern's `(`/`{` after the
+    // head name, a path's `.`, an at-binding's `@`, an or-alternative's `|`,
+    // a range's `..`/`..=`, or a slice pattern's `[`. A bare name (or a
+    // literal head, which the binding-name position refuses with its own
+    // one-diagnostic voice) never takes the pattern position.
+    if (this.atLetElsePatternStart()) {
+      return this.parseLetElseStmt(letTok, isMut);
+    }
+
     // Tuple destructuring: `let (a, b) = t;` — plain or `mut`. The `mut`
     // rides the BINDING, not the tuple: the tuple stays an immutable value
     // and the names become writable bindings (the same law `let mut x`
@@ -3178,6 +3191,38 @@ class Parser {
 
     this.expect("Eq", "'=' in let binding");
     const init = this.parseExpr(true);
+    // `let x = e else { ... }` and `let (a, b) = t else { ... }`: the shape
+    // names an early-exit binding whose pattern is irrefutable — a plain
+    // name binds every value and a destructuring pattern matches every
+    // tuple — so the else could never run. One diagnosis at the `else`, and
+    // the block is consumed blind so the statement ends where the writer
+    // meant it to (the recovery keeps the rest of the block parseable).
+    if (this.at("Else")) {
+      const elseTok = this.peek();
+      const what =
+        destructure !== undefined
+          ? "a destructuring 'let' matches every tuple"
+          : "a plain 'let' binding matches every value";
+      this.error(
+        `'let ... else' needs a refutable pattern — ${what}, so the 'else' block could never run; drop the 'else' or match on a refutable pattern ('let Some(x) = ... else ...')`,
+        elseTok.span,
+      );
+      this.advance();
+      if (this.at("LBrace")) this.skipBalancedBraces();
+      this.eat("Semi");
+      const endSpan = this.prev().span;
+      const stmt: LetStmt = {
+        kind: "LetStmt",
+        isMut,
+        name,
+        nameSpan,
+        init,
+        span: mergeSpans(letTok.span, endSpan),
+      };
+      if (destructure !== undefined) stmt.destructure = destructure;
+      if (type !== undefined) stmt.type = type;
+      return stmt;
+    }
     const semi = this.expect("Semi", "';' after let statement");
     if (!semi) {
       // Do not double-consume next statement; just let loop continue cleanly
@@ -3188,6 +3233,67 @@ class Parser {
     const stmt: LetStmt = { kind: "LetStmt", isMut, name, nameSpan, init, span };
     if (destructure !== undefined) stmt.destructure = destructure;
     if (type !== undefined) stmt.type = type;
+    return stmt;
+  }
+
+  /**
+   * The lookahead that decides the `let ... else` pattern position, run after
+   * `let` and its optional `mut`. A refutable pattern starts where a plain
+   * binding name cannot continue (see parseLetStmt): the token AFTER the head
+   * name — `(`, `{`, `.`, `@`, `|`, `..`, `..=` — or a head that is not a
+   * name at all (a slice pattern's `[`). A bare name, an annotation colon
+   * and an `=` keep the ordinary `let` reading, so the plain spellings never
+   * shift grammar; a literal head keeps the binding-name position's own
+   * refusal, so the `let 5 = 3;` mistake still reports once.
+   */
+  private atLetElsePatternStart(): boolean {
+    const tok = this.peek();
+    if (tok.kind === "Ident") {
+      if (tok.text === "_") return false;
+      switch (this.peek(1).kind) {
+        case "LParen":
+        case "LBrace":
+        case "Dot":
+        case "At":
+        case "Pipe":
+        case "DotDot":
+        case "DotDotEq":
+          return true;
+        default:
+          return false;
+      }
+    }
+    return tok.kind === "LBracket";
+  }
+
+  /**
+   * `let PATTERN = EXPR else { BLOCK };` — the early-exit binding. The
+   * pattern grammar is the match arm's own (`parsePattern(true)`, so a typed
+   * binding `c: Circle` reads inside the pattern the way it does under `if
+   * let`); there is no statement-level type annotation, and the initializer
+   * is required. The trailing `;` is part of the form, exactly as an
+   * ordinary `let`'s is.
+   */
+  private parseLetElseStmt(letTok: Token, isMut: boolean): LetStmt {
+    const pattern = this.parsePattern(true);
+    this.expect("Eq", "'=' after the pattern in 'let ... else'");
+    const init = this.parseExpr(true);
+    this.expect("Else", "'else' after the matched value in 'let ... else'");
+    const elseBlock = this.parseBlockExpr();
+    const semi = this.expect("Semi", "';' after let statement");
+    const endSpan = semi?.span ?? elseBlock.span;
+    const stmt: LetStmt = {
+      kind: "LetStmt",
+      isMut,
+      // The placeholders the `destructure` law already establishes: the
+      // pattern defines the names, so `name`/`nameSpan` are never read.
+      name: "_",
+      nameSpan: pattern.span,
+      init,
+      span: mergeSpans(letTok.span, endSpan),
+    };
+    stmt.pattern = pattern;
+    stmt.elseBlock = elseBlock;
     return stmt;
   }
 

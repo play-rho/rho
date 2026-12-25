@@ -412,7 +412,15 @@ return class extends Base {
       case "LetStmt": {
         const node = stmt as LetStmt;
         this.walkClosureParamUses(node.init, bare, shadowed);
-        if (node.destructure !== undefined) {
+        // The early-exit binding: the else block runs without the pattern's
+        // bindings (checked in the enclosing scope), so it walks BEFORE the
+        // names shadow — the exact order the initializer keeps.
+        if (node.elseBlock !== undefined) {
+          this.walkBranchBlock(node.elseBlock, bare, shadowed);
+        }
+        if (node.pattern !== undefined) {
+          this.rawPatternNames(node.pattern, shadowed);
+        } else if (node.destructure !== undefined) {
           this.rawDestructureNames(node.destructure, shadowed);
         } else {
           shadowed.add(node.name);
@@ -616,7 +624,9 @@ return class extends Base {
           if (this.stmtMentionsClosureParam(stmt, bare, inner)) return true;
           if (stmt.kind === "LetStmt") {
             const letNode = stmt as LetStmt;
-            if (letNode.destructure !== undefined) {
+            if (letNode.pattern !== undefined) {
+              this.rawPatternNames(letNode.pattern, inner);
+            } else if (letNode.destructure !== undefined) {
               this.rawDestructureNames(letNode.destructure, inner);
             } else {
               inner.add(letNode.name);
@@ -662,7 +672,9 @@ return class extends Base {
       if (this.stmtMentionsClosureParam(stmt, bare, inner)) return true;
       if (stmt.kind === "LetStmt") {
         const letNode = stmt as LetStmt;
-        if (letNode.destructure !== undefined) {
+        if (letNode.pattern !== undefined) {
+          this.rawPatternNames(letNode.pattern, inner);
+        } else if (letNode.destructure !== undefined) {
           this.rawDestructureNames(letNode.destructure, inner);
         } else {
           inner.add(letNode.name);
@@ -678,8 +690,15 @@ return class extends Base {
     shadowed: ReadonlySet<string>,
   ): boolean {
     switch (stmt.kind) {
-      case "LetStmt":
-        return this.mentionsClosureParam((stmt as LetStmt).init, bare, shadowed);
+      case "LetStmt": {
+        const letNode = stmt as LetStmt;
+        if (this.mentionsClosureParam(letNode.init, bare, shadowed)) return true;
+        // The early-exit binding: its else block is part of the statement.
+        if (letNode.elseBlock !== undefined) {
+          return this.blockMentions(letNode.elseBlock, bare, shadowed);
+        }
+        return false;
+      }
       case "AssignStmt": {
         const node = stmt as AssignStmt;
         if (this.mentionsClosureParam(node.value, bare, shadowed)) return true;
