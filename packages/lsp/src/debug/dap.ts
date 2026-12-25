@@ -8,10 +8,20 @@
  * The surface is the breakpoint-and-step core of the protocol: initialize,
  * launch, setBreakpoints, configurationDone, threads, stackTrace, scopes,
  * variables, evaluate, continue/next/stepIn/stepOut, and the disconnect
- * pair. One thread, one paused frame (the shadow-block locals are the
- * innermost frame's — the design the compiler's step hook spills), a
- * stopped event per stop, output events for the module's stdout, and the
- * exited/terminated pair when `main` returns.
+ * pair. One thread, a stopped event per stop, output events for the
+ * module's stdout, and the exited/terminated pair when `main` returns.
+ *
+ * The source law: breakpoints name their file (the request's `source`)
+ * and resolve against the session's compiled set — the canonical rho file
+ * a launch actually loaded, the root project AND its dependencies. A file
+ * the build holds no rho source for (host TS/JS, a wasm-only dependency,
+ * anything outside the compiled set) answers unverified with the reason;
+ * the launch itself never fails on it. Stack frames map through the same
+ * set: rho frames carry their canonical file, a frame inside a binary
+ * dependency's surface or a site-less shadow entry renders opaque — the
+ * label only, never a fabricated file or line. A launch whose program is a
+ * compiled artifact (`.wasm`) is a source-less session: the response says
+ * so, the console says it in words, and the module runs to completion.
  */
 
 import type { DebugSession, ResumeMode, SessionBreakpoint } from "./session.js";
@@ -44,13 +54,20 @@ export interface DapEvent {
 export type DapMessage = DapRequest | DapResponse | DapEvent;
 
 /** The launch arguments the adapter accepts: a program path (read through
- * the injected reader), or the source text itself (the playground's
+ * the injected reader — a `.rho` source, or a compiled `.wasm` artifact
+ * through the artifact reader), or the source text itself (the playground's
  * shape). */
 export interface DapLaunchArgs {
   program?: string;
   source?: string;
   path?: string;
   stopOnEntry?: boolean;
+}
+
+/** Whether a program path names a compiled module: the `.wasm` extension,
+ * case-insensitively — the file `rho build` writes. */
+function isWasmPath(path: string): boolean {
+  return path.toLowerCase().endsWith(".wasm");
 }
 
 /**
@@ -74,6 +91,10 @@ export class DapServer {
     private readonly opts: {
       /** The program file reader (launch by path). Node's fs in main.ts. */
       readFile?: (path: string) => Promise<string>;
+      /** The compiled-module reader (launch a `.wasm` artifact by path).
+       * Node's fs in main.ts; absent, a wasm launch is refused with the
+       * cure named. */
+      readArtifact?: (path: string) => Promise<Uint8Array>;
     } = {},
   ) {
     this.session.onStop(() => {
@@ -89,6 +110,12 @@ export class DapServer {
       this.event("output", { category: "stdout", output: text });
     });
     this.session.onExit((ev) => {
+      // The module's own failure story (a failed instantiation, a trap the
+      // engine named) surfaces as the adapter's stderr voice, ahead of the
+      // exit pair — the client sees why the run died.
+      if (ev.error !== undefined) {
+        this.event("output", { category: "stderr", output: `${ev.error}\n` });
+      }
       this.event("exited", { exitCode: ev.exit });
       this.event("terminated", {});
     });
@@ -154,6 +181,31 @@ export class DapServer {
           source = launch.source;
           path ??= launch.path;
         } else if (launch.program !== undefined) {
+          // A compiled artifact launch: a source-less session — the
+          // degradation tier, run to completion, never a failed launch.
+          if (isWasmPath(launch.program)) {
+            if (this.opts.readArtifact === undefined) {
+              return this.respond(request, false, undefined, "launching a compiled module needs an artifact reader");
+            }
+            let bytes: Uint8Array;
+            try {
+              bytes = await this.opts.readArtifact(launch.program);
+            } catch (err) {
+              return this.respond(request, false, undefined, err instanceof Error ? err.message : String(err));
+            }
+            const artifact = this.session.launchArtifact(bytes);
+            if (!artifact.ok) {
+              return this.respond(request, false, undefined, artifact.error);
+            }
+            this.launched = true;
+            this.stopOnEntry = false;
+            // The degradation is stated where the client looks: the
+            // response body carries it, and the console says it in words.
+            const note =
+              "this launch is a compiled module with no rho source attached: the session runs it to completion — breakpoints and stepping are unavailable";
+            this.event("output", { category: "console", output: `${note}\n` });
+            return this.respond(request, true, { rhoSource: false, message: note });
+          }
           if (this.opts.readFile === undefined) {
             return this.respond(request, false, undefined, "launch by program needs a file reader");
           }
@@ -168,19 +220,40 @@ export class DapServer {
         }
         this.launched = true;
         this.stopOnEntry = launch.stopOnEntry === true;
-        return this.respond(request, true, {});
+        if (result.degraded !== undefined) {
+          // A degraded launch: not a rho-source debugging session. The
+          // response body carries the fact and, when the compile named the
+          // precise cause (the door and dependency behind it), that too;
+          // the console says it in words either way.
+          const note =
+            result.degradedDetail ??
+            (result.degraded === "no-source"
+              ? "this launch is a compiled module with no rho source attached: the session runs it to completion — breakpoints and stepping are unavailable"
+              : "this launch links binary dependencies whose doors carry heap values — the linked consumer runs uninstrumented: the session runs the program to completion, breakpoints and stepping are unavailable");
+          this.event("output", { category: "console", output: `${note}\n` });
+          return this.respond(request, true, { rhoSource: false, message: note });
+        }
+        return this.respond(request, true, { rhoSource: true });
       }
       case "setBreakpoints": {
         // The wire carries either the breakpoint objects (with optional
         // conditions — the shape VS Code sends) or the bare lines (the
-        // playground's minimal client, and the older test calls).
+        // playground's minimal client, and the older test calls). The
+        // request's `source` names the file the breakpoints belong to; a
+        // file the debug build holds no rho source for answers unverified
+        // with the reason — never a fabricated line, never a failed launch.
         const rawBreakpoints = args.breakpoints as Array<{ line: number; condition?: string }> | undefined;
         const lines = (args.lines as number[] | undefined) ?? [];
-        const entries: Array<number | { line: number; condition?: string }> =
+        const file = (args.source as { path?: string } | undefined)?.path;
+        const entries: Array<number | { file?: string; line: number; condition?: string }> =
           rawBreakpoints !== undefined
-            ? rawBreakpoints.map((bp) =>
-                typeof bp.condition === "string" ? { line: bp.line, condition: bp.condition } : bp.line,
-              )
+            ? rawBreakpoints.map((bp) => {
+                const entry: { file?: string; line: number; condition?: string } = {
+                  line: bp.line,
+                  ...(file !== undefined ? { file } : {}),
+                };
+                return typeof bp.condition === "string" ? { ...entry, condition: bp.condition } : entry;
+              })
             : lines;
         this.pendingLines = entries.map((entry) => (typeof entry === "number" ? entry : entry.line));
         // Breakpoints can be (re)set before or during a pause; the live
@@ -188,7 +261,7 @@ export class DapServer {
         // (the client's configuration phase) is what start() arms — a set
         // before launch resolves against no compiled section, every line
         // answers unverified, and the client re-sends after launch.
-        const resolved = this.session.setBreakpoints(entries);
+        const resolved = this.session.setBreakpoints(entries, file);
         return this.respond(request, true, {
           breakpoints: resolved.map((bp) => this.breakpointBody(bp)),
         });
@@ -223,21 +296,31 @@ export class DapServer {
         if (pos === undefined) {
           return this.respond(request, true, { stackFrames: [], totalFrames: 0 });
         }
+        // The whole rho stack, innermost first: the stopped statement's
+        // frame, then the shadow call stack's callers at their call sites.
+        // A rho frame names its canonical file; an opaque frame (a binary
+        // dependency's surface, a site-less entry) carries no path and no
+        // line — the label only, never a fabricated location.
+        const frames = this.session.stackFrames();
         return this.respond(request, true, {
-          totalFrames: 1,
-          stackFrames: [
-            {
-              id: 0,
-              name: pos.functionName,
-              line: pos.line,
-              column: pos.column,
-              source: {
-                name: this.sourceName(),
-                ...(this.session.programPath !== undefined ? { path: this.session.programPath } : {}),
-                sourceReference: 0,
-              },
-            },
-          ],
+          totalFrames: frames.length,
+          stackFrames: frames.map((frame, i) => ({
+            id: i,
+            name: frame.name,
+            line: frame.line ?? 0,
+            column: frame.column ?? 0,
+            ...(frame.file !== undefined
+              ? {
+                  source: {
+                    name: this.sourceName(frame.file),
+                    path: frame.file,
+                    sourceReference: 0,
+                  },
+                }
+              : frame.opaque !== undefined
+                ? { source: { name: frame.opaque, sourceReference: 0 }, presentationHint: "subtle" as const }
+                : { source: { name: this.sourceName(undefined), sourceReference: 0 } }),
+          })),
         });
       }
       case "scopes": {
@@ -299,17 +382,23 @@ export class DapServer {
   }
 
   private breakpointBody(bp: SessionBreakpoint): Record<string, unknown> {
-    return bp.verified
-      ? { verified: true, line: bp.resolvedLine, ...(bp.condition !== undefined ? { condition: bp.condition } : {}) }
-      : {
-          verified: false,
-          line: bp.requestedLine,
-          message: bp.conditionError ?? "no statement starts on this line",
-        };
+    if (bp.verified) {
+      return {
+        verified: true,
+        line: bp.resolvedLine,
+        ...(bp.file !== undefined ? { source: { name: this.sourceName(bp.file), path: bp.file, sourceReference: 0 } } : {}),
+        ...(bp.condition !== undefined ? { condition: bp.condition } : {}),
+      };
+    }
+    return {
+      verified: false,
+      line: bp.requestedLine,
+      message: bp.message ?? bp.conditionError ?? "no statement starts on this line",
+    };
   }
 
-  private sourceName(): string | undefined {
-    const path = this.session.programPath;
+  /** A path's basename — the display name a DAP source carries. */
+  private sourceName(path: string | undefined): string {
     if (path !== undefined) {
       const base = path.split(/[\\/]/).pop();
       if (base !== undefined && base !== "") return base;

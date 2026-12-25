@@ -8,6 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The debugger debugs the manifest project** — the `rho-dap` adapter's
+  compile is now the project hook: the launched file compiles as the root
+  of its `rho.toml` project through the shared resolver's walk (source
+  roots, transitive dependency tables, realpaths, the builtin std), the
+  same resolution the build uses, and an explicitly launched file keeps
+  the root (a `rho test`-style launch debugs that file's `main`). The
+  compiled set's sources — the root AND every dependency that ships rho
+  source — build the session's one source table: breakpoints set per DAP
+  source resolve and hit at the canonical file/line (one upload replaces
+  its own file's set and no other's), the stop position and the whole rho
+  stack (the shadow call stack, read at each park) report the file they
+  really sit in, and launch diagnostics land on the file that owns them.
+  The no-source boundaries stay honest: TS/JS host code in the project
+  answers unverified breakpoints and never stops as rho; a binary
+  dependency (`<name>.wasm` + `.abi.json`, no rho source) links through
+  its doors and stays opaque — when every door the program reaches
+  carries scalars only, the consumer keeps the instrumented build over
+  its own memory (a scalar crosses the boundary in the value stack,
+  never through the heap) and the debuggee binds the doors to dependency
+  instances chained against a core provider, so the rho call site stops
+  and steps over the door while the dependency itself never stops as rho
+  and never lends a rho location; when a reached door carries a heap
+  value, the consumer must join the link's one shared memory (the
+  dynamic-core shape, which composes with the release build only), so the
+  debuggee loads the linked chain in memory, the launch names the door
+  and the value kind in its response and on the console, and the session
+  runs the program to completion; a `.wasm` program path launches
+  source-less the same way. Every degraded launch says so in the launch
+  response and on the console instead of offering breakpoints that cannot
+  bind. Two shipped static-data windows that overlap refuse at launch,
+  the build's own window law.
+
 - **`math.pow10` — the float parsers' one exact power-of-ten table** —
   the literal match table 10^0..10^22 beside `pow2`, every entry a
   binary64 value (5^22 fits the 53-bit significand), exact for
