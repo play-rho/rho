@@ -3,15 +3,14 @@
 /// whole program is one linear-memory module.
 ///
 /// THE LINEAR-TIME LAW. The engine compiles a pattern to an NFA program and
-/// simulates it with the Pike VM: every instruction enters the thread list at
-/// most once per input position (generation stamps), so matching runs in
-/// O(len(text) * len(program)) — worst case, always. Backtracking does not
-/// exist here, and neither does its pathology: the catastrophic patterns that
-/// stall a backtracking engine for hours (`(a+)+$` against 30 a's) complete
-/// in the same linear pass as everything else. Leftmost-first semantics (the
-/// match a backtracking engine would return first) come from the thread
-/// list's priority order, so greedy/lazy behavior is what users expect
-/// without giving up the bound.
+/// simulates it with the Pike VM: matching runs in O(len(text) * len(program))
+/// — worst case, always. Backtracking does not exist here, and neither does
+/// its pathology: the catastrophic patterns that stall a backtracking engine
+/// complete in the same linear pass as everything else. Leftmost-first
+/// semantics (the match a backtracking engine would return first) come from
+/// the thread list's priority order, so greedy/lazy behavior is what users
+/// expect without giving up the bound. The construction's derivation is
+/// spec/reference/stdlib.md's std/regex section.
 ///
 /// THE SUBSET (exactly this, documented honestly):
 ///   literals        every character except the metacharacters below
@@ -38,13 +37,9 @@
 ///
 /// THE REFUSALS (each a positioned RegexErr, the parser names why):
 ///   \1..\9          `backreferences are not supported: the engine is a
-///                   linear-time NFA (no backtracking)` — a backreference
-///                   would force replay-and-retry, the exact cost the
-///                   Thompson construction exists to refuse
+///                   linear-time NFA (no backtracking)`
 ///   (?= (?!) (?<= (?<!   `lookaround is not supported: the engine is a
-///                   linear-time NFA (no lookaround)` — same law: a zero-
-///                   width sub-match that reports without consuming cannot
-///                   be simulated in one ordered pass
+///                   linear-time NFA (no lookaround)`
 ///   \b \B           `word boundary is not supported: ^ and $ are the only
 ///                   anchors`
 ///   \x \u           `hex escapes are out of scope 0.1.x`
@@ -55,18 +50,16 @@
 ///   unclosed/empty character class, bad character range, quantifier with
 ///   nothing to repeat, double quantifier, quantifier on an anchor, bad
 ///   repetition range ({2,1}, {,3}, a{), repetition count too large, and a
-///   nesting depth above 100 (`pattern nesting too deep`) — the same shape
-///   the language's own parser uses to keep a hostile expression a compile
-///   error instead of a stack overflow.
+///   nesting depth above 100 (`pattern nesting too deep`). The why behind
+///   every refusal — each names the linear-time property it protects — is
+///   spec/reference/stdlib.md's std/regex section.
 ///
 /// THE COMPILATION LIMIT LAW. A program is capped at 10000 instructions;
 /// compiling past the cap fails with `program too large` naming the bound.
-/// This is the wall that keeps compile time bounded: bounded repetition
-/// copies its child ({1000} is 1000 instructions), and nesting them
-/// (((a{1000}){1000}){1000}) would want a million — the cap refuses in one
-/// linear parse instead of ever trying. The cap error's `pos` is the
-/// pattern length: the size is the whole pattern's doing, no single
-/// character's.
+/// This is the wall that keeps compile time bounded — bounded repetition
+/// copies its child, so nested bounds would compound; the cap refuses in
+/// one linear parse instead of ever trying. The cap error's `pos` is the
+/// pattern length: the size is the whole pattern's doing.
 ///
 /// MATCH LAW. find/findAll return leftmost matches with leftmost-first
 /// (greedy) preference at the same start; findAll scans non-overlapping
@@ -81,32 +74,19 @@
 /// (a maximal digit run) names group n — $0 the whole match; an unknown
 /// group or a dangling $ is a positioned RegexErr, never a silent splice.
 ///
-/// THE TEXT SEAM. One home per operation: the plain-string spellings
-/// (`text.split` on a literal separator, `text.replaceAll` of one
-/// literal substring by another) live in std/text; the pattern-taking
-/// spellings of the same names live HERE, because they need the engine —
-/// split yields the pieces between matches of a compiled Regex, and
-/// replaceFirst/replaceAll splice in the $n-expanded replacement. The
-/// signatures cannot be confused (the Regex argument is not a string),
-/// and neither unit re-exports the other's spelling.
+/// THE TEXT SEAM. One home per operation: the plain-string spellings live
+/// in std/text, the pattern-taking spellings of the same names HERE —
+/// the Regex argument keeps the signatures unconfusable, and neither unit
+/// re-exports the other's spelling.
 ///
 /// PERFORMANCE. Compile is one pass over the pattern plus one pass over
-/// the small AST, and it builds the one Scratch the Regex will ever need
-/// (generation stamps make the dense arrays reusable with no clearing),
+/// the small AST, and it builds the one Scratch the Regex will ever need,
 /// so a search allocates nothing but its input snapshot and the matches
-/// it returns — no per-call scratch build, however many calls ride one
-/// Regex. The measured record lives in
-/// std/tests/regex_perf.rho: the driver self-times with std/bench and
-/// prints its figures — on a developer machine (Node/V8) about 20
-/// microseconds per (a+)+$ compile, about 23 microseconds per isMatch
-/// over the classic killer (thirty a's, then b — the input that sends a
-/// backtracking engine down ~2^30 paths), and about 12 milliseconds per
-/// findAll over a 10000-character key=value haystack (2500 matches, each
-/// an allocated Match); tools/std-tests-text.test.mjs bounds all three generously
-/// (5 ms / 2 ms / 100 ms). The claimcheck probe pins the leak-free side.
-/// The stamp counter is i32: one Regex reused across more than 2^31
-/// simulated positions would wrap it, which no test, bench or plausible
-/// program reaches.
+/// it returns. The measured record and its bounds live in
+/// std/tests/regex_perf.rho (the driver self-times with std/bench);
+/// tools/std-tests-text.test.mjs bounds the figures generously. The full
+/// numbers and the stamp-counter bound are spec/reference/stdlib.md's
+/// std/regex section.
 ///
 /// Deterministic behavior: every function is a pure function of its inputs;
 /// the same pattern and text always yield the same value or error, no

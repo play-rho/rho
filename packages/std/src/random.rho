@@ -24,13 +24,11 @@
 ///     let x = p.0;      // the advanced state
 ///     let v = p.1;      // the output
 /// A saved copy of an `Xo` value replays the same continuation (the four
-/// words are the entire state; nothing else exists). No global state exists
-/// here either way: the words live in the caller's own binding or object.
+/// words are the entire state; nothing else exists).
 ///
 /// THE OBJECT. The `Rng` struct packages the same four words for stateful
-/// callers, so a draw is ONE call instead of the two-line state thread —
-/// the shape whose forgotten `x = p.0` half repeats a draw (a real bug
-/// class the two-line spelling invites):
+/// callers, so a draw is ONE call instead of the two-line state thread
+/// whose forgotten `x = p.0` half repeats a draw:
 ///     let mut r = random.new(seed);
 ///     let v = r.nextInt(1, 6);   // the four words advance in place, the
 ///     let u = r.nextF64();       // mut-self law requiring the `let mut`
@@ -47,55 +45,46 @@
 ///     r = random.restore(s.state);
 ///
 /// SEEDING. `xoshiro256new(seed)` draws the four state words from the
-/// splitmix64 sequence of consecutive counters starting at `seed`: word i
-/// is `splitmix64(seed + i * 0x9E3779B97F4A7C15)`, the golden gamma
-/// increment per draw. Any i64 seed (including 0) yields a full-quality
-/// state — that is exactly what seeding through splitmix64 buys.
-///
-/// THE ALL-ZERO LAW. The one state xoshiro256 cannot leave (its transition
-/// maps zero to zero, producing only zeros) never escapes this module: a
-/// state whose four words all equal 0 is replaced, before any step, by the
-/// fixed non-zero state drawn from the splitmix64 chain of counter 0. The
-/// constructors apply the law defensively and so does `nextXo`, so even a
-/// hand-built zeroed `Xo` streams normally.
+/// splitmix64 sequence of consecutive counters starting at `seed` (the
+/// golden gamma increment per draw). Any i64 seed (including 0) yields a
+/// full-quality state — that is exactly what seeding through splitmix64
+/// buys. The one state xoshiro256 cannot leave (its transition maps zero
+/// to zero) never escapes this module: an all-zero state is replaced,
+/// before any step, by the fixed non-zero state drawn from the splitmix64
+/// chain of counter 0 — the constructors and `nextXo` both apply the law,
+/// so even a hand-built zeroed `Xo` streams normally.
 ///
 /// OUTPUTS.
 /// - `nextXo` yields the raw uniform i64 (every 64-bit pattern equally
 ///   likely over the generator's period of 2^256 - 1).
 /// - `nextF64` yields 53-bit uniform doubles in [0, 1): the top 53 bits of
-///   the raw output, scaled by 2^-53 — the construction is exact (a
-///   power-of-two scale of an integer below 2^53), so every value it can
-///   produce, it produces EXACTLY.
-/// - `nextIntIn` yields a uniform value in [lo, hi] by Lemire's
-///   multiply-shift method with rejection: one 64x64 multiply, take the
-///   high half; the (exponentially unlikely) biased draws are rejected and
-///   redrawn, so the result is UNBIASED — no modulo bias anywhere. The
+///   the raw output, scaled by 2^-53 — every value it can produce, it
+///   produces EXACTLY.
+/// - `nextIntIn` yields a UNBIASED uniform value in [lo, hi] by Lemire's
+///   multiply-shift method with rejection — no modulo bias anywhere. The
 ///   range law: `lo <= hi` gives lo <= v <= hi; a range where `lo > hi`
-///   (empty or inverted) is documented to return `lo` with the state
-///   unchanged — never a trap. A span wider than i64 (hi - lo + 1
-///   overflowing) wraps negative and takes the same `lo` exit.
+///   (empty or inverted) returns `lo` with the state unchanged — never a
+///   trap. A span wider than i64 (hi - lo + 1 overflowing) wraps negative
+///   and takes the same `lo` exit. The rejection derivation is
+///   spec/reference/stdlib.md's std/random section.
 ///
 /// DISTRIBUTIONS. The non-uniform shapes the generator's callers need,
 /// built on `nextF64` / `nextIntIn` and std/math's correctly-rounded
-/// transcendentals, all state-threading like the rest of the unit:
-/// - `nextGaussPair` is Marsaglia's polar method: two uniforms mapped into
-///   (-1, 1), rejected while u*u + v*v >= 1 or == 0, then the pair
-///   z0 = u * sqrt(-2 ln s / s), z1 = v * sqrt(...) — the classic
-///   Box-Muller without the trig, mean 0 variance 1 by the polar
-///   symmetry. `nextGauss` is the one-value convenience over it (the
-///   second value of each accepted pair is dropped — the consumption is
-///   still a pure function of the seed). Rejection makes the draw count
-///   per pair VARIABLE, deterministic for a given seed.
-/// - `nextExponential` is the inverse-CDF form: -ln(1 - u) with u from
-///   `nextF64`, mean 1 (1 - u is in (0, 1], so the log never sees 0).
+/// transcendentals, all state-threading like the rest of the unit; the
+/// constructions are spec/reference/stdlib.md's std/random section:
+/// - `nextGaussPair` is Marsaglia's polar method — mean 0 variance 1 by
+///   the polar symmetry; `nextGauss` is the one-value convenience over it
+///   (the second value of each accepted pair is dropped). Rejection makes
+///   the draw count per pair VARIABLE, deterministic for a given seed.
+/// - `nextExponential` is the inverse-CDF form, mean 1 (the log never
+///   sees 0).
 /// - `nextBernoulli` is the comparison `nextF64 < p` — p <= 0 answers
 ///   false, p >= 1 answers true, NaN answers false, all WITHOUT special
 ///   cases (the uniform is half-open [0, 1)); exactly one draw per call.
-/// - `shuffle` is Fisher-Yates: for i from n-1 down to 1, swap i with a
-///   uniform in 0..i from `nextIntIn`. It returns a NEW array (the input
-///   is untouched, like std/sort's law) alongside the advanced state;
-///   every permutation of n items is exactly equally likely (1/n!
-///   exactly, since every step is an unbiased uniform over its range).
+/// - `shuffle` is Fisher-Yates: it returns a NEW array (the input is
+///   untouched, like std/sort's law) alongside the advanced state; every
+///   permutation of n items is exactly equally likely.
+///
 /// Deterministic behavior: pure functions of (state, arguments); no
 /// function traps; a fixed seed reproduces the identical stream forever.
 ///

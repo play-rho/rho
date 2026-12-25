@@ -292,3 +292,129 @@ digits (5^27 still fits the exact multiply chain comfortably); larger
 the value is the digits the interpolation spells; the binary 2.675 is
 really 2.674999..., which is why `${2.675:.2}` is "2.67" while
 roundHalfAway(2.675, 2) — rounding the shortest decimal — is 2.68.
+
+## std/regex — the NFA derivation, refusal whys, and the measured record
+
+**The linear-time construction.** Every instruction enters the thread
+list at most once per input position (generation stamps), so matching
+runs in O(len(text) * len(program)). Leftmost-first semantics come from
+the thread list's priority order: the thread that would match first in a
+backtracking engine sits earliest in the list, so greedy/lazy behavior
+falls out of the simulation order without giving up the bound. The
+catastrophic patterns that stall a backtracking engine for hours
+(`(a+)+$` against 30 a's) complete in the same linear pass.
+
+**The refusal whys.** Each refusal names the linear-time property it
+protects: a backreference would force replay-and-retry, the exact cost
+the Thompson construction exists to refuse; a zero-width sub-match that
+reports without consuming (lookaround) cannot be simulated in one
+ordered pass; a word boundary is a position predicate the subset's two
+anchors do not carry; hex escapes, named groups and inline flags are
+scope decisions recorded as refusals in 0.1.x. The nesting depth cap
+(100) is the same shape the language's own parser uses to keep a
+hostile expression a compile error instead of a stack overflow.
+
+**The measured record.** std/tests/regex_perf.rho self-times with
+std/bench and prints its figures — on a developer machine (Node/V8)
+about 20 microseconds per (a+)+$ compile, about 23 microseconds per
+isMatch over the classic killer (thirty a's, then b — the input that
+sends a backtracking engine down ~2^30 paths), and about 12 milliseconds
+per findAll over a 10000-character key=value haystack (2500 matches,
+each an allocated Match); tools/std-tests-text.test.mjs bounds all
+three generously (5 ms / 2 ms / 100 ms). The claimcheck probe pins the
+leak-free side. The stamp counter is i32: one Regex reused across more
+than 2^31 simulated positions would wrap it, which no test, bench or
+plausible program reaches.
+
+## std/json — the storage-shape rationale
+
+**Why documents and string values are `Bytes`.** rho strings are opaque
+(no char access, no constructor from bytes), so documents and string
+values are `Bytes`, not `string`; Bytes cannot be Map keys and strings
+cannot be ordered, so objects are a key-sorted `Array[Member]` rather
+than a `Map[string, Json]`.
+
+**The string-key spellings' arrival order.** The boundary spellings
+accumulated in stages, each answering a call shape callers kept
+spelling by hand: the string-key lookups (`get`, `member`) and `asText`
+carry the conversion at the boundary while the Bytes-taking forms stay
+for callers already holding bytes; `obj` gives a hand-built object the
+parsed tree's member order and `serializeText` is the canonical bytes as
+a `string` (the display path the drivers kept spelling
+serialize-plus-decode for); `getOr` and `atOr` are the builtin Map's
+`getOr` law over the tree (one call per lookup, a miss answering the
+caller's value — the `Json.Null` stand-in keeps every later shape
+question total without a match per site); `bytesEqual`/`bytesCompare`
+read beside the language's own `Bytes` `==` and ordering operators,
+which carry both laws as builtins — the unit's own member walks read the
+operators directly, and the two fns exist for the callers that spell the
+check as a call.
+
+**The synthesized impls' arrival.** The `ToJson`/`FromJson` contracts and
+the compiler-provided impls (the Show printer's law, no attribute
+syntax) are the tree ↔ types law's shape; a user `impl` wins per type.
+
+**Depth.** The explicit-stack walkers exist because a recursive shape
+overflowed near 400 levels; the stack walkers parse 10,000-deep
+documents. The exact decimal-to-binary conversion behind the number law
+is a small bignum on 30-bit limbs.
+
+## std/test — the ulp metric, the assert composition, the skip derivation
+
+**The ulp distance derivation.** `ulpDiff64` reads each double's IEEE
+bits (the language's `toBits()`, one instruction — nothing here
+reimplements bit plumbing), strips the sign, and the distance is
+|magA - magB| for equal signs and magA + magB across the sign boundary
+(+0/-0 are 0 apart, -min-subnormal/+min-subnormal are 2 apart). NaN has
+no distance to anything, so NaN in answers `None`. A cross-sign
+distance at or past 2^63 - 1 (only pairs near -max/+max) saturates to
+the i64 maximum — every sane threshold behaves identically there, and
+the wrapping i64 sum is never returned.
+
+**Why a Suite and not assert.** The language builtin stops at the first
+false condition; the suite's record-and-continue shape is what a test
+run needs to report every failure and end with a meaningful exit
+status. The two compose: assert for invariants inside a running
+program, a Suite for batches of checks.
+
+**The skip law's shape.** The law exists for the environment-dependent
+pin: the suite probes its device once (the same open the pin itself
+makes) and a host without the device records the skip where an
+unguarded check would record a red — the run stays green, and a host
+that DOES carry the device runs the same code past the probe and pins
+the same values as always.
+
+**The storage.** The suite's mutation is the one append to its shared
+failures array plus the counter bump — exactly what the utf8 feed's
+`push` rebuild does for the feed; the collection-aliasing law (one
+storage, every view sees it) is what lets a value taken earlier see the
+count advance.
+
+## std/random — the output and distribution derivations
+
+**nextF64's exactness.** The value is the top 53 bits of the raw output
+scaled by 2^-53 — the construction is exact (a power-of-two scale of an
+integer below 2^53), so every value it can produce, it produces exactly.
+
+**nextIntIn's rejection.** Lemire's multiply-shift: one 64x64 multiply,
+take the high half; the (exponentially unlikely) biased draws are
+rejected and redrawn, so the result is unbiased — no modulo bias
+anywhere.
+
+**The all-zero state.** The one state xoshiro256 cannot leave (its
+transition maps zero to zero, producing only zeros) is replaced, before
+any step, by the fixed non-zero state drawn from the splitmix64 chain of
+counter 0. The constructors apply the law defensively and so does
+`nextXo`.
+
+**The distributions' constructions.** `nextGaussPair` maps two uniforms
+into (-1, 1), rejects while u*u + v*v >= 1 or == 0, then answers
+z0 = u * sqrt(-2 ln s / s), z1 = v * sqrt(...) — the classic Box-Muller
+without the trig, mean 0 variance 1 by the polar symmetry.
+`nextExponential` is -ln(1 - u) with u from `nextF64` (1 - u is in
+(0, 1], so the log never sees 0). `nextBernoulli` is the comparison
+`nextF64 < p`, correct at the p <= 0 / p >= 1 / NaN corners without
+special cases because the uniform is half-open [0, 1). `shuffle` is
+Fisher-Yates: for i from n-1 down to 1, swap i with a uniform in 0..i
+from `nextIntIn`; every permutation of n items is exactly equally likely
+(1/n! exactly, since every step is an unbiased uniform over its range).
