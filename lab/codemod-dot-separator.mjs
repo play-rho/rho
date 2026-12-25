@@ -28,8 +28,8 @@
  *   INTENTIONALLY untouched here: they mix internal representation
  *   strings with user-facing spellings, and were migrated by hand.
  *
- * Run from the repo root: `node tools/codemod-dot-separator.mjs [--dry]`.
- * Kept for the record at lab/codemod-dot-separator.mjs after the migration.
+ * Run from the repo root: `node lab/codemod-dot-separator.mjs [--dry]`.
+ * Kept for the record here after the migration (the tools/ copy retired).
  */
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname, sep } from "node:path";
@@ -91,7 +91,7 @@ const SAFE_PREFIXES = [
 /** The grammar spells token regexes; its separator rules are migrated by hand. */
 const SKIP_FILES = new Set([
   join("packages", "vscode", "syntaxes", "rho.tmLanguage.json"),
-  "tools/codemod-dot-separator.mjs".split("/").join(sep),
+  "lab/codemod-dot-separator.mjs".split("/").join(sep),
 ]);
 
 function* walk(dir) {

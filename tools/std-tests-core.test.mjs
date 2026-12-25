@@ -887,7 +887,7 @@ gatedDescribe("std/omap", () => {
       // an empty map answer the caller's fallback.
       "or7=3 or2=1 or5=1",
       "orMiss=-1 orEmpty=-1",
-      // omapHas and omapAt (the stdedge8 round): the presence test
+      // omapHas and omapAt: the presence test
       // without carrying the value out — hits and misses on the three-key
       // map and the empty map — and the slot read (slot 0 the least key,
       // slot len-1 the greatest; len, a negative slot and the empty map

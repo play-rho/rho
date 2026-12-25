@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Interleaved A/B for the CLI bootstrap lever (optsurvey-2026-12-24 finding
- * #1, HIGH): every `rho` invocation — cache hits included — paid the
+ * Interleaved A/B for the CLI bootstrap lever (the survey finding the
+ * cliboot-lazycli record landed, HIGH): every `rho` invocation — cache hits included — paid the
  * compiler-module load, because the CLI (and the modules it imports) took
  * the compiler's whole pipeline as a static value import. The lever splits
  * the bootstrap's constants onto light subpath entries, moves the run/instantiate

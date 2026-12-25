@@ -887,12 +887,12 @@
   {
    "record": "threads2-parallel.json",
    "kind": "absolute",
-   "harness": "lab/threads2/run.mjs",
+   "harness": "lab/threads-parallel/run.mjs",
    "engines": "rho on V8 (the CLI's worker pool: Node worker_threads, one `rho run` process spawn per timed run on a prebuilt module)",
    "retake": {
     "command": [
      "node",
-     "lab/threads2/run.mjs",
+     "lab/threads-parallel/run.mjs",
      "--out",
      "{out}"
     ],
@@ -905,7 +905,7 @@
      "kernels.reduce:w2.ratio_vs_serial"
     ]
    },
-   "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+   "note": "the threads phase-2 probe's A/B (the parallelism lever's probe, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
   },
   {
    "record": "static-closures-ab.json",
@@ -1151,7 +1151,7 @@
      "verdict"
     ]
    },
-   "note": "todo 97's mandated hand-scheduled fir probe (lab/notes/fir-scheduling-probe.md): the tap stream's 32 unrolled groups are reordered at depths 2/4/8/16/31 — each tap's two element loads move D groups ahead of their mul/add consumers, acc chain order untouched, checksum bit-identical (the committed golden) asserted on every run; verdict NO-GO (every depth holds ratio 1.000 on V8 default and Liftoff-locked; wasmtime shows no sustained win and its deep parkings regress from the +12-bytes-per-moved-pair parking traffic); the item closed on this record"
+   "note": "the mandated hand-scheduled fir probe (lab/notes/fir-scheduling.md): the tap stream's 32 unrolled groups are reordered at depths 2/4/8/16/31 — each tap's two element loads move D groups ahead of their mul/add consumers, acc chain order untouched, checksum bit-identical (the committed golden) asserted on every run; verdict NO-GO (every depth holds ratio 1.000 on V8 default and Liftoff-locked; wasmtime shows no sustained win and its deep parkings regress from the +12-bytes-per-moved-pair parking traffic); the item closed on this record"
   },
   {
    "record": "scheduling-probe-liftoff.json",
@@ -1227,12 +1227,12 @@
   {
    "record": "threads4-heaps.json",
    "kind": "absolute",
-   "harness": "lab/threads4/run.mjs",
+   "harness": "lab/threads-heaps/run.mjs",
    "engines": "node's V8 via `rho run` spawns (CLI process included, spawn_baseline_ms measured apart); the natural and encoded serial spellings, the encoded body pooled at 2 and 4 workers over the phase's shared region",
    "retake": {
     "command": [
      "node",
-     "lab/threads4/run.mjs",
+     "lab/threads-heaps/run.mjs",
      "--out",
      "{out}"
     ],
@@ -1246,7 +1246,7 @@
      "spawn_baseline_ms"
     ]
    },
-   "note": "the threads phase-4 probe's record (item 102's gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
+   "note": "the threads phase-4 probe's record (the gated decision): the allocation-shaped workload measured through the no-allocation lane the worker law keeps — the natural per-element string spelling serial by construction, the encoded two-words-per-element spelling serial and pooled at 2 and 4 workers over the [build] shared-region-bytes region with the required shared-memory maximum — checksums held against the JS replica, the churn re-check and the spawn baseline cancelling in the within-record ratios; the phase's NO-GO verdict rides the record"
   },
   {
    "record": "simd-library.json",

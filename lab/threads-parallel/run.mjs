@@ -1,11 +1,11 @@
-// The threads phase-2 probe harness (todo item 20's Parallelism lever,
+// The chunked data-parallel probe harness (the Parallelism lever's
 // phase 2): measures the chunked data-parallel lane — workers processing
 // disjoint slices of f32 data through the 4 KiB shared region, the region
 // being the only bytes that cross a thread — against the serial loop, and
 // records the committed A/B under lab/results/.
 //
-//   node lab/threads2/run.mjs                    # table to stdout, nothing written
-//   node lab/threads2/run.mjs --out <record>     # write the JSON record (and the
+//   node lab/threads-parallel/run.mjs                    # table to stdout, nothing written
+//   node lab/threads-parallel/run.mjs --out <record>     # write the JSON record (and the
 //                                                # .quiet.json sidecar when quiet)
 //
 // Method — the house one (lab/notes/wall-measurement-recipe.md): one untimed
@@ -90,7 +90,7 @@ function compile(variant) {
   const serial = variant.pool === 0;
   const file = `${variant.family}${serial ? "" : "-par"}.rho`;
   const source = rewriteConsts(readFileSync(join(HERE, file), "utf8"), variant);
-  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads2-")), "prog.rho");
+  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads-parallel-")), "prog.rho");
   writeFileSync(path, source);
   const result = compileProject(source, {
     path,
@@ -239,7 +239,7 @@ const spawnBaseline = (() => {
   // One trivial module's spawn+run wall, recorded so a reader can see the
   // process floor under every number (the ratios cancel it; the record
   // states it anyway).
-  const dir = mkdtempSync(join(os.tmpdir(), "rho-threads2-base-"));
+  const dir = mkdtempSync(join(os.tmpdir(), "rho-threads-parallel-base-"));
   const path = join(dir, "tiny.rho");
   const source = `fn main() -> i32 { 0 }\n`;
   const built = compileProject(source, { path, resolve: diskResolver(), scopes: stdScopes(dirname(path)) });
@@ -331,7 +331,7 @@ const maxPagesLeg = (() => {
   const serial = variant.pool === 0;
   const file = `${variant.family}${serial ? "" : "-par"}.rho`;
   const source = rewriteConsts(readFileSync(join(HERE, file), "utf8"), variant);
-  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads2-max-")), "prog.rho");
+  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads-parallel-max-")), "prog.rho");
   writeFileSync(path, source);
   const built = compileProject(source, {
     path,

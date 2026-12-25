@@ -9,7 +9,7 @@
 // with that, plus run-to-run equality.
 //
 // The const functions below are the probe's parameter law:
-// lab/threads2/run.mjs rewrites exactly these two-line shapes per measured
+// lab/threads-parallel/run.mjs rewrites exactly these two-line shapes per measured
 // variant.
 
 fn samples() -> i32 {

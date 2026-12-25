@@ -22,7 +22,9 @@
  *    outside the scope by construction: the working list is the source of
  *    the `item <number>` vocabulary, and the changelog narrates releases.
  *  - This file is outside the scan: its header has to spell the patterns
- *    it enforces.
+ *    it enforces. The same exemption covers `tools/prose-audit.test.mjs`:
+ *    its seeded-violation cases spell the banned forms (an item citation
+ *    among them) so the probes' red lines are proven by the suite.
  *
  * Beside the vocabulary, the file holds the retired-spelling law: an
  * import names a module, so the retired std key spelling — the `../std/`
@@ -54,7 +56,10 @@ const TEXT_EXT = new Set([
   ".txt", ".wit", ".d.ts",
 ]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".rho-cache", "target", ".git"]);
-const SKIP_FILES = new Set([SELF]);
+// The scanner's own exempted file plus the prose-audit probe's test, whose
+// seeded violations spell the banned vocabulary to prove the probes catch
+// it (the header's exemption bullet names both).
+const SKIP_FILES = new Set([SELF, join(REPO, "tools", "prose-audit.test.mjs")]);
 
 // The work-lane spellings the sweep already named lawful — every one a
 // SIMD lane compound.

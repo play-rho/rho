@@ -1,6 +1,6 @@
 # Threads phase 4: the allocation-shaped probe
 
-Todo item 102's gated phase — the probe that decides whether per-worker
+The gated phase — the probe that decides whether per-worker
 heap regions ever land. The question: the worker pool's law is an
 allocation-free body (rho heap objects are single-threaded, RC never
 crosses a thread, and every instance shares one bump heap pointer), so a
@@ -48,8 +48,8 @@ so the probe asks the strongest version of the question: does that answer
 survive the allocation-shaped payload and its wider (two-word) copy?
 
 ```
-node lab/threads4/run.mjs                     # table to stdout, nothing written
-node lab/threads4/run.mjs --out lab/results/threads4-heaps.json
+node lab/threads-heaps/run.mjs                     # table to stdout, nothing written
+node lab/threads-heaps/run.mjs --out lab/results/threads4-heaps.json
 ```
 
 ## The verdict (from the committed record)

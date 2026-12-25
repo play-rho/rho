@@ -472,7 +472,8 @@ uses that stay legal:
   for a recorded expectation (a pinned dependency version or pinned
   memory stays), not *landed* for "was merged" (a landing page stays).
 - **Item numbers and commit hashes.** A user-facing page never cites
-  a work item ("item 137", "### 146") or a commit hash; the changelog
+  a work item by number (the `item <number>` shape, a bare `### <number>`
+  heading) or a commit hash; the changelog
   and the design notes are where those live.
 - **Stale scaffold snippets.** A runnable example whose `main` ends in
   a bare trailing `0` for an exit status it never uses — the shape the

@@ -1,15 +1,15 @@
-// The threads phase-4 probe harness (todo item 102's gated phase): the
+// The threads phase-4 probe harness (the allocation lever's gated phase): the
 // workload whose per-element result is ALLOCATION-SHAPED — decimal digit
 // strings, the natural map output — measured through the no-allocation
-// lane the worker law keeps. The decision the item waits on: does the
+// lane the worker law keeps. The decision the phase waits on: does the
 // no-allocation law cost a data-parallel workload real shape (a kernel
 // that cannot be spelled allocation-free at all, or a copy tax the region
 // cannot carry), or does the phase-2 answer extend?
 //
-//   node lab/threads4/run.mjs                    # table to stdout, nothing written
-//   node lab/threads4/run.mjs --out <record>     # write the JSON record
+//   node lab/threads-heaps/run.mjs                    # table to stdout, nothing written
+//   node lab/threads-heaps/run.mjs --out <record>     # write the JSON record
 //
-// The variants (lab/threads4/README.md carries the programs' laws):
+// The variants (lab/threads-heaps/README.md carries the programs' laws):
 //
 //   natural:serial — per element a fresh heap string (std/fmt.i32) kept in
 //                    an Array[string]; the workload's natural shape. Serial
@@ -88,7 +88,7 @@ function rewriteConsts(source, variant) {
 function compile(variant) {
   const file = variant.family === "natural" ? "digits-natural.rho" : variant.pool === 0 ? "digits-serial.rho" : "digits-par.rho";
   const source = rewriteConsts(readFileSync(join(HERE, file), "utf8"), variant);
-  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads4-")), "prog.rho");
+  const path = join(mkdtempSync(join(os.tmpdir(), "rho-threads-heaps-")), "prog.rho");
   writeFileSync(path, source);
   // The pooled build spells max-pages: 1024 — a shared memory carries a
   // REQUIRED maximum (the threads proposal's law), so the pool's host
@@ -195,7 +195,7 @@ function runWasm(wasmPath, pool) {
 }
 
 const spawnBaseline = (() => {
-  const dir = mkdtempSync(join(os.tmpdir(), "rho-threads4-base-"));
+  const dir = mkdtempSync(join(os.tmpdir(), "rho-threads-heaps-base-"));
   const path = join(dir, "tiny.rho");
   const source = `fn main() -> i32 { 0 }\n`;
   const built = compileProject(source, { path, resolve: diskResolver(), scopes: stdScopes(dirname(path)) });

@@ -1,6 +1,6 @@
 # Threads phase 2: the chunked data-parallel probe
 
-Todo item 20's Parallelism lever, phase 2 — the probe behind std/parallel
+The Parallelism lever's phase-2 probe — behind std/parallel
 and the design note's phase-2 section (lab/notes/threads.md). The question:
 can a rho worker body process real data with zero heap allocation, at what
 cost, and where is the crossover against the serial loop — with the shared
@@ -46,8 +46,8 @@ one CLI process spawn, measured separately as `spawn_baseline_ms`; it
 cancels in the ratios, which are the record's only claims.
 
 ```
-node lab/threads2/run.mjs                     # table to stdout, nothing written
-node lab/threads2/run.mjs --out lab/results/threads2-parallel.json
+node lab/threads-parallel/run.mjs                     # table to stdout, nothing written
+node lab/threads-parallel/run.mjs --out lab/results/threads2-parallel.json
 ```
 
 ## The verdict (from the committed record)
