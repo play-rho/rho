@@ -4,13 +4,16 @@ The dense row-major ndarray for rho: shape-checked numeric arrays over flat
 `Array[f64]` / `Array[f32]` / `Array[i32]` / `Array[i64]` storage —
 construction with a checked shape, bounds-checked `get`/`set`, contiguous
 `reshape`/`flatten`, `toArray`/`clone`, value equality, a nested display,
-and the elementwise operations — `add`/`sub`/`mul`/`div` with scalar
-operand forms, `map`/`zipMap`, comparisons answering masks, and the
-no-temporary `*Into`/`mulAddInto`/`scaleInPlace` forms. Layered on
-`@rho-libs/kernels`: the f64/f32/i32 arithmetic rides its widened `*Into`
-cores (i64 and the per-cell walks are ordinary loops the vectorizer
-handles). Pure rho; no host, no unsafe surface, no vector types in any
-signature.
+the elementwise operations — `add`/`sub`/`mul`/`div` with scalar operand
+forms, `map`/`zipMap`, comparisons answering masks, and the no-temporary
+`*Into`/`mulAddInto`/`scaleInPlace` forms — the scalar reductions
+(`sum`/`product`/`min`/`max`/`countTrue`), the linear algebra
+(`dot`, `matmul`, the `norm`/`norm1`/`normInf` norms), and the
+transposing copy. Layered on `@rho-libs/kernels`: the f64/f32/i32
+arithmetic rides its widened cores — the vector `*Into` family, the
+reduction folds, `dot` and the gemm — while i64 and the walks the
+kernels do not ship are ordinary loops the vectorizer handles. Pure
+rho; no host, no unsafe surface, no vector types in any signature.
 
 ## The design
 
@@ -34,6 +37,26 @@ signature.
   input: every core reads each cell before it writes it, so
   `mulAddInto(c, a, b, c)` is the exact `c = a * b + c` idiom and
   `addInto(a, a, b)` is `a += b`.
+- **Scalar reductions, one stated rule each.** `sum`, `product`, `min`,
+  `max` and `countTrue` read the cells in one pass and answer a scalar —
+  nothing copies. Every float fold is the flat row-major order, cell 0
+  through cell n-1, one IEEE operation per cell, so each answer is one
+  fixed bit pattern under every build; a NaN cell poisons the fold; and
+  there is no empty case — the checked shape keeps every array at least
+  one cell, so a fold always has its first cell. The integer widths take the
+  wide faces: i32 `sum`/`product`/`norm`/`norm1`/`normInf` answer i64 or
+  f64 with the cells widened before any product or magnitude forms, and
+  i64's MIN magnitude corner answers the language's own abs wrap, stated
+  in the docs.
+- **The copy is the transpose.** `transpose` answers a NEW array — the
+  shape reversed, the cells transposed, one documented pass. Two
+  ndarrays never share cells and the borrow model carries no strided
+  view, so the copy IS the answer: a transpose hides nothing, and the
+  round trip is exact at every rank. `dot`/`matmul` ride the kernels'
+  own cores through the one row-major layout `toArray` spells (at the
+  widths the kernels ship none — i64 dot, the integer gemms — the plain
+  loop is the honest answer), and every refuser checks its shape before
+  any work.
 - **Typed shape errors, no traps.** Every recoverable mistake — a shape of
   the wrong length, a zero or negative dimension, an index over its
   dimension, a cell-count disagreement, an elementwise shape mismatch —
@@ -76,7 +99,13 @@ the float ones ride plain IEEE), `map`/`zipMap`, `eqMask`/`neMask`/`ltMask`/
 each cell exactly 1 where the comparison holds and 0 where it does not),
 and the no-temporary forms `addInto`/`subInto`/`mulInto`/`divInto`,
 `addScalarInto`/`subScalarInto`/`mulScalarInto`/`divScalarInto`,
-`mulAddInto` and `scaleInPlace`.
+`mulAddInto` and `scaleInPlace` — plus the reductions `sum`/`product`/
+`min`/`max`/`countTrue`, the linear algebra `dot`/`matmul` and the norms
+`norm`/`norm1`/`normInf`, and `transpose`. The answers' widths at the
+integer modules follow the kernels' own convention: `densei32.sum`,
+`product`, `dot` and `norm1`/`normInf` answer i64 (the cells widen into
+the chain), `densei32.norm` answers f64; everything else answers the
+module's own element type.
 
 ## Example
 
@@ -170,6 +199,117 @@ refusal lands before any write, and the answers never trap. The tests
 compile and run the whole family against hand-computed references at all
 four widths (`tests/ndarray`), and the tools leg holds every no-temporary
 form to zero real allocations in the generated IR itself.
+
+## Reductions
+
+The reductions read the array's own cells in one pass and answer a
+scalar — `dense.sum(a)` is kernels' own fold one layer down. Every float
+fold is THE order: cell 0 through cell n-1, one IEEE operation per cell
+onto the running value, so each answer is one fixed bit pattern for one
+array under every build. The NaN rule is the operation's own: a NaN cell
+turns the running value NaN (for `min`/`max`, the builtin's
+propagate-on-either-side rule, with the signed zeros ordering by sign).
+And there is no empty case anywhere: the checked shape keeps every array
+at least one cell, so a fold always has its first cell. `countTrue` counts
+the non-zero cells — over one of the six comparisons' masks, exactly the
+true cells; a NaN compares non-zero and counts, the signed zeros do not.
+
+```rho
+import "ndarray/dense";
+
+fn main() -> i32 {
+  let a = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${dense.sum(a)} ${dense.product(a)} ${dense.min(a)} ${dense.max(a)}");
+  let b = match dense.from([5.0, 2.0, 8.0, 2.0, 9.0, 12.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.ltMask(a, b) {
+    Ok(m) => println("${m} ${dense.countTrue(m)}"),
+    Err(_) => println("refused"),
+  }
+  let v = match dense.from([3.0, 4.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${dense.norm(v)} ${dense.norm1(a)} ${dense.normInf(a)}");
+  0
+}
+```
+
+Prints `35.0 9450.0 1.0 10.0` — the folds over the six cells; then
+`[[1.0, 0.0, 1.0], [0.0, 0.0, 1.0]] 3` — the mask is exactly 1 where `a`
+is the smaller, and `countTrue` counts its 1 cells; then `5.0 35.0 10.0`
+— the Euclidean norm of the 3-4-5 vector, the L1 and the infinity norms
+over `a`'s cells.
+
+## Linear algebra and transpose
+
+`dot` pairs the two arrays' cells by row-major position and rides the
+kernels' own multiply-add chain (`densei32.dot` answers the i64 chain,
+each pair's product formed at the cells' own width — the kernels' own
+shipped rule, stated in the docs; `densei64.dot` is the honest plain
+loop, the kernels shipping no i64 width). `matmul` takes rank-2 operands
+— `a` (m x k) times `b` (k x n), refusing with `RankMismatch(2, got)` or
+`SizeMismatch(aCols, bRows)` before any work — and rides the kernels'
+gemm at the float widths through the one row-major layout `toArray`
+spells, the module's own i-k-j loop at i32/i64, each output cell
+accumulating over k ascending. The norms fold the same flat order:
+`norm` is the Euclidean square root of the sum of squares, `norm1` the
+sum of absolute values, `normInf` the largest. And `transpose` answers a
+NEW array — the shape reversed, the cells transposed, one documented
+pass — because two ndarrays never share cells and the borrow model
+carries no strided view: the copy is the answer, and the round trip
+`transpose(transpose(a))` is `a` at every rank, exact.
+
+```rho
+import "ndarray/dense";
+
+fn main() -> i32 {
+  let a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let b = match dense.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.matmul(a, b) {
+    Ok(c) => println("${c}"),
+    Err(_) => println("refused"),
+  }
+  let x = match dense.from([1.0, 2.0, 3.0], [3]) {
+    Ok(y) => y,
+    Err(_) => return 1,
+  };
+  match dense.dot(x, x) {
+    Ok(v) => println("${v}"),
+    Err(_) => println("refused"),
+  }
+  println("${dense.transpose(a)}");
+  0
+}
+```
+
+Prints `[[58.0, 64.0], [139.0, 154.0]]` — the 2x3 by 3x2 product, each
+cell the k-ascending sum the kernels' gemm spells; then `14.0` — the
+vector's inner product with itself; then
+`[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]` — the transposing copy, shape
+`[3, 2]`, its own cells.
+
+The tests compile and run the whole slice-c surface against
+hand-computed references at all four widths (`tests/ndarray`): the exact
+integer products and their wrap corners held to the language's own
+arithmetic, the float order and NaN rules at both fold ends, the
+transpose round trips and its two-direction copy independence, and the
+i64 reduction battery through the runtime allocation counter with a zero
+delta. The tools leg holds every scalar reduction and `dot` to zero real
+allocations in the generated IR, every plain core to no allocation of
+any kind, and every slice-c function to its documented callees — a
+hidden cells copy would be a call the pin refuses.
 
 ## License
 
