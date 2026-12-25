@@ -103,6 +103,14 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webgpu":
       "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
     "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
+    "lib.tagline.kernels/vector":
+      "the one-dimensional numeric kernels over `Array[f64]`, written in rho.",
+    "lib.tagline.kernels/vectorf32":
+      "the one-dimensional numeric kernels over `Array[f32]`, written in rho; `kernels/vector`'s f32 twin.",
+    "lib.tagline.kernels/intvector":
+      "the exact one-dimensional integer kernels over `Array[i32]`, written in rho; `kernels/vector`'s integer twin.",
+    "lib.tagline.kernels/gemm":
+      "dense matrix multiply over flat row-major arrays, written in rho.",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -216,6 +224,10 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webgpu":
       "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
     "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
+    "lib.tagline.kernels/vector": "`Array[f64]` 上的一维数值内核，用 rho 写成。",
+    "lib.tagline.kernels/vectorf32": "`Array[f32]` 上的一维数值内核，`kernels/vector` 的 f32 孪生单位，用 rho 写成。",
+    "lib.tagline.kernels/intvector": "`Array[i32]` 上的精确一维整数内核，`kernels/vector` 的整数孪生单位，用 rho 写成。",
+    "lib.tagline.kernels/gemm": "扁平行主序数组上的稠密矩阵乘法，用 rho 写成。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",

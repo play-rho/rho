@@ -30,6 +30,7 @@ const NN_OUT = [
   "softmax big=0.5,0.5,0.0,0.0 half=1.0,0.0 huge=1.0,0.0,0.0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
   "argmax tie=1 all=0 pick=3 empty=err: empty input",
   "stats sum=7.5 mean=2.5 mseSelf=0.0 mse=2.5 emptySum=0.0",
+  "statsEdge one=2.5 mean=2.5 tail=3079.0 bigFirst=16777218.0",
   "dense dev=0 head=1.5,1.5 devBig=0",
   "conv valid=0 same=0 eye=true",
   "convSameBig dev=0 shape=40x40 bits=1769713518686 head=1.8158381,5.4863415,6.5385356,3.8989139,3.3109357,3.244836,3.6483274,6.368693,6.5397363,6.7245216,4.4850273,0.7401939",
