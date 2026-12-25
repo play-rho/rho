@@ -199,7 +199,7 @@ fn main() -> i32 {
   // record after it stays aligned.
   let quoted = doc("a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n");
   match csv.parse(quoted) {
-    Result.Ok(p) => {
+    Ok(p) => {
       if p.recordCount() != 2 { return 1; }
       if p.fieldCount(0) != 3 { return 2; }
       if field(quoted, p, 0, 0) != "a" { return 3; }
@@ -209,30 +209,30 @@ fn main() -> i32 {
       // The writer re-emits the canonical quoting of the same document.
       if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 7; }
     },
-    Result.Err(_) => { return 8; },
+    Err(_) => { return 8; },
   }
   // A blank line between records is a record with one empty field.
   let blank = doc("a\\n\\n1\\n");
   match csv.parse(blank) {
-    Result.Ok(p) => {
+    Ok(p) => {
       if p.recordCount() != 3 || p.fieldCount(1) != 1 { return 9; }
       if field(blank, p, 1, 0) != "" { return 10; }
     },
-    Result.Err(_) => { return 11; },
+    Err(_) => { return 11; },
   }
   // A trailing comma ends the record with an empty final field; empty
   // input parses to zero records.
   let trail = doc("a,b\\n1,\\n");
   match csv.parse(trail) {
-    Result.Ok(p) => {
+    Ok(p) => {
       if p.recordCount() != 2 || p.fieldCount(1) != 2 { return 12; }
       if field(trail, p, 1, 1) != "" { return 13; }
     },
-    Result.Err(_) => { return 14; },
+    Err(_) => { return 14; },
   }
   match csv.parse(doc("")) {
-    Result.Ok(p) => { if p.recordCount() != 0 { return 15; } },
-    Result.Err(_) => { return 16; },
+    Ok(p) => { if p.recordCount() != 0 { return 15; } },
+    Err(_) => { return 16; },
   }
   // The BOM is skipped and the byte offsets still count from the document
   // start — fieldBytes answers through the mark (the mark itself pushed
@@ -245,37 +245,37 @@ fn main() -> i32 {
     bom.push(c as i32);
   }
   match csv.parse(bom) {
-    Result.Ok(p) => {
+    Ok(p) => {
       if p.recordCount() != 2 { return 17; }
       if field(bom, p, 0, 0) != "a" || field(bom, p, 1, 1) != "2" { return 18; }
     },
-    Result.Err(_) => { return 19; },
+    Err(_) => { return 19; },
   }
   // STRICTNESS: a quote inside an unquoted field, garbage after a closing
   // quote, an unterminated field — each a positioned error, never a trap.
   match csv.parse(doc("a,b\\"c\\n")) {
-    Result.Ok(_) => { return 20; },
-    Result.Err(e) => {
+    Ok(_) => { return 20; },
+    Err(e) => {
       if e.msg != "unexpected '\\"' in unquoted field" || e.line != 1 || e.col != 4 { return 21; }
     },
   }
   match csv.parse(doc("a,\\"x\\"y\\n")) {
-    Result.Ok(_) => { return 22; },
-    Result.Err(e) => {
+    Ok(_) => { return 22; },
+    Err(e) => {
       if e.msg != "unexpected text after closing quote" || e.col != 6 { return 23; }
     },
   }
   match csv.parse(doc("a,\\"x\\n")) {
-    Result.Ok(_) => { return 24; },
-    Result.Err(e) => {
+    Ok(_) => { return 24; },
+    Err(e) => {
       if e.msg != "unterminated quoted field" || e.line != 1 || e.col != 3 { return 25; }
     },
   }
   // A record deviating from the header's field count is an error NAMING
   // ITS ROW (complete-document-or-nothing for a caller that prints on Ok).
   match csv.parse(doc("a,b\\n1\\n")) {
-    Result.Ok(_) => { return 26; },
-    Result.Err(e) => {
+    Ok(_) => { return 26; },
+    Err(e) => {
       if e.msg != "row 2 has 1 fields, header has 2" || e.line != 2 || e.col != 1 { return 27; }
     },
   }
@@ -283,11 +283,11 @@ fn main() -> i32 {
   let mut i = 0;
   while i < 200 {
     match csv.parse(quoted) {
-      Result.Ok(p) => {
+      Ok(p) => {
         if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 28; }
         if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 29; }
       },
-      Result.Err(_) => { return 30; },
+      Err(_) => { return 30; },
     }
     i += 1;
   }
@@ -338,7 +338,7 @@ fn iniDoc() -> Bytes {
 fn main() -> i32 {
   let src = iniDoc();
   match ini.parse(src) {
-    Result.Ok(p) => {
+    Ok(p) => {
       // Three sections: "" (keys before any header land there, first),
       // then one, then two.
       if p.secNameStart.len() != 3 { return 1; }
@@ -373,34 +373,34 @@ fn main() -> i32 {
       }
       if !sawQuotedSemi { return 13; }
       match ini.parse(out) {
-        Result.Ok(p2) => {
+        Ok(p2) => {
           if show(ini.valueBytes(out, p2, 1, 0)) != "last" { return 14; }
           if show(ini.valueBytes(out, p2, 1, 2)) != ";x" { return 15; }
           let m2 = ini.valueBytes(out, p2, 2, 0);
           if m2.len() != 3 || m2[1] != 0x0A { return 16; }
         },
-        Result.Err(_) => { return 17; },
+        Err(_) => { return 17; },
       }
     },
-    Result.Err(_) => { return 18; },
+    Err(_) => { return 18; },
   }
   // Malformed lines answer positioned errors: a line with no '=', text
   // after a closing quote, an empty section name.
   match ini.parse("justkey\\n".intoBytes()) {
-    Result.Ok(_) => { return 19; },
-    Result.Err(e) => {
+    Ok(_) => { return 19; },
+    Err(e) => {
       if e.msg != "expected '='" || e.line != 1 { return 20; }
     },
   }
   match ini.parse("a = \\"x\\" y\\n".intoBytes()) {
-    Result.Ok(_) => { return 21; },
-    Result.Err(e) => {
+    Ok(_) => { return 21; },
+    Err(e) => {
       if e.msg != "unexpected text after value" { return 22; }
     },
   }
   match ini.parse("[]\\n".intoBytes()) {
-    Result.Ok(_) => { return 23; },
-    Result.Err(e) => {
+    Ok(_) => { return 23; },
+    Err(e) => {
       if e.msg != "empty section name" { return 24; }
     },
   }
@@ -408,10 +408,10 @@ fn main() -> i32 {
   let mut i = 0;
   while i < 200 {
     match ini.parse(src) {
-      Result.Ok(p) => {
+      Ok(p) => {
         if show(ini.valueBytes(src, p, 1, 0)) != "last" { return 25; }
       },
-      Result.Err(_) => { return 26; },
+      Err(_) => { return 26; },
     }
     i += 1;
   }
@@ -443,30 +443,30 @@ fn main() -> i32 {
   if hex.encodeStr("é", false) != "c3a9" { return 4; }
   // Decoding accepts either case per digit, mixed freely.
   match hex.decode("Ff0a") {
-    Result.Ok(d) => {
+    Ok(d) => {
       if d.len() != 2 || d[0] != 0xFF || d[1] != 0x0A { return 5; }
     },
-    Result.Err(_) => { return 6; },
+    Err(_) => { return 6; },
   }
   // Odd length fails at charsCount — where the missing digit would sit.
   match hex.decode("abc") {
-    Result.Ok(_) => { return 7; },
-    Result.Err(e) => {
+    Ok(_) => { return 7; },
+    Err(e) => {
       if e.msg != "odd length" || e.pos != 3 { return 8; }
     },
   }
   // A non-hex digit fails at its own character index.
   match hex.decode("zz") {
-    Result.Ok(_) => { return 9; },
-    Result.Err(e) => {
+    Ok(_) => { return 9; },
+    Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 0 { return 10; }
     },
   }
   // The invalid digit needs an even length (odd length answers first,
   // at charsCount): the space at index 2 is the offender.
   match hex.decode("aa z") {
-    Result.Ok(_) => { return 11; },
-    Result.Err(e) => {
+    Ok(_) => { return 11; },
+    Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 2 { return 12; }
     },
   }
@@ -478,8 +478,8 @@ fn main() -> i32 {
   if hex.digitVal('g' as i32) != -1 || hex.digitVal('/' as i32) != -1 || hex.digitVal(':' as i32) != -1 { return 16; }
   // The whole literal only: "0x" prefixes fail like any bad digit.
   match hex.decode("0xFF") {
-    Result.Ok(_) => { return 17; },
-    Result.Err(e) => {
+    Ok(_) => { return 17; },
+    Err(e) => {
       if e.pos != 1 { return 18; }
     },
   }
@@ -488,17 +488,17 @@ fn main() -> i32 {
   while i < 200 {
     let s = hex.encode(b, i % 2 == 0);
     match hex.decode(s) {
-      Result.Ok(back) => {
+      Ok(back) => {
         if back != b { return 19; }
       },
-      Result.Err(_) => { return 20; },
+      Err(_) => { return 20; },
     }
     i += 1;
   }
   if hex.encode(Bytes.new(), false) != "" { return 21; }
   match hex.decode("") {
-    Result.Ok(d) => { if d.len() != 0 { return 22; } },
-    Result.Err(_) => { return 23; },
+    Ok(d) => { if d.len() != 0 { return 22; } },
+    Err(_) => { return 23; },
   }
   0
 }
@@ -599,16 +599,16 @@ fn main() -> i32 {
   // Reading walks the same order, cursor advancing with the value.
   let mut r = bits.readerMSB(out);
   match r.read(3) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 5 || r.tell() != 3 { return 3; }
     },
-    Result.Err(_) => { return 4; },
+    Err(_) => { return 4; },
   }
   match r.read(8) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 255 || r.tell() != 11 { return 5; }
     },
-    Result.Err(_) => { return 6; },
+    Err(_) => { return 6; },
   }
   // LSB-first: the same value lands mirrored, flush pads the HIGH bits.
   let mut lw = bits.writerLSB();
@@ -617,10 +617,10 @@ fn main() -> i32 {
   if lout.len() != 1 || lout[0] != 0x05 { return 7; }
   let mut lr = bits.readerLSB(lout);
   match lr.read(3) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 5 { return 8; }
     },
-    Result.Err(_) => { return 9; },
+    Err(_) => { return 9; },
   }
   // The mask law: only v's low 4 bits reach the buffer (0xDF -> F0).
   let mut mw = bits.writerMSB();
@@ -651,34 +651,34 @@ fn main() -> i32 {
   if qout.len() != 5 { return 14; }
   let mut qr = bits.readerMSB(qout);
   match qr.read64(36) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 0x23456789Ai64 || qr.tell() != 36 { return 15; }
     },
-    Result.Err(_) => { return 16; },
+    Err(_) => { return 16; },
   }
   let mut qr2 = bits.readerMSB(qout);
   match qr2.read(32) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 0x23456789 { return 17; }
     },
-    Result.Err(_) => { return 18; },
+    Err(_) => { return 18; },
   }
   // No function traps: a read past the end fails "exhausted" at the
   // cursor it was asked at; a negative START clamps to bit 0, so its
   // read lands on the buffer's first bit.
   let mut er = bits.readerMSBat(out, 16);
   match er.read(1) {
-    Result.Ok(_) => { return 19; },
-    Result.Err(e) => {
+    Ok(_) => { return 19; },
+    Err(e) => {
       if e.msg != "exhausted" || e.pos != 16 { return 20; }
     },
   }
   let mut nr = bits.readerMSBat(out, 0 - 1);
   match nr.read(1) {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t != 1 { return 21; }
     },
-    Result.Err(_) => { return 22; },
+    Err(_) => { return 22; },
   }
   // The helpers: remaining bits to the buffer end, next byte boundary.
   if bits.bitRemaining(qout, 5) != 35 { return 23; }
@@ -692,8 +692,8 @@ fn main() -> i32 {
     let ob = cw.flush();
     let mut cr = bits.readerMSB(ob);
     match cr.read(16) {
-      Result.Ok(t) => { sum += t; },
-      Result.Err(_) => { return 25; },
+      Ok(t) => { sum += t; },
+      Err(_) => { return 25; },
     }
     i += 1;
   }
@@ -867,7 +867,7 @@ fn main() -> i32 {
   // The drain spells while-let over the Option pops, front to back.
   let mut dd = deque.from([7, 8, 9]);
   let mut sum = 0;
-  while let Option.Some(v) = dd.popFront() {
+  while let Some(v) = dd.popFront() {
     sum += v;
   }
   if sum != 24 || !dd.isEmpty() { return 14; }
@@ -1064,7 +1064,7 @@ fn main() -> i32 {
   // The drain pops ascending.
   let mut last = 0;
   let mut n = 0;
-  while let Option.Some(v) = h.pop() {
+  while let Some(v) = h.pop() {
     if n > 0 && v <= last { return 5; }
     last = v;
     n += 1;
@@ -1094,7 +1094,7 @@ fn main() -> i32 {
   }
   let mut prev = -1;
   let mut count = 0;
-  while let Option.Some(v) = big.pop() {
+  while let Some(v) = big.pop() {
     if count > 0 && v < prev { return 11; }
     prev = v;
     count += 1;
@@ -1473,38 +1473,38 @@ fn main() -> i32 {
   // Strict parse: one- and two-digit fractions pad to milliseconds,
   // comma or dot, T or t, Z or z; the offset rides along.
   match time.parseRfc3339("2001-09-09T01:46:40.5Z") {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t.0 != 1000000000 || t.1 != 500 { return 20; }
     },
-    Result.Err(_) => { return 21; },
+    Err(_) => { return 21; },
   }
   match time.parseRfc3339("2001-09-09t01:46:40,25z") {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t.0 != 1000000000 || t.1 != 250 { return 22; }
     },
-    Result.Err(_) => { return 23; },
+    Err(_) => { return 23; },
   }
   match time.parseRfc3339("1970-01-01T02:00:00+02:00") {
-    Result.Ok(t) => {
+    Ok(t) => {
       if t.0 != 0 || t.1 != 0 { return 24; }
     },
-    Result.Err(_) => { return 25; },
+    Err(_) => { return 25; },
   }
   // Real calendar validation: Feb 30 named, hour 24 refused, the leap
   // second refused.
   match time.parseRfc3339("2021-02-30T00:00:00Z") {
-    Result.Ok(_) => { return 26; },
-    Result.Err(e) => {
+    Ok(_) => { return 26; },
+    Err(e) => {
       if e.msg != "bad day" { return 27; }
     },
   }
   match time.parseRfc3339("2021-01-01T24:00:00Z") {
-    Result.Ok(_) => { return 28; },
-    Result.Err(_) => {},
+    Ok(_) => { return 28; },
+    Err(_) => {},
   }
   match time.parseRfc3339("1990-12-31T23:59:60Z") {
-    Result.Ok(_) => { return 29; },
-    Result.Err(_) => {},
+    Ok(_) => { return 29; },
+    Err(_) => {},
   }
   // DURATION: checked arithmetic None at the i64 ends, saturating clamps.
   let big = time.ofSeconds(9223372036854775807i64);
@@ -1536,10 +1536,10 @@ fn main() -> i32 {
     let ms = if i % 2 == 0 { 123 } else { 0 };
     let stamp = time.formatRfc3339(base + i as i64, ms);
     match time.parseRfc3339(stamp) {
-      Result.Ok(t) => {
+      Ok(t) => {
         if t.0 != base + i as i64 || t.1 != ms { return 36; }
       },
-      Result.Err(_) => { return 37; },
+      Err(_) => { return 37; },
     }
     i += 1;
   }
@@ -1566,7 +1566,7 @@ fn main() -> i32 {
   if file[0] != 0x52 || file[1] != 0x49 || file[2] != 0x46 || file[3] != 0x46 { return 1; }
   if file[8] != 0x57 || file[9] != 0x41 || file[10] != 0x56 || file[11] != 0x45 { return 2; }
   match wav.read(file) {
-    Result.Ok(d) => {
+    Ok(d) => {
       if d.channels != 2 || d.sampleRate != 8000 || d.bits != 16 { return 3; }
       if d.samples.len() != 4 || d.frameCount() != 2 { return 4; }
       let mut i = 0;
@@ -1575,13 +1575,13 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result.Err(_) => { return 6; },
+    Err(_) => { return 6; },
   }
   // 8-bit rides the (b - 128) << 24 law: the left-aligned samples round
   // trip bit-exactly through the unsigned bytes.
   let s8: Array[i32] = [0, 127 << 24, -128 << 24];
   match wav.read(wav.write(44100, 1, 8, s8)) {
-    Result.Ok(d) => {
+    Ok(d) => {
       if d.bits != 8 || d.channels != 1 || d.sampleRate != 44100 { return 7; }
       let mut i = 0;
       while i < 3 {
@@ -1589,21 +1589,21 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result.Err(_) => { return 9; },
+    Err(_) => { return 9; },
   }
   // 24-bit: v << 8, round trip exact for low-24-zero samples.
   let s24: Array[i32] = [0x12345600, -2147483647 - 1];
   match wav.read(wav.write(8000, 1, 24, s24)) {
-    Result.Ok(d) => {
+    Ok(d) => {
       if d.bits != 24 || d.samples.len() != 2 { return 10; }
       if d.samples[0] != s24[0] || d.samples[1] != s24[1] { return 11; }
     },
-    Result.Err(_) => { return 12; },
+    Err(_) => { return 12; },
   }
   // 32-bit: identity for every value.
   let s32: Array[i32] = [2147483647, -2147483647 - 1, 0x01020304, -1];
   match wav.read(wav.write(8000, 1, 32, s32)) {
-    Result.Ok(d) => {
+    Ok(d) => {
       if d.bits != 32 { return 13; }
       let mut i = 0;
       while i < 4 {
@@ -1611,13 +1611,13 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result.Err(_) => { return 15; },
+    Err(_) => { return 15; },
   }
   // STRICTNESS: not a riff, and too short to even carry the header —
   // each a positioned WavErr, never a trap.
   match wav.read("nope".intoBytes()) {
-    Result.Ok(_) => { return 16; },
-    Result.Err(e) => {
+    Ok(_) => { return 16; },
+    Err(e) => {
       if e.msg != "not a riff file" || e.pos != 0 { return 17; }
     },
   }
@@ -1628,15 +1628,15 @@ fn main() -> i32 {
     i += 1;
   }
   match wav.read(short) {
-    Result.Ok(_) => { return 18; },
-    Result.Err(_) => {},
+    Ok(_) => { return 18; },
+    Err(_) => {},
   }
   // Churn: 100 write/read rounds stay leak-free.
   let mut r = 0;
   while r < 100 {
     match wav.read(wav.write(8000, 2, 16, samples)) {
-      Result.Ok(_) => {},
-      Result.Err(_) => { return 19; },
+      Ok(_) => {},
+      Err(_) => { return 19; },
     }
     r += 1;
   }
@@ -1684,21 +1684,21 @@ fn main() -> i32 {
   if clock.epochRfc3339(1600000000123) != "2020-09-13T12:26:40.123Z" { return 11; }
   if clock.epochRfc3339(1600000000000) != "2020-09-13T12:26:40Z" { return 12; }
   match time.parseRfc3339(clock.epochRfc3339(now)) {
-    Result.Ok(t) => {
+    Ok(t) => {
       let frac = now % 1000;
       if t.0 != now / 1000 || t.1 != frac as i32 { return 13; }
     },
-    Result.Err(_) => { return 14; },
+    Err(_) => { return 14; },
   }
   // nowRfc3339 is the wall reading of now: parsing it back lands within
   // two seconds of the epoch reading taken beside it (a wall clock may
   // step; the margin only absorbs the read boundary).
   match time.parseRfc3339(clock.nowRfc3339()) {
-    Result.Ok(t) => {
+    Ok(t) => {
       let diff = t.0 - now / 1000;
       if diff < -2 || diff > 2 { return 15; }
     },
-    Result.Err(_) => { return 16; },
+    Err(_) => { return 16; },
   }
   0
 }
