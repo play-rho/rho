@@ -233,6 +233,11 @@ describe("@play-rho/vite-plugin: source maps in a browser (the DevTools layer)",
         const runPromise = page.send("Runtime.evaluate", {
           expression: "window.__rhoRunTrap()",
           returnByValue: true,
+          // The helper is async (it has been since the trap fixture's
+          // cutover): without this the reply carries the serialized
+          // Promise ({}) instead of the settled "trapped", and the reply
+          // would not order behind the resume.
+          awaitPromise: true,
         });
         const frames = await paused;
         const top = frames[0];
