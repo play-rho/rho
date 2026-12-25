@@ -798,68 +798,6 @@ surface is absent or refuses by name in a `features = []` build while
 ordinary scalar programs compile unchanged and add no wasm SIMD feature
 to their `rho_abi` record.
 
-### 149. `@rho-libs/kernels` — reusable high-performance numeric kernels
-
-**Why.** The tree has generic `Array`/`iter` helpers and domain packages
-(`audio/dsp`, `graphics/image`, `nn`, graphics image loops) that each write
-their own hot loops and, in places, their own `#[cfg(simd)]` arms. There is
-no shared foundation of tuned, reusable numeric kernels over contiguous
-memory. A library author who needs fast `axpy`, elementwise mapping,
-reductions, dot product or matrix multiplication either re-derives the
-loop and its vectorization proof or reaches for the raw wasm wrappers,
-which is exactly the burden an ordinary user should not carry.
-
-**Change.** Add a `@rho-libs/kernels` package whose public surface is
-safe scalar-typed operations over `Array`, fixed arrays and slices, with
-no `V128` and no wasm instruction names in any public signature. Start
-with the compute primitives the ecosystem actually reuses: fill/copy,
-map/zipMap into a caller-provided output, scale/axpy, elementwise add/
-sub/mul/div with scalar and scalar-operand forms, exact reductions
-(sum/min/max/count), dot, and dense matrix multiply (`gemm`/matmul) with
-the shapes and row-major layout documented. Every operation has an
-allocation-free `*Into`/in-place core over preallocated buffers where the
-output shape allows it, and the allocating convenience wrapper is built
-on that core. Bounds, overlapping-output aliasing and shape mismatch are
-defined per operation and answered with a typed error where the caller
-can recover; no user-input shape mistake traps. Each kernel carries a
-scalar baseline and an internal accelerated arm selected by the available
-SIMD capability/vectorizer, with the numerical order documented: integer
-and lane-exact operations stay bit-identical between arms, floating
-operations whose reassociation would change bits either keep the scalar
-order or expose an explicitly named approximate variant. Domain
-packages reuse these primitives where they fit rather than duplicating
-loops. The `simd` feature is an implementation detail of the kernels,
-not a requirement of their callers: the package depends on std (the
-typed/raw SIMD surface is imported only inside `#[cfg(simd)]`), its
-scalar arms are always compiled and are the correctness oracle, and a
-`features = []` build must compile every public kernel, instantiate it
-from the empty import object and answer the same results with no wasm
-SIMD feature recorded. The package is the main external consumer of the
-typed/raw vector layer; after migration `audio`, `graphics` and `nn`
-depend on `@rho-libs/kernels` rather than importing `std/simd` in
-domain code. Initial consumers are nn's `product`, `conv`,
-`elementwise`, `optim` and `backward` kernels, audio's `dsp.convolve`
-and `audio.resample`, and graphics' PNG row copies and YUV converts;
-other units adopt a primitive only when an A/B record shows a win and
-their bit-exact pins survive. No package cycle is introduced: std has
-no rho-libs dependency, kernels depends on std, ndarray depends on
-kernels and std, and the domain libraries depend on kernels where used.
-
-**Acceptance.** Tests compare every kernel against a naive scalar
-reference over empty, singleton, odd, tail, non-power-of-two and
-overlapping-buffer cases; exact operations are bit-identical with SIMD
-on and off and under every engine in the matrix; kernel cores allocate
-nothing (allocation-log pins); A/B records under `lab/results/` show the
-accelerated arms against their scalar baselines and name honest no-gos;
-every kernel compiles and runs under both the default build and
-`features = []`, with the off build recorded as pure and the exact
-results identical between builds; scalar-mode performance is recorded
-too rather than assumed free;
-`@rho-libs/audio`, `graphics` and `nn` adopt the shared primitives where
-their callers benefit without changing existing output; the package ships
-as an ordinary `@rho-libs/*` npm package with formatted docs, examples
-and standard-library-style API tests.
-
 ### 150. `@rho-libs/ndarray` — NumPy-shaped dense numeric arrays on the kernels
 
 **Why.** `Array[T]` is a growable generic sequence, not a numeric array

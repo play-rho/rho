@@ -1,0 +1,935 @@
+{
+  "lane": "kernelcons",
+  "date": "2026-12-25",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "method": "lab/kernelcons-ab.mjs — every adoption candidate's OLD consumer loop (spelled verbatim from the @rho-libs unit it lives in, as the units' own #[cfg(simd)] / #[cfg(not(simd))] capability pair) against the NEW kernels-call spelling (exactly what the adoption writes), interleaved in one Node process under the default build, with the pair build (features: []) beside the configs whose adoption replaces a #[cfg(simd)] arm (the arms' baseline twins must keep agreeing). One timed run = one main() call = the fixed fill + reps passes + one checksum line, the scaffolding (allocation, guard, checksum) byte-identical across a config's sides — only the hot walk differs. Laws before timing: byte-identical checksum lines across sides AND builds (a divergence is a bug, not a rounding story), live objects == 0 after every run; 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it, so the min is the outlier-immune statistic), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples. Only within-record ratios are claims, every absolute wall is provisional under its load",
+  "loadAverageAtStart": "93.86 91.02 70.87",
+  "loadCaveat": "the working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  "noGos": [
+    {
+      "site": "audio/dsp convolve (the FIR)",
+      "reason": "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.233x of its scalar twin; lab/results/kernels149.json: the kernels cores read parity on V8), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched"
+    },
+    {
+      "site": "audio/resample (Clip.resample)",
+      "reason": "no kernels primitive expresses the resampler — every output frame blends two source frames at a data-dependent position (a gather), the hold-last tail is a branch per frame, and the f64x2 arm rides lane-local positions through trunc-saturate casts (lab/results/simd-library.json: resample 0.55x of its scalar twin at min). The pair and its bit-exactness pin stay untouched"
+    },
+    {
+      "site": "graphics/image PNG row copies (copyRow16, addPrevRow16)",
+      "reason": "no kernels primitive applies — the rows are Bytes windows (Slice[byte]), and kernels carries Array[f64]/Array[f32]/Array[i32] only; the Up-filter arm is additionally a SWAR byte-add the f32/i32 elementwise forms do not spell. The unit's own std/simd arms and the both-builds decode pin stay untouched"
+    },
+    {
+      "site": "graphics/image YUV converts (yuvFromRgbImage, rgbFromYuvImage)",
+      "reason": "no kernels primitive applies — the converts are byte deinterleave + i32 fixed-point lane chains + narrowing packs over Bytes, none of which the typed-array kernels carry; the SIMD arms are the measured 30x class of win (lab/results/simd-library.json: yuv 0.033x of its scalar twin) and the byte-exact pins hold both arms under both builds. Untouched"
+    },
+    {
+      "site": "nn/product matmul + matmulBlocked",
+      "reason": "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders), but the measured default-build regression refuses it: nn's f32x4 column walk answers 64x64x64 at 0.93ms while the kernels call needs 5.69ms (6.13x slower; the nn-matmul-64 config) — kernels/gemm's strided-window shape refuses the vectorizer (lab/results/kernels149.json's gemm row) while nn's hand lanes do not. The gemm-shaped hands stay; the A/B row is the honest record"
+    },
+    {
+      "site": "nn/elementwise add/sub/hadamard/scale",
+      "reason": "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits, but the measured default-build regressions refuse the family: 4.18x (add-4096), 4.04x (add-2050 tail), 2.25x (scale-4096) slower than the units' f32x4 walks — sub and hadamard are add's and scale's own shape and refuse with them. The arms, their baseline twins and the identical-results pins stay untouched"
+    },
+    {
+      "site": "nn/optim sgdStep + sgdMomentumStep",
+      "reason": "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs), but the measured regression refuses them: the momentum pair at 4.76x slower on the default build (the nn-sgd-momentum-4096 config) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop"
+    },
+    {
+      "site": "nn/conv conv2dValid/conv2dSame/maxpool2d + backward legs",
+      "reason": "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the whole-array shape measured a tie at 0.974x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched"
+    },
+    {
+      "site": "nn/elementwise activations and vector stats beyond sum",
+      "reason": "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — kernels149's map-closure row — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched"
+    }
+  ],
+  "configs": {
+    "nn-add-4096": {
+      "reason": "elementwise add: the unit's f32x4 four-cells-per-step walk against the kernels addInto call the adoption spells",
+      "checksum": "175.0",
+      "reps": 100,
+      "minMs": {
+        "old/on": 0.0838,
+        "old/off": 0.4622,
+        "kernels/on": 0.3592,
+        "kernels/off": 0.358
+      },
+      "ratios": {
+        "kernels over old (default build)": 4.2843,
+        "kernels over old (pair build)": 0.7746
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 0.47895799999969313,
+            "kernels/on": 0.36341599999832397,
+            "kernels/off": 0.365458000000217,
+            "old/on": 0.08504100000027393
+          },
+          "cal": 1.004,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.3802080000004935,
+            "kernels/off": 0.36283299999922747,
+            "old/on": 0.08491599999979371,
+            "old/off": 0.47400000000016007
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 0.717000000000553,
+            "old/on": 0.22237499999937427,
+            "old/off": 0.7009579999994457,
+            "kernels/on": 0.3603750000002037
+          },
+          "cal": 1.005,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 0.10112499999922875,
+            "old/off": 0.4621659999993426,
+            "kernels/on": 0.3603750000002037,
+            "kernels/off": 0.3599580000009155
+          },
+          "cal": 1.936,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 0.47999999999956344,
+            "kernels/on": 0.35916700000052515,
+            "kernels/off": 0.3580000000001746,
+            "old/on": 0.08383300000059535
+          },
+          "cal": 1.005,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.410582999998951,
+            "kernels/off": 0.3922079999993002,
+            "old/on": 0.09145899999930407,
+            "old/off": 0.4994169999990845
+          },
+          "cal": 1.046,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 6,
+      "calibrationRatios": [
+        {
+          "ratio": 1.004,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.005,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.936,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.005,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.046,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-add-2050": {
+      "reason": "the tail shape (2050 = 4*512 + 2): the unit's stride-4 walk pays its scalar tail, the kernels call walks one loop",
+      "checksum": "350.0",
+      "reps": 200,
+      "minMs": {
+        "old/on": 0.0888,
+        "old/off": 0.4629,
+        "kernels/on": 0.3652,
+        "kernels/off": 0.3629
+      },
+      "ratios": {
+        "kernels over old (default build)": 4.1111,
+        "kernels over old (pair build)": 0.784
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 0.7179580000010901,
+            "kernels/on": 2.046875,
+            "kernels/off": 0.4141249999993306,
+            "old/on": 0.10945799999899464
+          },
+          "cal": 9.17,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 0.4174170000005688,
+            "kernels/off": 0.3839159999988624,
+            "old/on": 0.10187500000029104,
+            "old/off": 0.46933399999761605
+          },
+          "cal": 1.051,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 0.3839589999988675,
+            "old/on": 0.09312499999941792,
+            "old/off": 1.4938339999971504,
+            "kernels/on": 1.209167000000889
+          },
+          "cal": 7.042,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 2.9447500000023865,
+            "old/off": 1.4899999999979627,
+            "kernels/on": 0.9795420000009472,
+            "kernels/off": 2.9777499999981956
+          },
+          "cal": 2.677,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 0.5130829999980051,
+            "kernels/on": 0.39470799999980954,
+            "kernels/off": 0.36704200000167475,
+            "old/on": 0.14066599999932805
+          },
+          "cal": 11.628,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 0.6289590000014869,
+            "kernels/off": 4.661208999998053,
+            "old/on": 0.13662500000282307,
+            "old/off": 0.49662499999976717
+          },
+          "cal": 4.463,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/off": 39.462124999998196,
+            "old/on": 0.1532919999990554,
+            "old/off": 0.4931670000005397,
+            "kernels/on": 0.40424999999959255
+          },
+          "cal": 6.965,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.6260000000002037,
+            "old/off": 1.1517499999972642,
+            "kernels/on": 1.423291999999492,
+            "kernels/off": 1.4355829999985872
+          },
+          "cal": 6.133,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 0.5823750000017753,
+            "kernels/on": 0.395250000001397,
+            "kernels/off": 0.7473749999990105,
+            "old/on": 0.23458400000163238
+          },
+          "cal": 1.322,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 19.045208999999886,
+            "kernels/off": 50.58504199999879,
+            "old/on": 2.0596669999977166,
+            "old/off": 70.781167000001
+          },
+          "cal": 2.506,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/off": 0.5847500000018044,
+            "old/on": 0.10733299999992596,
+            "old/off": 0.4651250000024447,
+            "kernels/on": 0.9333750000005239
+          },
+          "cal": 5.821,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.1077499999992142,
+            "old/off": 0.4647079999995185,
+            "kernels/on": 0.36520799999925657,
+            "kernels/off": 0.36445800000001327
+          },
+          "cal": 4.464,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 0.4787079999987327,
+            "kernels/on": 0.3660410000011325,
+            "kernels/off": 0.3629170000021986,
+            "old/on": 0.08883399999831454
+          },
+          "cal": 1.047,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.3823339999980817,
+            "kernels/off": 0.36358300000210875,
+            "old/on": 0.08945799999855808,
+            "old/off": 0.46287500000107684
+          },
+          "cal": 1.298,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 0.38187500000276486,
+            "old/on": 0.09008299999914016,
+            "old/off": 0.5193330000001879,
+            "kernels/on": 0.6326250000020082
+          },
+          "cal": 1.102,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 15,
+      "calibrationRatios": [
+        {
+          "ratio": 9.17,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.051,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 7.042,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 2.677,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 11.628,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 4.463,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 6.965,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 6.133,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.322,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 2.506,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 5.821,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 4.464,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.047,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.298,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.102,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-scale-4096": {
+      "reason": "the scale: the unit's splat-once f32x4Mul walk against the kernels scaleInto call",
+      "checksum": "93.75",
+      "reps": 100,
+      "minMs": {
+        "old/on": 0.0805,
+        "old/off": 0.2935,
+        "kernels/on": 0.1663,
+        "kernels/off": 0.1588
+      },
+      "ratios": {
+        "kernels over old (default build)": 2.0652,
+        "kernels over old (pair build)": 0.5412
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 0.3939170000012382,
+            "kernels/on": 0.16820800000277814,
+            "kernels/off": 0.22208300000056624,
+            "old/on": 0.415541000002122
+          },
+          "cal": 1.051,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.23370900000008987,
+            "kernels/off": 0.16754199999559205,
+            "old/on": 0.08050000000366708,
+            "old/off": 0.29404199999407865
+          },
+          "cal": 1.051,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 12.530875000004016,
+            "old/on": 0.21799999999348074,
+            "old/off": 0.2987090000024182,
+            "kernels/on": 0.447041999999783
+          },
+          "cal": 3.21,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.09750000000349246,
+            "old/off": 1.2021249999961583,
+            "kernels/on": 0.5007499999992433,
+            "kernels/off": 0.18208299999969313
+          },
+          "cal": 1.035,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/off": 1.0754170000000158,
+            "kernels/on": 0.16625000000203727,
+            "kernels/off": 0.17870899999979883,
+            "old/on": 0.0857910000049742
+          },
+          "cal": 1.105,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.17745899999863468,
+            "kernels/off": 0.15883300000132294,
+            "old/on": 0.08533400000305846,
+            "old/off": 0.2934580000001006
+          },
+          "cal": 1.05,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 6,
+      "calibrationRatios": [
+        {
+          "ratio": 1.051,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.051,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 3.21,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.035,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.105,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-sgd-momentum-4096": {
+      "reason": "the momentum step: the unit's fused velocity-then-step walk against the two kernels axpyInto calls (velocity', then the step)",
+      "checksum": "49.649933",
+      "reps": 100,
+      "minMs": {
+        "old/on": 0.138,
+        "old/off": 0.8119,
+        "kernels/on": 0.7203,
+        "kernels/off": 0.7203
+      },
+      "ratios": {
+        "kernels over old (default build)": 5.2198,
+        "kernels over old (pair build)": 0.8872
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 0.8567089999996824,
+            "kernels/on": 0.7341250000026776,
+            "kernels/off": 0.7608749999999418,
+            "old/on": 0.17420799999672454
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.7390830000003916,
+            "kernels/off": 0.7259170000033919,
+            "old/on": 0.19904200000019046,
+            "old/off": 29.675374999998894
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 0.7357080000001588,
+            "old/on": 0.15820800000074087,
+            "old/off": 0.8118749999994179,
+            "kernels/on": 0.7218340000035823
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 0.17479199999797856,
+            "old/off": 0.8134580000041751,
+            "kernels/on": 0.7229579999984708,
+            "kernels/off": 0.7203750000044238
+          },
+          "cal": 1.034,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/off": 0.8568750000049477,
+            "kernels/on": 0.7203339999978198,
+            "kernels/off": 0.7202909999978147,
+            "old/on": 0.13800000000628643
+          },
+          "cal": 1.046,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.034,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.046,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-matmul-64": {
+      "reason": "the product at 64x64x64: the unit's f32x4 column walk against the kernels gemm f32 core the adoption would call",
+      "checksum": "800.0",
+      "reps": 20,
+      "minMs": {
+        "old/on": 0.949,
+        "old/off": 17.813,
+        "kernels/on": 5.8669,
+        "kernels/off": 5.7987
+      },
+      "ratios": {
+        "kernels over old (default build)": 6.1819,
+        "kernels over old (pair build)": 0.3255
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 17.81304100000125,
+            "kernels/on": 39.34633300000132,
+            "kernels/off": 54.27841599999374,
+            "old/on": 0.949083999999857
+          },
+          "cal": 1.051,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 5.8669169999993755,
+            "kernels/off": 5.798666000002413,
+            "old/on": 74.80387499999779,
+            "old/off": 102.5737500000032
+          },
+          "cal": 1.142,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 5.82891699999891,
+            "old/on": 56.24058299999888,
+            "old/off": 117.27520899999945,
+            "kernels/on": 6.344334000001254
+          },
+          "cal": 1.049,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 1.0023749999963911,
+            "old/off": 100.02129199999763,
+            "kernels/on": 6.189875000003667,
+            "kernels/off": 101.66479100000288
+          },
+          "cal": 1.049,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/off": 36.4610840000023,
+            "kernels/on": 62.99408299999777,
+            "kernels/off": 18.051665999999386,
+            "old/on": 0.9490420000001905
+          },
+          "cal": 4.954,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 24.275291999998444,
+            "kernels/off": 7.754250000005413,
+            "old/on": 0.953125,
+            "old/off": 90.37045899999794
+          },
+          "cal": 5.727,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/off": 16.316708000005747,
+            "old/on": 2.345083000000159,
+            "old/off": 82.1342500000028,
+            "kernels/on": 6.596583000005921
+          },
+          "cal": 1.048,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 7,
+      "calibrationRatios": [
+        {
+          "ratio": 1.051,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.142,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.049,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.049,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 4.954,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 5.727,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.048,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-dot-col-1024": {
+      "reason": "conv2dBackward's dKernel inner leg, whole-array: the unit's scalar accumulation walk against the kernels dot call — the shape ties, but the site's reads are strided windows and kernels takes Array, not Slice, so the row records the tie the window shape cannot reach (the noGos row carries the refusal)",
+      "checksum": "64000.0",
+      "reps": 100,
+      "minMs": {
+        "old/on": 0.0818,
+        "kernels/on": 0.0787
+      },
+      "ratios": {
+        "kernels over old (default build)": 0.9623
+      },
+      "rounds": [
+        {
+          "ms": {
+            "kernels/on": 0.09516599999915343,
+            "old/on": 0.08354200000030687
+          },
+          "cal": 2.699,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.1030830000017886,
+            "kernels/on": 0.0889580000002752
+          },
+          "cal": 2.939,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 0.09570800000074087,
+            "old/on": 0.08179100000415929
+          },
+          "cal": 1.025,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 0.11008399999991525,
+            "kernels/on": 0.07891599999857135
+          },
+          "cal": 1.567,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.09345799999573501,
+            "old/on": 0.08337500000197906
+          },
+          "cal": 1.055,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 0.14141599999857135,
+            "kernels/on": 0.07870800000091549
+          },
+          "cal": 1.008,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.0985830000063288,
+            "old/on": 0.08604100000229664
+          },
+          "cal": 1.049,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 7,
+      "calibrationRatios": [
+        {
+          "ratio": 2.699,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 2.939,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.025,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.567,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.055,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.008,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.049,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-sum-4096": {
+      "reason": "THE ADOPTION: the vector stat the lane moves — the unit's for-in f32 sum against the kernels sum call (the same left-to-right order, so the same bits); the tie is what lands nn.sum on kernels/vectorf32.sum",
+      "checksum": "1024000.0",
+      "reps": 200,
+      "minMs": {
+        "old/on": 0.4607,
+        "kernels/on": 0.4878
+      },
+      "ratios": {
+        "kernels over old (default build)": 1.0588
+      },
+      "rounds": [
+        {
+          "ms": {
+            "kernels/on": 0.4904160000005504,
+            "old/on": 0.4639999999999418
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 5.294083000000683,
+            "kernels/on": 32.46191700000054
+          },
+          "cal": 1.051,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.5281660000036936,
+            "old/on": 0.5004159999953117
+          },
+          "cal": 1.061,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 0.5200420000037411,
+            "kernels/on": 0.5041659999988042
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.48775000000023283,
+            "old/on": 0.460665999999037
+          },
+          "cal": 1.064,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.051,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.061,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.064,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    }
+  }
+}
