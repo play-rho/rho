@@ -473,8 +473,37 @@ export function isCommutativeBinop(op: IrBinOp): boolean {
   return op === "add" || op === "mul" || op === "and" || op === "or" || op === "xor" || op === "eq" || op === "ne";
 }
 
+/** The identity-pair fold's widths: a widen from one of these (to a 64-bit
+ * read-back) pairs with a narrow to one of these. Fixed sets — hoisted to
+ * the module so planFunc does not rebuild them per function. */
+const PAIR_WIDEN_FROM = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+const PAIR_NARROW_TO = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
 
 
+
+
+/**
+ * Shared empty entries for the plan-map lookups whose readers only test
+ * membership (`.some`): a miss used to allocate a fresh `[]` per lookup,
+ * and the fold walks run these lookups per scanned instruction. One frozen
+ * array per entry shape, never written, serves every miss.
+ */
+const NO_SKIP_GET: { producer?: IrInstr; local: number; second: boolean }[] = [];
+const NO_CONST_USE: { local: number; second: boolean; constInstr: Extract<IrInstr, { k: "const" }> }[] = [];
+
+/**
+ * The single-write locals' producer map and the per-list first-reader
+ * index serve the const-at-use scan (see planFunc). The index exists so a
+ * lookup never degrades to a per-candidate full-list scan on the
+ * wide-list shapes (a wide struct literal, a long straight-line body):
+ * with C candidates in a list of L instructions the index costs O(L)
+ * to build once and O(1) per lookup, while the scan is O(L) per lookup —
+ * O(C*L) overall. Below READER_INDEX_MIN_LIST instructions the scan is
+ * the cheaper structure (C*L at L<=24 is a few dozen steps, and no
+ * per-list Map is built), so the small lists — the overwhelming majority
+ * everywhere — allocate nothing.
+ */
+const READER_INDEX_MIN_LIST = 24;
 
 /**
  * Compute a function's plan. The read/write/constant scan feeds both halves:
@@ -685,24 +714,38 @@ export function planFunc(fn: IrFunc): FnPlan {
   }
 
   // Per-list reader index for the const-at-use scan: local -> the first
-  // instruction reading it, in list order (`instrReadsLocal`'s predicate,
+  // instruction reading it, in list order (`instrReadLocals`'s predicate,
   // enumerated by `instrReadLocals`). Without the index, answering "who reads
   // this temp" with a full-list `find` per candidate producer — O(producers
   // x instructions) on a function with many single-use constants (a wide
-  // struct literal, a long straight-line body, a big array literal); the
-  // shared pass answers every lookup. The scan runs before any list is
-  // rewritten (the plan's walks only annotate), so the index cannot go
+  // struct literal, a long straight-line body, a big array literal). The
+  // index is built on demand and only for the lists long enough to need it
+  // (READER_INDEX_MIN_LIST): a short list's scan answers the same lookups
+  // with no per-list Map at all. The scan runs before any list is
+  // rewritten (the plan's walks only annotate), so an index cannot go
   // stale inside this function.
   const readerIndexOf = new Map<IrInstr[], Map<number, IrInstr>>();
-  for (const instrs of lists) {
-    const index = new Map<number, IrInstr>();
-    for (const mid of instrs) {
-      for (const l of instrReadLocals(mid)) {
-        if (!index.has(l)) index.set(l, mid);
+  const firstReaderOf = (instrs: IrInstr[], local: number): IrInstr | undefined => {
+    if (instrs.length < READER_INDEX_MIN_LIST) {
+      for (const mid of instrs) {
+        for (const l of instrReadLocals(mid)) {
+          if (l === local) return mid;
+        }
       }
+      return undefined;
     }
-    readerIndexOf.set(instrs, index);
-  }
+    let index = readerIndexOf.get(instrs);
+    if (index === undefined) {
+      index = new Map<number, IrInstr>();
+      for (const mid of instrs) {
+        for (const l of instrReadLocals(mid)) {
+          if (!index.has(l)) index.set(l, mid);
+        }
+      }
+      readerIndexOf.set(instrs, index);
+    }
+    return index.get(local);
+  };
 
   // Element-access decisions. The heap-flag arguments are always fresh
   // constants from the lowerer, so the flag value reads off the const scan;
@@ -957,7 +1000,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       // The lookup answers the scan's old `find` exactly: a `const` reads no
       // operand, so the producer itself can never be the match, and the
       // index keeps the first reading instruction in list order.
-      const reader = readerIndexOf.get(instrs)!.get(dst);
+      const reader = firstReaderOf(instrs, dst);
       if (reader === undefined) continue;
       if (plan.skipInstr.has(reader) || plan.deferSet.has(reader)) continue;
       if (isSaturatedByteCast(reader)) continue;
@@ -1047,9 +1090,8 @@ export function planFunc(fn: IrFunc): FnPlan {
   // an earlier fold claimed — a const-at-use reader (the served bytes emit
   // at a position the fold removes), a deferred producer, a sign-fix
   // convert (its own pattern owns the shape) — and a source or destination
-  // without a wasm slot or with a heap flag.
-  const PAIR_WIDEN_FROM = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
-  const PAIR_NARROW_TO = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+  // without a wasm slot or with a heap flag. The width sets are the module
+  // constants above.
   for (const instrs of lists) {
     for (let i = 0; i + 1 < instrs.length; i++) {
       const c1 = instrs[i]!;
@@ -1280,8 +1322,8 @@ export function planFunc(fn: IrFunc): FnPlan {
               if (
                 srcProd !== undefined &&
                 (plan.deferSet.has(srcProd) || plan.skipInstr.has(srcProd)) &&
-                !(plan.skipGet.get(mid) ?? []).some((e) => e.local === mid.src) &&
-                !(plan.constUse.get(mid) ?? []).some((e) => e.local === mid.src)
+                !(plan.skipGet.get(mid) ?? NO_SKIP_GET).some((e) => e.local === mid.src) &&
+                !(plan.constUse.get(mid) ?? NO_CONST_USE).some((e) => e.local === mid.src)
               ) {
                 break;
               }
@@ -1737,8 +1779,8 @@ export function planFunc(fn: IrFunc): FnPlan {
       // This fold's own claim must be the operand's only suppressed read:
       // a const-at-use byte spill or a member-chain entry on the same
       // operand would push twice.
-      if ((plan.constUse.get(consumer) ?? []).some((e) => e.local === operand)) continue;
-      if ((plan.skipGet.get(consumer) ?? []).some((e) => e.local === operand)) continue;
+      if ((plan.constUse.get(consumer) ?? NO_CONST_USE).some((e) => e.local === operand)) continue;
+      if ((plan.skipGet.get(consumer) ?? NO_SKIP_GET).some((e) => e.local === operand)) continue;
       if (consumer.k === "storeLocal" && plan.skipStore.has(consumer)) continue;
       if (plan.skipInstr.has(consumer)) continue;
       const producer = instrs[i]!;
@@ -2010,7 +2052,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (feed === undefined) return false;
       const dst = producerDst(instr);
       if (dst === undefined) return false;
-      const reader = readerIndexOf.get(instrs)!.get(dst);
+      const reader = firstReaderOf(instrs, dst);
       if (reader === undefined || reader === instr) return false;
       if (reader === feed) return true;
       for (let k = idx + 1; k < to; k++) {
