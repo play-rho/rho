@@ -412,13 +412,18 @@ function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): Slo
 }
 
 function mergeStates(a: Map<number, SlotState>, b: Map<number, SlotState>): Map<number, SlotState> {
+  // The union walked directly, b's pass skipping what a's already wrote —
+  // the old shape spread both key sets into a fresh Set per merge, three
+  // throwaway allocations per branch join. Insertion order (a's keys first,
+  // then b's new ones) is unchanged, so the merged map iterates exactly as
+  // before.
   const merged = new Map<number, SlotState>();
-  const keys = new Set<number>([...a.keys(), ...b.keys()]);
-  for (const key of keys) {
-    const sa = a.get(key);
-    const sb = b.get(key);
-    if (sa === undefined && sb === undefined) continue;
-    merged.set(key, mergeSlotState(sa, sb));
+  for (const key of a.keys()) {
+    merged.set(key, mergeSlotState(a.get(key), b.get(key)));
+  }
+  for (const key of b.keys()) {
+    if (merged.has(key)) continue;
+    merged.set(key, mergeSlotState(undefined, b.get(key)));
   }
   return merged;
 }
@@ -2788,13 +2793,14 @@ export class RcVerifier {
           this.state.clear();
           for (const [k, v] of job.thenState) this.state.set(k, v);
         } else {
+          // The union walked directly (see mergeStates): no Set, no spreads.
           this.state.clear();
-          const keys = new Set<number>([...job.thenState.keys(), ...elseState.keys()]);
-          for (const key of keys) {
-            const a = job.thenState.get(key);
-            const b = elseState.get(key);
-            if (a === undefined && b === undefined) continue;
-            this.state.set(key, mergeSlotState(a, b));
+          for (const key of job.thenState.keys()) {
+            this.state.set(key, mergeSlotState(job.thenState.get(key), elseState.get(key)));
+          }
+          for (const key of elseState.keys()) {
+            if (this.state.has(key)) continue;
+            this.state.set(key, mergeSlotState(undefined, elseState.get(key)));
           }
         }
         return;
@@ -2815,14 +2821,15 @@ export class RcVerifier {
 
       case "whileBody": {
         if (!res.terminated) {
-          // Loop-carried: slot state after the loop is entry/exit union.
-          const keys = new Set<number>([...job.entryState.keys(), ...this.state.keys()]);
+          // Loop-carried: slot state after the loop is entry/exit union,
+          // walked directly (see mergeStates): no Set, no spreads.
           const merged = new Map<number, SlotState>();
-          for (const key of keys) {
-            const a = job.entryState.get(key);
-            const b = this.state.get(key);
-            if (a === undefined && b === undefined) continue;
-            merged.set(key, mergeSlotState(a, b));
+          for (const key of job.entryState.keys()) {
+            merged.set(key, mergeSlotState(job.entryState.get(key), this.state.get(key)));
+          }
+          for (const key of this.state.keys()) {
+            if (merged.has(key)) continue;
+            merged.set(key, mergeSlotState(undefined, this.state.get(key)));
           }
           this.state.clear();
           for (const [k, v] of merged) this.state.set(k, v);
@@ -2899,13 +2906,14 @@ export class RcVerifier {
           let acc = live[0]!.state;
           for (let m = 1; m < live.length; m++) {
             const b = live[m]!.state;
-            const keys = new Set<number>([...acc.keys(), ...b.keys()]);
+            // The union walked directly (see mergeStates): no Set, no spreads.
             const merged = new Map<number, SlotState>();
-            for (const key of keys) {
-              const a = acc.get(key);
-              const bb = b.get(key);
-              if (a === undefined && bb === undefined) continue;
-              merged.set(key, mergeSlotState(a, bb));
+            for (const key of acc.keys()) {
+              merged.set(key, mergeSlotState(acc.get(key), b.get(key)));
+            }
+            for (const key of b.keys()) {
+              if (merged.has(key)) continue;
+              merged.set(key, mergeSlotState(undefined, b.get(key)));
             }
             acc = merged;
           }
