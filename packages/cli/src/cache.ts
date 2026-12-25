@@ -1,13 +1,15 @@
 /**
  * The shared compile cache: `.rho-cache/` beside a project's `rho.toml`
  * (or beside a standalone `.rho` file), keyed on the compile's identity
- * inputs — the toolchain version and the compiler's ABI pair (the
- * compiled bytes' dialect), the root source's hash, the manifest's hash,
- * the host's mode and the resolved emit options (debug, features, define,
- * the memory shape — everything the emitter reads), and the std-removal
- * setting — with the whole import closure validated by content. Every
- * host that compiles a `.rho` file rides it: the CLI's build, the
- * register, and the vite/esbuild/webpack plugins.
+ * inputs — the local compiler build identity (a content hash over the
+ * compiler build's emitted `.js` tree, so a mid-iteration compiler rebuild
+ * can never answer from pre-change entries), the toolchain version and the
+ * compiler's ABI pair (the compiled bytes' dialect), the root source's
+ * hash, the manifest's hash, the host's mode and the resolved emit options
+ * (debug, features, define, the memory shape — everything the emitter
+ * reads), and the std-removal setting — with the whole import closure
+ * validated by content. Every host that compiles a `.rho` file rides it:
+ * the CLI's build, the register, and the vite/esbuild/webpack plugins.
  *
  * A cache entry stores the compiled wasm plus the compile's input list —
  * every module file the project loaded, in load order, each with its
@@ -58,6 +60,7 @@ import {
   type Stats,
 } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // The cache's bootstrap scalars ride the compiler's light constants entry:
 // keying a cache must never load the compile pipeline itself.
@@ -328,6 +331,9 @@ export interface RhoCachedCompileOptions {
  * exactly the compile arm's miss.
  */
 export function rhoCacheLookup(options: Omit<RhoCachedCompileOptions, "compile">): RhoCacheResult | null {
+  // The fail-closed law: a build the identity cannot attest serves no
+  // entry — the compile runs fresh, and nothing below is read.
+  if (compilerBuildIdentity() === undefined) return null;
   const key = cacheKey(options);
   const dir = rhoCacheDir(options.file, options.manifestPath, options.cacheDir);
   const hit = readHit(dir, key);
@@ -365,7 +371,11 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     return { ok: false };
   }
   rhoCacheStats.compiles++;
-  if (project.noStore === true) {
+  // The write's own gate: an unattestable compiler build records nothing
+  // (an entry keyed under a guessed identity would poison the directory
+  // for the build that can attest it), beside the noStore law below.
+  const attestable = compilerBuildIdentity() !== undefined;
+  if (project.noStore === true || !attestable) {
     return {
       ok: true,
       wasm: project.wasm,
@@ -411,11 +421,138 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
 }
 
 /**
- * The cache key for one compile: the key's own version, the toolchain
- * version and the compiler's ABI pair (an output-dialect change — the
- * section's grammar moved — must invalidate every entry even while the npm
- * version stands still), the root source's hash, the manifest's hash, the
- * mode string, the module identity path when the host passes one, the
+ * The local compiler build identity: a content hash over the emitted
+ * `.js` tree of the `@play-rho/compiler` build this process would load —
+ * every file under the package's `dist/src`, sorted by their
+ * slash-normalized relative paths, each file's path and bytes feeding one
+ * sha256. The key's other compiler inputs (the npm version, the ABI pair)
+ * stand still while a compiler source edit rebuilds the package in place —
+ * a development iteration that a version- or ABI-keyed cache would serve
+ * green from pre-change entries — so the identity rides the key and every
+ * rebuild of the compiler orphans the entries the previous build wrote.
+ *
+ * The inputs and the laws, at the site:
+ *
+ * - Content, not stat. A content hash answers the same identity across
+ *   rebuilds that emit identical bytes (an incremental `tsc -b` that
+ *   produces no changed output) and cannot be forged the way a
+ *   userland-settable mtime can; the dist tree is small enough that the
+ *   pass is milliseconds (198 files, ~7.5 MiB, single-digit ms warm —
+ *   beside the pipeline load the same invocation pays on a miss).
+ * - Emitted code only. The `.d.ts` and `.js.map` siblings ride nothing the
+ *   compile reads; the `.js` tree is what the compile executes.
+ * - Resolved, not imported. The package is located through
+ *   `import.meta.resolve` (the same resolution the compile's own import
+ *   takes) and hashed from disk — the light-bootstrap law holds: a cache
+ *   lookup must never load the compile pipeline, and this reads file
+ *   bytes only.
+ * - Lazy and held. The hash runs on the first cache open of the process —
+ *   never at import, so the light arms (`--version`, `--help`, the error
+ *   paths) never pay it — and the answer is held for the process's life:
+ *   one process loads one compiler build (a rebuild cannot hot-swap into
+ *   a running module graph), so re-hashing per lookup would only tax the
+ *   declaration pass's many compiles.
+ * - Fail-closed. A build the cache cannot attest — the resolution fails,
+ *   `dist/src` is missing, a file will not read — answers undefined, and
+ *   an unattested build serves nothing and records nothing: the lookups
+ *   miss and the writes skip. Serving entries keyed under a guessed or
+ *   absent identity would be the very false-green this input exists to
+ *   close.
+ */
+let heldBuildIdentity: string | undefined | null = null;
+
+/** The compiler package root of the module URL `import.meta.resolve`
+ * answered: the nearest enclosing directory whose package.json names the
+ * package — the exports map hides package.json, so the entry file's
+ * directory walk is the honest route. Undefined when the walk exits the
+ * tree without finding the root. */
+function compilerPackageRootOf(entryUrl: string): string | undefined {
+  let dir = path.dirname(fileURLToPath(entryUrl));
+  for (;;) {
+    try {
+      const manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { name?: unknown };
+      if (manifest.name === "@play-rho/compiler") return dir;
+    } catch {
+      // Not a package root (or unreadable): keep walking up.
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/** The held identity, computed on this process's first cache open.
+ * Undefined when the compiler build cannot be attested (see the block
+ * above). */
+export function compilerBuildIdentity(): string | undefined {
+  if (heldBuildIdentity !== null) return heldBuildIdentity ?? undefined;
+  let entry: string;
+  try {
+    entry = import.meta.resolve("@play-rho/compiler");
+  } catch {
+    heldBuildIdentity = undefined;
+    return undefined;
+  }
+  const root = compilerPackageRootOf(entry);
+  const distSrc = root === undefined ? undefined : path.join(root, "dist", "src");
+  if (distSrc === undefined || !statSync(distSrc, { throwIfNoEntry: false })) {
+    heldBuildIdentity = undefined;
+    return undefined;
+  }
+  const files: string[] = [];
+  const walk = (base: string): boolean => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(base, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const item of entries) {
+      const child = path.join(base, item.name);
+      if (item.isDirectory()) {
+        if (!walk(child)) return false;
+      } else if (item.isFile() && item.name.endsWith(".js")) {
+        files.push(child);
+      }
+    }
+    return true;
+  };
+  if (!walk(distSrc)) {
+    heldBuildIdentity = undefined;
+    return undefined;
+  }
+  files.sort((a, b) => {
+    const ra = path.relative(distSrc, a).split(path.sep).join("/");
+    const rb = path.relative(distSrc, b).split(path.sep).join("/");
+    return ra < rb ? -1 : ra > rb ? 1 : 0;
+  });
+  const hash = createHash("sha256");
+  for (const file of files) {
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(file);
+    } catch {
+      heldBuildIdentity = undefined;
+      return undefined;
+    }
+    hash.update(path.relative(distSrc, file).split(path.sep).join("/"));
+    hash.update(new Uint8Array([0]));
+    hash.update(bytes);
+  }
+  heldBuildIdentity = hash.digest("hex");
+  return heldBuildIdentity;
+}
+
+/**
+ * The cache key for one compile: the key's own version, the local compiler
+ * build identity (the emitted `.js` tree of the compiler build this process
+ * resolved — a mid-iteration compiler rebuild must never answer from
+ * pre-change entries; an unattestable build disables the cache entirely,
+ * the fail-closed law at `compilerBuildIdentity`), the toolchain version
+ * and the compiler's ABI pair (an output-dialect change — the section's
+ * grammar moved — must invalidate every entry even while the npm version
+ * stands still), the root source's hash, the manifest's hash, the mode
+ * string, the module identity path when the host passes one, the
  * optimization level, the resolved emit options and the std setting, hashed
  * over their stable JSON. The root file's own directory rides the key — two
  * same-named files in different directories resolving imports differently
@@ -436,12 +573,18 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * canonical fixes (the WIT speller passes an already-kebab core export
  * name through; the option adapter spells the canonical none=0/some=1
  * disc): the emitted adapter and world bytes changed under the standing
- * pair, so a pre-fix component build must not answer a fixed one.
+ * pair, so a pre-fix component build must not answer a fixed one. v7 rode
+ * the explicit-host cutover taking the std opt-out back out of the key
+ * (the `std` boolean left with the builtin-std injection it keyed). v8
+ * rides the compiler build identity joining the key: every pre-identity
+ * entry invalidates once, and with it every cache a compiler rebuild could
+ * have answered green.
  */
 function cacheKey(options: Omit<RhoCachedCompileOptions, "compile">): string {
   return sha256(
     stableStringify({
-      v: 7,
+      v: 8,
+      compiler: compilerBuildIdentity(),
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),
