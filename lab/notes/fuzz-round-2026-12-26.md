@@ -65,6 +65,21 @@ no throw — the error-recovery hole the mutation-skip env var once
 worked around stays closed, so `FUZZ_MUT_SKIP_V128` remains a
 second-leg convenience only.
 
+## The one red the final suite met (not the round's)
+
+The closing `pnpm test` met one red, present at the branch point and
+independent of this round: `packages/compiler/test/build-gates.test.ts`'s
+"a bitcast bridge to a family" case expects the method-voice E0213 for
+`raw.asF32x4()`, while master tip's own simdoff landing (the raw V128
+type spelling joining the gate) refuses the `raw: V128` annotation
+first, so the compile answers exactly one diagnostic — the type
+spelling's voice. Everything else in the fast suite runs green on this
+branch (the compiler leg without that file: 6,125 tests, 0 failures;
+every other package's fast leg: 0 failures). The owning typed-vector
+carries the cure already — the raw-receiver pin holding the law that
+can fire, with the shared tail reading both voices of the gate — so
+this branch leaves the file alone.
+
 ## Where things live
 
 - The cure: `tools/fuzz.mjs`, the routes family's `std`-mood shape
