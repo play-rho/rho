@@ -1019,3 +1019,84 @@ describe("--inline-max-bytes: the small module's self-contained glue", () => {
       }
     }));
 });
+
+/**
+ * The plain scaffold's full acceptance — the program scaffold's twin of the
+ * library scaffold's treatise (lib-scaffold.test.mjs): the fresh project is
+ * green out of the box under every command its own README names, run in the
+ * order the README spells them, and the sources stand formatter-clean,
+ * lint-clean and strict-build-clean with no hand edit. The README is pinned
+ * byte for byte, and the commands the test executes are extracted FROM that
+ * README — a doc edit that adds or renames a command changes the acceptance
+ * with it, so the emitted docs and the emitted project cannot drift.
+ */
+describe("the plain scaffold's full acceptance — the lib-scaffold twin", () => {
+  it("the fresh scaffold's README commands all run, and the sources stay green under fmt, lint and RHO_STRICT", () =>
+    inScratch((dir) => {
+      const init = rhoIn(dir, "init", "hello");
+      assert.equal(init.status, 0, init.stderr);
+      const project = join(dir, "hello");
+
+      // The README's contract, byte for byte: the command bullets are the
+      // acceptance below walks.
+      const readme = readFileSync(join(project, "README.md"), "utf8");
+      assert.equal(
+        readme,
+        [
+          "# hello",
+          "",
+          "A rho project: `rho.toml` configures it, `src/main.rho` is the entry, and",
+          "`src/main.test.rho` is a smoke test. Run the commands from this directory:",
+          "",
+          "- `rho run` — build and run the entry",
+          "- `rho test` — run every `*.test.rho` under the project",
+          "- `rho check` — type-check without emitting Wasm",
+          "- `rho fmt` — format the sources in place",
+          "- `rho build` — write `target/hello/hello.wasm`",
+          "- `rho package` — zip the project for distribution",
+          "",
+        ].join("\n"),
+      );
+
+      // The acceptance: every command the README names, executed from the
+      // fresh project in the README's own order.
+      const commands = [...readme.matchAll(/`(rho [^`]+)`/g)].map((m) => m[1]);
+      assert.deepEqual(commands, ["rho run", "rho test", "rho check", "rho fmt", "rho build", "rho package"]);
+      for (const command of commands) {
+        // The span spells `rho <sub>`; the CLI path is the invocation's own
+        // first operand, so the subcommand rides without the leading name.
+        const run = rhoIn(project, ...command.split(" ").slice(1));
+        assert.equal(run.status, 0, `\`${command}\` must run on the fresh scaffold:\n${run.stdout}${run.stderr}`);
+      }
+
+      // The speaking commands answer their exact green lines; stderr stays
+      // silent — the scaffold's first commands carry no diagnostic and no
+      // INFO chatter.
+      assert.equal(rhoIn(project, "run").stdout, "hello, world\n");
+      const test = rhoIn(project, "test");
+      assert.equal(test.status, 0, test.stdout + test.stderr);
+      assert.equal(test.stdout, "✔ smoke — the scaffold compiles and runs\n1 passed, 0 failed\n");
+      assert.equal(test.stderr, "");
+
+      // Formatter-clean (`rho fmt` ran above in write mode; the sources were
+      // already canonical) and lint-clean under the scaffold's own shape — a
+      // bare `rho lint` inside the project, the way its docs suggest.
+      assert.equal(rhoIn(project, "fmt", "--check").status, 0);
+      const lint = rhoIn(project, "lint");
+      assert.equal(lint.status, 0, lint.stdout + lint.stderr);
+      assert.equal(lint.stdout, "clean (2 files)\n");
+
+      // The strict harness keeps the scaffold's build clean too: the
+      // manifest's commented [build] block trips no warning.
+      const strict = spawnSync(process.execPath, [CLI, "build"], {
+        cwd: project,
+        encoding: "utf8",
+        env: { ...process.env, RHO_STRICT: "1" },
+      });
+      assert.equal(strict.status, 0, strict.stdout + strict.stderr);
+
+      // The artifacts the README promises: the built module and the zip.
+      assert.ok(readFileSync(join(project, "target", "hello", "hello.wasm")).length > 0, "the built module");
+      assert.ok(readFileSync(join(project, "target", "package", "hello-0.1.0.zip")).length > 0, "the package zip");
+    }));
+});

@@ -223,6 +223,67 @@ describe("rho doc: a single file", () => {
     });
   });
 
+  it("a module directory whose sibling does not parse refuses naming that file, nothing rendered", async () => {
+    await inScratch(async (dir) => {
+      // The walk parses every file it reads; one refusal is the whole
+      // command's refusal. The diagnostic names the offending file at its
+      // own position, stdout stays empty (no half page riding the exit), and
+      // the parse-clean siblings are not silently dropped either — the run
+      // is a refusal, not a partial document.
+      const moduleDir = join(dir, "mod");
+      mkdirSync(moduleDir);
+      writeFileSync(join(moduleDir, "mod.rho"), "/// The entry.\npub fn ok() -> i32 {\n  1\n}\n");
+      writeFileSync(join(moduleDir, "broken.rho"), "pub fn )( {\n");
+      writeFileSync(join(moduleDir, "sibling.rho"), "pub fn fine() -> i32 {\n  2\n}\n");
+      const run = rho("doc", moduleDir);
+      assert.equal(run.status, 1);
+      assert.equal(run.stdout, "", "no half page rides a refusal");
+      assert.match(run.stderr, /broken\.rho/);
+      assert.match(run.stderr, /error\[E0100\]/);
+      // And the clean tree of the same shape documents: the refusal is the
+      // broken file's, not the walk's.
+      rmSync(join(moduleDir, "broken.rho"));
+      const clean = rho("doc", moduleDir);
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.ok(clean.stdout.includes("pub fn fine() -> i32"), clean.stdout);
+    });
+  });
+
+  it("a package-like folder whose unit does not parse refuses the tree page the same way", async () => {
+    await inScratch(async (dir) => {
+      // No mod.rho, no manifest: the package-tree page. A file the walk
+      // cannot parse must refuse it — a summary that falls back to the
+      // module's own name (`- **broken** — broken`) with exit 0 was the
+      // half-truth the audit feared; the refusal names the file instead.
+      const folder = join(dir, "pkg");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "broken.rho"), "pub fn )( {\n");
+      writeFileSync(join(folder, "good.rho"), "pub fn fine() -> i32 {\n  2\n}\n");
+      const run = rho("doc", folder);
+      assert.equal(run.status, 1, "a half-rendered tree page with exit 0 would be the bug");
+      assert.equal(run.stdout, "");
+      assert.match(run.stderr, /broken\.rho/);
+      assert.match(run.stderr, /error\[E0100\]/);
+      // The clean twin answers the tree page, exit 0.
+      rmSync(join(folder, "broken.rho"));
+      const clean = rho("doc", folder);
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.equal(clean.stdout, "# pkg\n\n- **good** — good\n");
+    });
+  });
+
+  it("an empty directory is refused: neither a module, nor a package tree, nor a project", async () => {
+    await inScratch(async (dir) => {
+      const empty = join(dir, "void");
+      mkdirSync(empty);
+      const run = rho("doc", empty);
+      assert.equal(run.status, 2);
+      assert.equal(run.stdout, "");
+      assert.match(run.stderr, /no rho\.toml found in/);
+      assert.match(run.stderr, /rho init/);
+    });
+  });
+
   it("an internal overload set never appears; a pub overload is rejected first", async () => {
     await inScratch(async (dir) => {
       // An internal set is not the API: the doc lists the pub fn only, and

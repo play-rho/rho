@@ -346,3 +346,161 @@ describe("rho run: the built-in program environment", () => {
       assert.ok(!plainGlue.includes("ENV_FNS"), "a plain module's glue carries no env group");
     }));
 });
+
+/**
+ * The edge values of the pass-through: what the group answers when the
+ * host's snapshot sits at the boundaries the doc-comment law names — an
+ * empty value (a real value, `has` tells it from an absent name), text the
+ * OS boundary carried outside well-formed UTF-8 (the lossy answer, pinned
+ * byte-exactly), and raw malformed bytes a host table hands the group
+ * directly (the WHATWG decode law, the embedded NUL included).
+ */
+describe("rho run: the environment's edge values", () => {
+  it("an empty value is a real value: Some(\"\") with has=true, an absent name answers None with has=false", () =>
+    inScratch((dir) => {
+      // std/env's doc-comment law: "An empty value is a real value: `has`
+      // distinguishes it from an absent name." Pinned both ways on one
+      // program: the empty-valued name and the never-set neighbor.
+      writeFileSync(
+        join(dir, "empty.rho"),
+        [
+          'import "std/env";',
+          "",
+          "fn main() -> i32 {",
+          '  match env.env("RHO_ENV_TEST_EMPTY") {',
+          '    Some(v) => println("empty some len=${v.len()} has=${env.has("RHO_ENV_TEST_EMPTY")}"),',
+          '    None => println("empty none has=${env.has("RHO_ENV_TEST_EMPTY")}"),',
+          "  }",
+          '  match env.env("RHO_ENV_TEST_ABSENT") {',
+          '    Some(v) => println("absent some ${v}"),',
+          '    None => println("absent none has=${env.has("RHO_ENV_TEST_ABSENT")}"),',
+          "  }",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const empty = rhoEnv({ RHO_ENV_TEST_EMPTY: "" }, "run", join(dir, "empty.rho"));
+      assert.equal(empty.status, 0, empty.stderr);
+      assert.deepEqual(empty.stdout.split("\n"), ["empty some len=0 has=true", "absent none has=false", ""]);
+      // Without the variable the same program answers None for it: the empty
+      // pin above is the value's, not the name's.
+      const absent = rho("run", join(dir, "empty.rho"));
+      assert.equal(absent.status, 0, absent.stderr);
+      assert.deepEqual(absent.stdout.split("\n"), ["empty none has=false", "absent none has=false", ""]);
+    }));
+
+  it("text the OS carried outside well-formed UTF-8 answers the lossy decode, byte-exactly", () =>
+    inScratch((dir) => {
+      // The host boundary hands the CLI a value and an argv entry whose
+      // bytes are not well-formed UTF-8 (spelled here as a lone surrogate,
+      // which the OS carries as its WTF-8 spelling). The group's encoder
+      // answers the one-character replacement, and the program reads it
+      // back: pinned byte for byte on the raw stdout, `string.len()`'s
+      // UTF-8 byte counts included.
+      writeFileSync(
+        join(dir, "raw.rho"),
+        [
+          'import "std/env";',
+          "",
+          "fn main() -> i32 {",
+          '  match env.env("RHO_ENV_TEST_RAW") {',
+          '    Some(v) => println("val len=${v.len()} val=${v}"),',
+          '    None => println("val none"),',
+          "  }",
+          "  let all = env.args();",
+          "  if all.len() > 1 {",
+          '    println("arg1 len=${all[1].len()} arg1=${all[1]}");',
+          "  }",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const proc = spawnSync(process.execPath, [CLI, "run", join(dir, "raw.rho"), "\uD800x"], {
+        encoding: "buffer",
+        env: { ...process.env, RHO_ENV_TEST_RAW: "a\uDC80b" },
+      });
+      assert.equal(proc.status, 0, proc.stderr.toString("utf8"));
+      assert.deepEqual(
+        proc.stdout,
+        Buffer.from("val len=5 val=a\uFFFDb\narg1 len=4 arg1=\uFFFDx\n", "utf8"),
+        "each malformed subpart becomes exactly one U+FFFD, the surrounding bytes untouched",
+      );
+    }));
+
+  it("raw malformed bytes through a host table decode by the WHATWG law, the embedded NUL riding", () =>
+    inScratch((dir) => {
+      // A host table hands the group bytes directly — the length-then-bytes
+      // surface, no text layer in between. The decode law is the WHATWG
+      // lossy one, the same answer `string.fromBytesLossy` and every
+      // browser's text layer give: one U+FFFD per maximal malformed
+      // subpart. The pinned cases: a truncated sequence (its prefix is one
+      // subpart), a surrogate spelling ED A0 80 and an overlong E0 80 80
+      // (the lead is the subpart; each misranged or orphaned continuation
+      // byte follows as its own), and an embedded NUL — a real value the
+      // strict decode accepts, riding stdout byte for byte.
+      writeFileSync(
+        join(dir, "bytes.rho"),
+        [
+          'import "std/env";',
+          "",
+          "fn main() -> i32 {",
+          '  match env.env("TRUNC") {',
+          '    Some(v) => println("trunc len=${v.len()} val=${v}"),',
+          '    None => println("trunc none"),',
+          "  }",
+          '  match env.env("SURROGATE") {',
+          '    Some(v) => println("surrogate len=${v.len()} val=${v}"),',
+          '    None => println("surrogate none"),',
+          "  }",
+          '  match env.env("OVERLONG") {',
+          '    Some(v) => println("overlong len=${v.len()} val=${v}"),',
+          '    None => println("overlong none"),',
+          "  }",
+          '  match env.env("NUL") {',
+          '    Some(v) => println("nul len=${v.len()} val=${v}"),',
+          '    None => println("nul none"),',
+          "  }",
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "shim.mjs"),
+        [
+          "// Fixed snapshots served as raw bytes: the names above.",
+          "const vals = {",
+          "  TRUNC: [0x61, 0xe2, 0x82],",
+          "  SURROGATE: [0xed, 0xa0, 0x80],",
+          "  OVERLONG: [0xe0, 0x80, 0x80],",
+          "  NUL: [0x61, 0x00, 0x62],",
+          "};",
+          "const names = Object.keys(vals);",
+          "export function envPairCount() { return names.length; }",
+          "export function envKeyLen(i) { return i >= 0 && i < names.length ? names[i].length : -1; }",
+          "export function envKeyByte(i, j) { return i >= 0 && i < names.length && j >= 0 && j < names[i].length ? names[i].charCodeAt(j) : -1; }",
+          "export function envValLen(i) { return i >= 0 && i < names.length ? vals[names[i]].length : -1; }",
+          "export function envValByte(i, j) { return i >= 0 && i < names.length && j >= 0 && j < vals[names[i]].length ? vals[names[i]][j] : -1; }",
+        ].join("\n"),
+      );
+      const proc = spawnSync(
+        process.execPath,
+        [CLI, "run", join(dir, "bytes.rho"), "--extern", `rho_env=${join(dir, "shim.mjs")}`],
+        { encoding: "buffer" },
+      );
+      assert.equal(proc.status, 0, proc.stderr.toString("utf8"));
+      assert.deepEqual(
+        proc.stdout,
+        Buffer.from(
+          [
+            "trunc len=4 val=a\uFFFD",
+            "surrogate len=9 val=\uFFFD\uFFFD\uFFFD",
+            "overlong len=9 val=\uFFFD\uFFFD\uFFFD",
+            "nul len=3 val=a\u0000b",
+            "",
+          ].join("\n"),
+          "utf8",
+        ),
+        "the WHATWG decode law byte for byte, the NUL riding stdout",
+      );
+    }));
+});
