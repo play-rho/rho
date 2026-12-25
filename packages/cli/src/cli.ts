@@ -6006,6 +6006,20 @@ async function runCommand(): Promise<void> {
         markdown = renderApiMarkdown(module);
       } else if (inputIsDir2 && !dirIsProject && modulesUnder(input).length > 0) {
         const mods = modulesUnder(input);
+        // The tree page's gate is the same clean parse the module page and
+        // the capability list apply: every unit the walk read must parse,
+        // and a refusal names the file at its own position — never a half
+        // page whose bullet falls back to the module's name for the summary
+        // a real parse would have given.
+        for (const mod of mods) {
+          for (const file of mod.files) {
+            const parsed = generateApiDoc(file.source, { name: mod.name });
+            if (parsed.diagnostics.length > 0) {
+              printDiagnostics(file.source, parsed.diagnostics, displayPath(file.path));
+              process.exit(1);
+            }
+          }
+        }
         markdown = renderModuleTreeMarkdown(
           basename(input),
           mods.map((mod) => ({

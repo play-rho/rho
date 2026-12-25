@@ -15,7 +15,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -513,6 +513,55 @@ describe("rho fmt --format json — the JSON document's schema", { skip: loadSki
       const result = rhoIn(dir, "fmt", "--format", "sarif", ".");
       assert.equal(result.status, 2, result.stdout + result.stderr);
       assert.match(result.stderr, /error: unknown format 'sarif' for 'rho fmt' \(accepted: human, json\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("rho run: the two streams under one destination", { skip: loadSkip }, () => {
+  it("println and eprintln alternating keep the program's order when both fds land in one pipe", () => {
+    // Every suite above pins the two streams apart; this one merges them.
+    // The run's fd_write iovec door hands each call's bytes to the CLI's
+    // writeRaw, which writes descriptor 1 or 2 synchronously — so when
+    // both descriptors share one open file description (the shape `2>&1`
+    // builds, a pipe or a file), the file's byte order is the order the
+    // module issued its calls in. A run that buffered one side would
+    // regroup the lines; the byte-exact pin below refuses any regrouping.
+    const dir = mkdtempSync(join(tmpdir(), "rho-pipe-"));
+    try {
+      // A single file outside any manifest: stderr carries the program's
+      // own lines and nothing else, so the merge is exactly the emission.
+      writeFileSync(
+        join(dir, "alt.rho"),
+        [
+          "fn main() -> i32 {",
+          '  println("out-1");',
+          '  eprintln("err-1");',
+          '  println("out-2");',
+          '  eprintln("err-2");',
+          '  println("out-3");',
+          '  eprintln("err-3");',
+          "  0",
+          "}",
+        ].join("\n"),
+      );
+      const merged = join(dir, "merged.txt");
+      const fd = openSync(merged, "w");
+      let proc;
+      try {
+        proc = spawnSync(process.execPath, [CLI, "run", join(dir, "alt.rho")], {
+          stdio: ["ignore", fd, fd],
+        });
+      } finally {
+        closeSync(fd);
+      }
+      assert.equal(proc.status, 0, `the run failed: ${proc.stderr?.toString("utf8")}`);
+      assert.equal(
+        readFileSync(merged, "utf8"),
+        ["out-1", "err-1", "out-2", "err-2", "out-3", "err-3", ""].join("\n"),
+        "the merged stream must read in the program's own println/eprintln order",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

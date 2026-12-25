@@ -19,8 +19,9 @@ import { testsDir, driverLines } from "./std-test-shared.mjs";
  * name, the malformed-byte entry the text law decodes lossily, and a
  * 300-pair bulk tail for the large-environ law. The BAD entry carries the
  * raw bytes C3 28 E0 80 80 F0 9F 8C 8D: what the WHATWG lossy decode turns
- * into U+FFFD `(` U+FFFD U+FFFD 🌍 — one replacement per maximal malformed
- * subpart, exactly the browser text layer's answer.
+ * into U+FFFD `(` U+FFFD U+FFFD U+FFFD 🌍 — one replacement per maximal
+ * malformed subpart (C3, E0, then each lone 80 its own), exactly the
+ * browser text layer's answer and `string.fromBytesLossy`'s.
  */
 function envSnapshotGroup() {
   const enc = new TextEncoder();
@@ -88,8 +89,8 @@ describe("std/env", () => {
       "order=HOME=/Users/zoë EMPTY=<> DUP/DUP",
       "bulk first=bulk-000 last=bulk-299",
       // law4: the text law — one U+FFFD per maximal malformed subpart
-      // (C3 |, E0 80, lone 80), the well-formed 🌍 untouched; 14 bytes.
-      "lossy=\uFFFD(\uFFFD\uFFFD🌍 len=14",
+      // (C3 |, E0, lone 80, lone 80), the well-formed 🌍 untouched; 17 bytes.
+      "lossy=\uFFFD(\uFFFD\uFFFD\uFFFD🌍 len=17",
       // law5: the deep lookup in the large environment.
       "deep=v299",
       "",
