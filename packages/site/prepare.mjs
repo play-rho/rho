@@ -4539,10 +4539,17 @@ const playgroundProjects = [];
         "utf8",
       );
     }
-    // The root scope's path dependencies: dependency name → the root the
+    // The root scope's PATH dependencies: dependency name → the root the
     // manifest gave it; that root's .rho files answer `name/…` imports.
+    // A registry dependency (the `package` form — the standard library, a
+    // @rho-libs library) rides the embedded std-sources record instead:
+    // the page's resolver answers every declared-unit import from that
+    // chunk, so inlining the dependency's whole tree here would ship the
+    // same bytes twice and blow the payload budget (the multihost sample's
+    // declared std measured 1.3 MB of that alone).
     const rootScope = loadDependencyScopes(manifest)[0];
     for (const dep of rootScope?.dependencies ?? []) {
+      if (dep.kind !== "path") continue;
       const depRoot = resolve(dep.root);
       if (!existsSync(depRoot))
         throw new Error(
