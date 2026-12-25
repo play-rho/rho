@@ -261,7 +261,9 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
     let c = cs[i];
     if c == '$' {
       if i + 1 >= cs.len() {
-        return Err(failErr("dangling '$' in replacement (write $$ for a literal dollar)", i));
+        return Result.Err(
+          failErr("dangling '$' in replacement (write $$ for a literal dollar)", i),
+        );
       }
       let c2 = cs[i + 1];
       if c2 == '$' {
@@ -281,7 +283,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           if v > nG {
             let msg = "unknown group reference $${v}";
-            return Err(failErr(msg, i));
+            return Result.Err(failErr(msg, i));
           }
           // The group's span read straight from the match's caps: an
           // unset group (negative start, or end behind start) expands
@@ -293,7 +295,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           i = j;
         } else {
-          return Err(failErr("unknown group reference", i));
+          return Result.Err(failErr("unknown group reference", i));
         }
       }
     } else {
@@ -301,7 +303,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
       i += 1;
     }
   }
-  Ok(out)
+  Result.Ok(out)
 }
 
 import "text";

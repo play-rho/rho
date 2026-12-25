@@ -674,16 +674,16 @@ impl VideoFrame {
       let uPacked = Bytes.new(self.planeBytes(1), 0);
       let vPacked = Bytes.new(self.planeBytes(2), 0);
       match self.copyTo(yPacked, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+        Result.Err(_) => return out,
+        Result.Ok(_) => {},
       }
       match self.copyTo(uPacked, 1) {
-        Err(_) => return out,
-        Ok(_) => {},
+        Result.Err(_) => return out,
+        Result.Ok(_) => {},
       }
       match self.copyTo(vPacked, 2) {
-        Err(_) => return out,
-        Ok(_) => {},
+        Result.Err(_) => return out,
+        Result.Ok(_) => {},
       }
       let mut row = 0;
       while row < self.height {
@@ -709,8 +709,8 @@ impl VideoFrame {
     } else {
       let packed = Bytes.new(self.planeBytes(0), 0);
       match self.copyTo(packed, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+        Result.Err(_) => return out,
+        Result.Ok(_) => {},
       }
       let mut row = 0;
       while row < self.height {
@@ -741,19 +741,19 @@ impl VideoFrame {
   /// plane the format does not carry is `BadRequest`.
   pub fn copyTo(self, view: Bytes, plane: i32) -> Result[i32, CodecErr] {
     if self.planeBytes(plane) == 0 {
-      return Err(CodecErr.BadRequest);
+      return Result.Err(CodecErr.BadRequest);
     }
     let needed = self.planeBytes(plane);
     if view.len() < needed {
-      return Err(CodecErr.ShortBytes(needed, view.len()));
+      return Result.Err(CodecErr.ShortBytes(needed, view.len()));
     }
     let n = webcodecsFrameCopyHost(self.h, view, view.len(), plane);
     if n >= 0 {
-      Ok(n)
+      Result.Ok(n)
     } else if n == 0 - 4 {
-      Err(CodecErr.ShortBytes(needed, view.len()))
+      Result.Err(CodecErr.ShortBytes(needed, view.len()))
     } else {
-      Err(fail(0 - n))
+      Result.Err(fail(0 - n))
     }
   }
 
@@ -764,12 +764,12 @@ impl VideoFrame {
   /// timing, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if self.pool != 0 {
-      return Err(CodecErr.Dead);
+      return Result.Err(CodecErr.Dead);
     }
     if webcodecsFrameCloseHost(self.h) == 0 {
-      Ok(())
+      Result.Ok(())
     } else {
-      Err(CodecErr.Dead)
+      Result.Err(CodecErr.Dead)
     }
   }
 
@@ -901,30 +901,30 @@ fn fail(code: i32) -> CodecErr {
 /// numbers, named.
 pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
   if l.width <= 0 || l.height <= 0 {
-    return Err(CodecErr.BadRequest);
+    return Result.Err(CodecErr.BadRequest);
   }
   if isI420(l.format) {
     let w2 = chromaW(l.width);
     if l.strideY < l.width {
-      return Err(CodecErr.ShortBytes(l.width, l.strideY));
+      return Result.Err(CodecErr.ShortBytes(l.width, l.strideY));
     }
     if l.strideU < w2 {
-      return Err(CodecErr.ShortBytes(w2, l.strideU));
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideU));
     }
     if l.strideV < w2 {
-      return Err(CodecErr.ShortBytes(w2, l.strideV));
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideV));
     }
   } else {
     if l.strideU != 0 || l.strideV != 0 {
-      return Err(CodecErr.BadRequest);
+      return Result.Err(CodecErr.BadRequest);
     }
     if l.strideY < l.width * 4 {
-      return Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
+      return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
   let needed = l.bytes();
   if data.len() < needed {
-    return Err(CodecErr.ShortBytes(needed, data.len()));
+    return Result.Err(CodecErr.ShortBytes(needed, data.len()));
   }
   makeFrameAt(data, l, 0i64)
 }
@@ -947,30 +947,30 @@ pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
 /// - the frame, or the positioned refusal
 pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFrame, CodecErr] {
   if l.width <= 0 || l.height <= 0 {
-    return Err(CodecErr.BadRequest);
+    return Result.Err(CodecErr.BadRequest);
   }
   if isI420(l.format) {
     let w2 = chromaW(l.width);
     if l.strideY < l.width {
-      return Err(CodecErr.ShortBytes(l.width, l.strideY));
+      return Result.Err(CodecErr.ShortBytes(l.width, l.strideY));
     }
     if l.strideU < w2 {
-      return Err(CodecErr.ShortBytes(w2, l.strideU));
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideU));
     }
     if l.strideV < w2 {
-      return Err(CodecErr.ShortBytes(w2, l.strideV));
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideV));
     }
   } else {
     if l.strideU != 0 || l.strideV != 0 {
-      return Err(CodecErr.BadRequest);
+      return Result.Err(CodecErr.BadRequest);
     }
     if l.strideY < l.width * 4 {
-      return Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
+      return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
     }
   }
   let needed = l.bytes();
   if data.len() < needed {
-    return Err(CodecErr.ShortBytes(needed, data.len()));
+    return Result.Err(CodecErr.ShortBytes(needed, data.len()));
   }
   let h = webcodecsFrameCreateHost(
     data,
@@ -983,7 +983,7 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
     timestampUs,
   );
   if h > 0 {
-    Ok(
+    Result.Ok(
       VideoFrame {
         h: h,
         width: l.width,
@@ -997,9 +997,9 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
       },
     )
   } else if h == 0 - 4 {
-    Err(CodecErr.ShortBytes(needed, data.len()))
+    Result.Err(CodecErr.ShortBytes(needed, data.len()))
   } else {
-    Err(fail(0 - h))
+    Result.Err(fail(0 - h))
   }
 }
 
@@ -1040,7 +1040,7 @@ impl Pool {
   pub fn acquire(self) -> Result[VideoFrame, CodecErr] {
     let h = webcodecsPoolAcquireHost(self.h);
     if h > 0 {
-      Ok(
+      Result.Ok(
         VideoFrame {
           h: h,
           width: self.width,
@@ -1054,7 +1054,7 @@ impl Pool {
         },
       )
     } else {
-      Err(fail(0 - h))
+      Result.Err(fail(0 - h))
     }
   }
 
@@ -1064,9 +1064,9 @@ impl Pool {
   /// refuses with `Dead`.
   pub fn release(self, f: VideoFrame) -> Result[i32, CodecErr] {
     if webcodecsPoolReleaseHost(self.h, f.h) == 0 {
-      Ok(self.outstanding())
+      Result.Ok(self.outstanding())
     } else {
-      Err(CodecErr.Dead)
+      Result.Err(CodecErr.Dead)
     }
   }
 
@@ -1083,13 +1083,13 @@ impl Pool {
   /// close is about the discipline, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if webcodecsPoolCloseHost(self.h) == 0 {
-      Ok(())
+      Result.Ok(())
     } else {
       let n = self.outstanding();
       if n > 0 {
-        Err(CodecErr.InUse(n))
+        Result.Err(CodecErr.InUse(n))
       } else {
-        Err(CodecErr.Dead)
+        Result.Err(CodecErr.Dead)
       }
     }
   }
@@ -1160,13 +1160,13 @@ fn packedStride(width: i32, f: PixelFormat, plane: i32) -> i32 {
 /// acquire, one release, the count back to zero, the close answers.
 pub fn newPool(width: i32, height: i32, f: PixelFormat) -> Result[Pool, CodecErr] {
   if width <= 0 || height <= 0 {
-    return Err(CodecErr.BadRequest);
+    return Result.Err(CodecErr.BadRequest);
   }
   let h = webcodecsPoolCreateHost(width, height, formatCode(f));
   if h > 0 {
-    Ok(Pool { h: h, width: width, height: height, format: f })
+    Result.Ok(Pool { h: h, width: width, height: height, format: f })
   } else {
-    Err(fail(0 - h))
+    Result.Err(fail(0 - h))
   }
 }
 
@@ -1248,7 +1248,7 @@ impl Encoder {
   /// The answer is the chunk's index in the transcript.
   pub fn encode(mut self, f: VideoFrame, opts: EncodeOpts) -> Result[i32, CodecErr] {
     if f.width != self.width || f.height != self.height {
-      return Err(CodecErr.CanvasMismatch(f.width, f.height));
+      return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
     }
     let keyBit = if opts.keyFrame { 1 } else { 0 };
     let r = webcodecsEncoderEncodeHost(self.h, f.h, keyBit);
@@ -1256,19 +1256,19 @@ impl Encoder {
       let pos = self.total;
       let code = 0 - r;
       if code == 6 {
-        return Err(CodecErr.KeyMismatch(pos));
+        return Result.Err(CodecErr.KeyMismatch(pos));
       }
       if code == 7 {
-        return Err(CodecErr.TranscriptEnd(pos));
+        return Result.Err(CodecErr.TranscriptEnd(pos));
       }
       if code == 5 {
-        return Err(CodecErr.CanvasMismatch(f.width, f.height));
+        return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
       }
-      return Err(fail(code));
+      return Result.Err(fail(code));
     }
     self.pendingKeys.push(opts.keyFrame);
     self.total += 1;
-    Ok(r)
+    Result.Ok(r)
   }
 
   /// Flush: the chunks encoded since the last flush freeze into the
@@ -1279,29 +1279,29 @@ impl Encoder {
   pub fn flush(mut self) -> Result[Array[Chunk], CodecErr] {
     let count = webcodecsEncoderFlushHost(self.h);
     if count < 0 {
-      return Err(fail(0 - count));
+      return Result.Err(fail(0 - count));
     }
     let mut out: Array[Chunk] = Array.new();
     let mut i = 0;
     while i < count {
       let len = webcodecsEncoderChunkLenHost(self.h, i);
       if len < 0 {
-        return Err(fail(0 - len));
+        return Result.Err(fail(0 - len));
       }
       let data = Bytes.new(len, 0);
       let n = webcodecsEncoderChunkCopyHost(self.h, i, data, len);
       if n < 0 {
-        return Err(fail(0 - n));
+        return Result.Err(fail(0 - n));
       }
       let ts = webcodecsEncoderChunkTimeHost(self.h, i);
       if ts < 0i64 {
-        return Err(CodecErr.Dead);
+        return Result.Err(CodecErr.Dead);
       }
       out.push(Chunk { data: data, key: self.pendingKeys[i], ts: ts });
       i += 1;
     }
     self.pendingKeys = Array.new();
-    Ok(out)
+    Result.Ok(out)
   }
 
   /// Close the encoder now: the host encoder releases, the name frees
@@ -1310,9 +1310,9 @@ impl Encoder {
   /// timing, not the necessity.
   pub fn close(mut self) -> Result[unit, CodecErr] {
     if webcodecsEncoderCloseHost(self.h) == 0 {
-      Ok(())
+      Result.Ok(())
     } else {
-      Err(CodecErr.Dead)
+      Result.Err(CodecErr.Dead)
     }
   }
 
@@ -1404,15 +1404,15 @@ impl Encoder {
 /// empty recorded farm's answer.
 pub fn newEncoder(name: string, width: i32, height: i32) -> Result[Encoder, CodecErr] {
   if width <= 0 || height <= 0 {
-    return Err(CodecErr.BadRequest);
+    return Result.Err(CodecErr.BadRequest);
   }
   let h = webcodecsEncoderCreateHost(name, width, height);
   if h > 0 {
-    Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
+    Result.Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
   } else if h == 0 - 5 {
-    Err(CodecErr.CanvasMismatch(width, height))
+    Result.Err(CodecErr.CanvasMismatch(width, height))
   } else {
-    Err(fail(0 - h))
+    Result.Err(fail(0 - h))
   }
 }
 
@@ -1652,15 +1652,15 @@ impl Pipeline {
     let wantKey = self.steps % self.keyEvery == 0;
     let next = process(f.copyAll(), f.layoutOf());
     let pf = match makeFrameAt(next, f.layoutOf(), f.timestampUs()) {
-      Err(e) => return Err(e),
-      Ok(frame) => frame,
+      Result.Err(e) => return Result.Err(e),
+      Result.Ok(frame) => frame,
     };
     let r = self.enc.encode(pf, encodeOpts(wantKey));
     match r {
-      Err(e) => Err(e),
-      Ok(idx) => {
+      Result.Err(e) => Result.Err(e),
+      Result.Ok(idx) => {
         self.steps += 1;
-        Ok(idx)
+        Result.Ok(idx)
       },
     }
   }

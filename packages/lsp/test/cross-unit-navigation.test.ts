@@ -469,25 +469,63 @@ describe("workspace symbols over dependency units", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym-"));
     declareStdDependency(dir);
     try {
-      // No file imports std/json: json's pub surface is still findable.
+      // No file imports std/json: json's pub surface is still findable. The
+      // free-fn half first: `obj` constructs a Json, a top-level pub fn in
+      // the unit's mod.rho.
+      const main = ["fn main() -> i32 {", "  0", "}", ""].join("\n");
+      writeFileSync(join(dir, "main.rho"), main);
+      const mainUri = pathToFileURL(join(dir, "main.rho")).href;
+      const h = createHarness();
+      h.open(mainUri, main);
+      const symbols = h.request("workspace/symbol", { query: "obj" }) as WorkspaceSymbolInfo[];
+      const obj = symbols.find((s) => s.name === "obj");
+      assert.ok(obj !== undefined, JSON.stringify(symbols.map((s) => s.name)));
+      assert.equal(obj.containerName, "json", "the unit stem is the container");
+      assert.equal(obj.location.uri, pathToFileURL(join(STD_UNITS_ROOT, "json", "mod.rho")).href);
+      // The range sits on the name in the unit's own file.
+      const source = readFileSync(join(STD_UNITS_ROOT, "json", "mod.rho"), "utf8");
+      const offset = source.indexOf("pub fn obj") + "pub fn ".length;
+      const before = source.slice(0, offset).split("\n");
+      assert.deepEqual(obj.location.range.start, {
+        line: before.length - 1,
+        character: before[before.length - 1]!.length,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a dependency unit's pub impl methods in a unit no open file imports", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym4-"));
+    declareStdDependency(dir);
+    try {
+      // The method half of the surface: json's getters and serializers live
+      // in `impl Json` blocks across the unit's files, and a unit no file
+      // imports still offers them — a method is what an imported Json
+      // answers through the dot, so it is the unit's pub surface too. The
+      // container stays the unit stem; the location is the method's own
+      // file and position (json's access impl lives in access.rho).
       const main = ["fn main() -> i32 {", "  0", "}", ""].join("\n");
       writeFileSync(join(dir, "main.rho"), main);
       const mainUri = pathToFileURL(join(dir, "main.rho")).href;
       const h = createHarness();
       h.open(mainUri, main);
       const symbols = h.request("workspace/symbol", { query: "arrLen" }) as WorkspaceSymbolInfo[];
-      const arrLen = symbols.find((s) => s.name === "arrLen");
-      assert.ok(arrLen !== undefined, JSON.stringify(symbols.map((s) => s.name)));
-      assert.equal(arrLen.containerName, "json", "the unit stem is the container");
-      assert.equal(arrLen.location.uri, pathToFileURL(join(STD_UNITS_ROOT, "json", "mod.rho")).href);
-      // The range sits on the name in the unit's own file.
-      const source = readFileSync(join(STD_UNITS_ROOT, "json", "mod.rho"), "utf8");
+      const arrLen = symbols.find((s) => s.name === "arrLen" && s.containerName === "json");
+      assert.ok(arrLen !== undefined, JSON.stringify(symbols.map((s) => `${s.name}:${s.containerName}`)));
+      assert.equal(arrLen.kind, 6 /* Method */, "an impl method is a method, not a free fn");
+      assert.equal(arrLen.location.uri, pathToFileURL(join(STD_UNITS_ROOT, "json", "access.rho")).href);
+      const source = readFileSync(join(STD_UNITS_ROOT, "json", "access.rho"), "utf8");
       const offset = source.indexOf("pub fn arrLen") + "pub fn ".length;
       const before = source.slice(0, offset).split("\n");
       assert.deepEqual(arrLen.location.range.start, {
         line: before.length - 1,
         character: before[before.length - 1]!.length,
       });
+      // Every impl method carries its own unit's stem: std/toml's access
+      // impl has an arrLen of its own, and the two never blur.
+      const tomlArrLen = symbols.find((s) => s.name === "arrLen" && s.containerName === "toml");
+      assert.ok(tomlArrLen !== undefined, "another unit's same-named method surfaces under its own stem");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

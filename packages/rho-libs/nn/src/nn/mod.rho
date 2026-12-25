@@ -222,45 +222,45 @@ impl Matrix {
 // The Err twins the ops below return; each names its variant at the call
 // site (shape / empty / bad kernel) and the shape it travels in.
 fn shapeM(msg: string) -> Result[Matrix, NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 fn shapeF(msg: string) -> Result[f32, NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 fn shapeA(msg: string) -> Result[Array[f32], NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 fn emptyF(msg: string) -> Result[f32, NnErr] {
-  Err(NnErr.Empty(msg))
+  Result.Err(NnErr.Empty(msg))
 }
 
 fn emptyI(msg: string) -> Result[i32, NnErr] {
-  Err(NnErr.Empty(msg))
+  Result.Err(NnErr.Empty(msg))
 }
 
 fn kernelM(msg: string) -> Result[Matrix, NnErr] {
-  Err(NnErr.BadKernel(msg))
+  Result.Err(NnErr.BadKernel(msg))
 }
 
 fn paramsP(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
-  Err(NnErr.BadParams(msg))
+  Result.Err(NnErr.BadParams(msg))
 }
 
 // The Shape twins of the backward/optimizer calls, one per tuple shape
 // they travel in (same law as the scalar twins above).
 fn shapeDW(msg: string) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 fn shapeDD(msg: string) -> Result[(Matrix, Matrix), NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 fn shapePM(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
-  Err(NnErr.ShapeMismatch(msg))
+  Result.Err(NnErr.ShapeMismatch(msg))
 }
 
 // The shared constructor validation, answered before anything is built:
@@ -269,12 +269,12 @@ fn shapePM(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
 // same guard graphics/image's decoder applies to PNG dimensions).
 fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
   if rows <= 0 || cols <= 0 {
-    return Err(NnErr.Empty("rows and cols must be positive"));
+    return Result.Err(NnErr.Empty("rows and cols must be positive"));
   }
   if rows as i64 * cols as i64 > 2147483647i64 {
-    return Err(NnErr.ShapeMismatch("matrix size overflows the index range"));
+    return Result.Err(NnErr.ShapeMismatch("matrix size overflows the index range"));
   }
-  Ok(())
+  Result.Ok(())
 }
 
 // A fresh zero-filled matrix over dimensions already validated by
@@ -299,14 +299,14 @@ pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] 
   if data.len() != rows * cols as i64 {
     return shapeM("data length does not fill the shape");
   }
-  Ok(Matrix { rows: rows, cols: cols, data: data })
+  Result.Ok(Matrix { rows: rows, cols: cols, data: data })
 }
 
 /// A fresh rows x cols matrix of zeros. Non-positive or oversized
 /// dimensions are an `NnErr`.
 pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
   checkDims(rows, cols)?;
-  Ok(built(rows, cols))
+  Result.Ok(built(rows, cols))
 }
 
 // ------------------------------------------------------------- train --
@@ -353,7 +353,7 @@ pub fn xavierInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, ran
     out.data[i] = ((draw.1 * 2.0 - 1.0) * limit) as f32;
     i += 1;
   }
-  Ok((out, cur))
+  Result.Ok((out, cur))
 }
 
 /// He (Kaiming) normal initialization: rows*cols weights drawn from a
@@ -381,7 +381,7 @@ pub fn heInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.
     out.data[i] = (radius * math.cos(twoPi * d2.1) * sigma) as f32;
     i += 1;
   }
-  Ok((out, cur))
+  Result.Ok((out, cur))
 }
 
 import "std/math";

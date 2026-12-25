@@ -170,7 +170,7 @@ pub fn levelParse(s: string) -> Option[Level] {
   if folded == "error" {
     return someLevel(Level.Error);
   }
-  let none: Option[Level] = None;
+  let none: Option[Level] = Option.None;
   none
 }
 
@@ -194,7 +194,7 @@ fn foldAscii(s: string) -> string {
 // The Some spelling target-typed positions refuse to infer from a bare
 // variant (the std/style note): one annotated local per construction site.
 fn someLevel(l: Level) -> Option[Level] {
-  let some: Option[Level] = Some(l);
+  let some: Option[Level] = Option.Some(l);
   some
 }
 

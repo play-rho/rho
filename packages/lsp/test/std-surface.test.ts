@@ -266,9 +266,14 @@ describe("module-surface completions for builtin std units", () => {
 
       const labels = items.map((item) => item.label);
       assert.ok(labels.includes("parse"), `the parser surfaces: ${labels.join(", ")}`);
-      assert.ok(labels.includes("serialize"), "the serializer surfaces");
-      assert.ok(labels.includes("equal"), "the equality surfaces");
-      assert.ok(!labels.includes("fail"), "a non-pub fn is not the unit's surface");
+      assert.ok(labels.includes("obj"), "the constructor surfaces");
+      // The method-sugar migration moved serialize/equal (and the getters)
+      // into `impl Json` blocks: a method needs a receiver, so the module
+      // qualifier legitimately offers the free surface only — the methods
+      // answer on a Json value's dot, not on `json.`.
+      assert.ok(!labels.includes("serialize"), "the serializer is a Json method, not a qualified fn");
+      assert.ok(!labels.includes("equal"), "the equality is a Json method, not a qualified fn");
+      assert.ok(!labels.includes("writeJson"), "a non-pub fn is not the unit's surface");
       const parse = items.find((item) => item.label === "parse")!;
       assert.equal(parse.kind, 3 /* Function */);
       assert.match(

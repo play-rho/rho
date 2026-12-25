@@ -318,11 +318,11 @@ pub struct Y4mFrame {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
-  Err(Y4mErr { msg, pos })
+  Result.Err(Y4mErr { msg, pos })
 }
 
 fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
-  Err(Y4mErr { msg, pos: 0 })
+  Result.Err(Y4mErr { msg, pos: 0 })
 }
 
 // The ASCII byte value at i, or -1 past the end.
@@ -543,7 +543,7 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
     pos += step;
     count += 1;
   }
-  Ok(
+  Result.Ok(
     Y4m {
       width: w,
       height: h,
@@ -597,7 +597,7 @@ pub fn meanLuma(plane: Array[byte]) -> f64 {
 // ------------------------------------------------------------- writer --
 
 fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
-  Err(Y4mErr { msg, pos: 0 })
+  Result.Err(Y4mErr { msg, pos: 0 })
 }
 
 // The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m

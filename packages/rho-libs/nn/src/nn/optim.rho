@@ -162,7 +162,7 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     out.data[i] = param.data[i] - lr * grad.data[i];
     i += 1;
   }
-  Ok(out)
+  Result.Ok(out)
 }
 
 // The baseline arm of the `sgdStep` pair: under a build whose features
@@ -222,7 +222,7 @@ fn sgdMomentumStepImpl(
     nextP.data[i] = param.data[i] - lr * v;
     i += 1;
   }
-  Ok((nextP, nextV))
+  Result.Ok((nextP, nextV))
 }
 
 // The baseline arm of the `sgdMomentumStep` pair: under a build whose
