@@ -139,7 +139,7 @@ gatedDescribe("std/webcodecs", () => {
     assert.deepEqual(stdout.text.split("\n"), [
       "rgba 64x48 copied 12288 b0 0 b4 4 lastrow 235 padgone 5",
       "i420 8x8 p0 64 p1 16 p2 16 y6 12 u1 201 v1 101 stride0 8 stride1 4",
-      // The bgra stated-layout law (the stdedge8 round): the rgba law
+      // The bgra stated-layout law: the rgba law
       // with the packed byte order the only difference — byte 0 blue,
       // byte 2 red — and layoutBytes' needed counts (bgra needs what
       // rgba needs, a slack stride counts every row but the last, the

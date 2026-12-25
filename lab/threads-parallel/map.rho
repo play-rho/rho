@@ -8,7 +8,7 @@
 // the harness (run.mjs), never asserted here.
 //
 // The const functions below are the probe's parameter law:
-// lab/threads2/run.mjs rewrites exactly these three-line shapes per
+// lab/threads-parallel/run.mjs rewrites exactly these three-line shapes per
 // measured variant (the fir.rho size-function convention).
 
 fn samples() -> i32 {
