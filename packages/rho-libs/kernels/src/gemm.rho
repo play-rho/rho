@@ -1,0 +1,305 @@
+/// gemm — dense matrix multiply over flat row-major arrays, written in
+/// rho.
+///
+/// THE LAYOUT. A matrix is its flat array plus three dimensions: `m`
+/// rows, `k` (or `n`) columns, element `(r, c)` at `data[r * cols + c]` —
+/// the row-major layout every other rho matrix surface spells (the shape
+/// the storage walks contiguously, so a kernel's inner loop reads memory
+/// in order). `a` is `m x k`, `b` is `k x n`, the product is `m x n`;
+/// the inner dimension is named once and must agree on both sides.
+///
+/// THE ORDER. The loops walk i-k-j: for each output row i, for each inner
+/// index k ascending, for each output column j — output cell `(i, j)`
+/// accumulates `a[i,k] * b[k,j]` over k ascending, one IEEE multiply and
+/// one IEEE add per term, in the exact scalar order. The answer is one
+/// fixed bit pattern for one input triple under every build, engine and
+/// vectorizer; the loops are plain scalar code and the vectorizer owns
+/// any widening (today's narrow shape leaves them scalar — the order,
+/// not the speed, is the contract).
+///
+/// THE SHAPE LAWS. Every dimension must be zero or positive
+/// (`NegativeDim` names an offender); zero is legal and answers the exact
+/// empty product — `k == 0` writes the zero matrix (each cell is the sum
+/// over no terms), `m == 0` or `n == 0` write nothing. Each buffer must
+/// have room for its shape (`BufferTooSmall(need, have)` naming the
+/// length the shape needs and the buffer's own); an output longer than
+/// `m * n` keeps its extra cells.
+///
+/// THE ALIASING LAW — read before writing into a view you hold elsewhere.
+/// The one-dimensional kernels may alias freely because each output cell
+/// is computed from same-index reads before its own write. gemm cannot:
+/// cell `(i, j)`'s accumulation runs while other cells of the same row
+/// are still being read from `a`, so `out` must be a THIRD array — not
+/// `a`, not `b`, not an alias of either (rho has no identity test, so
+/// this is a documented caller obligation, not a runtime branch; the
+/// allocating `matmul` is the safe default and never has the question).
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/gemm";
+///
+/// fn main() -> i32 {
+///   let a: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+///   let b: Array[f64] = [5.0, 6.0, 7.0, 8.0];
+///   match gemm.matmul(a, b, 2, 2, 2) {
+///     Ok(c) => println("${c[0]} ${c[1]} ${c[2]} ${c[3]}"),
+///     Err(_) => println("shape law refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `19 22 43 50` — the 2x2 times 2x2 product, row-major.
+
+import "vector";
+
+/// The gemm core: `a` (m x k) times `b` (k x n) into `out` (m x n), all
+/// row-major. Each output cell accumulates over k ascending, one IEEE
+/// multiply and one IEEE add per term; `k == 0` writes the zero matrix
+/// (the exact empty-sum answer). Allocates nothing.
+///
+/// # Params
+///
+/// - out: the output array; needs room for `m * n` cells, whose first
+///   `m * n` cells the call overwrites (extras keep their values). Must
+///   be a third array — not `a` or `b` or an alias of either (the module
+///   header's aliasing law).
+/// - a: the left matrix, `m` rows of `k` cells, read only
+/// - b: the right matrix, `k` rows of `n` cells, read only
+/// - m: the product's row count (a's row count); zero or positive
+/// - k: the inner dimension (a's columns, b's rows); zero or positive
+/// - n: the product's column count (b's columns); zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`,
+///   `Err(vector.KerErr.NegativeDim(d))` for a negative dimension,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when a buffer lacks
+///   its shape's room (the check names the first short buffer: `a`, then
+///   `b`, then `out`) — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn matmulInto(
+  mut out: Array[f64],
+  a: Array[f64],
+  b: Array[f64],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> Result[unit, vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if a.len() < m * k {
+    return Err(vector.KerErr.BufferTooSmall(m * k, a.len()));
+  }
+  if b.len() < k * n {
+    return Err(vector.KerErr.BufferTooSmall(k * n, b.len()));
+  }
+  if out.len() < m * n {
+    return Err(vector.KerErr.BufferTooSmall(m * n, out.len()));
+  }
+  // The overwrite law's zero-fill: the product's cells are written, not
+  // accumulated, so out's first m * n cells answer the product exactly
+  // whatever they held (and k == 0's empty sums are this fill already).
+  let total = m * n;
+  let mut t = 0;
+  while t < total {
+    out[t] = 0.0;
+    t += 1;
+  }
+  if k == 0 {
+    return Ok(());
+  }
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * n;
+    let mut p = 0;
+    while p < k {
+      let v = a[aBase + p];
+      let bBase = p * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh `m x n` product of `a` (m x k) and `b` (k x n), row-major —
+/// the cells matmulInto writes, in a new array.
+///
+/// # Params
+///
+/// - a: the left matrix, `m` rows of `k` cells, read only
+/// - b: the right matrix, `k` rows of `n` cells, read only
+/// - m: the product's row count (a's row count); zero or positive
+/// - k: the inner dimension (a's columns, b's rows); zero or positive
+/// - n: the product's column count (b's columns); zero or positive
+///
+/// # Returns
+///
+/// - `Ok(new Array[f64])` of exactly `m * n` cells, or the `matmulInto`
+///   refusals (`NegativeDim`, `BufferTooSmall`)
+///
+/// # Panics
+///
+/// - never
+pub fn matmul(
+  a: Array[f64],
+  b: Array[f64],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> Result[Array[f64], vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  let mut out: Array[f64] = Array.new(m * n, 0.0);
+  match matmulInto(out, a, b, m, k, n) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}
+
+/// The f32 twin of matmulInto: the same shapes, the same i-k-j walk, the
+/// same k-ascending accumulation per output cell — evaluated in f32. See
+/// the f64 function and the module header for the laws both spell.
+///
+/// # Params
+///
+/// - out: the output array; needs room for `m * n` cells, whose first
+///   `m * n` cells the call overwrites (extras keep their values). Must
+///   be a third array — not `a` or `b` or an alias of either.
+/// - a: the left matrix, `m` rows of `k` cells, read only
+/// - b: the right matrix, `k` rows of `n` cells, read only
+/// - m: the product's row count; zero or positive
+/// - k: the inner dimension; zero or positive
+/// - n: the product's column count; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `matmulInto` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn matmulIntoF32(
+  mut out: Array[f32],
+  a: Array[f32],
+  b: Array[f32],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> Result[unit, vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if a.len() < m * k {
+    return Err(vector.KerErr.BufferTooSmall(m * k, a.len()));
+  }
+  if b.len() < k * n {
+    return Err(vector.KerErr.BufferTooSmall(k * n, b.len()));
+  }
+  if out.len() < m * n {
+    return Err(vector.KerErr.BufferTooSmall(m * n, out.len()));
+  }
+  // The overwrite law's zero-fill: the product's cells are written, not
+  // accumulated, so out's first m * n cells answer the product exactly
+  // whatever they held (and k == 0's empty sums are this fill already).
+  let total = m * n;
+  let mut t = 0;
+  while t < total {
+    out[t] = 0.0;
+    t += 1;
+  }
+  if k == 0 {
+    return Ok(());
+  }
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * n;
+    let mut p = 0;
+    while p < k {
+      let v = a[aBase + p];
+      let bBase = p * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
+  Ok(())
+}
+
+/// The f32 twin of matmul: a fresh `m x n` row-major product of `a` (m x
+/// k) and `b` (k x n).
+///
+/// # Params
+///
+/// - a: the left matrix, `m` rows of `k` cells, read only
+/// - b: the right matrix, `k` rows of `n` cells, read only
+/// - m: the product's row count; zero or positive
+/// - k: the inner dimension; zero or positive
+/// - n: the product's column count; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of exactly `m * n` cells, or the `matmulInto`
+///   refusals
+///
+/// # Panics
+///
+/// - never
+pub fn matmulF32(
+  a: Array[f32],
+  b: Array[f32],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> Result[Array[f32], vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  let mut out: Array[f32] = Array.new(m * n, 0.0);
+  match matmulIntoF32(out, a, b, m, k, n) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
+  }
+}

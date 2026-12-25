@@ -41,11 +41,11 @@ Every entry is one of three classes, and the class decides what a red means:
 | `typecheck` | gate | `pnpm typecheck` | Every package's `tsconfig` accepts its own sources (`tsc --noEmit`), the website's included. |
 | `probes` | gate | `node tools/claimcheck.mjs` | One probe per language claim, compiled and run through the real pipeline with the leak check; the tally must read `RED=0` with `GREEN` > 0 (the runner reads the tally, since the probe script itself always exits 0). |
 | `metadata` | gate | `node --test tools/versions.test.mjs` | The release-metadata law: every package declares the compiler's `VERSION`, MIT `LICENSE` copies match the root, `files` whitelists are exact, internal ranges use the `workspace:^` protocol, non-publishable packages stay private. |
-| `sync-check` | gate | `node tools/sync-check.mjs` | The materialization law, strict: every tracked rho source package (`@play-rho/std` and the eleven `@rho-libs/*`) answers `rho sync --check` green — the `package.json` beside `rho.toml` still carries the manifest's publication projection on the fields the projection owns (identity: name, version, description, license; `files`; `dependencies`). The authored npm-surface fields the workspace maintains in the same files (scripts, engines, keywords, repository, exports and anything else the projection does not own) are outside the drift contract — rho.toml is the authored authority, the materialized copy is a generated cache. |
+| `sync-check` | gate | `node tools/sync-check.mjs` | The materialization law, strict: every tracked rho source package (`@play-rho/std` and the twelve `@rho-libs/*`) answers `rho sync --check` green — the `package.json` beside `rho.toml` still carries the manifest's publication projection on the fields the projection owns (identity: name, version, description, license; `files`; `dependencies`). The authored npm-surface fields the workspace maintains in the same files (scripts, engines, keywords, repository, exports and anything else the projection does not own) are outside the drift contract — rho.toml is the authored authority, the materialized copy is a generated cache. |
 | `security-policy` | gate | `node --test tools/security-policy.test.mjs` | `SECURITY.md` exists beside the changelog and states the private reporting channel (the repository's own GitHub flow, public reporting refused), the supported-versions law (pre-0.1.0: `master` only), the response windows and the coordinated-disclosure law — and this checklist's row names the file. |
 | `bench-programs` | gate | `node lab/bench-run.mjs` | Every program in `lab/kernels/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho` and `examples/projects/*` project, every README `rho` block, the demo tree's pins, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome), the Electron desktop-demo smoke (`pnpm test:electron`, which skips cleanly without an Electron binary) and the compile-scaling soak pins (`pnpm test:soak`). |
-| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the twenty-three public packages (`@play-rho/compiler`, `runtime`, `cli`, `std`, the eleven `@rho-libs/*` source libraries, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — the rho source packages ship their authored `rho.toml` and `src/` tree beside them, and the CLI tarball carries no library trees — and a tarball install into a bare prefix serves a declared `@play-rho/std` dependency (an undeclared std import refuses naming the declaration and install steps). `rho pack` stages every rho source package's publication from its `rho.toml` alone: the manifest, the generated `package.json` projection (identity, actual npm dependencies, no `.rho` exports), the sources, the README and the license. |
+| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the twenty-four public packages (`@play-rho/compiler`, `runtime`, `cli`, `std`, the twelve `@rho-libs/*` source libraries, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — the rho source packages ship their authored `rho.toml` and `src/` tree beside them, and the CLI tarball carries no library trees — and a tarball install into a bare prefix serves a declared `@play-rho/std` dependency (an undeclared std import refuses naming the declaration and install steps). `rho pack` stages every rho source package's publication from its `rho.toml` alone: the manifest, the generated `package.json` projection (identity, actual npm dependencies, no `.rho` exports), the sources, the README and the license. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `isolated-consumer` | gate | `node --test tools/isolated-consumer.test.mjs` | The truly isolated consumer proof: a packed rho library installs into a consumer created under the OS temp dir — never under the repository, so Node's upward resolution walk cannot reach any workspace `node_modules` — with an empty `NODE_PATH`, a fresh npm cache and offline installs. The tarball alone installs, typechecks strict, runs under Node with pinned values, bundles with esbuild and runs the bundle (the standalone default's glue imports nothing outside its own tarball — the gate's self-containment probe reads the installed package's imports, so a shape that regresses skips those legs by name); the shared variant (the `--shared` package with the packed `@play-rho/runtime` tarball installed alongside) runs the same story through the declared runtime. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
@@ -149,12 +149,12 @@ header is the per-release checklist):
    whole set against the tag and stops on any mismatch; the set is
    `tools/versions.test.mjs`'s `PACKAGES`, and the workflow's verify list
    equals it — pinned by `tools/release-workflow.test.mjs`).
-3. Tag and push; the Release workflow publishes the twenty-three public npm
+3. Tag and push; the Release workflow publishes the twenty-four public npm
    packages with `pnpm publish` (which substitutes the `workspace:^` ranges —
    plain `npm pack` does not, so release tarballs are always pnpm-built;
    that is the law `tools/publish.test.mjs` pins). Its publish and pack
    lists equal `tools/public-packages.mjs`'s public list — the same
-   twenty-three packages `tools/publish.test.mjs` packs and audits — and that
+   twenty-four packages `tools/publish.test.mjs` packs and audits — and that
    equality is pinned by `tools/release-workflow.test.mjs`. The workflow also packages
    the VS Code extension as a `.vsix` and attaches the artifacts to the
    GitHub Release.
@@ -255,7 +255,7 @@ lockstep with the package catalogs.
    version-locked manifest and the compiler's `VERSION` — read from
    `packages/compiler/src/version.ts`, the single source of truth — against
    the tag, and stops on any mismatch. The verify list equals
-   `tools/versions.test.mjs`'s `PACKAGES` (the twenty-three public packages
+   `tools/versions.test.mjs`'s `PACKAGES` (the twenty-four public packages
    plus `core`, `vscode`, `site` and `realhw` — the manifests that ride the
    one-version law without riding the registry).
 2. The workflow derives a dist-tag from the version: a prerelease version
@@ -263,10 +263,10 @@ lockstep with the package catalogs.
    `latest`. That is an implementation choice in the workflow today, not a
    committed policy; nothing is on npm yet.
 3. **Twenty-three packages are wired to publish** (`@play-rho/compiler`,
-   `runtime`, `cli`, `std`, the eleven `@rho-libs/*` source libraries,
+   `runtime`, `cli`, `std`, the twelve `@rho-libs/*` source libraries,
    `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`,
    `webpack-plugin`, `prettier-plugin-rho`) — exactly
-   `tools/public-packages.mjs`'s `PUBLIC` list, the same twenty-three
+   `tools/public-packages.mjs`'s `PUBLIC` list, the same twenty-four
    `tools/publish.test.mjs` packs and audits; the
    workflow's publish list, its pack list and that catalog are asserted
    equal by `tools/release-workflow.test.mjs`. The private packages

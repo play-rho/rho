@@ -57,6 +57,7 @@ export const LIBRARIES = [
   { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: [] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: [] },
+  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "gemm"], depends: [] },
 ];
 
 /**

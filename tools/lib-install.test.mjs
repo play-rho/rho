@@ -2,14 +2,14 @@
  * The library install leg: every @rho-libs/* tarball installs into an
  * isolated consumer and runs. The publish gate packs and file-audits the
  * source packages; this is the leg that proves the install end serves the
- * imports — the acceptance law is "@play-rho/std and all 11 libraries
+ * imports — the acceptance law is "@play-rho/std and all 12 libraries
  * install from tarballs in isolated consumers", and std's own leg rides the
  * publish gate's CLI test (its smoke program imports std/json), so the
- * eleven libraries get theirs here.
+ * twelve libraries get theirs here.
  *
  * The mechanics are the publish gate's isolated-prefix install: the
  * toolchain tarballs (compiler, runtime, resolver, cli) plus every source
- * package (std and the eleven libraries) pack into a scratch dir and install
+ * package (std and the twelve libraries) pack into a scratch dir and install
  * into a fresh prefix with npm — no repo, no checkout, no NODE_PATH. Each
  * library then gets a tiny consumer project whose rho.toml declares exactly
  * that library's route (`[dependencies] collections = { package =
@@ -203,6 +203,25 @@ const PROGRAMS = {
       "",
     ].join("\n"),
     stdout: "1\n",
+  },
+  // kernels: the axpy core over a 4-cell triple — out[3] is 2*4 + 8 = 16.
+  kernels: {
+    module: "kernels/vector",
+    program: [
+      'import "kernels/vector";',
+      "",
+      "fn main() {",
+      "  let x: Array[f64] = [1.0, 2.0, 3.0, 4.0];",
+      "  let y: Array[f64] = [5.0, 6.0, 7.0, 8.0];",
+      "  let mut z: Array[f64] = Array.new(4, 0.0);",
+      "  match vector.axpyInto(z, 2.0, x, y) {",
+      '    Ok(_) => println("${z[3] as i32}"),',
+      '    Err(_) => println("err"),',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+    stdout: "16\n",
   },
   // web: the settings factory carries the baud through.
   web: {
