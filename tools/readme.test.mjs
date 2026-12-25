@@ -53,7 +53,7 @@ function readmeResolve(path, importingFile) {
   return path.startsWith(STD_DIR) ? resolveCandidate(path, importingFile) : null;
 }
 
-async function run(code, host) {
+async function run(code) {
   const project = compileProject(code, {
     resolve: readmeResolve,
     scopes: [{ dir: join(REPO_ROOT, "tools"), dependencies: repoDependencyTable() }],
@@ -67,14 +67,9 @@ async function run(code, host) {
       .join("\n")}\n---\n${code}`,
   );
   const stdout = { text: "" };
-  const instance = await instantiateRho(
-    compiled.wasm.slice(),
-    (chunk, fd) => {
-      if (fd === 1) stdout.text += chunk;
-    },
-    undefined,
-    host,
-  );
+  const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+    if (fd === 1) stdout.text += chunk;
+  });
   const returned = instance.exports.main ? instance.exports.main() : undefined;
   return {
     value: instance.exports.main
@@ -89,14 +84,20 @@ async function run(code, host) {
 
 /**
  * The results the README's prose states for its runnable blocks, pinned
- * against the real runs ("fib(10) answers 55", "main answers 385", the
- * printed multiplication table, …). Each entry keys a block by a
- * distinctive line of its source and carries the documented main() value
- * and, where the prose names printed lines, the exact stdout. A block the
- * table matches by nothing fails the coverage check below, so a new
- * runnable block must state — and here pin — its result.
+ * against the real runs ("fib(10) answers 55", the printed average, …).
+ * Each entry keys a block by a distinctive line of its source and carries
+ * the documented main() value and, where the prose names printed lines, the
+ * exact stdout. A block the table matches by nothing fails the coverage
+ * check below, so a new runnable block must state — and here pin — its
+ * result.
  */
 const BLOCK_RESULTS = [
+  {
+    name: "the quick-start program",
+    marker: '"${feed.len()} readings, average ${t:.1} C"',
+    value: "()",
+    stdout: "3 readings, average 12.3 C\n",
+  },
   {
     name: "fib",
     marker: "fib(n - 1) + fib(n - 2)",
@@ -108,57 +109,6 @@ const BLOCK_RESULTS = [
     marker: 'return Err("division by zero");',
     value: "()",
     stdout: "84 / 2 = 42\npi is about 3.14\n",
-  },
-  {
-    name: "the JSON example, plain application errors",
-    marker: "let doc = json.parse(text.intoBytes())?;",
-    value: "0",
-    stdout: "sum 13\nbad json: unexpected character\n",
-  },
-  {
-    name: "the listener crossing",
-    marker: 'addEventListener("click", fn(code: i32) -> string {',
-    value: "()",
-    stdout: "the host fired 42\n",
-  },
-  {
-    name: "the worker export",
-    marker: "let total = crunch(1000);",
-    value: "()",
-    stdout: "crunch(1000) = 499500\n",
-  },
-];
-
-/**
- * The boundary blocks instantiate against the host their externs name, the
- * same shape any real host supplies. The listener block's host fires the
- * handed-out callable on its own turns (the firings the block's prose pins)
- * and releases the registration, so the exit-time leak check reads zero;
- * the extern-class declarations bind the `rho.js_release` door the ABI's
- * drop walk fires (spec/abi.md) — the declarations import it whole. Keyed
- * by a distinctive line like BLOCK_RESULTS; a block whose externs no row
- * covers fails the instantiate loudly, as a host-less run should.
- */
-const BLOCK_HOSTS = [
-  {
-    name: "the listener host",
-    marker: 'addEventListener("click", fn(code: i32) -> string {',
-    host: {
-      typedImports: {
-        env: {
-          addEventListener: (_target, cb) => {
-            cb(4);
-            cb(38);
-            cb.release();
-          },
-        },
-      },
-    },
-  },
-  {
-    name: "the extern class's release door",
-    marker: 'extern "dom" class Window {',
-    host: { imports: { rho: { js_release: () => {} } } },
   },
 ];
 
@@ -178,9 +128,8 @@ describe("README", () => {
   for (const [index, block] of blocks.entries()) {
     if (block.language !== "rho") continue;
     const pin = BLOCK_RESULTS.find((entry) => block.code.includes(entry.marker));
-    const boundaryHost = BLOCK_HOSTS.find((entry) => block.code.includes(entry.marker));
     it(`rho block ${index + 1}${pin ? ` (${pin.name})` : ""}: compiles, runs cleanly and leaks nothing`, async () => {
-      const { value, liveObjects, stdout } = await run(block.code, boundaryHost?.host);
+      const { value, liveObjects, stdout } = await run(block.code);
       assert.equal(liveObjects, 0, "the program left heap objects alive");
       if (pin) {
         assert.equal(
@@ -225,9 +174,8 @@ describe("README", () => {
   });
 
   it("opens the language taste with the first playground example, word for word", () => {
-    // The front door's first block is the library scaffold's public module;
-    // the first block of "A taste of the language" is the playground's own
-    // opening example, verbatim.
+    // The front door's first tour block is the playground's own opening
+    // example, verbatim.
     const taste = markdown.slice(markdown.indexOf("## A taste of the language"));
     const first = fencedBlocks(taste).find((block) => block.language === "rho");
     const fibonacci = listExamples(fileURLToPath(new URL("../examples/", import.meta.url))).find(
@@ -236,17 +184,39 @@ describe("README", () => {
     assert.equal(first.code + "\n", fibonacci.program);
   });
 
-  it("opens the front door with the library session the quickstart itself runs", () => {
+  it("opens the front door with the install line and the single-file quick start", () => {
     // The install block tells the truth: the packages are not on a registry
-    // yet, so the command builds the CLI from this repository. The session
-    // that follows is the library one — scaffold, test, build, pack — the
-    // same commands the front door teaches.
-    assert.match(markdown, /pnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```\n\n.*?\n\n```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\n```/s);
+    // yet, so the command builds the CLI from this repository. The quick
+    // start is one file, one run command, its printed line in the prose.
+    assert.match(markdown, /```sh\npnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```/);
     assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — the front door must not recommend installing it");
-    // The consumer session the README prints is the one that runs: install
-    // the packed tarball in a fresh directory and call it.
+    assert.match(markdown, /```sh\nrho run temps\.rho\n# 3 readings, average 12\.3 C\n```/);
+  });
+
+  it("carries the library session from scaffold to TS consumer", () => {
+    // The session the front door teaches is the one that runs: scaffold,
+    // test, build, pack, install the tarball in a fresh directory, call it.
+    assert.match(markdown, /```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\n```/);
     assert.match(markdown, /```sh\nmkdir \.\.\/consumer && cd \.\.\/consumer\nnpm init -y\nnpm install \.\.\/sample\/dist\/sample-0\.1\.0\.tgz\n```/);
     assert.match(markdown, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);
+  });
+
+  it("shows the generated package.json projection the build writes", () => {
+    // The front door shows the manifest the consumer's npm reads; the fence
+    // must stay the shape `rho build --lib` really emits (identity from the
+    // project's rho.toml, one entry point through the glue, the artifact
+    // set as the files list, no toolchain marker).
+    const [projection] = blocks.filter(
+      (block) => block.language === "json" && block.code.includes('"sample.d.ts"'),
+    );
+    assert.ok(projection, "no generated package.json fence beside the library build");
+    const parsed = JSON.parse(projection.code);
+    assert.equal(parsed.name, "sample");
+    assert.equal(parsed.version, "0.1.0");
+    assert.deepEqual(parsed.exports["."], { types: "./sample.d.ts", default: "./sample.js" });
+    assert.deepEqual(parsed.files, ["sample.wasm", "sample.js", "sample.d.ts", "sample.abi.json"]);
+    assert.equal(parsed.sideEffects, false);
+    assert.equal(parsed.rho, undefined, "the generated manifest carries no toolchain marker");
   });
 
   it("shows a checkout session whose two commands are covered by the CLI tests", () => {
