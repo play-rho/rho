@@ -224,7 +224,7 @@ fn main() -> i32 {
     },
   };
 
-  let records = csv.recordCount(plan);
+  let records = plan.recordCount();
   let out = csv.writeJson(doc, plan);
   print(string.fromBytes(out).unwrapOr(""));
 
@@ -236,7 +236,7 @@ fn main() -> i32 {
   if rows.arrLen() == records - 1 {
     println("${records} records -> header + ${rows.arrLen()} rows");
   }
-  rows.arrLen() * 10 + csv.fieldCount(plan, 0)
+  rows.arrLen() * 10 + plan.fieldCount(0)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
