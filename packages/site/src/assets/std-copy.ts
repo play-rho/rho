@@ -27,7 +27,7 @@ export const STD_COPY: Copy = {
     "std.try.lede":
       'The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import "json";</code> on disk.',
     "std.try.json":
-      "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
+      "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number rules. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
       "A stable merge sort over a caller-supplied <code>less</code>, plus the ordered-array helpers: binary search bounds, dedup, reverse, fill, retain.",
     "std.try.text":
@@ -74,7 +74,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 transfer and gamut mapping, scene-referred float frames. The OKLab bridge exists; the encodings wait for a display that asks.",
     "std.deferred.tiles.t": "Parallel tiles",
     "std.deferred.tiles.d":
-      "Tiled image processing over the shared region — the deterministic split and chunk primitives landed with std/parallel; the unit waits for the image program that needs it.",
+      "Tiled image processing over the shared region — the deterministic split and chunk primitives ship with std/parallel; the unit waits for the image program that needs it.",
     "std.deferred.skinning.t": "Skinning",
     "std.deferred.skinning.d":
       "Matrix-palette vertex skinning beside the mesh generators. Waits for an animated character program; the GPU path is where it lands.",
@@ -86,10 +86,10 @@ export const STD_COPY: Copy = {
       "Dropout and discontinuity detection over the block stream. Waits for a capture/monitoring program.",
     "std.deferred.workers.t": "Worker pipelines with backpressure",
     "std.deferred.workers.d":
-      "Off-thread decode/process/encode with bounded queues — the bounded ring and the pool handshake landed with std/parallel; what waits is the codec host seam.",
+      "Off-thread decode/process/encode with bounded queues — the bounded ring and the pool handshake ship with std/parallel; what waits is the codec host seam.",
     "std.deferred.capture.t": "Camera and screen capture",
     "std.deferred.capture.d":
-      "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs is not landed; the recorded-transcript replay does not cover live devices.",
+      "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs has not shipped yet; the recorded-transcript replay does not cover live devices.",
     "std.deferred.avsync.t": "Audio alongside video",
     "std.deferred.avsync.d":
       "A muxing/demuxing seam over webcodecs' frames and chunks. Waits for a program that produces finished files rather than streams.",
@@ -190,7 +190,7 @@ export const STD_COPY: Copy = {
     "std.try.lede":
       '这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import "json";</code> 的方式也和磁盘上的 <code>rho</code> 一致。',
     "std.try.json":
-      "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
+      "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字规则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
       "稳定的归并排序，比较函数 <code>less</code> 由调用方提供；另有有序数组帮手：二分查找边界、去重、逆序、fill、retain。",
     "std.try.text":
@@ -236,7 +236,7 @@ export const STD_COPY: Copy = {
       "Display-P3/Rec-2020 传递函数与色域映射，场景参照的浮点帧。OKLab 桥已在；编码等一块开口要的屏幕。",
     "std.deferred.tiles.t": "并行分块",
     "std.deferred.tiles.d":
-      "共享区之上的分块图像处理——确定性切分与分块原语已随 std/parallel 落地；该单元等的是需要它的图像程序。",
+      "共享区之上的分块图像处理——确定性切分与分块原语已随 std/parallel 提供；该单元等的是需要它的图像程序。",
     "std.deferred.skinning.t": "蒙皮",
     "std.deferred.skinning.d":
       "矩阵调色板顶点蒙皮，与网格生成器并列。等一个动画角色程序；它落点在 GPU 通路。",
@@ -247,10 +247,10 @@ export const STD_COPY: Copy = {
     "std.deferred.glitch.d": "块流上的丢帧与不连续检测。等一个采集/监控程序。",
     "std.deferred.workers.t": "带背压的 worker 管线",
     "std.deferred.workers.d":
-      "离线程的解码/处理/编码，配有界队列——有界环与线程池握手已随 std/parallel 落地；等待的是编解码器宿主缝。",
+      "离线程的解码/处理/编码，配有界队列——有界环与线程池握手已随 std/parallel 提供；等待的是编解码器宿主缝。",
     "std.deferred.capture.t": "摄像头与屏幕捕获",
     "std.deferred.capture.d":
-      "经异步宿主缝的 getUserMedia/getDisplayMedia。它需要的实时设备宿主缝尚未落地；录制回放不覆盖实时设备。",
+      "经异步宿主缝的 getUserMedia/getDisplayMedia。它需要的实时设备宿主缝尚未提供；录制回放不覆盖实时设备。",
     "std.deferred.avsync.t": "音画同轨",
     "std.deferred.avsync.d":
       "架在 webcodecs 帧与块之上的复用/解复用缝。等一个产出成品文件而非流的程序。",

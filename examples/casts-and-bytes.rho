@@ -1,4 +1,4 @@
-// title: Casts and the byte law
+// title: Casts and the byte rules
 
 // byte is unsigned 8-bit: every arithmetic result is masked to the
 // low 8 bits, and >> shifts in zeros.

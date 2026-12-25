@@ -66,7 +66,7 @@ export const BENCH_COPY: Copy = {
     "lab.sources.lede":
       "The rho programs the tables above time, verbatim from the repository's <code>lab/kernels/</code> — the same sources the live section compiles in your browser, byte for byte. Every card opens the kernel in the playground, where it compiles and runs against the same checksum.",
     "lab.source.body":
-      "The full lab — the kernels in all three languages, the lane results, the measurement notes and the wall-measurement recipe — lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>. The landing page carries the same kernel table in short form.",
+      "The full lab — the kernels in all three languages, the per-track results, the measurement notes and the wall-measurement recipe — lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>. The landing page carries the same kernel table in short form.",
     "lab.engines.title": "Engines and the wasm feature surface",
     "lab.engines.lede":
       "What rho's compiled output requires of an engine, and what this record exercised. The full per-engine support matrix (docs/engine-matrix.md) stays honest: a leg it has not measured is reported unmeasured, never assumed.",
@@ -142,7 +142,7 @@ export const BENCH_COPY: Copy = {
     "live.prose.state":
       "There is no cross-run state and no dead-code room: every run allocates its own inputs and produces its own checksum, and the checksum is consumed — checked — after every run, so the JIT cannot classify the work as erasable. Each timed number is one full, honest pass of input generation, kernel, and checksum, exactly the timed unit the lab defines.",
     "live.prose.worker":
-      "All of it executes in a worker, never the page thread — the same law the playground's runs follow. Each implementation has a time budget (about two seconds of timed runs; a slower machine simply produces fewer runs, and the run count ships with the numbers), and the whole run has a hard deadline with a Cancel button that terminates the worker. A wedged kernel can cost its run, not the page.",
+      "All of it executes in a worker, never the page thread — the same rule the playground's runs follow. Each implementation has a time budget (about two seconds of timed runs; a slower machine simply produces fewer runs, and the run count ships with the numbers), and the whole run has a hard deadline with a Cancel button that terminates the worker. A wedged kernel can cost its run, not the page.",
     "live.prose.machine":
       "The capability line reports what this page actually detected: the browser, the CPU thread count, and the WebAssembly feature set — fixed-width SIMD through the compiler's own v128 validation probe, and bulk memory, which rho's compiled output requires, reported as detected. These live columns are your machine's; the lab table further below is the lab machine's, and the two are never blended. Absolute wall times do not travel between machines — the rho ÷ JS ratios are the reading that does, which is the one column where the live table quotes the lab.",
     "live.prose.simd":
@@ -200,7 +200,7 @@ export const BENCH_COPY: Copy = {
     "lab.sources.lede":
       "以上各表计时的 rho 程序，逐字取自仓库的 <code>lab/kernels/</code>——与实时环节在你的浏览器里编译的源码字节相同。每张卡片都会在演练场中打开该内核：同样的编译、同样的运行、同样的校验和。",
     "lab.source.body":
-      "完整的实验室——三种语言的内核、各优化线的结果、测量笔记与挂钟测量守则——都在仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。首页以简短形式载有同一张内核表。",
+      "完整的实验室——三种语言的内核、各条测量线的结果、测量笔记与挂钟测量守则——都在仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。首页以简短形式载有同一张内核表。",
     "lab.engines.title": "引擎与 wasm 特性面",
     "lab.engines.lede":
       "rho 编译产物对引擎的要求，以及本次记录实际测量过的引擎。完整的逐引擎支持矩阵（docs/engine-matrix.md）保持诚实：没有测量过的项如实报告为未测量，绝不假定为支持。",
@@ -275,7 +275,7 @@ export const BENCH_COPY: Copy = {
     "live.prose.state":
       "没有跨运行状态，也没有死代码的空间：每次运行分配自己的输入、产出自己的校验和，而校验和会被消费——核对——所以 JIT 无法把工作当作可删除代码。每个计时数字都是输入生成、内核、校验和的完整一遍，与实验室定义的计时单元完全一致。",
     "live.prose.worker":
-      "一切都在 worker 里执行，绝不在页面线程上——与演练场的运行遵循同一条法律。每个实现有时间预算（约两秒的计时运行；较慢的机器只是得到更少的运行次数，且次数随数字一起呈现），整个运行有硬性期限和取消按钮，随时终止 worker。卡死的内核只会赔上它那一次运行，而不是整个页面。",
+      "一切都在 worker 里执行，绝不在页面线程上——与演练场的运行遵循同一条规则。每个实现有时间预算（约两秒的计时运行；较慢的机器只是得到更少的运行次数，且次数随数字一起呈现），整个运行有硬性期限和取消按钮，随时终止 worker。卡死的内核只会赔上它那一次运行，而不是整个页面。",
     "live.prose.machine":
       "能力行报告的是本页真实探测到的内容：浏览器、CPU 线程数，以及 WebAssembly 特性集——定宽 SIMD 经编译器自己的 v128 校验探针检测；批量内存是 rho 编译产物所必需的，按实测报告。实时各列是你这台机器的；更下方的实验室表格是实验室机器的，两者绝不混算。绝对挂钟时间无法跨机器比较——能跨机器的是 rho ÷ JS 比值，这正是实时表格引用实验室的唯一一列。",
     "live.prose.simd":

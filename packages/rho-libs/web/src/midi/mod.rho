@@ -1,7 +1,7 @@
 /// midi — the host's MIDI devices: open the recorded device session,
 /// send messages to its output side, read its recorded answers off the
-/// input side, and speak the message law — the channel voice messages
-/// and the SysEx envelope, their byte spellings and their range laws —
+/// input side, and speak the message format — the channel voice messages
+/// and the SysEx envelope, their byte spellings and their range checks —
 /// that the Standard MIDI File (web/midi/smf) rides.
 ///
 /// THE EXTERN SURFACE. Seven functions under the `rho_midi` namespace,

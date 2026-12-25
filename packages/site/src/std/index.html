@@ -39,7 +39,7 @@
             <h3>json</h3>
             <p data-i18n-html="std.try.json">
               A JSON parser, serializer and structural equality with positioned errors and
-              <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay
+              <code>JSON.parse</code>'s number rules. Documents are <code>Bytes</code>, members stay
               key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.
             </p>
           </div>
@@ -266,7 +266,7 @@ fn main() -> i32 {
             <h3 data-i18n="std.deferred.tiles.t">Parallel tiles</h3>
             <p data-i18n-html="std.deferred.tiles.d">
               Tiled image processing over the shared region — the deterministic
-              split and chunk primitives landed with std/parallel; the unit
+              split and chunk primitives ship with std/parallel; the unit
               waits for the image program that needs it.
             </p>
           </div>
@@ -295,7 +295,7 @@ fn main() -> i32 {
             <h3 data-i18n="std.deferred.workers.t">Worker pipelines with backpressure</h3>
             <p data-i18n-html="std.deferred.workers.d">
               Off-thread decode/process/encode with bounded queues — the bounded
-              ring and the pool handshake landed with std/parallel; what waits
+              ring and the pool handshake ship with std/parallel; what waits
               is the codec host seam.
             </p>
           </div>
@@ -303,7 +303,7 @@ fn main() -> i32 {
             <h3 data-i18n="std.deferred.capture.t">Camera and screen capture</h3>
             <p data-i18n-html="std.deferred.capture.d">
               getUserMedia/getDisplayMedia over the async host seam. The async extern tier
-              it needs is not landed; the recorded-transcript replay does not cover live
+              it needs has not shipped yet; the recorded-transcript replay does not cover live
               devices.
             </p>
           </div>

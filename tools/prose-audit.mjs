@@ -70,11 +70,13 @@ const DOCS_FILES = [
 ];
 
 /**
- * The site copy layers whose strings are shipped user prose. The
- * start/errors/modules/publishing/cli layers are the documentation IA
- * the rewrite plan names; they are the contract's destinations and join
- * the audit the moment their files exist (until then they sit in
- * PENDING_CURES below, whose entries the wired test skips).
+ * The site copy layers whose strings are shipped user prose: the full
+ * `src/assets/*-copy.ts` set the header names, plus the example-title
+ * lookup's two files (the gallery and the playground dropdown read them;
+ * the data file is generated from examples/catalog.ts — cure a title at
+ * the catalog, never by hand here). Each layer is the contract's
+ * destination the moment the file exists; a missing file is a finding,
+ * never a silent skip.
  */
 const SITE_LAYERS = [
   "packages/site/src/assets/landing-copy.ts",
@@ -92,6 +94,20 @@ const SITE_LAYERS = [
   "packages/site/src/assets/publishing-copy.ts",
   "packages/site/src/assets/cli-copy.ts",
   "packages/site/src/assets/perf-copy.ts",
+  "packages/site/src/assets/abi-copy.ts",
+  "packages/site/src/assets/api-copy.ts",
+  "packages/site/src/assets/bench-copy.ts",
+  "packages/site/src/assets/changelog-copy.ts",
+  "packages/site/src/assets/cheatsheet-copy.ts",
+  "packages/site/src/assets/examples-copy.ts",
+  "packages/site/src/assets/libs-copy.ts",
+  "packages/site/src/assets/pg-copy.ts",
+  "packages/site/src/assets/spec-copy.ts",
+  "packages/site/src/assets/std-copy.ts",
+  "packages/site/src/assets/std-unit-copy.ts",
+  "packages/site/src/assets/style-copy.ts",
+  "packages/site/src/assets/example-titles.ts",
+  "packages/site/src/assets/example-titles-data.ts",
 ];
 
 /** The site fragments whose text nodes are shipped English prose. */
