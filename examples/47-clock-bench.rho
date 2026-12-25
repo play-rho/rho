@@ -20,7 +20,7 @@ fn main() -> i32 {
   // the pinned lines carry the counts and the ordering laws only.
   println("bench hotLoop: ${r.batches} batches of ${r.iters}");
   println("stats min<=median: ${r.minMs <= r.medianMs}");
-  println("ns/op positive: ${bench.nsPerOpMin(r) > 0.0}");
+  println("ns/op positive: ${r.nsPerOpMin() > 0.0}");
   // The measured work itself: hotLoop(2000) sums 0..1999 to 1999000 every run.
   hotLoop(2000) as i32
 }

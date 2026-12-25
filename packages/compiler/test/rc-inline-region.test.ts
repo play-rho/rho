@@ -191,4 +191,30 @@ describe("rc: the inlined region's landing state", () => {
     assert.equal(value, 0);
     assert.equal(live, 0);
   });
+
+  it("a second region's leaveBlock folds its exit state into its own region frame", async () => {
+    // Two sequential inlined early-return regions. The boundary lookup
+    // answers the region frame ITSELF (its push-order stamp is not an array
+    // index: after the first region closed, the stack grew a fresh frame
+    // whose stamp the frames array has no slot for), so the second region's
+    // exit state lands in the second region's frame — indexing by the stamp
+    // read past the array and crashed the inserter before any balance law
+    // could run.
+    const { value, live } = await runMain(`
+      fn helper(b: bool) -> i32 {
+        if b {
+          return 7;
+        }
+        0
+      }
+
+      fn main() -> i32 {
+        let a = helper(true);
+        let b = helper(false);
+        a + b
+      }
+    `);
+    assert.equal(value, 7);
+    assert.equal(live, 0);
+  });
 });

@@ -7150,7 +7150,7 @@ describe("website in a real browser", () => {
       // The checker's "unknown enum 'json'" is the missing module: the strip
       // answers where the caret is, no import line required.
       await page.evaluate(
-        'window.rhoPlayground.editor.setText("fn main() -> i32 {\\n  let v = json.depth(json.Json.Null);\\n  v\\n}\\n")',
+        'window.rhoPlayground.editor.setText("fn main() -> i32 {\\n  let n = json.Json.Null;\\n  let v = n.depth();\\n  v\\n}\\n")',
       );
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('unknown enum')",
@@ -7992,7 +7992,7 @@ describe("website in a real browser", () => {
       // path, and no file joins the tab strip.
       await page.evaluate(
         `window.rhoPlayground.editor.setText(${JSON.stringify(
-          'import "std/json";\n\nfn main() -> i32 {\n  json.depth(json.Json.Null)\n}\n',
+          'import "std/json";\n\nfn main() -> i32 {\n  let n = json.Json.Null;\n  n.depth()\n}\n',
         )})`,
       );
       await page.click("#run");

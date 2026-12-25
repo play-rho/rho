@@ -44,8 +44,8 @@ fn main() -> i32 {
   // Correctness first: the killer (thirty a's then b) has no match, the
   // plain run of a's does.
   let killer = killerHay();
-  println("killer=${regex.isMatch(evil, killer)}");
-  println("run=${regex.isMatch(evil, "aaaaa")}");
+  println("killer=${evil.isMatch( killer)}");
+  println("run=${evil.isMatch( "aaaaa")}");
   // One-element sinks: the bench bodies are unit functions, so results
   // land in an array cell instead.
   let mut sinkB: Array[bool] = Array.new();
@@ -64,12 +64,12 @@ fn main() -> i32 {
       Result.Err(_) => {},
     }
   });
-  println("compile ns/op=${bench.nsPerOpMedian(rc)}");
+  println("compile ns/op=${rc.nsPerOpMedian()}");
   // The killer scan: the number a backtracking engine cannot keep bounded.
   let rs = bench.benchBatches("evil-scan", 3, 100, fn() -> unit {
-    sinkB[0] = regex.isMatch(evil, killer);
+    sinkB[0] = evil.isMatch(killer);
   });
-  println("evil ns/op=${bench.nsPerOpMedian(rs)}");
+  println("evil ns/op=${rs.nsPerOpMedian()}");
   // The long-haystack findAll: the header's measured claim.
   let hay = bigHay();
   let pairs = match regex.compile("(\\w+)=(\\w+)") {
@@ -80,9 +80,9 @@ fn main() -> i32 {
     },
   };
   let rf = bench.benchBatches("findall-10k", 3, 5, fn() -> unit {
-    sinkN[0] = regex.findAll(pairs, hay).len();
+    sinkN[0] = pairs.findAll(hay).len();
   });
   println("findall count=${sinkN[0]}");
-  println("findall ns/op=${bench.nsPerOpMedian(rf)}");
+  println("findall ns/op=${rf.nsPerOpMedian()}");
   0
 }

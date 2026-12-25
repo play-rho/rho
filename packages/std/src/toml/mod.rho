@@ -76,10 +76,10 @@
 ///   let doc: toml.TomlValue = toml.parse(
 ///     "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n".intoBytes(),
 ///   ).mapErr(fn(e) => e.msg)?;
-///   let name = toml.getPath(doc, "package.name").andThen(toml.asText)
+///   let name = doc.getPath("package.name").andThen(fn(v) => v.asText())
 ///     .unwrapOr("?");
 ///   println(name);
-///   println(toml.formatDoc(doc));
+///   println(doc.formatDoc());
 ///   Result.Ok(0)
 /// }
 /// ```
@@ -127,242 +127,463 @@ pub struct ParseErr {
   col: i32,
 }
 
-/// Is v the Null variant? Null is never produced by parse; it is the
-/// shape-question stand-in a `getOr` fallback can be.
-pub fn isNull(v: TomlValue) -> bool {
-  match v {
-    TomlValue.Null => true,
-    _ => false,
+/// The ParseErr surface: the reason and the 1-based position read
+/// through the error value (the field spellings answered as calls, the
+/// method law this unit's value surfaces follow).
+impl ParseErr {
+  /// The message tag of a `ParseErr`.
+  pub fn errMsg(self) -> string {
+    self.msg
+  }
+
+  /// The 1-based line of a `ParseErr` — 0 for an encode or decode failure
+  /// (a tree carries no positions).
+  pub fn errLine(self) -> i32 {
+    self.line
+  }
+
+  /// The 1-based column of a `ParseErr`, alongside errLine.
+  pub fn errCol(self) -> i32 {
+    self.col
   }
 }
 
-/// The payload of `TomlValue.Bool`, None for every other variant.
-pub fn asBool(v: TomlValue) -> Option[bool] {
-  match v {
-    TomlValue.Bool(x) => Option.Some(x),
-    _ => Option.None,
+/// The value's own reads: the shape tests and payload readers, the
+/// counts and slot readers, the key lookups and the dotted path, the
+/// fallback spellings, the structural `equal`, `toTree`'s walk, and
+/// `decode`'s read through the synthesized `json.FromJson` impls — the
+/// method's own `[T]` list answering the type the caller decodes into.
+/// The free functions are the shapes no TomlValue receiver carries:
+/// `parse`/`parseAs` take the document, `encode[T]` takes the value it
+/// writes, and `fromTree`'s receiver is the json tree, a type this
+/// unit stores but does not own.
+impl TomlValue {
+  /// Is v the Null variant? Null is never produced by parse; it is the
+  /// shape-question stand-in a `getOr` fallback can be.
+  pub fn isNull(self) -> bool {
+    match self {
+      TomlValue.Null => true,
+      _ => false,
+    }
   }
-}
 
-/// The payload of `TomlValue.Int`, None for every other variant. TOML
-/// integers are exact 64-bit values, so there is no float spelling that
-/// reads back as one: only `TomlValue.Int` answers Some.
-pub fn asInt(v: TomlValue) -> Option[i64] {
-  match v {
-    TomlValue.Int(n) => Option.Some(n),
-    _ => Option.None,
+  /// The payload of `TomlValue.Bool`, None for every other variant.
+  pub fn asBool(self) -> Option[bool] {
+    match self {
+      TomlValue.Bool(x) => Option.Some(x),
+      _ => Option.None,
+    }
   }
-}
 
-/// The payload of `TomlValue.Float`, None for every other variant.
-pub fn asFloat(v: TomlValue) -> Option[f64] {
-  match v {
-    TomlValue.Float(x) => Option.Some(x),
-    _ => Option.None,
+  /// The payload of `TomlValue.Int`, None for every other variant. TOML
+  /// integers are exact 64-bit values, so there is no float spelling that
+  /// reads back as one: only `TomlValue.Int` answers Some.
+  pub fn asInt(self) -> Option[i64] {
+    match self {
+      TomlValue.Int(n) => Option.Some(n),
+      _ => Option.None,
+    }
   }
-}
 
-/// The bytes of `TomlValue.Str`, None for every other variant.
-pub fn asStr(v: TomlValue) -> Option[Bytes] {
-  match v {
-    TomlValue.Str(s) => Option.Some(s),
-    _ => Option.None,
+  /// The payload of `TomlValue.Float`, None for every other variant.
+  pub fn asFloat(self) -> Option[f64] {
+    match self {
+      TomlValue.Float(x) => Option.Some(x),
+      _ => Option.None,
+    }
   }
-}
 
-/// The literal bytes of `TomlValue.Datetime`, None for every other
-/// variant — the value exactly as the document wrote it.
-pub fn asDatetime(v: TomlValue) -> Option[Bytes] {
-  match v {
-    TomlValue.Datetime(s) => Option.Some(s),
-    _ => Option.None,
+  /// The bytes of `TomlValue.Str`, None for every other variant.
+  pub fn asStr(self) -> Option[Bytes] {
+    match self {
+      TomlValue.Str(s) => Option.Some(s),
+      _ => Option.None,
+    }
   }
-}
 
-/// The elements of `TomlValue.Arr`, None for every other variant. An
-/// array of tables is an Arr of Table values; `asArray` answers it too.
-pub fn asArray(v: TomlValue) -> Option[Array[TomlValue]] {
-  match v {
-    TomlValue.Arr(items) => Option.Some(items),
-    _ => Option.None,
+  /// The literal bytes of `TomlValue.Datetime`, None for every other
+  /// variant — the value exactly as the document wrote it.
+  pub fn asDatetime(self) -> Option[Bytes] {
+    match self {
+      TomlValue.Datetime(s) => Option.Some(s),
+      _ => Option.None,
+    }
   }
-}
 
-/// Element count of `TomlValue.Arr`, 0 for every other shape.
-pub fn arrLen(v: TomlValue) -> i32 {
-  match v {
-    TomlValue.Arr(items) => items.len(),
-    _ => 0,
+  /// The elements of `TomlValue.Arr`, None for every other variant. An
+  /// array of tables is an Arr of Table values; `asArray` answers it too.
+  pub fn asArray(self) -> Option[Array[TomlValue]] {
+    match self {
+      TomlValue.Arr(items) => Option.Some(items),
+      _ => Option.None,
+    }
   }
-}
 
-/// Entry count of `TomlValue.Table`, 0 for every other shape.
-pub fn memberCount(v: TomlValue) -> i32 {
-  match v {
-    TomlValue.Table(entries) => entries.len(),
-    _ => 0,
+  /// Element count of `TomlValue.Arr`, 0 for every other shape.
+  pub fn arrLen(self) -> i32 {
+    match self {
+      TomlValue.Arr(items) => items.len(),
+      _ => 0,
+    }
   }
-}
 
-/// The element of `TomlValue.Arr` at `i`, None when v is not an array or
-/// i is out of range.
-pub fn at(v: TomlValue, i: i32) -> Option[TomlValue] {
-  match v {
-    TomlValue.Arr(items) => {
-      if i >= 0 && i < items.len() {
-        Option.Some(items[i])
-      } else {
-        Option.None
-      }
-    },
-    _ => Option.None,
+  /// Entry count of `TomlValue.Table`, 0 for every other shape.
+  pub fn memberCount(self) -> i32 {
+    match self {
+      TomlValue.Table(entries) => entries.len(),
+      _ => 0,
+    }
   }
-}
 
-/// The element of `TomlValue.Arr` at `i`, or `fallback` when the read
-/// misses — the `getOr` law over arrays: one call per positional read, a
-/// miss answering the caller's value.
-pub fn atOr(v: TomlValue, i: i32, fallback: TomlValue) -> TomlValue {
-  at(v, i).unwrapOr(fallback)
-}
-
-/// The entry of `TomlValue.Table` at position `i` (key order — the
-/// parsed tree's sorted law), None when v is not a table or i is out of
-/// range.
-pub fn entryAt(v: TomlValue, i: i32) -> Option[Entry] {
-  match v {
-    TomlValue.Table(entries) => {
-      if i >= 0 && i < entries.len() {
-        Option.Some(entries[i])
-      } else {
-        Option.None
-      }
-    },
-    _ => Option.None,
-  }
-}
-
-/// The value stored under `key` in `TomlValue.Table`, None when v is not
-/// a table or the key is absent. The scan is linear over the entries, so
-/// it is total for hand-built tables too (a parsed table holds its keys
-/// in sorted order and holds no duplicates — the parse law).
-pub fn findEntry(v: TomlValue, key: Bytes) -> Option[TomlValue] {
-  match v {
-    TomlValue.Table(entries) => {
-      let n = entries.len();
-      let mut i = 0;
-      while i < n {
-        if entries[i].key == key {
-          return Option.Some(entries[i].val);
+  /// The element of `TomlValue.Arr` at `i`, None when v is not an array or
+  /// i is out of range.
+  pub fn at(self, i: i32) -> Option[TomlValue] {
+    match self {
+      TomlValue.Arr(items) => {
+        if i >= 0 && i < items.len() {
+          Option.Some(items[i])
+        } else {
+          Option.None
         }
-        i += 1;
-      }
-      Option.None
-    },
-    _ => Option.None,
+      },
+      _ => Option.None,
+    }
   }
-}
 
-/// The value under `key`, spelled as a `string` — findEntry's everyday
-/// twin (the json unit's `get` law): the tree stores keys as raw UTF-8
-/// `Bytes` while callers hold literals as `string`, so the conversion
-/// rides here. Same None law: v not a table or key absent is None.
-pub fn get(v: TomlValue, key: string) -> Option[TomlValue] {
-  findEntry(v, key.intoBytes())
-}
+  /// The element of `TomlValue.Arr` at `i`, or `fallback` when the read
+  /// misses — the `getOr` law over arrays: one call per positional read, a
+  /// miss answering the caller's value.
+  pub fn atOr(self, i: i32, fallback: TomlValue) -> TomlValue {
+    self.at(i).unwrapOr(fallback)
+  }
 
-/// The value a dotted `path` names — `get` over several steps: segments
-/// split on `.`, each walking one table level; a segment wrapped in
-/// double or single quotes is taken literally, so a key that itself
-/// contains a dot is spelled `"with.dot"` inside the path. A miss at any
-/// step (or a path step that lands on a non-table) answers None. Arrays
-/// are not addressed by path — `at` reads them.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/toml";
-///
-/// fn main() -> Result[i32, string] {
-///   let doc: toml.TomlValue = toml.parse(
-///     "[dependencies]\n\"@rho-libs/ini\" = { npm = \"^0.1.0\" }\n".intoBytes(),
-///   ).mapErr(fn(e) => e.msg)?;
-///   let spec = toml.getPath(doc, "dependencies.\"@rho-libs/ini\"");
-///   let miss = toml.getPath(doc, "dependencies.ini");
-///   println("${spec.isSome()}");
-///   println("${miss.isNone()}");
-///   Result.Ok(0)
-/// }
-/// ```
-///
-/// Prints `true`, then `true` — the quoted segment names the whole key,
-/// the bare spelling misses.
-pub fn getPath(v: TomlValue, path: string) -> Option[TomlValue] {
-  let b = path.intoBytes();
-  let n = b.len();
-  let mut seg: Bytes = Bytes.new();
-  let mut quoted = 0;
-  let mut cur = v;
-  let mut i = 0;
-  while i < n {
-    let c = b.getUnchecked(i);
-    if quoted == 0 {
-      if c == 0x2E {
-        match walkSeg(cur, seg) {
-          Option.Some(next) => {
-            cur = next;
-            seg = Bytes.new();
-          },
-          Option.None => return Option.None,
+  /// The entry of `TomlValue.Table` at position `i` (key order — the
+  /// parsed tree's sorted law), None when v is not a table or i is out of
+  /// range.
+  pub fn entryAt(self, i: i32) -> Option[Entry] {
+    match self {
+      TomlValue.Table(entries) => {
+        if i >= 0 && i < entries.len() {
+          Option.Some(entries[i])
+        } else {
+          Option.None
+        }
+      },
+      _ => Option.None,
+    }
+  }
+
+  /// The value stored under `key` in `TomlValue.Table`, None when v is not
+  /// a table or the key is absent. The scan is linear over the entries, so
+  /// it is total for hand-built tables too (a parsed table holds its keys
+  /// in sorted order and holds no duplicates — the parse law).
+  pub fn findEntry(self, key: Bytes) -> Option[TomlValue] {
+    match self {
+      TomlValue.Table(entries) => {
+        let n = entries.len();
+        let mut i = 0;
+        while i < n {
+          if entries[i].key == key {
+            return Option.Some(entries[i].val);
+          }
+          i += 1;
+        }
+        Option.None
+      },
+      _ => Option.None,
+    }
+  }
+
+  /// The value under `key`, spelled as a `string` — findEntry's everyday
+  /// twin (the json unit's `get` law): the tree stores keys as raw UTF-8
+  /// `Bytes` while callers hold literals as `string`, so the conversion
+  /// rides here. Same None law: v not a table or key absent is None.
+  pub fn get(self, key: string) -> Option[TomlValue] {
+    self.findEntry(key.intoBytes())
+  }
+
+  /// The value a dotted `path` names — `get` over several steps: segments
+  /// split on `.`, each walking one table level; a segment wrapped in
+  /// double or single quotes is taken literally, so a key that itself
+  /// contains a dot is spelled `"with.dot"` inside the path. A miss at any
+  /// step (or a path step that lands on a non-table) answers None. Arrays
+  /// are not addressed by path — `at` reads them.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/toml";
+  ///
+  /// fn main() -> Result[i32, string] {
+  ///   let doc: toml.TomlValue = toml.parse(
+  ///     "[dependencies]\n\"@rho-libs/ini\" = { npm = \"^0.1.0\" }\n".intoBytes(),
+  ///   ).mapErr(fn(e) => e.msg)?;
+  ///   let spec = doc.getPath("dependencies.\"@rho-libs/ini\"");
+  ///   let miss = doc.getPath("dependencies.ini");
+  ///   println("${spec.isSome()}");
+  ///   println("${miss.isNone()}");
+  ///   Result.Ok(0)
+  /// }
+  /// ```
+  ///
+  /// Prints `true`, then `true` — the quoted segment names the whole key,
+  /// the bare spelling misses.
+  pub fn getPath(self, path: string) -> Option[TomlValue] {
+    let b = path.intoBytes();
+    let n = b.len();
+    let mut seg: Bytes = Bytes.new();
+    let mut quoted = 0;
+    let mut cur = self;
+    let mut i = 0;
+    while i < n {
+      let c = b.getUnchecked(i);
+      if quoted == 0 {
+        if c == 0x2E {
+          match walkSeg(cur, seg) {
+            Option.Some(next) => {
+              cur = next;
+              seg = Bytes.new();
+            },
+            Option.None => return Option.None,
+          }
+        } else {
+          if c == 0x22 || c == 0x27 {
+            quoted = c;
+          } else {
+            seg.push(c);
+          }
         }
       } else {
-        if c == 0x22 || c == 0x27 {
-          quoted = c;
+        if c == quoted {
+          quoted = 0;
         } else {
           seg.push(c);
         }
       }
-    } else {
-      if c == quoted {
-        quoted = 0;
-      } else {
-        seg.push(c);
+      i += 1;
+    }
+    if quoted != 0 {
+      // An unterminated quoted segment is a malformed path, not a miss.
+      return Option.None;
+    }
+    walkSeg(cur, seg)
+  }
+
+  /// The value under `key`, or `fallback` when the read misses — `get`'s
+  /// ...Or twin (the json unit's law): one call per lookup, a miss answering
+  /// the caller's value. `Null` is the fallback whose every shape question
+  /// answers None, so a path read stays total without a match per site.
+  /// The fallback is an ordinary argument — always evaluated, on a hit
+  /// discarded.
+  pub fn getOr(self, key: string, fallback: TomlValue) -> TomlValue {
+    self.get(key).unwrapOr(fallback)
+  }
+
+  /// The text of `TomlValue.Str` as a rho string — asStr and the builtin
+  /// UTF-8 decode answered in one call (the json unit's `asText` law). Not
+  /// a Str, or bytes that are not valid UTF-8, both answer None.
+  pub fn asText(self) -> Option[string] {
+    match self.asStr() {
+      Option.Some(b) => string.fromBytes(b),
+      Option.None => Option.None,
+    }
+  }
+
+  /// Structural equality: two values are equal when their shapes, keys and
+  /// payloads are. `TomlValue.Int(n)` and `TomlValue.Float(x)` compare
+  /// numerically (x == n as f64) — the json unit's law, the round-trip law
+  /// needs it when a float like `2e0` and its canonical `2.0` spelling
+  /// must compare equal. Datetimes compare by their literal bytes. The
+  /// walk is iterative, so deep documents do not overflow the call stack.
+  pub fn equal(self, other: TomlValue) -> bool {
+    let mut work: Array[(TomlValue, TomlValue)] = Array.new();
+    work.push((self, other));
+    let mut ok = true;
+    while ok && work.len() > 0 {
+      let (x, y) = work.pop();
+      match x {
+        TomlValue.Null => {
+          match y {
+            TomlValue.Null => {},
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Bool(p) => {
+          match y {
+            TomlValue.Bool(q) => {
+              if p != q {
+                ok = false;
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Int(n) => {
+          match y {
+            TomlValue.Int(m) => {
+              if n != m {
+                ok = false;
+              }
+            },
+            TomlValue.Float(q) => {
+              if n as f64 != q {
+                ok = false;
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Float(p) => {
+          match y {
+            TomlValue.Float(q) => {
+              if p != q {
+                ok = false;
+              }
+            },
+            TomlValue.Int(m) => {
+              if p != m as f64 {
+                ok = false;
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Str(p) => {
+          match y {
+            TomlValue.Str(q) => {
+              if p != q {
+                ok = false;
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Datetime(p) => {
+          match y {
+            TomlValue.Datetime(q) => {
+              if p != q {
+                ok = false;
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Arr(xs) => {
+          match y {
+            TomlValue.Arr(ys) => {
+              if xs.len() != ys.len() {
+                ok = false;
+              } else {
+                for i in 0..xs.len() {
+                  work.push((xs[i], ys[i]));
+                }
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
+        TomlValue.Table(xs) => {
+          match y {
+            TomlValue.Table(ys) => {
+              if xs.len() != ys.len() {
+                ok = false;
+              } else {
+                let mut i = 0;
+                while ok && i < xs.len() {
+                  if xs[i].key != ys[i].key {
+                    ok = false;
+                  } else {
+                    work.push((xs[i].val, ys[i].val));
+                    i += 1;
+                  }
+                }
+              }
+            },
+            _ => {
+              ok = false;
+            },
+          }
+        },
       }
     }
-    i += 1;
+    ok
   }
-  if quoted != 0 {
-    // An unterminated quoted segment is a malformed path, not a miss.
-    return Option.None;
+
+  /// The json tree form of a TOML value — `decode`'s walk. `Datetime`
+  /// refuses (the literal does not ride the tree); every other shape maps
+  /// one-to-one, the table entries in the key order they hold.
+  pub fn toTree(self) -> Result[json.Json, ParseErr] {
+    match self {
+      TomlValue.Null => Result.Err(tomlErr("a Null does not ride the tree")),
+      TomlValue.Bool(p) => Result.Ok(json.Json.Bool(p)),
+      TomlValue.Int(n) => Result.Ok(json.Json.Int(n)),
+      TomlValue.Float(x) => Result.Ok(json.Json.Float(x)),
+      TomlValue.Str(s) => Result.Ok(json.Json.Str(s)),
+      TomlValue.Datetime(s) => Result.Err(tomlErr("a datetime does not ride the tree")),
+      TomlValue.Arr(items) => {
+        let mut out: Array[json.Json] = Array.new(items.len());
+        for i in 0..items.len() {
+          match items[i].toTree() {
+            Result.Ok(j) => {
+              out.push(j);
+            },
+            Result.Err(e) => return Result.Err(e),
+          }
+        }
+        Result.Ok(json.Json.Arr(out))
+      },
+      TomlValue.Table(entries) => {
+        let mut out: Array[json.Member] = Array.new(entries.len());
+        for i in 0..entries.len() {
+          match entries[i].val.toTree() {
+            Result.Ok(j) => {
+              out.push(json.Member { key: entries[i].key, val: j });
+            },
+            Result.Err(e) => return Result.Err(e),
+          }
+        }
+        Result.Ok(json.Json.Obj(out))
+      },
+    }
   }
-  walkSeg(cur, seg)
+
+  /// The rho value a TOML value decodes into, through the synthesized
+  /// `json.FromJson` impls — `decode`'s law: the value rides the json tree
+  /// (`toTree`), the impl reads it back. A `Datetime` refuses (the tree
+  /// law); the impl's own refusals (a missing or ill-shaped member) name
+  /// the failing member, position 0 — a tree carries no document offsets.
+  pub fn decode[T: json.FromJson](self) -> Result[T, ParseErr] {
+    match self.toTree() {
+      Result.Ok(tree) => {
+        match T.fromJson(tree) {
+          Result.Ok(t) => Result.Ok(t),
+          Result.Err(e) => Result.Err(tomlErr(e.msg)),
+        }
+      },
+      Result.Err(e) => Result.Err(e),
+    }
+  }
 }
 
 // One path step: the segment's key must sit in a table.
 fn walkSeg(cur: TomlValue, seg: Bytes) -> Option[TomlValue] {
   match cur {
-    TomlValue.Table(_) => findEntry(cur, seg),
+    TomlValue.Table(_) => cur.findEntry(seg),
     _ => Option.None,
-  }
-}
-
-/// The value under `key`, or `fallback` when the read misses — `get`'s
-/// ...Or twin (the json unit's law): one call per lookup, a miss answering
-/// the caller's value. `Null` is the fallback whose every shape question
-/// answers None, so a path read stays total without a match per site.
-/// The fallback is an ordinary argument — always evaluated, on a hit
-/// discarded.
-pub fn getOr(v: TomlValue, key: string, fallback: TomlValue) -> TomlValue {
-  get(v, key).unwrapOr(fallback)
-}
-
-/// The text of `TomlValue.Str` as a rho string — asStr and the builtin
-/// UTF-8 decode answered in one call (the json unit's `asText` law). Not
-/// a Str, or bytes that are not valid UTF-8, both answer None.
-pub fn asText(v: TomlValue) -> Option[string] {
-  match asStr(v) {
-    Option.Some(b) => string.fromBytes(b),
-    Option.None => Option.None,
   }
 }
 
@@ -378,165 +599,15 @@ pub fn parse(text: Bytes) -> Result[TomlValue, ParseErr] {
   parseDoc(text)
 }
 
-/// The message tag of a `ParseErr`.
-pub fn errMsg(e: ParseErr) -> string {
-  e.msg
-}
-
-/// The 1-based line of a `ParseErr` — 0 for an encode or decode failure
-/// (a tree carries no positions).
-pub fn errLine(e: ParseErr) -> i32 {
-  e.line
-}
-
-/// The 1-based column of a `ParseErr`, alongside errLine.
-pub fn errCol(e: ParseErr) -> i32 {
-  e.col
-}
-
-// ------------------------------------------------------------ equality --
-
-/// Structural equality: two values are equal when their shapes, keys and
-/// payloads are. `TomlValue.Int(n)` and `TomlValue.Float(x)` compare
-/// numerically (x == n as f64) — the json unit's law, the round-trip law
-/// needs it when a float like `2e0` and its canonical `2.0` spelling
-/// must compare equal. Datetimes compare by their literal bytes. The
-/// walk is iterative, so deep documents do not overflow the call stack.
-pub fn equal(a: TomlValue, b: TomlValue) -> bool {
-  let mut work: Array[(TomlValue, TomlValue)] = Array.new();
-  work.push((a, b));
-  let mut ok = true;
-  while ok && work.len() > 0 {
-    let (x, y) = work.pop();
-    match x {
-      TomlValue.Null => {
-        match y {
-          TomlValue.Null => {},
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Bool(p) => {
-        match y {
-          TomlValue.Bool(q) => {
-            if p != q {
-              ok = false;
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Int(n) => {
-        match y {
-          TomlValue.Int(m) => {
-            if n != m {
-              ok = false;
-            }
-          },
-          TomlValue.Float(q) => {
-            if n as f64 != q {
-              ok = false;
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Float(p) => {
-        match y {
-          TomlValue.Float(q) => {
-            if p != q {
-              ok = false;
-            }
-          },
-          TomlValue.Int(m) => {
-            if p != m as f64 {
-              ok = false;
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Str(p) => {
-        match y {
-          TomlValue.Str(q) => {
-            if p != q {
-              ok = false;
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Datetime(p) => {
-        match y {
-          TomlValue.Datetime(q) => {
-            if p != q {
-              ok = false;
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Arr(xs) => {
-        match y {
-          TomlValue.Arr(ys) => {
-            if xs.len() != ys.len() {
-              ok = false;
-            } else {
-              for i in 0..xs.len() {
-                work.push((xs[i], ys[i]));
-              }
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-      TomlValue.Table(xs) => {
-        match y {
-          TomlValue.Table(ys) => {
-            if xs.len() != ys.len() {
-              ok = false;
-            } else {
-              let mut i = 0;
-              while ok && i < xs.len() {
-                if xs[i].key != ys[i].key {
-                  ok = false;
-                } else {
-                  work.push((xs[i].val, ys[i].val));
-                  i += 1;
-                }
-              }
-            }
-          },
-          _ => {
-            ok = false;
-          },
-        }
-      },
-    }
-  }
-  ok
-}
-
 // -------------------------------------------------- the tree conversion --
 //
-// The two directions the encode/decode law rides. Everything the json
-// tree can carry maps one-to-one; the refusals are the fit law's: a Null
-// member cannot land in a TOML document, and a Datetime cannot land in
-// the tree. Both walks follow the tree's shape the way the synthesized
-// impls do (the call stack bounds the depth, as it bounds the impls').
+// The tree conversion's free half: `fromTree`'s receiver is the json
+// tree, a type this unit stores but does not own (the census at the impl
+// names the split). Everything the json tree can carry maps one-to-one;
+// the refusals are the fit law's: a Null member cannot land in a TOML
+// document, and a Datetime cannot land in the tree. Both walks follow
+// the tree's shape the way the synthesized impls do (the call stack
+// bounds the depth, as it bounds the impls').
 
 /// The TOML form of a json tree value — `encode`'s walk. `Json.Null`
 /// refuses (TOML has no null); every other shape maps one-to-one.
@@ -574,67 +645,10 @@ pub fn fromTree(v: json.Json) -> Result[TomlValue, ParseErr] {
   }
 }
 
-/// The json tree form of a TOML value — `decode`'s walk. `Datetime`
-/// refuses (the literal does not ride the tree); every other shape maps
-/// one-to-one, the table entries in the key order they hold.
-pub fn toTree(v: TomlValue) -> Result[json.Json, ParseErr] {
-  match v {
-    TomlValue.Null => Result.Err(tomlErr("a Null does not ride the tree")),
-    TomlValue.Bool(p) => Result.Ok(json.Json.Bool(p)),
-    TomlValue.Int(n) => Result.Ok(json.Json.Int(n)),
-    TomlValue.Float(x) => Result.Ok(json.Json.Float(x)),
-    TomlValue.Str(s) => Result.Ok(json.Json.Str(s)),
-    TomlValue.Datetime(s) => Result.Err(tomlErr("a datetime does not ride the tree")),
-    TomlValue.Arr(items) => {
-      let mut out: Array[json.Json] = Array.new(items.len());
-      for i in 0..items.len() {
-        match toTree(items[i]) {
-          Result.Ok(j) => {
-            out.push(j);
-          },
-          Result.Err(e) => return Result.Err(e),
-        }
-      }
-      Result.Ok(json.Json.Arr(out))
-    },
-    TomlValue.Table(entries) => {
-      let mut out: Array[json.Member] = Array.new(entries.len());
-      for i in 0..entries.len() {
-        match toTree(entries[i].val) {
-          Result.Ok(j) => {
-            out.push(json.Member { key: entries[i].key, val: j });
-          },
-          Result.Err(e) => return Result.Err(e),
-        }
-      }
-      Result.Ok(json.Json.Obj(out))
-    },
-  }
-}
-
 // The shared no-position error: encode and decode failures name the
 // reason; the line and column stay 0 (the header's positions law).
 fn tomlErr(msg: string) -> ParseErr {
   ParseErr { msg: msg, line: 0, col: 0 }
-}
-
-// ----------------------------------------------------- encode / decode --
-
-/// The rho value a TOML value decodes into, through the synthesized
-/// `json.FromJson` impls — `decode`'s law: the value rides the json tree
-/// (`toTree`), the impl reads it back. A `Datetime` refuses (the tree
-/// law); the impl's own refusals (a missing or ill-shaped member) name
-/// the failing member, position 0 — a tree carries no document offsets.
-pub fn decode[T: json.FromJson](v: TomlValue) -> Result[T, ParseErr] {
-  match toTree(v) {
-    Result.Ok(tree) => {
-      match T.fromJson(tree) {
-        Result.Ok(t) => Result.Ok(t),
-        Result.Err(e) => Result.Err(tomlErr(e.msg)),
-      }
-    },
-    Result.Err(e) => Result.Err(e),
-  }
 }
 
 /// The `TomlValue` a rho value encodes into, through the synthesized
@@ -663,8 +677,8 @@ pub fn encode[T: json.ToJson](v: T) -> Result[TomlValue, ParseErr] {
 /// fn main() -> Result[i32, string] {
 ///   let text = "[deps]\nleft = { npm = \"^1.0\" }\n".intoBytes();
 ///   let doc: toml.TomlValue = toml.parse(text).mapErr(fn(e) => e.msg)?;
-///   if let Option.Some(t) = toml.getPath(doc, "deps.left") {
-///     match toml.decode[Dep](t) {
+///   if let Option.Some(t) = doc.getPath("deps.left") {
+///     match t.decode[Dep]() {
 ///       Result.Ok(d) => println(d.npm),
 ///       Result.Err(e) => println("err: ${e.msg}"),
 ///     }
@@ -677,5 +691,5 @@ pub fn encode[T: json.ToJson](v: T) -> Result[TomlValue, ParseErr] {
 /// the type's shape asked for.
 pub fn parseAs[T: json.FromJson](text: Bytes) -> Result[T, ParseErr] {
   let tree = parse(text)?;
-  decode[T](tree)
+  tree.decode[T]()
 }

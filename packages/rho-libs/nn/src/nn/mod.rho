@@ -330,7 +330,7 @@ pub fn xavierInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, ran
   let n = rows * cols;
   let mut i = 0;
   while i < n {
-    let draw = random.nextF64(cur);
+    let draw = cur.nextF64();
     cur = draw.0;
     out.data[i] = ((draw.1 * 2.0 - 1.0) * limit) as f32;
     i += 1;
@@ -355,9 +355,9 @@ pub fn heInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.
   let n = rows * cols;
   let mut i = 0;
   while i < n {
-    let d1 = random.nextF64(cur);
+    let d1 = cur.nextF64();
     cur = d1.0;
-    let d2 = random.nextF64(cur);
+    let d2 = cur.nextF64();
     cur = d2.0;
     let radius = math.sqrt(-2.0 * math.ln(1.0 - d1.1));
     out.data[i] = (radius * math.cos(twoPi * d2.1) * sigma) as f32;

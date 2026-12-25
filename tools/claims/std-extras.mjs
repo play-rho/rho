@@ -399,9 +399,12 @@ fn main() -> i32 {
   ["log/levels-and-gate-leakfree", "STDDEP " + `import "std/log";
 
 fn main() -> i32 {
-  if log.levelRank(log.Level.Trace) != 0 { return 1; }
-  if log.levelRank(log.Level.Error) != 4 { return 2; }
-  if log.levelName(log.Level.Warn) != "warn" { return 3; }
+  let t = log.Level.Trace;
+  let e = log.Level.Error;
+  let w = log.Level.Warn;
+  if t.rank() != 0 { return 1; }
+  if e.rank() != 4 { return 2; }
+  if w.name() != "warn" { return 3; }
   match log.levelParse("WARN") {
     Option.Some(l) => {
       if l != log.Level.Warn { return 4; }
@@ -428,7 +431,7 @@ fn main() -> i32 {
   if lg.atLevel(log.Level.Warn) { return 13; }
   lg.clearCounts();
   if lg.calls() != 0 || lg.gated() != 0 { return 14; }
-  println(log.levelName(lg.gate()));
+  println(lg.gate().name());
   0
 }
 `, "error\n", 0],

@@ -337,11 +337,11 @@ fn exNnArgmax() -> string {
 fn exRandomStream() -> string {
   let mut out = "";
   let x = random.xoshiro256new(42);
-  let p1 = random.nextXo(x);
-  let p2 = random.nextXo(p1.0);
+  let p1 = x.nextXo();
+  let p2 = p1.0.nextXo();
   out += "${p1.1}\n";
   out += "${p2.1}\n";
-  let replay = random.nextXo(x);
+  let replay = x.nextXo();
   out += "${replay.1}\n";
   out
 }
@@ -349,9 +349,9 @@ fn exRandomStream() -> string {
 fn exRandomIntIn() -> string {
   let mut out = "";
   let x = random.xoshiro256new(1);
-  let r = random.nextIntIn(x, 1, 6);
+  let r = x.nextIntIn(1, 6);
   out += "${r.1}\n";
-  let empty = random.nextIntIn(x, 7, 3);
+  let empty = x.nextIntIn(7, 3);
   out += "${empty.1}\n";
   out
 }
@@ -359,7 +359,7 @@ fn exRandomIntIn() -> string {
 fn exRandomShuffle() -> string {
   let mut out = "";
   let xs: Array[string] = ["a", "b", "c", "d"];
-  let r = random.shuffle(random.xoshiro256new(9), xs);
+  let r = random.xoshiro256new(9).shuffle(xs);
   let mut line = "";
   let mut i = 0;
   while i < r.items.len() {
@@ -413,7 +413,7 @@ fn exRandomRngSave() -> string {
   let _ = r.nextInt(0, 100);
   let snap = r.save();
   let fromObject = r.nextInt(0, 100);
-  let fromPure = random.nextIntIn(snap, 0, 100);
+  let fromPure = snap.nextIntIn(0, 100);
   out += "${fromObject}\n";
   out += "${fromPure.1}\n";
   out

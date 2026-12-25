@@ -3,49 +3,6 @@
 
 // ----------------------------------------------------------- serializer --
 
-/// The serialization: minimal number spelling, and members in the
-/// object's own array order — which for a PARSED document is key-sorted
-/// order (the insertion law), so `serialize(parse(text))` reparses to an
-/// equal value and serialize∘parse is a fixed point. A hand-built
-/// `Json.Obj` literal rides its array's own order; `obj` below builds
-/// the sorted spelling. `serializeText` is the bytes as a `string`.
-pub fn serialize(v: Json) -> Bytes {
-  let mut out = Bytes.new();
-  writeJson(v, out);
-  out
-}
-
-/// `serialize`'s bytes as a rho string — the display spelling the tree's
-/// drivers kept hand-rolling (serialize, the builtin UTF-8 decode of bytes
-/// to string, then an `if let` around a failure that cannot happen for a
-/// parsed document). The decode law is `asText`'s own, one None answer and
-/// one why: the serializer's output is valid UTF-8 for every value the
-/// parser can produce (its string escapes decode to well-formed
-/// sequences), so the empty-string arm is the guard around hand-built
-/// trees whose Str payloads are not valid UTF-8 — not a live parse path.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/json";
-///
-/// fn main() -> i32 {
-///   // One call from value to display text; the member order is the
-///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
-///   // number spelling).
-///   let doc = json.parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
-///   if let Result.Ok(v) = doc {
-///     println(json.serializeText(v));
-///   }
-///   0
-/// }
-/// ```
-///
-/// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
-pub fn serializeText(v: Json) -> string {
-  string.fromBytes(serialize(v)).unwrapOr("")
-}
-
 fn pushChar(mut out: Bytes, c: char) {
   out.push(c as i32);
 }
@@ -392,5 +349,54 @@ fn hexChar(v: i32) -> char {
     13 => 'd',
     14 => 'e',
     _ => 'f',
+  }
+}
+
+/// The serializer: `serialize` answers the canonical bytes (minimal
+/// number spellings, members in the object's own key-sorted order) and
+/// `serializeText` the same bytes as a `string`. Both walk explicit
+/// stacks, so document depth is bounded by memory, not the call stack.
+impl Json {
+  /// The serialization: minimal number spelling, and members in the
+  /// object's own array order — which for a PARSED document is key-sorted
+  /// order (the insertion law), so `serialize(parse(text))` reparses to an
+  /// equal value and serialize∘parse is a fixed point. A hand-built
+  /// `Json.Obj` literal rides its array's own order; `obj` below builds
+  /// the sorted spelling. `serializeText` is the bytes as a `string`.
+  pub fn serialize(self) -> Bytes {
+    let mut out = Bytes.new();
+    writeJson(self, out);
+    out
+  }
+
+  /// `serialize`'s bytes as a rho string — the display spelling the tree's
+  /// drivers kept hand-rolling (serialize, the builtin UTF-8 decode of bytes
+  /// to string, then an `if let` around a failure that cannot happen for a
+  /// parsed document). The decode law is `asText`'s own, one None answer and
+  /// one why: the serializer's output is valid UTF-8 for every value the
+  /// parser can produce (its string escapes decode to well-formed
+  /// sequences), so the empty-string arm is the guard around hand-built
+  /// trees whose Str payloads are not valid UTF-8 — not a live parse path.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/json";
+  ///
+  /// fn main() -> i32 {
+  ///   // One call from value to display text; the member order is the
+  ///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
+  ///   // number spelling).
+  ///   let doc = json.parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
+  ///   if let Result.Ok(v) = doc {
+  ///     println(v.serializeText());
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
+  pub fn serializeText(self) -> string {
+    string.fromBytes(self.serialize()).unwrapOr("")
   }
 }

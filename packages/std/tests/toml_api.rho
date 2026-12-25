@@ -47,9 +47,9 @@ fn hexDigit(v: i32) -> string {
 fn doc(s: string) -> string {
   let r = toml.parse(s.intoBytes());
   match r {
-    Result.Ok(v) => toml.formatDoc(v),
+    Result.Ok(v) => v.formatDoc(),
     Result.Err(e) => {
-      let out = "ERR ${toml.errMsg(e)}@${toml.errLine(e)}:${toml.errCol(e)}";
+      let out = "ERR ${e.errMsg()}@${e.errLine()}:${e.errCol()}";
       out
     },
   }
@@ -59,9 +59,9 @@ fn doc(s: string) -> string {
 fn value(s: string) -> string {
   let r = toml.parse(s.intoBytes());
   match r {
-    Result.Ok(v) => toml.format(v),
+    Result.Ok(v) => v.format(),
     Result.Err(e) => {
-      let out = "ERR ${toml.errMsg(e)}@${toml.errLine(e)}:${toml.errCol(e)}";
+      let out = "ERR ${e.errMsg()}@${e.errLine()}:${e.errCol()}";
       out
     },
   }
@@ -187,43 +187,44 @@ fn main() -> i32 {
       return 1;
     },
   };
-  println("m1=${hasSome(toml.getPath(root, "package.name"))}");
-  println("m2=${toml.getPath(root, "package.name").andThen(toml.asText).unwrapOr("?")}");
-  println("m3=${hasSome(toml.getPath(root, "dependencies.\"@rho-libs/ini\".npm"))}");
-  println("m4=${hasSome(toml.getPath(root, "dependencies.@rho-libs/ini"))}");
-  println("m5=${hasSome(toml.getPath(root, "package.missing"))}");
+  println("m1=${hasSome(root.getPath("package.name"))}");
+  println("m2=${root.getPath("package.name").andThen(fn(v) => v.asText()).unwrapOr("?")}");
+  println("m3=${hasSome(root.getPath("dependencies.\"@rho-libs/ini\".npm"))}");
+  println("m4=${hasSome(root.getPath("dependencies.@rho-libs/ini"))}");
+  println("m5=${hasSome(root.getPath("package.missing"))}");
   let badParse = toml.parse("k =".intoBytes());
   let m6 = match badParse {
-    Result.Err(e) => toml.errLine(e),
+    Result.Err(e) => e.errLine(),
     Result.Ok(_) => 0 - 1,
   };
   println("m6=${m6}");
-  let miss = toml.getOr(root, "absent", toml.TomlValue.Null);
-  println("m7=${toml.isNull(miss)}");
-  println("m8=${hasSome(toml.asInt(miss))}");
-  let deps = toml.getPath(root, "dependencies").unwrap();
-  println("m9=${toml.memberCount(deps)}");
-  let entry = toml.entryAt(deps, 0).unwrap();
+  let miss = root.getOr("absent", toml.TomlValue.Null);
+  println("m7=${miss.isNull()}");
+  println("m8=${hasSome(miss.asInt())}");
+  let deps = root.getPath("dependencies").unwrap();
+  println("m9=${deps.memberCount()}");
+  let entry = deps.entryAt(0).unwrap();
   println("m10=${show(entry.key)}");
-  println("m11=${toml.memberCount(entry.val)}");
+  println("m11=${entry.val.memberCount()}");
   let arrDoc = parseOr("x = [10, 20]\n", toml.TomlValue.Null);
-  let arr = toml.getPath(arrDoc, "x").unwrapOr(toml.TomlValue.Null);
-  println("m12=${toml.arrLen(arr)}");
-  println("m13=${toml.at(arr, 1).andThen(toml.asInt).unwrapOr(0 - 1)}");
-  println("m14=${toml.at(arr, 5).isNone()}");
-  println("m15=${toml.atOr(arr, 9, toml.TomlValue.Null).isNull()}");
+  let arr = arrDoc.getPath("x").unwrapOr(toml.TomlValue.Null);
+  println("m12=${arr.arrLen()}");
+  println("m13=${arr.at(1).andThen(fn(v) => v.asInt()).unwrapOr(0 - 1)}");
+  println("m14=${arr.at(5).isNone()}");
+  println("m15=${arr.atOr( 9,  toml.TomlValue.Null).isNull()}");
   let dt = parseOr("d = 1979-05-27T07:32:00Z\n", toml.TomlValue.Null);
-  let dtv = toml.getPath(dt, "d").unwrap();
-  println("m16=${hasSome(toml.asDatetime(dtv))}");
-  println("m17=${show(toml.asDatetime(dtv).unwrap())}");
-  println("m18=${hasSome(toml.asStr(dtv))}");
+  let dtv = dt.getPath("d").unwrap();
+  println("m16=${hasSome(dtv.asDatetime())}");
+  println("m17=${show(dtv.asDatetime().unwrap())}");
+  println("m18=${hasSome(dtv.asStr())}");
 
   // --- the remaining accessors: asBool / asFloat / asArray / findEntry ---
   // Shape-strict like asInt: only the exact variant answers Some (the
   // Null stand-in and every other shape answer None), and the payloads
   // read back.
-  println("m19=${hasSome(toml.asBool(toml.TomlValue.Bool(true)))} ${hasSome(toml.asBool(toml.TomlValue.Int(1)))} ${hasSome(toml.asBool(toml.TomlValue.Null))}");
-  println("m20=${toml.asBool(toml.TomlValue.Bool(false)).unwrapOr(true)} ${toml.asFloat(toml.TomlValue.Float(2.5)).unwrapOr(0.0 - 1.0)} ${hasSome(toml.asFloat(toml.TomlValue.Int(2)))}");
+  let tvn = toml.TomlValue.Null;
+  println("m19=${hasSome(toml.TomlValue.Bool(true).asBool())} ${hasSome(toml.TomlValue.Int(1).asBool())} ${hasSome(tvn.asBool())}");
+  println("m20=${toml.TomlValue.Bool(false).asBool().unwrapOr(true)} ${toml.TomlValue.Float(2.5).asFloat().unwrapOr(0.0 - 1.0)} ${hasSome(toml.TomlValue.Int(2).asFloat())}");
   // asArray answers an array of tables too (an [[a]] element list is an
   // Arr of Table values); a table and a scalar answer None, and the
   // scalar readers stay None on the element tables themselves
@@ -232,56 +233,54 @@ fn main() -> i32 {
     "[[fruit]]\nname = \"apple\"\n[[fruit]]\nname = \"banana\"\n",
     toml.TomlValue.Null,
   );
-  match toml.getPath(fruitDoc, "fruit") {
+  match fruitDoc.getPath("fruit") {
     Option.Some(fa) => {
-      match toml.asArray(fa) {
+      match fa.asArray() {
         Option.Some(items) => {
-          println("m21=${items.len()} ${toml.memberCount(items[0])} ${hasSome(toml.asStr(items[0]))} ${hasSome(toml.asBool(items[0]))}");
+          println("m21=${items.len()} ${items[0].memberCount()} ${hasSome(items[0].asStr())} ${hasSome(items[0].asBool())}");
         },
         Option.None => println("m21=notarray"),
       }
     },
     Option.None => println("m21=miss"),
   }
-  println("m22=${hasSome(toml.asArray(root))} ${hasSome(toml.asArray(toml.TomlValue.Int(3)))}");
+  println("m22=${hasSome(root.asArray())} ${hasSome(toml.TomlValue.Int(3).asArray())}");
   // findEntry: the Bytes-key scan get() rides — hit, miss, non-table.
   println(
-    "m23=${hasSome(toml.findEntry(root, "package".intoBytes()))} ${hasSome(toml.findEntry(root, "absent".intoBytes()))} ${hasSome(toml.findEntry(toml.TomlValue.Arr([]), "a".intoBytes()))}",
+    "m23=${hasSome(root.findEntry("package".intoBytes()))} ${hasSome(root.findEntry("absent".intoBytes()))} ${hasSome(toml.TomlValue.Arr([]).findEntry("a".intoBytes()))}",
   );
 
   // --- structural equality: int/float cross-compare, datetimes by
   // literal, keys by bytes ---
-  println("q1=${toml.equal(toml.TomlValue.Int(2), toml.TomlValue.Float(2.0))}");
+  println("q1=${toml.TomlValue.Int(2).equal(toml.TomlValue.Float(2.0))}");
+  println("q2=${toml.TomlValue.Str("a".intoBytes()).equal(toml.TomlValue.Str("a".intoBytes()))}");
   println(
-    "q2=${toml.equal(toml.TomlValue.Str("a".intoBytes()), toml.TomlValue.Str("a".intoBytes()))}",
-  );
-  println(
-    "q3=${toml.equal(toml.TomlValue.Datetime("1979-05-27".intoBytes()), toml.TomlValue.Datetime("1979-05-28".intoBytes()))}",
+    "q3=${toml.TomlValue.Datetime("1979-05-27".intoBytes()).equal(toml.TomlValue.Datetime("1979-05-28".intoBytes()))}",
   );
   let docA = parseOr("k = { x = 1 }\n", toml.TomlValue.Null);
   let docB = parseOr("k = {x = 1}\n", toml.TomlValue.Null);
-  println("q4=${toml.equal(docA, docB)}");
-  println("q5=${toml.isNull(toml.TomlValue.Null)}");
+  println("q4=${docA.equal(docB)}");
+  println("q5=${tvn.isNull()}");
 
   // --- the writer: value form and the document fixed point ---
   println("w1=${value("k = { b = 2, a = [1, { c = 3 }] }\n")}");
   let fixed1 = parseOr(manifestText, toml.TomlValue.Null);
-  let f1 = toml.formatDoc(fixed1);
+  let f1 = fixed1.formatDoc();
   let reparsed = parseOr(f1, toml.TomlValue.Null);
-  let f2 = toml.formatDoc(reparsed);
+  let f2 = reparsed.formatDoc();
   println("w2=${f1 == f2}");
-  println("w3=${toml.equal(fixed1, reparsed)}");
+  println("w3=${fixed1.equal(reparsed)}");
   println("w4=${value("d = 1979-05-27T07:32:00Z\n")}");
 
   // --- the tree conversions and the synthesized encode/decode ---
-  let pkg = toml.getPath(root, "package").unwrapOr(toml.TomlValue.Null);
-  let tree = toml.toTree(pkg);
+  let pkg = root.getPath("package").unwrapOr(toml.TomlValue.Null);
+  let tree = pkg.toTree();
   println("t1=${tree.isOk()}");
   match tree {
     Result.Ok(j) => {
       match toml.fromTree(j) {
         Result.Ok(back) => {
-          println("t2=${toml.equal(back, pkg)}");
+          println("t2=${back.equal(pkg)}");
         },
         Result.Err(e) => {
           println("t2=ERR ${e.msg}");
@@ -292,7 +291,7 @@ fn main() -> i32 {
       println("t1=ERR ${e.msg}");
     },
   }
-  let dtTree = toml.toTree(toml.TomlValue.Datetime("1979-05-27".intoBytes()));
+  let dtTree = toml.TomlValue.Datetime("1979-05-27".intoBytes()).toTree();
   let t3 = match dtTree {
     Result.Err(e) => e.msg,
     Result.Ok(_) => "ok",
@@ -304,9 +303,9 @@ fn main() -> i32 {
     Result.Ok(_) => "ok",
   };
   println("t4=${t4}");
-  match toml.getPath(root, "dependencies.\"@rho-libs/ini\"") {
+  match root.getPath("dependencies.\"@rho-libs/ini\"") {
     Option.Some(t) => {
-      match toml.decode[Dep](t) {
+      match t.decode[Dep]() {
         Result.Ok(d) => println("t5=${d.npm}"),
         Result.Err(e) => println("t5=ERR ${e.msg}"),
       }
@@ -314,11 +313,11 @@ fn main() -> i32 {
     Option.None => println("t5=MISSING"),
   }
   match toml.encode[Point](Point { x: 3, y: 4 }) {
-    Result.Ok(v) => println("t6=${toml.format(v)}"),
+    Result.Ok(v) => println("t6=${v.format()}"),
     Result.Err(e) => println("t6=ERR ${e.msg}"),
   }
   match toml.encode[Maybe](Maybe { name: Option.None }) {
-    Result.Ok(v) => println("t7=${toml.format(v)}"),
+    Result.Ok(v) => println("t7=${v.format()}"),
     Result.Err(e) => println("t7=${e.msg}"),
   }
   let parsed = toml.parseAs[Point]("x = 7\ny = 8\n".intoBytes());

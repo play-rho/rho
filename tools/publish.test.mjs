@@ -38,12 +38,12 @@ const STD_SMOKE_PROGRAM = `import "std/json";
 fn sumArr(v: json.Json) -> i32 {
   let mut total = 0;
   let mut i = 0;
-  while i < json.arrLen(v) {
-    let item = match json.at(v, i) {
+  while i < v.arrLen() {
+    let item = match v.at( i) {
       Some(x) => x,
       None => json.Json.Null,
     };
-    let n = match json.asInt(item) {
+    let n = match item.asInt() {
       Some(n) => n,
       None => 0i64,
     };

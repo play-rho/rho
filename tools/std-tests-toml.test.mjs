@@ -292,16 +292,16 @@ fn checkManifest(name: string, d: Bytes) {
   match r {
     Result.Err(e) => println(name + " PARSE-ERR " + e.msg),
     Result.Ok(v) => {
-      let f1 = toml.formatDoc(v);
+      let f1 = v.formatDoc();
       let r2 = toml.parse(f1.intoBytes());
       match r2 {
         Result.Err(e) => println(name + " REPARSE-ERR " + e.msg),
         Result.Ok(v2) => {
-          let f2 = toml.formatDoc(v2);
+          let f2 = v2.formatDoc();
           if f1 != f2 {
             println(name + " NOT-FIXED-POINT");
           } else {
-            if toml.equal(v, v2) {
+            if v.equal(v2) {
               println(name + " OK");
             } else {
               println(name + " VALUE-DRIFT");
@@ -547,7 +547,7 @@ gatedDescribe("std/toml — the .d.ts law", () => {
       "pub fn manifestDoc(text: Bytes) -> Result[i32, string] {",
       "  match toml.parse(text) {",
       "    Result.Ok(v) => {",
-      '      let _ = toml.getPath(v, "package.name");',
+      '      let _ = v.getPath("package.name");',
       "      Result.Ok(0)",
       "    },",
       "    Result.Err(e) => Result.Err(e.msg),",

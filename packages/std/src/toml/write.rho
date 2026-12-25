@@ -7,34 +7,6 @@
 // are deterministic and reparse to an equal value, and
 // formatDoc(parse(text)) is a fixed point.
 
-/// The value's text: strings quoted with the escapes the basic string
-/// form reads, floats in the compiler's shortest round-trip spelling, a
-/// table inline `{ k = v }`, an array one line. `Null` has no TOML form
-/// (parse never produces one — the getOr stand-in's law) and answers the
-/// empty string.
-pub fn format(v: TomlValue) -> string {
-  let mut out = Bytes.new();
-  writeValue(v, out);
-  string.fromBytes(out).unwrapOr("")
-}
-
-/// The document form: the canonical style the manifests are written in —
-/// scalar entries of each table first in key order, then the sections.
-/// A non-table value formats as a value (the same text `format`
-/// answers).
-pub fn formatDoc(v: TomlValue) -> string {
-  let mut out = Bytes.new();
-  match v {
-    TomlValue.Table(entries) => {
-      writeDocTable(entries, Array.new(), out);
-    },
-    _ => {
-      writeValue(v, out);
-    },
-  }
-  string.fromBytes(out).unwrapOr("")
-}
-
 // One open container in the value writer.
 struct VFrame {
   v: TomlValue,
@@ -398,5 +370,40 @@ fn writeHeader(path: Array[Bytes], isArr: bool, mut out: Bytes) {
     appendText(out, "]]\n");
   } else {
     appendText(out, "]\n");
+  }
+}
+
+/// The writer: `format` renders any value in the value form (tables
+/// inline) and `formatDoc` a table as the canonical document — scalar
+/// entries first in key order, then one section per table-valued key.
+/// Both walk explicit stacks, are deterministic, and reparse to an
+/// equal value; formatDoc(parse(text)) is a fixed point.
+impl TomlValue {
+  /// The value's text: strings quoted with the escapes the basic string
+  /// form reads, floats in the compiler's shortest round-trip spelling, a
+  /// table inline `{ k = v }`, an array one line. `Null` has no TOML form
+  /// (parse never produces one — the getOr stand-in's law) and answers the
+  /// empty string.
+  pub fn format(self) -> string {
+    let mut out = Bytes.new();
+    writeValue(self, out);
+    string.fromBytes(out).unwrapOr("")
+  }
+
+  /// The document form: the canonical style the manifests are written in —
+  /// scalar entries of each table first in key order, then the sections.
+  /// A non-table value formats as a value (the same text `format`
+  /// answers).
+  pub fn formatDoc(self) -> string {
+    let mut out = Bytes.new();
+    match self {
+      TomlValue.Table(entries) => {
+        writeDocTable(entries, Array.new(), out);
+      },
+      _ => {
+        writeValue(self, out);
+      },
+    }
+    string.fromBytes(out).unwrapOr("")
   }
 }

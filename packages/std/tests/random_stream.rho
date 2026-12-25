@@ -8,7 +8,7 @@ fn main() -> i32 {
   let mut cur = random.xoshiro256new(1234567890123456789i64);
   let mut i = 0;
   while i < 10000 {
-    let p = random.nextXo(cur);
+    let p = cur.nextXo();
     println(p.1);
     cur = p.0;
     i += 1;

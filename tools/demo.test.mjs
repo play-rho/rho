@@ -312,7 +312,7 @@ function pushCaseLines(cases) {
     lines.push("  let r = json.parse(f);");
     lines.push("  match r {");
     lines.push("    Result.Ok(v) => {");
-    lines.push("      let text = json.serialize(v);");
+    lines.push("      let text = v.serialize();");
     lines.push("      printAscii(text);");
     lines.push('      println("");');
     lines.push("    },");
@@ -497,44 +497,44 @@ fn main() -> i32 {
   let mut n = 0;
   match json.parse(doc) {
     Result.Ok(v) => {
-      n += json.depth(v);
-      n += json.arrLen(v);
-      n += json.memberCount(v);
-      if json.isNull(v) { n += 1; }
-      match json.at(v, 0) {
-        Option.Some(x) => { n += json.depth(x); }
+      n += v.depth();
+      n += v.arrLen();
+      n += v.memberCount();
+      if v.isNull() { n += 1; }
+      match v.at(0) {
+        Option.Some(x) => { n += x.depth(); }
         Option.None => {}
       }
-      match json.memberAt(v, 1) {
-        Option.Some(m) => { n += m.key.len(); n += json.depth(m.val); }
+      match v.memberAt(1) {
+        Option.Some(m) => { n += m.key.len(); n += m.val.depth(); }
         Option.None => {}
       }
-      match json.findMember(v, docOf("n")) {
-        Option.Some(x) => { n += json.depth(x); }
+      match v.findMember(docOf("n")) {
+        Option.Some(x) => { n += x.depth(); }
         Option.None => {}
       }
-      match json.asBool(v) {
+      match v.asBool() {
         Option.Some(b) => { if b { n += 1; } }
         Option.None => {}
       }
-      match json.asInt(v) {
+      match v.asInt() {
         Option.Some(i) => { n += i as i32; }
         Option.None => {}
       }
-      match json.asFloat(v) {
+      match v.asFloat() {
         Option.Some(f) => { if f != 0.0 { n += 1; } }
         Option.None => {}
       }
-      match json.asStr(v) {
+      match v.asStr() {
         Option.Some(s) => { n += s.len(); }
         Option.None => {}
       }
-      if json.equal(v, v) { n += 1; }
-      n += json.serialize(v).len();
+      if v.equal(v) { n += 1; }
+      n += v.serialize().len();
     }
     Result.Err(e) => {
-      n += json.errMsg(e).len();
-      n += json.errPos(e);
+      n += e.errMsg().len();
+      n += e.errPos();
     }
   }
   n += json.bytesCompare(doc, doc);

@@ -11,6 +11,6 @@ fn main() -> i32 {
       print("impossible");
     }
   });
-  println(bench.summarize(r));
+  println(r.summarize());
   0
 }

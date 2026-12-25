@@ -816,7 +816,7 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
-    let fed = text.utf8FeedPush(f, chunks.get(c));
+    let fed = f.push(chunks.get(c));
     f = fed.feed;
     let mut i = 0;
     while i < fed.cps.len() {
@@ -835,7 +835,7 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   if err != "" {
     return err;
   }
-  let done = text.utf8FeedFinish(f);
+  let done = f.finish();
   match done.err {
     Option.Some(e) => {
       let o = "E \${e.msg}@\${e.pos}";

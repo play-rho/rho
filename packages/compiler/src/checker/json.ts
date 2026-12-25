@@ -723,7 +723,7 @@ return class extends Base {
     // The tree value under a member lookup (the member prelude keeps every
     // decode's subject a binding, so re-reads are free).
     const asIntMatch = (okArms: MatchArm[]): Expr =>
-      jMatch(jCall(jIdent("json.asInt"), [expr]), [
+      jMatch(jMethod(expr, "asInt", []), [
         ...okArms,
         jArm(
           jVariantPat("Option", "None", []),
@@ -827,7 +827,7 @@ return class extends Base {
             ]);
           }
           case "bool":
-            return jMatch(jCall(jIdent("json.asBool"), [expr]), [
+            return jMatch(jMethod(expr, "asBool", []), [
               jArm(jVariantPat("Option", "Some", [jIdentPat("b")]), jIdent("b")),
               jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a bool"], errName)),
             ]);
@@ -844,12 +844,12 @@ return class extends Base {
               jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a number"], errName)),
             ]);
           case "string":
-            return jMatch(jCall(jIdent("json.asText"), [expr]), [
+            return jMatch(jMethod(expr, "asText", []), [
               jArm(jVariantPat("Option", "Some", [jIdentPat("s")]), jIdent("s")),
               jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a string (valid utf-8)"], errName)),
             ]);
           case "char":
-            return jMatch(jCall(jIdent("json.asText"), [expr]), [
+            return jMatch(jMethod(expr, "asText", []), [
               jArm(
                 jVariantPat("Option", "Some", [jIdentPat("s")]),
                 jBlock(
@@ -874,7 +874,7 @@ return class extends Base {
         }
       }
       case "bytes":
-        return jMatch(jCall(jIdent("json.asStr"), [expr]), [
+        return jMatch(jMethod(expr, "asStr", []), [
           jArm(jVariantPat("Option", "Some", [jIdentPat("b")]), jIdent("b")),
           jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a string"], errName)),
         ]);
@@ -998,7 +998,7 @@ return class extends Base {
       const stmts: Stmt[] = [
         jLet(
           "vals",
-          jMatch(jCall(jIdent("json.get"), [expr, jStr("values")]), [
+          jMatch(jMethod(expr, "get", [jStr("values")]), [
             jArm(
               jVariantPat("Option", "Some", [jVariantPat(jsonName, "Arr", [jIdentPat("items")])]),
               jIdent("items"),
@@ -1045,10 +1045,10 @@ return class extends Base {
     };
     const tagRead: Stmt = jLet(
       "tag",
-      jMatch(jCall(jIdent("json.get"), [expr, jStr("tag")]), [
+      jMatch(jMethod(expr, "get", [jStr("tag")]), [
         jArm(
           jVariantPat("Option", "Some", [jIdentPat("t")]),
-          jMatch(jCall(jIdent("json.asText"), [jIdent("t")]), [
+          jMatch(jMethod(jIdent("t"), "asText", []), [
             jArm(jVariantPat("Option", "Some", [jIdentPat("name")]), jIdent("name")),
             jArm(jWildcardPat(), this.bailArm(pathParts, ["tag: expected a string"], errName)),
           ]),
@@ -1138,7 +1138,7 @@ return class extends Base {
         stmts.push(
           jLet(
             jsonBinding,
-            jMatch(jCall(jIdent("json.get"), [subject, jStr(field.name)]), [
+            jMatch(jMethod(subject, "get", [jStr(field.name)]), [
               jArm(jVariantPat("Option", "Some", [jIdentPat(jsonBinding)]), jIdent(jsonBinding)),
               jArm(jWildcardPat(), this.bailArm([], [`field '${field.name}': missing`], errName)),
             ]),
@@ -1183,14 +1183,14 @@ return class extends Base {
           jMatch(subject, [
             jArm(
               jVariantPat(jsonName, "Obj", [jWildcardPat()]),
-              jMatch(jCall(jIdent("json.get"), [subject, jStr("ok")]), [
+              jMatch(jMethod(subject, "get", [jStr("ok")]), [
                 jArm(
                   jVariantPat("Option", "Some", [jIdentPat("tj")]),
                   this.resultOk(this.resultOk(this.decodeExpr(jIdent("tj"), okT, jsonName, errName, this.litPath("field 'ok'")))),
                 ),
                 jArm(
                   jVariantPat("Option", "None", []),
-                  jMatch(jCall(jIdent("json.get"), [subject, jStr("err")]), [
+                  jMatch(jMethod(subject, "get", [jStr("err")]), [
                     jArm(
                       jVariantPat("Option", "Some", [jIdentPat("ej")]),
                       this.resultOk(this.resultErr(this.decodeExpr(jIdent("ej"), errT, jsonName, errName, this.litPath("field 'err'")))),

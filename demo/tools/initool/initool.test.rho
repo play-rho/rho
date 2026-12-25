@@ -173,7 +173,7 @@ fn main() -> i32 {
   let rt = json.parse(doc.intoBytes());
   let mut rtOk = false;
   if let Result.Ok(v) = rt {
-    rtOk = json.bytesEqual(json.serialize(v), doc.intoBytes());
+    rtOk = json.bytesEqual(v.serialize(), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
   s.eqStr("format reparses and round-trips", "format reparses and round-trips: true", rtLine);

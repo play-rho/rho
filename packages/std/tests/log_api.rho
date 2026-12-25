@@ -20,19 +20,24 @@ fn main() -> i32 {
   println("law1=${seen}");
   println("law1c=${lg.calls()} ${lg.gated()}");
   // law2 — the rank and name tables: severity order, the lowercase names.
-  println("law2=${log.levelRank(log.Level.Trace)} ${log.levelRank(log.Level.Debug)} ${log.levelRank(log.Level.Info)} ${log.levelRank(log.Level.Warn)} ${log.levelRank(log.Level.Error)}");
-  println("law2n=${log.levelName(log.Level.Trace)} ${log.levelName(log.Level.Info)} ${log.levelName(log.Level.Error)}");
+  let lt = log.Level.Trace;
+  let ld = log.Level.Debug;
+  let li = log.Level.Info;
+  let lw = log.Level.Warn;
+  let le = log.Level.Error;
+  println("law2=${lt.rank()} ${ld.rank()} ${li.rank()} ${lw.rank()} ${le.rank()}");
+  println("law2n=${lt.name()} ${li.name()} ${le.name()}");
   // law3 — levelOf clamps into the five levels: 9 lands on Error, -3 on
   // Trace, 2 round-trips to Info; == reads equality on the enum.
   println("law3=${log.levelOf(9) == log.Level.Error} ${log.levelOf(0 - 3) == log.Level.Trace} ${log.levelOf(2) == log.Level.Info} ${log.levelOf(3) == log.Level.Warn}");
   // law4 — levelParse reads any ASCII casing of the five names; an
   // unknown word, a rank number and the empty string answer None.
   match log.levelParse("WARN") {
-    Option.Some(l) => println("law4=${log.levelName(l)}"),
+    Option.Some(l) => println("law4=${l.name()}"),
     Option.None => println("law4=none"),
   }
   match log.levelParse("InFo") {
-    Option.Some(l) => println("law4=${log.levelName(l)}"),
+    Option.Some(l) => println("law4=${l.name()}"),
     Option.None => println("law4=none"),
   }
   println(
@@ -48,7 +53,7 @@ fn main() -> i32 {
   lg5.info("kept");
   lg5.setGate(log.Level.Error);
   lg5.info("stopped");
-  println("law5=${lg5.calls()} ${lg5.gated()} ${log.levelName(lg5.gate())}");
+  println("law5=${lg5.calls()} ${lg5.gated()} ${lg5.gate().name()}");
   // law6 — atLevel is the caller's own gate: true for a level that would
   // reach the sink, false for one below it.
   println("law6=${lg5.atLevel(log.Level.Error)} ${lg5.atLevel(log.Level.Warn)}");

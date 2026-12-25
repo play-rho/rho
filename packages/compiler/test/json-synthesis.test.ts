@@ -107,12 +107,12 @@ describe("the synthesized ToJson/FromJson impls", () => {
 
       fn main() -> Result[i32, string] {
         let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };
-        let doc = json.serializeText(s.toJson());
+        let doc = s.toJson().serializeText();
         if doc != "{\\"active\\":true,\\"label\\":\\"attic\\",\\"ratio\\":2.5,\\"raw\\":\\"b\\",\\"reading\\":42}" {
           return Result.Err("shape");
         }
         let back: Sensor = json.parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json.serializeText(back.toJson()) != doc {
+        if back.toJson().serializeText() != doc {
           return Result.Err("not a fixed point");
         }
         Result.Ok(0)
@@ -135,15 +135,15 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn main() -> Result[i32, string] {
-        if json.serializeText(Event.Boot.toJson()) != "\\"Boot\\"" {
+        if Event.Boot.toJson().serializeText() != "\\"Boot\\"" {
           return Result.Err("bare shape");
         }
-        let doc = json.serializeText(Event.Move(3, 4).toJson());
+        let doc = Event.Move(3, 4).toJson().serializeText();
         if doc != "{\\"tag\\":\\"Move\\",\\"values\\":[3,4]}" {
           return Result.Err("payload shape");
         }
         let back: Event = json.parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json.serializeText(back.toJson()) != doc {
+        if back.toJson().serializeText() != doc {
           return Result.Err("not a fixed point");
         }
         Result.Ok(0)
@@ -166,15 +166,15 @@ describe("the synthesized ToJson/FromJson impls", () => {
 
       fn main() -> Result[i32, string] {
         let c = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };
-        let doc = json.serializeText(c.toJson());
+        let doc = c.toJson().serializeText();
         if doc != "{\\"next\\":{\\"next\\":null,\\"val\\":2},\\"val\\":1}" {
           return Result.Err("chain shape");
         }
-        if json.serializeText(Result.Err("x").toJson()) != "{\\"err\\":\\"x\\"}" {
+        if Result.Err("x").toJson().serializeText() != "{\\"err\\":\\"x\\"}" {
           return Result.Err("result shape");
         }
         let back: Chain = json.parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json.serializeText(back.toJson()) != doc {
+        if back.toJson().serializeText() != doc {
           return Result.Err("not a fixed point");
         }
         Result.Ok(0)
@@ -202,7 +202,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
 
       impl json.FromJson for Custom {
         fn fromJson(v: json.Json) -> Result[Custom, json.JErr] {
-          match json.asText(v) {
+          match v.asText() {
             Option.Some("custom") => Result.Ok(Custom { n: 99 }),
             _ => Result.Err(json.JErr { msg: "not the custom spelling", pos: 0 - 1 }),
           }
@@ -210,7 +210,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn main() -> Result[i32, string] {
-        if json.serializeText(Custom { n: 1 }.toJson()) != "\\"custom\\"" {
+        if (Custom { n: 1 }.toJson()).serializeText() != "\\"custom\\"" {
           return Result.Err("user toJson did not win");
         }
         let back: Custom = json.parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;
@@ -235,7 +235,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn write[T: json.ToJson](v: T) -> string {
-        json.serializeText(v.toJson())
+        v.toJson().serializeText()
       }
 
       fn main() -> i32 {
@@ -441,7 +441,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn write[T: json.ToJson](v: T) -> string {
-        json.serializeText(v.toJson())
+        v.toJson().serializeText()
       }
 
       fn main() -> i32 {

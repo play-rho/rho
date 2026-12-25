@@ -251,9 +251,9 @@ fn exRegexGroups() -> string {
   let mut out = "";
   match regex.compile("(\\w+)=(\\w+)") {
     Result.Ok(re) => {
-      if let Option.Some(m) = regex.find(re, "  key=val  ") {
-        if let Option.Some(g1) = regex.group(m, 1) {
-          if let Option.Some(g2) = regex.group(m, 2) {
+      if let Option.Some(m) = re.find("  key=val  ") {
+        if let Option.Some(g1) = m.group(1) {
+          if let Option.Some(g2) = m.group(2) {
             out += "${g1}=${g2}\n";
           }
         }
@@ -278,11 +278,11 @@ fn exRegexFindAll() -> string {
   let mut out = "";
   match regex.compile("a*") {
     Result.Ok(re) => {
-      let ms = regex.findAll(re, "aba");
+      let ms = re.findAll("aba");
       let mut pieces: Array[string] = Array.new();
       let mut i = 0;
       while i < ms.len() {
-        if let Option.Some(t) = regex.group(ms[i], 0) {
+        if let Option.Some(t) = ms[i].group(0) {
           pieces.push("\"${t}\"");
         }
         i += 1;
@@ -295,7 +295,7 @@ fn exRegexFindAll() -> string {
   }
   match regex.compile("o") {
     Result.Ok(re) => {
-      match regex.replaceAll(re, "foo boo", "<$0>") {
+      match re.replaceAll("foo boo", "<$0>") {
         Result.Ok(s) => {
           out += "${s}\n";
         },

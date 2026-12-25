@@ -4,8 +4,8 @@
 ///
 /// THE LEVELS. Five, in severity order: `Level.Trace`, `Level.Debug`,
 /// `Level.Info`, `Level.Warn`, `Level.Error`. The order is the rank —
-/// `levelRank` maps a level to its 0..4 integer and `levelOf` clamps a
-/// rank back — and every gate decision reads ranks only. `levelName`
+/// `rank()` maps a level to its 0..4 integer and `levelOf` clamps a
+/// rank back — and every gate decision reads ranks only. `name()`
 /// spells the lowercase name ("trace".."error") and `levelParse` reads
 /// one back, ASCII case-insensitively, as `None` on anything else: the
 /// spelling a config file carries, parsed once at startup.
@@ -76,50 +76,14 @@
 extern "rho_log" fn logWriteHost(level: i32, msg: string);
 
 /// A severity: `Trace`, `Debug`, `Info`, `Warn` or `Error`, ordered by
-/// rank (trace = 0 .. error = 4). Match the variants; `levelRank` and
-/// `levelOf` carry the order, `levelName` and `levelParse` the text.
+/// rank (trace = 0 .. error = 4). Match the variants; `rank()` and
+/// `levelOf` carry the order, `name()` and `levelParse` the text.
 pub enum Level {
   Trace,
   Debug,
   Info,
   Warn,
   Error,
-}
-
-/// The severity order as an integer: trace = 0, debug = 1, info = 2,
-/// warn = 3, error = 4 — the rank every gate decision reads, and the
-/// value the host sink receives as its first argument.
-///
-/// # Params
-///
-/// - l: the level to rank
-///
-/// # Returns
-///
-/// - the rank in 0..4
-///
-/// # Example
-///
-/// ```rho
-/// import "std/log";
-///
-/// fn main() -> i32 {
-///   println(log.levelRank(log.Level.Trace));
-///   println(log.levelRank(log.Level.Info));
-///   println(log.levelRank(log.Level.Error));
-///   0
-/// }
-/// ```
-///
-/// Prints `0`, then `2`, then `4` — severity order, lowest first.
-pub fn levelRank(l: Level) -> i32 {
-  match l {
-    Level.Trace => 0,
-    Level.Debug => 1,
-    Level.Info => 2,
-    Level.Warn => 3,
-    Level.Error => 4,
-  }
 }
 
 /// The level a rank names: ranks below 0 clamp to Trace, ranks above 4
@@ -153,40 +117,6 @@ pub fn levelOf(rank: i32) -> Level {
   Level.Warn
 }
 
-/// The lowercase name: "trace", "debug", "info", "warn" or "error" —
-/// display text, not an API; match the variants.
-///
-/// # Params
-///
-/// - l: the level to name
-///
-/// # Returns
-///
-/// - the lowercase name
-///
-/// # Example
-///
-/// ```rho
-/// import "std/log";
-///
-/// fn main() -> i32 {
-///   println(log.levelName(log.Level.Warn));
-///   println(log.levelName(log.Level.Error));
-///   0
-/// }
-/// ```
-///
-/// Prints `warn`, then `error`.
-pub fn levelName(l: Level) -> string {
-  match l {
-    Level.Trace => "trace",
-    Level.Debug => "debug",
-    Level.Info => "info",
-    Level.Warn => "warn",
-    Level.Error => "error",
-  }
-}
-
 /// The level a name spells, ASCII case-insensitively: `levelParse("WARN")`
 /// is `Level.Warn`, `levelParse("Info")` is `Level.Info`, anything else —
 /// an empty string, a rank number, an unknown word — is `None`. The
@@ -212,7 +142,7 @@ pub fn levelName(l: Level) -> string {
 ///
 /// fn main() -> i32 {
 ///   match log.levelParse("WARN") {
-///     Option.Some(l) => println(log.levelName(l)),
+///     Option.Some(l) => println(l.name()),
 ///     Option.None => println("none"),
 ///   }
 ///   println(log.levelParse("verbose").isNone());
@@ -307,7 +237,8 @@ pub struct Logger {
 /// the error passed the gate and reached the no-op sink, which kept it
 /// nowhere.
 pub fn newLogger() -> Logger {
-  Logger { gate: levelRank(Level.Info), sink: fn(level: i32, msg: string) -> unit {
+  let info = Level.Info;
+  Logger { gate: info.rank(), sink: fn(level: i32, msg: string) -> unit {
     let _ = level;
     let _ = msg;
   }, calls: 0i64, gated: 0i64 }
@@ -343,7 +274,8 @@ pub fn newLogger() -> Logger {
 /// }
 /// ```
 pub fn newHostLogger() -> Logger {
-  Logger { gate: levelRank(Level.Info), sink: fn(level: i32, msg: string) -> unit {
+  let info = Level.Info;
+  Logger { gate: info.rank(), sink: fn(level: i32, msg: string) -> unit {
     logWriteHost(level, msg);
   }, calls: 0i64, gated: 0i64 }
 }
@@ -353,7 +285,7 @@ pub fn newHostLogger() -> Logger {
 /// `Warn` are not).
 impl Eq for Level {
   fn eq(self, other: Level) -> bool {
-    levelRank(self) == levelRank(other)
+    self.rank() == other.rank()
   }
 }
 
@@ -404,7 +336,7 @@ impl Logger {
   /// Prints `[3] cache cold;`, then `1`, then `1` — one line through the
   /// sink, one stopped at the gate.
   pub fn write(mut self, lvl: Level, msg: string) {
-    let rank = levelRank(lvl);
+    let rank = lvl.rank();
     if rank < self.gate {
       self.gated += 1;
       return;
@@ -467,7 +399,7 @@ impl Logger {
   /// ```
   ///
   /// Prints `served 12 files (2)` — the sink sees the rank, not the name;
-  /// `levelName(log.levelOf(level))` spells the name back.
+  /// `log.levelOf(level).name()` spells the name back.
   pub fn info(mut self, msg: string) {
     self.write(Level.Info, msg);
   }
@@ -530,11 +462,11 @@ impl Logger {
   /// Prints `1`, then `1` — the pre-move info called, the post-move one
   /// gated.
   pub fn setGate(mut self, min: Level) {
-    self.gate = levelRank(min);
+    self.gate = min.rank();
   }
 
   /// The current gate, as the level it was set with (`levelOf` inverting
-  /// `levelRank`; a gate is always exactly one of the five levels).
+  /// `levelOf` inverting `rank`; a gate is always exactly one of the five levels).
   ///
   /// # Returns
   ///
@@ -582,7 +514,7 @@ impl Logger {
   ///
   /// - never
   pub fn atLevel(self, lvl: Level) -> bool {
-    levelRank(lvl) >= self.gate
+    lvl.rank() >= self.gate
   }
 
   /// How many writes reached the sink so far — the passed lines, noisy
@@ -623,5 +555,95 @@ impl Logger {
   pub fn clearCounts(mut self) {
     self.calls = 0i64;
     self.gated = 0i64;
+  }
+}
+
+// THE CENSUS. The level's own reads are the Level methods: `rank()` is
+// the severity order as an integer, `name()` the lowercase display
+// spelling. The free functions are the shapes no Level receiver
+// carries: `levelOf` and `levelParse` CONSTRUCT a level (from a rank,
+// from a config-file name) — nothing to receive. The Logger's gate
+// decisions read `rank()`; nothing else qualifies.
+
+/// The level's own reads: `rank()` is the severity order as an integer
+/// (trace = 0 .. error = 4, the value every gate decision compares and
+/// the host sink receives first) and `name()` the lowercase display
+/// spelling. The free functions are the shapes no Level receiver
+/// carries: `levelOf` and `levelParse` CONSTRUCT a level (from a rank,
+/// from a config-file name) — nothing to receive.
+impl Level {
+  /// The severity order as an integer: trace = 0, debug = 1, info = 2,
+  /// warn = 3, error = 4 — the rank every gate decision reads, and the
+  /// value the host sink receives as its first argument.
+  ///
+  /// # Params
+  ///
+  /// - l: the level to rank
+  ///
+  /// # Returns
+  ///
+  /// - the rank in 0..4
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/log";
+  ///
+  /// fn main() -> i32 {
+  ///   let t = log.Level.Trace;
+  ///   let i = log.Level.Info;
+  ///   let e = log.Level.Error;
+  ///   println(t.rank());
+  ///   println(i.rank());
+  ///   println(e.rank());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0`, then `2`, then `4` — severity order, lowest first.
+  pub fn rank(self) -> i32 {
+    match self {
+      Level.Trace => 0,
+      Level.Debug => 1,
+      Level.Info => 2,
+      Level.Warn => 3,
+      Level.Error => 4,
+    }
+  }
+
+  /// The lowercase name: "trace", "debug", "info", "warn" or "error" —
+  /// display text, not an API; match the variants.
+  ///
+  /// # Params
+  ///
+  /// - l: the level to name
+  ///
+  /// # Returns
+  ///
+  /// - the lowercase name
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/log";
+  ///
+  /// fn main() -> i32 {
+  ///   let w = log.Level.Warn;
+  ///   let e = log.Level.Error;
+  ///   println(w.name());
+  ///   println(e.name());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `warn`, then `error`.
+  pub fn name(self) -> string {
+    match self {
+      Level.Trace => "trace",
+      Level.Debug => "debug",
+      Level.Info => "info",
+      Level.Warn => "warn",
+      Level.Error => "error",
+    }
   }
 }

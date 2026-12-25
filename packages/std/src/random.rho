@@ -18,9 +18,9 @@
 /// travels as a value.
 ///
 /// STATE PASSING. `Xo` is the four-word state, an ordinary value. Every
-/// function takes the state IN and returns the NEW state alongside its
-/// result, the idiomatic rho shape:
-///     let p = random.nextXo(x);
+/// draw takes the state IN through the receiver and returns the NEW state
+/// alongside its result, the idiomatic rho shape:
+///     let p = x.nextXo();
 ///     let x = p.0;      // the advanced state
 ///     let v = p.1;      // the output
 /// A saved copy of an `Xo` value replays the same continuation (the four
@@ -40,11 +40,10 @@
 /// the same arithmetic wrapped — zero drift by construction. `r.save()`
 /// answers the `Xo` snapshot and `random.restore(snap)` resumes it: the
 /// saved object replays exactly like a saved `Xo` value. The pure
-/// functions stay for replay and stateless callers, and `shuffle` keeps
-/// its free-function spelling — a method cannot carry its own type
-/// parameter, so the shuffling surface stays one home, the pure function,
-/// driven through the object with save/restore:
-///     let s = random.shuffle(r.save(), xs);
+/// functions stay for replay and stateless callers, and `shuffle` reads
+/// through the Xo receiver the same way (`x.shuffle(xs)` — the element
+/// type rides the method's own `[T]` list, inferred from the array):
+///     let s = r.save().shuffle(xs);
 ///     r = random.restore(s.state);
 ///
 /// SEEDING. `xoshiro256new(seed)` draws the four state words from the
@@ -110,11 +109,11 @@
 ///   // The state travels as a value, so a saved copy replays the same
 ///   // continuation exactly.
 ///   let x = random.xoshiro256new(42);
-///   let p1 = random.nextXo(x);
-///   let p2 = random.nextXo(p1.0);
+///   let p1 = x.nextXo();
+///   let p2 = p1.0.nextXo();
 ///   println(p1.1);
 ///   println(p2.1);
-///   let replay = random.nextXo(x);
+///   let replay = x.nextXo();
 ///   println(replay.1);
 ///   0
 /// }
@@ -206,39 +205,6 @@ pub fn xoshiro256new(seed: i64) -> Xo {
   xoAbsorb(xoChain(seed))
 }
 
-/// One xoshiro256** step: the advanced state plus the output
-/// `rotl(s1 * 5, 7) * 9`. An all-zero input is absorbed first (the
-/// all-zero law), so the generator can never lock.
-///
-/// # Example
-///
-/// Prints `1546998764402558742`, `6990951692964543102`, then `1546998764402558742` again — the saved copy replays the continuation exactly.
-pub fn nextXo(state: Xo) -> (Xo, i64) {
-  let cur = xoAbsorb(state);
-  let out = cur.s1 * 5;
-  let result = out.rotl(7) * 9;
-  let t = cur.s1 << 17;
-  let s2 = cur.s2 ^ cur.s0;
-  let s3 = cur.s3 ^ cur.s1;
-  let s1 = cur.s1 ^ s2;
-  let s0 = cur.s0 ^ s3;
-  let s2f = s2 ^ t;
-  let s3f = s3.rotl(45);
-  let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: s3f }, result);
-  pair
-}
-
-/// A uniform double in [0, 1): the top 53 bits of the raw output times
-/// 2^-53. Both steps are exact (an integer below 2^53 scaled by a power of
-/// two), so the value is EXACTLY the documented construction — a JS or Rust
-/// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
-pub fn nextF64(state: Xo) -> (Xo, f64) {
-  let p = nextXo(state);
-  let bits = (p.1 as u64 >> 11) as i64;
-  let pair = (p.0, bits as f64 * (1.0 / 9007199254740992.0));
-  pair
-}
-
 // --------------------------------------------------- bounded integers --
 
 // The high 64 bits of the UNSIGNED 64x64 product a * b, assembled from
@@ -276,61 +242,6 @@ fn xoThreshold(r: i64) -> i64 {
   }
 }
 
-// A uniform value in [lo, hi] (both bounds included), UNBIASED, by
-// Lemire's method: one 64x64 multiply per draw, keep the high half, and
-// reject the exponentially rare draws whose low half would bias the
-// high half (the rejection test needs only the low word against the
-// precomputed threshold 2^64 mod r — a draw is accepted when its low
-// word is huge (negative as signed) or at least the threshold). Empty or
-// inverted ranges (lo > hi) return `lo` with the state unchanged — the
-// documented exit, never a trap.
-/// A uniform value in [lo, hi], both bounds included, unbiased by
-/// Lemire's rejection method. An empty or inverted range returns `lo`
-/// with the state unchanged — never a trap.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/random";
-///
-/// fn main() -> i32 {
-///   // A die roll from a fixed seed; the inverted range 7..3 answers
-///   // `lo` (7) with the state untouched — the documented exit.
-///   let x = random.xoshiro256new(1);
-///   let r = random.nextIntIn(x, 1, 6);
-///   println(r.1);
-///   let empty = random.nextIntIn(x, 7, 3);
-///   println(empty.1);
-///   0
-/// }
-/// ```
-///
-/// Prints `5`, then `7` — the inverted range answers `lo` with the state untouched.
-pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
-  if lo > hi {
-    return (state, lo);
-  }
-  let r = hi - lo + 1i64;
-  let t = xoThreshold(r);
-  let mut cur = state;
-  // The rejection loop hands the accepted draw out: `break EXPR;` is the
-  // loop expression's value, so no mutable result binding rides along.
-  let picked = loop {
-    let p = nextXo(cur);
-    cur = p.0;
-    let low = p.1 * r;
-    // `low < 0` means the unsigned low word has bit 63 set — far above
-    // the threshold (which stays below 2^63), so accept without comparing.
-    if low < 0 {
-      break lo + xoMulHi(p.1, r);
-    }
-    if low >= t {
-      break lo + xoMulHi(p.1, r);
-    }
-  };
-  (cur, picked)
-}
-
 // ------------------------------------------------------- distributions --
 
 /// The polar pair: two standard normals from Marsaglia's rejection method.
@@ -352,9 +263,9 @@ fn gaussPair(state: Xo) -> Gauss2 {
   let mut b = 0.0;
   let mut found = false;
   while !found {
-    let pu = nextF64(cur);
+    let pu = cur.nextF64();
     cur = pu.0;
-    let pv = nextF64(cur);
+    let pv = cur.nextF64();
     cur = pv.0;
     let u = pu.1 + pu.1 - 1.0;
     let v = pv.1 + pv.1 - 1.0;
@@ -369,98 +280,11 @@ fn gaussPair(state: Xo) -> Gauss2 {
   Gauss2 { state: cur, a, b }
 }
 
-/// An independent PAIR of standard normal draws (mean 0, variance 1) by
-/// Marsaglia's polar method: the state has consumed however many uniform
-/// draws acceptance took, deterministically for the seed. Both values are
-/// usable; callers wanting a single normal take `a` (or call `nextGauss`).
-pub fn nextGaussPair(state: Xo) -> Gauss2 {
-  gaussPair(state)
-}
-
-/// One standard normal draw (mean 0, variance 1): the polar pair's first
-/// value, the pair's second dropped — the consumption stays a pure
-/// function of the seed.
-pub fn nextGauss(state: Xo) -> (Xo, f64) {
-  let g = gaussPair(state);
-  (g.state, g.a)
-}
-
-/// One exponential draw (mean 1) by the inverse CDF: -ln(1 - u) with the
-/// uniform u from `nextF64` — 1 - u lies in (0, 1], so the log never sees
-/// 0 and the density is exactly the standard exponential's. The state has
-/// consumed exactly one uniform.
-pub fn nextExponential(state: Xo) -> (Xo, f64) {
-  let p = nextF64(state);
-  (p.0, -math.ln(1.0 - p.1))
-}
-
-/// One Bernoulli trial: true with probability `p`, by the comparison
-/// `nextF64 < p`. p <= 0 answers false and p >= 1 answers true without
-/// special cases (the uniform is half-open [0, 1)); NaN answers false;
-/// exactly one uniform is consumed either way.
-pub fn nextBernoulli(state: Xo, p: f64) -> (Xo, bool) {
-  let draw = nextF64(state);
-  (draw.0, draw.1 < p)
-}
-
 /// The shuffle result: the permuted array (a NEW array; the input is
 /// untouched) alongside the advanced state.
 pub struct Shuffled[T] {
   state: Xo,
   items: Array[T],
-}
-
-/// Fisher-Yates over a copy of `items`: for i from n-1 down to 1, swap
-/// slot i with a uniform slot in 0..i (`nextIntIn`, unbiased). Every one
-/// of the n! permutations is exactly equally likely; the input array is
-/// untouched (the result is a new array, std/sort's law) and the state
-/// has consumed exactly n-1 draws. An empty or one-element array returns
-/// a copy with the state unchanged.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/random";
-///
-/// fn main() -> i32 {
-///   // One fixed-seed permutation, and the input array untouched — the
-///   // result is a new array (std/sort's law).
-///   let xs: Array[string] = ["a", "b", "c", "d"];
-///   let r = random.shuffle(random.xoshiro256new(9), xs);
-///   let mut line = "";
-///   let mut i = 0;
-///   while i < r.items.len() {
-///     if i > 0 {
-///       line += " ";
-///     }
-///     line += r.items[i];
-///     i += 1;
-///   }
-///   println(line);
-///   println("${xs[0]} ${xs[1]} ${xs[2]} ${xs[3]}");
-///   0
-/// }
-/// ```
-///
-/// Prints `b c d a`, then `a b c d` — the input array is untouched.
-pub fn shuffle[T](state: Xo, items: Array[T]) -> Shuffled[T] {
-  let mut a: Array[T] = Array.new();
-  for x in items {
-    a.push(x);
-  }
-  let mut cur = state;
-  let mut j = a.len() - 1;
-  while j >= 1 {
-    let pick = nextIntIn(cur, 0, j as i64);
-    cur = pick.0;
-    let k = pick.1 as i32;
-    let tmp = a[j];
-    let other = a[k];
-    a[j] = other;
-    a[k] = tmp;
-    j -= 1;
-  }
-  Shuffled { state: cur, items: a }
 }
 
 // ------------------------------------------------------------ the object --
@@ -519,9 +343,9 @@ pub fn new(seed: i64) -> Rng {
 
 /// An `Rng` resumed from a `save()` snapshot: the four words ride back in
 /// unchanged, so the resumed object continues the saved stream exactly —
-/// the object spelling of the `Xo` replay law. The natural idiom drives the
-/// free `shuffle` through an object: `let s = random.shuffle(r.save(),
-/// xs); r = random.restore(s.state);`.
+/// the object spelling of the `Xo` replay law. The natural idiom drives
+/// `shuffle` through the snapshot's own receiver: `let s = r.save()
+/// .shuffle(xs); r = random.restore(s.state);`.
 ///
 /// # Params
 ///
@@ -572,9 +396,8 @@ pub fn restore(snap: Xo) -> Rng {
 /// pins it over every method). A mutation lands in the one object every
 /// alias already sees: a binding copied before a draw (`let e = r;`) is
 /// another view of the SAME generator, not a snapshot — `save` is the
-/// snapshot. `shuffle` keeps its free-function spelling (a method cannot
-/// carry its own type parameter): drive it through the object with
-/// `random.shuffle(r.save(), xs)` and `random.restore(s.state)`.
+/// snapshot. `shuffle` reads through the snapshot's own receiver:
+/// `r.save().shuffle(xs)` and `random.restore(s.state)`.
 impl Rng {
   /// A uniform integer in [lo, hi], both bounds included, unbiased — the
   /// pure `nextIntIn` advanced in place. An empty or inverted range
@@ -618,7 +441,7 @@ impl Rng {
   ///
   /// Prints `5`.
   pub fn nextInt(mut self, lo: i64, hi: i64) -> i64 {
-    let p = nextIntIn(self.state, lo, hi);
+    let p = self.state.nextIntIn(lo, hi);
     self.state = p.0;
     p.1
   }
@@ -653,7 +476,7 @@ impl Rng {
   ///
   /// Prints `0.0025834396857136177`, then `0.25148937241585745`, then `0.13246225011289547`.
   pub fn nextF64(mut self) -> f64 {
-    let p = nextF64(self.state);
+    let p = self.state.nextF64();
     self.state = p.0;
     p.1
   }
@@ -671,7 +494,7 @@ impl Rng {
   ///
   /// - never
   pub fn nextGauss(mut self) -> f64 {
-    let p = nextGauss(self.state);
+    let p = self.state.nextGauss();
     self.state = p.0;
     p.1
   }
@@ -701,7 +524,7 @@ impl Rng {
   ///   let _ = r.nextInt(0, 100);
   ///   let snap = r.save();
   ///   let fromObject = r.nextInt(0, 100);
-  ///   let fromPure = random.nextIntIn(snap, 0, 100);
+  ///   let fromPure = snap.nextIntIn(0,  100);
   ///   println(fromObject);
   ///   println(fromPure.1);
   ///   0
@@ -711,5 +534,203 @@ impl Rng {
   /// Prints `52`, then `52` — the snapshot is the whole state.
   pub fn save(self) -> Xo {
     self.state
+  }
+}
+
+// --------------------------------------------------------- the value methods --
+
+// THE CENSUS. The generator value's own operations are Xo's methods —
+// every draw reads the state through `self` and answers the advanced
+// state alongside its result, the state-threading shape the module
+// header states (the Rng methods wrap the same arithmetic, so the two
+// surfaces stay stream-identical; the std suite pins the equivalence
+// over every method). The free functions are the shapes no Xo receiver
+// carries: `splitmix64` is the seeding mixer (an i64 in, an i64 out),
+// `xoshiro256new` is the constructor, and `random.restore` builds the
+// object form from a snapshot.
+
+/// The generator value's methods: every draw reads the state through
+/// the receiver and answers the advanced state alongside its result —
+/// the state-threading shape the module header states. The Rng methods
+/// wrap the same arithmetic (the object's impl below), so the two
+/// surfaces stay stream-identical from the same seed; the std suite
+/// pins the equivalence over every method. The free functions are the
+/// shapes no Xo receiver carries: `splitmix64` is the seeding mixer,
+/// `xoshiro256new` the constructor, and `random.restore` builds the
+/// object form from a snapshot.
+impl Xo {
+  /// One xoshiro256** step: the advanced state plus the output
+  /// `rotl(s1 * 5, 7) * 9`. An all-zero input is absorbed first (the
+  /// all-zero law), so the generator can never lock.
+  ///
+  /// # Example
+  ///
+  /// Prints `1546998764402558742`, `6990951692964543102`, then `1546998764402558742` again — the saved copy replays the continuation exactly.
+  pub fn nextXo(self) -> (Xo, i64) {
+    let cur = xoAbsorb(self);
+    let out = cur.s1 * 5;
+    let result = out.rotl(7) * 9;
+    let t = cur.s1 << 17;
+    let s2 = cur.s2 ^ cur.s0;
+    let s3 = cur.s3 ^ cur.s1;
+    let s1 = cur.s1 ^ s2;
+    let s0 = cur.s0 ^ s3;
+    let s2f = s2 ^ t;
+    let s3f = s3.rotl(45);
+    let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: s3f }, result);
+    pair
+  }
+
+  /// A uniform double in [0, 1): the top 53 bits of the raw output times
+  /// 2^-53. Both steps are exact (an integer below 2^53 scaled by a power of
+  /// two), so the value is EXACTLY the documented construction — a JS or Rust
+  /// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
+  pub fn nextF64(self) -> (Xo, f64) {
+    let p = self.nextXo();
+    let bits = (p.1 as u64 >> 11) as i64;
+    let pair = (p.0, bits as f64 * (1.0 / 9007199254740992.0));
+    pair
+  }
+
+  // A uniform value in [lo, hi] (both bounds included), UNBIASED, by
+  // Lemire's method: one 64x64 multiply per draw, keep the high half, and
+  // reject the exponentially rare draws whose low half would bias the
+  // high half (the rejection test needs only the low word against the
+  // precomputed threshold 2^64 mod r — a draw is accepted when its low
+  // word is huge (negative as signed) or at least the threshold). Empty or
+  // inverted ranges (lo > hi) return `lo` with the state unchanged — the
+  // documented exit, never a trap.
+  /// A uniform value in [lo, hi], both bounds included, unbiased by
+  /// Lemire's rejection method. An empty or inverted range returns `lo`
+  /// with the state unchanged — never a trap.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/random";
+  ///
+  /// fn main() -> i32 {
+  ///   // A die roll from a fixed seed; the inverted range 7..3 answers
+  ///   // `lo` (7) with the state untouched — the documented exit.
+  ///   let x = random.xoshiro256new(1);
+  ///   let r = x.nextIntIn(1,  6);
+  ///   println(r.1);
+  ///   let empty = x.nextIntIn(7,  3);
+  ///   println(empty.1);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `5`, then `7` — the inverted range answers `lo` with the state untouched.
+  pub fn nextIntIn(self, lo: i64, hi: i64) -> (Xo, i64) {
+    if lo > hi {
+      return (self, lo);
+    }
+    let r = hi - lo + 1i64;
+    let t = xoThreshold(r);
+    let mut cur = self;
+    // The rejection loop hands the accepted draw out: `break EXPR;` is the
+    // loop expression's value, so no mutable result binding rides along.
+    let picked = loop {
+      let p = cur.nextXo();
+      cur = p.0;
+      let low = p.1 * r;
+      // `low < 0` means the unsigned low word has bit 63 set — far above
+      // the threshold (which stays below 2^63), so accept without comparing.
+      if low < 0 {
+        break lo + xoMulHi(p.1, r);
+      }
+      if low >= t {
+        break lo + xoMulHi(p.1, r);
+      }
+    };
+    (cur, picked)
+  }
+
+  /// An independent PAIR of standard normal draws (mean 0, variance 1) by
+  /// Marsaglia's polar method: the state has consumed however many uniform
+  /// draws acceptance took, deterministically for the seed. Both values are
+  /// usable; callers wanting a single normal take `a` (or call `nextGauss`).
+  pub fn nextGaussPair(self) -> Gauss2 {
+    gaussPair(self)
+  }
+
+  /// One standard normal draw (mean 0, variance 1): the polar pair's first
+  /// value, the pair's second dropped — the consumption stays a pure
+  /// function of the seed.
+  pub fn nextGauss(self) -> (Xo, f64) {
+    let g = gaussPair(self);
+    (g.state, g.a)
+  }
+
+  /// One exponential draw (mean 1) by the inverse CDF: -ln(1 - u) with the
+  /// uniform u from `nextF64` — 1 - u lies in (0, 1], so the log never sees
+  /// 0 and the density is exactly the standard exponential's. The state has
+  /// consumed exactly one uniform.
+  pub fn nextExponential(self) -> (Xo, f64) {
+    let p = self.nextF64();
+    (p.0, -math.ln(1.0 - p.1))
+  }
+
+  /// One Bernoulli trial: true with probability `p`, by the comparison
+  /// `nextF64 < p`. p <= 0 answers false and p >= 1 answers true without
+  /// special cases (the uniform is half-open [0, 1)); NaN answers false;
+  /// exactly one uniform is consumed either way.
+  pub fn nextBernoulli(self, p: f64) -> (Xo, bool) {
+    let draw = self.nextF64();
+    (draw.0, draw.1 < p)
+  }
+
+  /// Fisher-Yates over a copy of `items`: for i from n-1 down to 1, swap
+  /// slot i with a uniform slot in 0..i (`nextIntIn`, unbiased). Every one
+  /// of the n! permutations is exactly equally likely; the input array is
+  /// untouched (the result is a new array, std/sort's law) and the state
+  /// has consumed exactly n-1 draws. An empty or one-element array returns
+  /// a copy with the state unchanged.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/random";
+  ///
+  /// fn main() -> i32 {
+  ///   // One fixed-seed permutation, and the input array untouched — the
+  ///   // result is a new array (std/sort's law).
+  ///   let xs: Array[string] = ["a", "b", "c", "d"];
+  ///   let r = random.xoshiro256new(9).shuffle(xs);
+  ///   let mut line = "";
+  ///   let mut i = 0;
+  ///   while i < r.items.len() {
+  ///     if i > 0 {
+  ///       line += " ";
+  ///     }
+  ///     line += r.items[i];
+  ///     i += 1;
+  ///   }
+  ///   println(line);
+  ///   println("${xs[0]} ${xs[1]} ${xs[2]} ${xs[3]}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `b c d a`, then `a b c d` — the input array is untouched.
+  pub fn shuffle[T](self, items: Array[T]) -> Shuffled[T] {
+    let mut a: Array[T] = Array.new();
+    for x in items {
+      a.push(x);
+    }
+    let mut cur = self;
+    let mut j = a.len() - 1;
+    while j >= 1 {
+      let pick = cur.nextIntIn(0, j as i64);
+      cur = pick.0;
+      let k = pick.1 as i32;
+      let tmp = a[j];
+      let other = a[k];
+      a[j] = other;
+      a[k] = tmp;
+      j -= 1;
+    }
+    Shuffled { state: cur, items: a }
   }
 }

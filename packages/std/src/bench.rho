@@ -138,21 +138,37 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
   }
 }
 
-/// Nanoseconds per call, from the fastest batch (`minMs * 1e6 / iters`).
-/// The best case's per-op figure: the number a quiet machine converges to.
-pub fn nsPerOpMin(r: BenchResult) -> f64 {
-  r.minMs * 1000000.0 / r.iters as f64
-}
+// THE CENSUS. The result's own reads are the BenchResult methods — the
+// ns-per-op forms and the summary line read the finished benchmark
+// through `self`. The free functions are the shapes no BenchResult
+// receiver carries: `bench`/`benchBatches` are the constructors (they
+// RUN the benchmark and answer the result; no result exists to receive
+// them).
 
-/// Nanoseconds per call, from the lower median batch. The robust per-op
-/// figure under a contended machine.
-pub fn nsPerOpMedian(r: BenchResult) -> f64 {
-  r.medianMs * 1000000.0 / r.iters as f64
-}
+/// The finished benchmark's reads: the ns-per-op forms scale a batch
+/// span into nanoseconds per `body()` call and `summarize` renders the
+/// one plain line — the counts and the shape deterministic, the spans
+/// the machine's (the module header's measurement law). The free
+/// functions are the shapes no BenchResult receiver carries:
+/// `bench`/`benchBatches` RUN the benchmark and answer the result —
+/// no result exists to receive them.
+impl BenchResult {
+  /// Nanoseconds per call, from the fastest batch (`minMs * 1e6 / iters`).
+  /// The best case's per-op figure: the number a quiet machine converges to.
+  pub fn nsPerOpMin(self) -> f64 {
+    self.minMs * 1000000.0 / self.iters as f64
+  }
 
-/// One plain line for the run, shortest-float spans:
-/// "sum: batches=5 iters=1000 min=1.25ms median=1.5ms". The counts and the
-/// shape are deterministic; the spans are the machine's.
-pub fn summarize(r: BenchResult) -> string {
-  "${r.name}: batches=${r.batches} iters=${r.iters} min=${r.minMs}ms median=${r.medianMs}ms"
+  /// Nanoseconds per call, from the lower median batch. The robust per-op
+  /// figure under a contended machine.
+  pub fn nsPerOpMedian(self) -> f64 {
+    self.medianMs * 1000000.0 / self.iters as f64
+  }
+
+  /// One plain line for the run, shortest-float spans:
+  /// "sum: batches=5 iters=1000 min=1.25ms median=1.5ms". The counts and the
+  /// shape are deterministic; the spans are the machine's.
+  pub fn summarize(self) -> string {
+    "${self.name}: batches=${self.batches} iters=${self.iters} min=${self.minMs}ms median=${self.medianMs}ms"
+  }
 }

@@ -46,8 +46,7 @@ import {
   type RhoAbiValueType,
 } from "@play-rho/compiler";
 import { ManifestError, findManifest, loadDependencyScopes, loadManifest, type Manifest } from "@play-rho/cli/manifest";
-import { dependencyUnitsFor, resolvedStdDependency, withBuiltinPackages, withBuiltinStd } from "@play-rho/cli/std";
-import { refusingStdResolver, rhoDiskResolver } from "@play-rho/cli/embed";
+import { dependencyUnitsFor, resolverWithStdCure, rhoDiskResolver } from "@play-rho/cli/embed";
 import type { DebugCompileOutput, DebugCompiledSources, DebugLinkChain, DebugSourceFile } from "./session.js";
 import { isSyntheticSourcePath } from "./sources.js";
 import { offsetToPosition } from "./section.js";
@@ -246,20 +245,16 @@ function reachedDoorFacts(
 
 /**
  * The dependency scopes a manifest's files compile with — the CLI's own
- * transform: the shared resolver's walk through realpath, the builtin
- * `std` (and the @rho-libs packages) riding the root scope's table unless
- * the manifest declares its own, and the builtin stepped aside entirely
- * when the manifest's `std = false` removed it.
+ * transform: the shared resolver's walk through realpath over the
+ * manifest's declared table (the table is the whole route law; nothing
+ * joins it that the project did not declare).
  */
 function compilerScopes(manifest: Manifest): { scopes: ProjectScope[]; units: ReadonlyMap<string, string[]> } {
-  const scopes = withBuiltinStd(
-    loadDependencyScopes(manifest).map((scope) => ({
-      dir: displayPath(scope.dir),
-      dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: displayPath(dep.root) })),
-    })),
-    manifest.stdDisabled ? null : (resolvedStdDependency(manifest.dir, true)?.root ?? null),
-  );
-  return { scopes: withBuiltinPackages(scopes), units: dependencyUnitsFor(scopes) };
+  const scopes = loadDependencyScopes(manifest).map((scope) => ({
+    dir: displayPath(scope.dir),
+    dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: displayPath(dep.root) })),
+  }));
+  return { scopes, units: dependencyUnitsFor(scopes) };
 }
 
 /**
@@ -336,14 +331,7 @@ export function compileDebugProject(source: string, path?: string): DebugCompile
     return { ok: false, error: binary.error };
   }
   const { scopes, units } = compilerScopes(manifest);
-  const resolveImport: NonNullable<ProjectOptions["resolve"]> =
-    manifest.stdDisabled === true
-      ? refusingStdResolver(
-          `[dependencies] std = false (${manifest.filePath})`,
-          rhoDiskResolver(),
-          "restore it (drop 'std = false' from rho.toml — the builtin std is the default) or declare the dependency the import names in rho.toml",
-        )
-      : rhoDiskResolver();
+  const resolveImport: NonNullable<ProjectOptions["resolve"]> = resolverWithStdCure(scopes, rhoDiskResolver());
   // The binary-dependency launch, in the shape the doors allow:
   //
   // - Every door the program reaches carries scalars only — the consumer
@@ -425,12 +413,14 @@ export function compileDebugProject(source: string, path?: string): DebugCompile
   return { ...out, degraded: "no-instrument", degradedDetail, chain };
 }
 
-/** The single-file scopes: the file's directory as the root scope, the
- * builtin std over it — the CLI's file-mode law. */
+/** The single-file scopes (no manifest in play): one root scope over the
+ * file's directory with no dependencies — the CLI's file-mode law. An
+ * import of a package — the standard library included — needs the rho.toml
+ * that declares it; a std-prefixed import refuses with that cure (the
+ * wrapped resolver). */
 function scopesForSingleFile(dir: string): ProjectScope[] {
   const slashed = resolve(dir).split(sep).join("/");
-  const std = resolvedStdDependency(slashed);
-  return withBuiltinPackages([{ dir: slashed, dependencies: std === null ? [] : [std] }]);
+  return [{ dir: slashed, dependencies: [] }];
 }
 
 /** One project compile's outcome: the wasm plus the compiled set's source

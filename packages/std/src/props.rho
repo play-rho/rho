@@ -86,7 +86,7 @@ pub struct Report[T] {
 /// Uniform over the full i32 range; shrinks toward 0.
 pub fn genI32() -> Gen[i32] {
   Gen { draw: fn(state: random.Xo, size: i32) -> (random.Xo, i32) {
-    let p = random.nextXo(state);
+    let p = state.nextXo();
     (p.0, p.1 as i32)
   }, shrink: fn(v: i32) -> Array[i32] {
     let mut out: Array[i32] = Array.new();
@@ -110,7 +110,7 @@ pub fn genI32() -> Gen[i32] {
 /// no NaN and no infinity unless the caller asks (it cannot come up here).
 pub fn genF64() -> Gen[f64] {
   Gen { draw: fn(state: random.Xo, size: i32) -> (random.Xo, f64) {
-    let p = random.nextF64(state);
+    let p = state.nextF64();
     let scaled = (p.1 - 0.5) * 2000000.0;
     (p.0, scaled)
   }, shrink: fn(v: f64) -> Array[f64] {
@@ -127,7 +127,7 @@ pub fn genF64() -> Gen[f64] {
 /// True and false, one bit each; shrinks to false.
 pub fn genBool() -> Gen[bool] {
   Gen { draw: fn(state: random.Xo, size: i32) -> (random.Xo, bool) {
-    let p = random.nextXo(state);
+    let p = state.nextXo();
     (p.0, p.1 % 2 == 0)
   }, shrink: fn(v: bool) -> Array[bool] {
     let mut out: Array[bool] = Array.new();
@@ -142,7 +142,7 @@ pub fn genBool() -> Gen[bool] {
 /// law in the module header); shrinks toward 'a', then space.
 pub fn genChar() -> Gen[char] {
   Gen { draw: fn(state: random.Xo, size: i32) -> (random.Xo, char) {
-    let p = random.nextIntIn(state, 32i64, 255i64);
+    let p = state.nextIntIn(32i64, 255i64);
     (p.0, p.1 as i32 as byte as char)
   }, shrink: fn(v: char) -> Array[char] {
     let mut out: Array[char] = Array.new();
@@ -168,13 +168,13 @@ pub fn genString() -> Gen[string] {
     } else {
       size
     };
-    let p = random.nextIntIn(state, 0i64, cap);
+    let p = state.nextIntIn(0i64, cap);
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = "";
     let mut i = 0;
     while i < n {
-      let c = random.nextIntIn(st, 32i64, 255i64);
+      let c = st.nextIntIn(32i64, 255i64);
       st = c.0;
       // `+=` is the amortized in-place append; reassigning through
       // interpolation of the whole previous string would be quadratic.
@@ -218,7 +218,7 @@ pub fn genArray[T](elemDraw: (random.Xo, i32) -> (random.Xo, T)) -> Gen[Array[T]
     } else {
       size
     };
-    let p = random.nextIntIn(state, 0i64, cap as i64);
+    let p = state.nextIntIn(0i64, cap as i64);
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out: Array[T] = Array.new();
@@ -259,13 +259,13 @@ pub fn genBytes() -> Gen[Bytes] {
     } else {
       size
     };
-    let p = random.nextIntIn(state, 0i64, cap);
+    let p = state.nextIntIn(0i64, cap);
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = Bytes.new();
     let mut i = 0;
     while i < n {
-      let b = random.nextIntIn(st, 0i64, 255i64);
+      let b = st.nextIntIn(0i64, 255i64);
       st = b.0;
       out.push(b.1 as i32);
       i += 1;

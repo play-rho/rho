@@ -79,14 +79,14 @@ fn main() -> Result[i32, AppErr] {
     rows.push(row);
     r += 1;
   }
-  let text = json.serializeText(rows.toJson());
+  let text = rows.toJson().serializeText();
   println("rows  : ${count - 1} records, ${stations.len()} stations");
   println("json  : ${text}");
   // The tree reads back into the records it came from: the synthesized
   // decode, then each record's own toJson — the same bytes again.
   let read = text.intoBytes();
   let back: Array[Record] = json.parseAs[Array[Record]](read)?;
-  if json.serializeText(back.toJson()) != text {
+  if back.toJson().serializeText() != text {
     return Result.Err(AppErr.RoundTrip);
   }
   println("round : ${back.len()} records read back identical");

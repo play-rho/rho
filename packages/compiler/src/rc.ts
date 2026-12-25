@@ -1000,17 +1000,21 @@ class RcInserter {
    * full-stack backward scan used to find — and the drops iterate the
    * slot-bearing list above it: frames without homes contribute nothing, and
    * the list's order makes the emitted sequence identical to the stack scan's.
-   * Returns the boundary frame's push-order stamp, -1 when no frame of the
-   * kind is live (the callers ignore the stamp; only the absence matters).
+   * Returns the boundary frame itself, undefined when no frame of the kind is
+   * live (the break/continue caller ignores it; the leaveBlock caller folds
+   * the region's exit state into exactly that frame — a stamp is not an
+   * index, and indexing `frames` by one reads the wrong frame or none).
    */
-  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): number {
+  private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | undefined {
     const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
     const boundary = tops[tops.length - 1];
-    if (boundary === undefined) return -1;
+    if (boundary === undefined) return undefined;
+    let boundaryFrame: Frame | undefined;
     const homed = this.framesWithSlots;
     for (let fi = homed.length - 1; fi >= 0; fi--) {
       const frame = homed[fi]!;
       if (frame.seq < boundary) break;
+      if (frame.seq === boundary) boundaryFrame = frame;
       for (let i = frame.slots.length - 1; i >= 0; i--) {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
@@ -1020,7 +1024,17 @@ class RcInserter {
         }
       }
     }
-    return boundary;
+    if (boundaryFrame === undefined) {
+      // The boundary frame homes no slots, so the slot-bearing list skipped
+      // it — find it on the live stack (the stamp is current there).
+      for (let fi = this.frames.length - 1; fi >= 0; fi--) {
+        if (this.frames[fi]!.seq === boundary) {
+          boundaryFrame = this.frames[fi]!;
+          break;
+        }
+      }
+    }
+    return boundaryFrame;
   }
 
   /**
@@ -1962,9 +1976,9 @@ class RcInserter {
           // the region held, then branch past the block. The carrier local
           // was homed outside the scope, so the value just stored into it
           // survives for the caller's continuation.
-          const at = this.dropFramesUpTo("scope", out, state);
-          if (at >= 0) {
-            this.recordLeaveState(this.frames[at]!, state);
+          const region = this.dropFramesUpTo("scope", out, state);
+          if (region !== undefined) {
+            this.recordLeaveState(region, state);
           }
           out.push(instr);
           fr.terminated = true;

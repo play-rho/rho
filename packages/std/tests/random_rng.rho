@@ -28,7 +28,7 @@ fn main() -> i32 {
       let mut k = 0;
       while k < 50 {
         let a = r.nextInt(lo, hi);
-        let p = random.nextIntIn(x, lo, hi);
+        let p = x.nextIntIn(lo, hi);
         x = p.0;
         intDraws += 1;
         if a != p.1 {
@@ -50,13 +50,13 @@ fn main() -> i32 {
   let mut i = 0;
   while i < 1000 {
     let a = f.nextF64();
-    let p = random.nextF64(fx);
+    let p = fx.nextF64();
     fx = p.0;
     if a != p.1 {
       badF += 1;
     }
     let b = g.nextGauss();
-    let q = random.nextGauss(gx);
+    let q = gx.nextGauss();
     gx = q.0;
     if b != q.1 {
       badG += 1;
@@ -73,7 +73,7 @@ fn main() -> i32 {
   let mut j = 0;
   while j < 10 {
     let _ = r.nextInt(0, 100);
-    let p = random.nextIntIn(x2, 0, 100);
+    let p = x2.nextIntIn(0, 100);
     x2 = p.0;
     j += 1;
   }
@@ -81,7 +81,7 @@ fn main() -> i32 {
   let wordsEqual = snap.s0 == x2.s0 && snap.s1 == x2.s1 && snap.s2 == x2.s2 && snap.s3 == x2.s3;
   let mut resumed = random.restore(snap);
   let fromObject = resumed.nextInt(-5, 5);
-  let fromPure = random.nextIntIn(x2, -5, 5);
+  let fromPure = x2.nextIntIn(-5, 5);
   let replayEqual = fromObject == fromPure.1;
   println("save snapshot words equal ${wordsEqual} restore replay equal ${replayEqual}");
 
@@ -91,9 +91,9 @@ fn main() -> i32 {
   let mut rs = random.new(77);
   let xs1: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
   let xs2: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
-  let obj = random.shuffle(rs.save(), xs1);
+  let obj = rs.save().shuffle(xs1);
   rs = random.restore(obj.state);
-  let pure = random.shuffle(random.xoshiro256new(77), xs2);
+  let pure = random.xoshiro256new(77).shuffle(xs2);
   let mut same = obj.items.len() == pure.items.len();
   let mut t = 0;
   while same && t < obj.items.len() {
@@ -103,7 +103,7 @@ fn main() -> i32 {
     t += 1;
   }
   let objNext = rs.nextInt(0, 1000000);
-  let pureNext = random.nextIntIn(pure.state, 0, 1000000);
+  let pureNext = pure.state.nextIntIn(0, 1000000);
   let nextEqual = objNext == pureNext.1;
   println("shuffle permutation equal ${same} next draw equal ${nextEqual}");
 

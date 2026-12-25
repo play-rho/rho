@@ -108,7 +108,7 @@ fn clockBenchLinesEx47() -> string {
   });
   let mut out = "bench hotLoop: ${r.batches} batches of ${r.iters}";
   out += "\nstats min<=median: ${r.minMs <= r.medianMs}";
-  out += "\nns/op positive: ${bench.nsPerOpMin(r) > 0.0}";
+  out += "\nns/op positive: ${r.nsPerOpMin() > 0.0}";
   out
 }
 

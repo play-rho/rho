@@ -91,26 +91,26 @@ fn main() -> i32 {
   let mut i = 0;
   while i < 2000 {
     let a = r.nextInt(0, 1000000);
-    let p = random.nextIntIn(x, 0, 1000000);
+    let p = x.nextIntIn(0,  1000000);
     x = p.0;
     if a != p.1 { return 1; }
     let b = r.nextF64();
-    let q = random.nextF64(x);
+    let q = x.nextF64();
     x = q.0;
     if b != q.1 { return 2; }
     let g = r.nextGauss();
-    let gp = random.nextGauss(x);
+    let gp = x.nextGauss();
     x = gp.0;
     if g != gp.1 { return 3; }
     i += 1;
   }
   let snap = r.save();
   let a = r.nextInt(0, 100);
-  let p4 = random.nextIntIn(x, 0, 100);
+  let p4 = x.nextIntIn(0,  100);
   x = p4.0;
   let mut r2 = random.restore(snap);
   let b = r2.nextInt(0, 100);
-  let p = random.nextIntIn(snap, 0, 100);
+  let p = snap.nextIntIn(0,  100);
   if a != b || a != p.1 || a != p4.1 { return 4; }
   let n = 5000;
   let mut xs: Array[i32] = Array.new();
@@ -121,16 +121,16 @@ fn main() -> i32 {
     ys.push(i);
     i += 1;
   }
-  let obj = random.shuffle(r.save(), xs);
+  let obj = r.save().shuffle(xs);
   r = random.restore(obj.state);
-  let pure = random.shuffle(x, ys);
+  let pure = x.shuffle(ys);
   i = 0;
   while i < n {
     if obj.items[i] != pure.items[i] { return 5; }
     i += 1;
   }
   let on = r.nextInt(0, 1000000000);
-  let pn = random.nextIntIn(pure.state, 0, 1000000000);
+  let pn = pure.state.nextIntIn(0,  1000000000);
   if on != pn.1 { return 6; }
   0
 }

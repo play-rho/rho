@@ -48,7 +48,7 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
-    let fed = text.utf8FeedPush(f, chunks[c]);
+    let fed = f.push(chunks[c]);
     f = fed.feed;
     let mut i = 0;
     while i < fed.cps.len() {
@@ -73,7 +73,7 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
   if err != "" {
     return "acc=[${out}] push=${err}";
   }
-  let done = text.utf8FeedFinish(f);
+  let done = f.finish();
   match done.err {
     Option.Some(e) => {
       let o = "acc=[${out}] fin=ERR ${e.msg}@${e.pos}";
@@ -191,7 +191,7 @@ fn main() -> i32 {
   // Finish laws: a fresh feed finishes clean; a feed that never got a push
   // finishes clean; pending bytes at end of stream are the one finish
   // error, positioned at the pending sequence's first byte.
-  match text.utf8FeedFinish(text.utf8FeedNew()).err {
+  match text.utf8FeedNew().finish().err {
     Option.Some(e) => {
       println("fresh=ERR ${e.msg}@${e.pos}");
     },
@@ -227,9 +227,9 @@ fn main() -> i32 {
   // SAME feed value with 41 therefore decodes 'A' (65) and lands the
   // offset at 3, finishing clean.
   let f0 = text.utf8FeedNew();
-  let p1 = text.utf8FeedPush(f0, of(mkStop()));
-  let p2 = text.utf8FeedPush(p1.feed, of(mkA()));
-  let finStop = text.utf8FeedFinish(p2.feed);
+  let p1 = f0.push(of(mkStop()));
+  let p2 = p1.feed.push(of(mkA()));
+  let finStop = p2.feed.finish();
   match finStop.err {
     Option.Some(e) => {
       println("stop=${showFed(p1)} then=${showFed(p2)} fin=ERR ${e.msg}@${e.pos}");
@@ -343,7 +343,7 @@ fn mkLatin() -> string {
   b.push(0x6C);
   b.push(0x6C);
   b.push(0x6F);
-  let fed = text.utf8FeedPush(f, b);
+  let fed = f.push(b);
   let mut out = "";
   let mut i = 0;
   while i < fed.cps.len() {

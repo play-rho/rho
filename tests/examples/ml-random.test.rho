@@ -222,7 +222,7 @@ fn smallOnlyEx59(x: i32) -> bool {
 }
 
 fn bigOnlyEx59(state: random.Xo, size: i32) -> (random.Xo, i32) {
-  let p = random.nextXo(state);
+  let p = state.nextXo();
   (p.0, 1000 + (p.1 & 1023) as i32)
 }
 

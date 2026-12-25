@@ -969,13 +969,13 @@ fn main() -> i32 {
   let mut cur = random.xoshiro256new(9);
   let mut i = 0;
   while i < 100 {
-    let b0 = random.nextBernoulli(cur, 0.0);
+    let b0 = cur.nextBernoulli(0.0);
     cur = b0.0;
     if b0.1 { return 1; }
-    let b1 = random.nextBernoulli(cur, 1.0);
+    let b1 = cur.nextBernoulli(1.0);
     cur = b1.0;
     if !b1.1 { return 2; }
-    let bn = random.nextBernoulli(cur, 0.0 / 0.0);
+    let bn = cur.nextBernoulli(0.0 / 0.0);
     cur = bn.0;
     if bn.1 { return 3; }
     i += 1;
@@ -985,11 +985,11 @@ fn main() -> i32 {
   let mut gsum: f64 = 0.0;
   i = 0;
   while i < 2000 {
-    let ep = random.nextExponential(cur);
+    let ep = cur.nextExponential();
     cur = ep.0;
     if ep.1 <= 0.0 { return 4; }
     if ep.1 < emin { emin = ep.1; }
-    let gp = random.nextGauss(cur);
+    let gp = cur.nextGauss();
     cur = gp.0;
     if gp.1 != gp.1 { return 5; }
     gsum += gp.1;
@@ -1000,7 +1000,7 @@ fn main() -> i32 {
   if gsum / 2000.0 > 0.1 || gsum / 2000.0 < -0.1 { return 7; }
   // The polar pair's components agree in law: |a| and |b| both sum to
   // the same order of magnitude.
-  let g2 = random.nextGaussPair(cur);
+  let g2 = cur.nextGaussPair();
   let absg = g2.a * g2.a + g2.b * g2.b;
   if absg <= 0.0 { return 8; }
   // The shuffle: 100000 elements, every value exactly once (the sum of
@@ -1012,7 +1012,7 @@ fn main() -> i32 {
     items.push(i);
     i += 1;
   }
-  let sh = random.shuffle(cur, items);
+  let sh = cur.shuffle(items);
   let mut total: i64 = 0;
   i = 0;
   while i < n {
@@ -1251,10 +1251,10 @@ fn main() -> i32 {
     Result.Ok(r) => { r }
     Result.Err(_) => { return 1; }
   };
-  if !regex.isMatch(re, hay) { return 2; }
-  match regex.find(re, hay) {
+  if !re.isMatch(hay) { return 2; }
+  match re.find( hay) {
     Option.Some(m) => {
-      match regex.group(m, 1) {
+      match m.group( 1) {
         Option.Some(g) => {
           if g != "user" { return 3; }
         }
@@ -1263,16 +1263,16 @@ fn main() -> i32 {
     }
     Option.None => { return 5; }
   }
-  let ms = regex.findAll(re, hay);
+  let ms = re.findAll(hay);
   if ms.len() != 200 { return 6; }
   let sep = match regex.compile("=") {
     Result.Ok(r) => { r }
     Result.Err(_) => { return 7; }
   };
-  let parts = regex.split(sep, hay);
+  let parts = sep.split( hay);
   if parts.len() != 201 { return 8; }
   let mut rep = "";
-  match regex.replaceAll(re, hay, "$2=$1") {
+  match re.replaceAll( hay,  "$2=$1") {
     Result.Ok(r) => { rep = r; }
     Result.Err(_) => { return 9; }
   }
@@ -1283,7 +1283,7 @@ fn main() -> i32 {
     Result.Ok(r) => { r }
     Result.Err(_) => { return 11; }
   };
-  if regex.isMatch(evil, hay) { return 12; }
+  if evil.isMatch(hay) { return 12; }
   0
 }
 `, "", 0],

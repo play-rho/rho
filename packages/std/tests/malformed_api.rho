@@ -109,8 +109,8 @@ fn nest(n: i32) -> string {
 
 fn jrep(b: Bytes) -> string {
   match json.parse(b) {
-    Result.Ok(v) => "ok ${show(json.serialize(v))}",
-    Result.Err(e) => "ERR ${json.errMsg(e)}@${json.errPos(e)}",
+    Result.Ok(v) => "ok ${show(v.serialize())}",
+    Result.Err(e) => "ERR ${e.errMsg()}@${e.errPos()}",
   }
 }
 

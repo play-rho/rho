@@ -122,7 +122,7 @@ function mainSource(tag, dropFrom) {
   const body = [
     "",
     "fn main() -> i32 {",
-    "  let parsed = match json.parse(\"[1, 2, 3]\".intoBytes()) { Ok(v) => json.depth(v), Err(_) => 0 };",
+    "  let parsed = match json.parse(\"[1, 2, 3]\".intoBytes()) { Ok(v) => v.depth(), Err(_) => 0 };",
     "  let mut acc = parsed;",
   ];
   // main calls every unit function below `dropFrom`, module-qualified; a

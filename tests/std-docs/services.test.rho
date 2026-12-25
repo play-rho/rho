@@ -95,16 +95,21 @@ fn exLogHeader() -> string {
 
 fn exLogRank() -> string {
   let mut out = "";
-  out += "${log.levelRank(log.Level.Trace)}\n";
-  out += "${log.levelRank(log.Level.Info)}\n";
-  out += "${log.levelRank(log.Level.Error)}\n";
+  let t = log.Level.Trace;
+  let i = log.Level.Info;
+  let e = log.Level.Error;
+  out += "${t.rank()}\n";
+  out += "${i.rank()}\n";
+  out += "${e.rank()}\n";
   out
 }
 
 fn exLogName() -> string {
   let mut out = "";
-  out += log.levelName(log.Level.Warn) + "\n";
-  out += log.levelName(log.Level.Error) + "\n";
+  let w = log.Level.Warn;
+  let e = log.Level.Error;
+  out += w.name() + "\n";
+  out += e.name() + "\n";
   out
 }
 
@@ -112,7 +117,7 @@ fn exLogParse() -> string {
   let mut out = "";
   match log.levelParse("WARN") {
     Option.Some(l) => {
-      out += log.levelName(l) + "\n";
+      out += l.name() + "\n";
     },
     Option.None => {
       out += "none\n";
