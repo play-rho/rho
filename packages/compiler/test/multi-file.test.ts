@@ -2346,3 +2346,32 @@ describe("multi-file: the module refusals", () => {
     assert.equal(live, 0);
   });
 });});
+
+describe("multi-file: pub is the export mark, not the import gate", () => {
+  // `pub` marks an item as host-facing export material; the module boundary
+  // itself hides nothing — every item of an imported unit answers qualified,
+  // so a pub fn in one file may call a non-pub fn of another module it
+  // imports (and the module's own code may call the root's pub fn back only
+  // through an import of the root, which no module spells).
+  it("a root pub fn calls an imported module's non-pub fn, qualified", async () => {
+    const { value, live } = await runProject(
+      `
+      import "lib";
+      pub fn go(n: i32) -> i32 {
+        return lib.hidden(n) + 1;
+      }
+      fn main() -> i32 {
+        return go(20);
+      }
+      `,
+      {
+        "lib.rho": `
+        fn hidden(x: i32) -> i32 { return x * 2; }
+        pub fn exposed(x: i32) -> i32 { return hidden(x); }
+        `,
+      },
+    );
+    assert.equal(value, 41);
+    assert.equal(live, 0);
+  });
+});
