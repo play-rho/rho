@@ -58,7 +58,8 @@
   ],
   "dependencies": {
     "@play-rho/cli": "workspace:^",
-    "@play-rho/compiler": "workspace:^"
+    "@play-rho/compiler": "workspace:^",
+    "@play-rho/resolver": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b && node tools/record-compiler-identity.mjs",

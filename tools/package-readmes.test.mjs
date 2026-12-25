@@ -714,8 +714,12 @@ describe("@play-rho/lsp README", () => {
     assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/server.js")), "the bin target is built");
   });
 
-  it("the runtime dependencies are exactly the compiler and the CLI, as the prose claims", () => {
-    assert.deepEqual(Object.keys(manifest.dependencies), ["@play-rho/cli", "@play-rho/compiler"]);
+  it("the runtime dependencies are exactly the compiler, the CLI and the shared resolver, as the prose claims", () => {
+    assert.deepEqual(Object.keys(manifest.dependencies), [
+      "@play-rho/cli",
+      "@play-rho/compiler",
+      "@play-rho/resolver",
+    ]);
   });
 
   it("'imported from @play-rho/lsp/analysis': the export exists and loads Node-free", async () => {

@@ -759,11 +759,15 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     try {
       // A sibling geom/vec.rho AND a dependency root that answers the same
       // path: the ambiguity the compiler refuses, surfaced in the editor.
+      // The dependency spells `source = "."` so its package root is its
+      // source root — the same graph the build walks (the default-src law
+      // would route the dependency under vendor/geom/src, absent here, and
+      // the import would not be ambiguous in the build either).
       mkdirSync(join(dir, "src", "geom"), { recursive: true });
       mkdirSync(join(dir, "vendor", "geom"), { recursive: true });
       writeFileSync(
         join(dir, "vendor", "geom", "rho.toml"),
-        '[package]\nname = "geom"\nversion = "0.1.0"\nentry = "vec.rho"\n',
+        '[package]\nname = "geom"\nversion = "0.1.0"\nentry = "vec.rho"\nsource = "."\n',
       );
       const unit = "pub struct Point { x: i32, y: i32 }\npub fn sum(p: Point) -> i32 { 0 }\n";
       writeFileSync(join(dir, "vendor", "geom", "vec.rho"), unit);
