@@ -33,7 +33,9 @@ impl Add for Vec2 {
   `bxor`, `<<` → `shl`, `>>` → `shr`, and both `==` and `!=` → `eq` (returning `bool`;
   `!=` is the negation of the same method). Each binary method takes the left operand as
   `self` and the right operand as its second parameter, and returns the type (`Self` in
-  the trait's declaration, `bool` for `Eq`).
+  the trait's declaration, `bool` for `Eq`). An operator trait is a public trait —
+  its method is public through the trait, and the impl's method carries no `pub`
+  (the trait-visibility law in the types section's traits bullet).
 - `Cmp` provides all four ordering operators from one method, `cmp(self, other: T) ->
   i32`, Rust-shaped: the method returns a negative value when `self` orders before
   `other`, zero when they tie, and a positive value when it orders after. A `-1/0/1`

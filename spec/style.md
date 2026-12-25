@@ -32,6 +32,11 @@ through `rho build --web`.
 - Two names the language writes for you stay as they are: `self` and
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
   `Set.new()`, `Bytes.new()`).
+- The two built-in enums' constructors follow the guide's canonical
+  bare-constructor rule — write bare `Some`/`None`/`Ok`/`Err` where the
+  expected type is the built-in `Option` or `Result`, and keep the
+  qualified `Option.Some[...]`/`Result.Ok[...]` spellings for explicit
+  type arguments, disambiguation and positions with no expected type.
 - **The naming law: user-visible names are camelCase or PascalCase;
   snake_case belongs to the runtime primitives and is never
   user-visible.** The snake_case functions the emitter's vocabulary is
@@ -93,46 +98,61 @@ through `rho build --web`.
 
 ## Errors
 
-- **One error type per unit, named `<Thing>Err`, traveling as
-  `Result[T, ThingErr]`.** Data-shaped failures — bad input, truncated
-  bytes, unsupported features — return `Result`; `panic` is for broken
-  invariants, never for input the caller could have validated. The type
-  is `pub` and the caller can match it: an error a caller cannot name is
-  an error it cannot handle. A multi-shape error is a `pub` enum; a unit
-  whose failures share one shape answers a `pub` struct carrying the
-  reason and, where a position exists, where it sits (`JErr`'s `msg` and
-  `pos`), matched by the struct pattern. Variants are positioned —
-  wherever a position exists, a variant carries it next to the reason
-  (`SvgErr.Malformed(reason, pos)`), so a report can point at the
-  offending byte without re-deriving it — and the struct's fields are
-  that law in the single shape. Variant members name the failure, not
-  the place it was found: `BadSignature`, `Truncated`, `Unsupported` —
-  the position is the payload's second half, and a message string is
-  display text, not an API.
-- **A unit that calls another unit bridges the crossing once, with
-  `impl From[E] for F`.** The `?` operator consults the project's `From`
-  impls, so a call site writes the call and a `?` and the source error
-  lands in the enclosing function's own error type — no per-site
-  `mapErr`, no hand-rolled `match … { Err(e) => return Err(…) }` ladder.
-  std/svg declares `From[geom.GeomErr] for SvgErr` once at the unit's
-  top and its five geometry crossings read as plain calls. The exception
-  is the crossing that genuinely enriches the failure with context the
-  bridge cannot know — std/pdf names the codepoint a glyph failed at —
-  and that site keeps its explicit match, building the positioned
-  variant by hand. The other allowance is the crossing that does not
-  enrich: a unit that extends another unit's surface may answer that
-  unit's error type instead of re-wrapping it — std/bits is bytesio's
-  reader at bit granularity and answers `BioErr`, and std/font's
-  `pathPoly` walk refuses exactly when std/geom's flattener does, so it
-  answers `GeomErr` — the error the caller matches is the error the
-  failure is.
-- **`Result[_, string]` is for `main` and the examples.** Inside `std/`,
-  no pub fn returns a string error: a string cannot be matched, loses
-  its position, and turns every crossing into ad hoc text surgery. A
-  program's `main` may answer `Result[i32, string]`, and an example that
-  chains several units carries a small local enum — one variant per
-  unit, a `From` bridge apiece (std/font's and std/tex's doc fences show
-  the shape) — so the `?` crossings need no `mapErr` either.
+- **Two tiers: the reusable library's named error and the application's
+  plain one.** Data-shaped failures — bad input, truncated bytes,
+  unsupported features — travel as `Result[T, E]`; `panic` is for broken
+  invariants, never for input the caller could have validated. Which `E`
+  an API answers is the API's own decision, and the guidance names the two
+  right answers rather than one mandatory shape:
+  - **A reusable library's public API returns a nameable, matchable error
+    type when callers need to distinguish failures.** An error a caller
+    cannot name is an error it cannot handle: the type is `pub` and the
+    caller can match it. A multi-shape error is a `pub` enum; failures
+    sharing one shape answer a `pub` struct carrying the reason and, where
+    a position exists, where it sits (`JErr`'s `msg` and `pos`), matched by
+    the struct pattern. Variants are positioned — wherever a position
+    exists, a variant carries it next to the reason
+    (`SvgErr.Malformed(reason, pos)`), so a report can point at the
+    offending byte without re-deriving it — and the struct's fields are
+    that law in the single shape. Variant members name the failure, not
+    the place it was found: `BadSignature`, `Truncated`, `Unsupported` —
+    the position is the payload's second half, and a message string is
+    display text, not an API.
+  - **One package may share one error type across its units, and its
+    internal helpers reuse it rather than minting another.** A unit that
+    extends another unit's surface may answer that unit's error type
+    instead of re-wrapping it — std/bits is bytesio's reader at bit
+    granularity and answers `BioErr`, and std/font's `pathPoly` walk
+    refuses exactly when std/geom's flattener does, so it answers
+    `GeomErr` — the error the caller matches is the error the failure is.
+  - **Applications, examples and scripts may return `Result[T, string]` —
+    or the library's own error type, or a small project enum.** A string
+    is the right error for a program that reports the failure and stops:
+    `main` answers `Result[i32, string]`, the `?` crossings read as plain
+    calls, and no error enum exists to maintain. Where the failures are a
+    library's typed errors, the program may answer that type as its own
+    (`main` as `Result[i32, io.IoError]` — one `?` per crossing, no
+    bridge), mint a small project enum with one variant per source, or
+    bridge into `string` where the two error types meet. An example that
+    chains several units carries the small enum — one variant per unit, a
+    `From` bridge apiece (std/font's and std/tex's doc fences show the
+    shape) — so the `?` crossings need no `mapErr` either.
+  - **`From` bridges are written only where two distinct error types
+    actually meet.** The `?` operator consults the project's `From`
+    impls, so a call site writes the call and a `?` and the source error
+    lands in the enclosing function's own error type — no per-site
+    `mapErr`, no hand-rolled `match … { Err(e) => return Err(…) }` ladder.
+    std/svg declares `From[geom.GeomErr] for SvgErr` once at the unit's
+    top and its five geometry crossings read as plain calls. The exception
+    is the crossing that genuinely enriches the failure with context the
+    bridge cannot know — std/pdf names the codepoint a glyph failed at —
+    and that site keeps its explicit match, building the positioned
+    variant by hand.
+- **The shipped libraries' typed errors stay as they are.** The standard
+  library's and the `@rho-libs/*` packages' `<Thing>Err` types are the
+  library tier's shape, and nothing here asks a shipped unit to re-shape
+  its surface or forbids a string error anywhere else: the tiers name what
+  each kind of program reaches for, not what a unit must own.
 - **`Show` prints the failure.** The compiler synthesizes `Show` for an
   error enum like for any enum, and `main` returning `Result[T, E]`
   reports through it: the failure line reads
@@ -140,6 +160,28 @@ through `rho build --web`.
   and its payloads, one line, the position of the failure after it. A
   unit may still offer `errMsg(e)` for the caller who wants only the
   reason string; matching stays on the variants.
+
+## Visibility
+
+- **A trait method has no `pub` modifier and shares the trait's
+  visibility.** `pub` belongs on the trait declaration, and there it makes
+  the trait and its methods part of that trait's public surface; a trait
+  without `pub` carries the module-internal contract, its methods with it.
+  A trait impl's methods take no `pub` — they implement the trait's
+  requirement and are visible wherever the trait is. Only inherent impl
+  methods spell `pub` for exported access, and an `ext` block's methods
+  keep their `pub fn` spelling (the block itself cannot be `pub`). The
+  built-in operator traits — `Eq`, `Cmp`, `Add` and their kin — are public
+  traits whose methods are public through the trait: `impl Eq for Pt {
+  fn eq(self, other: Pt) -> bool { ... } }` takes no modifier, and `==`
+  dispatches to it. Writing `pub` before a trait method or a trait impl's
+  method is refused by the parser's pointed diagnostic (E0100), whose
+  message names the fix — delete `pub` here, and spell `pub` on the trait
+  declaration if the trait is meant to be public — and the language server
+  offers the quick fix deleting the modifier.
+- `pub` on any other item spelling keeps the reference's meaning
+  (spec/reference/modules.md): the module's exported surface, checked
+  against the export boundary where one exists.
 
 ## Idioms
 

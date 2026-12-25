@@ -47,14 +47,18 @@ describe("the library sources are formatter-clean", () => {
 
 
 // The style guide's Errors law (spec/style.md), pinned mechanically over
-// the std unit sources. Two facts of the law hold here: the string-error
-// ban — a string cannot be matched, loses its position, and turns every
-// `?` crossing into ad hoc text surgery — and the nameability law — an
-// error a caller cannot name is an error it cannot handle, so every
-// error type a unit declares is `pub`. `Result[_, string]` stays for
-// `main` and the examples; a unit may still teach mains in its `///` doc
-// fences (those spell `Result[i32, string]` on purpose), so doc-comment
-// lines are excluded.
+// the std unit sources. std and the @rho-libs packages are the library
+// tier of the two-tier law: their public APIs answer nameable, matchable
+// error types, and the census keeps that shape from drifting — no unit
+// returns a string-error Result outside a doc comment (a string cannot
+// be matched, loses its position, and turns every `?` crossing into ad
+// hoc text surgery), and every error type a unit declares is `pub` (an
+// error a caller cannot name is an error it cannot handle). The plain
+// application tier — `Result[T, string]`, the library's own error type,
+// or a small project enum — is the applications', examples' and
+// scripts' choice, not a unit's obligation; a unit may still teach mains
+// in its `///` doc fences (those spell `Result[i32, string]` on
+// purpose), so doc-comment lines are excluded.
 describe("the error census (spec/style.md's Errors law)", () => {
   // Every shipped unit, std's and the @rho-libs packages': one law over
   // one library surface, wherever a unit lives.

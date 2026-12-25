@@ -366,6 +366,20 @@ fn main() -> i32 {
                   (<code>fn area(s: Shape)</code>), the checker reports it and names both
                   spellings, <code>dyn Shape</code> and <code>[T: Shape]</code>.
                 </li>
+                <li>
+                  A trait method carries no <code>pub</code> modifier and shares the trait's
+                  visibility: <code>pub</code> belongs on the trait declaration and makes the
+                  trait and its methods part of that trait's public surface, a trait impl's
+                  method implements the requirement and takes no modifier, and only an inherent
+                  impl's methods spell <code>pub</code> for exported access (an <code>ext</code>
+                  block's methods keep theirs). The built-in operator traits (<code>Eq</code>,
+                  <code>Cmp</code>, <code>Add</code> and their kin) are public traits whose
+                  methods are public through the trait. <code>pub</code> on a trait method or a
+                  trait impl's method is refused by the parser's pointed diagnostic (E0100),
+                  which names the fix — delete <code>pub</code> here, or spell
+                  <code>pub</code> on the trait declaration if the trait is meant to be public —
+                  and the language server offers the quick fix deleting the modifier.
+                </li>
               </ul>
             </li>
             <li>
@@ -1208,7 +1222,10 @@ fn main() -> i32 {
               <code>|</code> → <code>bitor</code>, <code>^</code> → <code>bxor</code>,
               <code>&lt;&lt;</code> → <code>shl</code>, <code>&gt;&gt;</code> → <code>shr</code>,
               and both <code>==</code> and <code>!=</code> → <code>eq</code> (returning
-              <code>bool</code>; <code>!=</code> is the negation of the same method).
+              <code>bool</code>; <code>!=</code> is the negation of the same method). An operator
+              trait is a public trait — its method is public through the trait, and the impl's
+              method carries no <code>pub</code> (the trait-visibility law in the traits bullet
+              above).
             </li>
             <li>
               Each binary method takes the left operand as <code>self</code> and the right operand

@@ -107,6 +107,63 @@ fn main() -> i32 {
 
 The run prints `84 / 2 = 42` and `pi is about 3.14`, and `main` answers `0`.
 
+The error type is the program's own choice, in two tiers. A reusable
+library's public API answers a nameable, matchable error type — a `pub`
+enum or struct the caller matches, like `std/fs`'s `IoError` — while an
+application, a script or an example may return `Result[T, string]`, reuse
+the library's error type as its own, or mint a small project enum, and
+`From` bridges are written only where two distinct error types actually
+meet. The JSON example below carries a plain `string` error: one bridge
+where `std/json`'s positioned `JErr` meets it, then `?` at every crossing:
+
+```rho
+// The JSON example: plain application errors. One bridge — where the
+// library's JErr meets the program's string error — and every
+// crossing after it is a plain `?`.
+import "std/json";
+
+impl From[json.JErr] for string {
+  fn from(e: json.JErr) -> string {
+    json.errMsg(e)
+  }
+}
+
+fn sumLots(text: string) -> Result[i64, string] {
+  let doc = json.parse(text.intoBytes())?;
+  let lots = doc.getOr("lots", json.Json.Null);
+  let mut total = 0i64;
+  let mut i = 0;
+  while i < json.arrLen(lots) {
+    let n = json.at(lots, i).unwrapOr(json.Json.Null);
+    match json.asInt(n) {
+      Some(v) => { total += v; },
+      None => return Err("element ${i} is not an integer"),
+    }
+    i += 1;
+  }
+  Ok(total)
+}
+
+fn main() -> i32 {
+  match sumLots("{\"lots\": [2, 7, 4]}") {
+    Ok(total) => println("sum ${total}"),
+    Err(msg) => println("bad json: ${msg}"),
+  }
+  match sumLots("{\"lots\": [2, ]}") {
+    Ok(total) => println("sum ${total}"),
+    Err(msg) => println("bad json: ${msg}"),
+  }
+  0
+}
+```
+
+The run prints `sum 13` and `bad json: unexpected character`, and `main`
+answers `0`. Reading a file is the same shape with even less: a function
+carrying `fs`'s own `IoError` answers `fs.readText(path)?` — one `?`, no
+error enum and no bridge (the
+[guide's errors stop](https://play-rho.github.io/rho/docs/guide/) runs the
+file-reading command and matches the library's error at the call).
+
 The surface around these two programs: control flow is expression-shaped —
 `for` walks ranges (`for n in 1..5`), arrays, strings and map entries
 (`for (key, value) in map`), and `if let` / `while let` unwrap one pattern.

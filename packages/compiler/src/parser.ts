@@ -394,7 +394,7 @@ class Parser {
     message: string,
     span?: Span,
     code = "E0100",
-    extra?: { help?: string },
+    extra?: { help?: string; data?: { fix: string; [key: string]: string } },
   ): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
       this.truncated = true;
@@ -402,6 +402,7 @@ class Parser {
     }
     const diag = makeError(message, span ?? this.peek().span, code);
     if (extra?.help !== undefined) diag.help = extra.help;
+    if (extra?.data !== undefined) diag.data = extra.data;
     if (this.afterLexerTruncation) diag.downstream = true;
     this.diagnostics.push(diag);
   }
@@ -1765,6 +1766,26 @@ class Parser {
     const methods: TraitMethodSig[] = [];
     while (!this.at("RBrace") && !this.atEof()) {
       const before = this.pos;
+      // A `pub` inside a trait body is the trait-visibility law's one
+      // refusal: a trait member has no visibility of its own — a method
+      // inherits the trait's, whose `pub` spells the whole surface — so the
+      // modifier refuses with the two fixes named (delete it here, or move
+      // it to the trait declaration). The member still parses: the `pub` is
+      // consumed and dropped, so the body's remaining members read on and
+      // the report stays the one line. The structured `data` is the quick
+      // fix layer's key — the language server deletes the modifier.
+      if (this.at("Pub")) {
+        const pubTok = this.advance();
+        const isMethod = this.at("Fn");
+        this.error(
+          isMethod
+            ? "a trait method takes no 'pub' — a method has no visibility of its own and inherits the trait's: delete 'pub' here, and spell 'pub' on the trait declaration if the trait is meant to be public"
+            : "a trait member takes no 'pub' — the members inherit the trait's visibility: delete 'pub' here, and spell 'pub' on the trait declaration if the trait is meant to be public",
+          pubTok.span,
+          "E0100",
+          { data: { fix: "remove-pub-modifier", scope: "trait-body" } },
+        );
+      }
       // The trait body's non-method members: the associated type (`type
       // Item;`) and the associated const (`const CAP: i32;`). Both are
       // REQUIREMENTS — the impls bind them (`type Item = i32;`, `const CAP:
@@ -1994,6 +2015,20 @@ class Parser {
       // top-level item's; the same three forms, the same refusals.
       const methodAttributes = this.parseAttributeList(false);
       const isPub = this.eat("Pub") !== undefined;
+      // A trait impl's method implements the trait's requirement: it has no
+      // visibility of its own and is visible wherever the trait is, so the
+      // modifier refuses with the fix named (the inherent impl's `pub fn` —
+      // the exported-access spelling — keeps its meaning). The method still
+      // parses, so the report stays one line; the structured `data` is the
+      // language server's quick-fix key.
+      if (isPub && traitName !== undefined) {
+        this.error(
+          "a trait impl's methods take no 'pub' — the method implements the trait's requirement and is visible wherever the trait is: delete 'pub' here (the exported-access spelling is an inherent impl method's 'pub fn')",
+          this.prev().span,
+          "E0100",
+          { data: { fix: "remove-pub-modifier", scope: "trait-impl" } },
+        );
+      }
       if (this.at("Fn")) {
         methods.push(this.parseFnDecl(isPub, mStart, methodAttributes));
       } else if (this.at("Mut")) {

@@ -36,7 +36,7 @@ function renderCard(card: RhoCard): string {
     card.shape === "example"
       ? `data-example="${esc(card.file)}"${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""} data-badge data-expect="${card.expect}"`
       : card.shape === "inline"
-        ? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""} data-expect="${card.expect}" data-name="${esc(card.name)}"`
+        ? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""}${card.fsInput !== undefined ? ` data-fs-input="${esc(card.fsInput).replaceAll("\n", "&#10;")}"` : ""} data-expect="${card.expect}" data-name="${esc(card.name)}"`
         : `data-project data-expect="${card.expect}" data-name="${esc(card.name)}"`;
   const parts = [`          <figure class="code-card" ${head}>`, cardBar(card.shape === "example" ? card.file : card.name)];
   if (card.shape === "example") {

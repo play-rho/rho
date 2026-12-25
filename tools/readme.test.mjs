@@ -104,6 +104,12 @@ const BLOCK_RESULTS = [
     stdout: "84 / 2 = 42\npi is about 3.14\n",
   },
   {
+    name: "the JSON example, plain application errors",
+    marker: "let doc = json.parse(text.intoBytes())?;",
+    value: "0",
+    stdout: "sum 13\nbad json: unexpected character\n",
+  },
+  {
     name: "the listener crossing",
     marker: 'addEventListener("click", fn(code: i32) -> string {',
     value: "0",

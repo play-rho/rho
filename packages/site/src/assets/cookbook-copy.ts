@@ -19,7 +19,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.json.title": "Parse JSON into a tree and walk it",
     "cookbook.json.body":
-      "<code>std/json</code> parses bytes into the <code>Json</code> enum — <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed document answers a positioned error. A field reads through <code>get</code> (an <code>Option</code>, because a key can be missing) or <code>getOr</code> with the fallback spelled; the walk below sums every <code>Int</code> with an explicit stack, so a deep document is bounded by memory, not by the wasm stack. The canonical serialization round-trips: <code>serialize(parse(text))</code> is a fixed point, and object members come back sorted by key bytes.",
+      "<code>std/json</code> parses bytes into the <code>Json</code> enum — <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed document answers a positioned error. A field reads through <code>get</code> (an <code>Option</code>, because a key can be missing) or <code>getOr</code> with the fallback spelled; the walk below sums every <code>Int</code> with an explicit stack, so a deep document is bounded by memory, not by the wasm stack. The canonical serialization round-trips: <code>serialize(parse(text))</code> is a fixed point, and object members come back sorted by key bytes. The error side is the library tier: the card matches the positioned <code>JErr</code> at the call (<code>errMsg</code> for the reason, <code>errPos</code> for the byte); a script that only reports and stops may carry the plain <code>Result[T, string]</code> instead — the one <code>impl From[JErr] for string</code> bridge where the two types meet, then <code>?</code> at every crossing (the guide's errors stop runs both shapes).",
 
     "cookbook.jsonstruct.title": "Decode JSON into a struct",
     "cookbook.jsonstruct.body":
@@ -65,7 +65,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.json.title": "把 JSON 解析成树并遍历它",
     "cookbook.json.body":
-      "<code>std/json</code> 把字节解析成 <code>Json</code> 枚举——<code>Null</code>、<code>Bool</code>、<code>Int</code>、<code>Float</code>、<code>Str</code>、<code>Arr</code>、<code>Obj</code>——绝不陷阱化：格式错误的文档回答一个带位置的错误。字段经 <code>get</code> 读取（回答 <code>Option</code>，因为键可能缺失），或用把兜底写明的 <code>getOr</code>；下面这道遍历用显式栈累加每个 <code>Int</code>，深文档的深度只受内存限制，不受 wasm 栈限制。规范化序列化可以往返：<code>serialize(parse(text))</code> 是不动点，对象成员按键字节排序后返回。",
+      "<code>std/json</code> 把字节解析成 <code>Json</code> 枚举——<code>Null</code>、<code>Bool</code>、<code>Int</code>、<code>Float</code>、<code>Str</code>、<code>Arr</code>、<code>Obj</code>——绝不陷阱化：格式错误的文档回答一个带位置的错误。字段经 <code>get</code> 读取（回答 <code>Option</code>，因为键可能缺失），或用把兜底写明的 <code>getOr</code>；下面这道遍历用显式栈累加每个 <code>Int</code>，深文档的深度只受内存限制，不受 wasm 栈限制。规范化序列化可以往返：<code>serialize(parse(text))</code> 是不动点，对象成员按键字节排序后返回。错误这一侧是库那一层：卡片在调用处匹配带位置的 <code>JErr</code>（<code>errMsg</code> 给原因，<code>errPos</code> 给字节）；只做汇报就停的脚本可以改用朴素的 <code>Result[T, string]</code>——在两种类型相遇处写那唯一的一座 <code>impl From[JErr] for string</code> 桥，之后每次跨越都是 <code>?</code>（指南的错误一节两种形状都跑给你看）。",
 
     "cookbook.jsonstruct.title": "把 JSON 解码成结构体",
     "cookbook.jsonstruct.body":

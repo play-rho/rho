@@ -85,6 +85,8 @@ export const GUIDE_COPY: Copy = {
     "guide.errors.body":
       "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands the failure straight back to the caller — a <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl when the two error types differ), a <code>None</code> operand early-returns <code>None</code> — so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
     "guide.errors.body2":
+      "Which error type a program carries is a two-tier call, not a ritual. A reusable library's public API answers a nameable, matchable error type — a <code>pub</code> enum or struct the caller matches (<code>fs</code>'s <code>IoError</code>, <code>json</code>'s positioned <code>JErr</code>), one type shared across a package's units where they fit. An application, an example or a script may return <code>Result[T, string]</code>, reuse the library's error type as its own, or mint a small project enum — whatever the program needs, and no per-unit <code>*Err</code> demand anywhere. <code>From</code> bridges are written only where two distinct error types actually meet: the file-reading command below carries <code>fs</code>'s own <code>IoError</code> with no bridge at all — one <code>?</code>, no hand-written error enum — and the JSON example spells the one bridge where the library's <code>JErr</code> meets its <code>string</code> error, then every crossing is a plain <code>?</code>.",
+    "guide.errors.body3":
       "The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
 
     "guide.strings.title": "Strings and printing",
@@ -315,6 +317,8 @@ export const GUIDE_COPY: Copy = {
     "guide.errors.body":
       "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败直接交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>None</code> 操作数提前返回 <code>None</code>——成功路径因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
     "guide.errors.body2":
+      "程序携带哪个错误类型，是一次两层的选择，不是仪式。可复用库的公开 API 回答一个可命名、可匹配的错误类型——调用方能 match 的 <code>pub</code> enum 或 struct（<code>fs</code> 的 <code>IoError</code>、<code>json</code> 带位置的 <code>JErr</code>），合适时一个包的各个单元共用一个类型。应用、示例或脚本可以返回 <code>Result[T, string]</code>，可以把库的错误类型拿来当自己的用，也可以造一个小的项目 enum——程序需要什么就用什么，任何地方都没有“每个单元必须有一个 <code>*Err</code>”的要求。<code>From</code> 桥只在两种不同错误类型真正相遇的地方写：下面的读文件命令直接携带 <code>fs</code> 自己的 <code>IoError</code>，连桥都不用——一个 <code>?</code>，没有手写的错误 enum——而 JSON 示例拼出 <code>JErr</code> 遇见程序 <code>string</code> 错误的那一座桥，之后的每次跨越都是普通的 <code>?</code>。",
+    "guide.errors.body3":
       "单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
     "guide.strings.title": "字符串与打印",
