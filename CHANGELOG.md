@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/test names the skip** — the Suite gains `skip(label, reason)`: a
+  check the host cannot run (a recorded device it does not carry, a
+  fixture set it did not bind) is skipped, never failed. The line
+  `label: skipped (reason)` joins the report, the exit status stays 0,
+  and `checked` does not count it (nothing ran); the report prints the
+  failures first, the skips after, and a skip is a named line, never a
+  silent one. The device-dependent serial pins in the std-docs codec
+  suite convert to the law: each probes its recorded port once with the
+  same open the pin makes, records the skip on a refusal, and runs the
+  pin unchanged on a present device — a bare `rho test tests/std-docs`
+  on a machine without the transcript fixtures is green again, naming
+  `serial.roundtrip` and `serial.open` as skipped instead of failing
+  them. `rho test` carries the same honesty to its verdicts: a green
+  run's suite stdout is scanned for the pinned skip-line shape and the
+  lines print indented under the passing verdict (and ride the JSON
+  reporter's `skips` field). The skip law is pinned character-for-
+  character by the std/test driver.
 - **the RC inserter's region-boundary lookup answers the frame itself** —
   `dropFramesUpTo` returns the boundary `loop`/`scope` frame, and the
   `leaveBlock` exit folds the region's landing state into exactly that

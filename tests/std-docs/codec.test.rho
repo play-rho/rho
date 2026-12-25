@@ -681,12 +681,18 @@ fn exSerialSettings() -> string {
   "${s.baud} ${s.dataBits} ${s.stopBits}\n"
 }
 
-// The open fence: the GPS's hardware-flow settings, then the open that
-// answers them.
-fn exSerialOpen() -> string {
-  let mut out = "";
+// The open fence: the GPS's recorded line — 115200 8N1 with hardware flow
+// control, the exact settings the probe and the pin name alike — then the
+// open that answers them.
+fn gpsSettings() -> serial.Settings {
   let mut s = serial.settings(115200);
   s.flow = serial.Flow.Hardware;
+  s
+}
+
+fn exSerialOpen() -> string {
+  let mut out = "";
+  let s = gpsSettings();
   match serial.open("/dev/tty.replay-gps", s) {
     Result.Err(e) => {
       out += "refused: ${serial.errMsg(e)}\n";
@@ -696,6 +702,17 @@ fn exSerialOpen() -> string {
     },
   }
   out
+}
+
+// The absence probe, once per device-bound pin: the same open the pin
+// itself makes. A present device answers the port — it drops with the
+// probe's return, so the pin's own open re-opens the path cleanly — and a
+// host without the recorded farm answers the refusal the suite skips on.
+fn probeSerial(path: string, s: serial.Settings) -> Result[unit, serial.SerialErr] {
+  match serial.open(path, s) {
+    Result.Err(e) => Result.Err(e),
+    Result.Ok(_) => Result.Ok(()),
+  }
 }
 
 // ---- codec: the varint, tag and framing fences ----
@@ -916,10 +933,22 @@ fn main() -> i32 {
   check(s, "io.skip", "2 1\n", exIoSkip());
   check(s, "io.writer", "0201ff\n", exIoWriter());
   check(s, "io.intoBytes", "5 5\n", exIoIntoBytes());
-  check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip());
+  // The recorded ports: each device-bound pin probes its device once with
+  // the same open the pin makes — a refusal records the named skip (the
+  // OS condition is the reason, the exit stays 0), a present device runs
+  // the pin unchanged and pins the same values it always pinned. The
+  // absent-path and settings fences pin the refusal laws themselves, so
+  // they run on every host.
+  match probeSerial("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(e) => s.skip("serial.roundtrip", serial.errMsg(e)),
+    Result.Ok(_) => check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip()),
+  }
   check(s, "serial.absent", "refused: no such device at 0\n", exSerialAbsent());
   check(s, "serial.settings", "9600 8 1\n", exSerialSettings());
-  check(s, "serial.open", "open true bits 8\n", exSerialOpen());
+  match probeSerial("/dev/tty.replay-gps", gpsSettings()) {
+    Result.Err(e) => s.skip("serial.open", serial.errMsg(e)),
+    Result.Ok(_) => check(s, "serial.open", "open true bits 8\n", exSerialOpen()),
+  }
   check(s, "json.serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
   check(s, "json.serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());
   check(s, "json.obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());
@@ -937,7 +966,11 @@ fn main() -> i32 {
   );
   check(s, "toml.getPath", "true\ntrue\n", exTomlGetPath());
   check(s, "toml.parseAs", "^1.0\n", exTomlParseAs());
-  if s.failed() {
+  // The report prints whenever it carries a line — a failure or a named
+  // skip (a bare `rho test` without the transcript flags keeps this suite
+  // green and names the two device-bound pins it skipped); a fully
+  // checked green run reports nothing.
+  if s.report() != "" {
     println(s.report());
   }
   s.exitCode()

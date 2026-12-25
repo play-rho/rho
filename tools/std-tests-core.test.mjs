@@ -788,6 +788,15 @@ gatedDescribe("std/test", () => {
       "gen nan bad: want nan, got nan",
       "generic bad exit=1 checked=7",
       "final failed=true checked=11 exit=1",
+      // The skip law: the named line records without a failure — the
+      // counter stays, the exit stays 0, the report carries the reason;
+      // the mixed suite reports failures first, skips after, exits 1.
+      "skip-only failed=false checked=0 exit=0",
+      "device pin: skipped (no such device)",
+      "after-skip failed=false checked=1 exit=0",
+      "broken: want 1, got 2",
+      "device pin: skipped (no such device)",
+      "mixed exit=1 checked=1",
       "",
     ]);
   });

@@ -3,7 +3,8 @@
 // pass together, infinities answer only themselves), the sign-magnitude ulp
 // distances at the boundary pairs (adjacent, decade, zeros, the smallest
 // subnormal across the sign, saturated +-max, NaN), the approxF64 escape
-// hatches, and the report/exit-code verdicts. JS asserts every line and
+// hatches, the report/exit-code verdicts, and the skip law (the named
+// line, the untouched counter, the still-0 exit). JS asserts every line and
 // mirrors ulpDiff64/approxF64 on DataView bits for the seeded grid.
 // The checks spell the mut self method form (`let mut s = test.suite();
 // s.eqI32(...)`, the unit's preferred shape); eq[T] pins the generic ==
@@ -187,5 +188,21 @@ fn main() -> i32 {
   // The verdict functions on the mixed suite from above: it has exactly
   // one failure recorded (the infinities split) and exits 1.
   println("final failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()}");
+
+  // The skip law: a skipped check records its named line, never a failure
+  // — the exit status stays 0, the counter does not count it, and the
+  // report carries the reason. A mixed suite reports the failures first,
+  // the skips after, and still exits 1 on the failure alone.
+  let mut k = test.suite();
+  k.skip("device pin", "no such device");
+  println("skip-only failed=${k.failed()} checked=${k.checked()} exit=${k.exitCode()}");
+  println(k.report());
+  k.eqStr("still checks", "ab", "ab");
+  println("after-skip failed=${k.failed()} checked=${k.checked()} exit=${k.exitCode()}");
+  let mut m = test.suite();
+  m.eqI64("broken", 1, 2);
+  m.skip("device pin", "no such device");
+  println(m.report());
+  println("mixed exit=${m.exitCode()} checked=${m.checked()}");
   0
 }

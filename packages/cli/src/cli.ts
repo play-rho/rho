@@ -5003,6 +5003,21 @@ function readTestCoverage(
  * statement counts to the outcome — a failed test reports the coverage its
  * partial run reached, exactly what its counters hold.
  */
+/**
+ * The std/test skip lines in a suite's own stdout: the report spells every
+ * skip as one `label: skipped (reason)` line — the pinned message law the
+ * std tests hold character-for-character — and that shape is the contract
+ * this scan reads. The suite's stdout is the one channel a wasm suite
+ * carries its report out on, and any line of that shape IS a std/test skip
+ * line, so a green run can name the pins it skipped under its verdict
+ * instead of leaving the skips silent. Undefined when the run named none.
+ */
+function suiteSkips(stdout: string | undefined): string[] | undefined {
+  if (stdout === undefined || stdout === "") return undefined;
+  const lines = stdout.split("\n").filter((line) => line.includes(": skipped ("));
+  return lines.length > 0 ? lines : undefined;
+}
+
 export async function runOneTest(
   file: string,
   wasmtime: boolean,
@@ -5162,7 +5177,8 @@ export async function runOneTest(
     if (run.status !== 0) {
       return { name, passed: false, reason: `wasmtime exited with ${run.status}`, stdout: run.stdout };
     }
-    return { name, passed: true };
+    const skips = suiteSkips(run.stdout);
+    return { name, passed: true, ...(skips !== undefined ? { skips } : {}) };
   }
 
   // A test does not read this process's stdin: every readLine() inside it
@@ -5250,6 +5266,10 @@ export async function runOneTest(
     return withCov({ name, passed: false, reason: run.reason, stdout });
   }
   const leakText = leakCheckActive ? renderLeakReport(run.instance, project, path) : undefined;
+  // A green run names the pins it skipped (the skip law): the suite's own
+  // stdout carried the report's `label: skipped (reason)` lines, and the
+  // scan lifts them onto the verdict.
+  const skips = suiteSkips(stdout);
   // A suite that ended itself through std/process.exit skips the leak
   // check (the program abandoned its frames on purpose) and is judged by
   // the status it handed the host: nonzero is a failed test, 0 passed.
@@ -5257,7 +5277,7 @@ export async function runOneTest(
     return withCov(
       run.exitStatus !== 0
         ? { name, passed: false, reason: `the suite exited with ${run.exitStatus} (std/process.exit)`, stdout }
-        : { name, passed: true },
+        : { name, passed: true, ...(skips !== undefined ? { skips } : {}) },
     );
   }
   if (run.ret !== 0) {
@@ -5282,7 +5302,7 @@ export async function runOneTest(
       leakReport: leakText,
     });
   }
-  return withCov({ name, passed: true });
+  return withCov({ name, passed: true, ...(skips !== undefined ? { skips } : {}) });
 }
 
 /**
@@ -8103,7 +8123,16 @@ async function runCommand(): Promise<void> {
       if (outcome.passed) {
         passed += 1;
         // Quiet keeps the verdict to the summary: a passing test says nothing.
-        if (reporter === "human" && !quiet) console.log(`✔ ${outcome.name}`);
+        if (reporter === "human" && !quiet) {
+          console.log(`✔ ${outcome.name}`);
+          // A green run's named skips print indented under the verdict
+          // they did not run under — the same honesty a failure's report
+          // keeps under the failing line. A skip is a named line, never a
+          // silent one.
+          for (const line of outcome.skips ?? []) {
+            console.log(`  ${line}`);
+          }
+        }
       } else {
         failed += 1;
         if (reporter === "human") console.log(`✘ ${outcome.name} — ${outcome.reason}`);
