@@ -403,8 +403,8 @@ pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
 /// claim, no Result).
 pub fn sum(v: Array[f32]) -> f32 {
   let mut acc: f32 = 0.0;
-  for i in 0..v.len() {
-    acc += v[i];
+  for x in v {
+    acc += x;
   }
   acc
 }

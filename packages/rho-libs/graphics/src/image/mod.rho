@@ -386,10 +386,7 @@ pub fn rgbaForCanvas(data: Bytes) -> Result[Rgba, ImageErr] {
     return decodeRgba(data);
   }
   if data.len() >= 2 && data[0] == 80 && data[1] == 54 {
-    match readPpm(data) {
-      Ok(img) => return Ok(rgbaFromImage(img)),
-      Err(e) => return Err(e),
-    }
+    return Ok(rgbaFromImage(readPpm(data)?));
   }
   Err(ImageErr.Unsupported("rgbaForCanvas speaks PNG and PPM; other formats ride the host's createImageBitmap into putPixels", 0))
 }

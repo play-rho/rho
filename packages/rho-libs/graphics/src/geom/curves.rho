@@ -248,12 +248,7 @@ pub fn flattenQuad(
   tol: f64,
 ) -> Result[Array[f64], GeomErr] {
   let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
-  match flattenGuard(nums, tol) {
-    Err(e) => {
-      return Err(e);
-    },
-    Ok(_) => {},
-  }
+  flattenGuard(nums, tol)?;
   let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, 0.0, 0.0, false, tol),
   );
@@ -318,12 +313,7 @@ pub fn flattenCubic(
   tol: f64,
 ) -> Result[Array[f64], GeomErr] {
   let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
-  match flattenGuard(nums, tol) {
-    Err(e) => {
-      return Err(e);
-    },
-    Ok(_) => {},
-  }
+  flattenGuard(nums, tol)?;
   let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1, true, tol),
   );

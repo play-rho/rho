@@ -563,10 +563,7 @@ impl Writer for BufWriter {
     bytesio.extendFrom(self.buf, buf);
     let staged = self.buf.len();
     if staged >= 4096 {
-      match self.drain() {
-        Ok(_) => {},
-        Err(e) => return Err(e),
-      }
+      self.drain()?;
     }
     Ok(buf.len())
   }

@@ -250,8 +250,8 @@ fn entryIsSection(e: Entry) -> bool {
         false
       } else {
         let mut all = true;
-        for i in 0..items.len() {
-          match items[i] {
+        for item in items {
+          match item {
             TomlValue.Table(_) => {},
             _ => {
               all = false;

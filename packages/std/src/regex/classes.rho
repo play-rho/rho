@@ -54,8 +54,7 @@ fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
   let sorted = normalizeRanges(ranges);
   let mut out: Array[CharRange] = Array.new();
   let mut cur = 0;
-  for i in 0..sorted.len() {
-    let r = sorted[i];
+  for r in sorted {
     if r.lo > cur {
       out.push(CharRange { lo: cur, hi: r.lo - 1 });
     }
@@ -73,8 +72,7 @@ fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
 // overlapping or adjacent ranges.
 fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
   let mut sorted: Array[CharRange] = Array.new();
-  for i in 0..ranges.len() {
-    let r = ranges[i];
+  for r in ranges {
     let mut at = sorted.len();
     while at > 0 && sorted[at - 1].lo > r.lo {
       at -= 1;
@@ -88,8 +86,7 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
     sorted[at] = r;
   }
   let mut out: Array[CharRange] = Array.new();
-  for k in 0..sorted.len() {
-    let r = sorted[k];
+  for r in sorted {
     if out.len() > 0 && r.lo <= out[out.len() - 1].hi + 1 {
       let top = out[out.len() - 1];
       let hi = if r.hi > top.hi {

@@ -486,8 +486,8 @@ fn escText(s: string) -> Result[string, PdfErr] {
     },
     Ok(bytes) => {
       let mut out = "";
-      for i in 0..bytes.len() {
-        out = escByte(out, bytes[i]);
+      for byte in bytes {
+        out = escByte(out, byte);
       }
       Ok(out)
     },

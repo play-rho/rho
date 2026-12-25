@@ -163,8 +163,8 @@ pub fn f16BitsToF32(h: i32) -> f32 {
 /// patterns of 1.0 and -2.0.
 pub fn f32ArrayToF16Bits(vs: Array[f32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  for i in 0..vs.len() {
-    out.push(f32ToF16Bits(vs[i]));
+  for v in vs {
+    out.push(f32ToF16Bits(v));
   }
   out
 }
@@ -174,8 +174,8 @@ pub fn f32ArrayToF16Bits(vs: Array[f32]) -> Array[i32] {
 /// is `f16BitsToF32`'s own, entry for entry.
 pub fn f16ArrayToF32(bits: Array[i32]) -> Array[f32] {
   let mut out: Array[f32] = Array.new();
-  for i in 0..bits.len() {
-    out.push(f16BitsToF32(bits[i]));
+  for h in bits {
+    out.push(f16BitsToF32(h));
   }
   out
 }

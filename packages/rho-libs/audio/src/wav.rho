@@ -380,8 +380,8 @@ pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> 
   out.push((dataSize as u32 >> 8) as i32);
   out.push((dataSize as u32 >> 16) as i32);
   out.push((dataSize as u32 >> 24) as i32);
-  for i in 0..samples.len() {
-    pushSample(out, samples[i], bits);
+  for sample in samples {
+    pushSample(out, sample, bits);
   }
   if pad == 1 {
     out.push(0);

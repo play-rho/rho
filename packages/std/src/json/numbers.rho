@@ -344,8 +344,8 @@ fn digitsToI64(dd: Array[byte]) -> i64 {
     return 0;
   }
   let mut n: i64 = 0;
-  for i in 0..dd.len() {
-    n = n * 10 + dd[i];
+  for d in dd {
+    n = n * 10 + d;
   }
   if n >= 9007199254740992i64 {
     return 0;
