@@ -20,6 +20,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace } from "./std-fixture.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,7 +46,8 @@ function rhoIn(dir, env, ...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-bench-"));
+    const dir = mkdtempSync(join(tmpdir(), "rho-bench-"));
+  declareWorkspace(dir);
   try {
     return body(dir);
   } finally {

@@ -222,8 +222,8 @@ describe("a route mapped to a differently-named package", () => {
       writeCustomStd(dir, "node_modules");
       writeConsumer(dir, '"@alice/rho-std" = { npm = "^1.0.0" }');
       const run = rhoIn(join(dir, "app"), "run");
-      assert.equal(run.status, 1, "the scoped npm key routes under its unscoped suffix — a std/... import does not reach it");
-      assert.match(run.stderr, /cannot resolve import 'std\/token'/);
+      assert.equal(run.status, 1, "the scoped npm key routes under its unscoped suffix — the std route is not declared, so a std/... import names the declaration cure");
+      assert.match(run.stderr, /imports 'std\/token' — the standard library is an ordinary package/);
     }));
 
   it("a plain npm package under the new spelling resolves by its actual name", () =>
@@ -246,16 +246,21 @@ describe("a route mapped to a differently-named package", () => {
 });
 
 describe("the dependency graph a manifest-less file resolves", () => {
-  it("a single file keeps the builtin std alone, and an undeclared route names its cure", () =>
+  it("a single file resolves no dependency: std included, every route names its cure", () =>
     inScratch((dir) => {
+      // The table is the whole route law, a manifest-less file included:
+      // `std` is no exception, so the import names the declaration and the
+      // install, exactly as any other undeclared route does.
       put(
         dir,
         "main.rho",
         ['import "std/case";', "", "fn main() -> i32 {", "  println(case.upper(\"rho\"));", "  0", "}", ""].join("\n"),
       );
       const run = rhoIn(dir, "run", "main.rho");
-      assert.equal(run.status, 0, run.stderr);
-      assert.equal(run.stdout, "RHO\n");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /imports 'std\/case' — the standard library is an ordinary package/);
+      assert.match(run.stderr, /declare it in rho\.toml's \[dependencies\]/);
+      assert.match(run.stderr, /npm install @play-rho\/std/);
 
       put(
         dir,

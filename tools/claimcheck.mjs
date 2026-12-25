@@ -358,9 +358,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   // result/stdout/leak checks as below.
   if (src.startsWith("PROJECT ")) {
     const unit = src.slice("PROJECT ".length);
-    let driver = join(claimDir, "..", "..", "packages", "std", "tests", unit + "_api.rho");
+    let driver = join(claimDir, "..", "packages", "std", "tests", unit + "_api.rho");
     if (!existsSync(driver)) {
-      driver = join(claimDir, "..", "..", "packages", "std", "tests", unit + ".rho");
+      driver = join(claimDir, "..", "packages", "std", "tests", unit + ".rho");
     }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,

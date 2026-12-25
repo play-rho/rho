@@ -467,6 +467,7 @@ describe("std units in references and rename", () => {
 describe("workspace symbols over dependency units", () => {
   it("finds a std fn in a unit no open file imports", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym-"));
+    declareStdDependency(dir);
     try {
       // No file imports std/json: json's pub surface is still findable.
       const main = ["fn main() -> i32 {", "  0", "}", ""].join("\n");
@@ -494,6 +495,7 @@ describe("workspace symbols over dependency units", () => {
 
   it("lists a loaded std unit's symbols once and keeps the project's match leading", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym2-"));
+    declareStdDependency(dir);
     try {
       const main = [
         'import "std/text";',

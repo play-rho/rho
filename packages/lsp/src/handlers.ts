@@ -38,7 +38,7 @@ import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "no
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { dependencyUnitsFor } from "@play-rho/cli/embed";
-import { manifestTargetFor, projectScopesFor } from "./manifest.js";
+import { installedTreeFor, manifestTargetFor, projectScopesFor } from "./manifest.js";
 
 /**
  * The `{ target }` spread the analysis options carry when the manifest above
@@ -3830,10 +3830,66 @@ export class LspServer {
     if (filePath !== null) {
       const { prefix } = identifierPrefixAt(doc.text, offset);
       const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
-      return completionsAt(doc, params.position, candidates, undefined, this.dotRepairHook(filePath));
+      return completionsAt(doc, params.position, candidates, this.declaredUnitSurface(filePath), this.dotRepairHook(filePath));
     }
     return completionsAt(doc, params.position);
   }
+
+  /**
+   * The declared dependency's unit a qualifier names: `json.` completes the
+   * unit's pub surface before any import exists — the same declared table
+   * the build resolves and the std-tier import fix offers from, read
+   * through the mtime-cached parse (a file that has not changed on disk is
+   * not re-parsed per keystroke). Undefined when no declared route carries
+   * a unit of that name, so the general answer stands.
+   */
+  private declaredUnitSurface = (filePath: string) => (qualifier: string): CompletionItem[] | undefined => {
+    for (const dep of projectScopesFor(filePath)[0]?.dependencies ?? []) {
+      // A directory unit's namespace merges across its files (the entry
+      // first, then the siblings, names deduped) — the same shape the
+      // imported-module surface reads.
+      for (const [files, isDir] of [
+        [[join(dep.root, `${qualifier}.rho`)], false],
+        [
+          existsSync(join(dep.root, qualifier, "mod.rho"))
+            ? readdirSync(join(dep.root, qualifier), { withFileTypes: true })
+                .filter((e) => e.isFile() && e.name.endsWith(".rho") && !e.name.endsWith(".test.rho"))
+                .map((e) => join(dep.root, qualifier, e.name))
+                .sort((a, b) => (basename(a) === "mod.rho" ? -1 : basename(b) === "mod.rho" ? 1 : a.localeCompare(b)))
+            : [],
+          true,
+        ],
+      ] as const) {
+        if (files.length === 0) continue;
+        const items: CompletionItem[] = [];
+        const seen = new Set<string>();
+        for (const file of files) {
+          const parsed = cachedFileExports(file);
+          if (parsed === undefined) continue;
+          for (const entry of parsed.exports) {
+            if (seen.has(entry.name)) continue;
+            seen.add(entry.name);
+            items.push({
+              label: entry.name,
+              kind:
+                entry.kind === "fn"
+                  ? CompletionItemKind.Function
+                  : entry.kind === "enum"
+                    ? CompletionItemKind.Enum
+                    : entry.kind === "struct"
+                      ? CompletionItemKind.Struct
+                      : entry.kind === "const"
+                        ? CompletionItemKind.Constant
+                        : CompletionItemKind.Interface,
+              ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+            });
+          }
+        }
+        if (items.length > 0) return items;
+      }
+    }
+    return undefined;
+  };
 
   /**
    * The completions for an import declaration's path string, filtered to the
@@ -4148,6 +4204,15 @@ export class LspServer {
         }
       });
       if (stop) break;
+      // A directory unit whose folder is the stem: `json` names
+      // `std/json`'s own folder, the entry `mod.rho` carrying the module —
+      // the shape the official units' split trees spell. The exactly-one
+      // law spans the flat files and the folders together.
+      if (existsSync(join(dep.root, name, "mod.rho")) && !existsSync(join(dir, `${dep.name}/${name}.rho`))) {
+        found.push(`${dep.name}/${name}`);
+        if (found.length > 1) stop = true;
+      }
+      if (stop) break;
     }
     return found.length === 1 ? found[0]! : null;
   }
@@ -4218,7 +4283,12 @@ export class LspServer {
    * authored source and renames like any other file.
    */
   private inInstalledTree(filePath: string): boolean {
-    return resolvePath(filePath).split(sep).join("/").includes("/node_modules/");
+    const canonical = resolvePath(filePath);
+    // The declaring file's own walk records its installed roots here (the
+    // reader collects them wherever the subset subset runs), so the check
+    // answers from this file's own manifest, not from a prior request's.
+    projectScopesFor(canonical);
+    return installedTreeFor(canonical) !== null;
   }
 
   /**
@@ -4297,7 +4367,7 @@ export class LspServer {
     // problem, with the vendored escape hatch spelled out.
     const declaringPath = this.declaringFilePath(doc, target);
     if (declaringPath !== null && this.inInstalledTree(declaringPath)) {
-      return "an installed dependency's units cannot be renamed — declare it as a path dependency (vendored) to rename it";
+      return "an installed dependency's units cannot be renamed — the toolchain's std is read-only the same way; declare the dependency as a path (vendored) to rename it";
     }
     // A trait method renames only when the reverse walk can ground itself:
     // the coverage law reaches every dispatch site in the project's known
@@ -5979,6 +6049,48 @@ export class LspServer {
     filePath: string,
     diagnostic: LspDiagnostic,
   ): QuickFix | null {
+    // The unresolved-import shape first: its own data, its own edit. A path
+    // whose stem names exactly one declared dependency's unit re-spells the
+    // path the way the build routes it (`std/json` — exact, no extension);
+    // a path already under a route prefix is left alone (the unit is
+    // missing, not misspelled-elsewhere).
+    if (diagnostic.data?.fix === "unresolved-import") {
+      const path = diagnostic.data.path;
+      if (typeof path !== "string") return null;
+      if (path.includes("/")) return null;
+      const stem = importStem(basename(path));
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem)) return null;
+      let routed: string | null = null;
+      let matches = 0;
+      for (const dep of projectScopesFor(filePath)[0]?.dependencies ?? []) {
+        if (existsSync(join(dep.root, `${stem}.rho`)) || existsSync(join(dep.root, stem, "mod.rho"))) {
+          routed = `${dep.name}/${stem}`;
+          matches += 1;
+          if (matches > 1) break;
+        }
+      }
+      if (matches !== 1 || routed === null) return null;
+      const start = positionToOffset(doc.text, diagnostic.range.start);
+      const end = positionToOffset(doc.text, diagnostic.range.end);
+      const literal = doc.tokens.find(
+        (token) =>
+          token.kind === "StringLit" && token.span.start >= start && token.span.end <= end,
+      );
+      if (literal === undefined) return null;
+      return {
+        title: `Import "${routed}"`,
+        kind: "quickfix",
+        diagnostic,
+        edit: {
+          range: spanToRange(doc.text, {
+            start: literal.span.start + 1,
+            end: literal.span.end - 1,
+          }),
+          newText: routed,
+        },
+      };
+    }
+
     // The module-qualifier use: an unknown name spelled before `.` — the
     // checker's blind "unknown enum 'json'" or its forgotten-import form
     // ("unknown name 'json' — std/json exists but is not imported; ...").
@@ -6022,6 +6134,20 @@ export class LspServer {
           kind: "quickfix",
           diagnostic,
           edit: importInsertionEdit(doc, path),
+        };
+      }
+      if (matches.length > 1) return null;
+      // No sibling ships the module: the declared dependencies do — exactly
+      // one routed answer (a flat file or a directory unit of that stem)
+      // fixes, the same exactly-one law the organize-imports additions
+      // apply.
+      const routed = this.moduleImportPathFor(name, filePath, dir);
+      if (routed !== null) {
+        return {
+          title: `Import "${routed}"`,
+          kind: "quickfix",
+          diagnostic,
+          edit: importInsertionEdit(doc, routed),
         };
       }
       return null;

@@ -1,5 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { declareStdDependency } from "./std-fixture.js";
 import {
   CAMELCASE_LINT_CODE,
   CompletionItemKind,
@@ -228,14 +233,27 @@ describe("type-position completion inserts the whole bracket form", () => {
   });
 
   it("std unit members after `json.` insert bare usable names", () => {
-    const source = 'import "std/json";\n\nfn main() -> i32 {\n  let v = json.parse(\"[]\");\n  0\n}\n';
-    const uri = "file:///workspace/insert-std.rho";
-    h.open(uri, source);
-    const items = completionsAfter(h, uri, source, "json.pa");
-    const parse = itemOf(items, "parse");
-    // A bare function name is the usable form; no template mangles it.
-    assert.equal(parse.insertText, undefined);
-    assert.equal(parse.insertTextFormat, undefined);
+    // The dot tier reads the declared table, and a declared table needs a
+    // real project: the probe compiles in a fresh temp directory whose
+    // manifest declares the std package the way a consumer spells it (the
+    // install is a symlink to this repo's own checkout), and the document
+    // opens at its real file path so the manifest walk finds the table.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-insert-json-"));
+    try {
+      declareStdDependency(dir);
+      const source = 'import "std/json";\n\nfn main() -> i32 {\n  let v = json.parse(\"[]\");\n  0\n}\n';
+      const mainPath = join(dir, "main.rho");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+      h.open(uri, source);
+      const items = completionsAfter(h, uri, source, "json.pa");
+      const parse = itemOf(items, "parse");
+      // A bare function name is the usable form; no template mangles it.
+      assert.equal(parse.insertText, undefined);
+      assert.equal(parse.insertTextFormat, undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

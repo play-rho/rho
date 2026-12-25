@@ -156,9 +156,14 @@ describe("rho CLI", () => {
   it("check: accepts the examples and prints '<file>: ok'", () => {
     // The command the website's "Get started" section shows: the file
     // spells the way the caller wrote it, and the label answers in kind.
-    const result = rho("check", join("examples", "03-result.rho"));
-    assert.equal(result.status, 0);
-    assert.equal(result.stdout, "examples/03-result.rho: ok\n");
+    // The relative spelling is the point — the run happens at the
+    // repository root, where the examples live.
+    const proc = spawnSync(process.execPath, [CLI, "check", join("examples", "03-result.rho")], {
+      encoding: "utf8",
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+    });
+    assert.equal(proc.status, 0);
+    assert.equal(proc.stdout, "examples/03-result.rho: ok\n");
   });
 
   it("check: reports every type error once, with line, source and caret", () =>

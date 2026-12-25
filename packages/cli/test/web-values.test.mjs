@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace } from "./std-fixture.mjs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
@@ -32,7 +33,8 @@ function rho(...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-web-values-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-web-values-"));
+  declareWorkspace(dir, ["web"]);
   try {
     return await body(dir);
   } finally {

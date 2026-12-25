@@ -27,6 +27,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace } from "./std-fixture.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,17 +46,28 @@ function rhoIn(dir, ...args) {
 async function inScratch(body) {
   const dir = mkdtempSync(join(tmpdir(), "rho-host-wasi-"));
   try {
-    mkdirSync(join(dir, "src"), { recursive: true });
+        mkdirSync(join(dir, "src"), { recursive: true });
+    declareWorkspace(dir);
     return await body(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/** Scaffold a project whose manifest spells the given `[host]` table text. */
+/** Scaffold a project whose manifest spells the given `[host]` table text.
+ * The std route rides the manifest like any consumer spells it (the
+ * install is the scratch's node_modules link, laid by `inScratch`). */
 function scaffold(dir, hostTable, mainSource) {
-  const lines = ["[package]", 'name = "hosted"', 'version = "0.1.0"', ""];
-  if (hostTable !== undefined) lines.push(hostTable, "");
+  const lines = [
+    "[package]",
+    'name = "hosted"',
+    'version = "0.1.0"',
+    "",
+    ...(hostTable !== undefined ? [hostTable, ""] : []),
+    "[dependencies]",
+    'std = { package = "@play-rho/std", version = "^0.1.0" }',
+    "",
+  ];
   writeFileSync(join(dir, "rho.toml"), `${lines.join("\n")}\n`);
   writeFileSync(join(dir, "src", "main.rho"), mainSource);
 }

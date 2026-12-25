@@ -16,6 +16,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace } from "./std-fixture.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +32,8 @@ function rho(...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-clock-"));
+    const dir = mkdtempSync(join(tmpdir(), "rho-clock-"));
+  declareWorkspace(dir);
   try {
     return await body(dir);
   } finally {
@@ -238,7 +240,8 @@ describe("rho run: the built-in host clock", () => {
       assert.match(single.stdout, /ordered: true/);
 
       mkdirSync(join(dir, "proj", "src"), { recursive: true });
-      writeFileSync(join(dir, "proj", "rho.toml"), '[package]\nname = "clocked"\n');
+      declareWorkspace(dir);
+      writeFileSync(join(dir, "proj", "rho.toml"), '[package]\nname = "clocked"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n');
       writeFileSync(join(dir, "proj", "src", "main.rho"), PROGRAM);
       const proc = spawnSync(process.execPath, [CLI, "run"], {
         cwd: join(dir, "proj"),

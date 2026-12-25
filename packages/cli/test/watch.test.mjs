@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace } from "./std-fixture.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,8 @@ function save(file, text) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-watch-"));
+    const dir = mkdtempSync(join(tmpdir(), "rho-watch-"));
+  declareWorkspace(dir);
   try {
     return await body(dir);
   } finally {
@@ -287,7 +289,8 @@ describe("rho watch — the dev loop", () => {
     const proj = join(dir, "proj");
     try {
       mkdirSync(join(proj, "src"), { recursive: true });
-      writeFileSync(join(proj, "rho.toml"), '[package]\nname = "killlaw"\nversion = "0.1.0"\n');
+      declareWorkspace(proj);
+      writeFileSync(join(proj, "rho.toml"), '[package]\nname = "killlaw"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n');
       writeFileSync(join(proj, "src", "main.rho"), SPINNER("spin v1"));
       const realProj = realpathSync(proj); // the spelling the run child carries
 

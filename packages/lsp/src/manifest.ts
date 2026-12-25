@@ -29,7 +29,7 @@
  * reports it) rather than guessed at.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isBuildTargetName } from "@play-rho/compiler";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
@@ -288,8 +288,13 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
         // spelling names the package — or the entry is dropped (the build
         // reports a missing install).
         if (!("npm" in value || "package" in value)) continue;
-        const installed = nodeModulesPackageRoot(projectDir, "npm" in value ? name : value.package);
-        if (installed === null) continue;
+        const walked = nodeModulesPackageRoot(projectDir, "npm" in value ? name : value.package);
+        if (walked === null) continue;
+        // The canonical tree: the install's realpath — one directory on
+        // disk is one scope, however the node_modules link spelled it, the
+        // same answer the resolver's walk gives every other consumer.
+        const installed = realpathSync(walked);
+        installedTreeRoots.add(installed);
         // A dependency carrying its own rho.toml routes under its source
         // root — the default `src`, the subset's law (a configured
         // `[package].source` beyond the default is beyond the reader's
@@ -419,6 +424,25 @@ export function manifestTargetFor(filePath: string): string | null {
  * undeclared-std cure (`resolverWithStdCure` in @play-rho/cli/embed), the
  * same voice the CLI's commands print.
  */
+/** The realpath'd roots the subset reader saw installed material at: the
+ * trees a rename must never edit (an npm install is not authored source;
+ * a vendored path entry is). Canonical spellings only — the reader
+ * realpaths before recording. */
+const installedTreeRoots = new Set<string>();
+
+/**
+ * The installed tree `filePath` sits under, or null when the file is
+ * authored source. The rename law reads this: an installed dependency's
+ * units cannot be renamed, a vendored dependency's can.
+ */
+export function installedTreeFor(filePath: string): string | null {
+  const canonical = filePath.split("\\").join("/");
+  for (const root of installedTreeRoots) {
+    if (canonical === root || canonical.startsWith(`${root}/`)) return root;
+  }
+  return null;
+}
+
 export function projectScopesFor(filePath: string): ProjectScope[] {
   const walked = dependencyScopesFor(filePath);
   if (walked === null) {

@@ -1,8 +1,6 @@
 node_modules/
 dist/
 .rho-cache/
-packages/cli/std/
-packages/std/std/
 build/
 coverage/
 *.tsbuildinfo

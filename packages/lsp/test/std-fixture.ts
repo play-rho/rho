@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The std package's canonical checkout in this repo. */
-export const STD_PKG_ROOT = fileURLToPath(new URL("../../../packages/std", import.meta.url));
+export const STD_PKG_ROOT = fileURLToPath(new URL("../../../../packages/std", import.meta.url));
 
 /** The units root `std/...` imports route under: the package's source root. */
 export const STD_UNITS_ROOT = join(STD_PKG_ROOT, "src");
