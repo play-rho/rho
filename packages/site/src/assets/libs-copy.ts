@@ -103,6 +103,22 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webgpu":
       "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
     "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
+    "lib.tagline.kernels/vector":
+      "the one-dimensional numeric kernels over Array[f64] — plain scalar loops with fixed, documented accumulation orders, so the vectorizer may speed them up but never move their answers, written in rho.",
+    "lib.tagline.kernels/vectorf32":
+      "kernels/vector's f32 twin: the same one-dimensional kernels over Array[f32], one shared error shape, the same aliasing and allocation laws.",
+    "lib.tagline.kernels/intvector":
+      "kernels/vector's integer twin: the exact one-dimensional kernels over Array[i32], bit-identical under every build, engine and vectorizer.",
+    "lib.tagline.kernels/gemm":
+      "dense matrix multiply over flat row-major arrays: the i-k-j walk order stated once, the inner dimension checked at the door.",
+    "lib.tagline.ndarray/dense":
+      "the dense row-major ndarray over Array[f64]: one shape fixed at construction with checked reshape and flatten, its copies riding the kernels package.",
+    "lib.tagline.ndarray/densef32":
+      "ndarray/dense's f32 twin, its copies riding kernels/vectorf32.",
+    "lib.tagline.ndarray/densei32":
+      "ndarray/dense's exact-integer twin over Array[i32].",
+    "lib.tagline.ndarray/densei64":
+      "ndarray/dense's wide-integer twin over Array[i64].",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -216,6 +232,19 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webgpu":
       "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
     "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
+    "lib.tagline.kernels/vector":
+      "Array[f64] 上的一维数值内核——纯标量循环承载固定且文档写明的累加顺序，向量化可以提速，答案分毫不动，用 rho 写成。",
+    "lib.tagline.kernels/vectorf32":
+      "kernels/vector 的 f32 孪生：同一组一维内核架在 Array[f32] 上，共用一个错误形状与同样的别名与分配法则。",
+    "lib.tagline.kernels/intvector":
+      "kernels/vector 的整数孪生：Array[i32] 上的精确一维内核，在一切构建、引擎与向量化之下位位相同。",
+    "lib.tagline.kernels/gemm":
+      "平坦行主数组上的稠密矩阵乘：i-k-j 的遍历顺序一次言明，内积维度在门口校验。",
+    "lib.tagline.ndarray/dense":
+      "Array[f64] 上的稠密行主多维数组：构造即定形，重排与摊平都经校验，拷贝架在 kernels 包之上。",
+    "lib.tagline.ndarray/densef32": "ndarray/dense 的 f32 孪生，拷贝架在 kernels/vectorf32 之上。",
+    "lib.tagline.ndarray/densei32": "ndarray/dense 的精确整数孪生，架在 Array[i32] 上。",
+    "lib.tagline.ndarray/densei64": "ndarray/dense 的宽整数孪生，架在 Array[i64] 上。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
