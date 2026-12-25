@@ -96,45 +96,6 @@ shows no replaceable qualified constructor left in rho sources, tests,
 examples, docs, diagnostics, LSP strings or generated templates; compiler,
 LSP, playground and formatter suites stay green.
 
-### 142. `let ... else` early-exit bindings
-
-**Why.** Unwrapping one refutable pattern and leaving the function on a
-miss is now written as a `match` or nested `if let`, even though `?`
-handles only the built-in `Result` and same-kind `Option` cases. Custom
-enums, loops with `break`/`continue`, and failure paths that log or map
-the value still pay the whole match ladder for one guard. Rust's
-`let ... else` and Swift's `guard let ... else` show the early-exit
-binding shape without adding a new expression form.
-
-**Change.** Add the statement form
-`let PATTERN = EXPRESSION else { BLOCK };` where `PATTERN` is refutable.
-`EXPRESSION` is evaluated once. On a match, its bindings enter the
-enclosing block after the statement and stay available to the end of that
-block exactly as an ordinary `let`'s bindings do. On a miss the `else`
-block runs with the pattern's bindings absent from scope; it must
-diverge through `return`, `break`, `continue`, a trap or a never-returning
-call, and normal completion of the block is a compile error. Otherwise
-the statement behaves as an ordinary `let` for mutability, definite
-initialization, move checking, RC insertion and drop order. The formatter,
-tree-sitter grammar, syntax index, playground and reference teach it
-beside `if let` and `while let`; `?` keeps its present Result/Option law.
-Rewrite existing std, rho-libs, example and guide code that uses a whole
-`match` or `if let` solely to unwrap one refutable pattern and leave on a
-miss into this form where it reads more directly; leave exhaustive
-matches, value-producing conditionals and cases with materially different
-arms alone.
-
-**Acceptance.** Compiling and running rho suites cover `Option`, `Result`
-and a custom generic enum; bindings are usable in following statements
-and refused inside the `else` block; `return`, `break`, `continue`, trap
-and never-returning calls in `else` type-check while fall-through is
-refused; a multi-binding pattern and nested pattern bind every name
-correctly; the expression is evaluated once and its side effects and drop
-count run once per execution; moved payloads and RC balances stay exact
-on both paths including from inside loops; formatter round-trips the
-canonical shape; syntax-index, tree-sitter lockstep, playground and
-reference tests stay green.
-
 ## Toolchain, libraries and distribution
 
 ### 118. The engine matrix's first green composite run
