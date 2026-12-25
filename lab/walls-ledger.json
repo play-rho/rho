@@ -39,6 +39,22 @@
    "note": "row exists so the coverage law sees the file; no independent re-take"
   },
   {
+   "record": "kernels149.json",
+   "kind": "ab-eras",
+   "harness": "lab/kernels149-ab.mjs",
+   "engines": "rho on V8, both sides in one interleaved run (the default build against the same tree's features-off build)",
+   "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the vectorizer's landing re-runs the harness and re-takes the record (the note's own law, lab/notes/kernels149.md)",
+   "note": "the kernels package's honest A/B (the accelerated arm against the scalar loop, per spelling); the loaded-era reading whose within-record ratios are the claim, every absolute wall provisional under its load"
+  },
+  {
+   "record": "suggest-quadratic-ab.json",
+   "kind": "ab-eras",
+   "harness": "the paired interleaved driver of the did-you-mean lane (a scratch tree script, not kept)",
+   "engines": "rho on V8, both sides in one process",
+   "reason": "the pre-fix side was a scratch build of master a4091c253 and the driver lived in the lane's scratch tree without being kept; the record's method block spells the recipe a re-take rebuilds (both dists, alternating legs, min-of-5)",
+   "note": "the did-you-mean error-path A/B: the budget gate, length-window prefilter and direct map iterables measured against the pre-fix compiler; the typo check wall's 35.4x is the headline"
+  },
+  {
    "record": "walls-retake.json",
    "kind": "absolute",
    "harness": "lab/run.mjs",
