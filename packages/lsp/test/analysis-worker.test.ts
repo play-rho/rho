@@ -414,4 +414,31 @@ describe("the analysis worker (the LSP's production floor)", () => {
     );
     server.disposeWorker();
   });
+
+  it("a settled analysis leaves no run registered: the need round's superseded seq drops", async () => {
+    const h = createWorkerHarness();
+    h.requestSync("initialize", { processId: null, rootUri: null, capabilities: {} });
+    const inFlight = () =>
+      (h.server as unknown as { workerJobs: Map<number, unknown> }).workerJobs.size;
+
+    // a.rho imports b.rho, an unopened disk file: the first dispatch reads
+    // past its seeded universe, the worker asks for the file, and the run
+    // continues under a NEW seq. The law the map's own name carries — it
+    // holds the runs a worker message can still answer — means the old seq's
+    // entry dies the moment the run moves on, and the ok deletes the new one:
+    // a settled session holds zero entries. A session that analyzes in
+    // hundreds-of-keystrokes days cannot accrue one entry per need round.
+    h.open(aUri, aClean);
+    await h.settle(aUri);
+    assert.equal(inFlight(), 0, `the open's run left no entry (found ${inFlight()})`);
+
+    h.change(aUri, 2, aBroken);
+    await h.settle(aUri);
+    assert.equal(inFlight(), 0, `the first keystroke left no entry (found ${inFlight()})`);
+
+    h.change(aUri, 3, aClean);
+    await h.settle(aUri);
+    assert.equal(inFlight(), 0, `the second keystroke left no entry (found ${inFlight()})`);
+    assert.deepEqual(h.lastPublish(aUri)?.diagnostics, [], "the freshness law is unchanged");
+  });
 });

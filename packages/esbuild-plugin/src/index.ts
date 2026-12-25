@@ -514,11 +514,12 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           if (outcome.sourceMap !== undefined) {
             emittedMaps.set(`${moduleName}.wasm.map`, outcome.sourceMap);
           }
+          const parsedMap = outcome.sourceMap !== undefined ? parseWasmSourceMap(outcome.sourceMap) : undefined;
           const glueTable =
-            outcome.sourceMap !== undefined && debug === undefined
+            parsedMap !== undefined && debug === undefined
               ? {
-                  sources: parseWasmSourceMap(outcome.sourceMap).sources,
-                  frames: parseWasmSourceMap(outcome.sourceMap).frames.map(
+                  sources: parsedMap.sources,
+                  frames: parsedMap.frames.map(
                     (row) => {
                       const [offset, source, line, column] = Array.isArray(row)
                         ? row
