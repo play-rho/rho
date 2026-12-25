@@ -766,4 +766,36 @@ describe("dts: the attached doc run reaches the declarations as JSDoc (abi 1.4's
       [{ name: "crunch", doc: "The long crunch.", worker: true }],
     );
   });
+
+  it("a doc run's multibyte text round-trips byte-exact through the section and the declarations", () => {
+    // The writer encodes every length-prefixed string the section carries
+    // as UTF-8 bytes; a reader that decoded them one byte per character
+    // (String.fromCharCode over each) turned the scaffold's em dash into
+    // a lone `â` plus two invisible control characters in every generated
+    // .d.ts — the lib scaffold's `///` runs are author prose, so the
+    // mojibake shipped to every documented library. The pin is the exact
+    // round trip: em dash and CJK survive compile → section read →
+    // generated declarations unchanged.
+    const DOC = "Doubling — 双倍 — with the boundary's exact bytes.";
+    const source = [
+      `/// ${DOC}`,
+      "pub fn twice(x: i32) -> i32 {",
+      "  x * 2",
+      "}",
+      "",
+      "fn main() {",
+      "}",
+    ].join("\n");
+    const abi = readRhoAbi(compileOk(source))!;
+    assert.equal(
+      abi.exports.find((e) => e.name === "twice")!.doc,
+      DOC,
+      "the section's docs record must decode UTF-8 exactly",
+    );
+    const generated = generateDeclarations(compileOk(source), { moduleName: "gadget" })!;
+    assert.ok(
+      generated.text.includes(`* ${DOC}\n`),
+      `the generated .d.ts must carry the doc run verbatim:\n${generated.text}`,
+    );
+  });
 });

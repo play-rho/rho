@@ -167,6 +167,14 @@ export const ABI_RECORD = {
 /** The must-understand bit of a record kind byte. */
 export const ABI_RECORD_MUST_UNDERSTAND = 0x80;
 
+/** The section's name decoder. Every length-prefixed string the section
+ * carries — export and import names, the version and build ids, the
+ * feature and capability names, the docs record's `///` runs — is UTF-8
+ * bytes (the writer's `ByteWriter.name` encodes with TextEncoder), and a
+ * doc run is author prose: decoding it byte-by-byte as latin1 turned an
+ * em dash into `â` in every generated `.d.ts`. */
+const NAME_UTF8 = new TextDecoder("utf-8");
+
 /**
  * The boundary value kinds the `rho_abi` section records, with the one-byte
  * codes the payload spells them in. `scalar` is a wasm-native value whose rho
@@ -1724,8 +1732,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   const readName = (): string => {
     const len = readU32();
     if (p + len > wasm.length) refuse("a name runs past the section's end");
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    const text = NAME_UTF8.decode(wasm.subarray(p, p + len));
+    p += len;
     return text;
   };
 
