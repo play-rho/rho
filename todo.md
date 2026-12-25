@@ -719,49 +719,6 @@ are follow-ups and do not gate acceptance here.
 
 ## Examples, documentation and cleanup
 
-### 143. Examples: modern `main`, curated names and one catalog
-
-**Why.** `fn main()` returning unit already compiles and exits 0, and
-`print`/`println` are builtin, yet every one of the 102 direct examples
-under `examples/` still returns a value: 93 return i32, 3 return i64 and
-6 return a Result, with 32 printing nothing. The old shape exists only
-because the gallery was once observed through main's return value; it
-now teaches newcomers to end every program with `0` and to encode
-results as exit codes. The numeric names have also drifted: 87, 88 and 93
-each name two files, 78 is missing, 100 sorts before 11 lexicographically,
-and the gallery, bilingual titles, guide cards and tests each carry their
-own hand-kept file lists.
-
-**Change.** Treat public examples as real programs a reader would write:
-normal examples use `fn main()` with unit return and print their
-observable result through `println` (or `eprintln` where the lesson is
-stderr); only examples whose subject is exit status, `Result` from main,
-traps or process exit return a status or Result, and their expected
-status stays separate from their output. Pin expected stdout/stderr and
-exit status in code; keep computational coverage in
-`tests/examples/*.test.rho` or the example projects when a probe is no
-longer a user-facing program. Replace the numeric filename prefixes with
-stable descriptive slugs; an explicit curated order and category lives
-in one catalog rather than in the filename. Make that catalog the single
-source for gallery order, English and Chinese titles, guide-card
-references, playground payloads and expected-output badges, generating
-the per-surface data and failing on drift. Rewrite the README, guide,
-playground defaults and `rho init` program template to the same modern
-shape (unit main, printed result, no trailing `0`), and bring every
-example onto `import`, bare constructors and the application error
-guidance. Rename references across README, docs, site copy, tests,
-benchmarks and result records in the same landing.
-
-**Acceptance.** `examples/*.rho` have unique descriptive names with no
-numeric-prefix ordering; every example has exactly one `// title:` line
-and a catalog entry with both languages; every ordinary example returns
-unit main and prints what it demonstrates, while exit-status examples
-declare and test their status; README, guide cards, playground defaults,
-scaffolds and the gallery read from the catalog and drift tests fail on
-any hand edit; all examples compile, run, leak-check and format clean,
-their pinned tests pass, and no stale example path remains in docs,
-translations, tools or lab references.
-
 ### 146. Public documentation rewrite and terminology cleanup
 
 **Why.** User-facing prose currently borrows the repository's internal
