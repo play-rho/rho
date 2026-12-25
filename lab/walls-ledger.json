@@ -2220,6 +2220,31 @@
     ]
    },
    "note": "the loaded-era walls re-take (lane walls-retake, 2026-12-25): the machine carried sibling compiling agents all session (1-minute load 3.7-10.5, measurement windows 3.6-6.3 against the 120 saturation bar; 77 A/B rounds read calibration 0.984-1.046x, inside the 2.5x factor on every round, no round flagged), so the ABSOLUTE walls are floors and the claims are the within-record ratios and the byte identity: the walk lever's win reproduced on all seven compile-scaling kernels (whole 0.936-0.963, part2 0.896-0.976), the fresh lever side sits within noise of the perfaudit session (+0.4..+6.1 percent whole; wide-struct@4000's part2 min in the small-kernel churn band), the differential corpus read ALL EQUAL on every family with the five synthetic kernels' byte counts reproducing the committed session exactly (imgkit -3 / heart-svg -153 bytes are the two families whose SOURCES moved: the receiver-first migration and the gallery rename), and the four-kernel and compute benches re-measured beside walls-retake.json and compute-baseline.json (flat to better, mandel +5.3 percent the one named exception for the quiet re-visit); the record also observes the lab kernels' modules ~2.2 KB larger than the 12-19 era in two steps (by the 12-21 baseline.json, then by the 12-25 base) - load-independent fact, inside the lab pins' byte budgets, unexplained, named for the codegen owners; the quiet re-visit is this command plus node lab/run.mjs --out <file> and node lab/compute-run.mjs --out <file> on a machine under the recipe's load < 1.5 bar; the three raw runner JSONs staged under results/walls-retake/ were lost uncommitted the same day - the coverage test's real-gate leg wipes that staging directory by design and ran while the lane's records sat inside it - so this summary record (whose distilled blocks were transcribed from the raws and checked column-for-column against them before the loss) is the surviving form, its raw_loss section spelling the whole story; the lane also re-pointed perfaudit-ab.mjs's heart-svg corpus entry (dead path since the gallery rename)"
+ },
+  {
+   "record": "constprop-flatten.json",
+   "kind": "ab-eras",
+   "harness": "lab/constprop-flatten-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-lever pass snapshot dist/src/constprop-base.js beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per pair and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/constprop-flatten-ab.mjs",
+     "--rounds",
+     "5",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/constprop-flatten.json",
+    "headlines": [
+     "kernels.big-match@20000.passRatio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.passRatio",
+     "calWorstRatio"
+    ]
+   },
+   "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
   }
  ]
 }
