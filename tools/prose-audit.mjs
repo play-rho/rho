@@ -69,9 +69,9 @@ const DOCS_FILES = [
 
 /**
  * The site copy layers whose strings are shipped user prose. The
- * start/errors/modules/publish/cli layers are the documentation IA the
- * rewrite plan names; they are the contract's destinations and join the
- * audit the moment their files exist (until then they sit in
+ * start/errors/modules/publishing/cli layers are the documentation IA
+ * the rewrite plan names; they are the contract's destinations and join
+ * the audit the moment their files exist (until then they sit in
  * PENDING_CURES below, whose entries the wired test skips).
  */
 const SITE_LAYERS = [
@@ -86,7 +86,7 @@ const SITE_LAYERS = [
   "packages/site/src/assets/start-copy.ts",
   "packages/site/src/assets/errors-copy.ts",
   "packages/site/src/assets/modules-copy.ts",
-  "packages/site/src/assets/publish-copy.ts",
+  "packages/site/src/assets/publishing-copy.ts",
   "packages/site/src/assets/cli-copy.ts",
 ];
 
@@ -96,7 +96,7 @@ const SITE_FRAGMENTS = [
   "packages/site/src/start/index.html",
   "packages/site/src/errors/index.html",
   "packages/site/src/modules/index.html",
-  "packages/site/src/publish/index.html",
+  "packages/site/src/publishing/index.html",
   "packages/site/src/cli/index.html",
 ];
 
@@ -177,19 +177,21 @@ const STALE_MAIN_ALLOW = [
 ];
 
 /**
- * The contract's pages a parallel documentation pass still has to cure
- * (or, for the not-yet-created site pages, create). The wired check the
- * test asserts green is the full scope minus this list:
+ * The contract's pages a parallel documentation pass still has to cure.
+ * The wired check the test asserts green is the full scope minus this
+ * list:
  *
  *     auditUserProse({ skipFiles: PENDING_CURES })
  *
  * Emptying this one array flips the audit to the full scope. A page
  * leaves the list in the same change that cures it — the test fails on
  * a pending entry the full run no longer flags, so the list cannot
- * quietly outlive the findings it names.
+ * quietly outlive the findings it names. The documentation IA's ten
+ * destinations (the start/errors/modules/publishing/cli copy layers and
+ * fragments) and the README landed conforming and ride the full scope
+ * already; what remains here is the older pages' registered vocabulary.
  */
 export const PENDING_CURES = [
-  "README.md",
   "packages/runtime/README.md",
   "packages/cli/README.md",
   "packages/std/README.md",
@@ -208,18 +210,6 @@ export const PENDING_CURES = [
   "packages/site/src/assets/interop-copy.ts",
   "packages/cli/src/help.ts",
   "packages/cli/src/manifest.ts",
-  // The documentation IA's destinations that no page carries yet: the
-  // rewrite creates them, the audit then covers them like any page.
-  "packages/site/src/assets/start-copy.ts",
-  "packages/site/src/assets/errors-copy.ts",
-  "packages/site/src/assets/modules-copy.ts",
-  "packages/site/src/assets/publish-copy.ts",
-  "packages/site/src/assets/cli-copy.ts",
-  "packages/site/src/start/index.html",
-  "packages/site/src/errors/index.html",
-  "packages/site/src/modules/index.html",
-  "packages/site/src/publish/index.html",
-  "packages/site/src/cli/index.html",
 ];
 
 /** Every path the audit's contract names, in walk order. */
