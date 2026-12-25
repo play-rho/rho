@@ -586,6 +586,12 @@ export class RhoFeatureUnsupported extends Error {
  * memory would give each instantiation its OWN buffer. The walk is the
  * ABI readers' discipline: bounds-checked, never throwing — a malformed
  * section answers undefined and the engine's own instantiate error speaks.
+ *
+ * The runtime pool carries this walk's twin (packages/runtime/src/pool.ts
+ * `readSharedMemoryImport`) so a page needs no compiler bundle; one walk
+ * spelled twice must give both packages the same answer for every byte
+ * stream — an agreement pinned over a fixture matrix plus a seeded
+ * differential in tools/agreement-pins.test.mjs.
  */
 export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; maximum: number } | undefined {
   let p = 8; // the fixed magic + version header
@@ -641,13 +647,15 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           // A function import: one type-index u32.
           if (u32() === undefined) return undefined;
         } else if (kind === 0x01) {
-          // A table import: limits then element-type byte.
+          // A table import: the element-type byte, then the limits (the
+          // flags byte, the initial count, and the maximum when the flags
+          // carry it) — the binary order the spec spells.
           if (p >= wasm.length) return undefined;
-          const flags = wasm[p++]!;
+          const elementType = wasm[p++]!;
+          if (p >= wasm.length) return undefined;
+          const tableFlags = wasm[p++]!;
           if (u32() === undefined) return undefined;
-          if ((flags & 0x01) !== 0 && u32() === undefined) return undefined;
-          if (p >= wasm.length) return undefined;
-          p += 1; // the element type byte
+          if ((tableFlags & 0x01) !== 0 && u32() === undefined) return undefined;
         } else if (kind === 0x03) {
           // A global import: valtype byte then mutability byte.
           if (p + 2 > wasm.length) return undefined;
@@ -659,6 +667,11 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           // honest voice for a module this host cannot read.
           return undefined;
         }
+        // An entry may not spill past its section's frame: a section size
+        // that lies ends the walk here, the same frame law the runtime
+        // pool's twin walk keeps (the engine's instantiate error is the
+        // honest voice for a module whose sections do not parse).
+        if (p > bodyEnd) return undefined;
       }
       return undefined;
     }

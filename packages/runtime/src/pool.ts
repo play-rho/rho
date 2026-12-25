@@ -185,8 +185,16 @@ export function rhoPoolWorkerBody(task: RhoPoolTask, port: { postMessage(message
  * law, inlined verbatim. Keeping the source HERE (not in an asset file)
  * is the deployment law — the Blob URL resolves at any path, and the
  * script carries no imports for a bundler to rewrite.
+ *
+ * This is the worker-body twin spelled for a worker's `self` instead of a
+ * caller-supplied `port`: `rhoPoolWorkerBody` above is the same law as a
+ * typed function, and this string is its Blob shape (the parameterization
+ * differences — the event's `task` unwrap, `self` for `port`, the erased
+ * annotations — are the only allowed divergence). The agreement is pinned
+ * as normalized-equal source in tools/agreement-pins.test.mjs: an edit to
+ * one spelling without the other goes red there.
  */
-const POOL_WORKER_SOURCE = `self.onmessage = (event) => {
+export const POOL_WORKER_SOURCE = `self.onmessage = (event) => {
   const task = event.data;
   try {
     const EBADF = 8;
@@ -215,10 +223,14 @@ const POOL_WORKER_SOURCE = `self.onmessage = (event) => {
  * The shared-memory import's limits, read straight from the module bytes:
  * `{ initial, maximum }` in pages, or undefined when the module imports no
  * SHARED memory (the shared flag — limits flags byte 0x02 in the limits
- * byte with the maximum bit — is the marker). The bounds-checked walk is
- * the compiler host's `readSharedMemoryImport` twin, kept here so the
- * runtime package stays self-contained (a page that loaded the compiler
- * bundle anyway may use either — the answers are the same bytes).
+ * byte with the maximum bit — is the marker; a plain memory import is some
+ * other producer's contract and answers undefined). The bounds-checked walk
+ * is the compiler host's `readSharedMemoryImport` twin
+ * (packages/compiler/src/host.ts), kept here so the runtime package stays
+ * self-contained (a page that loaded the compiler bundle anyway may use
+ * either) — one walk spelled twice must give both packages the same answer
+ * for every byte stream, an agreement pinned over a fixture matrix plus a
+ * seeded differential in tools/agreement-pins.test.mjs.
  */
 export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; maximum: number } | undefined {
   let p = 8; // the fixed magic + version header
@@ -259,23 +271,30 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           if (flags === undefined) return undefined;
           const initial = u32();
           if (initial === undefined) return undefined;
-          if ((flags & 0x01) !== 0) {
-            const maximum = u32();
-            if (maximum === undefined) return undefined;
-            // Limits flags bit 1 (0x02) is the shared flag; the threads
-            // build's import carries 0x03 (maximum + shared).
-            if ((flags & 0x02) !== 0) return { initial, maximum };
-          }
+          // Only a SHARED import (limits flags bit 1 — the format pairs it
+          // with the has-maximum bit, limits byte 0x03) is the threads
+          // build's memory; a plain memory import is some other producer's
+          // contract and answers undefined, the compiler host's law this
+          // walk mirrors (the twin must never give two answers about the
+          // same bytes).
+          if ((flags & 0x02) === 0) return undefined;
+          const maximum = u32();
+          if (maximum === undefined) return undefined;
+          return { initial, maximum };
         } else if (kind === 0x00) {
           // A function import: one type-index LEB.
           if (u32() === undefined) return undefined;
         } else if (kind === 0x01) {
           // A table import: the element-type byte, then the limits (the
-          // initial page count, and the maximum when the limits carry it).
-          const tflags = wasm[p++];
-          if (tflags === undefined) return undefined;
+          // flags byte, the initial count, and the maximum when the flags
+          // carry it) — the binary order the spec spells, skipped exactly
+          // as the compiler host's walk skips it.
+          const elementType = wasm[p++];
+          if (elementType === undefined) return undefined;
+          const tableFlags = wasm[p++];
+          if (tableFlags === undefined) return undefined;
           if (u32() === undefined) return undefined;
-          if ((tflags & 0x01) !== 0 && u32() === undefined) return undefined;
+          if ((tableFlags & 0x01) !== 0 && u32() === undefined) return undefined;
         } else if (kind === 0x03) {
           // A global import: value-type byte, mutability byte.
           p += 2;
@@ -286,6 +305,10 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
         }
         if (p > bodyEnd) return undefined;
       }
+      // The import section closed without a shared memory: no later
+      // section can carry an import, so the walk ends here — the compiler
+      // host's shape, one answer for the same bytes.
+      return undefined;
     }
     p = bodyEnd;
   }
