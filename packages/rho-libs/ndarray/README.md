@@ -8,14 +8,14 @@ Layered on `@rho-libs/kernels`: the f64/f32/i32 copies ride its widened
 `copyInto` (the i64 copy is an ordinary loop — kernels ships no i64 width).
 Pure rho; no host, no unsafe surface, no vector types in any signature.
 
-## The design law
+## The design
 
 - **One canonical order.** Row-major, the layout kernels' gemm spells: the
   last index varies fastest, dimension `d` steps by the product of the
   dimensions after it. `toArray`'s copy feeds `gemm.matmul` directly.
 - **No hidden copies.** `get`/`set` are direct flat indexing — nothing
-  copies on the accessor path (pinned by an allocation walk in the
-  package's test wiring). The operations that DO copy say so in their own
+  copies on the accessor path (an allocation walk in the package's test
+  wiring holds this). The operations that DO copy say so in their own
   docs: `from` (the array owns its cells), `reshape`/`flatten` (a new array,
   one documented pass), `toArray`, `clone`, and `shape` (the shape is the
   array's own, so reading it answers a fresh array).
@@ -26,8 +26,8 @@ Pure rho; no host, no unsafe surface, no vector types in any signature.
   write, so the array keeps its cells. Nothing a caller can pass traps.
 - **Deterministic everything.** One fixed copy order (cell 0, cell 1, …),
   one fixed display (nested brackets, outermost first, cells through the
-  language's own number law), and results bit-identical under every build —
-  the package is a pure datastructure layer.
+  language's own number display), and results bit-identical under every
+  build — the package is a pure datastructure layer.
 
 ## The modules
 
