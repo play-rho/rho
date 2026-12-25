@@ -36,7 +36,7 @@ async function runWithStd(
 ): Promise<import("../src/core.js").ExecutionResult> {
   const files = new Map<string, string>([["main.rho", main]]);
   const std = new Map<string, string>(Object.entries(stdLayer(units)).map(([k, v]) => [`std/${k}.rho`, v]));
-  const compiled = compileProjectProgram(api, { files, main: "main.rho", std });
+  const compiled = compileProjectProgram(api, { files, main: "main.rho", declaredPackages: std });
   if (!compiled.outcome.ok || compiled.outcome.wasm === undefined) {
     throw new Error(`compile failed: ${JSON.stringify(compiled.outcome.diagnostics ?? compiled.outcome)}`);
   }

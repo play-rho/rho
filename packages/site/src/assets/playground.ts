@@ -945,7 +945,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
    * pull a tab that carries the std import — against the toolchain's
    * embedded sources (std-embed.ts; the chunk loads once, on the first std
    * import, and nothing is fetched per unit). The resolved units join the
-   * project's std layer (`PlaygroundProject.std`), which the project
+   * project's std layer (`PlaygroundProject.declaredPackages`), which the project
    * compile reads UNDER the tabs: an import resolves, no tab is created,
    * the visitor's file list stays theirs. A unit the sources do not carry
    * (a misspelling) comes back as a failure entry (nothing throws): the
@@ -1727,7 +1727,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     try {
       lastStdFailures = await ensureProjectStd();
       const snapshot = new Map(files);
-      const compiled = compileProjectProgram(api, { files: snapshot, main: name, std: stdLayer });
+      const compiled = compileProjectProgram(api, { files: snapshot, main: name, declaredPackages: stdLayer });
       if (!compiled.outcome.ok) {
         entry.status = "error";
         entry.report = compiled.outcome.diagnostics
@@ -1883,7 +1883,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     const source = editor.getText();
     const debugBuild = { build: { debug: "full" as const } };
     if (files.size > 1 || hasImportDecl(source)) {
-      const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer }, debugBuild);
+      const project = compileProjectProgram(loadedApi, { files, main: mainFile, declaredPackages: stdLayer }, debugBuild);
       lastProject = project;
       showDiagnostics(viewOf(project));
       lastDebugWasm = project.outcome.ok ? project.outcome.wasm : undefined;
@@ -2022,7 +2022,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         // translates the trap's engine stack through it, and the page's
         // selected build options (the threads build's shared-region law
         // rides the same shape).
-        const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer }, {
+        const project = compileProjectProgram(loadedApi, { files, main: mainFile, declaredPackages: stdLayer }, {
           build: { ...(build !== undefined ? build : {}), sourcemap: "embedded" },
         });
         lastProject = project;
@@ -2132,7 +2132,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     const source = editor.getText();
     let diagnostics: readonly LocatedDiagnostic[];
     if (files.size > 1 || hasImportDecl(source)) {
-      const project = checkProjectProgram(api, { files, main: mainFile, std: stdLayer });
+      const project = checkProjectProgram(api, { files, main: mainFile, declaredPackages: stdLayer });
       lastProject = project;
       diagnostics = viewOf(project);
     } else {

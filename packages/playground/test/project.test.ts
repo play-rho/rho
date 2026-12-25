@@ -70,14 +70,14 @@ describe("invalidFileNameReason", () => {
     const passing = await runProjectProgram(api, {
       files: filesOf(suiteOf(6)),
       main: "main.test.rho",
-      std,
+      declaredPackages: std,
     });
     assert.equal(passing.ok, true, passing.diagnostics.map((d) => d.message).join("\n"));
     assert.equal(passing.value, "0");
     const failing = await runProjectProgram(api, {
       files: filesOf(suiteOf(7)),
       main: "main.test.rho",
-      std,
+      declaredPackages: std,
     });
     assert.equal(failing.ok, true);
     assert.equal(failing.value, "1");
@@ -234,7 +234,7 @@ describe("the std layer", () => {
     const outcome = checkProjectProgram(api, {
       files: new Map([["main.rho", STD_MAIN]]),
       main: "main.rho",
-      std: stdLayer({ unit: UNIT }),
+      declaredPackages: stdLayer({ unit: UNIT }),
     });
     assert.equal(outcome.ok, true, JSON.stringify(outcome.main));
     assert.deepEqual(outcome.main, []);
@@ -262,7 +262,7 @@ describe("the std layer", () => {
     const result = await runProjectProgram(api, {
       files: new Map([["main.rho", 'import "std/outer";\n\nfn main() -> i32 {\n  outer.answer()\n}\n']]),
       main: "main.rho",
-      std: stdLayer({ outer, inner }),
+      declaredPackages: stdLayer({ outer, inner }),
     });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(result.value, "42");
@@ -278,7 +278,7 @@ describe("the std layer", () => {
         ["std/unit.rho", mine],
       ]),
       main: "main.rho",
-      std: stdLayer({ unit: UNIT }),
+      declaredPackages: stdLayer({ unit: UNIT }),
     });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(result.value, "7");
@@ -289,7 +289,7 @@ describe("the std layer", () => {
     const outcome = checkProjectProgram(api, {
       files: new Map([["main.rho", STD_MAIN]]),
       main: "main.rho",
-      std: stdLayer({ unit: broken }),
+      declaredPackages: stdLayer({ unit: broken }),
     });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.main.length, 1);
@@ -301,7 +301,7 @@ describe("the std layer", () => {
     const outcome = checkProjectProgram(api, {
       files: new Map([["main.rho", 'import "std/jsn";\n\nfn main() -> i32 {\n  0\n}\n']]),
       main: "main.rho",
-      std: stdLayer({ unit: UNIT }),
+      declaredPackages: stdLayer({ unit: UNIT }),
     });
     assert.equal(outcome.ok, false);
     assert.match(outcome.main[0]!.message, /cannot resolve import/);
@@ -327,7 +327,7 @@ describe("the std layer", () => {
     const project: PlaygroundProject = {
       files: new Map([["main.rho", 'import "web/webgl";\n\nfn main() -> i32 {\n  0\n}\n']]),
       main: "main.rho",
-      std: layer,
+      declaredPackages: layer,
     };
     const checked = checkProjectProgram(api, project);
     assert.equal(checked.ok, true, JSON.stringify(checked.main));

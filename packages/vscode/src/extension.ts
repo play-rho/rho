@@ -280,6 +280,15 @@ class RhoLspClient implements vscode.Disposable {
     };
 
     const watcher = vscode.workspace.createFileSystemWatcher("**/*.rho");
+    // The manifest class rides the same pipe: a rho.toml at any depth — the
+    // authoring manifest and, under node_modules, the installed package
+    // metadata an install materializes. rho keeps no lockfile (installing is
+    // npm's job) and its tools read no package.json for rho identity, routes
+    // or dependencies, so the manifest tree is the whole metadata the
+    // server's resolver reads; on its change the server re-resolves every
+    // open document (dependencies added or removed, a source root moved, a
+    // package installed) and republishes the diagnostics.
+    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/rho.toml");
     const clientOptions: LanguageClientOptions = {
       documentSelector: [{ language: "rho", scheme: "file" }],
       // The rho section rides the handshake: the server seeds its
@@ -294,8 +303,10 @@ class RhoLspClient implements vscode.Disposable {
         // A file changed on disk behind the editor's back (an
         // imported-but-closed module): the library forwards the watcher as
         // workspace/didChangeWatchedFiles and the server republishes every
-        // open importer's diagnostics.
-        fileEvents: [watcher],
+        // open importer's diagnostics. The manifest watcher rides beside it:
+        // a rho.toml change re-routes the project, and the server's
+        // watched-files handler answers it with a full re-resolve.
+        fileEvents: [watcher, manifestWatcher],
       },
       middleware: this.buildMiddleware(),
     };

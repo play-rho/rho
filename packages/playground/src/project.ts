@@ -33,16 +33,18 @@ export interface PlaygroundProject {
   /** The program's root file — the one whose `main` runs. One of `files`. */
   main: string;
   /**
-   * The toolchain's own units, as a background layer under `files`: an
-   * `import "std/<name>";` resolves here without the unit being an open
-   * tab — the playground's visitor never sees a std file in the project.
-   * The keys are the candidate paths the compiler probes as written —
-   * `std/<stem>.rho` for a root file's import, and a unit's bare sibling
-   * `<stem>.rho` for a unit's own import (the resolver joins those against
-   * the importing unit's directory); a project file of the same name keeps
-   * precedence, because `files` is consulted first.
+   * The declared packages' sources, keyed by route (`std/json.rho`,
+   * `csv/hex.rho`), as a background layer under `files`: an import through
+   * a declared package route (`import "std/<name>";`) resolves here without
+   * the unit being an open tab — the playground's visitor never sees a
+   * dependency file in the project. The keys are the candidate paths the
+   * compiler probes as written — `std/<stem>.rho` for a root file's import,
+   * and a unit's bare sibling `<stem>.rho` for a unit's own import (the
+   * resolver joins those against the importing unit's directory); a project
+   * file of the same name keeps precedence, because `files` is consulted
+   * first.
    */
-  std?: ReadonlyMap<string, string> | undefined;
+  declaredPackages?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
@@ -51,21 +53,22 @@ export interface PlaygroundProject {
  * FILE path the candidate law built — a candidate under the importing
  * file's directory arrives AS WRITTEN and the host joins it against that
  * directory, a rooted candidate (a package or dependency root's display
- * path) arrives pre-joined. The join is what lands a std unit's sibling
- * probe (`import "text";` from `std/json.rho` probes `text.rho`) on the
- * layer's canonical `std/text.rho` key. The module's name is the path's
- * last segment (`vec`), which is why a tab must be a flat `<stem>.rho`
- * with a usable identifier stem. `std`, when given, answers the paths the
- * project's own files do not — the std units resolve without being tabs
- * (see `PlaygroundProject.std`).
+ * path) arrives pre-joined. The join is what lands a declared package
+ * unit's sibling probe (`import "text";` from `std/json.rho` probes
+ * `text.rho`) on the layer's canonical `std/text.rho` key. The module's
+ * name is the path's last segment (`vec`), which is why a tab must be a
+ * flat `<stem>.rho` with a usable identifier stem. `declaredPackages`, when
+ * given, answers the paths the project's own files do not — the declared
+ * packages' units resolve without being tabs (see
+ * `PlaygroundProject.declaredPackages`).
  */
 export function projectResolver(
   files: ReadonlyMap<string, string>,
-  std?: ReadonlyMap<string, string>,
+  declaredPackages?: ReadonlyMap<string, string>,
 ): NonNullable<ProjectOptions["resolve"]> {
   return (path: string, importingFile: string) => {
     const joined = path.includes("/") ? path : joinDirOf(importingFile, path);
-    const local = files.get(joined) ?? std?.get(joined);
+    const local = files.get(joined) ?? declaredPackages?.get(joined);
     // The located law: the answer carries the display path the host read —
     // the module's identity. A bare source string would leave the compiler
     // to derive the identity from its own candidate spellings, and the
@@ -75,15 +78,15 @@ export function projectResolver(
     if (local !== undefined) return { source: local, display: joined };
     // A dir-less root's bare unit name (`import "json";` in `main.rho`)
     // joins to `json.rho` at the root — and when neither the tabs nor the
-    // joined answer carry it, the unit answers under the std layer's
+    // joined answer carry it, the unit answers under the declared layer's
     // canonical key, exactly the single-file scope the CLI registers. The
-    // std-spelled copies a host fetched into the project itself (the docs
+    // route-spelled copies a host fetched into the project itself (the docs
     // cards' `data-needs` prepare holds every unit under `std/<stem>.rho`
-    // with no std layer at all) answer first; the builtin layer is the
-    // fallback. A unit's own bare sibling never reaches this — its
+    // with no declared layer at all) answer first; the embedded layer is
+    // the fallback. A unit's own bare sibling never reaches this — its
     // importing file carries a directory, so the join above answers.
     if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
-      const bare = files.get(`std/${path}`) ?? std?.get(`std/${path}`);
+      const bare = files.get(`std/${path}`) ?? declaredPackages?.get(`std/${path}`);
       if (bare !== undefined) return { source: bare, display: `std/${path}` };
     }
     return null;
@@ -99,24 +102,25 @@ function joinDirOf(importingFile: string, path: string): string {
 }
 
 /**
- * The std layer as the compiler's `dependencyUnits` table: the unit stems the
- * map's keys spell (every key resolves to a unit file — `std/<stem>.rho`),
- * routed under the `std` dependency name. The compiler's forgotten-import
- * diagnostic reads it to answer a missing qualifier with "std/text exists
- * but is not imported; add 'import \"std/text\";'" — the browser
- * playground's units live here, not on a disk it could walk.
+ * The declared packages' table as the compiler's `dependencyUnits` table:
+ * the unit stems the map's keys spell (every key resolves to a unit file —
+ * `std/<stem>.rho`), routed under the dependency name each key's first
+ * segment spells. The compiler's forgotten-import diagnostic reads it to
+ * answer a missing qualifier with "std/text exists but is not imported; add
+ * 'import \"std/text\";'" — the browser playground's units live here, not
+ * on a disk it could walk.
  */
 export function stdDependencyUnits(
-  std?: ReadonlyMap<string, string>,
+  declaredPackages?: ReadonlyMap<string, string>,
 ): NonNullable<ProjectOptions["dependencyUnits"]> | undefined {
-  if (std === undefined || std.size === 0) return undefined;
+  if (declaredPackages === undefined || declaredPackages.size === 0) return undefined;
   // The layer's keys spell routes: std's own units under `std/<stem>.rho`,
   // a @rho-libs module under `<pkg>/<module>.rho`. Each route names its
   // dependency — the first path segment, `std` for a bare stem — and the
   // forgotten-import diagnostic reads the same table for every one of
   // them.
   const byDep = new Map<string, Set<string>>();
-  for (const key of std.keys()) {
+  for (const key of declaredPackages.keys()) {
     const withoutExt = key.replace(/\.rho$/, "");
     const cut = withoutExt.lastIndexOf("/");
     const dep = cut === -1 ? "std" : withoutExt.slice(0, cut);
@@ -224,10 +228,10 @@ export function checkProjectProgram(
   project: PlaygroundProject,
 ): ProjectCheckOutcome {
   const mainSource = project.files.get(project.main) ?? "";
-  const units = stdDependencyUnits(project.std);
+  const units = stdDependencyUnits(project.declaredPackages);
   const checked = api.checkProject(mainSource, {
     path: project.main,
-    resolve: projectResolver(project.files, project.std),
+    resolve: projectResolver(project.files, project.declaredPackages),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
   });
   const { main, modules } = splitProjectDiagnostics(
@@ -269,10 +273,10 @@ export function compileProjectProgram(
 ): ProjectCompileOutcome {
   const mainSource = project.files.get(project.main) ?? "";
   const compileStart = performance.now();
-  const units = stdDependencyUnits(project.std);
+  const units = stdDependencyUnits(project.declaredPackages);
   const compiled = api.compileProject(mainSource, {
     path: project.main,
-    resolve: projectResolver(project.files, project.std),
+    resolve: projectResolver(project.files, project.declaredPackages),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
     // No lint voice and no primitive gate here: the memory statistics'
     // readers are public core builtins (callable bare anywhere), the raw
