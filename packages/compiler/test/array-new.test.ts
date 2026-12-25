@@ -343,7 +343,7 @@ describe("Bytes.new(count, fill)", () => {
   });
 });
 
-describe("the sharing law: mutable reference fills refuse with the tabulate fix", () => {
+describe("the sharing law: mutable reference fills refuse", () => {
   it("a struct fill names the type, the aliasing, and the closure spelling", () => {
     const result = check(
       `struct Point { x: i32 }
@@ -432,7 +432,7 @@ describe("the fixed-array repeat literal [v; N]", () => {
     );
   });
 
-  it("the repeat value is a value expression: a struct value refuses with the aliasing fix", () => {
+  it("the repeat value is a value expression: a struct value refuses", () => {
     const result = check(
       `struct Point { x: i32 }
       fn main() -> i32 {

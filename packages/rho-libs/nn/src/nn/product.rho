@@ -11,7 +11,7 @@ import "std/simd";
 
 // ------------------------------------------------------------ product --
 
-// The product surface (the census): both matmuls and the transpose are Matrix methods.
+/// The product surface (the census): both matmuls and the transpose are Matrix methods.
 impl Matrix {
   /// The matrix product, m x n times n x p into self fresh m x p matrix,
   /// accumulated in f32 over the i-k-j loop order (each output row is filled

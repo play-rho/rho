@@ -265,12 +265,6 @@
 /// length, its first chunk decoded back to the recorded sequence number
 /// and key label (the decoded label checked against the chunk's own
 /// key flag).
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (frames
-/// and pools always; the encoders replay the recordings
-/// `--webcodecs-transcripts <dir>` names), `--extern
-/// rho_webcodecs=<shim>` replaces it wholesale, and a host without the
-/// group refuses the module at instantiation, naming the import.
 
 // The frame's create and close: create answers the handle, or the negative
 // condition the stated layout earned (the group applies the request law,
@@ -378,8 +372,8 @@ pub struct Layout {
   strideV: i32,
 }
 
-// The layout's own question (the census): the buffer size its strides
-// spell.
+/// The layout's own question: the buffer size its strides
+/// spell.
 impl Layout {
   /// The bytes a buffer must carry to back the layout's construction: every row
   /// but the last stride apart, the last row may pack, every plane

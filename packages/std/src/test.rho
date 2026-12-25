@@ -2,9 +2,7 @@
 ///
 /// THE SHAPE. A `Suite` accumulates checks in place: build one with
 /// `suite`, bind it `let mut`, and call the checks as methods — each
-/// records into the receiver and moves on (`mut self`; the mutation is
-/// the one append plus the counter bump, exactly what the utf8 feed's
-/// `push` rebuild does for the feed).
+/// records into the receiver and moves on.
 ///
 ///   let mut s = test.suite();
 ///   s.eqI32("add small", 4, add(2, 2));
@@ -17,19 +15,15 @@
 /// Every check records its failures into the suite and CONTINUES — a
 /// check never traps and never stops the run, so one program run can
 /// count every failure instead of just the first. The failures array is
-/// the one shared storage (the documented collection-aliasing law: one
-/// storage, every view sees it), and every check records in place —
-/// the suite is the one object, so a value taken earlier sees the count
-/// advance through the same storage.
+/// the one shared storage, and every check records in place — a value
+/// taken earlier sees the count advance through the same storage.
 ///
 /// THE SURFACE. The checks are the Suite methods (`s.eqI32(...)`,
 /// `s.approx(...)`), every one of them: the two generic checks ride the
 /// receiver too (`s.eq("label", want, got)`, `s.eqShow("label", want,
-/// got)` — `mut self` methods, the record lands in the suite the call
-/// names, no rebinding). The other free functions are the shapes no
-/// receiver carries: `suite` is the constructor, and
-/// `approxF64`/`ulpDiff64` answer the f64 laws for a caller that holds
-/// no suite.
+/// got)`). The other free functions are the shapes no receiver carries:
+/// `suite` is the constructor, and `approxF64`/`ulpDiff64` answer the f64
+/// laws for a caller that holds no suite.
 ///
 /// THE SKIP LAW. A check the host cannot run — a recorded device it does
 /// not carry, a fixture set it did not bind — is skipped, never failed:
@@ -38,58 +32,44 @@
 /// skip is not a failure), `checked` does not count it (nothing ran, so
 /// nothing passed or failed), and the line names both the pin and the
 /// reason it could not run — a skip is a named line, never a silent one.
-/// The law exists for the environment-dependent pin: the suite probes its
-/// device once (the same open the pin itself makes) and a host without
-/// the device records the skip where an unguarded check would record a
-/// red — the run stays green, and a host that DOES carry the device runs
-/// the same code past the probe and pins the same values as always.
 ///
 /// GENERIC EQUALITY. `eq[T]` is the one check for every type whose `==`
 /// the language defines: the builtin structural equality compares by
 /// value (the primitives, string, Bytes, tuples and arrays), and a type
 /// with a user `impl Eq` uses the impl's own law — so a struct, a tuple
 /// or an enum pins its checks without needing `Show`. The failure line
-/// renders both sides through Show (`label: want P { x: 1, y: 2 }, got
-/// P { x: 3, y: 4 }`). A type with no `==` at all — a plain struct or
-/// enum without an Eq impl — is refused at the call site by the
-/// compiler's operator rule, naming the impl to write. `f64` keeps IEEE
-/// `==` here (no NaN clause): double comparisons that can meet a NaN
-/// stay on eqF64 or approx.
+/// renders both sides through Show. A type with no `==` at all is
+/// refused at the call site by the compiler's operator rule, naming the
+/// impl to write. `f64` keeps IEEE `==` here (no NaN clause): double
+/// comparisons that can meet a NaN stay on eqF64 or approx.
 ///
-/// THE RELATIONSHIP TO THE LANGUAGE'S ASSERT. The language builtin
-/// `assert(cond, msg)` is the opposite tool: it stops the program at the first
-/// false condition with a located trap (and its message must be a string
-/// literal). The language's assert is the right shape for invariants inside a
-/// running program; THIS unit is the shape for test runs that must continue
-/// past a failure, report every one of them, and end with a meaningful exit
-/// status. The two compose: use assert for "this cannot happen here", use a
-/// Suite for "check these forty cases and tell me all that broke".
+/// SUITE VERSUS ASSERT. The language builtin `assert(cond, msg)` stops
+/// the program at the first false condition with a located trap (its
+/// message must be a string literal): the right shape for invariants
+/// inside a running program. THIS unit is the shape for test runs that
+/// must continue past a failure, report every one of them, and end with
+/// a meaningful exit status. Use assert for "this cannot happen here",
+/// use a Suite for "check these forty cases and tell me all that broke".
 ///
-/// LOCATIONS. rho 0.1 has no source-location reflection (no __LINE__), so the
-/// `label` parameter is where the location comes from: the caller spells the
-/// site into the label ("parse_f64 hard ties", "row 17"), and the label opens
-/// every failure line the check may record.
+/// LOCATIONS. rho 0.1 has no source-location reflection, so the `label`
+/// parameter is where the location comes from: the caller spells the
+/// site into the label ("parse_f64 hard ties", "row 17"), and the label
+/// opens every failure line the check may record.
 ///
 /// THE F64 LAWS.
 /// - `eqF64` is IEEE equality plus the NaN clause: the two doubles are equal
 ///   when `==` holds (so +0.0 and -0.0 are equal, as IEEE says) OR when both
-///   are NaN (any payloads — the two NaN spellings a computation can produce
-///   must not fail an equality check). Infinity equals itself, not the other
+///   are NaN (any payloads). Infinity equals itself, not the other
 ///   infinity.
-/// - `ulpDiff64` is the sign-magnitude ulp distance, the standard testing
-///   metric: read each double's IEEE bits (the language's `toBits()`, one
-///   instruction — nothing here reimplements bit plumbing), strip the sign,
-///   and the distance is |magA - magB| for equal signs and magA + magB
-///   across the sign boundary (+0/-0 are 0 apart, -min-subnormal/+min-
-///   subnormal are 2 apart). NaN in, `None` out: NaN has no distance to
-///   anything. A cross-sign distance at or past 2^63 - 1 (only pairs near
-///   -max/+max) saturates to the i64 maximum — every sane threshold behaves
-///   identically there, and the wrapping i64 sum is never returned.
+/// - `ulpDiff64` is the sign-magnitude ulp distance: NaN in, `None` out;
+///   +0/-0 are 0 apart, and a cross-sign distance at or past 2^63 - 1
+///   saturates to the i64 maximum — the derivation is
+///   spec/reference/stdlib.md's std/test section.
 /// - `approxF64(a, b, maxUlps, absTol)` passes when either operand is NaN
-///   (never), when `a == b`, when |a - b| <= absTol (the near-zero escape a
-///   pure ulp law cannot give, since every subnormal is a handful of ulps
-///   from zero; a NaN absTol just disables the escape), or when the ulp
-///   distance is within maxUlps. Opposite infinities are never close.
+///   (never), when `a == b`, when |a - b| <= absTol (the near-zero escape
+///   a pure ulp law cannot give; a NaN absTol just disables the escape),
+///   or when the ulp distance is within maxUlps. Opposite infinities are
+///   never close.
 ///
 /// MESSAGE LAW (pinned character-for-character by the suite's driver): every
 /// failure is one line, `label` first, then what was wanted and what arrived.
@@ -108,10 +88,9 @@
 /// Values print in rho's ordinary shortest forms ("nan", "inf", "-0" and all),
 /// so every message is a deterministic function of its arguments.
 ///
-/// Deterministic behavior: every verdict is a pure function of its arguments
-/// (the mutation is the documented append to the suite's shared failures
-/// array plus the counter bump); no check traps; the same checks always
-/// produce the same report, verdict and exit code.
+/// Deterministic behavior: every verdict is a pure function of its arguments;
+/// no check traps; the same checks always produce the same report, verdict
+/// and exit code.
 ///
 /// # Example
 ///

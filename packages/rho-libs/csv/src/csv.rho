@@ -99,7 +99,7 @@ pub struct CsvPlan {
   rowField: Array[i32],
 }
 
-// The plan's own questions (the census): the record count and the field count of one record. parse stays free — it builds the plan; fieldBytes, writeJson and writeCsv stay free beside it — their first parameter is the source bytes the plan indexes into, a plain Bytes neither type owns.
+/// The plan's own questions: the record count and the field count of one record. parse stays free — it builds the plan; fieldBytes, writeJson and writeCsv stay free beside it — their first parameter is the source bytes the plan indexes into, a plain Bytes neither type owns.
 impl CsvPlan {
   /// The number of records, header included. Zero for an empty document.
   ///

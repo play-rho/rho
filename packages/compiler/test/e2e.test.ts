@@ -3337,11 +3337,11 @@ describe("misc lowering paths", () => {
   });
 });
 
-describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", () => {
+describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF", () => {
   // The three-byte decoder's surrogate-exclusion law applies to the ED lead
-  // only, but it was spelled `b < 0xED | second < 0xA0`, which wrongly bound
-  // EE/EF leads too: U+FEFF, U+FFFD itself and all of U+F000..U+FFFF decoded
-  // as three U+FFFD. Raw bytes reach the runtime decoder through readLine.
+  // only: EE and EF leads accept second bytes A0..BF, so U+FEFF, U+FFFD
+  // itself and all of U+F000..U+FFFF decode through. Raw bytes reach the
+  // runtime decoder through readLine.
   const encoder = new TextEncoder();
   async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
     const result = compile(

@@ -181,8 +181,8 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
   Ok(m)
 }
 
-// The clip's own operations (the surface census in the module header):
-// every function whose subject is a clip lives on the type.
+/// The clip's own operations (the module header's surface split):
+/// every function whose subject is a clip lives on the type.
 impl Clip {
   /// Mix two clips sample-wise: frame k's channel c becomes the sum of
   /// the two inputs' samples at that position, clamped into [-1, 1] (the
@@ -295,9 +295,9 @@ pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), Audi
   Ok((l, r))
 }
 
-// The second impl run (the free interleave/deinterleave pair sits
-// between the two blocks): the clip-shaped operations through the
-// effects.
+/// The second impl run (the free interleave/deinterleave pair sits
+/// between the two blocks): the clip-shaped operations through the
+/// effects.
 impl Clip {
   /// Multiply every sample by `gain`, clamping into [-1, 1]; a fresh
   /// clip at the same rate and channels.
@@ -505,8 +505,8 @@ impl Clip {
   }
 }
 
-// The resample kernel stays a free private pair (the capability pair
-// law); the method below hands it its validated arguments.
+/// The resample kernel stays a free private pair (the capability pair
+/// law); the method below hands it its validated arguments.
 impl Clip {
   /// Resample to `toRate` Hz by linear interpolation — the quality law is
   /// the linear baseline: a position between two source frames blends
@@ -662,8 +662,8 @@ fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioEr
   Ok(Clip { samples: out, rate: toRate, channels: c.channels })
 }
 
-// The one-method run between the resample kernels and the tone
-// factories.
+/// The one-method run between the resample kernels and the tone
+/// factories.
 impl Clip {
   /// Join two clips end to end: this clip's frames then `b`'s, at this
   /// clip's rate and channel count. Clips at different rates are a
@@ -688,7 +688,7 @@ impl Clip {
 
 // The tone factories: sine, square, saw, triangle and the band-limited
 // shapes below stay free — each builds a clip from scalars, no clip to
-// ask yet (the census).
+// ask yet.
 
 /// One full-scale sine tone: frame k is sin(2*pi * hz * k / rate), a
 /// function of the absolute frame index, so any two segments of the same
@@ -795,8 +795,8 @@ fn framesOf(seconds: f64, rate: i32) -> i32 {
   (seconds * rate as f64) as i32
 }
 
-// The ADSR/echo/saturation run (the census: clip-shaped operations on
-// the type).
+/// The ADSR/echo/saturation run (clip-shaped operations on
+/// the type).
 impl Clip {
   /// Shape a clip's amplitude with a linear ADSR: `attack` seconds rising
   /// 0 -> 1, `decay` seconds sinking 1 -> `sustain`, the sustain level held
@@ -909,7 +909,7 @@ impl Clip {
 /// Convert audio/wav's i32-normalized samples (the left-aligned lane every
 /// bit width shares) into this unit's f32 domain: sample = v / 2^31, so
 /// the negative full scale lands exactly on -1.0 and the positive side
-/// sits within an f32 rounding of +1. Infallible. Free by the census: it
+/// sits within an f32 rounding of +1. Infallible. Free by the module header's split: it
 /// builds a clip from audio/wav's type — no clip to ask yet.
 pub fn fromWav(d: wav.WavData) -> Clip {
   let mut out: Array[f32] = Array.new();
@@ -921,7 +921,7 @@ pub fn fromWav(d: wav.WavData) -> Clip {
   Clip { samples: out, rate: d.sampleRate, channels: d.channels }
 }
 
-// The third impl run: the format bridges and the analysis/effect tail.
+/// The third impl run: the format bridges and the analysis/effect tail.
 impl Clip {
   /// The lane twin of fromWav: every sample clamped into [-1, 1], scaled
   /// by 2147483647 and truncated toward zero into the i32 lane
@@ -1091,8 +1091,7 @@ pub fn triangleBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, Aud
 
 // ------------------------------------------------------ delay effects --
 
-// The effects' run: chorus, reverb and the compressor, all clip-shaped
-// (the census).
+/// The effects' run: chorus, reverb and the compressor, all clip-shaped.
 impl Clip {
   /// A chorus: the input against a modulated copy of itself — the delay
   /// line read at `delaySeconds` plus a sinusoidal wobble of `depthSeconds`

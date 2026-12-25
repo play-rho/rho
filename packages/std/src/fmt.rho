@@ -30,99 +30,55 @@
 /// SIGNEDNESS LAW (integers). Values print SIGNED in every radix: -255 in
 /// radix 16 is "-ff", never "ffffff01" — the same law as JavaScript's
 /// Number.prototype.toString(radix), which is exactly what the test suite
-/// checks against (through BigInt for i64, whose magnitude exceeds the
-/// Number mantissa). Zero-padding and width apply to the signed string as
+/// checks against. Zero-padding and width apply to the signed string as
 /// a whole.
 ///
-/// THE F64 FIXED LAW. fmt.f64 prints the fixed-point form with exactly
-/// `prec` digits after the point, and the digits are defined to agree with
-/// JavaScript's Number.prototype.toFixed BIT FOR BIT, including rounding:
-///   - The exact binary value is rounded ONCE, at the final decimal digit,
-///     computed over the true m * 2^e expansion of the double with exact
-///     big-integer arithmetic (30-bit limbs, in std/bigint). No scaling by
-///     floating 10^prec — there is no double rounding anywhere.
-///   - TIES (an exact half at the cut, which only dyadic values produce,
-///     e.g. 0.125 at 2 digits) round AWAY FROM ZERO, both signs: Node
-///     spells (0.125).toFixed(2) as "0.13" and (-0.125).toFixed(2) as
-///     "-0.13", and this module reproduces that on the seeded grid, whose
-///     cases include those exact dyadic ties.
-///   - The sign law follows toFixed as well: a NEGATIVE input keeps its
-///     "-" even when the rounded magnitude is zero ((-1e-7).toFixed(2) is
-///     "-0.00"), while -0.0 is not negative (IEEE -0.0 < 0.0 is false) and
-///     prints "0.00"; `plus` adds "+" exactly when no "-" was added.
-///   - NaN prints "nan", infinities "inf" / "-inf" (toFixed throws on all
-///     three — this module never traps; the grid excludes them and pins
-///     these spellings separately). Padding applies; `zero` padding is
-///     ignored for them (spaces only), like the NaN/inf rows of printf.
-///   - toFixed switches to exponential spelling at |x| >= 1e21; THIS module
-///     does not: it prints every digit of the fixed form ("1000...000.00"
-///     for 1e21), which is the honest fixed-point reading of the spec. The
-///     grid therefore compares against toFixed only below 1e21. (Programs
-///     that want the exponential spelling call f64Exp below.)
-/// The validated precision domain is 0..=27 digits (5^27 still fits the
-/// exact multiply chain comfortably); larger `prec` is clamped to 27.
-/// THE FIXED-DECIMAL LAW (fixed). `fixed(v, decimals)` is the emitter's
-/// entry point: exactly `decimals` digits after the point, the same exact
-/// one-rounding digits as the fixed path above, with one deliberate
-/// divergence — THE SNAP. The fixed path keeps toFixed's sign law (a
-/// negative input stays "-" even over a rounded zero, "-0.00"), because
-/// the law is bit-for-bit compatibility; an EMITTER cannot use that
-/// spelling — a byte-stable coordinate at -0.001 prints "-0.00" and the
-/// eye reads a different number than "0.00". So fixed's sign law is: a
-/// value whose ROUNDED magnitude is zero loses the minus (-0.001 at 2 is
-/// "0.00"; -1.5 at 2 is "-1.50"), while a tie at the cut still rounds
-/// away from zero first (-0.5 at 0 is "-1", not "0" — the snap applies to
-/// the rounded result, never to the rounding itself). IEEE -0.0 is not
-/// negative (v < 0.0 is false) and prints unsigned, the same as the fixed
-/// path. No Spec rides along — an emitter's bytes want no width, no plus
-/// sign, no padding — so the surface is the two arguments and the plain
-/// body. nan prints "nan", the infinities "inf"/"-inf" (f64's spellings,
-/// unpadded). The precision domain is the same 0..=27, clamped.
+/// THE F64 LAWS. The three f64 spellings are defined to agree with
+/// JavaScript BIT FOR BIT, rounding included, and the seeded grid pins
+/// them against Node's answers:
 ///
-/// THE F64 EXPONENT LAW (f64Exp). The exponential form `d.ddde±X` with
-/// exactly `prec` digits after the point — p+1 significant digits —
-/// bit-for-bit JavaScript's Number.prototype.toExponential(p), measured and
-/// pinned on the whole double range:
-///   - The digits are round(|x| / 10^g * 10^p), where g is the decimal
-///     exponent 10^g <= |x| < 10^(g+1) (g in -324..308 for a finite
-///     nonzero double). The rounding runs over the exact m * 2^e
-///     decomposition through the same 30-bit-limb bignum as the fixed form
-///     — one rounding, at the final digit, no double rounding anywhere;
-///     ties round AWAY FROM ZERO, both signs (1.0625 at prec 3 is
-///     "1.063e+0", -1.0625 is "-1.063e+0" — Node's measured law).
-///   - A carry at the top moves the exponent up and drops the last digit:
-///     9.95 at prec 0 is "1e+1", 9.99 at prec 1 is "1.0e+1".
-///   - The exponent spelling is Node's: `e` (or `E` when `upper` — JS has
-///     no upper form; the flag follows fmt's radix-16 convention), ALWAYS a
-///     sign, no zero padding of the exponent digits: "1e+5", "1.00e+21",
-///     "5e-324".
-///   - Signs follow the fixed form's law: a negative input keeps "-",
-///     -0.0 is not negative and prints unsigned ("0e+0" — Node prints
-///     (-0).toExponential(0) the same way), `plus` adds "+" exactly when no
-///     "-" was added.
-///   - Zero (either sign) prints digit 0, the point, prec zeros, exponent
-///     +0: "0.00e+0". NaN and the infinities print "nan"/"inf"/"-inf" bare
-///     (Node's toExponential throws on all three; this module never traps).
-///   - Width, alignment, `plus` and `zero` apply through the same padding
-///     law as the fixed form (zeros after the sign).
-///   - The validated precision domain is the same 0..=27, clamped.
+/// - `fmt.f64` — the fixed-point form with exactly `prec` digits after
+///   the point, JavaScript's toFixed including its sign law (a negative
+///   input keeps "-" even over a rounded zero; -0.0 is not negative and
+///   prints unsigned) and its away-from-zero ties. One divergence:
+///   toFixed switches to exponential spelling at |x| >= 1e21 and this
+///   module does not — it prints the honest fixed form, so the grid
+///   compares below 1e21 only; programs wanting the exponential form call
+///   f64Exp. NaN prints "nan", infinities "inf" / "-inf" (toFixed throws
+///   on all three; this module never traps).
+/// - `fixed(v, decimals)` — the emitter's entry point: the same exact
+///   one-rounding digits, with one deliberate divergence, THE SNAP: a
+///   value whose ROUNDED magnitude is zero loses the minus (-0.001 at 2
+///   is "0.00"; -1.5 at 2 is "-1.50"), while a tie at the cut still
+///   rounds away from zero first (-0.5 at 0 is "-1"). An emitter's bytes
+///   want no width, no plus sign, no padding — the surface is the two
+///   arguments; nan/inf print f64's spellings, unpadded.
+/// - `f64Exp` — the exponential form `d.ddde±X` with exactly `prec`
+///   digits after the point, bit-for-bit JavaScript's
+///   toExponential(p): away-from-zero ties, a top carry moving the
+///   exponent up, the exponent always signed and never zero-padded
+///   ("1e+5", "5e-324"), the same sign law, "0.00e+0" for zero.
+///
+/// All three round ONCE, at the final decimal digit, over the exact
+/// binary expansion — no double rounding anywhere; the derivation, the
+/// carry cases and the precision domain (0..=27, clamped) are
+/// spec/reference/stdlib.md's std/fmt section.
 ///
 /// THE DECIMAL ROUNDING LAW (roundHalfAway). The SHORTEST decimal that
 /// reads back as the value (the same digits the interpolation spells) is
 /// rounded at the digit, ties away from zero, and the result is the f64
 /// nearest to that decimal — the decimal calculator's answer where the
 /// template shows the binary one: roundHalfAway(2.675, 2) is 2.68 while
-/// `${2.675:.2}` is "2.67", because the binary 2.675 is really
-/// 2.674999... Negative zero passes through as negative zero; nan and
-/// the infinities return unchanged; `digits` clamps into 0..=27 like
-/// the fixed path's precision.
+/// `${2.675:.2}` is "2.67". Negative zero passes through as negative
+/// zero; nan and the infinities return unchanged; `digits` clamps into
+/// 0..=27.
 ///
 /// STRINGS. fmt.str applies width and alignment; a positive `prec`
 /// TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
 /// a truncated string never splits a code point). `zero` and the number
 /// signs do not apply. The shared default spec carries prec 6, so
-/// `str(s, spec())` is a six-character cut — since 1.3 `fmt.text` is
-/// the no-truncation twin (width and alignment, prec ignored) for
+/// `str(s, spec())` is a six-character cut; `fmt.text` is the
+/// no-truncation twin (width and alignment, prec ignored) for
 /// whole-string padding.
 ///
 /// Deterministic behavior: every function is a pure function of (value,

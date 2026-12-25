@@ -167,7 +167,7 @@ pub struct Matrix {
   data: Array[f32],
 }
 
-// The matrix's own reads (the census in the module header). ofShape and zeros stay free — they build a matrix; trainLoop and the two inits are the training module's free surface (no matrix receiver at all).
+/// The matrix's own reads. ofShape and zeros stay free — they build a matrix; trainLoop and the two inits are the training module's free surface (no matrix receiver at all).
 impl Matrix {
   /// The shape as a (rows, cols) pair.
   pub fn shape(self) -> (i32, i32) {

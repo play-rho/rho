@@ -72,7 +72,9 @@
 /// into [-1, 1]; everything inside the graph is f64 until that clamp,
 /// then narrows to f32.
 ///
-/// HOSTS WITHOUT THE GROUP. A host that supplies no `rho_webaudio` group
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` provide the group by
+/// default (the offline engine; the site's run paths bind the same
+/// engine). A host that supplies no `rho_webaudio` group
 /// fails a rendering module at instantiate with the engine's
 /// missing-import error naming the pair — the loud refusal every extern
 /// gives. A module that imports this unit but never renders carries no
@@ -107,11 +109,6 @@
 ///
 /// Prints `frames: 4, clock: 4`, then `sample 0: 0` — the sine starts at
 /// phase 0, so the first mix sample is 0.5 * sin(0), exactly 0.
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (the
-/// offline engine), the site's run paths bind the same engine, and a host
-/// without the group refuses the module at instantiation, naming the
-/// import.
 
 // The context's create and close: the size law rides the host's own
 // refusal (a request past it answers the dead context, handle 0), and

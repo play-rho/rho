@@ -11,7 +11,7 @@ import "std/simd";
 
 // ------------------------------------------------------------- layers --
 
-// The convolution surface (the census): every kernel asks its input matrix first.
+/// The convolution surface (the census): every kernel asks its input matrix first.
 impl Matrix {
   /// The dense (fully connected) layer: self rows n x in times weights
   /// in x out, then the bias added row-wise, into a fresh n x out matrix.

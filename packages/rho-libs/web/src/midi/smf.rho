@@ -240,7 +240,7 @@ pub struct Smf {
   trks: Array[Track],
 }
 
-// The file's own spelling (the census): the bytes a file writes out ride the file. read stays free — it builds a file; newFile and the meta* builders stay free — they construct kinds and files.
+/// The file's own spelling: the bytes a file writes out ride the file. read stays free — it builds a file; newFile and the meta* builders stay free — they construct kinds and files.
 impl Smf {
   /// The file's bytes, or the range refusal: a format past 2, a division
   /// outside 16 bits, a track count past 16 bits. The tracks go out as

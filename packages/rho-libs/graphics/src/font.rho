@@ -282,9 +282,9 @@ pub struct Face {
   kernV: Array[i32],
 }
 
-// The face's own questions (the surface census in the module header):
-// the metrics reading, the width and the pair, and the two outline
-// reads.
+/// The face's own questions:
+/// the metrics reading, the width and the pair, and the two outline
+/// reads.
 impl Face {
   /// The line metrics at `size` pixels per em: `asc` the scaled ascender,
   /// `desc` the scaled descender (typically negative), `adv` the scaled
@@ -841,8 +841,8 @@ pub struct Path {
   ringEnds: Array[i32],
 }
 
-// The path's own questions (the census): the segment count and the two
-// flatten walks — the free `path*` names' prefix was qualification.
+/// The path's own questions: the segment count and the two flatten
+/// walks (the free `path*` names beside them).
 impl Path {
   /// The segment count of the whole path (one sixth of `segs`' length).
   pub fn segCount(self) -> i32 {

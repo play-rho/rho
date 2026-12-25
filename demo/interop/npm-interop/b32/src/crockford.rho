@@ -24,7 +24,6 @@
 //
 // Deterministic behavior: pure functions of the input; no function traps;
 // the empty input round-trips to the empty output both ways.
-// version: 1.0.0
 
 import "rfc4648";
 import "std/text";

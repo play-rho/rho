@@ -24,7 +24,7 @@ pub value struct Frustum[T] {
   far: FrustumPlane[T],
 }
 
-// The frustum's own containment tests (the census).
+/// The frustum's own containment tests.
 impl Frustum[T] {
   /// Whether a sphere is inside or touching the frustum: the center against
   /// every plane with the radius as the slack — `n . c + d >= -r` on all

@@ -64,7 +64,9 @@
 /// which is why the recorded pins in the repository speak for the software
 /// canvas and the round-trip laws stay host-exact.
 ///
-/// HOSTS WITHOUT THE GROUP. A host that supplies no `rho_canvas` group
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` provide the group by
+/// default (the software canvas; the site's run paths bind a real canvas
+/// where one exists). A host that supplies no `rho_canvas` group
 /// fails a drawing module at instantiate with the engine's missing-import
 /// error naming the pair — the loud refusal every extern gives. A module
 /// that imports this unit but never draws carries no canvas import at all
@@ -96,11 +98,6 @@
 /// ```
 ///
 /// Prints `at 1,0: 255 0 0 255`, then `at 0,0: 0 0 0 0` — the fill's red where the rect covered, the transparent black where it did not.
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (the
-/// software canvas), the site's run paths bind a real canvas where one
-/// exists, and a host without the group refuses the module at
-/// instantiation, naming the import.
 
 import "std/math";
 

@@ -241,11 +241,6 @@
 ///
 /// Prints `refused: no such context at 0` under the built-in group's empty
 /// default — and under any host whose recorded farm lacks the name.
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (the
-/// replay engine; `--webgl-transcripts <dir>` names its recordings),
-/// `--extern rho_webgl=<shim>` replaces it wholesale, and a host without
-/// the group refuses the module at instantiation, naming the import.
 
 // The context's create and close: create answers the handle, or the
 // negative condition the request earned (the group applies the request

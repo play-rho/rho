@@ -1,229 +1,87 @@
 /// text — string helpers, written in rho on top of the language's built-in
 /// string access (`len`, `chars`, `charAt`, `charsCount`).
 ///
-/// Units of measurement: every index this module takes or returns is a
-/// CHARACTER index (the positions `chars()` yields), not a byte offset —
-/// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
-/// passes through every function untouched, because the work happens on
-/// Unicode scalar values: a well-formed string comes back well-formed, and a
-/// byte that was already ill-formed UTF-8 reaches this code as the language's
-/// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
+/// INDICES are CHARACTER indices — the positions `chars()` yields, not
+/// byte offsets (rho strings are UTF-8 and `.len()` counts bytes). Every
+/// function works on Unicode scalar values: multi-byte content passes
+/// through untouched, and ill-formed bytes reach the unit already decoded
+/// (the language's one U+FFFD-per-bad-byte rule), so no function here
+/// sees raw ill-formed input.
 ///
-/// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
-/// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
-/// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
-/// never trimmed.
+/// WHITESPACE is ASCII only: space (0x20) and the five controls
+/// \t \n \v \f \r. Unicode spaces (U+00A0, U+2028, ...) are ordinary
+/// characters here and are never trimmed.
 ///
-/// Case rule (toUpper / toLower): ASCII takes the fast path, and the
-/// LATIN-1 Supplement's accented letters take the one-delta path —
-/// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
-/// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
-/// gain 32 going back; both moves stay inside the byte range, so the
-/// byte-cast can name them and the mapping costs no table. Every other
-/// character passes through untouched: the rest of Unicode's simple case
-/// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
-/// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
-/// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
-/// sigma) are out of scope everywhere.
+/// CASE (toUpper / toLower): ASCII and the Latin-1 accented letters map
+/// without a table; every other character passes through untouched — the
+/// rest of Unicode's simple mappings live in std/case, and locale rules
+/// (Turkish ı/İ, Greek final sigma) are out of scope everywhere. The
+/// mapping mechanics are spec/reference/stdlib.md's std/text section.
 ///
-/// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
-/// point by code point, shorter-prefix first. For well-formed UTF-8 that is
-/// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
-/// preserves code-point order in the byte sequence, so `compare` is the
-/// byte order of the encoded text. (It is NOT always JavaScript's `<`,
-/// which compares UTF-16 code units: an astral character such as U+1F600
-/// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
-/// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
-/// byte, see above), so the comparison is over the decoded scalars.
+/// ORDERING (compare): strings compare by UNICODE SCALAR VALUE,
+/// shorter-prefix first — for well-formed UTF-8 exactly the byte-wise
+/// order of the encoded text, which is not always JavaScript's `<`
+/// (UTF-16 code units). The derivation is in spec/reference/stdlib.md.
 ///
-/// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
-/// characters come back in last-to-first order and the result is again
-/// well-formed text (a byte-level reversal would shred every multibyte
-/// character). Grapheme clusters are out of scope: a combining sequence
-/// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
-/// attached to the following character, same as code-point reversal
-/// everywhere else (JS `[...s].reverse().join("")`).
+/// REVERSAL (reverse): reverses CODE POINTS, never bytes — the result is
+/// again well-formed text. Grapheme clusters are out of scope: a
+/// combining sequence does not survive reversal as a unit.
 ///
-/// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
-/// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
-/// continuation masks (80..BF everywhere), and the special second-byte
-/// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
-/// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
-/// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
-/// end of the buffer are rejected. The empty buffer is valid.
+/// VALIDATION AND ENCODING (isValidUtf8 / utf8Push / utf8Width): the
+/// full RFC 3629 grammar over a `Bytes` buffer and its encoder half —
+/// overlong forms, surrogates and anything above U+10FFFF rejected,
+/// truncated end-of-buffer sequences rejected, the empty buffer valid.
+/// utf8Push appends one code point and answers its byte width;
+/// utf8Width is the same table as a pure query, and the drivers pin the
+/// two side by side. The grammar's enumeration is in
+/// spec/reference/stdlib.md.
 ///
-/// Encoding rule (utf8Push): the encoder half of the same grammar — one
-/// code point onto a `Bytes`, 1..4 bytes by the width table above, the
-/// width returned so a caller walking byte offsets per character counts
-/// as it appends. The bytes are exactly the ones `.chars()` carries for
-/// the same code point. `utf8Width` is the same table as a pure query:
-/// the width utf8Push answers is utf8Width's answer for the same code
-/// point, and the drivers pin the two side by side so they cannot drift.
+/// INCREMENTAL DECODING (utf8FeedNew / push / finish): a byte-at-a-time
+/// RFC 3629 decoder for input that arrives in pieces. Bytes are consumed
+/// in order; every COMPLETE code point is appended to the push's `cps`
+/// output; the first violating sequence stops the push with
+/// `err = Some(...)` positioned at the sequence's FIRST byte — an
+/// errored push carries no code points, the offending byte counts as
+/// consumed, and the caller resynchronizes by feeding from the next
+/// byte. End of stream with bytes still pending is the one error
+/// `finish` reports ("truncated sequence"); finish on a clean feed
+/// succeeds and never changes state. THE BOM LAW: BOM IS DATA — EF BB BF
+/// decodes to U+FEFF wherever it appears, first or middle; a caller that
+/// wants the mark gone drops a leading U+FEFF code point. Utf8Err's
+/// `msg` is one reason tag — "invalid lead byte", "bare continuation",
+/// "overlong encoding", "surrogate encoding", "above U+10FFFF",
+/// "truncated sequence" — and `pos` is the byte offset within the fed
+/// stream of the offending sequence's first byte.
 ///
-/// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
-/// isAsciiWhitespace, and since 1.8 the case split isAsciiUpper /
-/// isAsciiLower with the combined isAsciiAlnum): the character tests the
-/// token grammars share (std/json, the rho lexer itself). THE SIGNATURE
-/// LAW: every predicate
-/// takes a `char` — the character shape is the point, and a caller
-/// holding a string's characters hands them over cast-free (`cs[i]`).
-/// The one i32 spelling the module keeps is a caller's own: a BYTE-level
-/// scanner (std/json and the lexer walk `bytesio.peek` bytes, EOF spelled
-/// -1) converts at the interpretation point with `c as byte as char` —
-/// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
-/// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
-/// so every documented answer survives the conversion. `std/hex.digitVal`
-/// is the deliberately-kept i32 spelling: it is not a predicate but a
-/// DECIMAL-VALUE table lookup (a character code in, a number out), the
-/// shape bytes flow through naturally. The whitespace law is the FOUR
-/// layout characters — space, \t, \n, \r — the set RFC 8259 and the
-/// language's own lexer skip between tokens; it is deliberately NOT the
-/// trim family's six-character rule above (\v and \f are ordinary bytes
-/// to those grammars).
+/// THE STRING LIMIT: strings can only be built from characters a program
+/// already has (`as char` is defined only from `byte`), so the decoder
+/// emits decoded scalar values as `Array[i32]` and a Latin-1 caller
+/// builds the string with `"${cp as byte as char}"`. The full boundary
+/// statement is spec/reference/stdlib.md's std/text section.
 ///
-/// Incremental decoding — `utf8FeedNew` builds the feed that the `push`
-/// and `finish` methods drive, a byte-at-a-time RFC 3629 state machine
-/// for input that arrives in pieces (a
-/// socket, a file chunk, a serial line), shaped like random.rho's state
-/// threading — the feed is an ordinary value, every push takes it in and
-/// returns the advanced feed alongside its result. The push law: bytes are
-/// consumed in order; every COMPLETE code point is appended to the push's
-/// `cps` output; the first byte sequence that violates RFC 3629 stops the
-/// push with `err = Some(...)` (mirroring `Err`, an errored
-/// push carries NO code points — the error is the whole story), positioned at the
-/// FIRST byte of the offending sequence. The offending byte itself counts as
-/// consumed (the feed's offset moves past it and the interrupted sequence is
-/// abandoned), so a caller that wants to resynchronize keeps feeding from the
-/// next byte; bytes of the SAME push after the violation are not fed.
-/// Reaching the end of the stream with bytes still pending is the one error
-/// `finish` reports ("truncated sequence" at the pending sequence's
-/// first byte); finish on a clean feed succeeds and never changes state.
-/// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
-/// sequence and decodes to U+FEFF wherever it appears — first or middle —
-/// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
-/// decoder cannot know whether a leading BOM is a mark or content, and this
-/// module refuses to guess (the one offset-dependent rule a strip-at-start
-/// law would add is not worth it; callers that want the mark gone can drop a
-/// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
-/// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
-/// "bare continuation" (80..BF where a sequence could start), "overlong
-/// encoding" (an E0/F0 second byte under its special bound), "surrogate
-/// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
-/// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
-/// byte that cannot continue it, or pending bytes at end of stream). `pos`
-/// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
-/// offending sequence's first byte.
+/// LINE BREAKING (isCjkChar / breakPoints / lineBreaks): a CURATED
+/// subset of UAX #14 — breaks at space-run ends and CJK adjacency, with
+/// no-break guards around brackets and the comma/period family; the
+/// script set is the Han, Hiragana and Katakana blocks `isCjkChar`
+/// names. `lineBreaks` is greedy first-fit with a CALLER-SUPPLIED
+/// measurer (`(string) -> i32` — a character grid, the caller's own
+/// scale, or graphics/font's advance and kern summed over the string),
+/// trimming each line's trailing ASCII whitespace. No hyphenation: a
+/// word never splits, a hyphen never invites a break, and a chunk wider
+/// than maxWidth gets its own line. The complete rule and guard lists
+/// are spec/reference/stdlib.md's std/text section.
 ///
-/// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
-/// program already has — `as char` is defined only from `byte` (Latin-1),
-/// so no pure-rho code can synthesize a character above U+00FF, and a
-/// decoder cannot hand back multibyte text as a `string`. The push therefore
-/// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
-/// whose text stays Latin-1 builds the string with `"${cp as byte as
-/// char}"` — the exact law `toUpper` and friends use in reverse.
+/// THE PATTERN SEAM (split / replaceAll and their limited forms): the
+/// literal-string spellings live here — `split`, `splitN`, `splitOnce`,
+/// `replaceAll`, `replaceFirst` — while the pattern-taking spellings of
+/// the same names live in std/regex, whose Regex-typed first argument
+/// keeps the two signatures unconfusable; neither unit re-exports the
+/// other's spelling.
 ///
-/// LINE BREAKING RULE (isCjkChar / breakPoints / lineBreaks): a CURATED
-/// subset of UAX #14 — the small explicit rule set the showcase
-/// typesetting needs, NOT the full algorithm (its thousands of pair
-/// classes stay out; this header is the boundary statement). A break MAY
-/// sit immediately before position i (0 < i < charsCount(text)) when the
-/// pair either side admits it:
-///   - SPACE-RUN END: text[i-1] is ' ' and text[i] is not — exactly one
-///     opportunity per run of spaces, at its end (the run collapses into
-///     the break; a run never splits).
-///   - CJK ADJACENCY: neither side is ' ' and at least one side is
-///     `isCjkChar` — every pair inside a Han/Hiragana/Katakana stretch
-///     (the mid-run breaks) and the boundary where such a stretch meets
-///     any non-space neighbor, so Latin and CJK flow into each other at
-///     the script line. A Latin-Latin pair is never a base opportunity:
-///     no rule allows it, and a word is never split.
-/// The NO-BREAK PUNCTUATION guards veto every opportunity above: no break
-/// immediately AFTER an opening bracket — ( [ { （ ［ ｛ ｟ 「 『 【 《 〈 〔 —
-/// and none immediately BEFORE a closing bracket or the comma/period
-/// family — ) ] } , . : ; ! ? ） ］ ｝ ， ． ： ； ！ ？ 。 、 」 』 】 》 〉 〕 ｠ —
-/// so （漢字） never opens mid-bracket and no line starts with ） or ，.
-/// A line may START with an opening bracket (the guard is after-only),
-/// and breaking resumes directly after a close (漢。次 may break between
-/// 。 and 次 — the base rule's own answer, since the close keeps its
-/// no-break-BEFORE guard only).
-///
-/// THE SCRIPT SET is the three blocks `isCjkChar` names — Han
-/// (U+4E00..U+9FFF), Hiragana (U+3041..U+309F), Katakana (U+30A1..U+30FF),
-/// whole blocks by code point: the prolonged mark ー and the unassigned
-/// slots behave as their block (kinsoku for ー is out), while 、 。 and
-/// friends are CJK punctuation by CODE POINT and live outside the three —
-/// they carry their guards but are not script members. Hangul, the
-/// fullwidth Latin forms and everything astral take the ordinary non-CJK
-/// side. The two guard lists above are the complete no-break inventory;
-/// U+30FB (・) stays a plain Katakana character and U+2026 (…) stays
-/// ordinary.
-///
-/// `breakPoints` answers the raw list. `lineBreaks` is greedy first-fit
-/// over it with a CALLER-SUPPLIED measurer (`(string) -> i32` — a
-/// character grid, the caller's own scale, or graphics/font's advance and kern
-/// summed over the string for real type; this unit carries no font
-/// dependency), trimming each line's trailing ASCII whitespace and
-/// answering the LINES as strings. No hyphenation anywhere in 1.0 — a
-/// word never splits, a hyphen never invites a break, soft hyphens are
-/// not read; that is the named boundary. Hard breaks are not a rule here
-/// either: the caller splits paragraphs first (split), and a \n rides as
-/// an ordinary non-CJK character. Deterministic by construction — pure
-/// functions of (text, maxWidth, measure's answers), no traps, and the
-/// chunk walk terminates for every input: a chunk wider than maxWidth
-/// gets its own line (the honest greedy overflow), never a loop.
-///
-/// THE PATTERN SEAM (split / replaceAll and their limited forms). One home
-/// per operation, the text-side half of std/regex's TEXT SEAM paragraph:
-/// the literal-string spellings live HERE — `split` cuts `s` on a literal
-/// `sep` substring, `splitN` cuts at most n - 1 times and rides the
-/// remainder whole as the final piece, `splitOnce` answers the FIRST cut
-/// as an Option pair, `replaceAll` splices a literal `to` over every
-/// occurrence of a literal `from`, and `replaceFirst` stops after the
-/// first splice — while the pattern-taking spellings of the same names
-/// live in std/regex, because they need the engine: the pieces BETWEEN
-/// matches of a compiled Regex, `$n`-expanded replacements, a positioned
-/// RegexErr. The Regex-typed first argument keeps the two signatures
-/// unconfusable, and neither unit re-exports the other's spelling.
-///
-/// EVERYDAY SPELLINGS (since 1.7): the parsing conveniences callers kept
-/// re-spelling by hand — `lastIndexOf` (the search that answers where an
-/// occurrence ENDS: extension cuts, rsplit shapes), `stripPrefix` /
-/// `stripSuffix` (the startsWith/endsWith test and the rest in one step),
-/// `splitWhitespace` (the tokenize shape split's empty-pieces law cannot
-/// give), `lines` (the read-a-text cut at \n with a \r\n pair folded),
-/// and `eqIgnoreCase` (the comparison the case rule answers without
-/// building two new strings). 1.8 completed the predicate split the
-/// tokenizers kept re-deriving from raw ranges: `isAsciiUpper` /
-/// `isAsciiLower` (which CASE the letter already is) and `isAsciiAlnum`
-/// (the identifier-continuation test). Each is a small exact walk carrying
-/// the same laws as the function it twins — nothing here replaces a
-/// std/regex pattern, and nothing traps.
-///
-/// THE LIMITED SEAM FORMS AND ONE METRIC (since 1.9): `replaceFirst` (the
-/// one-splice twin of replaceAll — the first occurrence spliced, the rest
-/// of the scan never started), `splitN` (the at-most-n-pieces cut: the
-/// first n - 1 separators cut, the remainder rides WHOLE as the final
-/// piece — the shape the CSV/arg-parser callers kept post-processing
-/// split's output for; a non-positive n answers no pieces, n == 1 answers
-/// [s], an empty separator follows split's one-piece law), `splitOnce`
-/// (the key=value first cut as an Option pair — Some((before, after)) at
-/// the first occurrence, None on a miss, and an empty separator cutting
-/// at position 0 under indexOf's empty-needle law, where split's
-/// one-piece answer is the PIECE-COUNT law for a separator that matches
-/// everywhere), and `editDistance` (Levenshtein under the UNIT COST LAW:
-/// one insertion, deletion or substitution costs 1 — no weighted table,
-/// and a transposition is NOT one operation, "ab" -> "ba" costs 2, that
-/// is Damerau's extension and out of scope). The distance is a two-row
-/// dynamic program over the CHARACTERS (the module's index law), the rows
-/// min(na, nb) + 1 wide after the shorter string rides the columns — two
-/// i32 arrays per call whatever the input lengths, symmetric in its
-/// arguments, and the no-trap law intact: an empty side answers the
-/// other's character count.
-///
-/// Deterministic behavior (stated once, holds for every function):
-/// - No function ever traps. Empty inputs, empty separators and out-of-range
-///   indices each have a documented result below.
-/// - Every function returns a NEW string; strings are immutable in rho.
+/// Deterministic behavior, stated once for every function: no function
+/// ever traps (empty inputs, empty separators and out-of-range indices
+/// each have a documented result); every function returns a NEW string
+/// (strings are immutable in rho).
 ///
 /// # Example
 ///

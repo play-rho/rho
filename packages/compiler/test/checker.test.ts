@@ -1133,11 +1133,11 @@ describe("match exhaustiveness holes", () => {
   });
 });
 
-describe("unqualified None survives Option/Result field types (regression)", () => {
+describe("unqualified None survives Option/Result field types", () => {
   it("bare None still resolves when a struct field mentions Option[..]", () => {
-    // Regression: the built-in Option/Result enums registered by decl
-    // collection do not disable the unqualified-None fallback for the whole
-    // module (`let o: Option[i32] = None;` keeps resolving).
+    // The built-in Option/Result enums registered by decl collection do
+    // not disable the unqualified-None fallback for the whole module
+    // (`let o: Option[i32] = None;` keeps resolving).
     const res = check(`
       struct P { s: Option[i32] }
       fn main() -> i32 {
