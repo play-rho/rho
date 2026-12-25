@@ -735,6 +735,57 @@ fn main() -> i32 {
 }`,
             },
           },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "lines-until-eof.rho",
+              needs: ["std/io"],
+              printed: "lines 3, second empty: true\nfirst: only one line\n",
+              source: `// Reading lines composes the two sum types: \`io.readLn\` answers
+// \`Result[Option[string], IoError]\`. The outer \`Result\` carries failure —
+// a read the host refused. The inner \`Option\` carries the clean end:
+// \`Ok(None)\` is end of input, never an error, and an empty line is
+// \`Ok(Some(""))\`.
+import "std/io";
+
+// Inside a \`Result\`-returning function, \`?\` peels the outer layer first;
+// the \`Option\` underneath travels on as the value.
+fn firstLine(data: Bytes) -> Result[Option[string], io.IoError] {
+  let r = io.bytesReader(data);
+  let line = io.readLn(r)?;
+  Ok(line)
+}
+
+fn main() -> i32 {
+  let r = io.bytesReader("alpha\\n\\nlast\\n".intoBytes());
+
+  // The walk std/io's own readLines spells: three arms, one per answer.
+  let mut lines: Array[string] = Array.new();
+  let mut done = false;
+  while !done {
+    match io.readLn(r) {
+      Ok(Some(text)) => lines.push(text),
+      Ok(None) => {
+        done = true;
+      },
+      Err(e) => {
+        eprintln("read failed: \${io.errMsg(e)}");
+        return 1;
+      },
+    }
+  }
+  println("lines \${lines.len()}, second empty: \${lines[1].len() == 0}");
+
+  match firstLine("only one line".intoBytes()) {
+    Ok(Some(text)) => println("first: \${text}"),
+    Ok(None) => println("first: nothing came"),
+    Err(e) => println("first failed: \${io.errMsg(e)}"),
+  }
+  0
+}`,
+            },
+          },
           { kind: "quiz", id: "errors", options: 3, answer: 1 },
         ],
       },
