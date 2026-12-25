@@ -34,12 +34,15 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { performance } from "node:perf_hooks";
 import {
   compileProject,
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+
+ensureStdInstall(["std", "ini"]);
 
 // The load gate (tools/load-gate.mjs): the CLI-spawn and compile-and-run
 // legs skip with a named line on a saturated machine instead of piling

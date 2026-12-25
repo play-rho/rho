@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -438,6 +439,10 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
   // Nothing reads the suite's internals: the code is the whole verdict.
   it("test: the verdict is the exit status alone — a main that ignores its failing checks passes", () =>
     inScratch((dir) => {
+      // The suites import std/test: the scratch declares the standard
+      // library the way a consumer does (`rho test` roots its search at the
+      // manifest, which is why the manifest fits this leg alone).
+      declareStdDependency(dir);
       writeFileSync(
         join(dir, "liar.test.rho"),
         [

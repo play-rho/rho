@@ -90,10 +90,12 @@ Options (all optional):
 A `rho.toml` above the imported source shapes the build exactly as it
 shapes `rho build`: the `[build]` emit options, the `[web]` per-export glue
 configuration, and the `[dependencies]` graph. Without a manifest the file
-compiles as a single-file program with the builtin `std` dependency, so
-`import "std/json";` works exactly as it does under `rho run`. A `.rho`
-compile error is an esbuild build failure carrying the compiler's own
-diagnostics — file, line:col, source snippet.
+compiles as a single-file program with no dependencies: an import of a
+package — the standard library included — needs the `rho.toml` that
+declares it, and an undeclared `std/…` import refuses naming the rho.toml
+entry and the install step. A `.rho` compile error is an esbuild build
+failure carrying the compiler's own diagnostics — file, line:col, source
+snippet.
 
 ## Wrapping it for Rollup
 

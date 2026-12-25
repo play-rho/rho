@@ -1254,10 +1254,10 @@ mid-session by a second read.
 package skeleton declaring `@play-rho/runtime` makes the loader's
 bare-specifier import resolve in a fresh consumer's install; the
 installed package is subject to exactly the supply-chain trust any
-npm dependency carries, and the package's `rho` marker (abi pair, core
-pair, `shared`) is what the build-time gates read — a runtime package
-whose pairs do not meet the module's refuses at the loader (and, in a
-bundler build, at the plugin's build-time ABI check) rather than
+npm dependency carries, and the version pairs the loader reads (the
+dynamic core pair from the artifact set's abi.json, the runtime's own
+declared pair) are what the load-time gates check — a runtime package
+whose pairs do not meet the module's refuses at the loader rather than
 corrupting a shared heap.
 
 **The composition law is unchanged, and it is the security law too.**

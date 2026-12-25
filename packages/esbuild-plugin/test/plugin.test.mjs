@@ -20,6 +20,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import esbuild from "esbuild";
 import { rhoEsbuildPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
@@ -175,11 +176,24 @@ describe("@play-rho/esbuild-plugin", () => {
     }
   });
 
-  it("the builtin std dependency answers import \"std/hex\" with no manifest in play", async () => {
+  it("a declared std dependency answers import \"std/hex\"", async () => {
     const out = outDir("std");
     try {
       const dir = join(out, "src");
       mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(out, "rho.toml"),
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(out, "@play-rho/std", STD_PKG_ROOT);
       writeFileSync(
         join(dir, "hexy.rho"),
         'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n',

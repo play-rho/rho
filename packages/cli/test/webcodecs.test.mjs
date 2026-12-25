@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareWorkspace } from "./std-fixture.mjs";
 import {
   instantiateRho,
   parseWebcodecsTranscript,
@@ -31,7 +32,7 @@ import {
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const FIXTURES = join(ROOT, "std", "tests", "fixtures", "webcodecs");
+const FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webcodecs");
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
@@ -43,6 +44,7 @@ function rho(...args) {
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
   const dir = mkdtempSync(join(tmpdir(), "rho-webcodecs-"));
+  declareWorkspace(dir, ["binary", "web"]);
   try {
     return await body(dir);
   } finally {

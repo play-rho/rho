@@ -3,7 +3,8 @@
  * decides the mode (unset — esbuild is a build tool — release, the signal
  * says so), the mode maps the manifest's `[profiles.<mode>]` table over
  * `[build]`, an explicit `debug` option beats every layer, the warning law
- * prints on the first compile, `strict` refuses, `std: false` refuses a std
+ * prints on the first compile, `strict` refuses, an undeclared std import
+ * refuses a std
  * import naming the setting, the removed `stdRoot` spelling refuses with its
  * cure, and the `.d.ts` writes beside the sources (default on).
  */
@@ -14,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import esbuild from "esbuild";
 import { rhoEsbuildPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
@@ -163,7 +165,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug", () => {
     }
   });
 
-  it("std: false refuses a std import naming the setting; the default compiles it", async () => {
+  it("an undeclared std import refuses with the cure; a declared one compiles", async () => {
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-nostd-"));
     try {
       mkdirSync(join(src, "src"), { recursive: true });
@@ -183,15 +185,21 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug", () => {
           format: "esm",
           platform: "node",
           outfile: join(outDir("nostd"), "app.mjs"),
-          plugins: [rhoEsbuildPlugin({ std: false })],
+          plugins: [rhoEsbuildPlugin()],
         }),
         (err) => {
           const text = JSON.stringify(err.errors?.map((e) => e.text) ?? err.message);
           assert.match(text, /imports 'std\/math'/);
-          assert.match(text, /rhoEsbuildPlugin\(\{ std: false \}\)/);
+          assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
           return true;
         },
       );
+      // Declaring the route (and the install) compiles the same project.
+      writeFileSync(
+        join(src, "rho.toml"),
+        '[package]\nname = "app"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
+      );
+      installPackage(src, "@play-rho/std", STD_PKG_ROOT);
       const out = outDir("withstd");
       await esbuild.build({
         entryPoints: [join(src, "app.mjs")],
@@ -207,11 +215,8 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug", () => {
     }
   });
 
-  it("the removed stdRoot spelling refuses with its cure named; the .d.ts writes beside the sources by default", async () => {
-    assert.throws(
-      () => rhoEsbuildPlugin({ stdRoot: "/tmp/vendor" }),
-      /stdRoot.*removed.*rhoEsbuildPlugin\(\{ std: false \}\)/,
-    );
+  it("the removed stdRoot spelling refuses as an unknown option; the .d.ts writes beside the sources by default", async () => {
+    assert.throws(() => rhoEsbuildPlugin({ stdRoot: "/tmp/vendor" }), /unknown rhoEsbuildPlugin option 'stdRoot'/);
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-dts-"));
     try {
       const entry = makeApp(src);

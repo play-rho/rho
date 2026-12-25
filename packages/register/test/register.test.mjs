@@ -26,6 +26,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
@@ -185,9 +186,22 @@ describe("@play-rho/register", () => {
     }
   });
 
-  it("no manifest: the builtin std dependency answers import \"std/hex\"", () => {
+  it("a declared std dependency answers import \"std/hex\"", () => {
     const f = fixture("std");
     try {
+      f.write(
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(f.dir, "@play-rho/std", STD_PKG_ROOT);
       f.write("hexy.rho", `import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
         "app.mjs",
@@ -209,6 +223,19 @@ describe("@play-rho/register", () => {
   it("the built-in program environment answers std/env with no externs config: the process argv and environment", () => {
     const f = fixture("env");
     try {
+      f.write(
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(f.dir, "@play-rho/std", STD_PKG_ROOT);
       f.write(
         "greet.rho",
         [
@@ -337,10 +364,10 @@ describe("@play-rho/register", () => {
     const dist = await import(pathToFileURL(join(PACKAGE, "dist", "index.js")).href);
     assert.throws(
       () => dist.rhoRegister({ extern: "./x.mjs" }),
-      /unknown rhoRegister option 'extern' — known keys: externs, config, mode, debug, std, features, define, strict/,
+      /unknown rhoRegister option 'extern' — known keys: externs, config, mode, debug, features, define, strict/,
     );
     assert.throws(() => dist.rhoRegister({ externs: 3 }), /must be a module specifier string/);
-    assert.throws(() => dist.rhoRegister({ stdRoot: "/tmp/v" }), /stdRoot.*removed/);
+    assert.throws(() => dist.rhoRegister({ stdRoot: "/tmp/v" }), /unknown rhoRegister option 'stdRoot'/);
   });
 
   it("a .rho file outside the hook's law (a missing one) stays Node's own clean error", () => {
@@ -422,17 +449,34 @@ describe("@play-rho/register: the host's mode decides debug", () => {
     }
   });
 
-  it("std: false refuses a std import with the error naming the setting; the default resolves it", () => {
+  it("an undeclared std import refuses with the cure; the declared dependency resolves it", () => {
     const f = fixture("mode-std");
     try {
       f.write("src/abs.rho", 'import "std/math";\n\npub fn abs2(x: i32) -> i32 { math.abs(x) }\n');
       f.write("app.mjs", ['import { abs2 } from "./src/abs.rho";', "", "console.log(abs2(-4));", ""].join("\n"));
-      f.write("rho-register.mjs", ['import { rhoRegister } from "@play-rho/register";', "rhoRegister({ std: false });", ""].join("\n"));
-      const refused = f.run("app.mjs", "./rho-register.mjs");
+      // No [dependencies] table: the std route is not the project's, and
+      // the refusal names the declaration and the install.
+      const refused = f.run("app.mjs");
       assert.notEqual(refused.status, 0);
       const text = `${refused.stderr}`;
       assert.match(text, /imports 'std\/math'/);
-      assert.match(text, /rhoRegister\(\{ std: false \}\)/);
+      assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
+      assert.match(text, /npm install @play-rho\/std/);
+      // Declaring the route (and the install under the fixture's
+      // node_modules) compiles the same project.
+      f.write(
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(f.dir, "@play-rho/std", STD_PKG_ROOT);
       const ok = f.run("app.mjs");
       assert.equal(ok.status, 0, ok.stderr);
       assert.equal(ok.stdout, "4\n");

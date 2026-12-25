@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -42,6 +43,9 @@ async function inScratch(body) {
 function makeProject(dir, mainSource, extra) {
   mkdirSync(join(dir, "src"), { recursive: true });
   writeFileSync(join(dir, "rho.toml"), '[package]\nname = "rep"\n');
+  // A main importing std/json declares the standard library: the manifest
+  // entry and the install, the whole table a consumer spells.
+  declareStdDependency(dir);
   writeFileSync(join(dir, "src", "main.rho"), mainSource);
   if (extra !== undefined) writeFileSync(join(dir, "src", "extra.rho"), extra);
 }

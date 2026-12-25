@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareDependencies, STD_PKG_ROOT, STD_UNITS_ROOT } from "./std-fixture.js";
 import {
   LspServer,
   type CodeAction,
@@ -143,17 +143,14 @@ const labelsAt = (h: Harness, uri: string, source: string, needle: string, back 
   return items.map((item) => item.label);
 };
 
-const stdAvailable = (): boolean => {
-  if (builtinStdRoot() === null || !existsSync(join(builtinStdRoot()!, "sort.rho"))) {
-    console.log("skipped: this CLI install ships no std directory");
-    return false;
-  }
-  return true;
-};
+const stdAvailable = (): boolean => existsSync(join(STD_UNITS_ROOT, "sort.rho"));
 
 describe("slice views: the LSP surfaces", () => {
   it("hovers a slice binding, offers exactly the view's three methods, and answers a re-slice the same", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-slice-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -201,6 +198,9 @@ describe("slice views: the LSP surfaces", () => {
 
   it("publishes the move law's E0200 pointed at the moved binding's use", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-slicemove-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -233,6 +233,9 @@ describe("slice views: the LSP surfaces", () => {
 describe("the Show trait: the LSP surfaces", () => {
   it("completes and hovers show through a user impl with its own signature", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-show-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -272,6 +275,9 @@ describe("the Show trait: the LSP surfaces", () => {
 
   it("hovers a compiler-printed type's show with the default printer's law note", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-showdef-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -308,6 +314,9 @@ describe("sort.byCmp and the generic std fns: hover through the merge", () => {
   it("hovers the qualified generic with its written signature and the sign-law doc", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-bycmp-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -346,6 +355,9 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
   it("hovers the light closure's fn keyword with the inferred type and each parameter with the bound type", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-closure-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -376,6 +388,9 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
 
   it("a light closure with no expected fn type hovers the type its body inferred", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-closure-body-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -401,8 +416,12 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
 
 describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
   it("completes the Heap surface, hovers push with the mut-self signature and the module's doc", () => {
-    if (!stdAvailable() || !existsSync(join(builtinStdRoot()!, "pqueue.rho"))) return;
+    if (!existsSync(join(STD_PKG_ROOT, "..", "rho-libs", "collections", "src", "pqueue.rho"))) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-mutself-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+        { route: "collections", root: join(STD_PKG_ROOT, "..", "rho-libs", "collections"), packageName: "@rho-libs/collections" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -446,8 +465,12 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
   });
 
   it("publishes the E0218 mut-place refusal pointed at the immutable declaration", () => {
-    if (!stdAvailable() || !existsSync(join(builtinStdRoot()!, "pqueue.rho"))) return;
+    if (!existsSync(join(STD_PKG_ROOT, "..", "rho-libs", "collections", "src", "pqueue.rho"))) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-mutplace-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+        { route: "collections", root: join(STD_PKG_ROOT, "..", "rho-libs", "collections"), packageName: "@rho-libs/collections" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -482,6 +505,9 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
 describe("format specs in interpolation: the LSP surfaces", () => {
   it("hovers the expression inside a spec'd part like the same use outside the string", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-fmt-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -507,6 +533,9 @@ describe("format specs in interpolation: the LSP surfaces", () => {
 
   it("publishes the E0100 width-bound refusal pointed at the spec digits", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-fmtbad-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -538,6 +567,9 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
   it("hovers a ?-propagated binding with its Option type", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-try-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -569,6 +601,9 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
   it("publishes the forgotten-import hint pointed at the name, and the quickfix compiles clean", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-imp-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
@@ -629,6 +664,9 @@ describe("inlay hints over a resolved analysis", () => {
   it("hints an imported type's binding with the checker's own answer, and nothing beyond the file's text", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-hints2-"));
+      declareDependencies(dir, [
+        { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
+      ]);
     try {
       const mainPath = join(dir, "main.rho");
       const source = [

@@ -32,11 +32,12 @@ function proseOnly() {
 
 /**
  * The builtin `std` dependency every host registers: a README block that says
- * `import "std/json";` compiles exactly as it does under `rho run`, with the
- * repo's `std/` directory as the dependency root.
+ * `import "std/json";` compiles exactly as it does under `rho run`, with
+ * @play-rho/std's canonical source root (packages/std/src) as the dependency
+ * root.
  */
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../packages/std/src/", import.meta.url));
 
 /**
  * The README blocks are in-memory: the root file ("<root>") has no directory

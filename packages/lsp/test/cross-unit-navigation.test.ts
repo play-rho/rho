@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkProject } from "@play-rho/compiler";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareStdDependency, STD_UNITS_ROOT } from "./std-fixture.js";
 import {
   LspServer,
   type LspPosition,
@@ -289,6 +289,7 @@ describe("references and rename across a unit's importers", () => {
 describe("std units in references and rename", () => {
   function stdProject(): { dir: string; mainUri: string; main: string; otherUri: string } {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xstd-"));
+    declareStdDependency(dir);
     const main = [
       'import "std/text";',
       "",
@@ -320,9 +321,7 @@ describe("std units in references and rename", () => {
   // The std unit's declaration file: the directory unit splits its surface
   // over files, and toUpper lives in the unit's case file.
   const stdTextUri = (): string => {
-    const root = builtinStdRoot(true);
-    assert.ok(root !== null, "the toolchain ships std");
-    return pathToFileURL(join(root, "text", "case.rho")).href;
+    return pathToFileURL(join(STD_UNITS_ROOT, "text", "case.rho")).href;
   };
 
   it("references to a std fn from the main file reach the declaration and the project's other importers", () => {
@@ -468,6 +467,7 @@ describe("std units in references and rename", () => {
 describe("workspace symbols over dependency units", () => {
   it("finds a std fn in a unit no open file imports", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym-"));
+    declareStdDependency(dir);
     try {
       // No file imports std/json: json's pub surface is still findable.
       const main = ["fn main() -> i32 {", "  0", "}", ""].join("\n");
@@ -479,11 +479,9 @@ describe("workspace symbols over dependency units", () => {
       const arrLen = symbols.find((s) => s.name === "arrLen");
       assert.ok(arrLen !== undefined, JSON.stringify(symbols.map((s) => s.name)));
       assert.equal(arrLen.containerName, "json", "the unit stem is the container");
-      const root = builtinStdRoot(true);
-      assert.ok(root !== null);
-      assert.equal(arrLen.location.uri, pathToFileURL(join(root, "json", "mod.rho")).href);
+      assert.equal(arrLen.location.uri, pathToFileURL(join(STD_UNITS_ROOT, "json", "mod.rho")).href);
       // The range sits on the name in the unit's own file.
-      const source = readFileSync(join(root, "json", "mod.rho"), "utf8");
+      const source = readFileSync(join(STD_UNITS_ROOT, "json", "mod.rho"), "utf8");
       const offset = source.indexOf("pub fn arrLen") + "pub fn ".length;
       const before = source.slice(0, offset).split("\n");
       assert.deepEqual(arrLen.location.range.start, {
@@ -497,6 +495,7 @@ describe("workspace symbols over dependency units", () => {
 
   it("lists a loaded std unit's symbols once and keeps the project's match leading", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-xsym2-"));
+    declareStdDependency(dir);
     try {
       const main = [
         'import "std/text";',
@@ -516,7 +515,7 @@ describe("workspace symbols over dependency units", () => {
       }) as WorkspaceSymbolInfo[];
       assert.equal(symbols.length, 1, `listed once: ${JSON.stringify(symbols)}`);
       assert.equal(symbols[0]!.containerName, "text");
-      assert.equal(symbols[0]!.location.uri, pathToFileURL(join(builtinStdRoot(true)!, "text", "mod.rho")).href);
+      assert.equal(symbols[0]!.location.uri, pathToFileURL(join(STD_UNITS_ROOT, "text", "mod.rho")).href);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

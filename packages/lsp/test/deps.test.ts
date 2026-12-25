@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CodeAction, LspTextEdit, PublishDiagnosticsParams } from "../src/handlers.js";
 import { LspServer } from "../src/handlers.js";
+import { declareStdDependency } from "./std-fixture.js";
 import {
   encodeMessage,
   type JsonRpcMessage,
@@ -754,9 +755,10 @@ describe("missing-import suggestions through dependency roots", () => {
   });
 });
 
-describe("LSP builtin std dependency", () => {
-  it("resolves a std import with no false diagnostics, like the build does", () => {
+describe("the LSP's declared std dependency", () => {
+  it("resolves a declared std import with no false diagnostics, like the build does", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-"));
+    declareStdDependency(dir);
     try {
       const main = [
         'import "std/fmt";',

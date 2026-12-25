@@ -28,7 +28,7 @@ import { diskResolver } from "../tools/import-resolver.mjs";
 
 const ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages/compiler/dist/src");
-const STD_DIR = join(ROOT, "std");
+const STD_DIR = join(ROOT, "packages", "std", "src");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const SHOWCASE_DIR = join(ROOT, "showcase");
 

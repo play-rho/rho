@@ -52,14 +52,6 @@ Options (all optional):
   this configuration is a build error naming the pair.
 - `dts` — write the generated `.d.ts` beside each source (default `true`).
   Files are written only when their text changes.
-- `std` — the std dependency: `true` (the default) registers the builtin, so
-  `import "std/json";` works exactly as it does under `rho run` — the
-  npm-installed `@play-rho/std` above the project wins over the std
-  `@play-rho/cli` bundles, and an explicit `[dependencies] std = …` entry in
-  the manifest wins over both. `false` removes the builtin AND refuses
-  `import "std/…"` with an error naming the setting: std is a dependency,
-  not a root (there is no `stdRoot` to point at — the option was removed;
-  a vendored std is a path dependency in `rho.toml`).
 - `config` — the `rho.toml` every `.rho` compile in this build runs with: a
   path pins one manifest, `null` removes the manifest walk (every file
   compiles standalone), and the default is the walk up from each source —
@@ -123,11 +115,13 @@ point number), a `string` as a JS string over UTF-8,
 
 Multi-file projects work like the CLI's: `import "lib";` resolves against
 the importing file's directory, the modules are flattened and checked together,
-and every imported file joins the watch graph. First-class std imports work
-too — `import "std/json";` compiles exactly as it does under `rho run`, into
-the builtin `std` dependency (see `std` above) — and each imported module
-also gets its own `.d.ts`, compiled standalone with the same builtin (the
-project's wasm exports only the root's `pub fn`s).
+and every imported file joins the watch graph. Package imports work the same
+way — `import "std/json";` routes through the manifest's `[dependencies]`
+table (the standard library is the `@play-rho/std` npm package, declared
+there and installed with npm; an undeclared import refuses naming the
+declaration and install steps) — and each imported module also gets its own
+`.d.ts`, compiled standalone with the same project context (the project's
+wasm exports only the root's `pub fn`s).
 
 ## Threads: the `workers` option
 

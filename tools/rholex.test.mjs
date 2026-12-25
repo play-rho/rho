@@ -41,12 +41,15 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { performance } from "node:perf_hooks";
 import {
   compileProject,
   formatResult,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+
+ensureStdInstall(["std"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");

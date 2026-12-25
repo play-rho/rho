@@ -13,7 +13,7 @@
  * mapping `[profiles.<mode>]` over `[build]`, the explicit `debug` option
  * applied — plus the `[dependencies]` scope graph and the `[web]` glue
  * configuration; without one the file compiles as a single-file program
- * with the builtin `std` dependency (or the `std: false` refusal). Files
+ * with no dependencies at all. Files
  * the rho import statement pulls in join webpack's watch graph through
  * `this.addDependency` — a change to an imported unit rebuilds the module.
  *
@@ -53,7 +53,7 @@ import {
   embedGlueModule,
   lineStartsOf,
   manifestTextOf,
-  refusingStdResolver,
+  resolverWithStdCure,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
   rhoFirstDiagnosticLocation,
@@ -70,7 +70,7 @@ import { ProfileError } from "@play-rho/cli/profiles";
 import type { LoaderContext } from "webpack";
 
 /** The option keys the loader accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "std", "features", "dts", "strict"];
+const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "features", "dts", "strict"];
 
 /** A webpack error location: 1-based lines, 0-based columns, both ends spelled. */
 export interface RhoErrorLoc {
@@ -106,8 +106,6 @@ function standaloneOptions(loaderOptions: RhoLoaderOptions) {
     host: "webpack",
     mode: loaderOptions.modeDecision.mode,
     ...(loaderOptions.config !== undefined ? { config: loaderOptions.config } : {}),
-    ...(loaderOptions.std !== undefined ? { std: loaderOptions.std } : {}),
-    stdSetting: "rhoWebpackPlugin({ std: false })",
     ...(loaderOptions.features !== undefined ? { features: loaderOptions.features } : {}),
     ...(loaderOptions.define !== undefined ? { define: loaderOptions.define } : {}),
     generator: "@play-rho/webpack-plugin",
@@ -151,8 +149,6 @@ export interface RhoLoaderOptions {
   rawModeName?: string;
   /** The explicit debug option (the plugin's spelling), when spelled. */
   debug?: boolean | "full";
-  /** The std option (default true; false refuses std imports naming the setting). */
-  std?: boolean;
   /** The wasm feature tiers the build declares (the integration's own gate). */
   features?: string[];
   /**
@@ -188,7 +184,6 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   let projectOptions;
   let web;
   let debugCarry: boolean;
-  let stdRefusal: string | undefined;
   let manifestPath: string | null = null;
   try {
     const context = rhoHostContextForFile(file, {
@@ -197,8 +192,6 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
       ...(options.rawModeName !== undefined ? { rawModeName: options.rawModeName } : {}),
       ...(options.config !== undefined ? { config: options.config } : {}),
       ...(options.debug !== undefined ? { debug: options.debug } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoWebpackPlugin({ std: false })",
       ...(options.features !== undefined ? { features: options.features } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
       ...(options.strict === true ? { strict: true } : {}),
@@ -215,7 +208,6 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     projectOptions = context.projectOptions;
     web = context.web;
     debugCarry = context.debugCarry;
-    stdRefusal = context.stdRefusal;
     manifestPath = context.manifestPath;
   } catch (err) {
     // A bad rho.toml above the file (or a pinned one that cannot load), or
@@ -230,7 +222,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
 
   // The shared compile cache: a warm session answers this resource from
   // `.rho-cache/` (the identity inputs — source, manifest, mode, resolved
-  // build, std setting — unchanged, every recorded input re-hashed), a
+  // build — unchanged, every recorded input re-hashed), a
   // miss compiles and records.
   let failure: { diagnostics: Diagnostic[]; modules: ProjectModuleInfo[] } | undefined;
   // The source map (the item's DevTools layer): every compile carries one
@@ -254,7 +246,6 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     manifestText: manifestTextOf(manifestPath),
     mode: options.modeDecision.mode,
     build: buildOptions,
-    stdDisabled: options.std === false || stdRefusal !== undefined,
     compile: () => {
       const watched: string[] = [];
       const disk = rhoDiskResolver();
@@ -284,19 +275,16 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
           }
           return cache;
         })(),
-        // std: false refuses a std import naming the setting, before the
-        // compiler can report a bare unresolved import — the host's own
-        // option spelling, or the manifest's `[dependencies] std = false`
-        // key when the manifest removed std.
-        resolve:
-          options.std === false || stdRefusal !== undefined
-            ? refusingStdResolver(stdRefusal ?? "rhoWebpackPlugin({ std: false })", disk)
-            : disk,
+        // An undeclared std import names the declaration and install
+        // steps, before the compiler can report a bare unresolved import;
+        // a declared std route resolves under its dependency root like any
+        // other.
+        resolve: resolverWithStdCure(projectOptions?.scopes, disk),
         onPath(importingFile, imported) {
           const target = path.resolve(path.dirname(importingFile), imported);
-          // A builtin-std import names a path that does not sit beside the
-          // importer (the dependency routing answers it); only a file that
-          // exists joins the watch graph.
+          // A dependency-routed import names a path that does not sit
+          // beside the importer; only a file that exists joins the watch
+          // graph.
           if (existsSync(target)) watched.push(target);
         },
         ...projectOptions,

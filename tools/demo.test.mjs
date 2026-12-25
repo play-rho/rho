@@ -38,6 +38,7 @@ import {
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
+import { ensureStdInstall } from "./std-install.mjs";
 
 const demoDir = fileURLToPath(new URL("../demo/", import.meta.url));
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
@@ -170,6 +171,7 @@ async function runProject(entryPath) {
 }
 
 function runCli(args) {
+  ensureStdInstall();
   return spawnSync("node", [cliPath, ...args], { encoding: "utf8" });
 }
 

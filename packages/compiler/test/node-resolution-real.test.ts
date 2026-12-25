@@ -1,20 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installedStdRoot, nodeModulesPackageRoot } from "../src/node/resolution.js";
+import { nodeModulesPackageRoot } from "../src/node/resolution.js";
 
 /**
- * The `real` legs of the node_modules walks that no suite walked:
- * `installedStdRoot(dir, true)` resolves the std root through the filesystem
- * (realpathSync) — the spelling hosts whose prefix matching needs the
- * resolved path consume — while the default answers with the walked spelling.
- * Over a SYMLINKED units directory the two answers differ, and that
- * difference is the law; over a real directory both spell the same location
- * (each through its own route). The walk itself refuses to answer for a
- * subtree that merely SITS beside an install: only a node_modules at or
- * above the starting directory counts.
+ * The node_modules walk's boundary laws over a real disk. The walk answers
+ * with the walked spelling — the path as the input spelled it, link
+ * segments included; a host that needs the filesystem-resolved spelling
+ * runs its own realpathSync over the answer (the CLI's scope shaping does).
+ * The walk itself refuses to answer for a subtree that merely SITS beside
+ * an install: only a node_modules at or above the starting directory
+ * counts.
  */
 
 async function inScratch(body: (dir: string) => Promise<void> | void): Promise<void> {
@@ -33,51 +31,6 @@ function put(dir: string, relPath: string, text: string): string {
   return full;
 }
 
-describe("installedStdRoot: the real=true spelling law", () => {
-  it("over a symlinked units dir, real=true answers with the target, real=false with the link", () =>
-    inScratch(async (dir) => {
-      // The units directory lives OUTSIDE the app's node_modules; the
-      // install is a symlink to it (the layout a linked workspace leaves).
-      const target = join(dir, "real-std");
-      mkdirSync(target, { recursive: true });
-      writeFileSync(join(target, "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
-      const app = join(dir, "app");
-      mkdirSync(join(app, "node_modules", "@play-rho"), { recursive: true });
-      symlinkSync(target, join(app, "node_modules", "@play-rho", "std"), "dir");
-
-      const walked = installedStdRoot(app);
-      assert.ok(walked !== null, "the symlinked install answers");
-      assert.equal(walked, `${app.split("\\").join("/")}/node_modules/@play-rho/std`);
-      assert.ok(walked.includes("app/node_modules"), "the default spelling names the link");
-
-      const real = installedStdRoot(app, true);
-      assert.ok(real !== null, "the real spelling answers too");
-      assert.equal(
-        real,
-        realpathSync(target).split("\\").join("/"),
-        "real=true names the symlink's target, fully resolved",
-      );
-      assert.ok(!real.includes("node_modules"), "the resolved spelling never names the link");
-    }));
-
-  it("over a real directory both spellings name the same resolved path", () =>
-    inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
-      const walked = installedStdRoot(dir);
-      const real = installedStdRoot(dir, true);
-      assert.ok(walked !== null && real !== null);
-      // Each spelling is its own route to the one directory: the walked
-      // spelling is the input path, the real spelling is realpathSync of it
-      // (which on some hosts prefixes the input's own symlinked parents).
-      assert.equal(real, realpathSync(walked).split("\\").join("/"));
-    }));
-
-  it("real=true is null when the package is not installed", () =>
-    inScratch(async (dir) => {
-      assert.equal(installedStdRoot(dir, true), null);
-    }));
-});
-
 describe("nodeModulesPackageRoot: the walk's boundary", () => {
   it("walks UP through directories without their own node_modules", () =>
     inScratch(async (dir) => {
@@ -91,6 +44,26 @@ describe("nodeModulesPackageRoot: the walk's boundary", () => {
       );
     }));
 
+  it("answers a symlinked package with the link's own spelling", () =>
+    inScratch(async (dir) => {
+      // The package directory lives OUTSIDE the app's node_modules; the
+      // install is a symlink to it (the layout a linked workspace leaves).
+      const target = join(dir, "real-std");
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
+      const app = join(dir, "app");
+      const pkgDir = join(app, "node_modules", "@play-rho", "std");
+      mkdirSync(join(pkgDir, ".."), { recursive: true });
+      // The install IS the link: the package directory answers through the
+      // symlink, and the walk reports the link's own spelling.
+      symlinkSync(target, pkgDir, "dir");
+
+      const walked = nodeModulesPackageRoot(app, "@play-rho/std");
+      assert.ok(walked !== null, "the symlinked install answers");
+      assert.equal(walked, `${app.split("\\").join("/")}/node_modules/@play-rho/std`);
+      assert.ok(walked.includes("app/node_modules"), "the answer names the link");
+    }));
+
   it("a subtree beside the install does not answer for it", () =>
     inScratch(async (dir) => {
       // The install lives under ns1; ns2 is a SIBLING subtree — walking up
@@ -99,7 +72,6 @@ describe("nodeModulesPackageRoot: the walk's boundary", () => {
       const ns2 = join(dir, "ns2", "leaf");
       mkdirSync(ns2, { recursive: true });
       assert.equal(nodeModulesPackageRoot(ns2, "@play-rho/std"), null);
-      assert.equal(installedStdRoot(ns2), null);
       // From inside ns1 the same walk answers.
       const inside = join(dir, "ns1", "app");
       mkdirSync(inside, { recursive: true });

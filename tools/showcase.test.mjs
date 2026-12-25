@@ -32,7 +32,7 @@ import { diskResolver } from "./import-resolver.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const mpDir = join(root, "showcase", "mathpaper");
 const testsDir = join(mpDir, "tests");
-const stdDir = join(root, "std");
+const stdDir = join(root, "packages", "std", "src");
 
 /**
  * Compile + run one showcase driver through the real pipeline. The

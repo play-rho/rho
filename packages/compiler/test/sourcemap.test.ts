@@ -23,7 +23,7 @@ import { diskModuleResolver } from "./disk-module-resolver.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
 
 const resolveStd = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/"));
 

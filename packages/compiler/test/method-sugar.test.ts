@@ -55,7 +55,7 @@ function unitComposite(root: string, unit: string): string {
   return readFileSync(join(root, `${unit}.rho`), "utf8");
 }
 
-const STD_SRC = join(REPO_ROOT, "std");
+const STD_SRC = join(REPO_ROOT, "packages", "std", "src");
 const STD_TEXT = unitComposite(STD_SRC, "text");
 const STD_ITER = unitComposite(STD_SRC, "iter");
 

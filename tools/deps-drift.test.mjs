@@ -48,7 +48,11 @@ function cliRead(text) {
         ok: true,
         deps: manifest.dependencies.map((d) => [
           d.name,
-          d.kind === "npm" ? { npm: d.range } : d.path,
+          d.kind === "npm"
+            ? d.spelling === "package"
+              ? { package: d.packageName, version: d.range }
+              : { npm: d.range }
+            : d.path,
         ]),
       };
     } catch (err) {
@@ -138,7 +142,6 @@ const BAILS = [
   ["a non-string value", `${HEADER}[dependencies]\ngeom = 3\n`],
   ["a boolean value", `${HEADER}[dependencies]\ngeom = true\n`],
   ["a table value (dotted sub-table)", `${HEADER}[dependencies.geom]\npath = "vendor/geom"\n`],
-  ["a multi-key inline table", `${HEADER}[dependencies]\ngeom = { npm = "1.0", path = "x" }\n`],
   ["a non-string value in an inline table", `${HEADER}[dependencies]\ngeom = { npm = 3 }\n`],
   ["an empty inline table", `${HEADER}[dependencies]\ngeom = {}\n`],
   ["text after a header", `${HEADER}[dependencies] junk\ngeom = "vendor/geom"\n`],
@@ -216,33 +219,22 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
     assert.deepEqual(lspPairs(text), []);
   });
 
-  // The route/package grammar ([dependencies] entries spelled
-  // `key = { package = "...", version = "..." }` or `key = { version = "..." }`)
-  // belongs to the shared authoring reader the CLI loads; the line scanner
-  // predates it and keeps its conservatism: a table it cannot fully scan
-  // blinds it, a single-key table it scans but drops as junk. The build
-  // stays the authority that resolves the new spellings, and the scanner's
-  // replacement (the shared reader itself) lands with the host cutover.
+  // The grammar's gray edge, pinned as the decision it is: a one-key
+  // `{ version = "..." }` table is the shared grammar's REFUSAL (a range
+  // needs the npm spelling or a package name), and the scanner — which
+  // must never accept what the CLI rejects — scans the pair but drops the
+  // entry as junk: nothing resolves, nothing is guessed.
   for (const [name, text, dep] of [
     [
       "a single-key route table: the CLI resolves it, the scanner drops the entry",
       `${HEADER}[dependencies]\nwords = { version = "^4.0.0" }\n`,
       "words",
     ],
-    [
-      "a route and its package: the CLI resolves it, the scanner bails on the two-pair table",
-      `${HEADER}[dependencies]\nstd = { package = "@alice/rho-std", version = "^1.0.0" }\n`,
-      null,
-    ],
   ]) {
     it(`the route/package grammar: ${name}`, () => {
       const cli = cliRead(text);
       assert.equal(cli.ok, true, `CLI rejected a fixture meant to parse: ${cli.error ?? ""}`);
       const lsp = lspPairs(text);
-      if (dep === null) {
-        assert.equal(lsp, null, "the scanner should bail on the two-pair table");
-        return;
-      }
       assert.ok(lsp !== null, "the scanner should keep scanning a one-pair table");
       assert.ok(
         lsp.some(([key, value]) => key === dep && value !== null && typeof value === "object" && "junk" in value),
@@ -250,6 +242,19 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
       );
     });
   }
+
+  it("a multi-key inline table: the CLI refuses it and the scanner drops the entry as junk", () => {
+    const text = `${HEADER}[dependencies]\ngeom = { npm = "1.0", path = "x" }\n`;
+    const cli = cliRead(text);
+    assert.equal(cli.ok, false, "the CLI refuses a table mixing the spellings");
+    assert.match(cli.error ?? "", /accepts only the 'npm' key/);
+    const lsp = lspPairs(text);
+    assert.ok(lsp !== null, "the scanner keeps scanning the table");
+    assert.ok(
+      lsp.some(([key, value]) => key === "geom" && typeof value === "object" && "junk" in value),
+      "the scanner drops the refused entry as junk, never as a resolution",
+    );
+  });
 
   it("the walks agree on a transitive project: same scopes, same dependency names", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-drift-walk-"));

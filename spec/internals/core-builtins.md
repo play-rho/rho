@@ -199,9 +199,9 @@ One method at a time, with the std suite green on both sides:
 
 - **Self-sufficiency** — the module uses only the language's own
   vocabulary: no snake_case primitive, no import, no manifest entry. A
-  project whose manifest says `std = false` compiles and runs arrays, maps
+  project whose dependency table is empty compiles and runs arrays, maps
   and sets exactly because of this (the CLI's
-  `packages/cli/test/std-false.test.mjs` pins the acceptance leg).
+  `packages/cli/test/std-declared.test.mjs` pins the acceptance leg).
 - **Byte invisibility** — until the flip, the module changes no emitted
   byte. The append-last composite position, the all-generic surface and
   the tree-shake are what keep the pins untouched; the drift pin keeps the

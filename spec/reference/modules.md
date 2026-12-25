@@ -387,19 +387,16 @@ but npm's tree still points strictly down, so the dependency graph stays acyclic
 `rho package` ships the used npm sources at their `node_modules/...` project-relative
 paths like any other dependency: the archive unpacks into a project that rebuilds.
 
-The toolchain's standard library is a builtin dependency of the same shape. Every host
-(the CLI, the language server, the browser hosts) registers the std directory it ships
-under the dependency name `std`, so `import "std/json";` — or the `.rho` spelling —
-resolves there with no manifest entry at all; the compiler has no std-specific code,
-only the host's registration. The registration follows one resolution order, top to
-bottom: an explicit `[dependencies] std = ...` entry wins (a vendored directory the
-project declared); then the npm-installed `@play-rho/std` — the nearest
-`node_modules/@play-rho/std/std` walking up from the project, the units directory the
-package ships — so `npm install @play-rho/std@<version>` pins the project's std even
-when the toolchain bundles another; and last the bundled std itself, the default. The
-std units' own imports stay relative (`std/json.rho` imports its siblings by bare
-name) — the units are siblings of one toolchain version, while a relative import in
-your own files always means your project.
+The standard library is an ordinary package of the same shape. A project that
+imports `std/json` — or spells the `.rho` — declares the route in rho.toml
+(`std = { package = "@play-rho/std", version = "^0.1.0" }`, the npm spelling
+whose install pins the version, or a vendored path entry) and installs it
+with npm; no host injects anything, and the compiler has no std-specific
+code — routing is the same first-segment law as any dependency. An undeclared
+std import refuses naming both steps: the rho.toml entry and the install.
+Inside the package the units' own imports stay relative (`std/json` imports
+its siblings by bare name) — the units are siblings of one package version,
+while a relative import in your own files always means your project.
 
 One import spelling sits above the whole table: `import "core/raw";` names the
 compiler's reserved intrinsic module, answered inside the compiler itself — no

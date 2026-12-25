@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as api from "@play-rho/compiler";
 import {
@@ -166,19 +167,27 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   // std units: a bound group's unit runs through the page's own execute
   // path, an unbound group's unit refuses at instantiate naming the group —
   // exactly the failure the badge warns about before the click.
-  const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
+  const stdDir = fileURLToPath(new URL("../../../../packages/std/src/", import.meta.url));
+  // The probe compiles outside the std package's own tree: a file under the
+  // package's directory would meet the scope-root ambiguity guard (the
+  // importing file's directory and the dependency root share a tree), and
+  // the resolver answers a route only when the two stand apart.
+  const probeDir = mkdtempSync(join(tmpdir(), "rho-pg-probe-"));
   const stdScopes = [
     {
-      dir: dirname(stdDir),
-      dependencies: [{ name: "std", root: stdDir, builtin: true }],
+      dir: probeDir,
+      dependencies: [{ name: "std", root: stdDir }],
     },
   ];
   const stdProjectWasm = (source: string): Uint8Array => {
     const project = api.compileProject(source, {
-      path: join(dirname(stdDir), "pg-binding-probe.rho"),
+      path: join(probeDir, "pg-binding-probe.rho"),
       resolve: (p, importingFile) => {
+        // A rooted candidate (the dependency roots' spellings) reads as
+        // itself; a relative one resolves against the importing file.
+        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
         try {
-          return readFileSync(join(dirname(importingFile), p), "utf8");
+          return readFileSync(target, "utf8");
         } catch {
           return null;
         }

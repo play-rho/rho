@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareStdDependency } from "./std-fixture.js";
 import {
   LspServer,
   type CompletionItem,
@@ -199,8 +199,8 @@ describe("builtin enum qualifier completions", () => {
 
 describe("import path completions", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-impcomp-"));
+  declareStdDependency(dir);
   const helper = "/// Doubles the input.\npub fn double(n: i32) -> i32 { return n * 2; }\n";
-  writeFileSync(join(dir, "rho.toml"), `[dependencies]\n`);
   writeFileSync(join(dir, "helper.rho"), helper);
   const h = createHarness();
   const uri = pathToFileURL(join(dir, "main.rho")).href;
@@ -228,11 +228,7 @@ describe("import path completions", () => {
     assert.deepEqual(items.map((i) => i.label), ["std/"]);
   });
 
-  it("inside the std namespace the units complete with a signature detail", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
+  it("inside a declared dependency's namespace the units complete with a signature detail", () => {
     const text = 'import "std/text";\n\nfn main() -> i32 { 0 }\n';
     open(text);
     // The caret after `std/` (prefix `text`): the text unit matches.

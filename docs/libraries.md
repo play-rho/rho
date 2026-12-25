@@ -63,24 +63,32 @@ pub fn greet(name: string) -> string {
 ```
 
 The suite beside it holds the surface to its values, the way every rho
-program's tests do:
+program's tests do. The scaffold declares no dependency, so its checks are
+plain code; once a project declares the standard library
+(`std = { package = "@play-rho/std", version = "^0.1.0" }` in
+`[dependencies]`, installed with `npm install @play-rho/std`), the std/test
+suite is the shape. As scaffolded, the checks are plain code:
 
 ```rho
 // title: sample — the scaffold's test suite
 
 import "sample";
-import "std/test";
 
-// The suite records every check, and main returns its exit code — 0 only
-// when every check passed. Expectations live in code, never in comments.
+// The suite's verdict is its run's exit code — 0 only when every
+// check passed, 1 with the failures printed when one did not.
+// Expectations live in code, never in comments. This scaffold declares
+// no dependency, so the checks are plain code; the std/test suite is
+// the shape once the project declares the standard library.
 fn main() -> i32 {
-  let mut s = test.suite();
-  s.eqI32("twice", 42, sample.twice(21));
-  s.eqStr("greet", "hello, world!", sample.greet("world"));
-  if s.failed() {
-    println(s.report());
+  if sample.twice(21) != 42 {
+    println("twice: want 42");
+    return 1;
   }
-  s.exitCode()
+  if sample.greet("world") != "hello, world!" {
+    println("greet: want the greeting");
+    return 1;
+  }
+  0
 }
 ```
 
@@ -134,8 +142,9 @@ npm publish dist/sample-<version>.tgz
 
 The generated `dist/package.json` is the package npm publishes: name and
 version from the manifest, `type: "module"`, the `exports`/`types` pair
-aimed at the glue and its declarations, `files` listing the artifact set,
-and the `rho` marker naming the wasm. npm ships the tarball; the registry
+aimed at the glue and its declarations, and `files` listing the artifact
+set — no toolchain marker (the shape is what the entry is; the wasm's own
+`rho_abi` section is the ABI record). npm ships the tarball; the registry
 never sees the sources — a consumer needs nothing but the artifact set.
 
 ## Using a library from rho

@@ -21,10 +21,11 @@ the charter's pillar and the compiler suite keeps it green. Everything else
 in the `@play-rho` scope sits downstream of the compiler; the `@rho-libs`
 packages are rho source libraries with no JavaScript dependency graph at
 all. The std is a dependency like any other — there is no `stdRoot` option
-anywhere in the toolchain: a program's `import "std/<unit>"` resolves
-through the builtin std dependency a host registers (the CLI embeds the
-units, the npm-installed `@play-rho/std` wins when a project installs it),
-and a manifest's `[dependencies]` table overrides it with a vendored path.
+anywhere in the toolchain, and no host injects anything: a program's
+`import "std/<unit>"` resolves through the route its rho.toml declares
+(`std = { package = "@play-rho/std", version = "^0.1.0" }`, installed with
+`npm install @play-rho/std`) or a vendored path entry the table spells
+instead. An undeclared std import refuses naming both steps.
 
 ## The @play-rho packages
 

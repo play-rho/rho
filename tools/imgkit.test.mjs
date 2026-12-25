@@ -41,7 +41,6 @@ import { diskResolver } from "./import-resolver.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ikDir = join(root, "showcase", "imgkit");
 const testsDir = join(ikDir, "tests");
-const stdDir = join(root, "std");
 
 /**
  * Compile + run one showcase driver through the real pipeline. The scope

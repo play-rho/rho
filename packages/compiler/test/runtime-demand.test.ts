@@ -319,7 +319,7 @@ describe("emit: demanded runtime helpers materialize", () => {
 });
 
 /** The toolchain's real std tree, served through the module law's whole-tree answer. */
-const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
 const resolveStd = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/"));
 const STD_SCOPES = [
   { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },

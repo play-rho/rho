@@ -8,9 +8,8 @@
  *
  * 1. `npm pack` the artifact set, `npm install` the tarball into an empty
  *    consumer prefix; the installed package.json is the complete standalone
- *    document (the rho marker naming the wasm and the shape, no runtime
- *    dependency) and the glue carries its machinery (no bare-specifier
- *    import anywhere in it).
+ *    document (no toolchain marker, no runtime dependency) and the glue
+ *    carries its machinery (no bare-specifier import anywhere in it).
  * 2. `tsc --strict` accepts a bare-specifier import with direct named calls
  *    — every named export types off the module interface — and refuses a
  *    mis-typed call.
@@ -216,7 +215,9 @@ describe("the standalone library package: the isolated consumer gate", () => {
     assert.equal(manifest.license, "MIT");
     assert.ok(typeof manifest.engines?.node === "string" && manifest.engines.node.length > 0);
     assert.equal(manifest.dependencies, undefined, "no undeclared runtime import rides the manifest");
-    assert.deepEqual(manifest.rho, { abi: "1.9", module: "./geomlib.wasm", shape: "standalone" });
+    // The package document carries no toolchain marker: the shape is what
+    // the entry is, and the wasm's own rho_abi section is the ABI record.
+    assert.equal(manifest.rho, undefined, "no toolchain marker rides the manifest");
     // And the glue itself imports nothing: the machinery is frozen in.
     const js = readFileSync(join(installed, "geomlib.js"), "utf8");
     assert.ok(!js.includes("@play-rho/runtime"), "no bare-specifier runtime import in the shipped glue");

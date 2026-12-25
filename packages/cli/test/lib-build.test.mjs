@@ -154,17 +154,14 @@ describe("rho build --lib", () => {
         (manifest.dependencies?.["@play-rho/runtime"] ?? "").startsWith("^"),
         "the shared shape declares the runtime dependency",
       );
-      // The tooling marker: the module the package ships, the ABI pair it
-      // was built against (the build-time gate reads it — a bundler build
-      // refuses a package whose pair leaves its runtime's), the core
-      // version pair the section records, and the shared flavor's marker.
+      // No toolchain marker: the ABI pair the build answered lives in the
+      // wasm's own rho_abi section (the record a bundler build's gate
+      // reads), the core pair beside it, and the flavor is the loaders'
+      // shape.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
-      assert.deepEqual(manifest.rho, {
-        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
-        module: "./geomlib.wasm",
-        core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
-        shared: true,
-      });
+      const abi = readRhoAbi(wasm);
+      assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+      assert.equal(manifest.rho, undefined, "the generated package document carries no marker");
       // The auto-core leg rides the loader: the import carries createCore,
       // and the load body acquires a default core when the call omits one.
       const loader = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
@@ -1131,14 +1128,11 @@ describe("rho build --lib: the standalone default shape", () => {
       assert.ok(manifest.engines.node.length > 0, "the engines floor is spelled");
       assert.equal(manifest.sideEffects, false);
       assert.equal(manifest.license, "MIT", "the [package] license, not an invented grant");
-      // No runtime dependency: the glue carries its machinery. And the
-      // tooling marker names the wasm and the standalone shape.
+      // No runtime dependency: the glue carries its machinery. And no
+      // toolchain marker — the standalone shape is what the shipped entry
+      // IS (the wasm's rho_abi section is the ABI record).
       assert.equal(manifest.dependencies, undefined, "no undeclared runtime import rides the manifest");
-      assert.deepEqual(manifest.rho, {
-        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
-        module: "./geomlib.wasm",
-        shape: "standalone",
-      });
+      assert.equal(manifest.rho, undefined, "the generated package document carries no marker");
     });
   });
 

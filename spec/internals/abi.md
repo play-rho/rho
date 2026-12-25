@@ -339,15 +339,13 @@ consumes glue, shim, or raw `WebAssembly.instantiate` — all three are the same
 contract.
 
 A vite app takes the packaged form of the same story: `@play-rho/vite-plugin`
-compiles
-each `.rho` import with the std dependency registered — `std: true` (the
-default) resolves `import "std/json";` through the same order every host
-uses (the npm-installed `@play-rho/std` above the project, then the std
-`@play-rho/cli` bundles), an explicit `[dependencies] std = …` entry
-overrides it, and `std: false` compiles without std; the removed `stdRoot`
-spelling is refused by name with its cure (std is a dependency, not a
-root). The dev server compiles through the same code path as the
-build — pinned in the plugin's suite, default and both options, dev included.
+compiles each `.rho` import against the dependencies the project's rho.toml
+declares, the same table every host reads — `import "std/json";` resolves
+through the declared std dependency (the installed `@play-rho/std`
+package), and an import naming an undeclared dependency refuses at compile
+time with the declaration-and-install cure. The dev server compiles through
+the same code path as the build — pinned in the plugin's suite, declared
+and undeclared both, dev included.
 
 ### The native recipe
 

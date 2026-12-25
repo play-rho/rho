@@ -9,6 +9,9 @@
  *
  * The TypeScript side is covered by tools/libpack.test.mjs (the packages'
  * own .d.ts under `tsc --strict`); this file proves the bundler story.
+ * The packages carry no toolchain marker: every route here resolves the
+ * bare specifier through the package's ordinary `exports` — the shipped
+ * entry is what dev and the build both serve.
  *
  * The shape law, per flavor: a STANDALONE package is served as the module
  * object its shipped entry answers — the object at the default export, one
@@ -28,8 +31,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin } from "../dist/index.js";
-import { checkAbiWithinRuntime, rhoAbiPairOf } from "@play-rho/cli/embed";
-import { RHO_ABI_MAJOR, RHO_ABI_MINOR } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -221,6 +222,11 @@ describe("@play-rho/vite-plugin: installed rho packages", () => {
       await build({
         root: app,
         logLevel: "silent",
+        // The relative base: the packages' sibling-wasm URLs must resolve
+        // against the chunk that carries them (the shipped loaders read
+        // `new URL('./<name>.wasm', import.meta.url)`), so the built output
+        // runs from disk exactly as it serves from a web root.
+        base: "./",
         plugins: [rhoPlugin()],
         build: {
           outDir,
@@ -271,146 +277,11 @@ describe("@play-rho/vite-plugin: installed rho packages", () => {
 });
 
 
-describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
-  let gateDir;
-  let gateApp;
-
-  before(async () => {
-    gateDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abigate-"));
-    const geomTgz = makeLib(gateDir, "geomlib", GEOMLIB);
-    // The gate legs build and expect the refusal at the plugin's load — the
-    // app never runs, so a minimal entry suffices.
-    gateApp = makeApp(
-      gateDir,
-      [geomTgz],
-      ['import loadGeomlib from "../node_modules/geomlib/geomlib.wasm";', "const geom = await loadGeomlib();", ""].join(
-        "\n",
-      ),
-    );
-  });
-
-  after(() => {
-    if (gateDir) rmSync(gateDir, { recursive: true, force: true });
-  });
-
-  it("the pair check refuses a foreign major and a newer minor, naming both pairs and the fix", () => {
-    // The marker spellings the field may carry: the lib build's string, the
-    // object shape, and an old marker's bare number (read as N.0 — and the
-    // gate then refuses it, because the pre-grammar counter's majors are
-    // not this grammar's).
-    assert.deepEqual(rhoAbiPairOf("1.0"), { major: 1, minor: 0 });
-    assert.deepEqual(rhoAbiPairOf({ major: 1, minor: 2 }), { major: 1, minor: 2 });
-    assert.deepEqual(rhoAbiPairOf(9), { major: 9, minor: 0 });
-    assert.equal(rhoAbiPairOf("1"), undefined);
-    assert.equal(rhoAbiPairOf("one.dot"), undefined);
-    // A different major refuses either way.
-    assert.throws(
-      () => checkAbiWithinRuntime({ major: 2, minor: 0 }, { major: 1, minor: 9 }, "the package module"),
-      (err) => {
-        const message = err instanceof Error ? err.message : String(err);
-        assert.match(message, /built for rho ABI 2\.0/);
-        assert.match(message, /@play-rho\/runtime provides ABI 1\.9/);
-        assert.match(message, /Rebuild the package/);
-        return true;
-      },
-    );
-    // A newer minor refuses; an older or equal minor loads (the check is
-    // stricter than the reader's law, and the reader never refuses a minor).
-    assert.throws(
-      () => checkAbiWithinRuntime({ major: 1, minor: 1 }, { major: 1, minor: 0 }, "the package module"),
-      (err) => {
-        const message = err instanceof Error ? err.message : String(err);
-        assert.match(message, /built for rho ABI 1\.1/);
-        assert.match(message, /ABI minor is newer/);
-        assert.match(message, /1\.0/);
-        assert.match(message, /update @play-rho\/runtime to at least 1\.1/);
-        return true;
-      },
-    );
-    checkAbiWithinRuntime({ major: 1, minor: 0 }, { major: 1, minor: 0 }, "the package module");
-    checkAbiWithinRuntime({ major: 1, minor: 0 }, { major: 1, minor: 4 }, "the package module");
-  });
-
-  it("an installed package whose marker minor is newer than the runtime's fails the vite build naming both pairs", async () => {
-    const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-    // The lib build's own marker spells the toolchain's pair (the same
-    // constants the compiler emits, imported here so the fixture cannot
-    // drift from the build).
-    const own = `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`;
-    assert.equal(pkg.rho.abi, own, `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
-    const saved = pkg.rho.abi;
-    pkg.rho.abi = `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR + 1}`;
-    const newer = pkg.rho.abi;
-    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
-    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abinewer-"));
-    try {
-      await assert.rejects(
-        build({
-          root: gateApp,
-          logLevel: "silent",
-          plugins: [rhoPlugin()],
-          build: {
-            outDir,
-            emptyOutDir: true,
-            target: "es2022",
-            rollupOptions: { input: join(gateApp, "src", "index.ts") },
-          },
-        }),
-        (error) => {
-          const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, new RegExp(`built for rho ABI ${newer.replace(/\./g, "\\.")}`), `both numbers named:\n${message}`);
-          assert.match(message, new RegExp(`provides ABI ${own.replace(/\./g, "\\.")}`));
-          assert.match(message, /Rebuild the package/);
-          return true;
-        },
-      );
-    } finally {
-      writeFileSync(pkgPath, JSON.stringify({ ...pkg, rho: { ...pkg.rho, abi: saved } }, null, 2));
-      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
-    }
-  });
-
-  it("an installed package of another ABI major fails the vite build naming both pairs", async () => {
-    const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-    const saved = pkg.rho.abi;
-    pkg.rho.abi = "0.9";
-    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
-    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abimajor-"));
-    try {
-      await assert.rejects(
-        build({
-          root: gateApp,
-          logLevel: "silent",
-          plugins: [rhoPlugin()],
-          build: {
-            outDir,
-            emptyOutDir: true,
-            target: "es2022",
-            rollupOptions: { input: join(gateApp, "src", "index.ts") },
-          },
-        }),
-        (error) => {
-          const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 0\.9/, `both numbers named:\n${message}`);
-          assert.match(message, new RegExp(`provides ABI ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`));
-          assert.match(message, /major differs/);
-          return true;
-        },
-      );
-    } finally {
-      writeFileSync(pkgPath, JSON.stringify({ ...pkg, rho: { ...pkg.rho, abi: saved } }, null, 2));
-      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
-    }
-  });
-});
-
 /**
  * The served-shape law, both flavors on every route a bare import
  * actually answers. The pin installs one app carrying a standalone
  * package (`plainlib`, the lib build's default) and a shared one
- * (`sharedlib`, the `--shared` marker) side by side (plus the runtime the
+ * (`sharedlib`, the `--shared` flavor) side by side (plus the runtime the
  * shared skeleton declares), and drives the same shapes table through
  * three routes:
  *
@@ -420,12 +291,11 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
  *    (The client environment rides the same shipped entries through the
  *    dependency optimizer — pinned by the rewritten import URL — and the
  *    shipped entries' own surface is pinned by the CLI's suite and by the
- *    plain-Node leg below.)
- * 2. A `vite build` — the plugin's own package route: the served module
- *    must answer, per flavor, exactly what dev answered.
- * 3. The plugin's dev glue over the package wasm files — the route where
- *    the plugin's served TEXT is inspectable in dev — carrying the
- *    per-flavor headers and the per-flavor exports the suite pins.
+ *    plain-Node leg below.) The plugin never serves a virtual package
+ *    module: there is no marker and no redirect, so every route resolves
+ *    through the ordinary `exports` map.
+ * 2. A `vite build` — the bare imports bundled: the built module must
+ *    answer, per flavor, exactly what dev answered.
  *
  * An auto-core leg (a bare shared load with no core anywhere in the app)
  * rides the dev route, where the shipped loader acquires the default core
@@ -520,29 +390,6 @@ describe("@play-rho/vite-plugin: the installed packages' served shapes, per flav
         "",
       ].join("\n"),
     );
-    // The second entry imports the package wasm FILES: the route where the
-    // plugin's own dev glue serves and its served TEXT is inspectable.
-    writeFileSync(
-      join(app, "src", "glue-check.ts"),
-      [
-        'import plainlib, { loadPlainlib } from "../node_modules/plainlib/plainlib.wasm";',
-        'import loadSharedlib from "../node_modules/sharedlib/sharedlib.wasm";',
-        'import { loadCore } from "./core.mjs";',
-        "",
-        "export async function glueShapes() {",
-        "  const fresh = await loadPlainlib();",
-        "  const shared = await loadSharedlib({ core: await loadCore() });",
-        "  return {",
-        '    plainDefault: typeof plainlib,',
-        '    plainLoad: typeof loadPlainlib,',
-        '    freshComputed: fresh.dot({ x: 3, y: 4 }, { x: 1, y: 1 }),',
-        '    sharedDefault: typeof loadSharedlib,',
-        '    sharedComputed: shared.dot(shared.scale({ x: 5, y: 12 }, 2), { x: 5, y: 12 }),',
-        "  };",
-        "}",
-        "",
-      ].join("\n"),
-    );
     writeFileSync(
       join(app, "package.json"),
       JSON.stringify({ name: "shared-serving", private: true, type: "module" }, null, 2) + "\n",
@@ -599,8 +446,7 @@ describe("@play-rho/vite-plugin: the installed packages' served shapes, per flav
       shapes = await mod.shapes();
       // The externalized spelling: the ssr-transformed entry's deps are the
       // bare specifiers themselves — the dev environment loads the
-      // packages' shipped entries (the plugin's virtual module would spell
-      // a `\0rho-pkg:` id here) — so dev answers what a plain Node import
+      // packages' shipped entries, exactly what a plain Node import
       // answers.
       const entry = server.moduleGraph.getModuleById(join(app, "src", "index.ts"));
       const deps = entry?.ssrTransformResult?.deps ?? [];
@@ -608,7 +454,6 @@ describe("@play-rho/vite-plugin: the installed packages' served shapes, per flav
         deps.includes("plainlib") && deps.includes("sharedlib"),
         `the bare specifiers ride externalized, got ${JSON.stringify(deps)}`,
       );
-      assert.equal(deps.some((d) => d.startsWith("\0rho-pkg:")), false, "the plugin's virtual module does not serve the bare import in dev");
     } finally {
       await server.close();
     }
@@ -693,81 +538,15 @@ describe("@play-rho/vite-plugin: the installed packages' served shapes, per flav
     }
   });
 
-  it("the plugin's dev glue serves the module-object shape for the standalone wasm and the callable loader for the shared one", async () => {
-    const server = await createServer({
-      root: app,
-      logLevel: "silent",
-      server: { middlewareMode: true },
-      plugins: [rhoPlugin()],
-    });
-    try {
-      const glueEntryId = (await server.pluginContainer.resolveId("/src/glue-check.ts", undefined)).id;
-      for (const [wasmImport, flavor] of [
-        ["../node_modules/plainlib/plainlib.wasm", "standalone"],
-        ["../node_modules/sharedlib/sharedlib.wasm", "shared"],
-      ]) {
-        const resolvedId = (await server.pluginContainer.resolveId(wasmImport, glueEntryId))?.id;
-        assert.ok(
-          typeof resolvedId === "string" && resolvedId.startsWith("\0rho-pkg:"),
-          `the wasm import resolves to the plugin's package module, got ${JSON.stringify(resolvedId)}`,
-        );
-        const loaded = await server.pluginContainer.load(resolvedId, { ssr: true });
-        const served = typeof loaded === "string" ? loaded : loaded?.code;
-        assert.ok(typeof served === "string" && served.length > 0, "the plugin's glue is the served source");
-        if (flavor === "standalone") {
-          // The module-object flavor: the header states the promise, the
-          // members ride as direct named exports off the once-per-import
-          // object, the named loader and compile ride beside them, and no
-          // core machinery exists anywhere in the text.
-          assert.match(served, /the package's module object, instantiated once at/, "the header states the module-object promise");
-          assert.match(served, /the standalone shape the/, "the header names the standalone flavor");
-          assert.match(served, /^export const dot = __rhoPackageObject\.dot;$/m, "dot rides as a direct named export");
-          assert.match(served, /^export const scale = __rhoPackageObject\.scale;$/m, "scale rides as a direct named export");
-          assert.match(served, /^export \{ compilePlainlib \};$/m, "the named compile rides");
-          assert.match(served, /^export async function loadPlainlib\(source, options = \{\}\) \{$/m, "the named re-loader rides");
-          assert.match(served, /^export default __rhoPackageObject;$/m, "the module object is the default export");
-          assert.doesNotMatch(served, /export default async function/, "no callable-loader default rides");
-          assert.doesNotMatch(served, /createCore/, "the standalone glue acquires no core");
-          assert.doesNotMatch(served, /options\.core is required/, "the standalone glue carries no required-core refusal");
-        } else {
-          // The callable-loader flavor: the auto-core surface — the runtime
-          // import (with createCore — the acquisition leg), no required-core
-          // refusal, and the loader as the default export.
-          assert.match(served, /the package's callable loader/, "the header states the callable-loader promise");
-          assert.match(
-            served,
-            /import\s*\{[^}]*createCore[^}]*\}\s*from\s*"@play-rho\/runtime"/,
-            "the shared glue imports createCore from the runtime package",
-          );
-          assert.doesNotMatch(served, /options\.core is required/, "the shared glue's core option is not required");
-          assert.match(served, /await createCore\(/, "the shared glue acquires the default core on an omitted one");
-          assert.match(served, /^export default async function loadSharedlibFromUrl\(options\) \{$/m, "the loader is the default export");
-          assert.doesNotMatch(served, /__rhoPackageObject/, "the loader flavor carries no module-object shape");
-        }
-      }
-      const { mod } = await loadAndCapture(server, "/src/glue-check.ts");
-      assert.deepEqual(
-        await mod.glueShapes(),
-        {
-          plainDefault: "object",
-          plainLoad: "function",
-          freshComputed: 7,
-          sharedDefault: "function",
-          sharedComputed: 338,
-        },
-        "the plugin's dev glue answers the per-flavor shapes and computes",
-      );
-    } finally {
-      await server.close();
-    }
-  });
-
   it("a vite build answers the same shapes table: the standalone module object, the shared callable loader", async () => {
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-shared-out-"));
     try {
       await build({
         root: app,
         logLevel: "silent",
+        // The relative base, as in the two-package suite above: the shipped
+        // loaders' sibling-wasm URLs resolve against the built chunk.
+        base: "./",
         plugins: [rhoPlugin()],
         build: {
           outDir,

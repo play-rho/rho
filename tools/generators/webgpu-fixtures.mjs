@@ -33,7 +33,7 @@ import { diskResolver } from "../import-resolver.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVER = join(HERE, "webgpu-fixture.rho");
-const DEFAULT_OUT = join(HERE, "..", "..", "std", "tests", "fixtures", "webgpu");
+const DEFAULT_OUT = join(HERE, "..", "..", "packages", "std", "tests", "fixtures", "webgpu");
 
 /** The usage bits the sessions state, at the spec's own values (the constants web/webgpu spells). */
 const USAGE = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, STORAGE: 128 };

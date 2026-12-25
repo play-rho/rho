@@ -9,7 +9,7 @@ import { SYNTAX_INVENTORY, validateInventory } from "./syntax-inventory.mjs";
 import { resolveCandidate } from "./import-resolver.mjs";
 
 const SYNTAX_DIR = fileURLToPath(new URL("../tests/syntax/", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../packages/std/src/", import.meta.url));
 const SPEC_DIR = fileURLToPath(new URL("../spec/", import.meta.url));
 const README = fileURLToPath(new URL("../README.md", import.meta.url));
 

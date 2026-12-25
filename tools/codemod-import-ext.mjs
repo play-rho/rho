@@ -19,11 +19,8 @@
  *
  * Scope: every `.rho` file, every `.md` file, and the embedded rho sources
  * in the TS/MJS/CJS/HTML of the repo's own trees (demo, tests, showcase,
- * lab, packages, tools, std, examples, spec, docs, README). Generated or
- * copied trees are skipped (dist, build, coverage, node_modules, the
- * gitignored std copies under packages/cli/std; the @play-rho/std package
- * ships its units at the package root, so the root's own files need the
- * skip too).
+ * lab, packages, tools, examples, spec, docs, README). Generated trees are
+ * skipped (dist, build, coverage, node_modules).
  *
  * Run from the repo root: `node tools/codemod-import-ext.mjs [--dry]`.
  * Kept as a tool: the package-layout migration reuses the same
@@ -64,7 +61,8 @@ const SKIP_DIRS = new Set([
   "out-site-rewrite",
 ]);
 /**
- * The gitignored std build copies (regenerated from std/, never edited), the
+ * The generated std build copies (regenerated from the canonical packages,
+ * never edited), the
  * history files — a changelog and the todo record what pinned the law at the
  * time, so the import spellings quoted in their prose stay as written (an
  * earlier run rewrote them into nonsense ("`import "std/json";` and
@@ -75,7 +73,6 @@ const SKIP_DIRS = new Set([
  * what triggers the refusals.
  */
 const SKIP_PATHS = [
-  join("packages", "cli", "std"),
   join("packages", "std"),
   "CHANGELOG.md",
   "CHANGELOG.zh.md",

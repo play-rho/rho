@@ -31,7 +31,7 @@ import { checkProject, compileProject, instantiateRho } from "../src/index.js";
 import { diskModuleResolver } from "./disk-module-resolver.js";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../../../../std/", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../../../../packages/std/src/", import.meta.url));
 
 /** The disk resolver the CLI compiles with (the module law's answer). */
 const resolveImport = diskModuleResolver();

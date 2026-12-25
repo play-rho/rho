@@ -8,7 +8,6 @@ import { run } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/language/", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url)).replace(/[/\\]+$/, "");
 
 /**
  * The debug-build overflow law end to end, through `run()` — the same entry

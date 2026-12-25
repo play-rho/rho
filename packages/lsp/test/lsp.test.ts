@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -4629,9 +4629,47 @@ describe("LSP completion by position", () => {
     // A prefix typed in a value position filters out everything it does not
     // match — the trait's name included, so a misspelled name offers nothing.
     assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = Pay|;\n  x\n}"), []);
-    // `wh` matches the keyword AND std/color's `white()` (the std tier
-    // ranks above the keywords — the relevance law's own order).
-    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = wh|;\n  x\n}"), ["white", "while"]);
+    // `wh` matches the keyword AND a declared dependency unit's `white()`
+    // (the declared units' tier ranks above the keywords — the relevance
+    // law's own order). The probe compiles in a real project whose table
+    // declares the graphics package: the declared table is the whole law,
+    // and the dependency tier reads it.
+    const whDir = mkdtempSync(join(tmpdir(), "rho-lsp-wh-"));
+    try {
+      // Three ups: the tests run compiled at dist/test, so the repo-root
+      // climb counts from there (the same law std-fixture's four-ups
+      // spelling states).
+      const graphicsRoot = fileURLToPath(new URL("../../../rho-libs/graphics", import.meta.url));
+      mkdirSync(join(whDir, "node_modules", "@rho-libs"), { recursive: true });
+      symlinkSync(graphicsRoot, join(whDir, "node_modules", "@rho-libs", "graphics"), "dir");
+      writeFileSync(
+        join(whDir, "rho.toml"),
+        '[package]\nname = "wh-probe"\nversion = "0.1.0"\n\n[dependencies]\ngraphics = { package = "@rho-libs/graphics", version = "^0.1.0" }\n',
+      );
+      const probe = "fn main() -> i32 {\n  let x = wh|\n  x\n}";
+      const cursor = probe.indexOf("|");
+      const text = probe.slice(0, cursor) + probe.slice(cursor + 1);
+      const probePath = join(whDir, "main.rho");
+      writeFileSync(probePath, text);
+      const probeUri = pathToFileURL(probePath).href;
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: probeUri, languageId: "rho", version: 1, text },
+      });
+      const before = text.slice(0, cursor);
+      const lines = before.split("\n");
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri: probeUri },
+        position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+      }).result as CompletionItem[];
+      assert.deepEqual(
+        items.map((item) => item.label).filter((label) => label === "white" || label === "while"),
+        ["white", "while"],
+        "the declared unit's fn ranks above the keyword: got " + JSON.stringify(items.map((item) => item.label).filter((label) => label.startsWith("wh"))),
+      );
+    } finally {
+      rmSync(whDir, { recursive: true, force: true });
+    }
   });
 
   it("offers a cast only the types a cast can name", () => {

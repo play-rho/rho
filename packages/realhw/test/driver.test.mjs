@@ -28,7 +28,7 @@ import { WEBGPU_DRIVER } from "./webgpu-driver.mjs";
 
 const HERE = dirname(fileURLToPath(new URL(import.meta.url)));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const FIXTURES = join(REPO, "std", "tests", "fixtures");
+const FIXTURES = join(REPO, "packages", "std", "tests", "fixtures");
 
 /** Compile a rho source through the real pipeline (the repo's packages as its dependencies). */
 function compileOk(source, path) {

@@ -29,9 +29,8 @@
  * reports it) rather than guessed at.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "@play-rho/cli/std";
 import { isBuildTargetName } from "@play-rho/compiler";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
@@ -52,8 +51,10 @@ const BARE_KEY = /^[A-Za-z0-9_-]+$/;
  * import) are dropped here, not failed: the table's remaining dependencies
  * keep resolving.
  */
-export function dependenciesFromToml(text: string): Record<string, string | { npm: string } | { junk: true }> | null {
-  const deps: Record<string, string | { npm: string } | { junk: true }> = {};
+export function dependenciesFromToml(
+  text: string,
+): Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }> | null {
+  const deps: Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }> = {};
   const tables = new Set<string>([""]);
   let current = "";
   for (const rawLine of text.split(/\r?\n/)) {
@@ -93,37 +94,57 @@ function trimComment(rawLine: string): string {
 
 /**
  * One dependency value: a basic or literal string, a single-key inline
- * table, then nothing but spaces and an optional comment. The escapes are
- * exactly the CLI subset's (`\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`,
- * `\uXXXX`); anything else — arrays, numbers, booleans, multi-key or
- * non-string inline tables, unknown escapes — is null (the scanner bails;
- * the CLI reports it). An inline table is scanned as syntax only when it
- * holds exactly one `key = "string"` pair: key `npm` answers as the npm
- * spelling, any other key is the shape violation the `{ junk }` marker
- * carries (the entry is dropped, not fatal).
+ * table, or the route/package grammar's two-key table, then nothing but
+ * spaces and an optional comment. The escapes are exactly the CLI subset's
+ * (`\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`, `\uXXXX`); anything else —
+ * arrays, numbers, booleans, a third pair or non-string values, unknown
+ * escapes — is null (the scanner bails; the CLI reports it). A single-key
+ * table answers as the npm spelling when the key is `npm`, the shape
+ * violation the `{ junk }` marker carries otherwise (the entry is dropped,
+ * not fatal); the `package`/`version` pair answers as the route/package
+ * spelling.
  */
-function parseDepValue(rest: string): string | { npm: string } | { junk: true } | null {
+function parseDepValue(
+  rest: string,
+): string | { npm: string } | { package: string; version: string } | { junk: true } | null {
   if (rest.startsWith('"') || rest.startsWith("'")) {
     const scanned = scanString(rest);
     if (scanned === null) return null;
     return scanned.tail === "" || scanned.tail.startsWith("#") ? scanned.value : null;
   }
   if (rest.startsWith("{")) {
-    // The one shape that scans: `{ key = "string" }`, spaces optional. A
-    // second pair inside the braces fails the string scan's tail check and
-    // bails; a key other than `npm` scans but marks the entry junk.
+    // The shapes that scan: `{ key = "string" }` (spaces optional) and the
+    // route/package grammar's `{ package = "...", version = "..." }` — two
+    // pairs, comma-separated, either order. Anything else (a third pair, a
+    // non-string value, an unknown key pair) bails: the CLI reports it.
     const close = rest.lastIndexOf("}");
     if (close === -1) return null;
     const tail = rest.slice(close + 1).trim();
     if (tail !== "" && !tail.startsWith("#")) return null;
     const inner = rest.slice(1, close).trim();
-    const eq = inner.indexOf("=");
-    if (eq === -1) return null;
-    const key = inner.slice(0, eq).trim();
-    if (!BARE_KEY.test(key)) return null;
-    const stringified = scanString(inner.slice(eq + 1).trim());
-    if (stringified === null || stringified.tail !== "") return null;
-    return key === "npm" ? { npm: stringified.value } : { junk: true };
+    const pairs: Array<[string, string]> = [];
+    let at = inner;
+    for (;;) {
+      const eq = at.indexOf("=");
+      if (eq === -1) return null;
+      const key = at.slice(0, eq).trim();
+      if (!BARE_KEY.test(key)) return null;
+      const stringified = scanString(at.slice(eq + 1).trim());
+      if (stringified === null) return null;
+      pairs.push([key, stringified.value]);
+      if (stringified.tail === "") break;
+      if (!stringified.tail.startsWith(",")) return null;
+      at = stringified.tail.slice(1).trim();
+    }
+    if (pairs.length === 1) {
+      return pairs[0]![0] === "npm" ? { npm: pairs[0]![1] } : { junk: true };
+    }
+    if (pairs.length === 2 && pairs.every(([k]) => k === "package" || k === "version")) {
+      const pkg = pairs.find(([k]) => k === "package")![1];
+      const ver = pairs.find(([k]) => k === "version")![1];
+      return { package: pkg, version: ver };
+    }
+    return { junk: true };
   }
   return null;
 }
@@ -184,13 +205,14 @@ function scanString(rest: string): { value: string; tail: string } | null {
  * Whether one dependency entry (as written) satisfies the shape laws the
  * CLI enforces: a string is a path — relative, no `..`, no
  * `path:`/`file:` prefix; an inline table carries exactly the npm key with
- * a non-empty range. A usable name is both entries' law. The filesystem
- * laws (the path directory exists and is one, the npm package is
- * installed) and self-pointing are the walk's.
+ * a non-empty range, or exactly the package/version pair with non-empty
+ * strings. A usable name is every entry's law. The filesystem laws (the
+ * path directory exists and is one, the npm package is installed) and
+ * self-pointing are the walk's.
  */
 function shapeLawViolation(
   name: string,
-  value: string | { npm: string } | { junk: true },
+  value: string | { npm: string } | { package: string; version: string } | { junk: true },
 ): boolean {
   if (!NAME_PATTERN.test(name)) return true;
   if (typeof value === "string") {
@@ -201,7 +223,8 @@ function shapeLawViolation(
     return false;
   }
   if ("junk" in value) return true;
-  return value.npm.length === 0;
+  if ("npm" in value) return value.npm.length === 0;
+  return value.package.length === 0 || value.version.length === 0;
 }
 
 /**
@@ -250,7 +273,7 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
 
   const scopeOfTable = (
     projectDir: string,
-    table: Record<string, string | { npm: string } | { junk: true }>,
+    table: Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }>,
   ): ProjectScope => {
     const dependencies: ProjectDependency[] = [];
     for (const [name, value] of Object.entries(table)) {
@@ -260,11 +283,32 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
         if (rootDir === projectDir) continue; // a dep pointing at the project itself
         dependencies.push({ name, root: rootDir.split("\\").join("/") });
       } else {
-        // The npm spelling: the installed package answers, or the entry is
-        // dropped (the build reports a missing install).
-        const installed = nodeModulesPackageRoot(projectDir, name);
-        if (installed === null) continue;
-        dependencies.push({ name, root: installed });
+        // The table spellings: the installed package answers — the npm
+        // spelling's package is the route itself, the route/package
+        // spelling names the package — or the entry is dropped (the build
+        // reports a missing install).
+        if (!("npm" in value || "package" in value)) continue;
+        const walked = nodeModulesPackageRoot(projectDir, "npm" in value ? name : value.package);
+        if (walked === null) continue;
+        // The canonical tree: the install's realpath — one directory on
+        // disk is one scope, however the node_modules link spelled it, the
+        // same answer the resolver's walk gives every other consumer.
+        const installed = realpathSync(walked);
+        installedTreeRoots.add(installed);
+        // A dependency carrying its own rho.toml routes under its source
+        // root — the default `src`, the subset's law (a configured
+        // `[package].source` beyond the default is beyond the reader's
+        // subset); a plain source directory routes at the package root.
+        let root = installed;
+        if (statSync(join(installed, "rho.toml"), { throwIfNoEntry: false })?.isFile()) {
+          const src = join(installed, "src");
+          try {
+            if (statSync(src).isDirectory()) root = src.split("\\").join("/");
+          } catch {
+            // No source root: the package root keeps answering.
+          }
+        }
+        dependencies.push({ name, root });
       }
     }
     return { dir: projectDir.split("\\").join("/"), dependencies };
@@ -272,7 +316,7 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
 
   const visit = (
     projectDir: string,
-    table: Record<string, string | { npm: string } | { junk: true }>,
+    table: Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }>,
   ): void => {
     if (seen.has(projectDir)) return;
     seen.add(projectDir);
@@ -373,20 +417,37 @@ export function manifestTargetFor(filePath: string): string | null {
 
 /**
  * The dependency scopes a file's analysis compiles with: the manifest walk
- * above with the builtin `std` dependency riding the root scope's table, so
- * `import "std/json";` resolves in the editor exactly as the build resolves
- * it — the CLI registers the same builtin dependency (see
- * `@play-rho/cli/std`). A file outside any rho.toml project still gets the
- * builtin alone: the CLI's single-file commands run with it too. When the
- * CLI package ships no std directory, no builtin is added and std imports
- * resolve (or fail) like any other relative import.
+ * above, verbatim — the rho.toml table is the whole route law, in the
+ * editor exactly as in the build (the CLI walks the same graph). A file
+ * outside any rho.toml project compiles with no dependencies at all; an
+ * analysis resolver that answers std-prefixed misses wraps itself with the
+ * undeclared-std cure (`resolverWithStdCure` in @play-rho/cli/embed), the
+ * same voice the CLI's commands print.
  */
+/** The realpath'd roots the subset reader saw installed material at: the
+ * trees a rename must never edit (an npm install is not authored source;
+ * a vendored path entry is). Canonical spellings only — the reader
+ * realpaths before recording. */
+const installedTreeRoots = new Set<string>();
+
+/**
+ * The installed tree `filePath` sits under, or null when the file is
+ * authored source. The rename law reads this: an installed dependency's
+ * units cannot be renamed, a vendored dependency's can.
+ */
+export function installedTreeFor(filePath: string): string | null {
+  const canonical = filePath.split("\\").join("/");
+  for (const root of installedTreeRoots) {
+    if (canonical === root || canonical.startsWith(`${root}/`)) return root;
+  }
+  return null;
+}
+
 export function projectScopesFor(filePath: string): ProjectScope[] {
   const walked = dependencyScopesFor(filePath);
   if (walked === null) {
     const dir = dirname(filePath).split("\\").join("/");
-    const dep = resolvedStdDependency(dir);
-    return withBuiltinPackages([{ dir, dependencies: dep === null ? [] : [dep] }]);
+    return [{ dir, dependencies: [] }];
   }
-  return withBuiltinPackages(withBuiltinStd(walked, resolvedStdDependency(walked[0]!.dir)?.root ?? null));
+  return walked;
 }

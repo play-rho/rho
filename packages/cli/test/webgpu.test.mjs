@@ -19,10 +19,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareWorkspace } from "./std-fixture.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgpu");
+const FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webgpu");
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
@@ -34,6 +35,7 @@ function rho(...args) {
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
   const dir = mkdtempSync(join(tmpdir(), "rho-webgpu-"));
+  declareWorkspace(dir, ["web"]);
   try {
     return await body(dir);
   } finally {

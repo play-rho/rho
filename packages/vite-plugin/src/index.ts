@@ -57,13 +57,11 @@
  * `rho:hot` window event (plus the `rho:hot` dev-server WS event) announces
  * the swap to an app that wants to re-render.
  *
- * First-class std imports work exactly as under the CLI: `import
- * "std/json";` routes into the std dependency — an npm-installed
- * `@play-rho/std` above the project wins over the std the CLI package
- * bundles, and an explicit `[dependencies] std = …` manifest entry wins over
- * both (std is a dependency, not a root — there is no `stdRoot` option; the
- * `std: false` option removes the builtin and refuses `import "std/…"`
- * naming the setting).
+ * Package imports work exactly as under the CLI: `import "std/json";`
+ * routes through the `[dependencies]` table the manifest declares — the
+ * standard library is the ordinary `@play-rho/std` npm package, declared
+ * and installed like any other dependency (the toolchain injects nothing;
+ * an undeclared std import names the declaration and install steps).
  *
  * The host's mode decides debug: NODE_ENV first ("production" → release,
  * "development" → dev), then config.command ("build" → release, serve →
@@ -95,31 +93,20 @@
  * module that declares externs without the configuration is a build error
  * naming the pair.
  *
- * A `rho build --lib` package is consumed the same way, compile-free: when
- * an import resolves into a package whose package.json carries the lib
- * build's `rho` marker (`{ "module": "./<name>.wasm", "abi":
- * "major.minor" }`), the plugin serves that package's PREBUILT wasm
- * through the same glue machinery — one validated method per export, dev
- * URL asset or build asset — instead of letting the bundler chew on the
- * shipped entry's Node/fetch branch. The served shape is stated per
- * flavor, and it is the flavor the package ships: a STANDALONE package
- * (the lib build's default, a static module) is served as the module
- * object its shipped entry answers — instantiated once at import, the
- * object at the default export, one direct named export per module member
- * beside the named `load<Name>`/`compile<Name>` — and a dynamic-core
- * package is served as its callable loader (the shared marker's auto-core
- * load included, a required-core loader otherwise). Dev answers the
- * shipped entry itself — a bare specifier rides the dependency optimizer
- * in the client and SSR externalization in Node — so the build's served
- * shape is, per flavor, exactly what dev already answered. The build-time
- * ABI gate reads the marker: a package whose `rho.abi` major differs from
- * this build's `@play-rho/runtime`, or whose minor is newer than the
- * runtime's, fails the build naming both pairs and the fix — stricter
- * than the reader's law on purpose (a build controls both sides; a reader
- * never refuses a minor). Two installed rho libraries import side by side
- * with no collision (every generated name carries the module's name,
- * which is the .wasm's own); the TypeScript side needs no plugin at all,
- * because the package's `exports.types` entry points at the shipped .d.ts.
+ * A `rho build --lib` package needs no plugin work at all: a JS/TS import
+ * of an installed package resolves through its ordinary `exports` — the
+ * shipped entry is a bundler-consumable ES module (the wasm rides a
+ * `new URL('./<name>.wasm', import.meta.url)` sibling read, which vite
+ * turns into a build asset and the dev server serves beside the module),
+ * and its `exports.types` entry points at the shipped `.d.ts`, so the
+ * TypeScript side needs no plugin either. The served shape is, per flavor,
+ * exactly the shape the package ships — a standalone package answers the
+ * module object its entry instantiates once at import, a dynamic-core
+ * package its callable loader. The package document carries no toolchain
+ * marker, and the plugin reads none: the wasm's own `rho_abi` section is
+ * the ABI record. Two installed rho libraries import side by side with no
+ * collision (every generated name carries the module's name, which is the
+ * .wasm's own).
  *
  * In dev the wasm never rides the served source: the client environment
  * fetches it from the plugin's own dev-server middleware
@@ -138,7 +125,6 @@
  * bytes loader branches on `process.versions.node`).
  */
 
-import { isBuiltinImport } from "@play-rho/runtime";
 import { FunctionReuseCache } from "@play-rho/compiler";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -163,10 +149,7 @@ import {
   rhoDiskResolver,
   rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
-  refusingStdResolver,
-  rhoAbiPairOf,
-  runtimeAbiPair,
-  checkAbiWithinRuntime,
+  resolverWithStdCure,
   writeModuleDeclarations,
   writeStandaloneDeclarations,
 } from "@play-rho/cli/embed";
@@ -175,7 +158,6 @@ import type { RhoCacheUnit } from "@play-rho/cli/cache";
 import { resolveHostBuild, viteMode } from "@play-rho/cli/hostmode";
 import { generateGlue } from "@play-rho/cli/glue";
 import { parseWasmSourceMap } from "@play-rho/runtime";
-import type { GlueDynamicSpec } from "@play-rho/cli/glue";
 import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "@play-rho/cli/glue";
 import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
 import { ProfileError } from "@play-rho/cli/profiles";
@@ -270,14 +252,6 @@ export interface RhoPluginOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std dependency: `true` (the default) registers the builtin — the
-   * npm-installed `@play-rho/std` above the project wins over the std the
-   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
-   * entry wins over both. `false` removes the builtin AND refuses `import
-   * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot` option).
-   */
-  std?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly. The list
    * is handed to the compiler as `build.features`: omitting `"simd"`
@@ -366,7 +340,6 @@ const KNOWN_KEYS = [
   "config",
   "mode",
   "debug",
-  "std",
   "features",
   "link",
   "define",
@@ -591,7 +564,7 @@ function embedGlue(
   declaredImports: DeclaredImport[],
   moduleName: string,
   hasMain: boolean,
-  glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry; dynamic?: GlueDynamicSpec },
+  glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
   sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> },
   localLoadName?: string,
 ): { js: string; loadName: string; members: string[] } {
@@ -605,7 +578,6 @@ function embedGlue(
     ...(glueOpts?.views !== undefined ? { views: glueOpts.views } : {}),
     ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
     ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
-    ...(glueOpts?.dynamic !== undefined ? { dynamic: glueOpts.dynamic } : {}),
     ...(sourceMap !== undefined ? { sourceMap } : {}),
   });
   if (glue === undefined) {
@@ -823,16 +795,15 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
-  // is refused (std is the @play-rho/std dependency,
-  // or a path dependency in rho.toml), `manifest` never existed here, and
-  // `simd` was the features list's deprecated spelling — the features
+  // is refused (std is a dependency declared in rho.toml, npm or path),
+  // and `simd` was the features list's deprecated spelling — the features
   // option is its replacement, spelled the same way the manifest's
   // `[build].features` is.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
-        "unknown rhoPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by a path " +
-          "dependency in rho.toml); pass rhoPlugin({ std: false }) to compile without std, or declare the dependency",
+        "unknown rhoPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
+          "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
       );
     }
     if (key === "simd") {
@@ -855,9 +826,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     options.debug !== "full"
   ) {
     throw new Error(`rhoPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`);
-  }
-  if (options.std !== undefined && typeof options.std !== "boolean") {
-    throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   if (
     options.workers !== undefined &&
@@ -928,8 +896,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
    * The project context one compile runs with — the shared per-file
    * builder's answer: the mode-resolved `[build]` (the mode-mapped profile
    * layered over it, the explicit `debug` option applied), the
-   * `[dependencies]` scopes with the builtin std (or the `std: false`
-   * refusal), and the manifest's `[web]` glue configuration.
+   * `[dependencies]` scopes, and the manifest's `[web]` glue configuration.
    */
   function hostContext(file: string) {
     return rhoHostContextForFile(file, {
@@ -938,8 +905,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ...(rawModeName !== undefined ? { rawModeName } : {}),
       ...(options.config !== undefined ? { config: options.config } : {}),
       ...(options.debug !== undefined ? { debug: options.debug } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
     });
@@ -976,8 +941,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       host: "vite",
       mode: modeDecision.mode,
       ...(options.config !== undefined ? { config: options.config } : {}),
-      ...(options.std !== undefined ? { std: options.std } : {}),
-      stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),
       generator: "@play-rho/vite-plugin",
@@ -990,7 +953,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   /**
    * The one compile path every served `.rho` import (and every hot-update
    * validation) runs through: the shared compile cache — identity inputs
-   * (source, manifest, mode, resolved build, std setting) hash into the
+   * (source, manifest, mode, resolved build) hash into the
    * key, the recorded import closure re-hashes on every lookup — feeding
    * the surface walk and the context the glue embeds. Throws
    * RhoCompileError (with the structured location attached) for a
@@ -1045,7 +1008,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       manifestText: manifestTextOf(context.manifestPath),
       mode: modeDecision.mode + (rawModeName !== undefined ? `:${rawModeName}` : ""),
       build: buildOptions,
-      stdDisabled: options.std === false || context.stdRefusal !== undefined,
       compile: () => {
         const watched: string[] = [];
         // The CLI's disk resolver — the module law's answer: a located source
@@ -1084,14 +1046,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             }
             return cache;
           })(),
-          // std: false refuses a std import naming the setting, before the
-          // compiler can report a bare unresolved import — the host's own
-          // option spelling, or the manifest's `[dependencies] std = false`
-          // key when the manifest removed std.
-          resolve:
-            options.std === false || context.stdRefusal !== undefined
-              ? refusingStdResolver(context.stdRefusal ?? "rhoPlugin({ std: false })", resolveImport)
-              : resolveImport,
+          // An undeclared std import names the declaration and install
+          // steps, before the compiler can report a bare unresolved
+          // import; a declared std route resolves under its dependency
+          // root like any other.
+          resolve: resolverWithStdCure(context.projectOptions.scopes, resolveImport),
           onPath(importingFile, imported) {
             watched.push(path.resolve(path.dirname(importingFile), imported));
           },
@@ -1170,52 +1129,6 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     };
   }
 
-  /**
-   * The `rho build --lib` package a resolved file belongs to, when it is
-   * one: walk up from the file to the nearest package.json and return its
-   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": … }`, the
-   * skeleton `rho build --lib` writes) resolved against the package
-   * directory — undefined for anything else, so ordinary JS packages fall
-   * through to vite untouched. `abiField` rides along for the build-time
-   * ABI gate; `shared` (the `rho build --lib --shared` skeleton's
-   * `"rho": { …, "shared": true }`) rides along for the loader flavor: a
-   * marked package's loader acquires its core through the runtime package's
-   * `createCore` when the load omits one, so the same shape dev and build
-   * must serve. A package whose module carries no `rho.core` import at all
-   * is the standalone shape — the lib build's default — and serves the
-   * module-object flavor instead (the shipped entry's shape).
-   */
-  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string; abiField: unknown; shared: boolean } | undefined {
-    let dir = path.dirname(file);
-    for (;;) {
-      let raw: string;
-      try {
-        raw = readFileSync(path.join(dir, "package.json"), "utf8");
-      } catch {
-        const parent = path.dirname(dir);
-        if (parent === dir) return undefined;
-        dir = parent;
-        continue;
-      }
-      const manifest = JSON.parse(raw) as { rho?: { module?: string; abi?: unknown; shared?: unknown } };
-      const modulePath = manifest.rho?.module;
-      if (modulePath !== undefined) {
-        const wasmPath = path.resolve(dir, modulePath);
-        return {
-          wasmPath,
-          moduleName: path.basename(wasmPath, ".wasm"),
-          abiField: manifest.rho?.abi,
-          shared: manifest.rho?.shared === true,
-        };
-      }
-      // The marker could sit higher (a workspace hoist); keep walking, but a
-      // node_modules boundary means the package is an ordinary one.
-      const parent = path.dirname(dir);
-      if (parent === dir) return undefined;
-      dir = parent;
-    }
-  }
-
 /**
  * The load hook's `this`, spelled for the two things the serving helpers
  * use: asset emission (a build) and the serving environment (dev — the
@@ -1226,10 +1139,6 @@ interface LoadContext {
   emitFile: (asset: { type: "asset"; name: string; source: Uint8Array; fileName?: string }) => string;
   environment?: { name?: string };
 }
-
-  /** Virtual module id prefix for an installed rho package's wasm. */
-  const PKG_PREFIX = "\0rho-pkg:";
-
 
   /** The load environment a dev module serves into (client or SSR). */
   function devEnvironment(ctx: { environment?: { name?: string } }): "client" | "ssr" {
@@ -1390,128 +1299,6 @@ interface LoadContext {
    *   marker, the required-core one otherwise. Nothing instantiates at
    *   import — a package module is a loader, not a running program.
    */
-  function packageModuleSource(
-    ctx: LoadContext,
-    wasm: Uint8Array,
-    declaredImports: DeclaredImport[],
-    moduleName: string,
-    header: string,
-    externsSpecifier: string | undefined,
-    wasmPath: string,
-    dynamic?: GlueDynamicSpec,
-  ): string {
-    const names = rhoTsNames(moduleName);
-    const externsImport =
-      externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
-    // The loader options an explicit call carries: the app's externs module
-    // rides the imports unless the call's own `options.imports` overrides.
-    const loaderOptionsExpr = externsSpecifier === undefined
-      ? `options`
-      : `{ ...options, imports: options?.imports ?? __rho_externs }`;
-    // The bytes source is the plugin's own asset machinery for both
-    // flavors (a build asset + URL loader, the dev middleware or a file
-    // URL in dev). No base64 anywhere.
-    let bytesExpr: string;
-    if (isBuild) {
-      const referenceId = ctx.emitFile({
-        type: "asset",
-        name: `${moduleName}.wasm`,
-        source: wasm,
-      });
-      bytesExpr = `import.meta.ROLLUP_FILE_URL_${referenceId}`;
-    } else {
-      bytesExpr = devBytesSource(ctx, moduleName, wasm, wasmPath);
-    }
-    if (dynamic === undefined) {
-      // The standalone flavor: the module object the package ships. The
-      // glue's load entry rides renamed — the served module re-exports its
-      // own wrapper under the shipped `load<Name>` name, and the two must
-      // not collide.
-      const innerLoad = "__rhoLoadInner";
-      const embedded = embedGlue(wasm, declaredImports, moduleName, false, undefined, undefined, innerLoad);
-      if (!embedded.js.includes(`function ${names.compile}(source)`)) {
-        // The `export { … }` below names the glue's un-exported compile
-        // entry; a shape move must fail the build loudly, not ship an
-        // export naming nothing.
-        throw new RhoCompileError(
-          `the generated glue's shape moved: no 'export function ${names.compile}(source)' — update @play-rho/vite-plugin`,
-        );
-      }
-      // A member sharing the glue's load/compile name keeps its method on
-      // the module object and skips the direct export — the shipped
-      // standalone tail's own skip law (the exported wrapper/class owns
-      // the name).
-      const members = embedded.members.filter((member) => member !== names.load && member !== names.compile);
-      // The import-time instantiation carries the externs module alone —
-      // there is no options object yet; the re-loader merges the call's.
-      const importOptionsExpr = externsSpecifier === undefined ? "undefined" : "{ imports: __rho_externs }";
-      const lines = [
-        header,
-        externsImport,
-        embedded.js,
-        "",
-        LOAD_BYTES_JS,
-        "",
-        "// The package's module: instantiated ONCE, at import, from the bytes",
-        "// this served module carries — the same once-per-import law the shipped",
-        "// entry follows. The app's externs module (when configured) rides the",
-        "// imports; the re-loader below merges a call's own options with it.",
-        `const __rhoPackageObject = await ${innerLoad}(await __loadBytes(${bytesExpr}), ${importOptionsExpr});`,
-        "",
-        "// One direct named export per module member — the exact validated",
-        "// binding the module object carries.",
-      ];
-      for (const member of members) {
-        lines.push(`export const ${member} = __rhoPackageObject.${member};`);
-      }
-      lines.push(
-        "",
-        `export { ${names.compile} };`,
-        "",
-        `// The named re-loader, the shipped ${names.load}'s call shape: the bytes or a`,
-        "// compiled module ride the first argument when given, an options object",
-        "// in the first slot is recognized as the options, and a bytes-free call",
-        "// loads this served module's own source. One validated instance per call.",
-        `export async function ${names.load}(source, options = {}) {`,
-        "  if (",
-        "    source !== undefined && source !== null &&",
-        "    !(source instanceof ArrayBuffer) && !ArrayBuffer.isView(source) &&",
-        "    !(source instanceof WebAssembly.Module) &&",
-        '    !(typeof Response === "function" && source instanceof Response)',
-        "  ) {",
-        "    options = source;",
-        "    source = undefined;",
-        "  }",
-        `  if (source === undefined || source === null) source = await __loadBytes(${bytesExpr});`,
-        `  return ${innerLoad}(source, ${loaderOptionsExpr});`,
-        "}",
-        "",
-        "export default __rhoPackageObject;",
-        "",
-      );
-      return lines.join("\n");
-    }
-    // The dynamic-core flavors: the callable loader, one fresh validated
-    // instance per call.
-    const loaderName = `load${names.prefix}FromUrl`;
-    // A prebuilt package module carries no compile of ours: no debug carry,
-    // no [web] config beyond what the package itself shipped. A dynamic
-    // package's glue instantiates against the caller's core instance.
-    const embedded = embedGlue(wasm, declaredImports, moduleName, false, { dynamic });
-    return [
-      header,
-      externsImport,
-      embedded.js,
-      "",
-      LOAD_BYTES_JS,
-      "",
-      `export default async function ${loaderName}(options) {`,
-      `  return ${embedded.loadName}(await __loadBytes(${bytesExpr}), ${loaderOptionsExpr});`,
-      `}`,
-      "",
-    ].join("\n");
-  }
-
   return {
     name: "@play-rho/vite-plugin",
     enforce: "pre",
@@ -1745,157 +1532,14 @@ interface LoadContext {
         const resolved = await this.resolve(moduleQuery, importer, { skipSelf: true });
         if (resolved?.id !== undefined && !resolved.id.includes("?")) return resolved.id;
       }
-      // A plain .rho file has its own load path; other queries belong to
-      // vite core. Anything else may name an installed rho package: resolve
-      // it the way vite would, and intercept only when the target carries
-      // the lib marker. Nothing resolves (a virtual id, a URL) — fall
-      // through.
-      if (source.endsWith(".rho") || source.includes("?") || importer === undefined) {
-        return undefined;
-      }
-      let resolved: string | undefined;
-      try {
-        resolved = (await this.resolve(source, importer, { skipSelf: true }))?.id;
-      } catch {
-        return undefined;
-      }
-      if (resolved === undefined || resolved.startsWith(PKG_PREFIX) || resolved.includes("?")) {
-        return undefined;
-      }
-      const pkg = rhoPackageOf(resolved);
-      if (pkg === undefined || !existsSync(pkg.wasmPath)) return undefined;
-      return `${PKG_PREFIX}${pkg.wasmPath}`;
+      // A plain .rho file has its own load path; every other specifier
+      // belongs to vite core — an installed `rho build --lib` package
+      // included, whose JS/TS import resolves through its ordinary
+      // `exports` (the shipped entry, no redirect, no marker).
+      return undefined;
     },
 
     async load(id): Promise<string | undefined> {
-      // An installed `rho build --lib` package: its prebuilt wasm serves
-      // through the same glue machinery the .rho path generates, with no
-      // compile step. The package's own .d.ts types the import (the exports
-      // `types` condition), so nothing is written beside anything here.
-      if (id.startsWith(PKG_PREFIX)) {
-        const wasmPath = id.slice(PKG_PREFIX.length);
-        const wasm = readFileSync(wasmPath);
-        const moduleName = path.basename(wasmPath, ".wasm");
-        this.addWatchFile(wasmPath);
-        const abi = readRhoAbi(wasm);
-        if (abi === undefined) {
-          throw new RhoCompileError(
-            `the installed package module '${displayPath(wasmPath, root)}' carries no rho_abi section`,
-          );
-        }
-        // The build-time ABI gate: the package marker's `rho.abi` pair must
-        // sit within what this build's @play-rho/runtime provides — a
-        // different major, or a minor newer than the runtime's, fails the
-        // build naming both pairs and the fix, before any glue is served.
-        const pkg = rhoPackageOf(wasmPath);
-        const marker = pkg?.abiField;
-        const pair = rhoAbiPairOf(marker);
-        if (pair === undefined) {
-          throw new RhoCompileError(
-            `the installed package '${moduleName}' carries no rho.abi version pair in its package.json — ` +
-              `the lib build's marker ("rho": { "abi": "major.minor", "module": … }) names the ABI ` +
-              `the package was built for; reinstall the package`,
-          );
-        }
-        checkAbiWithinRuntime(pair, runtimeAbiPair(), `the installed package module '${displayPath(wasmPath, root)}'`);
-        const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
-          new WebAssembly.Module(wasm.slice()),
-        );
-        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
-        // glue answers the built-in program environment itself (the process argv and
-        // environment on Node, the playground answers in a browser), so a module whose
-        // externs are std/env's alone needs no externs module.
-        // The served shape is the flavor the package ships, per flavor:
-        // a module with no `rho.core` import is the STANDALONE shape (the
-        // lib build's default) and serves the module object its shipped
-        // entry answers — the once-per-import object with direct named
-        // exports, the same surface a plain Node import of the package
-        // answers, in dev and build alike. A dynamic library package
-        // imports the shared `rho.core` surface: the generated glue
-        // instantiates against a PROVIDED core instance — the version
-        // refusal, the memory grow and the heap patch ride inside the same
-        // glue the CLI's loader ships — and the caller passes the core
-        // through the loader's options (`load({ core })`), exactly as in
-        // plain Node. The shared flavor (`rho build --lib --shared`, the
-        // package manifest's `"rho": { …, "shared": true }`) serves the
-        // auto-core shape instead: the loader's `core` option turns
-        // optional and the glue acquires the default core through
-        // @play-rho/runtime's `createCore` when a call omits one — dev and
-        // build must serve the same loader flavor the package shipped. The
-        // dynamic facts (the required core version pair and the heap
-        // constant the loader needs) come from the package's own abi.json,
-        // the artifact set's fourth file; the flavor comes from the
-        // manifest marker.
-        let dynamicSpec: GlueDynamicSpec | undefined;
-        if (declaredImports.some((imp) => imp.module === "rho.core")) {
-          const abiJsonPath = wasmPath.replace(/\.wasm$/, ".abi.json");
-          let parsed: { core?: { major?: number; minor?: number }; memory?: { staticDataBase?: number; heapStart?: number } };
-          try {
-            parsed = JSON.parse(readFileSync(abiJsonPath, "utf8"));
-          } catch {
-            throw new RhoCompileError(
-              `the installed package '${moduleName}' is a dynamic rho library, and its abi.json is missing or unreadable ` +
-                `(${displayPath(abiJsonPath, root)}) — the artifact set the lib build ships carries it; reinstall the package`,
-            );
-          }
-          if (parsed?.core?.major === undefined || parsed?.core?.minor === undefined || parsed?.memory?.heapStart === undefined) {
-            throw new RhoCompileError(
-              `the installed package '${moduleName}' abi.json carries no core version pair or dynamic memory law — rebuild the package with the current rho`,
-            );
-          }
-          dynamicSpec = {
-            coreMajor: parsed.core.major,
-            coreMinor: parsed.core.minor,
-            heapStart: parsed.memory.heapStart,
-            poolBase: parsed.memory.staticDataBase ?? 0,
-            ...(pkg?.shared === true ? { shared: true } : {}),
-          };
-        }
-        // The declared externs are every import key beyond the WASI subset,
-        // the built-in program environment and process surface (the glue
-        // answers both) and the dynamic shape's rho.core (the runtime's
-        // keys, not the source's extern namespaces — chapter 6's table) —
-        // and beyond the system-service groups the runtime binds by default
-        // (std/clock, std/securerandom, std/log): a library using those
-        // loads with no externs configuration at all.
-        const externPairs = declaredImports.filter(
-          (imp) =>
-            imp.module !== "wasi_snapshot_preview1" &&
-            imp.module !== "rho_env" &&
-            imp.module !== "rho_process" &&
-            imp.module !== "rho.core" &&
-            !(imp.module === "rho" && imp.name === "memory" && imp.kind === "memory") &&
-            !isBuiltinImport(imp.module, imp.name),
-        );
-        if (externPairs.length > 0 && options.externs === undefined) {
-          const first = externPairs[0]!;
-          throw new RhoCompileError(
-            `the installed package '${moduleName}' imports "${first.module}.${first.name}" from the host — ` +
-              `declare the externs module: rhoPlugin({ externs: "./src/rho-env" })`,
-          );
-        }
-        // The header states the served module's per-flavor promise in its
-        // own words — the promise the suite pins: a standalone package
-        // answers the module object its entry ships; a dynamic-core
-        // package answers its callable loader.
-        const header =
-          `// Generated by @play-rho/vite-plugin ${VERSION} from the installed package module ` +
-          `${displayPath(wasmPath, root)} — do not edit.\n` +
-          (dynamicSpec === undefined
-            ? `// The default export is the package's module object, instantiated once at\n` +
-              `// import; every exported member rides beside it as a direct named export,\n` +
-              `// with the named ${rhoTsNames(moduleName).load}/${rhoTsNames(moduleName).compile} — the standalone shape the\n` +
-              `// package ships, matching the .d.ts beside this wasm.\n`
-            : `// The default export is the package's callable loader — one validated\n` +
-              `// instance per call, the dynamic-core flavor the package ships; the\n` +
-              `// shipped .d.ts types this loader as its default export.\n`);
-        const externsSpecifier = options.externs === undefined
-          ? undefined
-          : options.externs.startsWith(".")
-            ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
-            : options.externs;
-        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier, wasmPath, dynamicSpec);
-      }
 
       // Queries belong to vite core unless they are the module queries the
       // import analysis writes over a .rho import (`?import`, `?t=…`,
@@ -1913,7 +1557,7 @@ interface LoadContext {
       servedRoots.add(file);
 
       // The one compile path: the shared cache (source, manifest, mode,
-      // resolved build, std setting — the whole import closure re-hashed)
+      // resolved build — the whole import closure re-hashed)
       // answers a warm session byte-identically and compiles a cold one
       // once. Refusals carry the structured .rho location for the build
       // failure and the dev overlay.

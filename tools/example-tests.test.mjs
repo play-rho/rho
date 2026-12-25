@@ -8,7 +8,6 @@ import { compileProject, format, instantiateRho, rhoClockGroupFor } from "../pac
 import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/examples/", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 
 /**
  * The real test suites for the showcased examples: `tests/examples/*.test.rho`,

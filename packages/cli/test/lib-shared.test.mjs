@@ -34,7 +34,7 @@ import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readRhoAbi, RHO_CORE_MAJOR, RHO_CORE_MINOR } from "@play-rho/compiler";
+import { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, RHO_CORE_MAJOR, RHO_CORE_MINOR } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -128,14 +128,12 @@ describe("rho build --lib --shared", () => {
         readFileSync(fileURLToPath(new URL("../node_modules/@play-rho/runtime/package.json", import.meta.url)), "utf8"),
       );
       assert.deepEqual(manifest.dependencies, { "@play-rho/runtime": `^${runtimeManifest.version}` });
-      // The tooling marker names the shared flavor beside the core pair.
+      // No toolchain marker: the shipped entry IS the flavor, and the
+      // wasm's own rho_abi section is the ABI record — the pair and the
+      // core requirement the build answered, readable from the artifact.
       const abi = readRhoAbi(readFileSync(join(dist, "greeter.wasm")));
-      assert.deepEqual(manifest.rho, {
-        abi: `${abi.abiVersion.major}.${abi.abiVersion.minor}`,
-        module: "./greeter.wasm",
-        core: { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR },
-        shared: true,
-      });
+      assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+      assert.equal(manifest.rho, undefined, "the generated package document carries no marker");
       // The loader's auto-core leg: the import list carries createCore, and
       // the load body acquires a default core when the call omits one.
       const loader = readFileSync(join(dist, "greeter.js"), "utf8");
@@ -332,7 +330,8 @@ describe("rho build --lib --both", () => {
         "greeter.abi.json",
       ]);
       assert.ok(manifest.dependencies["@play-rho/runtime"].startsWith("^"), "the runtime dependency rides the both flavor too");
-      assert.equal(manifest.rho.shared, true);
+      // The flavor is the loaders' shape, not a marker: the auto-core entry
+      // acquires, the explicit one demands (pinned below).
       // One wasm, one abi.json: the two loaders describe the same module.
       assert.ok(existsSync(join(dist, "greeter.wasm")));
       // Each file holds one law: the auto-core flavor acquires, the

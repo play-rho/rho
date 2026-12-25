@@ -190,11 +190,12 @@ describe("publish gate", () => {
         // rho source packages ship their authored manifest and their source
         // root — that is the package's payload.
         // The bundler/loader integrations build src only, like the CLI.
-        // The payload law: the tool packages ship their build output; the
-        // CLI ships the units AND the @rho-libs packages its builtin
-        // dependencies resolve to; a rho source package (@play-rho/std,
-        // every @rho-libs/*) ships rho.toml and its src/ tree — the
-        // sources an install resolves through the package's own manifest.
+        // The payload law: the tool packages ship their build output — the
+        // CLI included, no library trees beside it (a consumer declares and
+        // installs the packages its imports route to); a rho source package
+        // (@play-rho/std, every @rho-libs/*) ships rho.toml and its src/
+        // tree — the sources an install resolves through the package's own
+        // manifest.
         const isSourcePkg = pkg === "std" || pkg.startsWith("rho-libs/");
         const distRoot =
           pkg === "cli" || pkg === "runtime" || pkg === "resolver" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
@@ -206,23 +207,12 @@ describe("publish gate", () => {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
           // A source package's authored manifest rides beside its sources.
           if (isSourcePkg && file === "package/rho.toml") continue;
-          // The CLI ships the std units and the @rho-libs packages the
-          // builtin dependencies resolve to — the non-dist directories
-          // allowed in its tarball.
-          // The module law's both shapes ride the tarballs: a unit is the
-          // flat `x.rho` file or the `x/` directory holding its entry
-          // `mod.rho` (its sibling files beside it).
-          if (pkg === "cli" && file.startsWith("package/std/")) {
-            assert.match(file, /^package\/std\/[a-z0-9/]+\.rho$/, `unexpected std file: ${file}`);
-            continue;
-          }
-          if (pkg === "cli" && file.startsWith("package/rho-libs/")) {
-            assert.match(
-              file,
-              /^package\/rho-libs\/[a-z-]+\/[a-z0-9/]+\.rho$/,
-              `unexpected package file: ${file}`,
-            );
-            continue;
+          // The CLI tarball carries no library trees: a std or @rho-libs
+          // path inside it is a second spelling of a package the consumer
+          // declares and installs.
+          if (pkg === "cli") {
+            assert.ok(!file.startsWith("package/std/"), `the CLI ships no std copy: ${file}`);
+            assert.ok(!file.startsWith("package/rho-libs/"), `the CLI ships no @rho-libs copy: ${file}`);
           }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
           if (isSourcePkg) {
@@ -267,10 +257,11 @@ describe("publish gate", () => {
           assert.ok(files.some((f) => f.endsWith(".rho")), "no rho sources in the tarball");
         }
         if (pkg === "cli") {
-          // Both module shapes ride: the flat fmt unit and the json
-          // directory module's entry.
-          assert.ok(files.includes("package/std/fmt.rho"), "the std units ride along");
-          assert.ok(files.includes("package/std/json/mod.rho"), "the std units ride along");
+          // No library trees ride: the std units and the @rho-libs packages
+          // are the consumer's declared dependencies, never the CLI's
+          // payload.
+          assert.ok(!files.some((f) => f.startsWith("package/std/")), "the CLI ships no std copy");
+          assert.ok(!files.some((f) => f.startsWith("package/rho-libs/")), "the CLI ships no @rho-libs copy");
         }
       });
 
@@ -329,14 +320,13 @@ describe("publish gate", () => {
       });
 
       if (pkg === "cli") {
-        it("installs into an isolated prefix and serves the shipped std", () => {
-          // The compiler tarball joins the install: the CLI's dependency must
-          // resolve locally, since nothing is published yet.
-          // The compiler and runtime tarballs join the install: the CLI's
-          // dependencies must resolve locally, since nothing is published
-          // yet — and the generated glue imports @play-rho/runtime, so a
-          // consumer install has to carry it too.
-          for (const dep of ["compiler", "runtime", "resolver"]) {
+        it("installs into an isolated prefix and serves a declared std dependency", () => {
+          // The dependency tarballs join the install: the CLI's dependencies
+          // must resolve locally, since nothing is published yet — the
+          // generated glue imports @play-rho/runtime, so a consumer install
+          // has to carry it too, and the program's std import routes through
+          // the @play-rho/std package its rho.toml declares.
+          for (const dep of ["compiler", "runtime", "resolver", "std"]) {
             const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
               cwd: join(ROOT, "packages", dep),
               encoding: "utf8",
@@ -350,7 +340,7 @@ describe("publish gate", () => {
           const tarballs = readdirSync(work)
             .filter((f) => f.endsWith(".tgz"))
             .map((f) => join(work, f));
-          assert.equal(tarballs.length, 4, "expected the compiler, runtime, resolver and cli tarballs");
+          assert.equal(tarballs.length, 5, "expected the compiler, runtime, resolver, std and cli tarballs");
           const installed = spawnSync(
             "npm",
             [
@@ -373,12 +363,28 @@ describe("publish gate", () => {
             `npm install failed:\n${installed.stderr || installed.stdout}`,
           );
 
-          // A program whose only import is the builtin std dependency: the
-          // installed CLI must resolve `std/json` from the std directory that
-          // shipped inside the tarball — no repo, no checkout, no NODE_PATH.
-          const progDir = join(work, "prog");
+          // A program whose only import is the standard library: the
+          // consumer declares the route in rho.toml (the install the prefix
+          // carries) and the installed CLI resolves `std/json` through it —
+          // no repo, no checkout, no NODE_PATH, and no toolchain copy.
+          // The program lives INSIDE the prefix, the layout npm gives a
+          // consumer package: the declared dependency resolves through the
+          // install's own node_modules, the nearest one walking up.
+          const progDir = join(prefix, "prog");
           mkdirSync(progDir, { recursive: true });
           writeFileSync(join(progDir, "smoke.rho"), STD_SMOKE_PROGRAM);
+          writeFileSync(
+            join(progDir, "rho.toml"),
+            [
+              "[package]",
+              'name = "std-smoke"',
+              'version = "0.1.0"',
+              "",
+              "[dependencies]",
+              'std = { package = "@play-rho/std", version = "^0.1.0" }',
+              "",
+            ].join("\n"),
+          );
           const run = spawnSync(
             process.execPath,
             [join(prefix, "node_modules", "@play-rho", "cli", "dist", "cli.js"), "run", "smoke.rho"],
@@ -386,9 +392,21 @@ describe("publish gate", () => {
           );
           assert.equal(
             run.status, 0,
-            `the installed rho failed the std import:\n${run.stderr || run.stdout}`,
+            `the installed rho failed the declared std import:\n${run.stderr || run.stdout}`,
           );
           assert.equal(run.stdout, "176\n", "the std import computed the wrong sum");
+          // The undeclared twin: without the entry the same program is the
+          // declaration-and-install cure, spelling the route it missed.
+          const bare = join(prefix, "bare");
+          mkdirSync(bare, { recursive: true });
+          writeFileSync(join(bare, "smoke.rho"), STD_SMOKE_PROGRAM);
+          const refused = spawnSync(
+            process.execPath,
+            [join(prefix, "node_modules", "@play-rho", "cli", "dist", "cli.js"), "run", "smoke.rho"],
+            { cwd: bare, encoding: "utf8" },
+          );
+          assert.equal(refused.status, 1, "an undeclared std import must refuse");
+          assert.match(refused.stderr, /declare it in rho\.toml's \[dependencies\]/);
         });
       }
     });

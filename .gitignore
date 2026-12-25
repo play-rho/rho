@@ -1,8 +1,6 @@
 node_modules/
 dist/
 .rho-cache/
-packages/cli/std/
-packages/std/std/
 build/
 coverage/
 *.tsbuildinfo
@@ -33,3 +31,7 @@ lab/.cachestat-old-dist/
 lab/.methodold-dist/
 lab/.packcrc-old-dist/
 lab/.perfhot-old-dist/
+
+# The canvas interop probe generated artifacts (the test writes them fresh per run)
+demo/interop/canvas-host/bad-call.mjs
+demo/interop/canvas-host/tsconfig.bad.json

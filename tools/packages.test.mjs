@@ -77,34 +77,11 @@ describe("the packages law: every unit in exactly one package", () => {
         seen.set(`${lib.pkg}/${mod}`, lib.pkg);
       }
     }
-    // The copies the CLI ships answer the same catalog: the build's copy
-    // step (packages/cli/scripts/copy-std.mjs) feeds them from these source
-    // roots, and a stale bundle would answer an import beside its
-    // replacement. Both module shapes count, exactly as a resolution sees
-    // them.
-    const cliStd = join(ROOT, "packages", "cli", "std");
-    const cliUnits = unitNames(cliStd);
-    assert.deepEqual(cliUnits, onDisk, "the CLI's shipped std must carry the source root's unit set");
-    for (const unit of onDisk) {
-      const file = join(cliStd, `${unit}.rho`);
-      const source = existsSync(file) ? file : join(cliStd, unit, "mod.rho");
-      const origin = existsSync(join(STD_ROOT, `${unit}.rho`))
-        ? join(STD_ROOT, `${unit}.rho`)
-        : join(STD_ROOT, unit, "mod.rho");
-      assert.equal(
-        readFileSync(source, "utf8"),
-        readFileSync(origin, "utf8"),
-        `std/${unit}: the CLI's shipped copy drifted from the source root`,
-      );
-    }
-    for (const lib of LIBRARIES) {
-      const cliDir = join(ROOT, "packages", "cli", "rho-libs", lib.pkg);
-      assert.deepEqual(
-        unitNames(cliDir),
-        unitNames(libRoot(lib.pkg)),
-        `@rho-libs/${lib.pkg}: the CLI's shipped copy drifted from the source root`,
-      );
-    }
+    // One canonical copy: the CLI ships no std and no @rho-libs packages —
+    // the source roots under packages/ are the only trees a resolution can
+    // answer from, so there is no second copy to drift.
+    assert.ok(!existsSync(join(ROOT, "packages", "cli", "std")), "the CLI carries no std copy");
+    assert.ok(!existsSync(join(ROOT, "packages", "cli", "rho-libs")), "the CLI carries no @rho-libs copies");
   });
 
   it("the split units' files stay under the ~800-line reading bound", () => {
@@ -202,7 +179,7 @@ describe("the packaged std layout resolves its units", () => {
       const root = { path: join(STD_PKG, ".rho-probe.rho"), source: `import "std/${stem}";` };
       const project = compileProject(root.source, {
         path: root.path,
-        scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_ROOT, builtin: true }] }],
+        scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_ROOT }] }],
         // The module law's answer, nothing else: a located source for a file
         // module, the whole directory module for an entry probe. The probe
         // root sits inside the package, so every location's probes (the

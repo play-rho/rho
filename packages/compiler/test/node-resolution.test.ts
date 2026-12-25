@@ -7,15 +7,12 @@
  * routing they feed, on a temp project laid out exactly as an install
  * leaves it:
  *
- * - the installed `@play-rho/std` answers `import "std/x";` — a project
- *   that installed the package (a pinned version, say) compiles
- *   against it, not against a std the toolchain would bundle (which this
- *   suite registers nowhere: the only std in play is the installed one);
- * - the precedence law around it: an explicit manifest std entry still
- *   outranks the installed package, and the nearest node_modules wins;
- * - `installedStdRoot` answers the installed package root (the units ship
- *   at the package root, the npm layout law), and is null without the
- *   package or its units;
+ * - an installed rho npm package named `std` answers `import "std/x";`
+ *   through the scope table its install feeds (`nodeModulesPackageRoot`
+ *   finds the nearest `node_modules/<name>`; this suite registers nothing
+ *   else — the only std in play is the installed one);
+ * - the precedence law around it: an explicit manifest std entry outranks
+ *   the installed package, and the nearest node_modules wins;
  * - a third-party rho npm package — packed with `npm pack`, installed with
  *   `npm install` from the tarball — resolves `pkg/module` and
  *   `pkg/sub/module` under the installed package root and compiles;
@@ -40,7 +37,7 @@ import {
   type ProjectOptions,
   type ProjectScope,
 } from "../src/index.js";
-import { installedStdRoot, nodeModulesPackageRoot } from "../src/node/resolution.js";
+import { nodeModulesPackageRoot } from "../src/node/resolution.js";
 
 /** A temp directory removed when the body returns. */
 async function inScratch(body: (dir: string) => Promise<void> | void): Promise<void> {
@@ -98,18 +95,18 @@ async function run(entryPath: string, scopes: ProjectScope[]): Promise<{ value: 
   return { value, live: live() };
 }
 
-/** The std dependency a host registers for `fromDir` when the package is installed. */
+/** The std dependency a host builds for `dir` from the nearest install. */
 function stdScope(dir: string): ProjectScope {
-  const root = installedStdRoot(dir);
+  const root = nodeModulesPackageRoot(dir, "@play-rho/std");
   assert.ok(root !== null, "expected @play-rho/std installed above " + dir);
   return { dir, dependencies: [{ name: "std", root }] };
 }
 
-describe("node_modules resolution: the installed std", () => {
-  it("import \"std/x\" compiles against the installed @play-rho/std and runs", async () => {
+describe("node_modules resolution: an installed std package", () => {
+  it("import \"std/x\" compiles against the installed package and runs", async () => {
     await inScratch(async (dir) => {
       // The package the install left behind: units at the package root
-      // (the npm layout law), one tiny unit.
+      // (a plain source directory, the npm layout law), one tiny unit.
       put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), [
         "pub fn five() -> i32 {",
         "  6",
@@ -125,19 +122,19 @@ describe("node_modules resolution: the installed std", () => {
         "",
       ].join("\n"));
       const { value, live } = await run(entry, [stdScope(dir)]);
-      assert.equal(value, 6, "the installed unit answered, not any bundled one");
+      assert.equal(value, 6, "the installed unit answered");
       assert.equal(live, 0);
     });
   });
 
-  it("an explicit manifest std entry outranks the installed package", async () => {
+  it("the manifest's explicit std entry outranks the installed package", async () => {
     await inScratch(async (dir) => {
       put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
       put(dir, "vendor/std/tiny.rho", "pub fn five() -> i32 { 7 }\n");
       const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       // The scope table the host builds when rho.toml declares
-      // [dependencies] std = "vendor/std.rho": the explicit entry only — the
-      // builtin (installed or bundled) steps aside.
+      // [dependencies] std = "vendor/std": the declared path only — the
+      // installed package answers nothing the table does not name.
       const scopes: ProjectScope[] = [
         { dir, dependencies: [{ name: "std", root: `${dir}/vendor/std` }] },
       ];
@@ -152,21 +149,10 @@ describe("node_modules resolution: the installed std", () => {
       const project = join(dir, "project");
       put(project, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 61 }\n");
       const entry = put(project, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
-      const root = installedStdRoot(project);
+      const root = nodeModulesPackageRoot(project, "@play-rho/std");
       assert.ok(root !== null && root.endsWith("project/node_modules/@play-rho/std"), root ?? "null");
       const { value } = await run(entry, [stdScope(project)]);
       assert.equal(value, 61);
-    });
-  });
-
-  it("installedStdRoot is null without the package, and without its units", () => {
-    return inScratch((dir) => {
-      assert.equal(installedStdRoot(dir), null);
-      // The package present but without any units: the npm layout law is
-      // not met, the leg does not answer — the hosts fall back to the std
-      // they bundle.
-      put(dir, join("node_modules", "@play-rho", "std", "package.json"), '{"name":"@play-rho/std"}');
-      assert.equal(installedStdRoot(dir), null);
     });
   });
 });

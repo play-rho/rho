@@ -373,7 +373,7 @@ describe("a std unit checked as a root file", () => {
   // crossing the export boundary inside the pub fns' signatures), so this
   // is exactly that shape.
   it("std/bits.rho checks clean with its pub items and export-shaped pub fns", () => {
-    const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
+    const stdDir = fileURLToPath(new URL("../../../../packages/std/src/", import.meta.url));
     const path = `${stdDir}bits.rho`;
     const source = readFileSync(path, "utf8");
     const checked = checkProject(source, {

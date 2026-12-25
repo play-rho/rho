@@ -1,0 +1,19 @@
+# The example pins: every example's computation, held to its exact values
+# and printed lines. `rho test tests/examples` runs them; the routes the
+# suites import are declared here like any consumer spells them, and the
+# repo's own node_modules carries the installs (tools/std-install.mjs).
+[package]
+name = "example-pins"
+version = "0.1.0"
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+audio = { package = "@rho-libs/audio", version = "^0.1.0" }
+binary = { package = "@rho-libs/binary", version = "^0.1.0" }
+collections = { package = "@rho-libs/collections", version = "^0.1.0" }
+csv = { package = "@rho-libs/csv", version = "^0.1.0" }
+decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
+graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
+ini = { package = "@rho-libs/ini", version = "^0.1.0" }
+nn = { package = "@rho-libs/nn", version = "^0.1.0" }
+web = { package = "@rho-libs/web", version = "^0.1.0" }

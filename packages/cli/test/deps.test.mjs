@@ -747,7 +747,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       assert.equal(run.stdout, "12\n");
     }));
 
-  it("package ships the used npm sources at their node_modules paths and rebuilds from extraction", () =>
+  it("package ships the project's own sources and its manifest; the npm dependency restores by install", () =>
     inScratch((dir) => {
       const pkg = writeWordsPackage(dir);
       const consumer = join(dir, "app");
@@ -760,14 +760,19 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       const archivePath = join(consumer, "target", "package", "app-0.1.0.zip");
       const entries = readZip(new Uint8Array(readFileSync(archivePath)));
       const names = entries.map((e) => e.name).sort();
-      assert.deepEqual(names, ["app.wasm", "node_modules/words/case.rho", "rho.toml", "src/main.rho"]);
-      // Round trip: the unpacked archive carries its own node_modules copy,
-      // a valid install location, so the npm leg answers inside it too.
+      // Installed material stays out of the archive: the manifest's own
+      // table is the metadata a consumer restores from — `npm install`
+      // answers the declared dependency, and a flattened node_modules copy
+      // would be a second spelling of the one package.
+      assert.deepEqual(names, ["app.wasm", "rho.toml", "src/main.rho"]);
+      // Round trip: the unpacked project declares `words` (its rho.toml
+      // came along), the install restores the package, and the build answers.
       const unpacked = join(consumer, "unpacked");
       const decoder = new TextDecoder();
       for (const e of entries) {
         put(unpacked, e.name, decoder.decode(e.data));
       }
+      npmInstall(unpacked, [npmPack(pkg, unpacked, "words", "1.0.0")]);
       const run = rhoIn(unpacked, "run");
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "rho!!\n");
@@ -926,15 +931,37 @@ describe("the transitive walk's route isolation", () => {
  * the bundled std does not have (nothing else could answer).
  */
 describe("the std npm leg", () => {
-  it("a single-file compile resolves std/x from an installed @play-rho/std", () =>
+  it("an installed @play-rho/std serves the declared std route", () =>
     inScratch((dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { return 6; }\n");
+      // The npm-installed standard library is an ordinary package: the
+      // consumer declares the route, the install carries its own rho.toml
+      // (the identity and the source root the route resolves under), and
+      // an import answers through it — never because the file is alone.
       put(
         dir,
-        "main.rho",
+        join("node_modules", "@play-rho", "std", "rho.toml"),
+        ['[package]', 'name = "@play-rho/std"', 'version = "0.1.0"', "", ""].join("\n"),
+      );
+      put(dir, join("node_modules", "@play-rho", "std", "src", "tiny.rho"), "pub fn five() -> i32 { return 6; }\n");
+      put(
+        dir,
+        join("app", "rho.toml"),
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      put(
+        dir,
+        join("app", "src", "main.rho"),
         ['import "std/tiny";', "", "fn main() -> i32 {", "  println(tiny.five());", "  0", "}", ""].join("\n"),
       );
-      const run = rhoIn(dir, "run", "main.rho");
+      const run = rhoIn(join(dir, "app"), "run");
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "6\n");
     }));

@@ -34,10 +34,9 @@
  * outside this pin by construction.
  *
  * Scope: every `packages/<pkg>/src` and `packages/<pkg>/test`, the
- * packages' own `.rho` sources (`std/`, `packages/std`,
- * `packages/rho-libs`, `packages/cli/rho-libs`, `packages/core`),
- * `tools/`, `spec/`, `docs/` and `lab/notes/` — text files only,
- * `node_modules`/`dist`/`.rho-cache` always skipped.
+ * packages' own `.rho` sources (`packages/std`, `packages/rho-libs`,
+ * `packages/core`), `tools/`, `spec/`, `docs/` and `lab/notes/` — text
+ * files only, `node_modules`/`dist`/`.rho-cache` always skipped.
  */
 
 import { describe, it } from "node:test";

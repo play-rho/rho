@@ -16,15 +16,10 @@
  *   a rho npm package simply ships its `.rho` files under the package root
  *   (subdirectories give qualified sub-imports), so `import "pkg/mod";`
  *   resolves `node_modules/pkg/mod.rho`. No manifest key declares this;
- *   the files are the declaration.
- * - The toolchain's standard library installs as `@play-rho/std`. Its leg
- *   answers at the installed package directory itself — the units ship at
- *   the package root, the same npm law every rho package follows, so
- *   `import "std/x";` resolves `node_modules/@play-rho/std/x.rho`. A
- *   project that installed the package compiles against it in
- *   preference to the std the toolchain bundles. An explicit
- *   `[dependencies] std = …` manifest entry still outranks both (that law
- *   lives in the hosts' scope builders).
+ *   the files are the declaration. A package carrying its own rho.toml is
+ *   a rho project: the source root its `[package].source` declares (the
+ *   default `src`) is where its route imports answer — the resolution
+ *   itself lives in @play-rho/resolver; this module only finds roots.
  *
  * Installing is npm's job; nothing here fetches. The module reads the
  * filesystem with `statSync` only — no package.json parsing, no network,
@@ -36,7 +31,7 @@
  * subpath, and browser hosts simply have no node_modules to walk.
  */
 
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /**
@@ -55,39 +50,6 @@ export function nodeModulesPackageRoot(fromDir: string, name: string): string | 
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;
-  }
-}
-
-/**
- * The installed toolchain std for `fromDir`, or null when `@play-rho/std`
- * is not installed above it or the nearest install ships no units: the
- * nearest `node_modules/@play-rho/std` walking up, answering the package
- * root, where the units ship (the npm layout law). With `real`, the path
- * goes through the filesystem first (`realpathSync`), for hosts whose
- * prefix matching needs the resolved spelling.
- */
-export function installedStdRoot(fromDir: string, real = false): string | null {
-  const pkg = nodeModulesPackageRoot(fromDir, "@play-rho/std");
-  if (pkg === null) return null;
-  // The package answers only when it ships units: an install holding none
-  // is not a std the hosts should route std imports through.
-  if (!hasRhoUnit(pkg)) return null;
-  const root = pkg;
-  if (!real) return root;
-  try {
-    return normalizeDir(realpathSync(root));
-  } catch {
-    // Keep the unresolved spelling.
-    return root;
-  }
-}
-
-/** True when `dir` directly holds at least one `.rho` unit. */
-function hasRhoUnit(dir: string): boolean {
-  try {
-    return readdirSync(dir).some((name) => name.endsWith(".rho"));
-  } catch {
-    return false;
   }
 }
 

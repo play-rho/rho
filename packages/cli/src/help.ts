@@ -84,7 +84,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--shared, --both",
-        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, named shared: true in its rho marker); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
+        text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, the flavor the entry is); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader holding one law",
       },
       { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },

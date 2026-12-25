@@ -93,7 +93,7 @@ import { WEBGPU_DRIVER } from "./webgpu-driver.mjs";
 
 const HERE = dirname(fileURLToPath(new URL(import.meta.url)));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const FIXTURES = join(REPO, "std", "tests", "fixtures");
+const FIXTURES = join(REPO, "packages", "std", "tests", "fixtures");
 const PAGE_JS = join(HERE, "..", "dist", "page.js");
 const WORKER_JS = join(HERE, "..", "dist", "webgpu-worker.js");
 
@@ -666,8 +666,8 @@ describe("real hardware behind the host replay groups (headless Chrome)", () => 
   });
 
   it("serial recorded contract: web/serial's own round-trip and lifetime driver rides the browser engine byte for byte", { skip }, async () => {
-    const source = readFileSync(join(REPO, "std", "tests", "serial_api.rho"), "utf8");
-    const wasm = compileOk(source, join(REPO, "std", "tests", "serial_api.rho"));
+    const source = readFileSync(join(REPO, "packages", "std", "tests", "serial_api.rho"), "utf8");
+    const wasm = compileOk(source, join(REPO, "packages", "std", "tests", "serial_api.rho"));
     const fixtureTexts = readdirSync(join(FIXTURES, "serial"))
       .filter((name) => name.endsWith(".json"))
       .map((name) => readFileSync(join(FIXTURES, "serial", name), "utf8"));

@@ -101,7 +101,7 @@ const compilerMod = await import(pathToFileURL(join(REPO, "packages/compiler/dis
 const compiler = compilerMod.default ?? compilerMod;
 const runtimeMod = await import(pathToFileURL(join(REPO, "packages/runtime/dist/wasi-fs.js")));
 
-const STD_ROOT = join(REPO, "std");
+const STD_ROOT = join(REPO, "packages", "std", "src");
 
 function compileProjectSource(srcPath) {
   const src = readFileSync(srcPath, "utf8");

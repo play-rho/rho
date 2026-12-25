@@ -23,7 +23,7 @@ import { repoDependencyTable } from "./package-catalog.mjs";
 import { diskResolver } from "./import-resolver.mjs";
 import { generateFixtures } from "./generators/webgpu-fixtures.mjs";
 
-const FIXTURES = join(root, "std", "tests", "fixtures", "webgpu");
+const FIXTURES = join(root, "packages", "std", "tests", "fixtures", "webgpu");
 
 /** The fixture directory's transcripts, parsed (the driver's own farm). */
 function loadTranscripts() {

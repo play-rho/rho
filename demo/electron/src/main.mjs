@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 const REPO = resolve(ROOT, "..", "..");
-const STD_ROOT = join(REPO, "std");
+const STD_ROOT = join(REPO, "packages", "std", "src");
 const LIBS_ROOT = join(REPO, "packages", "rho-libs");
 const SMOKED = process.argv.includes("--smoke");
 

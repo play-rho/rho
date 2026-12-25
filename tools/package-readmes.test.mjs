@@ -60,7 +60,7 @@ const { compile, compileProject, instantiateRho, VERSION } = compiler;
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
-const STD_DIR = join(ROOT, "std");
+const STD_DIR = join(ROOT, "packages", "std", "src");
 
 /** packages/<pkg>/README.md as text, for the public packages + vscode. */
 function readme(pkg) {

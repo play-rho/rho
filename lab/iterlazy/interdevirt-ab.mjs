@@ -42,7 +42,7 @@ import { diskResolver } from "../../tools/import-resolver.mjs";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(DIR, "..", "..");
-const STD_ROOT = join(ROOT, "std");
+const STD_ROOT = join(ROOT, "packages", "std", "src");
 const PROGRAMS = [
   { name: "eager", file: join(DIR, "eager.rho"), caveat: "one intermediate array per stage" },
   { name: "lazy", file: join(DIR, "lazy.rho"), caveat: "one fused loop, zero per-element heap traffic" },

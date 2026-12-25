@@ -178,6 +178,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   overwrites a `package.json` rho did not generate (an authored JS
   surface); rho never reads the materialized copy as authority.
 
+- **The builtin std dependency is gone: the standard library is an
+  ordinary package, declared in rho.toml and installed with npm** — no
+  route, name, directory or flag injects `std` or `@rho-libs` into a
+  project that did not declare them. The identifiers die at every layer:
+  the hosts' scope builders (`withBuiltinStd`, `withBuiltinPackages`,
+  `builtinStdRoot`, `builtinLibRoots`, `resolvedStdDependency`,
+  `resolvedPackageDependencies`), the compiler's `installedStdRoot` walk
+  and the dependency's `builtin` flag, the manifest's `std = false` /
+  `std = true` removal spellings (a boolean dependency value names no
+  dependency root and refuses with the honest spellings), and the bundler
+  integrations' `std?: boolean` option (vite, esbuild, webpack, the
+  register hooks). `@play-rho/cli` ships no libraries: the `std/` and
+  `rho-libs/` trees beside its dist and the copy step that laid them down
+  are gone — the CLI depends only on the compiler, the runtime and the JS
+  build tooling, and its tarball carries none of them. An undeclared
+  `std/…` import fails with the declaration-and-install cure (the rho.toml
+  entry spelled and `npm install @play-rho/std` named), the same voice in
+  the CLI, the language server and every plugin. The scaffolds keep
+  `rho test` green out of the box with no install: their smoke suites are
+  plain code, and the manifest they write documents the std spelling
+  beside the other dependency forms. The editor follows the same law: the
+  import-path completions list every declared route and its units (the
+  std tier was special-cased), the missing-import fixes scan declared
+  dependency roots only, installed material (`node_modules`) is not
+  renamable, and the manifest subset reader resolves the
+  `{ package, version }` spelling the canonical std entry spells. The
+  vite plugin stops keying installed packages on a `package.json` `rho`
+  marker: the marker is gone from the lib build's generated package
+  document (the shipped entry IS the flavor; the wasm's own `rho_abi`
+  section is the ABI record), a JS/TS import of an installed package
+  resolves through its ordinary `exports` — the shipped entry reads its
+  sibling wasm via `new URL` (build with a relative `base` when the
+  output should also run from disk) — and an explicit `.rho` import keeps
+  the compile path. Wasm's `rho_abi` stays the canonical ABI record.
+
 - **The vite plugin's bare-specifier import answers the flavor an
   installed package ships** (item 140) — a standalone package (the lib
   build's default: a static module) is served as the module object its
@@ -185,7 +220,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   default export, one direct named export per module member beside the
   named `load<Name>`/`compile<Name>` entries, the surface a plain Node
   import answers — across dev and build alike, while a dynamic-core
-  package keeps its callable loader (`auto-core` for the shared marker,
+  package keeps its callable loader (`auto-core` for the shared flavor,
   `required-core` otherwise). The route previously served the callable
   loader for every flavor, so a bare import of a standalone package
   type-checked against its shipped `.d.ts` in build and ran against a

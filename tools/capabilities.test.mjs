@@ -42,7 +42,7 @@ import {
 } from "./enginematrix.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const stdDir = join(root, "std");
+const stdDir = join(root, "packages", "std");
 
 /** The std-resolving compile the CLI and the std tests both spell. */
 const resolveStd = diskResolver();

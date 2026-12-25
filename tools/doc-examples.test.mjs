@@ -27,6 +27,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { spawnSync } from "node:child_process";
 import {
   compile,
@@ -60,16 +61,20 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { pollOneoffShim } from "./std-test-shared.mjs";
 
+// The `rho test` leg compiles the std-docs project through its declared
+// routes; the installs ride the repo's node_modules.
+ensureStdInstall(["std", "audio", "binary", "collections", "crypto", "csv", "decimal", "graphics", "ini", "nn", "web", "xml"]);
+
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "packages", "std", "src");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
 const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
 /** The recorded serial ports, webcodecs encoders, WebGL contexts and MIDI devices the doc examples (and the std-docs pins) run against. */
-const SERIAL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "serial");
-const WEBGL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgl");
-const WEBGPU_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgpu");
-const MIDI_FIXTURES = join(ROOT, "std", "tests", "fixtures", "midi");
+const SERIAL_FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "serial");
+const WEBGL_FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webgl");
+const WEBGPU_FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webgpu");
+const MIDI_FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "midi");
 
 /** The recorded MIDI devices the doc examples (and the std-docs pins) run against. */
 function loadMidiTranscripts() {
@@ -83,7 +88,7 @@ function loadMidiTranscripts() {
 }
 
 /** The recorded webcodecs encoders the doc examples (and the std-docs pins) run against. */
-const WEBCODECS_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webcodecs");
+const WEBCODECS_FIXTURES = join(ROOT, "packages", "std", "tests", "fixtures", "webcodecs");
 
 /** The fixture directories' transcripts, parsed — the replay farms the serial, webcodecs and webgl groups bind. */
 function loadSerialTranscripts() {

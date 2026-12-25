@@ -24,13 +24,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin, generateModuleDeclarations } from "../dist/index.js";
 import { compileProject } from "@play-rho/compiler";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { installPackage, STD_PKG_ROOT, STD_UNITS_ROOT } from "../../cli/test/std-fixture.mjs";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const THREADS_FIXTURE = fileURLToPath(new URL("./fixture-threads", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+// The fixtures declare the standard library like any consumer: their
+// rho.toml names the package, and the install under their node_modules
+// links the repo's own checkout (laid out once, before any build).
+installPackage(STD_FIXTURE, "@play-rho/std", STD_PKG_ROOT);
+installPackage(THREADS_FIXTURE, "@play-rho/std", STD_PKG_ROOT);
 const BROKEN = fileURLToPath(new URL("./fixture-broken", import.meta.url));
 const TSC = join(PACKAGE, "node_modules", "typescript", "bin", "tsc");
 
@@ -468,7 +473,11 @@ describe("@play-rho/vite-plugin", () => {
     // text.
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-noentry-"));
     try {
-      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "t"\nversion = "0.1.0"\n\n[build]\nfeatures = ["threads"]\n');
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "t"\nversion = "0.1.0"\n\n[build]\nfeatures = ["threads"]\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
+      );
+      installPackage(dir, "@play-rho/std", STD_PKG_ROOT);
       writeFileSync(join(dir, "app.rho"), 'import "std/atomic";\nfn main() -> i32 {\n  atomic.regionBase();\n  0\n}\n');
       writeFileSync(join(dir, "index.ts"), 'import { main } from "./app.rho";\nexport const status = main();\n');
       await assert.rejects(
@@ -749,11 +758,11 @@ describe("@play-rho/vite-plugin: dev serves the wasm as a URL asset", () => {
   });
 });
 
-describe("@play-rho/vite-plugin: the builtin std dependency", () => {
+describe("@play-rho/vite-plugin: a declared std dependency", () => {
   it("a project importing std/json compiles through the plugin and runs", async () => {
-    // Default options: the std root comes from @play-rho/cli/std's own
-    // resolution — the directory the CLI ships beside its dist, the same
-    // builtin dependency `rho run` registers. No plugin wiring is needed.
+    // Default options: the std route resolves through the fixture's own
+    // rho.toml table and the install under its node_modules — no plugin
+    // wiring is needed, exactly as `rho run` resolves the same project.
     const outDir = await buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), {});
     const mod = await import(pathToFileURL(join(outDir, "index.js")).href);
     assert.deepEqual(mod.results, {
@@ -769,11 +778,10 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
       "lib.rho.d.ts declares tagged",
     );
     // The std units the app imports get no declarations beside them: the
-    // builtin std root is a shared surface (the CLI publish pack ships it
-    // verbatim), not an app-owned source directory.
-    const stdRoot = builtinStdRoot();
-    const stray = readdirSync(stdRoot).filter((f) => f.endsWith(".rho.d.ts"));
-    assert.deepEqual(stray, [], "no .d.ts files beside the bundled std units");
+    // dependency's source tree is the package's own surface, not an
+    // app-owned source directory.
+    const stray = readdirSync(STD_UNITS_ROOT).filter((f) => f.endsWith(".rho.d.ts"));
+    assert.deepEqual(stray, [], "no .d.ts files beside the std units");
   });
 
   it("the dev server serves the std-importing app the same way", async () => {
@@ -792,22 +800,32 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     }
   });
 
-  it("std: false turns the builtin off — a std import is refused naming the setting", async () => {
-    await assert.rejects(
-      buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), { std: false }),
-      (error) => {
+  it("an undeclared std import is refused with the declaration-and-install cure", async () => {
+    // The fixture's rho.toml removed: no manifest above the app, no
+    // declared route — the import names the rho.toml entry and the install
+    // step, never a bare unresolved import.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-stdbare-"));
+    try {
+      cpSync(join(STD_FIXTURE, "app.rho"), join(dir, "app.rho"));
+      cpSync(join(STD_FIXTURE, "lib.rho"), join(dir, "lib.rho"));
+      cpSync(join(STD_FIXTURE, "index.ts"), join(dir, "index.ts"));
+      cpSync(join(STD_FIXTURE, "tsconfig.json"), join(dir, "tsconfig.json"));
+      await assert.rejects(buildApp(dir, join(dir, "index.ts"), {}), (error) => {
         const message = error instanceof Error ? error.message : String(error);
         assert.match(message, /imports 'std\//, `the refused std import is named:\n${message}`);
-        assert.match(message, /rhoPlugin\(\{ std: false \}\)/, "the error names the setting");
+        assert.match(message, /declare it in rho\.toml's \[dependencies\]/, "the cure names the entry");
+        assert.match(message, /npm install @play-rho\/std/, "the cure names the install");
         return true;
-      },
-    );
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 
-  it("the removed stdRoot spelling is refused with its cure named", () => {
+  it("the removed stdRoot spelling is refused as an unknown option", () => {
     assert.throws(
       () => rhoPlugin({ stdRoot: "/tmp/vendor" }),
-      /stdRoot.*removed.*rhoPlugin\(\{ std: false \}\)/,
+      /unknown rhoPlugin option 'stdRoot'/,
     );
   });
 
@@ -917,25 +935,30 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     }
   });
 
-  it("std: false turns the builtin off in the dev server too, naming the setting", async () => {
-    const server = await createServer({
-      root: STD_FIXTURE,
-      logLevel: "silent",
-      plugins: [rhoPlugin({ std: false })],
-      server: { middlewareMode: true, hmr: false },
-    });
+  it("an undeclared std import refuses in the dev server too, with the cure", async () => {
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-stdbare-dev-"));
     try {
-      await assert.rejects(
-        server.ssrLoadModule("/index.ts"),
-        (error) => {
+      cpSync(join(STD_FIXTURE, "app.rho"), join(dir, "app.rho"));
+      cpSync(join(STD_FIXTURE, "lib.rho"), join(dir, "lib.rho"));
+      cpSync(join(STD_FIXTURE, "index.ts"), join(dir, "index.ts"));
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin()],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        await assert.rejects(server.ssrLoadModule("/index.ts"), (error) => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /imports 'std\//, `the refused std import is named:\n${message}`);
-          assert.match(message, /rhoPlugin\(\{ std: false \}\)/);
+          assert.match(message, /declare it in rho\.toml's \[dependencies\]/);
           return true;
-        },
-      );
+        });
+      } finally {
+        await server.close();
+      }
     } finally {
-      await server.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

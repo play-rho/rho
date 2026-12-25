@@ -87,7 +87,7 @@ describe("module-surface completions from sibling tabs", () => {
     // sibling units sorted — the one text carrying the namespace the import
     // merges (json's serializer lives in a sibling file). The same reading
     // the site's fetched payloads use.
-    const jsonDir = new URL("../../../cli/std/json/", import.meta.url);
+    const jsonDir = new URL("../../../std/src/json/", import.meta.url);
     const parts = [readFileSync(new URL("mod.rho", jsonDir), "utf8")];
     for (const name of readdirSync(jsonDir).sort()) {
       if (name.endsWith(".rho") && name !== "mod.rho" && !name.endsWith(".test.rho")) {

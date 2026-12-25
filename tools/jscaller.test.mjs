@@ -28,8 +28,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { format } from "../packages/compiler/dist/src/index.js";
 
+ensureStdInstall(["std"]);
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo", "interop", "js-caller");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");

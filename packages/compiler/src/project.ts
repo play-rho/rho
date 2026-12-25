@@ -68,14 +68,12 @@
  *   module `x.rho` answers first, then the directory module `x/mod.rho`. An
  *   import must resolve to EXACTLY ONE module — when several candidates
  *   answer, that is a compile error naming them all.
- * - The toolchain's standard library is an ordinary dependency named `std`:
- *   every host (CLI, LSP, playground host, site) registers a builtin
- *   dependency `std` whose root is the toolchain's std directory, so
- *   `import "std/json";` resolves there. A project may override it by
- *   declaring its own `[dependencies] std = …`; an explicit manifest entry
- *   wins and the builtin steps aside. The compiler itself has no opinion
- *   about the name — routing is the same first-segment law as any
- *   dependency, and a host that registers nothing sees no std route.
+ * - The standard library is an ordinary package: a project that imports
+ *   `std/json` declares it in rho.toml (`std = { package = "@play-rho/std",
+ *   version = "…" }`) and installs it with npm, exactly like any other
+ *   dependency. The compiler has no opinion about any name — routing is
+ *   the same first-segment law as any dependency, a host injects nothing,
+ *   and a project that declares no dependency sees no route for it.
  * - Each project's dependency table applies only to its own files: a file
  *   inside a dependency routes imports against THAT dependency's own table
  *   (its rho.toml [dependencies], walked by the host), never the root's.
@@ -493,16 +491,6 @@ export interface LocatedSource {
 export interface ProjectDependency {
   name: string;
   root: string;
-  /**
-   * True for the dependency a HOST auto-registers rather than the project
-   * declaring (the toolchain's builtin `std`). It resolves imports exactly
-   * like any dependency; suggestion engines skip it, because it is present
-   * in every project and its generic names (normalize, trim, sort, ...)
-   * would permanently refuse one-answer quickfixes for the project's own
-   * dependencies. A project declaring its own `std` replaces the builtin
-   * (withBuiltinStd never double-adds) and keeps full participation.
-   */
-  builtin?: boolean;
 }
 
 /**

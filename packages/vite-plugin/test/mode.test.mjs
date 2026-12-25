@@ -11,8 +11,9 @@
  * - `NODE_ENV=production` over a manifest with `[build] debug = true` prints
  *   the WARNING naming the cost and the fix, and `strict: true` fails the
  *   build;
- * - `rhoPlugin({ std: false })` refuses a std import with the error naming
- *   the setting, and the removed `stdRoot` spelling is refused with its cure;
+ * - an undeclared std import refuses with the declaration-and-install
+ *   cure, and the removed `stdRoot` spelling is refused as an unknown
+ *   option;
  * - an explicit `mode`/`debug` option beats every manifest layer;
  * - the manifest's `[web.views]` applies under vite (the manifest read
  *   includes it).
@@ -35,6 +36,7 @@ import { build, createServer } from "vite";
 import { readRhoAbi } from "@play-rho/compiler";
 import { rhoPlugin } from "../dist/index.js";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
+import { installPackage, STD_PKG_ROOT } from "../../cli/test/std-fixture.mjs";
 
 const FIXTURE = new URL("./fixture", import.meta.url).pathname;
 
@@ -282,21 +284,28 @@ describe("@play-rho/vite-plugin: the host's mode decides debug", () => {
     }
   });
 
-  it("rhoPlugin({ std: false }) refuses a std import with the error naming the setting", async () => {
+  it("an undeclared std import refuses with the declaration-and-install cure; a declared one compiles", async () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-nostd-"));
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
+      // No [dependencies] table: the std route is not the project's.
       writeFileSync(join(dir, "rho.toml"), '[package]\nname = "app"\n');
       writeFileSync(
         join(dir, "src", "app.rho"),
         ['import "std/math";', "", "pub fn tagged(x: i32) -> i32 {", "  math.abs(x)", "}", ""].join("\n"),
       );
       writeFileSync(join(dir, "index.mjs"), 'import { tagged } from "./src/app.rho";\nexport const t = tagged;\n');
-      const out = await buildApp(dir, join(dir, "index.mjs"), { std: false });
-      assert.ok(out.failed, "the build refuses the std import");
+      const out = await buildApp(dir, join(dir, "index.mjs"), {});
+      assert.ok(out.failed, "the build refuses the undeclared std import");
       assert.match(out.failed.message, /imports 'std\/math'/);
-      assert.match(out.failed.message, /rhoPlugin\(\{ std: false \}\)/, "the error names the setting");
-      // The default (std: true, no option) compiles the same project.
+      assert.match(out.failed.message, /declare it in rho\.toml's \[dependencies\]/, "the cure names the entry");
+      assert.match(out.failed.message, /npm install @play-rho\/std/, "the cure names the install");
+      // Declaring the route (and the install) compiles the same project.
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "app"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
+      );
+      installPackage(dir, "@play-rho/std", STD_PKG_ROOT);
       const withStd = await buildApp(dir, join(dir, "index.mjs"), {});
       assert.equal(withStd.failed, undefined, `${withStd.failed?.message ?? ""}`);
     } finally {
@@ -304,11 +313,8 @@ describe("@play-rho/vite-plugin: the host's mode decides debug", () => {
     }
   });
 
-  it("the removed stdRoot spelling is refused with its cure named; unknown keys refuse", () => {
-    assert.throws(
-      () => rhoPlugin({ stdRoot: "/tmp/vendor-std" }),
-      /stdRoot.*removed.*std is the @play-rho\/std dependency.*rhoPlugin\(\{ std: false \}\)/,
-    );
+  it("the removed stdRoot spelling is refused as an unknown option; unknown keys refuse", () => {
+    assert.throws(() => rhoPlugin({ stdRoot: "/tmp/vendor-std" }), /unknown rhoPlugin option 'stdRoot'/);
     assert.throws(() => rhoPlugin({ nope: true }), /unknown rhoPlugin option 'nope' — known keys:/);
   });
 

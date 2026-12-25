@@ -11,7 +11,7 @@ import {
   type LspPosition,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { declareStdDependency } from "./std-fixture.js";
 
 /**
  * The method-sugar editor surface, audited against the checker's law, plus
@@ -98,6 +98,7 @@ function openFixture(
   source: string,
 ): { uri: string; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sugar-"));
+  declareStdDependency(dir);
   const filePath = join(dir, name);
   writeFileSync(filePath, source);
   const uri = pathToFileURL(filePath).href;
@@ -162,10 +163,6 @@ const GENERIC_CALL_SUGAR = [
 
 describe("method sugar over imported std answers truthfully", () => {
   it("hover on a sugar callee carries the resolved unit fn's signature and doc", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const { uri, dir } = openFixture(h, "contains.rho", CONTAINS_SUGAR);
     try {
@@ -184,10 +181,6 @@ describe("method sugar over imported std answers truthfully", () => {
   });
 
   it("hover on a sugar callee over a generic-call result shows the instantiated std fn", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const { uri, dir } = openFixture(h, "gencall.rho", GENERIC_CALL_SUGAR);
     try {
@@ -208,10 +201,6 @@ describe("method sugar over imported std answers truthfully", () => {
   });
 
   it("dot completion after a generic-call receiver offers the array surface with the iter fns as whole calls", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     // Mid-edit: the dot ends the line, so nothing follows it to parse.
     const source = [
@@ -275,10 +264,6 @@ describe("method sugar over imported std answers truthfully", () => {
 
 describe("dot completion survives a parse-dropped receiver", () => {
   it("a dot inside an argument list answers the receiver's surface, not the general list", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     // `s.trim().` followed by `,`: the parser drops the whole statement, so
     // no field access exists to read — the repair re-check answers.
@@ -307,10 +292,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
   });
 
   it("the typed prefix filters the repaired answer", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -337,10 +318,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
   });
 
   it("a generic-call receiver dropped inside an argument list answers its element surface", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/iter";',
@@ -367,10 +344,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
   });
 
   it("a dot inside a string literal never repair-completes the string's contents", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -428,10 +401,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
   });
 
   it("two dropped dots on one line: the dot before the caret drives the repair", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -461,10 +430,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
   });
 
   it("the repair types a receiver that is a PARAMETER", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -516,10 +481,6 @@ describe("dot completion survives a parse-dropped receiver", () => {
 
 describe("the qualified-call quick fix", () => {
   it("the singular E0206 hint offers the dot call rewritten as the qualified call", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -546,10 +507,6 @@ describe("the qualified-call quick fix", () => {
   });
 
   it("applied and re-checked, the no-method refusal is gone and the qualified call's own verdict stands", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/text";',
@@ -561,6 +518,7 @@ describe("the qualified-call quick fix", () => {
       "}",
     ].join("\n");
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sugar-"));
+    declareStdDependency(dir);
     const filePath = join(dir, "applied.rho");
     writeFileSync(filePath, source);
     const uri = pathToFileURL(filePath).href;
@@ -587,6 +545,7 @@ describe("the qualified-call quick fix", () => {
 
   it("the plural hint (several units ship the name) gets no rewrite", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sugar-"));
+    declareStdDependency(dir);
     try {
       // Neither member reaches an i32 receiver — i32 widens only toward
       // i64, and neither string nor f64 sits on that path — so the name
@@ -634,10 +593,6 @@ describe("the qualified-call quick fix", () => {
   });
 
   it("a computed receiver's hint (the ellipsis spelling) gets no rewrite", () => {
-    if (builtinStdRoot() === null) {
-      console.log("skipped: this CLI install ships no std directory");
-      return;
-    }
     const h = createHarness();
     const source = [
       'import "std/math";',

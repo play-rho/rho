@@ -7,10 +7,10 @@
  * never produce code `rho fmt` would rewrite. Snippets that reference
  * declarations (`impl Trait for Type`) get a minimal prelude; the suite
  * snippet is checked the way a user's project resolves it: its import
- * spells the toolchain's builtin dependency `std/test`, and the compile
- * routes it through that dependency over the repository's real
- * `std/test.rho` — a relative spelling like `../std/test.rho` resolves only
- * inside this repository's checkout and must never come out of a snippet.
+ * spells the `std` route, and the compile routes it through the declared
+ * dependency over the repository's real `std/test.rho` — a relative
+ * spelling like `../std/test.rho` resolves only inside this repository's
+ * checkout and must never come out of a snippet.
  *
  * The harness itself is pinned by negative cases: an empty body must fail
  * the type check and mangled spacing must fail the formatted-form check,
@@ -30,7 +30,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const snippetsPath = join(ROOT, "snippets", "rho.json");
 const snippets = JSON.parse(readFileSync(snippetsPath, "utf8"));
-const stdTestSource = readFileSync(join(ROOT, "..", "..", "std", "test.rho"), "utf8");
+const stdTestSource = readFileSync(join(ROOT, "..", "std", "src", "test.rho"), "utf8");
 
 /**
  * Expand a snippet body the way an editor leaving every placeholder at its
@@ -67,7 +67,7 @@ const CONTEXTS = {
 
 /**
  * The suite snippet's import does not resolve in a single-file check; it is
- * checked as a project whose builtin `std` dependency routes `std/test` to
+ * checked as a project whose declared `std` dependency routes `std/test` to
  * the repository's real std/test.rho — the dependency route every user's
  * project resolves the unit by. The resolver answers the rooted candidates
  * the dependency law probes (the root joined with the path under `std`),
@@ -83,7 +83,7 @@ const resolveStdTest = (path) => {
 const suiteProject = {
   path: "/workspace/scratch/suite.test.rho",
   resolve: resolveStdTest,
-  scopes: [{ dir: "/workspace/scratch", dependencies: [{ name: "std", root: STD_ROOT, builtin: true }] }],
+  scopes: [{ dir: "/workspace/scratch", dependencies: [{ name: "std", root: STD_ROOT }] }],
   dependencyUnits: new Map([["std", ["test"]]]),
 };
 
@@ -156,7 +156,7 @@ describe("editor snippets against the real compiler", () => {
 
   it("the test snippets spell today's toolchain: the builtin std unit and the // title: convention", () => {
     // The suite snippet imports the unit the way every user's project must:
-    // `import "std/test";` — the toolchain's builtin dependency. A relative
+    // `import "std/test";` — the standard library, declared. A relative
     // spelling (`../std/test.rho`) resolves only inside this repository's
     // checkout and leaves every real project with an unresolved import.
     const suite = expand(snippets["test suite"].body);

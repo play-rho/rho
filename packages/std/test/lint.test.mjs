@@ -4,13 +4,13 @@
  * profile root names the tree whose own units the law judges — the
  * canonical package's source root), and `rho lint packages/std` — the
  * unprofiled walk that expands to every @rho-libs package's source root
- * beside it — plus `rho lint std/tests` for the std test drivers where
+ * beside it — plus `rho lint packages/std/tests` for the std test drivers where
  * they live. Every style finding the lints raise is either rewritten by
  * the tool (the 2026-12 sweep's hand-verified rewrites, the
  * redundant-cast singles, the unwrap-or matches W0212 rewrote) or recorded
  * as a deliberate keep — the units' keeps in `packages/std/lint-keeps.toml`,
  * each @rho-libs package's in its own `lint-keeps.toml` at the package
- * root, and the drivers' in `std/lint-keeps.toml` (one keep home per tree).
+ * root, and the drivers' in the package's own `lint-keeps.toml` (one keep home per package).
  * The runs honor the keep files and refuse a stale entry (one whose finding
  * moved or was fixed), so the lists stay every keep's honest home and the
  * exit status is the whole-library verdict.
@@ -48,7 +48,7 @@ function rhoLint(...args) {
 describe("the std library's lint gate", () => {
   const run = rhoLint("--std-profile", "packages/std/src");
   const unprofiled = rhoLint("packages/std");
-  const drivers = rhoLint("std/tests");
+  const drivers = rhoLint("packages/std/tests");
 
   it("the profiled gate exits 0: every finding is rewritten or a named keep", () => {
     assert.equal(
@@ -127,14 +127,15 @@ describe("the std library's lint gate", () => {
 
   it("the std test drivers lint clean against their own keep file", () => {
     // The drivers are programs, not shipped units: the same style lints
-    // walk them where they live, their deliberate manual-index loops kept
-    // in std/lint-keeps.toml.
+    // walk them where they live (packages/std/tests), their deliberate
+    // manual-index loops kept in the package's lint-keeps.toml (the nearest
+    // keep file walking up — one keep home per package).
     assert.equal(
       drivers.status,
       0,
-      `rho lint std/tests must pass:\n${drivers.stdout}\n${drivers.stderr}`,
+      `rho lint packages/std/tests must pass:\n${drivers.stdout}\n${drivers.stderr}`,
     );
     const stale = drivers.stderr.split("\n").filter((line) => line.includes("stale keep"));
-    assert.deepEqual(stale, [], `stale keeps in std/lint-keeps.toml:\n${stale.join("\n")}`);
+    assert.deepEqual(stale, [], `stale keeps in packages/std/lint-keeps.toml:\n${stale.join("\n")}`);
   });
 });

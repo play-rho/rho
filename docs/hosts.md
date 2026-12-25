@@ -29,17 +29,15 @@ runs `--lib` into `dist/`, `--component` and the plain command into one
 The lib build's default is the standalone shape: one static wasm carrying
 its own runtime, the glue initializing it once at import, the module
 object at the default export, one direct named export per exported member
-beside the named `load<Name>` — no options, no core anywhere. The
-package's `package.json` carries the
-`"rho": { "abi": "major.minor", "module": "./<name>.wasm", "shape": "standalone" }`
-marker the bundler integrations key on. The dynamic-core shape stays a
-flag away: `rho build --lib --shared` ships a module importing the shared
-`rho.core` surface behind a callable loader whose `core` option is
+beside the named `load<Name>` — no options, no core anywhere. The package
+document carries no toolchain marker: the shape is what the entry is, and
+the wasm's own `rho_abi` section is the ABI record. The dynamic-core shape
+stays a flag away: `rho build --lib --shared` ships a module importing the
+shared `rho.core` surface behind a callable loader whose `core` option is
 optional — a load without one acquires the default core through the
 `@play-rho/runtime` package the skeleton declares, an explicit core
-staying the override, one runtime serving every library built this way
-(`"shared": true` joins the marker) — and `--both` adds the explicit-core
-loader beside it at `./core`.
+staying the override, one runtime serving every library built this way —
+and `--both` adds the explicit-core loader beside it at `./core`.
 
 ```sh
 cd <project>
@@ -78,20 +76,23 @@ tsc accepts is the program Node runs; every call leaves
 The bundlers consume the installed package by bare specifier, each
 answering the flavor the package ships:
 
-- **vite** — `rhoPlugin()` intercepts the import through the package's
-  `rho` marker (the installed-package law: no compile step touches the
-  package; the wasm it ships is the wasm the app runs), applies the
-  build-time ABI gate (a foreign major or a newer minor refuses the build,
-  naming both pairs), serves the shipped flavor — a standalone package's
-  module object (the direct named exports beside the default) in dev and
-  build alike, a dynamic-core package's callable loader — and emits the
-  package's wasm as the build's own asset. The bundle runs in Node and in
-  the browser unchanged.
-- **esbuild and webpack** — the package is a plain ESM dependency; its own
-  glue answers (the standalone package initializes at import and rides the
-  module object) and reads its sibling `<name>.wasm` at run time (Node
-  `fs`, browser `fetch`), so a browser bundle serves the wasm beside the
-  bundle.
+Every bundler consumes the installed package as a plain ESM dependency —
+no marker, no redirect: the import resolves through the package's ordinary
+`exports`, and the shipped entry IS the served flavor.
+
+- **vite** — a JS/TS import resolves through the package's `exports`; the
+  shipped entry is a bundler-consumable ES module whose wasm rides a
+  `new URL('./<name>.wasm', import.meta.url)` sibling read — vite turns
+  that into a build asset, and the dev server serves the file beside the
+  module (SSR externalization loads the shipped entry natively; a browser
+  dev session rides the dependency optimizer). No compile step touches the
+  package; the wasm it ships is the wasm the app runs. Build with a
+  relative `base` when the output should also run from disk. An explicit
+  `.rho` import keeps its compile path.
+- **esbuild and webpack** — the same law: the shipped glue answers (the
+  standalone package initializes at import and rides the module object)
+  and reads its sibling `<name>.wasm` at run time (Node `fs`, browser
+  `fetch`), so a browser bundle serves the wasm beside the bundle.
 
 ## The component face
 

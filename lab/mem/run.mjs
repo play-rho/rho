@@ -117,7 +117,7 @@ function resolveImport(path, importingFile) {
 // The `std` dependency scope the CLI and tools/examples.test.mjs register:
 // an example's `import "std/x"` routes to the repo's std/ directory.
 const STD_SCOPES = [
-  { dir: join(ROOT, "examples"), dependencies: [{ name: "std", root: join(ROOT, "std") }] },
+  { dir: join(ROOT, "examples"), dependencies: [{ name: "std", root: join(ROOT, "packages", "std", "src") }] },
 ];
 
 async function measureProgram(label, src, displayPath, useResolver, judged) {

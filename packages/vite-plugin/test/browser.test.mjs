@@ -366,10 +366,10 @@ describe("@play-rho/vite-plugin in a browser", () => {
     }
   });
 
-  it("the std-importing fixture runs in the browser through the builtin std, its wasm fetched by the build URL", { skip }, async () => {
-    // Default options: the std root is the builtin @play-rho/cli/std
-    // resolution, registered exactly as for a Node build — proof the
-    // stdRoot path holds in a browser bundle too.
+  it("the std-importing fixture runs in the browser through its declared std dependency, its wasm fetched by the build URL", { skip }, async () => {
+    // Default options: the std route resolves through the fixture's own
+    // rho.toml table, exactly as for a Node build — proof the dependency
+    // path holds in a browser bundle too.
     const outDir = await buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), {});
     try {
       const loaded = await loadBuild(browser, outDir);

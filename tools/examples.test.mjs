@@ -25,7 +25,6 @@ import { listExamples, parseExample } from "./examples.mjs";
 import { diskResolver } from "./import-resolver.mjs";
 
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
-const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 const CLI_PATH = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
 const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../lab/kernels/bench/", import.meta.url)));
@@ -204,7 +203,7 @@ const resolveExampleImport = diskResolver();
 
 /**
  * The builtin `std` dependency every host registers: the harness plays the
- * CLI here, pointing `std` at the repo's `std/` directory, so an example's
+ * CLI here, pointing `std` at @play-rho/std's canonical source root, so an example's
  * `import "std/fmt";` routes there exactly as it does under `rho run`.
  */
 function builtinStdScopes(projectDir) {

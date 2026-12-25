@@ -625,7 +625,7 @@ describe("bit intrinsics: checker rejections", () => {
  * The wrappers compile through the real multi-file pipeline: the driver
  * imports the std unit from disk, exactly as the std suite's drivers do.
  */
-const REPO_STD = fileURLToPath(new URL("../../../../std", import.meta.url));
+const REPO_STD = fileURLToPath(new URL("../../../../packages/std/src", import.meta.url));
 
 async function runBitsDriver(body: string): Promise<string> {
   const driver = `import "bits";\nfn main() -> i32 {\n${body}  return 0;\n}\n`;

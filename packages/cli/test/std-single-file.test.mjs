@@ -1,11 +1,9 @@
 /**
- * Black-box tests of the single-file std resolution's DEFAULT leg: a lone
- * `.rho` file — no manifest, no node_modules anywhere above it — imports
- * `std/<unit>` and the import answers from the std copy the toolchain
- * bundles beside its own dist output (deps.test.mjs pins the npm-installed
- * leg, std-false.test.mjs the manifest's override and `std = false`). The
- * negative twin: a std unit that does not exist refuses with E0211, naming
- * both shapes tried and the std dependency route it searched. Each run
+ * Black-box tests of the single-file compile's dependency law: a lone
+ * `.rho` file — no manifest anywhere above it — compiles with NO
+ * dependencies at all. An import of a package (the standard library
+ * included) refuses with the declaration-and-install cure: the rho.toml
+ * entry that routes it and the npm install that provides it. Each run
  * starts the built CLI as a new process, exactly the way a user does.
  */
 
@@ -32,45 +30,61 @@ function inScratch(body) {
   try {
     return body(dir);
   } finally {
-    // The legs below mean the BUNDLED std: the scratch must never grow an
-    // install or a manifest that would reroute the resolution it pins.
+    // The legs below pin the dependency-less shape: the scratch never grows
+    // an install or a manifest that would reroute what they prove.
     assert.equal(existsSync(join(dir, "rho.toml")), false, "the scratch stays manifest-less");
     assert.equal(existsSync(join(dir, "node_modules")), false, "the scratch stays install-less");
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-describe("single-file std resolution — the bundled default leg", () => {
-  it("a lone file's std import answers from the toolchain's own std, no manifest or install", () =>
+describe("single-file compiles carry no dependencies", () => {
+  it("a lone file with no imports runs: the method surface is core, not std", () =>
     inScratch((dir) => {
-      // std/hex's digitVal is pure: hex.digitVal(65) is 'A''s digit value, 10.
-      writeFileSync(join(dir, "hexy.rho"), 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.digitVal(65));\n  0\n}\n');
-      const run = rhoIn(dir, "run", "hexy.rho");
+      writeFileSync(
+        join(dir, "lonely.rho"),
+        [
+          "fn main() -> i32 {",
+          "  let mut xs: Array[i32] = [1, 2];",
+          "  xs.push(3);",
+          "  println(\"${xs.len()}\");",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(dir, "run", "lonely.rho");
       assert.equal(run.status, 0, run.stderr);
-      assert.equal(run.stdout, "10\n");
+      assert.equal(run.stdout, "3\n");
       assert.equal(run.stderr, "");
-      // The checker answers through the same route, as its own one-liner.
-      const check = rhoIn(dir, "check", "hexy.rho");
+      // The checker answers through the same shape, as its own one-liner.
+      const check = rhoIn(dir, "check", "lonely.rho");
       assert.equal(check.status, 0, check.stderr);
-      assert.equal(check.stdout, "hexy.rho: ok\n");
+      assert.equal(check.stdout, "lonely.rho: ok\n");
     }));
 
-  it("a std unit that does not exist refuses with E0211 naming the shapes and the std route", () =>
+  it("a std import refuses with the declaration-and-install cure", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "ghosty.rho"), 'import "std/ghost";\n\nfn main() -> i32 {\n  0\n}\n');
-      const run = rhoIn(dir, "run", "ghosty.rho");
-      assert.equal(run.status, 1);
-      // The diagnostic names the import, both unit shapes it tried, and the
-      // std dependency's root it searched — the bundled copy beside the CLI
-      // (its exact path is the install's, so the pin is the pointed shape).
+      writeFileSync(join(dir, "hexy.rho"), 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.digitVal(65));\n  0\n}\n');
+      const run = rhoIn(dir, "run", "hexy.rho");
+      assert.equal(run.status, 1, run.stdout + run.stderr);
       const first = run.stderr.split("\n")[0];
-      assert.match(
-        first,
-        /^ghosty\.rho:1:1: error\[E0211\]: cannot resolve import 'std\/ghost'; tried 'std\/ghost\.rho', 'std\/ghost\/mod\.rho': imports resolve against the importing file's directory, then under dependency 'std' at '.+\/std'$/,
-      );
-      // The source line and its caret render under the summary, like every
-      // positioned diagnostic: the whole import declaration is the span.
-      assert.match(run.stderr, /^1 \| import "std\/ghost";$/m);
-      assert.match(run.stderr, /^  \| \^{19}$/m);
+      assert.match(first, /imports 'std\/hex'/);
+      assert.match(first, /the standard library is an ordinary package/);
+      assert.match(first, /std = \{ package = "@play-rho\/std", version = "\^0\.1\.0" \}/);
+      assert.match(first, /npm install @play-rho\/std/);
+      // The cure is the compile's own error channel: a run without the
+      // declaration produces no output and the named exit status.
+      assert.equal(run.stdout, "");
+    }));
+
+  it("an undeclared non-std package import refuses naming the declaration law", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "app.rho"), 'import "geom/vec";\n\nfn main() -> i32 {\n  0\n}\n');
+      const run = rhoIn(dir, "run", "app.rho");
+      assert.equal(run.status, 1);
+      const first = run.stderr.split("\n")[0];
+      assert.match(first, /cannot resolve import 'geom\/vec'/);
+      assert.match(first, /\[dependencies\]/);
     }));
 });

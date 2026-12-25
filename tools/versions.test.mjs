@@ -95,8 +95,7 @@ describe("release metadata", () => {
       assert.ok(manifest_.exports || manifest_.bin, `packages/${pkg}: exports or bin`);
       // The library packages build their tests into dist/test as well; only
       // dist/src ships. The CLI and the vite plugin build src only, so their
-      // whole dist ships — and the CLI carries the std units its builtin
-      // `std` dependency resolves to.
+      // whole dist ships.
       const expectedDist =
         pkg === "std" || pkg.startsWith("rho-libs/")
           ? // A source package ships its manifest (rho.toml — the authored
@@ -108,13 +107,7 @@ describe("release metadata", () => {
             // entry would carry it into every tarball without the negation.
             ["rho.toml", "src", "README.md", "LICENSE", "!**/.rho-cache"]
           : pkg === "cli"
-          ? // The CLI carries the std units and the @rho-libs packages its
-            // builtin dependencies resolve to, beside the compiled dist —
-            // and the compile cache never ships, the std package's own
-            // negation: a dev compile whose root file sits inside the
-            // shipped std/ or rho-libs/ trees parks .rho-cache beside it,
-            // and the whole-dir entries would carry it into the tarball.
-            ["dist", "std", "rho-libs", "README.md", "LICENSE", "!**/.rho-cache"]
+          ? ["dist", "README.md", "LICENSE", "!**/.rho-cache"]
           : // The bundler/loader integrations build src only, like the CLI;
             // the runtime package builds its flat src the same way.
             pkg === "runtime" || pkg === "resolver" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
@@ -296,7 +289,7 @@ describe("release metadata", () => {
  */
 describe("the package sources carry no version lines", () => {
   it("no .rho source under any package spells a // version: line", () => {
-    const dirs = [join(ROOT, "std"), join(ROOT, "packages", "std", "src"), join(ROOT, "packages", "rho-libs")];
+    const dirs = [join(ROOT, "packages", "std", "src"), join(ROOT, "packages", "rho-libs")];
     const sources = [];
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

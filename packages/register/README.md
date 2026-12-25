@@ -53,19 +53,17 @@ coverage) on prints a WARNING naming the cost and the fix;
 `rhoRegister({ strict: true })` or `RHO_STRICT=1` refuses the load instead.
 Every automatic decision logs one INFO line naming its mode, its signal and
 its profile, once, on the first `.rho` load. Without a manifest the file
-compiles as a single-file program with the builtin `std` dependency every
-host registers — `import "std/json";` works exactly as it does under
-`rho run`. The builtin's root follows the std resolution order: an
-npm-installed `@play-rho/std` above the file wins over the std
-`@play-rho/cli` bundles.
+compiles as a single-file program with no dependencies: an import of a
+package — the standard library included — needs the `rho.toml` that
+declares it, and an undeclared `std/…` import refuses naming the rho.toml
+entry and the install step (`npm install @play-rho/std`).
 
 Options (`rhoRegister({...})`, all optional; unknown keys are refused by
 name): `externs` (the externs host module specifier), `config` (a pinned
 `rho.toml` path, or `null` for no manifest walk), `mode` (`"dev"` /
 `"release"` / `"auto"`), `debug` (`true` / `"full"` / `false` — an explicit
 debug request beats every manifest layer; `"full"` warns: it is a
-debugger's request, never a mode's), `std` (`false` removes the builtin
-AND refuses `import "std/…"` naming the setting), `features` (the wasm
+debugger's request, never a mode's), `features` (the wasm
 feature tiers, over the manifest's `[build] features`) and `strict` (the
 warning law's errors).
 

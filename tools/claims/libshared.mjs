@@ -50,8 +50,8 @@ const MAJOR_MISMATCH = (required, offered) =>
 
 export const libshared = [
   // The zero-configuration load: the artifact set names the shared flavor
-  // (the package marker, the loader's createCore leg, the optional-core
-  // declarations), and the load call carries NO options at all — the
+  // (the loader's createCore leg, the optional-core declarations), and
+  // the load call carries NO options at all — the
   // runtime's createCore acquires the default core, real calls cross the
   // boundary, and the heap reports zero live objects.
   ["lib/shared-loads-without-core", GREETER, "LIB-SHARED", {
@@ -59,7 +59,10 @@ export const libshared = [
     run: async (libs) => {
       const g = libs[0];
       const { manifest, loader } = g;
-      if (manifest.rho?.shared !== true) throw new Error("the package marker must name the shared flavor, got " + JSON.stringify(manifest.rho));
+      // The generated package document carries no marker: the shipped
+      // entry IS the shared flavor, and the loader's auto-core leg is the
+      // flavor's own proof (the manifest.rho marker is gone).
+      if (manifest.rho !== undefined) throw new Error("the generated package document carries no marker, got " + JSON.stringify(manifest.rho));
       if (!/CORE = await createCore\(\{ write, read \}\);/.test(loader)) throw new Error("the loader text carries no createCore auto leg");
       if (!/import \{[^}]*createCore[^}]*\} from "@play-rho\/runtime";/.test(loader)) throw new Error("the loader does not import createCore from the runtime package");
       const lib = await g.mod.default();

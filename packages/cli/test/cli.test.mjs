@@ -11,6 +11,7 @@ import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 import { VERSION, instantiateRho } from "@play-rho/compiler";
 import { calibrationReading, SATURATION_LOADAVG_PER_CORE } from "@play-rho/compiler/calibration";
 import { loadGateSkip } from "../../../tools/load-gate.mjs";
@@ -156,11 +157,16 @@ describe("rho CLI", () => {
     }));
 
   it("check: accepts the examples and prints '<file>: ok'", () => {
-    // The command the website's "Get started" section shows.
-    const file = join(EXAMPLES, "03-result.rho");
-    const result = rho("check", file);
-    assert.equal(result.status, 0);
-    assert.equal(result.stdout, `${file}: ok\n`);
+    // The command the website's "Get started" section shows: the file
+    // spells the way the caller wrote it, and the label answers in kind.
+    // The relative spelling is the point — the run happens at the
+    // repository root, where the examples live.
+    const proc = spawnSync(process.execPath, [CLI, "check", join("examples", "03-result.rho")], {
+      encoding: "utf8",
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+    });
+    assert.equal(proc.status, 0);
+    assert.equal(proc.stdout, "examples/03-result.rho: ok\n");
   });
 
   it("check: reports every type error once, with line, source and caret", () =>
@@ -1039,7 +1045,10 @@ describe("rho CLI", () => {
       // Expectations live in code: the suite's eqStr check records the
       // failure, main returns the suite's exit code, and the report line —
       // naming the broken check and both sides — prints indented under the
-      // result line, on stderr so the result lines stay one per test.
+      // result line, on stderr so the result lines stay one per test. The
+      // suite imports std/test: the scratch declares the standard library
+      // the way a consumer does.
+      declareStdDependency(dir);
       writeFileSync(
         join(dir, "suite.test.rho"),
         'import "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqStr( "greet", "world", "whirled");\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',

@@ -30,7 +30,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureStdInstall } from "./std-install.mjs";
 import { format } from "../packages/compiler/dist/src/index.js";
+
+// The CLI legs compile the project through its declared routes; the
+// installs ride the repo's node_modules.
+ensureStdInstall(["std", "web"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo", "interop", "canvas-host");

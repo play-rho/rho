@@ -29,11 +29,9 @@ const examples = new Map(listExamples(EXAMPLES_DIR).map((example) => [example.fi
 
 /** The std scopes the cards compile with — the builtin std and the
  * @rho-libs packages, exactly what `rho run` registers. The scope dir is
- * deliberately NOT the repository root: the root still carries the legacy
- * `std/` tree beside the std dependency's root, and a scope dir holding a
- * physical `std/` would answer a routed import from both locations — the
- * ambiguity error. The routes resolve through the table; the cards' own
- * relative imports ride their directory. */
+ * deliberately NOT the repository root: a scope dir is the project a
+ * compile's own files hang off, and the routes resolve through the table.
+ * The cards' own relative imports ride their directory. */
 function stdScopes() {
   return [{ dir: join(REPO, "packages", "site"), dependencies: [{ name: "std", root: join(REPO, "packages", "std", "src") }] }];
 }

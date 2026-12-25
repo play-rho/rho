@@ -41,9 +41,10 @@
  * A `rho.toml` above the source shapes the build exactly as it shapes
  * `rho build`: the mode-resolved `[build]` emit options (the mode-mapped
  * `[profiles.<mode>]` table layered over it), the `[web]` per-export glue
- * configuration, and the `[dependencies]` graph (`import "std/json";` works
- * with no manifest at all — the builtin `std` dependency every host
- * registers). The `config` option pins one `rho.toml` for every `.rho` in
+ * configuration, and the `[dependencies]` graph (a package import — the
+ * standard library included — routes through the table the manifest
+ * declares; the toolchain injects nothing). The `config` option pins one
+ * `rho.toml` for every `.rho` in
  * the build instead of the per-file walk — a webpack build whose sources
  * sit outside the project directory (a storybook, a test rig) spells it
  * once here (the `manifest` spelling is refused; the option is `config`).
@@ -168,15 +169,6 @@ export interface RhoWebpackPluginOptions {
    */
   debug?: boolean | "full";
   /**
-   * The std dependency: `true` (the default) registers the builtin — the
-   * npm-installed `@play-rho/std` above the project wins over the std the
-   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
-   * entry wins over both. `false` removes the builtin AND refuses `import
-   * "std/…"` with an error naming the setting — std is a dependency, not a
-   * root (there is no `stdRoot` option).
-   */
-  std?: boolean;
-  /**
    * The wasm feature tiers the build declares, spelled exactly — the
    * override that beats both the project's browserslist and the manifest's
    * `[build] features`: omitting `"simd"` rejects every SIMD call at its
@@ -231,7 +223,7 @@ export interface RhoWebpackPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "link", "define", "strict", "sourcemap"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "link", "define", "strict", "sourcemap"];
 
 /**
  * The webpack plugin: wire the `.rho` loader rule into the compiler with
@@ -249,13 +241,13 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
-  // is refused (std is the @play-rho/std dependency); `manifest` renamed
+  // is refused (std is a dependency declared in rho.toml); `manifest` renamed
   // to `config`; `simd` was the features list's deprecated spelling.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
-        "unknown rhoWebpackPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by " +
-          "a path dependency in rho.toml); pass rhoWebpackPlugin({ std: false }) to compile without std",
+        "unknown rhoWebpackPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
+          "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
       );
     }
     if (key === "manifest") {
@@ -285,9 +277,6 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
     throw new Error(
       `rhoWebpackPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`,
     );
-  }
-  if (options.std !== undefined && typeof options.std !== "boolean") {
-    throw new Error(`rhoWebpackPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   if (options.define !== undefined) {
     if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
@@ -412,7 +401,6 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
         modeDecision,
         ...(rawModeName !== undefined ? { rawModeName } : {}),
         ...(options.debug !== undefined ? { debug: options.debug } : {}),
-        ...(options.std !== undefined ? { std: options.std } : {}),
         ...(features !== undefined ? { features } : {}),
         ...(options.define !== undefined ? { define: options.define } : {}),
         ...(options.strict !== undefined ? { strict: options.strict } : {}),

@@ -27,9 +27,10 @@
 /// plus, for the panic-hook family alone, the compiler's reserved
 /// intrinsic module (`import "core/raw";` — the one import this module
 /// spells, answered by the compiler itself, never by a dependency). A
-/// project whose manifest says `std = false` compiles and
-/// runs arrays, maps and sets exactly because this layer needs no
-/// dependency: core.builtins rides the compiler, not the library.
+/// project with no std dependency declared — a lone file with no manifest
+/// at all included — compiles and runs arrays, maps and sets exactly
+/// because this layer needs no dependency: core.builtins rides the
+/// compiler, not the library.
 ///
 /// THE MONOMORPHIZATION LAW (why the module is byte-invisible): every
 /// function is generic — and, the export-boundary law E0201 agreeing, none

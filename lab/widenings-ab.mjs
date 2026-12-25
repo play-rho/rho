@@ -78,7 +78,7 @@ const resolveDisk = (path, importingFile) => {
     return null;
   }
 };
-const stdScopes = (dir) => [{ dir, dependencies: [{ name: "std", root: join(REPO, "std") }] }];
+const stdScopes = (dir) => [{ dir, dependencies: [{ name: "std", root: join(REPO, "packages", "std", "src") }] }];
 
 function compileWith(comp, text, path) {
   return comp.compile(text, { path, resolve: resolveDisk, scopes: stdScopes(dirname(path)) });
@@ -375,7 +375,7 @@ function corpusUnits() {
   }
   addDir(join(REPO, "lab/kernels"));
   addDir(join(REPO, "lab/kernels/bench"));
-  addDir(join(REPO, "std"));
+  addDir(join(REPO, "packages", "std", "src"));
   return units;
 }
 const units = corpusUnits();

@@ -57,7 +57,7 @@ import {
   CORE_BUILTINS_ENTRY,
   CORE_RAW_ENTRY,
 } from "@play-rho/compiler";
-import { dependencyUnitsFor, resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "./std.js";
+import { dependencyUnitsFor, resolverWithStdCure } from "./embed.js";
 import {
   entryPath,
   findManifest,
@@ -466,12 +466,7 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
     if (manifest !== null) {
       try {
         const walked = loadDependencyScopes(manifest);
-        scopes = withBuiltinPackages(
-          withBuiltinStd(
-            walked.map(toCompilerScope),
-            resolvedStdDependency(manifest.dir, true)?.root ?? null,
-          ),
-        );
+        scopes = walked.map(toCompilerScope);
         manifestPaths = walked
           .map((scope) => scope.manifestPath)
           .filter((p): p is string => p !== null)
@@ -482,25 +477,24 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       }
     } else {
       const dir = dirname(compilePath).split(sep).join("/");
-      scopes = withBuiltinPackages(
-        withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir, true)?.root ?? null),
-      );
+      scopes = [{ dir, dependencies: [] }];
       manifestPaths = [];
     }
-    // The toolchain's builtin std roots: their sources ride in every
-    // closure but never in the watch set — they are the toolchain's, not the
-    // project's dev loop (the same law `rho package` applies to the archive).
+    // Installed material: its sources ride in every closure but never in
+    // the watch set — installed packages are the project's declared
+    // dependencies, not its dev loop (the same law `rho package` applies to
+    // the archive). An authored path dependency stays watched.
     const stdRoots: string[] = [];
     for (const scope of scopes) {
       for (const dep of scope.dependencies) {
-        if (dep.builtin === true) stdRoots.push(dep.root);
+        if (dep.root.split("\\").join("/").includes("/node_modules/")) stdRoots.push(dep.root);
       }
     }
 
     const path = show(compilePath);
     const project = compileProject(source, {
       path,
-      resolve: diskResolver(target.cwd),
+      resolve: resolverWithStdCure(scopes, diskResolver(target.cwd)),
       build: emitOptions(manifest !== null ? manifest.build : DEFAULT_BUILD, manifest?.host.target),
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),

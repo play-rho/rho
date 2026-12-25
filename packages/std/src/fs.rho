@@ -54,7 +54,7 @@
 // The traits' file answer: every function here speaks std/io's shapes.
 import "core/raw";
 import "io";
-import "std/stream";
+import "stream";
 
 // The fs tier of preview1, declared here and nowhere else. The signatures
 // are preview1's: rights and offsets are i64 words, paths ride (ptr, len)

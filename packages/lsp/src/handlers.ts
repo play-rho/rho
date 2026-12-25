@@ -37,8 +37,8 @@ import {
 import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { Worker } from "node:worker_threads";
-import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
-import { manifestTargetFor, projectScopesFor } from "./manifest.js";
+import { dependencyUnitsFor } from "@play-rho/cli/embed";
+import { installedTreeFor, manifestTargetFor, projectScopesFor } from "./manifest.js";
 
 /**
  * The `{ target }` spread the analysis options carry when the manifest above
@@ -3838,20 +3838,71 @@ export class LspServer {
     // Auto-imports: the project files' pub exports under the typed prefix,
     // offered when nothing in scope already answers to it (the analysis
     // drops shadowed candidates itself). Only real files: an untitled buffer
-    // has no directory to search. The module-surface hook answers the
-    // `unit.` positions whose module the document's tables do not carry —
-    // a builtin std unit that is not (yet) imported.
+    // has no directory to search.
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
       const { prefix } = identifierPrefixAt(doc.text, offset);
       const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
-      return completionsAt(doc, params.position, candidates, (name) =>
-        this.stdUnitSurface(name),
-        this.dotRepairHook(filePath),
-      );
+      return completionsAt(doc, params.position, candidates, this.declaredUnitSurface(filePath), this.dotRepairHook(filePath));
     }
     return completionsAt(doc, params.position);
   }
+
+  /**
+   * The declared dependency's unit a qualifier names: `json.` completes the
+   * unit's pub surface before any import exists — the same declared table
+   * the build resolves and the std-tier import fix offers from, read
+   * through the mtime-cached parse (a file that has not changed on disk is
+   * not re-parsed per keystroke). Undefined when no declared route carries
+   * a unit of that name, so the general answer stands.
+   */
+  private declaredUnitSurface = (filePath: string) => (qualifier: string): CompletionItem[] | undefined => {
+    for (const dep of projectScopesFor(filePath)[0]?.dependencies ?? []) {
+      // A directory unit's namespace merges across its files (the entry
+      // first, then the siblings, names deduped) — the same shape the
+      // imported-module surface reads.
+      for (const [files, isDir] of [
+        [[join(dep.root, `${qualifier}.rho`)], false],
+        [
+          existsSync(join(dep.root, qualifier, "mod.rho"))
+            ? readdirSync(join(dep.root, qualifier), { withFileTypes: true })
+                .filter((e) => e.isFile() && e.name.endsWith(".rho") && !e.name.endsWith(".test.rho"))
+                .map((e) => join(dep.root, qualifier, e.name))
+                .sort((a, b) => (basename(a) === "mod.rho" ? -1 : basename(b) === "mod.rho" ? 1 : a.localeCompare(b)))
+            : [],
+          true,
+        ],
+      ] as const) {
+        if (files.length === 0) continue;
+        const items: CompletionItem[] = [];
+        const seen = new Set<string>();
+        for (const file of files) {
+          const parsed = cachedFileExports(file);
+          if (parsed === undefined) continue;
+          for (const entry of parsed.exports) {
+            if (seen.has(entry.name)) continue;
+            seen.add(entry.name);
+            items.push({
+              label: entry.name,
+              kind:
+                entry.kind === "fn"
+                  ? CompletionItemKind.Function
+                  : entry.kind === "enum"
+                    ? CompletionItemKind.Enum
+                    : entry.kind === "struct"
+                      ? CompletionItemKind.Struct
+                      : entry.kind === "const"
+                        ? CompletionItemKind.Constant
+                        : CompletionItemKind.Interface,
+              ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+            });
+          }
+        }
+        if (items.length > 0) return items;
+      }
+    }
+    return undefined;
+  };
 
   /**
    * The completions for an import declaration's path string, filtered to the
@@ -3892,20 +3943,21 @@ export class LspServer {
       });
     };
 
-    // The std tier: the `std/` namespace entry while the prefix is bare or a
-    // partial spelling of it, the units under it once the prefix enters the
-    // std namespace.
-    if (prefix === "" || prefix.startsWith("std/")) {
-      if (prefix === "") {
-        add("std/", "the toolchain's standard library units", CompletionItemKind.Module);
-      } else {
-        if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
-        const stdRoot = this.stdRoot;
-        if (stdRoot !== null) {
-          const rest = prefix.slice("std/".length);
+    // The dependency tier: every route the document's project declares, the
+    // `dep/` namespace entry while the prefix is bare or a partial spelling
+    // of the route, the units under it once the prefix enters the
+    // namespace. The rho.toml table is the completion law — the same routes
+    // the build resolves.
+    const scopes = filePath !== null ? projectScopesFor(filePath) : null;
+    for (const dep of scopes?.[0]?.dependencies ?? []) {
+      if (prefix === "" || prefix.startsWith(`${dep.name}/`)) {
+        if (prefix === "") {
+          add(`${dep.name}/`, `the '${dep.name}' dependency's units`, CompletionItemKind.Module);
+        } else {
+          const rest = prefix.slice(dep.name.length + 1);
           const restSlash = rest.lastIndexOf("/");
           const dirPrefix = restSlash === -1 ? "" : rest.slice(0, restSlash + 1);
-          const dir = join(stdRoot, dirPrefix);
+          const dir = join(dep.root, dirPrefix);
           // The file units: one completion per `.rho` directly under the
           // directory. The directory units join them: a subdirectory holding
           // its own `mod.rho` names its own module — one completion at the
@@ -3922,20 +3974,20 @@ export class LspServer {
               const unit = `${dirPrefix}${item.name.slice(0, -".rho".length)}`;
               const cached = cachedFileExports(join(dir, item.name));
               const detail = cached?.exports[0]?.detail;
-              add(`std/${unit}`, detail, CompletionItemKind.Module);
+              add(`${dep.name}/${unit}`, detail, CompletionItemKind.Module);
             } else if (item.isDirectory() && existsSync(join(dir, item.name, "mod.rho"))) {
               const unit = `${dirPrefix}${item.name}`;
               const cached = cachedFileExports(join(dir, item.name, "mod.rho"));
               const detail = cached?.exports[0]?.detail;
-              add(`std/${unit}`, detail, CompletionItemKind.Module);
+              add(`${dep.name}/${unit}`, detail, CompletionItemKind.Module);
             }
           }
         }
+      } else if (dep.name.startsWith(prefix)) {
+        // A partial route spelling (`w` for `words/`): the namespace entry
+        // completes the word.
+        add(`${dep.name}/`, `the '${dep.name}' dependency's units`, CompletionItemKind.Module);
       }
-    } else if ("std".startsWith(prefix)) {
-      // A partial `std` spelling (`s`, `st`): the namespace entry completes
-      // the word.
-      add("std/", "the toolchain's standard library units", CompletionItemKind.Module);
     }
 
     // The sibling tier: the modules the .rho files beside the document name
@@ -3980,48 +4032,6 @@ export class LspServer {
       },
     };
   }
-
-  /**
-   * The completion surface of a builtin std unit (`json.` with the unit not
-   * imported — the discovery moment, exactly where the import fix would add
-   * the line): its pub exports, from the same mtime-cached file walk the
-   * auto-imports use, resolved against the toolchain's std root. Undefined
-   * when this install ships no std, or `name` is no unit's stem.
-   */
-  private stdUnitSurface(name: string): CompletionItem[] | undefined {
-    const files = this.stdUnitModuleFiles(name);
-    if (files === undefined) return undefined;
-    // The unit's pub surface: every file of the module (a directory unit's
-    // namespace merges across its files), the entry first, names deduped.
-    const items: CompletionItem[] = [];
-    const seen = new Set<string>();
-    for (const file of files) {
-      const parsed = cachedFileExports(file.path);
-      if (parsed === undefined) continue;
-      for (const entry of parsed.exports) {
-        if (seen.has(entry.name)) continue;
-        seen.add(entry.name);
-        items.push({
-          label: entry.name,
-          kind:
-            entry.kind === "fn"
-              ? CompletionItemKind.Function
-              : entry.kind === "const"
-                ? CompletionItemKind.Constant
-                : entry.kind === "struct"
-                  ? CompletionItemKind.Struct
-                  : entry.kind === "enum"
-                    ? CompletionItemKind.Enum
-                    : CompletionItemKind.Interface,
-          ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
-        });
-      }
-    }
-    return items.length > 0 ? items : undefined;
-  }
-
-  /** The toolchain's std root, resolved once per server process (null: none). */
-  private stdRoot: string | null | undefined;
 
   /**
    * The project-file pub exports matching `prefix` that the document does not
@@ -4127,8 +4137,8 @@ export class LspServer {
    * The imports the organize-imports action can add: the module-shaped uses
    * (`head.member`) the document spells but does not bind, each matched
    * against the auto-import tiers — exactly one sibling file of that stem,
-   * the builtin std unit of that stem, exactly one dependency-routed file of
-   * that stem. An ambiguous or unmatchable head suggests nothing, the same
+   * else exactly one dependency-routed file of that stem. An ambiguous or
+   * unmatchable head suggests nothing, the same
    * exactly-one law the module-shaped quick fix applies (with the
    * completions' dependency tier added, since organize imports without the
    * qualify-use edit the quick fix carries).
@@ -4169,10 +4179,9 @@ export class LspServer {
 
   /**
    * The import path that binds the module `name`: exactly one sibling .rho
-   * file of that stem, else the builtin std unit of that stem, else exactly
-   * one dependency-routed file of that stem (the module path, spelled
-   * extension-less: `geom/vec`). Null on ambiguity or no match — a guess is
-   * not a fix.
+   * file of that stem, else exactly one dependency-routed file of that stem
+   * (the module path, spelled extension-less: `geom/vec`). Null on
+   * ambiguity or no match — a guess is not a fix.
    */
   private moduleImportPathFor(name: string, filePath: string, dir: string): string | null {
     let siblings: string[] = [];
@@ -4186,15 +4195,12 @@ export class LspServer {
     if (siblings.length === 1) return siblings[0]!;
     if (siblings.length > 1) return null;
 
-    if (this.stdUnitFileExists(name)) return `std/${name}`;
-
     const scopes = projectScopesFor(filePath);
     if (scopes === null || scopes.length === 0) return null;
     const selfPath = resolvePath(filePath);
     const found: string[] = [];
     let stop = false;
     for (const dep of scopes[0]!.dependencies) {
-      if (dep.builtin === true) continue;
       walkRhoFiles(dep.root, (absolute) => {
         if (stop) return;
         if (resolvePath(absolute) === selfPath) return;
@@ -4210,6 +4216,15 @@ export class LspServer {
           if (found.length > 1) stop = true;
         }
       });
+      if (stop) break;
+      // A directory unit whose folder is the stem: `json` names
+      // `std/json`'s own folder, the entry `mod.rho` carrying the module —
+      // the shape the official units' split trees spell. The exactly-one
+      // law spans the flat files and the folders together.
+      if (existsSync(join(dep.root, name, "mod.rho")) && !existsSync(join(dir, `${dep.name}/${name}.rho`))) {
+        found.push(`${dep.name}/${name}`);
+        if (found.length > 1) stop = true;
+      }
       if (stop) break;
     }
     return found.length === 1 ? found[0]! : null;
@@ -4273,43 +4288,20 @@ export class LspServer {
   }
 
   /**
-   * Whether `filePath` sits inside a dependency root the HOST registered for
-   * its project — the toolchain's builtin `std` above all. That tree is the
-   * toolchain's own surface (the CLI ships it beside its dist; an install
-   * finds it under node_modules): a rename must never edit it, and the
-   * editor declines to offer one. A vendored std — a `[dependencies] std = …`
-   * manifest entry, which steps the builtin aside — is the project's own
-   * file and renames like any other.
+   * Whether `filePath` sits inside INSTALLED material — a node_modules tree
+   * an npm install laid down. That tree is the dependency's own surface
+   * (its shipped sources and declarations are what the import law serves):
+   * a rename must never edit it, and the editor declines to offer one. A
+   * vendored dependency — a path entry in rho.toml, inside the project — is
+   * authored source and renames like any other file.
    */
-  private inBuiltinDependencyRoot(filePath: string, docScopes?: ProjectScope[]): boolean {
-    const resolved = resolvePath(filePath);
-    const underBuiltinRoot = (scopes: ProjectScope[]): boolean => {
-      const root = scopes[0];
-      if (root === undefined) return false;
-      for (const dep of root.dependencies) {
-        if (dep.builtin !== true) continue;
-        const depRoot = resolvePath(dep.root);
-        if (resolved === depRoot || resolved.startsWith(`${depRoot}/`)) return true;
-      }
-      return false;
-    };
-    // The open document's own scopes: the roots its compile routed through —
-    // the declaring path arrived by that routing, so this answers it exactly,
-    // and a vendored std (a declared, non-builtin dep) renames.
-    if (docScopes !== undefined && underBuiltinRoot(docScopes)) return true;
-    // The declaring file's own neighborhood: a std unit opened as the
-    // document resolves its project from inside the tree, and the
-    // resolution order answers the same toolchain copies for it.
-    if (underBuiltinRoot(projectScopesFor(filePath))) return true;
-    // The copies this toolchain ships beside its dist: the workspace's own
-    // node_modules can shadow the walk-up above (a contributor opening the
-    // bundled copy inside the repo), and the shipped surface stays read-only.
-    for (const root of [builtinStdRoot(), ...builtinLibRoots().map((lib) => lib.root)]) {
-      if (root === null) continue;
-      const depRoot = resolvePath(root);
-      if (resolved === depRoot || resolved.startsWith(`${depRoot}/`)) return true;
-    }
-    return false;
+  private inInstalledTree(filePath: string): boolean {
+    const canonical = resolvePath(filePath);
+    // The declaring file's own walk records its installed roots here (the
+    // reader collects them wherever the subset subset runs), so the check
+    // answers from this file's own manifest, not from a prior request's.
+    projectScopesFor(canonical);
+    return installedTreeFor(canonical) !== null;
   }
 
   /**
@@ -4317,8 +4309,8 @@ export class LspServer {
    * Null means the client should not even offer a rename box there. For a
    * symbol declared in an imported module, the range is the occurrence in
    * the open document (the only coordinates the client can show); the
-   * placeholder is the declaration's own name. A symbol the toolchain's
-   * builtin std declares is not renamable at all — no rename box, like a
+   * placeholder is the declaration's own name. A symbol installed material
+   * declares is not renamable at all — no rename box, like a
    * field or a module segment.
    */
   private onPrepareRename(
@@ -4332,7 +4324,7 @@ export class LspServer {
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
     const declaringPath = this.declaringFilePath(doc, target);
-    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath, this.docScopesFor(doc))) return null;
+    if (declaringPath !== null && this.inInstalledTree(declaringPath)) return null;
     // A trait method's rename box is offered only where the reverse walk can
     // ground itself (the declaring file on disk — see `onRename`'s coverage
     // law); an in-memory declaring file keeps the old no-box refusal.
@@ -4364,8 +4356,8 @@ export class LspServer {
    * (see `traitSiteCandidates` for the coverage law) — renamable exactly
    * when the declaring file sits on disk for the walk to ground on. Returns
    * null when the position is not renamable, and the reason as a plain
-   * message when the new name itself is unusable, the symbol belongs to the
-   * toolchain's builtin std, or the trait-method walk cannot ground (the
+   * message when the new name itself is unusable, the symbol is installed
+   * material, or the trait-method walk cannot ground (the
    * request case turns those into INVALID_PARAMS).
    */
   private onRename(params: RenameParams | undefined): WorkspaceEdit | string | null {
@@ -4382,13 +4374,13 @@ export class LspServer {
     if (invalid !== undefined) return invalid;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
-    // The toolchain's std is read-only surface: renaming one of its names
-    // would rewrite the shipped sources, not the project. The refusal rides
+    // Installed material is read-only surface: renaming one of its names
+    // would rewrite an installed tree, not the project. The refusal rides
     // the same channel as an unusable new name — a client-recoverable input
     // problem, with the vendored escape hatch spelled out.
     const declaringPath = this.declaringFilePath(doc, target);
-    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath, this.docScopesFor(doc))) {
-      return "the toolchain's std cannot be renamed — declare the unit in the project (vendored std) to rename it";
+    if (declaringPath !== null && this.inInstalledTree(declaringPath)) {
+      return "an installed dependency's units cannot be renamed — the toolchain's std is read-only the same way; declare the dependency as a path (vendored) to rename it";
     }
     // A trait method renames only when the reverse walk can ground itself:
     // the coverage law reaches every dispatch site in the project's known
@@ -6054,13 +6046,11 @@ export class LspServer {
    * - `json.parse(...)` with `json` unimported is the checker's "unknown
    *   enum 'json'" — `X.y` reads as enum-variant — with the name used as a
    *   module qualifier (`.` right after). Exactly one sibling file whose
-   *   stem is the name, or a builtin std unit of that stem, supplies the
-   *   import; the use site is already module-qualified, so no qualification
-   *   edit rides along.
-   * - `import "json";` that resolves nowhere is E0211; when the path's stem
-   *   names a builtin std unit, the fix re-spells the path the way the build
-   *   routes it (`std/json` — exact, no extension). A path already under
-   *   `std/` is left alone: the unit is missing, not misspelled-elsewhere.
+   *   stem is the name, or exactly one dependency-routed file of that stem,
+   *   supplies the import; the use site is already module-qualified, so no
+   *   qualification edit rides along. A route the project declares no
+   *   dependency for has nothing to suggest — the cure is the rho.toml
+   *   entry, not a fix.
    *
    * A name this document already binds — a declared enum of the same name, a
    * resolved project module, an import whose stem matches — refuses the
@@ -6072,15 +6062,27 @@ export class LspServer {
     filePath: string,
     diagnostic: LspDiagnostic,
   ): QuickFix | null {
-    // The unresolved-import shape first: its own data, its own edit.
+    // The unresolved-import shape first: its own data, its own edit. A path
+    // whose stem names exactly one declared dependency's unit re-spells the
+    // path the way the build routes it (`std/json` — exact, no extension);
+    // a path already under a route prefix is left alone (the unit is
+    // missing, not misspelled-elsewhere).
     if (diagnostic.data?.fix === "unresolved-import") {
       const path = diagnostic.data.path;
       if (typeof path !== "string") return null;
-      if (path.startsWith("std/") || path === "std") return null;
+      if (path.includes("/")) return null;
       const stem = importStem(basename(path));
-      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem) || !this.stdUnitFileExists(stem)) {
-        return null;
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem)) return null;
+      let routed: string | null = null;
+      let matches = 0;
+      for (const dep of projectScopesFor(filePath)[0]?.dependencies ?? []) {
+        if (existsSync(join(dep.root, `${stem}.rho`)) || existsSync(join(dep.root, stem, "mod.rho"))) {
+          routed = `${dep.name}/${stem}`;
+          matches += 1;
+          if (matches > 1) break;
+        }
       }
+      if (matches !== 1 || routed === null) return null;
       const start = positionToOffset(doc.text, diagnostic.range.start);
       const end = positionToOffset(doc.text, diagnostic.range.end);
       const literal = doc.tokens.find(
@@ -6089,7 +6091,7 @@ export class LspServer {
       );
       if (literal === undefined) return null;
       return {
-        title: `Import "std/${stem}"`,
+        title: `Import "${routed}"`,
         kind: "quickfix",
         diagnostic,
         edit: {
@@ -6097,7 +6099,7 @@ export class LspServer {
             start: literal.span.start + 1,
             end: literal.span.end - 1,
           }),
-          newText: `std/${stem}`,
+          newText: routed,
         },
       };
     }
@@ -6148,47 +6150,23 @@ export class LspServer {
         };
       }
       if (matches.length > 1) return null;
-
-      // Then the builtin std units: `json` names `std/json`.
-      if (this.stdUnitFileExists(name)) {
+      // No sibling ships the module: the declared dependencies do — exactly
+      // one routed answer (a flat file or a directory unit of that stem)
+      // fixes, the same exactly-one law the organize-imports additions
+      // apply.
+      const routed = this.moduleImportPathFor(name, filePath, dir);
+      if (routed !== null) {
         return {
-          title: `Import "std/${name}"`,
+          title: `Import "${routed}"`,
           kind: "quickfix",
           diagnostic,
-          edit: importInsertionEdit(doc, `std/${name}`),
+          edit: importInsertionEdit(doc, routed),
         };
       }
       return null;
     } catch {
       return null;
     }
-  }
-
-  /** Whether the toolchain's std root ships a unit whose stem is `name` — either module shape. */
-  private stdUnitFileExists(name: string): boolean {
-    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
-    const root = this.stdRoot;
-    if (root === null) return false;
-    return existsSync(join(root, `${name}.rho`)) || existsSync(join(root, name, "mod.rho"));
-  }
-
-  /**
-   * The std unit `name`'s files, both module shapes: the flat file alone, or
-   * a directory module's whole tree (the entry first, then its siblings —
-   * the namespace the unit's import merges).
-   */
-  private stdUnitModuleFiles(name: string): Array<{ path: string; source: string }> | undefined {
-    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
-    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
-    const root = this.stdRoot;
-    if (root === null) return undefined;
-    const flat = join(root, `${name}.rho`);
-    try {
-      return [{ path: flat.split(sep).join("/"), source: readFileSync(flat, "utf8") }];
-    } catch {
-      // The flat spelling misses: the directory shape answers or nothing does.
-    }
-    return directoryModuleFiles(join(root, name, "mod.rho"));
   }
 
   /**
@@ -6208,8 +6186,8 @@ export class LspServer {
    * query by fuzzy subsequence, plus the top-level declarations of the
    * projects' other files on disk (the reverse-import index's file set), plus
    * the pub surface of every dependency unit the open projects have NOT
-   * loaded — the builtin std above all — so a std fn is findable by name
-   * before any file imports its unit. Each symbol lands in its own file's
+   * loaded — so a dependency's fn is findable by name before any file
+   * imports its unit. Each symbol lands in its own file's
    * coordinates; a file two open documents share, a disk file an open
    * document's project already loads, and a dependency unit anything in the
    * session already covers is listed once.
@@ -6281,8 +6259,7 @@ export class LspServer {
       }
     }
     // The dependency half: the pub surface of every unit under the open
-    // documents' dependency roots — the builtin std above all — that the
-    // session does not already cover. A dependency unit's public API is its
+    // documents' dependency roots that the session does not already cover. A dependency unit's public API is its
     // search surface (the loaded units' walk lists internals; the units no
     // file imports yet offer only what an import could name), grouped under
     // the unit stem the way the loaded units' container names read. The disk
@@ -6501,14 +6478,9 @@ function dependencyExporters(
   const found: string[] = [];
   // The first scope is the document's own project, whose `[dependencies]`
   // table routes its files' imports — exactly the routes the suggested text
-  // must take to resolve in the build. The builtin `std` dependency is not
-  // one of those routes: it rides along in every project automatically, so
-  // its generic names (normalize, trim, sort, ...) would turn every one-answer
-  // suggestion that collides with it into a refusal. Explicit std imports
-  // still resolve the same way, and a project declaring its own `std`
-  // keeps full participation (the builtin is never double-added).
+  // must take to resolve in the build, every declared dependency
+  // participating (the table is the whole law).
   for (const dep of scopes[0]!.dependencies) {
-    if (dep.builtin === true) continue;
     let stop = false;
     walkRhoFiles(dep.root, (absolute) => {
       if (stop) return;

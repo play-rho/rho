@@ -27,7 +27,7 @@ function checkInStd(source: string) {
     scopes: [
       {
         dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        dependencies: [{ name: "std", root: "/toolchain/std" }],
       },
     ],
   });
@@ -39,7 +39,7 @@ function compileInStd(source: string) {
     scopes: [
       {
         dir: "/toolchain",
-        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        dependencies: [{ name: "std", root: "/toolchain/std" }],
       },
     ],
   });
@@ -120,7 +120,7 @@ describe("removed bare constructors: the spelling refuses", () => {
         scopes: [
           {
             dir: "/toolchain",
-            dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+            dependencies: [{ name: "std", root: "/toolchain/std" }],
           },
         ],
       },

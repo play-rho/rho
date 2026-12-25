@@ -43,7 +43,7 @@ async function runMain(source: string): Promise<number | bigint> {
   return value;
 }
 
-const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../packages/std/src");
 
 /**
  * Serve the toolchain's real std units under the `std` dependency root

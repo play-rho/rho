@@ -44,10 +44,6 @@
       "types": "./dist/doc.d.ts",
       "import": "./dist/doc.js"
     },
-    "./std": {
-      "types": "./dist/std.d.ts",
-      "import": "./dist/std.js"
-    },
     "./embed": {
       "types": "./dist/embed.d.ts",
       "import": "./dist/embed.js"
@@ -66,8 +62,6 @@
   },
   "files": [
     "dist",
-    "std",
-    "rho-libs",
     "README.md",
     "LICENSE",
     "!**/.rho-cache"
@@ -79,11 +73,11 @@
     "typescript": "^5.8.0"
   },
   "scripts": {
-    "build": "tsc -b && node scripts/copy-std.mjs && node scripts/bundle-lib-runtime.mjs",
+    "build": "tsc -b && node scripts/bundle-lib-runtime.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist std tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
   }
 }

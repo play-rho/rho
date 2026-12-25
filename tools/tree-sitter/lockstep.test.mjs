@@ -121,7 +121,7 @@ function errorNodes(node, out = []) {
 describe("tree-sitter rho lockstep", () => {
   const corpus = [
     ...rhoFiles(join(REPO_ROOT, "examples")),
-    ...rhoFiles(join(REPO_ROOT, "std")),
+    ...rhoFiles(join(REPO_ROOT, "packages", "std", "src")),
     ...rhoFiles(join(REPO_ROOT, "tests", "syntax")),
   ];
   const blocks = readmeBlocks();

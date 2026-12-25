@@ -16,6 +16,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { declareWorkspace, installPackage, STD_PKG_ROOT } from "./std-fixture.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +32,8 @@ function rho(...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-canvas-"));
+    const dir = mkdtempSync(join(tmpdir(), "rho-canvas-"));
+  declareWorkspace(dir, ["web"]);
   try {
     return await body(dir);
   } finally {
@@ -193,7 +195,9 @@ describe("rho run: the built-in host canvas", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       mkdirSync(join(dir, "proj", "src"), { recursive: true });
-      writeFileSync(join(dir, "proj", "rho.toml"), '[package]\nname = "drawn"\n');
+      writeFileSync(join(dir, "proj", "rho.toml"), '[package]\nname = "drawn"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^0.1.0" }\nweb = { package = "@rho-libs/web", version = "^0.1.0" }\n');
+      installPackage(join(dir, "proj"), "@play-rho/std", STD_PKG_ROOT);
+      installPackage(join(dir, "proj"), "@rho-libs/web", join(STD_PKG_ROOT, "..", "rho-libs", "web"));
       writeFileSync(join(dir, "proj", "src", "main.rho"), PROGRAM);
       const proc = spawnSync(process.execPath, [CLI, "run"], {
         cwd: join(dir, "proj"),

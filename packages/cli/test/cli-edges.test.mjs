@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { declareStdDependency } from "./std-fixture.mjs";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 
@@ -35,6 +36,7 @@ function rhoIn(dir, ...args) {
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
   const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-cli-edges-"));
+  declareStdDependency(dir);
   try {
     return await body(dir);
   } finally {
