@@ -1053,8 +1053,8 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
     // rem = rem * 10 + the next digit (the new digit is the new low end).
     let mut shifted: Array[i32] = Array.new();
     shifted.push(num[i]);
-    for j in 0..rem.len() {
-      shifted.push(rem[j]);
+    for limb in rem {
+      shifted.push(limb);
     }
     rem = shifted;
     while rem.len() > 0 && rem[rem.len() - 1] == 0 {
@@ -1091,8 +1091,8 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
 fn mulSmall(digs: Array[i32], m: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let mut carry = 0;
-  for i in 0..digs.len() {
-    let cur = digs[i] * m + carry;
+  for dig in digs {
+    let cur = dig * m + carry;
     out.push(cur % 10);
     carry = cur / 10;
   }

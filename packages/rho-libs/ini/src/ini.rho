@@ -194,8 +194,7 @@ fn rangeBytes(src: Bytes, a: i32, b: i32) -> Bytes {
 // Find the item in section `sec` whose key equals the range, or -1.
 fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
   let items = p.secItems[sec];
-  for k in 0..items.len() {
-    let i = items[k];
+  for i in items {
     if rangeEq(src, p.keyStart[i], p.keyEnd[i], a, b) {
       return i;
     }
@@ -497,8 +496,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                 let cur = curSection;
                 let items = plan.secItems[cur];
                 let mut target = -1;
-                for k in 0..items.len() {
-                  let i = items[k];
+                for i in items {
                   if rangeEq(src, plan.keyStart[i], plan.keyEnd[i], ka, kb) {
                     target = i;
                     break;
@@ -985,8 +983,7 @@ pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
       pushStr(out, "]\n");
     }
     let items = p.secItems[s];
-    for k in 0..items.len() {
-      let i = items[k];
+    for i in items {
       pushRange(src, p.keyStart[i], p.keyEnd[i], out);
       pushStr(out, " = ");
       pushValueIni(src, p, i, out);

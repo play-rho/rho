@@ -97,8 +97,8 @@ impl BlockStream {
   /// stream's buffered frame count after the push (the frames still
   /// waiting for a whole block).
   pub fn push(mut self, chunk: Array[f32]) -> i32 {
-    for i in 0..chunk.len() {
-      self.buf.push(chunk[i]);
+    for sample in chunk {
+      self.buf.push(sample);
     }
     self.buf.len()
   }
@@ -177,8 +177,8 @@ impl GainBlock {
   /// f64 compare, the f32 store rounds once).
   pub fn process(mut self, input: Array[f32]) -> Array[f32] {
     let mut out: Array[f32] = Array.new();
-    for i in 0..input.len() {
-      let v = input[i] * self.gain;
+    for x in input {
+      let v = x * self.gain;
       out.push(clamp1f(v));
     }
     out
@@ -217,8 +217,8 @@ impl BiquadBlock {
   /// resumes from.
   pub fn process(mut self, input: Array[f32]) -> Array[f32] {
     let mut out: Array[f32] = Array.new();
-    for i in 0..input.len() {
-      let x0 = input[i] as f64;
+    for x in input {
+      let x0 = x as f64;
       let y0 = self.f.b0 * x0 + self.f.b1 * self.x1 + self.f.b2 * self.x2 - self.f.a1 * self.y1 -
         self.f.a2 * self.y2;
       out.push(y0 as f32);

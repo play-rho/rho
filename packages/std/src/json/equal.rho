@@ -172,13 +172,13 @@ impl Json {
       }
       match t.v {
         Json.Arr(items) => {
-          for i in 0..items.len() {
-            work.push(DepthTask { v: items[i], d: t.d + 1 });
+          for item in items {
+            work.push(DepthTask { v: item, d: t.d + 1 });
           }
         },
         Json.Obj(members) => {
-          for i in 0..members.len() {
-            work.push(DepthTask { v: members[i].val, d: t.d + 1 });
+          for member in members {
+            work.push(DepthTask { v: member.val, d: t.d + 1 });
           }
         },
         _ => {},

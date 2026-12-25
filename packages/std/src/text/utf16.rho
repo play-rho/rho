@@ -37,8 +37,8 @@ pub struct Latin1Err {
 pub fn utf16Units(s: string) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let cs = s.chars();
-  for i in 0..cs.len() {
-    let v = cs[i] as i32;
+  for c in cs {
+    let v = c as i32;
     if v < 0x10000 {
       out.push(v);
     } else {
@@ -123,8 +123,8 @@ pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
 /// inverse of latin1Encode on accepted input.
 pub fn latin1Decode(b: Bytes) -> string {
   let mut out = "";
-  for i in 0..b.len() {
-    let c = b[i] as byte as char;
+  for byte in b {
+    let c = byte as byte as char;
     out += "${c}";
   }
   out

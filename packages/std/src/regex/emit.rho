@@ -25,8 +25,8 @@ fn patchAt(mut prog: Array[Cell], site: i32, target: i32) {
 }
 
 fn patchAll(prog: Array[Cell], sites: Array[i32], target: i32) {
-  for i in 0..sites.len() {
-    patchAt(prog, sites[i], target);
+  for site in sites {
+    patchAt(prog, site, target);
   }
 }
 
@@ -187,8 +187,8 @@ fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag,
       let fresh: Array[i32] = [j * 2];
       outs = fresh;
     }
-    for q in 0..outs.len() {
-      allOuts.push(outs[q]);
+    for o in outs {
+      allOuts.push(o);
     }
     i += 1;
   }

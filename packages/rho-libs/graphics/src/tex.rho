@@ -686,8 +686,8 @@ impl Typeset {
     let mut page = 0;
     let mut prevDepth: i64 = 0;
     let mut firstOfPage = true;
-    for p in 0..paras.len() {
-      let nodes = self.paraOf(paras[p]);
+    for para in paras {
+      let nodes = self.paraOf(para);
       let b = self.breakPara(nodes)?;
 
       let mut start = 0;
@@ -1702,8 +1702,8 @@ fn splitParas(text: string) -> Array[string] {
 
 fn isBlank(l: string) -> bool {
   let cs = l.chars();
-  for i in 0..cs.len() {
-    let c = cs[i] as i32;
+  for ch in cs {
+    let c = ch as i32;
     if c != 32 && c != 9 && c != 13 {
       return false;
     }
@@ -1715,12 +1715,12 @@ fn splitLines(text: string) -> Array[string] {
   let mut out: Array[string] = Array.new();
   let cs = text.chars();
   let mut cur = "";
-  for i in 0..cs.len() {
-    if cs[i] as i32 == 10 {
+  for c in cs {
+    if c as i32 == 10 {
       out.push(cur);
       cur = "";
     } else {
-      cur += "${cs[i]}";
+      cur += "${c}";
     }
   }
   if cur.len() > 0 || out.len() > 0 {

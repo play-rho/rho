@@ -349,8 +349,8 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
     i += 1;
   }
   let mut carry: i64 = 0;
-  for j in 0..a.len() {
-    let cur = a[j] << bitShift | carry;
+  for limb in a {
+    let cur = limb << bitShift | carry;
     out.push(cur & limbMask());
     carry = cur >> 30;
   }
@@ -366,8 +366,8 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
 fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
   if k == 0 {
     let mut copy: Array[i64] = Array.new();
-    for i in 0..a.len() {
-      copy.push(a[i]);
+    for v in a {
+      copy.push(v);
     }
     return (copy, false);
   }
@@ -432,8 +432,8 @@ fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
 // values 0..9.
 fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
   let a: Array[i64] = Array.new();
-  for i in 0..ds.len() {
-    bigMulSmallAdd(a, 10, ds[i]);
+  for d in ds {
+    bigMulSmallAdd(a, 10, d);
   }
   a
 }

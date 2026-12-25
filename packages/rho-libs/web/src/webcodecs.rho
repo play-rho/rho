@@ -1329,8 +1329,8 @@ impl Encoder {
       return Err(CodecErr.BadRequest);
     }
     let mut p = newPipeline(self, keyEvery);
-    for i in 0..frames.len() {
-      p.step(frames[i], process)?;
+    for f in frames {
+      p.step(f, process)?;
     }
     p.flush()
   }

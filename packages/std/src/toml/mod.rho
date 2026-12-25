@@ -536,15 +536,15 @@ impl TomlValue {
       TomlValue.Datetime(s) => Err(tomlErr("a datetime does not ride the tree")),
       TomlValue.Arr(items) => {
         let mut out: Array[json.Json] = Array.new(items.len());
-        for i in 0..items.len() {
-          out.push(items[i].toTree()?);
+        for item in items {
+          out.push(item.toTree()?);
         }
         Ok(json.Json.Arr(out))
       },
       TomlValue.Table(entries) => {
         let mut out: Array[json.Member] = Array.new(entries.len());
-        for i in 0..entries.len() {
-          out.push(json.Member { key: entries[i].key, val: entries[i].val.toTree()? });
+        for entry in entries {
+          out.push(json.Member { key: entry.key, val: entry.val.toTree()? });
         }
         Ok(json.Json.Obj(out))
       },
@@ -610,15 +610,15 @@ pub fn fromTree(v: json.Json) -> Result[TomlValue, ParseErr] {
     json.Json.Str(s) => Ok(TomlValue.Str(s)),
     json.Json.Arr(items) => {
       let mut out: Array[TomlValue] = Array.new(items.len());
-      for i in 0..items.len() {
-        out.push(fromTree(items[i])?);
+      for item in items {
+        out.push(fromTree(item)?);
       }
       Ok(TomlValue.Arr(out))
     },
     json.Json.Obj(members) => {
       let mut out: Array[Entry] = Array.new(members.len());
-      for i in 0..members.len() {
-        out.push(Entry { key: members[i].key, val: fromTree(members[i].val)? });
+      for member in members {
+        out.push(Entry { key: member.key, val: fromTree(member.val)? });
       }
       Ok(TomlValue.Table(out))
     },
