@@ -50,52 +50,6 @@ Working rules for every item:
 
 ## Language
 
-### 141. Canonical bare constructors, style lint and migration
-
-**Why.** The checker already resolves bare `Some`, `None`, `Ok` and `Err`
-by expected type, shadows them behind a user function or enum variant and
-asks for the qualified spelling only when explicit type arguments or no
-expected type leave no answer. The style guide never states that rule and
-the syntax index, README, most examples and most rho sources still spell
-the qualified forms — 5,123 qualified `Result.Ok`/`Result.Err` and 1,103
-qualified `Option.Some`/`Option.None` occurrences against roughly 963
-bare calls at the 2026-12-25 snapshot. The shorthand therefore reads as a
-hidden alternative instead of the language's normal spelling, and the
-editor offers no hint that one exists.
-
-**Change.** Make the bare form the documented canonical spelling: when
-the expected type is the built-in `Option` or `Result`, write
-`Some`/`None`/`Ok`/`Err`; use `Option.Some[...]`, `Result.Ok[...]` and
-their kin only for explicit type arguments, disambiguation or positions
-without an expected type. Add a style warning beside the naming lints
-when a qualified built-in constructor is written where the checker can
-prove the bare form resolves to the same constructor, with a quick fix
-that rewrites the path only. The lint stays quiet for shadowed names,
-explicit type arguments and spellings whose qualification is load-bearing;
-the formatter never rewrites identifiers. Migrate every existing
-user-facing occurrence to the canonical form: all rho code in std,
-rho-libs, demos, showcase and example projects; compiler templates and
-scaffolds; CLI/checker diagnostics and suggested fixes; LSP hover,
-completion and quick-fix text; playground snippets; tests and golden
-output; README/doc fences and generated site copy. Qualification stays
-only where it is load-bearing (explicit type arguments, no expected type,
-user shadowing, or compiler-internal code generation that has no
-expectation to learn from). Rewrite comments and prose that present the
-qualified spelling as the ordinary form. Add a guide
-section stating the expected-type rule, the shadowing exception and the
-qualified fallbacks.
-
-**Acceptance.** The style guide and guide state the canonical rule and
-both fallbacks; the syntax index's Option/Result rows show the bare
-spellings; the qualified forms remain accepted and tested for explicit
-type arguments, no expected type and user-defined shadowing names; the
-new warning fires on each of the four built-in constructors where bare
-resolution is equivalent and stays silent on every exception, and its LSP
-quick fix produces formatter-clean, compiling code; a repository census
-shows no replaceable qualified constructor left in rho sources, tests,
-examples, docs, diagnostics, LSP strings or generated templates; compiler,
-LSP, playground and formatter suites stay green.
-
 ## Toolchain, libraries and distribution
 
 ### 118. The engine matrix's first green composite run
