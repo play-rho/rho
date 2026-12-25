@@ -219,6 +219,14 @@ interface Frame {
   kind: "func" | "block" | "loop" | "scope" | "cond";
   /** Heap slots whose home is this frame, in initialization order. */
   slots: number[];
+  /**
+   * The frame's push order (monotonic per inserter). The bulk drop walks'
+   * boundary test reads it: `dropFramesUpTo` must drop every slot-bearing
+   * frame at or above the nearest `loop`/`scope` frame, and a stamp per
+   * frame answers that over the slot-bearing list alone, without walking
+   * the whole stack to find the boundary frame's index.
+   */
+  seq: number;
 }
 
 interface WalkResult {
@@ -698,6 +706,28 @@ class RcInserter {
   private fn: IrFunc;
   private frames: Frame[] = [];
   /**
+   * The live frames that have homed at least one slot, in stack order (a
+   * frame enters with its first `setHome` and leaves with its pop). The
+   * bulk drop walks iterate this list instead of the whole frame stack: a
+   * frame that never homed a slot can contribute no drop, so skipping it
+   * is byte-exact, and lowered match arms nest one control frame per arm —
+   * a `return` inside arm N scanned N+1 frames before this list, almost
+   * all of them empty, once per arm (O(arms^2) walks over a generated
+   * match's whole function-end drop sequence). The walks read only this
+   * list and emit the same drops in the same order.
+   */
+  private readonly framesWithSlots: Frame[] = [];
+  /** The push-order stamp handed to the next frame (`Frame.seq`). */
+  private frameSeq = 0;
+  /**
+   * Push-order stamps of the live `loop` and `scope` frames, one stack per
+   * kind. `dropFramesUpTo`'s boundary is the top of the kind's stack — the
+   * same frame the full-stack backward scan used to find — so the walk
+   * needs no stack scan at all (that scan was the other per-exit O(depth)
+   * term, paid per `break`/`continue`/`leaveBlock`).
+   */
+  private readonly frameTops: { loop: number[]; scope: number[] } = { loop: [], scope: [] };
+  /**
    * The ownership frames completed so far, in creation order (outermost
    * first), each entry the frame's home-slot list in initialization order —
    * the unwind build's landing-pad facts: `processFn` hands the
@@ -833,9 +863,35 @@ class RcInserter {
 
   private homed = new Set<number>();
 
+  /** Push a fresh scope frame and stamp it (`Frame.seq`, `frameTops`). */
+  private pushFrame(kind: Frame["kind"]): Frame {
+    const frame: Frame = { kind, slots: [], seq: this.frameSeq++ };
+    this.frames.push(frame);
+    if (kind === "loop") this.frameTops.loop.push(frame.seq);
+    else if (kind === "scope") this.frameTops.scope.push(frame.seq);
+    return frame;
+  }
+
+  /**
+   * Restart from a bare function frame: the body walk and the pad walk each
+   * begin here. The derived state rides the frame stack, so it clears with
+   * it — the slot-bearing list and the kind stamps never outlive the stack
+   * they were derived from.
+   */
+  private resetFrames(): Frame {
+    this.framesWithSlots.length = 0;
+    this.frameTops.loop.length = 0;
+    this.frameTops.scope.length = 0;
+    const frame: Frame = { kind: "func", slots: [], seq: this.frameSeq++ };
+    this.frames = [frame];
+    return frame;
+  }
+
   private setHome(index: number): void {
     this.homed.add(index);
-    this.frames[this.frames.length - 1]!.slots.push(index);
+    const frame = this.frames[this.frames.length - 1]!;
+    frame.slots.push(index);
+    if (frame.slots.length === 1) this.framesWithSlots.push(frame);
   }
 
   /**
@@ -845,6 +901,9 @@ class RcInserter {
    */
   private popFrameRecording(): Frame {
     const frame = this.frames.pop()!;
+    if (frame.slots.length > 0) this.framesWithSlots.pop();
+    if (frame.kind === "loop") this.frameTops.loop.pop();
+    else if (frame.kind === "scope") this.frameTops.scope.pop();
     // Only the BODY walk records: the pad walk's own branch frames (the
     // guarded replays' `if`s) home no pad-relevant slots — the replays'
     // temps are released by rc-insert's own drops inside the pad — and
@@ -871,10 +930,18 @@ class RcInserter {
     return drops;
   }
 
-  /** Drop all frames' initialized slots (used before `return`). */
+  /**
+   * Drop all frames' initialized slots (used before `return`).
+   *
+   * The walk reads the slot-bearing frame list alone: frames without homes
+   * contribute nothing, and the list keeps the frame stack's order, so the
+   * drops come out in the same innermost-first, reverse-init order the
+   * full-stack scan produced.
+   */
   private dropAllFrames(out: IrInstr[], state: Map<number, SlotState>): void {
-    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
-      const frame = this.frames[fi]!;
+    const homed = this.framesWithSlots;
+    for (let fi = homed.length - 1; fi >= 0; fi--) {
+      const frame = homed[fi]!;
       for (let i = frame.slots.length - 1; i >= 0; i--) {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
@@ -892,18 +959,22 @@ class RcInserter {
    * `leaveBlock`. Control exits all of them, so every slot homed inside dies
    * here. The call's carrier local is homed OUTSIDE the scope (the inliner
    * declares it before the block), so it survives a region exit.
+   *
+   * The boundary is the kind's top stamp (`frameTops`) — the same frame the
+   * full-stack backward scan used to find — and the drops iterate the
+   * slot-bearing list above it: frames without homes contribute nothing, and
+   * the list's order makes the emitted sequence identical to the stack scan's.
+   * Returns the boundary frame's push-order stamp, -1 when no frame of the
+   * kind is live (the callers ignore the stamp; only the absence matters).
    */
   private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): number {
-    let at = -1;
-    for (let fi = this.frames.length - 1; fi >= 0; fi--) {
-      if (this.frames[fi]!.kind === kind) {
-        at = fi;
-        break;
-      }
-    }
-    if (at === -1) return -1;
-    for (let fi = this.frames.length - 1; fi >= at; fi--) {
-      const frame = this.frames[fi]!;
+    const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
+    const boundary = tops[tops.length - 1];
+    if (boundary === undefined) return -1;
+    const homed = this.framesWithSlots;
+    for (let fi = homed.length - 1; fi >= 0; fi--) {
+      const frame = homed[fi]!;
+      if (frame.seq < boundary) break;
       for (let i = frame.slots.length - 1; i >= 0; i--) {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
@@ -913,7 +984,7 @@ class RcInserter {
         }
       }
     }
-    return at;
+    return boundary;
   }
 
   /**
@@ -1246,7 +1317,7 @@ class RcInserter {
   }
 
   processFn(): IrInstr[] {
-    this.frames = [{ kind: "func", slots: [] }];
+    this.resetFrames();
     this.homed = new Set();
     const state = new Map<number, SlotState>();
 
@@ -1280,7 +1351,7 @@ class RcInserter {
     // (also null-safe) stay: the composed pad's own drop walk re-reads
     // zeroed slots as no-ops, never a second release.
     if (this.fn.padDefers !== undefined) {
-      this.frames = [{ kind: "func", slots: [] }];
+      this.resetFrames();
       const padState = new Map<number, SlotState>();
       for (const local of this.fn.locals) {
         if (local.heap === true) padState.set(local.index, "maybe");
@@ -1762,7 +1833,7 @@ class RcInserter {
 
           // Walk the branches to completion before this list resumes after
           // the `if`: the then-child first, then the else-child.
-          this.frames.push({ kind: "block", slots: [] });
+          this.pushFrame("block");
           stack.push({
             instrs: instr.then,
             i: 0,
@@ -1780,7 +1851,7 @@ class RcInserter {
           // `cond` so the last-use move guard knows the code ahead repeats
           // every iteration. The condition and body phases share this list's
           // state map.
-          this.frames.push({ kind: "cond", slots: [] });
+          this.pushFrame("cond");
           stack.push({
             instrs: instr.condInstrs,
             i: 0,
@@ -1801,7 +1872,7 @@ class RcInserter {
           // resume appends, on a `leaveBlock` via dropFramesUpTo("scope"). The
           // state map is shared with the parent: there is one entry and both
           // exits merge inside (drops materialize before the block ends).
-          this.frames.push({ kind: "scope", slots: [] });
+          this.pushFrame("scope");
           stack.push({
             instrs: instr.body,
             i: 0,
@@ -1819,7 +1890,7 @@ class RcInserter {
           // cloned entry state — the `if`'s discipline generalized to N+1
           // branches, walked one at a time (the resume chains to the next).
           const entryState = cloneState(state);
-          this.frames.push({ kind: "block", slots: [] });
+          this.pushFrame("block");
           stack.push({
             instrs: instr.cases[0]!.body,
             i: 0,
@@ -1885,7 +1956,7 @@ class RcInserter {
         const thenDrops = this.collectFrameEndDrops(child.state);
         this.popFrameRecording();
 
-        this.frames.push({ kind: "block", slots: [] });
+        this.pushFrame("block");
         stack.push({
           instrs: job.instr.else,
           i: 0,
@@ -1935,7 +2006,7 @@ class RcInserter {
 
         // Loop body frame: its slots are dropped every iteration.
         const entryState = cloneState(parent.state);
-        this.frames.push({ kind: "loop", slots: [] });
+        this.pushFrame("loop");
         stack.push({
           instrs: job.instr.body,
           i: 0,
@@ -1994,7 +2065,7 @@ class RcInserter {
         const done = [...job.done, { res, state: child.state, drops: armDrops }];
         const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
         if (job.arm + 1 < arms.length) {
-          this.frames.push({ kind: "block", slots: [] });
+          this.pushFrame("block");
           stack.push({
             instrs: arms[job.arm + 1]!,
             i: 0,
