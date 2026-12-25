@@ -1,0 +1,397 @@
+{
+  "record": "constprop chain flatten A/B (refuted: the lever loses where it fires)",
+  "date": "2026-12-25T14:17:51.404Z",
+  "machine": "12 cores",
+  "saturationBar": 2.5,
+  "candidate": "lazy chain flattening (path compression) in constprop's Layer resolution: a resolution whose base-chain walk passes FLATTEN_CHAIN_LAYERS (16) folds the walked chain's effective state into the querying layer's own tables (binding + the join-true fresh set + the consts union, exact size, killed verbatim, caches cleared, base := null), so the layer's next reads and its descendants' walks answer in O(1)",
+  "mechanism": {
+    "profile_ground_truth": "ARMS=20000 depth probe over the dist build: 239414 resolutions, avg walk 34.4 layers; 56% walk >16 layers (25% >64); 33566 distinct deep-querying layers; the pin memo hits 19997/239414 (~8%) because a nested match chain gives every arm its own base",
+    "exactness_work": "three differential-caught divergences fixed before the lever was byte-clean: (1) the flatten must fold the FULL chain (the walk stops at its hit layer \u2014 folding the pushed prefix alone and setting base null dropped the tail's bindings), (2) the rebuilt fresh set is relative to the SPLIT PARENT (keys of the own delta absent from the chain's effective state), not 'keys that entered the fold while absent' (the naive form flips a parent-held key's join from killBound to the inert pinUnbound and the fold goes stale), (3) set()'s captured binding map strands the write when the had-probe's get fires a flatten that replaces the containers \u2014 the write must re-read the live map"
+  },
+  "differential": [
+    {
+      "name": "diff/big-match@300",
+      "bytes": 16031,
+      "byteIdentical": true,
+      "flattenedEntries": 235344,
+      "clonedEntries": 0
+    },
+    {
+      "name": "diff/loop-match@300",
+      "bytes": 16582,
+      "byteIdentical": true,
+      "flattenedEntries": 19259,
+      "clonedEntries": 0
+    },
+    {
+      "name": "diff/deep-shell@120",
+      "bytes": 2417,
+      "byteIdentical": true,
+      "flattenedEntries": 45965,
+      "clonedEntries": 0
+    },
+    {
+      "name": "diff/many-functions@80",
+      "bytes": 25070,
+      "byteIdentical": true,
+      "flattenedEntries": 0,
+      "clonedEntries": 0
+    },
+    {
+      "name": "diff/wide-struct@200",
+      "bytes": 7669,
+      "byteIdentical": true,
+      "flattenedEntries": 0,
+      "clonedEntries": 0
+    },
+    {
+      "name": "diff/imgkit",
+      "bytes": 285909,
+      "byteIdentical": true,
+      "flattenedEntries": 2859,
+      "clonedEntries": 738
+    },
+    {
+      "name": "diff/heart-svg",
+      "bytes": 152826,
+      "byteIdentical": true,
+      "flattenedEntries": 2859,
+      "clonedEntries": 641
+    }
+  ],
+  "ab": {
+    "method": "lab/constprop-flatten-ab.mjs: both pass snapshots in one process (dist/src/constprop-base.js vs the built sources; only propagateConstants differs), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per pair and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the propagateConstants window with the whole-compile ratio beside it",
+    "kernels": {
+      "big-match@20000": {
+        "rounds": [
+          {
+            "calRatio": 1.05,
+            "calVerdict": "healthy",
+            "load1m": 113.7,
+            "basePass": 945.29,
+            "leverPass": 7015.91,
+            "baseWhole": 4883.18,
+            "leverWhole": 11164.89
+          },
+          {
+            "calRatio": 1.637,
+            "calVerdict": "healthy",
+            "load1m": 113,
+            "basePass": 1071.87,
+            "leverPass": 6598.85,
+            "baseWhole": 4849.43,
+            "leverWhole": 10162.78
+          },
+          {
+            "calRatio": 1.199,
+            "calVerdict": "healthy",
+            "load1m": 105.1,
+            "basePass": 972.45,
+            "leverPass": 4162.61,
+            "baseWhole": 5269.87,
+            "leverWhole": 6888.47
+          }
+        ],
+        "basePassMin": 945.29,
+        "leverPassMin": 4162.61,
+        "baseWholeMin": 4849.43,
+        "leverWholeMin": 6888.47,
+        "passRatio": 4.404,
+        "wholeRatio": 1.42,
+        "calMaxRatio": 1.637,
+        "loadMax1m": 113.7
+      },
+      "big-match@5000": {
+        "rounds": [
+          {
+            "calRatio": 1.135,
+            "calVerdict": "healthy",
+            "load1m": 105.1,
+            "basePass": 119.01,
+            "leverPass": 628.17,
+            "baseWhole": 485.14,
+            "leverWhole": 980.7
+          },
+          {
+            "calRatio": 1.135,
+            "calVerdict": "healthy",
+            "load1m": 98.6,
+            "basePass": 129.95,
+            "leverPass": 781.04,
+            "baseWhole": 448.35,
+            "leverWhole": 1134.77
+          },
+          {
+            "calRatio": 1.145,
+            "calVerdict": "healthy",
+            "load1m": 98.6,
+            "basePass": 206.21,
+            "leverPass": 705.07,
+            "baseWhole": 810.39,
+            "leverWhole": 1073.28
+          }
+        ],
+        "basePassMin": 119.01,
+        "leverPassMin": 628.17,
+        "baseWholeMin": 448.35,
+        "leverWholeMin": 980.7,
+        "passRatio": 5.278,
+        "wholeRatio": 2.187,
+        "calMaxRatio": 1.145,
+        "loadMax1m": 105.1
+      },
+      "loop-match@20000": {
+        "rounds": [
+          {
+            "calRatio": 1.137,
+            "calVerdict": "healthy",
+            "load1m": 87.3,
+            "basePass": 440.2,
+            "leverPass": 798.26,
+            "baseWhole": 3036.94,
+            "leverWhole": 2967.51
+          },
+          {
+            "calRatio": 1.091,
+            "calVerdict": "healthy",
+            "load1m": 82.3,
+            "basePass": 377.09,
+            "leverPass": 520.04,
+            "baseWhole": 2282.88,
+            "leverWhole": 2262.26
+          },
+          {
+            "calRatio": 1.103,
+            "calVerdict": "healthy",
+            "load1m": 78.3,
+            "basePass": 484.07,
+            "leverPass": 537.92,
+            "baseWhole": 2327.82,
+            "leverWhole": 2251.48
+          }
+        ],
+        "basePassMin": 377.09,
+        "leverPassMin": 520.04,
+        "baseWholeMin": 2282.88,
+        "leverWholeMin": 2251.48,
+        "passRatio": 1.379,
+        "wholeRatio": 0.986,
+        "calMaxRatio": 1.137,
+        "loadMax1m": 87.3
+      },
+      "deep-shell@80": {
+        "rounds": [
+          {
+            "calRatio": 1.079,
+            "calVerdict": "healthy",
+            "load1m": 78.3,
+            "basePass": 0.79,
+            "leverPass": 1.51,
+            "baseWhole": 3.53,
+            "leverWhole": 3.75
+          },
+          {
+            "calRatio": 1.072,
+            "calVerdict": "healthy",
+            "load1m": 78.3,
+            "basePass": 0.51,
+            "leverPass": 1.54,
+            "baseWhole": 2.65,
+            "leverWhole": 4.24
+          },
+          {
+            "calRatio": 1.051,
+            "calVerdict": "healthy",
+            "load1m": 78.3,
+            "basePass": 0.42,
+            "leverPass": 1.46,
+            "baseWhole": 2.63,
+            "leverWhole": 3.35
+          }
+        ],
+        "basePassMin": 0.42,
+        "leverPassMin": 1.46,
+        "baseWholeMin": 2.63,
+        "leverWholeMin": 3.35,
+        "passRatio": 3.476,
+        "wholeRatio": 1.274,
+        "calMaxRatio": 1.079,
+        "loadMax1m": 78.3
+      },
+      "many-functions@2000": {
+        "rounds": [
+          {
+            "calRatio": 1.127,
+            "calVerdict": "healthy",
+            "load1m": 73.5,
+            "basePass": 65.71,
+            "leverPass": 61.17,
+            "baseWhole": 674.73,
+            "leverWhole": 611.91
+          },
+          {
+            "calRatio": 1.051,
+            "calVerdict": "healthy",
+            "load1m": 73.5,
+            "basePass": 57.49,
+            "leverPass": 51.45,
+            "baseWhole": 594.58,
+            "leverWhole": 575.1
+          },
+          {
+            "calRatio": 1.037,
+            "calVerdict": "healthy",
+            "load1m": 73.5,
+            "basePass": 49.85,
+            "leverPass": 63.48,
+            "baseWhole": 528.86,
+            "leverWhole": 507.62
+          }
+        ],
+        "basePassMin": 49.85,
+        "leverPassMin": 51.45,
+        "baseWholeMin": 528.86,
+        "leverWholeMin": 507.62,
+        "passRatio": 1.032,
+        "wholeRatio": 0.96,
+        "calMaxRatio": 1.127,
+        "loadMax1m": 73.5
+      },
+      "generic-heavy@2000": {
+        "rounds": [
+          {
+            "calRatio": 1.05,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 19.25,
+            "leverPass": 17.03,
+            "baseWhole": 289.4,
+            "leverWhole": 262.12
+          },
+          {
+            "calRatio": 1.044,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 20.15,
+            "leverPass": 23.53,
+            "baseWhole": 287.67,
+            "leverWhole": 423.41
+          },
+          {
+            "calRatio": 1.027,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 18.19,
+            "leverPass": 26.25,
+            "baseWhole": 299,
+            "leverWhole": 321.08
+          }
+        ],
+        "basePassMin": 18.19,
+        "leverPassMin": 17.03,
+        "baseWholeMin": 287.67,
+        "leverWholeMin": 262.12,
+        "passRatio": 0.936,
+        "wholeRatio": 0.911,
+        "calMaxRatio": 1.05,
+        "loadMax1m": 68.5
+      },
+      "wide-struct@4000": {
+        "rounds": [
+          {
+            "calRatio": 1.031,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 1.2,
+            "leverPass": 1.07,
+            "baseWhole": 20.16,
+            "leverWhole": 18.99
+          },
+          {
+            "calRatio": 1.045,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 1.26,
+            "leverPass": 1.09,
+            "baseWhole": 26.55,
+            "leverWhole": 24.39
+          },
+          {
+            "calRatio": 1.041,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 1.22,
+            "leverPass": 1.12,
+            "baseWhole": 18.3,
+            "leverWhole": 17.74
+          }
+        ],
+        "basePassMin": 1.2,
+        "leverPassMin": 1.07,
+        "baseWholeMin": 18.3,
+        "leverWholeMin": 17.74,
+        "passRatio": 0.892,
+        "wholeRatio": 0.969,
+        "calMaxRatio": 1.045,
+        "loadMax1m": 68.5
+      },
+      "imgkit": {
+        "rounds": [
+          {
+            "calRatio": 1.041,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 33.67,
+            "leverPass": 32.48,
+            "baseWhole": 408.14,
+            "leverWhole": 374.74
+          },
+          {
+            "calRatio": 1.032,
+            "calVerdict": "healthy",
+            "load1m": 68.5,
+            "basePass": 32.16,
+            "leverPass": 37.5,
+            "baseWhole": 335.39,
+            "leverWhole": 373.68
+          },
+          {
+            "calRatio": 1.042,
+            "calVerdict": "healthy",
+            "load1m": 64.9,
+            "basePass": 31.39,
+            "leverPass": 34.58,
+            "baseWhole": 337.8,
+            "leverWhole": 387.46
+          }
+        ],
+        "basePassMin": 31.39,
+        "leverPassMin": 32.48,
+        "baseWholeMin": 335.39,
+        "leverWholeMin": 373.68,
+        "passRatio": 1.035,
+        "wholeRatio": 1.114,
+        "calMaxRatio": 1.042,
+        "loadMax1m": 68.5
+      }
+    },
+    "calWorstRatio": 1.637,
+    "sessionLoadVerdict": "every round's calibration stayed inside the 2.5x factor"
+  },
+  "foldCostCensus": {
+    "bigMatch20000": {
+      "baseConstpropMs": 342.6,
+      "leverConstpropMs": 8003.1,
+      "folded": 20000,
+      "cse": 0,
+      "flattenedEntries": 17036766,
+      "note": "17.0M entries folded across ~33.5k flattened layers (~508/layer): the COW tables sit at BLOCKING_TABLE_CAP on exactly the shapes that walk deepest \u2014 full-state compression per queried layer is the per-arm clone storm the copy-on-write lever removed, re-entering through the resolver"
+    }
+  },
+  "verdict": "REFUTED: the lever is answer-exact (differential corpus byte-identical, compiler suite green, claimcheck GREEN=1037 RED=0 through an intermediate lever build; the final build byte-identity rides the A/B differential corpus (ALL EQUAL)) and loses where it fires \u2014 the constprop pass window on the deep-match shapes runs 5.7-7.0x slower and loop-match 1.5x slower; the code is reverted, the measurement kept. The only surviving variant (refuse the fold when the chain's delta mass is large) moves no committed workload \u2014 the deep-walk shapes are the cap-sized ones and the cheap-deep shapes exist in no benchmark \u2014 recorded, not taken, per the rcvlen survey's stage-B/C verdict",
+  "gates": {
+    "compilerSuite": "constprop suite 27 pass / 0 fail after the final two exactness fixes (node --test dist/test/constprop.test.js); the full fast suite ran 6054 pass / 0 fail through an intermediate lever build; the landing tree (the lever reverted) re-ran 6050 pass / 0 fail / 11 skipped and claimcheck GREEN=1037 RED=0",
+    "claimcheck": "GREEN=1037 RED=0 through an intermediate lever build; the final lever build byte-identity rides the A/B differential corpus (ALL EQUAL) and the compiler suite (6054 pass / 0 fail)",
+    "differential": "ALL EQUAL"
+  }
+}

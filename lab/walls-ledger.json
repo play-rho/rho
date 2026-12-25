@@ -2192,6 +2192,31 @@
     }
    ],
    "note": "the compile kernels' two hottest allocation pools: constprop's layer resolution pinned every answer into EVERY layer the walk passed (a lowered 20000-arm match minted ~8.3M vcache entries per compile at avg 34 layers per resolution, 91% of the pass's Map writes, most never hit — a pin is a pure memo, so the pins are now bounded to the 4 nearest the query and every fold answers identically), and planFunc's per-plan containers (a reader-index Map per instruction list even where a linear scan is cheaper, plus a fresh empty array per fold-walk membership miss — the index now builds only for lists at 24+ instructions and the misses read shared frozen empties). Published session under the bar throughout (per-kernel 1-minute load max 23-31, calibration worst 1.098x): the deep-match kernels read 0.796-0.907 whole (loop-match@20000 0.796, big-match@20000 0.846, big-match@5000 0.907), imgkit 0.955, the flat-container kernels 0.98-1.02 with no regression anywhere, byte identity ALL EQUAL on every round of every kernel; a side-switching scavenge driver at a fixed 16 MiB semi-space reads big-match's constprop 49.0 -> 26.0 scavenges per compile and the whole kernel 150.7 -> 123.7 (-18% young-gen mass), tracking the wall win"
+  },
+  {
+   "record": "constprop-flatten.json",
+   "kind": "ab-eras",
+   "harness": "lab/constprop-flatten-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-lever pass snapshot dist/src/constprop-base.js beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per pair and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/constprop-flatten-ab.mjs",
+     "--rounds",
+     "5",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/constprop-flatten.json",
+    "headlines": [
+     "kernels.big-match@20000.passRatio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.passRatio",
+     "calWorstRatio"
+    ]
+   },
+   "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
   }
  ]
 }

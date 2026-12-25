@@ -143,7 +143,7 @@ function corpus() {
     "nn-train",
     "video-write",
     "regex-log",
-    "json",
+    "json-walk",
     "word-frequency",
   ]) {
     const file = join(EXAMPLES_DIR, `${ex}.rho`);
