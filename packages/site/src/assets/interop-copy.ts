@@ -54,7 +54,7 @@ export const INTEROP_COPY: Copy = {
     "build.eyebrow": "The CLI flow",
     "build.title": "rho build --web",
     "build.lede":
-      "One command writes the module, the glue, and the declarations beside it — and the glue's load() reads its sibling library.wasm itself when called without the bytes (Node fs or fetch). The two files below are what the command generates for the demo module above — the build compiled that module to produce them, and the test suite checks them against a fresh compile.",
+      "One command writes the module, the glue, and the declarations beside it — and the glue's load() reads its sibling library.wasm itself when called without the bytes (Node fs or fetch). A small module can ride one file instead: <code>--inline-max-bytes <N></code> (or <code>[web] inline-max-bytes</code>) embeds a module that fits the threshold as base64 in the glue — no sibling fetch, the .wasm still written beside it. The two files below are what the command generates for the demo module above — the build compiled that module to produce them, and the test suite checks them against a fresh compile.",
     "build.files.wasm": "the module — standard wasm, imports only what its shape needs",
     "build.files.js": "the glue — one validated method per export, exactly typed",
     "build.files.dts": "the declarations — compiles under <code>strict</code>, no <code>any</code>",
@@ -190,7 +190,7 @@ export const INTEROP_COPY: Copy = {
     "build.eyebrow": "命令行流程",
     "build.title": "rho build --web",
     "build.lede":
-      "一条命令把模块、胶水和声明一并写到旁边——调用时不传字节，胶水的 load() 会自己读取旁边的 library.wasm（Node fs 或 fetch）。下面两个文件就是这条命令为上方演示模块生成的产物——构建时真的编译了那个模块，测试套件也会对照一次全新的编译来检查它们。",
+      "一条命令把模块、胶水和声明一并写到旁边——调用时不传字节，胶水的 load() 会自己读取旁边的 library.wasm（Node fs 或 fetch）。小模块可以单文件随行：<code>--inline-max-bytes <N></code>（或 <code>[web] inline-max-bytes</code>）把不超过阈值的模块以 base64 内嵌进胶水——不再旁取文件，.wasm 仍然写在旁边。下面两个文件就是这条命令为上方演示模块生成的产物——构建时真的编译了那个模块，测试套件也会对照一次全新的编译来检查它们。",
     "build.files.wasm": "模块本体——标准 wasm，只导入它的形态需要的部分",
     "build.files.js": "胶水代码——每个导出一个经过校验的方法，类型精确",
     "build.files.dts": "类型声明——在 <code>strict</code> 下通过编译，没有 <code>any</code>",

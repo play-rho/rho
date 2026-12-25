@@ -45,11 +45,6 @@ path = "src/unicode.rho"
 line = 16608
 reason = "the body touches the sequence by name: graphemes reads starts.len() and starts[k + 1] inside the walk, so the for form's once-evaluated bound would not be the same loop"
 
-[keep.future-no-module-example]
-code = "W0208"
-path = "src/future.rho"
-line = 1
-reason = "the unit's whole surface is the host-driven async delivery: sleep and withTimeout need the host's async sleepMs member and a recorded fetch, neither of which a plain rho run binds, so a header example would refuse at instantiate — the runnable legs are the recorded-host tests the async suites drive"
 
 [keep.tests-arrays-driver]
 code = "W0209"

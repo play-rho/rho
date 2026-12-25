@@ -661,10 +661,11 @@ const GARBAGE = {
     NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
-  // The byte views' garbage is the fuzz's recorded pool byte for byte: the
-  // unsigned 8-bit views and a DataView CROSS (the boundary law's byte-view
-  // acceptance), so the wrong-element views (Int8Array, BigUint64Array),
-  // the bare ArrayBuffer and the bare array-like stay the garbage here.
+  // The byte kinds' pool mirrors tools/boundary-fuzz.test.mjs's own after
+  // declaration polish slice 5: a DataView and a Uint8ClampedArray ARE
+  // valid Bytes/Array[byte] crossings now (the unsigned 8-bit views and
+  // DataView at every crossing; the wrong element type stays refused), so
+  // neither rides the hostile pool any more.
   Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n,
     new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
@@ -748,9 +749,10 @@ function shadowedTable(t) {
 // garbage).
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
-// The byte-kind result doors' poison pool is the fuzz's own: a DataView is
-// exactly the accepted view for a Bytes/Array[byte] return (the byte-view
-// law), so the poison loop may never feed one to those doors.
+// The byte-kind positions' audited pool (declaration polish's view law): a
+// DataView IS a valid byte-kind host return now — the audit removes exactly
+// the accepted view from what the fresh-poison loop may feed fetch/rows,
+// the same split the fuzz's BYTE_KIND_RESULT_GARBAGE keeps.
 const BYTE_KIND_RESULT_GARBAGE = RESULT_GARBAGE.filter((v) => !(v instanceof DataView));
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
 

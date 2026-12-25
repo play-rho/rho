@@ -2159,6 +2159,39 @@
     ]
    },
    "note": "the comptime string/Bytes surface's first lever (@rho-libs/graphics: DEK's hyphenation exception list parses ONCE at compile time — the letters, their offsets and their break points build under `comptime` and land in the static pool; the lookup walks one contiguous static string behind a length gate, where the pre-cure shape re-parsed the raw list per hyphenate call and allocated a fresh points array per token): the retake re-reads the runtime-parse source from the named pre-cure commit and compares it against the standing comptime shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the break points are pinned by Liang's patterns plus DEK's list), the suite's doc-example lines and the TeX oracle's exception-word pins are the correctness gate that outlives any wall, and the record carries the fixed-kernel calibration verdict beside every absolute wall (the deciding run's mins agreed with a quiet-window three-way leg within a few percent)"
+  },
+  {
+   "record": "emitalloc.json",
+   "kind": "ab-eras",
+   "harness": "lab/emitalloc-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-lever pass pair rides the pristine dist snapshots constprop-base.js and the emit-base tree beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/emitalloc-ab.mjs",
+     "--rounds",
+     "5",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/emitalloc.json",
+    "headlines": [
+     "kernels.big-match@20000.part2Ratio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.wholeRatio",
+     "kernels.imgkit.wholeRatio",
+     "differential"
+    ]
+   },
+   "eras": [
+    {
+     "name": "emitalloc-base",
+     "commit": "the lever landing commit parent",
+     "note": "the base sides are build artifacts outside the tree (dist/src/constprop-base.js and dist/src/wasm/emit-base/ with its emit-base.js barrel, wiped by a clean build) — regenerate them from the pre-lever source per the harness header recipe: check the landing commit parent's packages/compiler/src/constprop.ts and packages/compiler/src/wasm/emit/plan.ts out, build, copy dist/src/constprop.js to dist/src/constprop-base.js, copy dist/src/wasm/emit to dist/src/wasm/emit-base, overwrite emit-base/plan.js with the pre-lever plan.js, write the emit-base barrel beside emit.js, restore the lever sources, rebuild"
+    }
+   ],
+   "note": "the compile kernels' two hottest allocation pools: constprop's layer resolution pinned every answer into EVERY layer the walk passed (a lowered 20000-arm match minted ~8.3M vcache entries per compile at avg 34 layers per resolution, 91% of the pass's Map writes, most never hit — a pin is a pure memo, so the pins are now bounded to the 4 nearest the query and every fold answers identically), and planFunc's per-plan containers (a reader-index Map per instruction list even where a linear scan is cheaper, plus a fresh empty array per fold-walk membership miss — the index now builds only for lists at 24+ instructions and the misses read shared frozen empties). Published session under the bar throughout (per-kernel 1-minute load max 23-31, calibration worst 1.098x): the deep-match kernels read 0.796-0.907 whole (loop-match@20000 0.796, big-match@20000 0.846, big-match@5000 0.907), imgkit 0.955, the flat-container kernels 0.98-1.02 with no regression anywhere, byte identity ALL EQUAL on every round of every kernel; a side-switching scavenge driver at a fixed 16 MiB semi-space reads big-match's constprop 49.0 -> 26.0 scavenges per compile and the whole kernel 150.7 -> 123.7 (-18% young-gen mass), tracking the wall win"
   }
  ]
 }
