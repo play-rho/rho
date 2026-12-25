@@ -2437,44 +2437,94 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Se
   if (expr.base !== undefined) rewriteExpr(expr.base, ctx, shadowed);
 }
 
-/** Rewrite a pattern's enum and type references (module-qualified or own-module). */
+/**
+ * Rewrite a pattern's enum and type references (module-qualified or
+ * own-module). The walk recurses through EVERY composite pattern shape the
+ * parser produces — variant payloads, tuple elements, struct heads and
+ * fields, or-alternatives, at-binding sub-patterns and slice elements —
+ * because a qualified enum head may sit at any depth: a directory module's
+ * sibling unit matching `(Json.Null, Json.Null)` or `Json.Null |
+ * Json.Bool(_)` needs its heads rewritten exactly like a top-level arm's, or
+ * the merged checker reads the unrewritten name and reports "unknown enum".
+ * Wildcards, identifiers, literals, ranges and the error node name no enum
+ * and bind no type, so they stay leaves.
+ */
 function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
-  if (pattern.kind === "TypedBindPat") {
-    // The downcast arm's written type is a type position: an own-module
-    // type gains the module prefix, a qualified one resolves through the
-    // import map — the same walk an annotation takes.
-    rewriteTypeExpr(pattern.ty, ctx);
-    return;
-  }
-  if (pattern.kind !== "VariantPat") return;
-  if (pattern.enumName !== undefined) {
-    if (pattern.enumName.includes(".")) {
-      const head = pattern.enumName.split(".")[0]!;
-      const bound = ctx.file.imports.get(head);
-      if (bound !== undefined) {
-        // `j.Color.Red` under the alias: the enum head joins the bound
-        // module's internal name so the merged table answers.
-        pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
-      } else if (ctx.mod.allModuleNames.has(head)) {
-        errorAt(
-          ctx.diagnostics,
-          `module '${head}' is not imported here; imports are not re-exported, add import "${head}" to this file`,
-          pattern.span,
-        );
-        // Blank the pattern so the checker does not repeat the diagnosis.
-        Object.assign(pattern, { kind: "ErrorPat" });
-        return;
-      } else if (ctx.file.failedImports.has(head)) {
-        // The import failed at its declaration (E0211/E0212 named it); the
-        // pattern through its name is derivative — blank it for the checker.
-        Object.assign(pattern, { kind: "ErrorPat" });
-        return;
+  switch (pattern.kind) {
+    case "TypedBindPat":
+      // The downcast arm's written type is a type position: an own-module
+      // type gains the module prefix, a qualified one resolves through the
+      // import map — the same walk an annotation takes.
+      rewriteTypeExpr(pattern.ty, ctx);
+      return;
+    case "VariantPat": {
+      if (pattern.enumName !== undefined) {
+        if (pattern.enumName.includes(".")) {
+          const head = pattern.enumName.split(".")[0]!;
+          const bound = ctx.file.imports.get(head);
+          if (bound !== undefined) {
+            // `j.Color.Red` under the alias: the enum head joins the bound
+            // module's internal name so the merged table answers.
+            pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
+          } else if (ctx.mod.allModuleNames.has(head)) {
+            errorAt(
+              ctx.diagnostics,
+              `module '${head}' is not imported here; imports are not re-exported, add import "${head}" to this file`,
+              pattern.span,
+            );
+            // Blank the pattern so the checker does not repeat the diagnosis.
+            Object.assign(pattern, { kind: "ErrorPat" });
+            return;
+          } else if (ctx.file.failedImports.has(head)) {
+            // The import failed at its declaration (E0211/E0212 named it); the
+            // pattern through its name is derivative — blank it for the checker.
+            Object.assign(pattern, { kind: "ErrorPat" });
+            return;
+          }
+        } else if (ctx.mod.types.has(pattern.enumName) && ctx.mod.prefix !== "") {
+          pattern.enumName = ctx.mod.prefix + pattern.enumName;
+        }
       }
-    } else if (ctx.mod.types.has(pattern.enumName) && ctx.mod.prefix !== "") {
-      pattern.enumName = ctx.mod.prefix + pattern.enumName;
+      for (const field of pattern.fields) rewritePattern(field, ctx);
+      return;
     }
+    case "TuplePat":
+      // A tuple pattern's elements are pattern positions at full depth —
+      // `(Json.Null, Json.Null)` carries a qualified head per element, and a
+      // nested tuple carries its own.
+      for (const elem of pattern.elems) rewritePattern(elem, ctx);
+      return;
+    case "StructPat":
+      // A struct pattern's head names a type: an own-module name gains the
+      // module prefix, a qualified one resolves through the import map —
+      // the same law a struct literal's head takes. The field sub-patterns
+      // are pattern positions too (`Point { pos: Json.Null, .. }`): the
+      // field walk is the same walk.
+      if (!pattern.name.includes(".") && ctx.mod.types.has(pattern.name) && ctx.mod.prefix !== "") {
+        pattern.name = ctx.mod.prefix + pattern.name;
+      } else {
+        pattern.name = rewriteQualifiedHead(pattern.name, ctx);
+      }
+      for (const field of pattern.fields) rewritePattern(field.pattern, ctx);
+      return;
+    case "OrPat":
+      // Every or-alternative is a whole pattern with its own heads —
+      // `Json.Null | Json.Bool(_)` qualifies each side independently.
+      for (const alt of pattern.alts) rewritePattern(alt, ctx);
+      return;
+    case "AtPat":
+      // The at-binding's sub-pattern after `@` is a pattern position at full
+      // depth: `v @ Json.Null` carries the qualified head inside the binding.
+      rewritePattern(pattern.pattern, ctx);
+      return;
+    case "SlicePat":
+      // Slice elements are pattern positions: `[Json.Null, ..rest]` carries a
+      // qualified head in the prefix (the `..rest` tail binds a name only).
+      for (const elem of pattern.prefix) rewritePattern(elem, ctx);
+      return;
+    default:
+      return; // WildcardPat, IdentPat, LitPat, RangePat, ErrorPat: leaves
   }
-  for (const field of pattern.fields) rewritePattern(field, ctx);
 }
 
 /**

@@ -4,8 +4,9 @@
   "description": "A rho SOURCE package: two .rho modules (Caesar shift, Roman numerals) that a rho project consumes through [dependencies] { npm = ... } — npm ships the sources, the compiler resolves them",
   "license": "MIT",
   "files": [
-    "*.rho",
-    "rho.toml"
+    "package.json",
+    "rho.toml",
+    "*.rho"
   ],
   "private": true
 }

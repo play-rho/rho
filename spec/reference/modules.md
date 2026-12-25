@@ -71,7 +71,12 @@ units include its **sub-modules** — the `s/` directories holding their own
 splits into sub-modules exactly as it splits into files: cut and paste, no
 import edits, call sites unchanged (`graphics/linalg` keeps its whole surface
 while its source lives across `linalg/vec/`, `linalg/mat/`, `linalg/quat/`
-and `linalg/transform/`). A sub-module also imports as its own module —
+and `linalg/transform/`) — and the merge's rename reaches every pattern a
+unit writes, a qualified enum head rewriting to the merged name at any depth:
+in a match arm, `if let` or `while let`, inside tuple elements,
+or-alternatives, at-binding sub-patterns, slice elements, variant payloads,
+and a struct pattern's head and fields alike. A sub-module also imports as
+its own module —
 `import "graphics/linalg/vec";` — over the enclosing module's namespace minus
 the enclosing entries: the cut-and-paste names its files spell resolve the
 same way they do through the parent, and the entry's own items stay the
