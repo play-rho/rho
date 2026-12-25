@@ -218,8 +218,9 @@ one and leaves on a miss. `struct` and `enum` — with payloads, generics and
 exhaustive `match` — take programs apart; trait bounds dispatch statically,
 `dyn Trait` boxes a value behind a vtable, and the operator traits let `+`
 and `==` work on your own types. Fixed arrays `[T; N]`, slices (`Slice[T]`),
-`mut self` methods, closures that capture by value, `Show` printers and
-top-level `const` round out the types. Printing goes out over WASI
+unboxed `value struct`s, `mut self` methods, closures that capture by value,
+`Show` printers and top-level `const` round out the types. Printing goes out
+over WASI
 `fd_write`, and a program can span files (`import "std/json";` names a
 standard-library unit, used qualified like any module). The
 [language overview](spec/overview.md) tours all of it, and the
