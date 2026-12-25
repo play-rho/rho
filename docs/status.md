@@ -514,6 +514,8 @@ registry disagree, so the page cannot drift from the probes.
 - `defer/let-stmt-reject`
 - `defer/default-args-reject`
 - `defer/shadow-assign-reject`
+- `defer/unit-operand-reject`
+- `defer/shadow-callee-reject`
 - `defer/use-before-assign`
 - `defer/if-join-unassigned`
 - `defer/while-body-never-counts`

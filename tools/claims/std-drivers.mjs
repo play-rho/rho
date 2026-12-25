@@ -248,6 +248,15 @@ const REGEX_OUT = [
   "splitEE=2=[,]",
   "repFirstNone=abc",
   "repRun=true repLit=axby",
+  // The empty-match replace law: findAll's one-character advance bounds
+  // every replace spelling — an always-empty pattern splices once per
+  // position, a greedy star keeps its middle match between the framing
+  // empties, and the empty text answers its one splice.
+  "repEmptyAll=-a-b-",
+  "repEmptyKeep=-a--",
+  "repEmptyFirst=-ab",
+  "repEmptyText=-",
+  "repEmptyLoop=true",
   // The scratch-reuse pin: the same rows the battery appends, asserted
   // here because the probes re-run the whole driver.
   "reuse snapshot=1",

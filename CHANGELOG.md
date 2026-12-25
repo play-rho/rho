@@ -8,6 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The `defer` statement's negative and edge matrix lands as compiler
+  pins** — the checker's five refusals held to exact message, code and
+  pointed span (the two-action-form law over a bare expression, the
+  unit-operand capture law in the call and assignment forms, the
+  defaults law over a trailing default-filled call, and the two shadow
+  laws — a later binding refusing where it would swallow a deferred
+  assignment's write target or a deferred call's callee name, the span
+  naming the shadowing declaration), beside the runtime laws no other
+  suite ran: a closure body's `defer` registering and replaying per
+  closure invocation alone, a labeled `break`/`continue` out of nested
+  loops replaying every left block's actions innermost first (while and
+  for bodies both), a for-loop body registering per iteration, the
+  index-target capture law (the base and index capture at the `defer`,
+  the write landing at the exit after the return value computes), the
+  mut-method receiver as a captured operand, and the natural-return
+  order beside a `Drop` hook. Two refusal probes join the claims
+  registry beside the three already there, and the registry's regex
+  want-table regains the five empty-match replace lines the driver
+  prints — the probe had drifted red against the pinned driver.
+
+- **Match's duplicate-binding law and the module import gate's law gain
+  their pins** — a name bound twice inside one pattern is accepted with
+  the later slot's binding winning and the earlier slot's value
+  releasing through the ordinary match walk (scalar and heap payload
+  both, leak-free over churn), and `pub` is pinned as the export mark,
+  not the import gate: a root `pub fn` calls an imported module's
+  non-pub function qualified and runs.
+
 - **`math.pow10` — the float parsers' one exact power-of-ten table** —
   the literal match table 10^0..10^22 beside `pow2`, every entry a
   binary64 value (5^22 fits the 53-bit significand), exact for
