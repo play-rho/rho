@@ -38,7 +38,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.text": "Strings and bytes",
     "examples.group.text.lede":
-      "Text and byte strings, the casts between numeric kinds, and the byte law that keeps 8-bit arithmetic honest.",
+      "Text and byte strings, the casts between numeric kinds, and the byte rules that keep 8-bit arithmetic honest.",
 
     "examples.group.errors": "Errors and IO",
     "examples.group.errors.lede":
@@ -58,7 +58,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.threads": "Threads and the shared region",
     "examples.group.threads.lede":
-      "The threads tier's three shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, a bounded ring pipelines readings between main and the pool with backpressure parking on both sides, and a CAS lock guards one balance under 400 racing postings with the ticket-order replay proving every update landed. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.",
+      "The threads tier's three shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, a bounded ring pipelines readings between main and the pool with backpressure parking on both sides, and a CAS lock guards one balance under 400 racing postings with the ticket-order replay proving every update took effect. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.",
 
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
@@ -96,7 +96,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.text": "字符串与字节",
     "examples.group.text.lede":
-      "文本与字节串、数值类型之间的转换，以及让 8 位算术老老实实的 byte 法则。",
+      "文本与字节串、数值类型之间的转换，以及让 8 位算术老老实实的 byte 规则。",
 
     "examples.group.errors": "错误与 IO",
     "examples.group.errors.lede":

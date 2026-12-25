@@ -1,4 +1,4 @@
-/// webgpu — the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.
+/// webgpu — the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout rules, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.
 ///
 /// THE EXTERN SURFACE. Twenty-seven functions under the `rho_webgpu`
 /// namespace, all supplied by the host — `rho run` and `rho test` carry the

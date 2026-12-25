@@ -72,7 +72,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/svg":
       "SVG path data's fill and stroke halves: the `d` attribute subset walked into graphics/geom rings and outlines, rasterized onto a graphics/image Image, written in rho.",
     "lib.tagline.graphics/design":
-      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that own the laws (graphics/image's RGBA surface and alpha laws, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
+      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that state the rules (graphics/image's RGBA surface and alpha behavior, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
     "lib.tagline.graphics/hyphen":
       "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer graphics/tex builds its discretionary breaks from.",
     "lib.tagline.graphics/tex":
@@ -95,13 +95,13 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/serial":
       "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "lib.tagline.web/midi":
-      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message law — the channel voice messages and the SysEx envelope, their byte spellings and their range laws — that the Standard MIDI File (web/midi/smf) rides.",
+      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message format — the channel voice messages and the SysEx envelope, their byte spellings and their range checks — that the Standard MIDI File (web/midi/smf) rides.",
     "lib.tagline.web/webgl":
-      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
+      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the drawn pixels and state back.",
     "lib.tagline.web/webcodecs":
       "video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder.",
     "lib.tagline.web/webgpu":
-      "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
+      "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout rules, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
     "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "lib.tagline.kernels/vector":
       "the one-dimensional numeric kernels over `Array[f64]`, written in rho.",
@@ -119,7 +119,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -140,9 +140,9 @@ export const LIBS_COPY: Copy = {
       "binary WebSocket/WebTransport frames ride the transport's own handshake and lifecycle — the replay discipline needs a recording shape of its own first.",
     "libs.deferred.reason.fs-access": "streaming files from the File System Access API wants the fs seam's WASI tiers, not a web module alone.",
     "libs.deferred.reason.compression":
-      "the browser's compression streams over the recorded replay engine — binary/inflate already decodes the byte law; the host seam returns when a program asks for it.",
+      "the browser's compression streams over the recorded replay engine — binary/inflate already decodes the byte format; the host seam returns when a program asks for it.",
     "libs.deferred.reason.web-crypto":
-      "Web Crypto where the host is faster — the pure-rho crypto unit carries the byte law today, and the host group returns as its own item.",
+      "Web Crypto where the host is faster — the pure-rho crypto unit carries the algorithms today, and the host group returns as its own item.",
     "libs.deferred.reason.structured-clone":
       "structured clone for IndexedDB rides the host's own value grammar — it returns over its own extern group.",
   },
@@ -198,7 +198,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/svg":
       "SVG 路径数据的填充与描边两半：`d` 属性子集走进 graphics/geom 的环与轮廓，再光栅化到 graphics/image 图像上，用 rho 写成。",
     "lib.tagline.graphics/design":
-      "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字——架在拥有法则的单元之上用 rho 写成（graphics/image 的 RGBA 面与 alpha 法则、graphics/geom 的 Mat2d 与覆盖机制、graphics/color 的像素、graphics/font 的轮廓）。",
+      "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字——架在声明规则的单元之上用 rho 写成（graphics/image 的 RGBA 面与 alpha 行为、graphics/geom 的 Mat2d 与覆盖机制、graphics/color 的像素、graphics/font 的轮廓）。",
     "lib.tagline.graphics/hyphen":
       "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——graphics/tex 构建软连字符断点所依据的正是这份答案。",
     "lib.tagline.graphics/tex": "排版内核：TeX 的节点模型、感知字距的水平组装、Knuth-Plass 断行器（真实的 1981 年动态规划），以及绘制真实字形轮廓的 SVG 墨水，用 rho 写成。",
@@ -217,12 +217,12 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",
     "lib.tagline.web/serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
     "lib.tagline.web/midi":
-      "宿主的 MIDI 设备：打开录制的设备会话，向输出侧发送消息，从输入侧读回答，并说出消息法则——通道语音消息与 SysEx 包络、它们的字节拼写与范围法则——标准 MIDI 文件骑在其上。",
-    "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
+      "宿主的 MIDI 设备：打开录制的设备会话，向输出侧发送消息，从输入侧读回答，并说出消息格式——通道语音消息与 SysEx 包络、它们的字节拼写与范围检查——标准 MIDI 文件骑在其上。",
+    "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回画好的像素与状态。",
     "lib.tagline.web/webcodecs":
       "视频帧的进出：用 rho 内存构建帧——尺寸、步长、像素格式与 64 位微秒时间戳在构造时声明，读回平面字节，查看 i420 帧的 YUV 平面，经严格持有权的池回收帧，运行顺序的解码 -> 处理 -> 编码管线，通过录制好的编码器编码。",
     "lib.tagline.web/webgpu":
-      "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
+      "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明的布局规则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
     "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "lib.tagline.kernels/vector": "`Array[f64]` 上的一维数值内核，用 rho 写成。",
     "lib.tagline.kernels/vectorf32": "`Array[f32]` 上的一维数值内核，`kernels/vector` 的 f32 孪生单位，用 rho 写成。",
@@ -236,7 +236,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -257,9 +257,9 @@ export const LIBS_COPY: Copy = {
       "二进制 WebSocket/WebTransport 帧骑在传输自身的握手与生命周期上——重放纪律需要先有自己的录制形态。",
     "libs.deferred.reason.fs-access": "从 File System Access API 流式读文件需要 fs 缝隙的 WASI 层级，而不只是一个 web 模块。",
     "libs.deferred.reason.compression":
-      "浏览器压缩流骑在录制的重放引擎上——字节法则 binary/inflate 已经解码；有程序需要时宿主缝隙回归。",
+      "浏览器压缩流骑在录制的重放引擎上——binary/inflate 已经解码这套字节格式；有程序需要时宿主缝隙回归。",
     "libs.deferred.reason.web-crypto":
-      "宿主更快的 Web Crypto——纯 rho 的 crypto 单元今天承载字节法则；宿主组作为独立条目回归。",
+      "宿主更快的 Web Crypto——纯 rho 的 crypto 单元今天承载着这些算法；宿主组作为独立条目回归。",
     "libs.deferred.reason.structured-clone":
       "面向 IndexedDB 的 structured clone 骑在宿主自身的值语法上——它带着自己的 extern 组回归。",
   },

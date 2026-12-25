@@ -1077,7 +1077,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key",
     example:
-      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key",
+      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key",
     repro: {
       source: "fn main() -> i32 { 0 }",
       libInstantiate: ["map[i32]"],

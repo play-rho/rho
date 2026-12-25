@@ -305,7 +305,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "casts-and-bytes.rho",
     group: "text",
-    title: { en: "Casts and the byte law", zh: "类型转换与 byte 法则" },
+    title: { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },
   },
   {
     file: "strings.rho",
@@ -715,8 +715,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "midi-scale.rho",
     group: "stdlib",
     title: {
-      en: "MIDI — the message law and a Standard MIDI File",
-      zh: "MIDI —— 消息法则与标准 MIDI 文件",
+      en: "MIDI — the message format and a Standard MIDI File",
+      zh: "MIDI —— 消息格式与标准 MIDI 文件",
     },
   },
   {

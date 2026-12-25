@@ -2113,7 +2113,7 @@ function writeLibPackage(
       console.log(`wrote ${displayPath(join(outDir, jsNameOf(flavor)))} (glue + package loader, ${one.exports} export${plural}, ${kind})`);
       console.log(`wrote ${displayPath(join(outDir, dtsNameOf(flavor)))} (glue declarations)`);
     }
-    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory layout and boundary signatures)`);
     console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
     const skipped = [...new Set(flavors.flatMap((flavor) => generated.get(flavor)!.skipped))];
     if (skipped.length > 0) {
@@ -2447,7 +2447,7 @@ function resolveBinaryDeps(manifest: Manifest): BinaryDep[] {
     const abiJsonPath = join(dep.root, `${dep.name}.abi.json`);
     if (!existsSync(abiJsonPath)) {
       console.error(
-        `error: the binary dependency '${dep.name}' (${displayPath(dep.root)}) ships no ${dep.name}.abi.json beside its ${dep.name}.wasm — the consumer's link reads the memory law from it; rebuild the package with 'rho build --lib'`,
+        `error: the binary dependency '${dep.name}' (${displayPath(dep.root)}) ships no ${dep.name}.abi.json beside its ${dep.name}.wasm — the consumer's link reads the memory layout from it; rebuild the package with 'rho build --lib'`,
       );
       process.exit(1);
     }
@@ -10176,7 +10176,7 @@ async function runCommand(): Promise<void> {
     }
     console.log(`module ${displayPath(wasmPath)} — rho ABI ${abi.abiVersion.major}.${abi.abiVersion.minor}, core ${abi.coreVersion.major}.${abi.coreVersion.minor}`);
     console.log(`wrote ${displayPath(dtsPath)} (declarations)`);
-    if (abiJson !== undefined) console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    if (abiJson !== undefined) console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory layout and boundary signatures)`);
     console.log(`capabilities: ${abi.capabilities.length > 0 ? abi.capabilities.join(" ") : "none — a pure module"}`);
     if (abi.link !== undefined) {
       console.log(`link doors: ${abi.link.doors.length > 0 ? abi.link.doors.map((d) => d.name).join(" ") : "none"}`);

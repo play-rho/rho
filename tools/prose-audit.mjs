@@ -70,11 +70,13 @@ const DOCS_FILES = [
 ];
 
 /**
- * The site copy layers whose strings are shipped user prose. The
- * start/errors/modules/publishing/cli layers are the documentation IA
- * the rewrite plan names; they are the contract's destinations and join
- * the audit the moment their files exist (until then they sit in
- * PENDING_CURES below, whose entries the wired test skips).
+ * The site copy layers whose strings are shipped user prose: the full
+ * `src/assets/*-copy.ts` set the header names, plus the example-title
+ * lookup's two files (the gallery and the playground dropdown read them;
+ * the data file is generated from examples/catalog.ts — cure a title at
+ * the catalog, never by hand here). Each layer is the contract's
+ * destination the moment the file exists; a missing file is a finding,
+ * never a silent skip.
  */
 const SITE_LAYERS = [
   "packages/site/src/assets/landing-copy.ts",
@@ -92,6 +94,20 @@ const SITE_LAYERS = [
   "packages/site/src/assets/publishing-copy.ts",
   "packages/site/src/assets/cli-copy.ts",
   "packages/site/src/assets/perf-copy.ts",
+  "packages/site/src/assets/abi-copy.ts",
+  "packages/site/src/assets/api-copy.ts",
+  "packages/site/src/assets/bench-copy.ts",
+  "packages/site/src/assets/changelog-copy.ts",
+  "packages/site/src/assets/cheatsheet-copy.ts",
+  "packages/site/src/assets/examples-copy.ts",
+  "packages/site/src/assets/libs-copy.ts",
+  "packages/site/src/assets/pg-copy.ts",
+  "packages/site/src/assets/spec-copy.ts",
+  "packages/site/src/assets/std-copy.ts",
+  "packages/site/src/assets/std-unit-copy.ts",
+  "packages/site/src/assets/style-copy.ts",
+  "packages/site/src/assets/example-titles.ts",
+  "packages/site/src/assets/example-titles-data.ts",
 ];
 
 /** The site fragments whose text nodes are shipped English prose. */
@@ -201,16 +217,13 @@ const STALE_MAIN_ALLOW = [
  * leaves the list in the same change that cures it — the test fails on
  * a pending entry the full run no longer flags, so the list cannot
  * quietly outlive the findings it names. Every site page, the docs
- * files, the CLI's help text and the scaffolds ride the full scope
- * conforming already; what remains here is the one package README the
- * package-README documentation lane owns — registered the day it was
- * found, so the wired check stays honest until that pass cures it.
+ * files, the CLI's help text, the scaffolds and every public package's
+ * README ride the full scope conforming now: the kernels and csv
+ * READMEs — the last two registered entries — were cured by their own
+ * passes, and the list below is empty by the same mechanism that will
+ * re-extend it if a future page lands un-cured.
  */
-export const PENDING_CURES = [
-  // @rho-libs/csv's README opens on "the record-shape laws" — the
-  // metaphor's plural; the same package-README lane owns the cure.
-  "packages/rho-libs/csv/README.md",
-];
+export const PENDING_CURES = [];
 
 /** Every path the audit's contract names, in walk order. */
 export function fullScopePaths() {

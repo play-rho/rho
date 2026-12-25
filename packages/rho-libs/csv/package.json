@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/csv",
   "version": "0.1.0",
-  "description": "RFC 4180 CSV: parse over plain, quoted, escaped and multi-line fields, the record-shape laws, strict positioned errors and both writers.",
+  "description": "RFC 4180 CSV: parse over plain, quoted, escaped and multi-line fields, records held to the first record's field count, strict positioned errors and both writers.",
   "keywords": [
     "rho",
     "webassembly",

@@ -158,7 +158,7 @@ return class extends Base {
       const decl = this.genericFns.get(parsed.name);
       if (decl === undefined || decl.typeParams === undefined) {
         this.error(
-          `the [lib.instantiate] key '${key}' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key`,
+          `the [lib.instantiate] key '${key}' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key`,
           ZERO_SPAN,
           "E0242",
         );

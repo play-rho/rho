@@ -1,4 +1,4 @@
-/// webgl — the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.
+/// webgl — the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the drawn pixels and state back.
 ///
 /// THE EXTERN SURFACE. Thirty-nine functions under the `rho_webgl`
 /// namespace, all supplied by the host — `rho run` and `rho test` carry the
