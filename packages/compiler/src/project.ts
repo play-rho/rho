@@ -715,10 +715,10 @@ interface LoaderState {
    */
   linkDepGenericItems: Map<string, string[]>;
   /**
-   * The build's enabled feature set (the `[build].features` list, the
-   * deprecated `simd` alias folded; the default surface when the build
-   * spells neither). The selection law reads it: `#[cfg]` attributes select
-   * against it, `#![requires]` module contracts check against it.
+   * The build's enabled feature set (the `[build].features` list spelled
+   * exactly; the default surface when the build spells none). The selection
+   * law reads it: `#[cfg]` attributes select against it, `#![requires]`
+   * module contracts check against it.
    */
   features: readonly string[];
   /**
