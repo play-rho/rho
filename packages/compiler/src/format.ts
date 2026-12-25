@@ -43,7 +43,6 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
-  UseDecl,
   Item,
   MatchExpr,
   Module,
@@ -1637,8 +1636,6 @@ interface ImportEntry {
   tail: string;
   /** The alias as written (`j` of `import "std/json" as j;`), when spelled. */
   alias?: string;
-  /** True for the dotted-path spelling: the line prints `use a.b.c as x;`. */
-  use?: boolean;
 }
 
 /**
@@ -1663,7 +1660,7 @@ interface ImportEntry {
  * comment included. The cursor consumes exactly the run's comments, between
  * the header group above it and the comments that follow it.
  */
-function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): string {
+function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
   const cs = ctx.comments;
   let s = ctx.next;
   const entries: ImportEntry[] = [];
@@ -1683,14 +1680,10 @@ function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): stri
     while (s < cs.length && sameLine(ctx, imp.span.end, cs[s]!.start)) {
       tail += ` ${cs[s++]!.text.trim()}`;
     }
-    // The alias rides its binding (`import "std/json" as j;`,
-    // `use a.b.c as x;`): the entry keeps it so the run's reordering prints
-    // it back, unchanged, on the same line as its path — with the keyword
-    // the declaration itself spelled.
-    const entry: ImportEntry =
-      imp.kind === "UseDecl"
-        ? { path: imp.segments.join("."), lead, tail, use: true }
-        : { path: imp.path, lead, tail };
+    // The alias rides its binding (`import "std/json" as j;`): the entry
+    // keeps it so the run's reordering prints it back, unchanged, on the
+    // same line as its path.
+    const entry: ImportEntry = { path: imp.path, lead, tail };
     if (imp.alias !== undefined) entry.alias = imp.alias;
     entries.push(entry);
   }
@@ -1699,7 +1692,7 @@ function printImportRun(ctx: FormatContext, run: (ImportDecl | UseDecl)[]): stri
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return entries
     .map((entry) => {
-      const head = entry.use ? `use ${entry.path}` : `import "${entry.path}"`;
+      const head = `import "${entry.path}"`;
       return entry.alias !== undefined
         ? `${entry.lead}${head} as ${entry.alias};${entry.tail}`
         : `${entry.lead}${head};${entry.tail}`;
@@ -1765,12 +1758,12 @@ function formatExternDecl(ex: ExternDecl): string {
 }
 
 /** The module bindings print through the run printer; every other item prints here. */
-function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl | UseDecl>): string {
+function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
   return `${formatAttributes(item.attributes)}${formatItemBody(ctx, item)}`;
 }
 
 /** An item's own text, its attributes already printed above it. */
-function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl | UseDecl>): string {
+function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
   switch (item.kind) {
     case "FnDecl":
       return fnText(ctx, item, 0);
@@ -1845,15 +1838,11 @@ function formatModule(ctx: FormatContext, mod: Module): string {
     const item = items[i]!;
     // An attributed module binding prints as its own unit: the run printer
     // reorders its members, and an attribute pins to exactly one binding.
-    if ((item.kind === "ImportDecl" || item.kind === "UseDecl") && item.attributes !== undefined) {
+    if (item.kind === "ImportDecl" && item.attributes !== undefined) {
       const body =
-        item.kind === "UseDecl"
-          ? item.alias !== undefined
-            ? `use ${item.segments.join(".")} as ${item.alias};`
-            : `use ${item.segments.join(".")};`
-          : item.alias !== undefined
-            ? `import "${item.path}" as ${item.alias};`
-            : `import "${item.path}";`;
+        item.alias !== undefined
+          ? `import "${item.path}" as ${item.alias};`
+          : `import "${item.path}";`;
       units.push({
         span: item.span,
         print: () => `${formatAttributes(item.attributes)}${body}`,
@@ -1861,20 +1850,18 @@ function formatModule(ctx: FormatContext, mod: Module): string {
       i++;
       continue;
     }
-    if (item.kind !== "ImportDecl" && item.kind !== "UseDecl") {
+    if (item.kind !== "ImportDecl") {
       units.push({ span: item.span, print: () => formatItem(ctx, item) });
       i++;
       continue;
     }
-    // A run of module bindings (one kind — imports, or use spellings):
-    // sorted and printed as one block with no empty lines inside (the
-    // layout law in spec/style.md); a run whose comments cannot be
-    // attributed under reordering leaves its comments unplaced, and the
+    // A run of imports: sorted and printed as one block with no empty lines
+    // inside (the layout law in spec/style.md); a run whose comments cannot
+    // be attributed under reordering leaves its comments unplaced, and the
     // untouched-source law answers for the whole file.
-    const runKind = item.kind;
     let j = i + 1;
-    while (j < items.length && items[j]!.kind === runKind && items[j]!.attributes === undefined) j++;
-    const run = items.slice(i, j) as (ImportDecl | UseDecl)[];
+    while (j < items.length && items[j]!.kind === "ImportDecl" && items[j]!.attributes === undefined) j++;
+    const run = items.slice(i, j) as ImportDecl[];
     units.push({
       span: { start: run[0]!.span.start, end: run[run.length - 1]!.span.end },
       print: () => printImportRun(ctx, run),

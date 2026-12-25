@@ -37,7 +37,7 @@
 [
   "fn" "let" "mut" "struct" "enum" "match" "if" "else"
   "while" "loop" "for" "in" "return" "break" "continue" "defer"
-  "pub" "import" "use" "as" "const" "trait" "impl" "ext" "extern" "comptime"
+  "pub" "import" "as" "const" "trait" "impl" "ext" "extern" "comptime"
   "dyn" "value" "type"
 ] @keyword
 
@@ -96,8 +96,6 @@
 (field_expression property: (identifier) @property)
 (constant_declaration name: (identifier) @constant)
 (import_declaration alias: (identifier) @module)
-(use_declaration path: (use_path) @module)
-(use_declaration alias: (identifier) @module)
 
 ; ---- Bindings and parameters ------------------------------------------------------
 

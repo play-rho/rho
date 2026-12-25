@@ -157,26 +157,6 @@ The law:
   multi-file projects too — the example dropdown opens them as multi-tab projects, and
   a source that declares an import compiles as a project.
 
-### The dotted module binding
-
-`use graphics.linalg.transform as xf;` is the module binding's second
-spelling — the quoted `import`'s dotted-path twin. The dot-separated segments
-read as the slash path's (`graphics.linalg.transform` names what
-`import "graphics/linalg/transform"` names), and the alias binds the module at
-file scope under exactly the same laws: a per-file name, the reservation and
-collision checks, qualified use (`xf.compose(…)`, `xf.Color.Red`), go-to-definition
-and file-local rename. A `use` binds WHOLE modules only — aliases only, as
-imports are; an item the module exports is still used qualified through the
-alias, never imported into the file's own namespace. The alias is optional:
-the plain form (`use std.json;`) binds the last segment's name, the same stem
-law the quoted import keeps. The two spellings resolve through one machinery —
-the same candidates, the same ambiguity and cycle refusals — and a diagnostic
-names a declaration in the spelling it was written in. Attributes ride the
-declaration like an import's (`#[cfg(target(node))] use std.fs as fs;`), and
-`pub` is refused on both: a module binding is an import, never an export. The
-formatter prints a run of `use` declarations sorted by path, the way it sorts
-a run of imports, each line kept in its own spelling.
-
 ### Conditional compilation
 
 The build selects between variants of a name. `#[cfg(simd)]` and

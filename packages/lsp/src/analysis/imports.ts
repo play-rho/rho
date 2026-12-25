@@ -17,71 +17,31 @@ import { findTraitDeclAnywhere, traitMethodSignature } from "./completion.js";
 
 /**
  * The open document's module-binding declarations, read off the token
- * stream: an `import` keyword, the path string literal, an optional `as`
- * alias, the semicolon — or the dotted spelling's `use` keyword, the
- * dot-separated segment identifiers, the optional alias, the semicolon. The
- * token stream is this file's own lexing, so the answer is the same whether
+ * stream: an `import` keyword — the one module-binding declaration — the
+ * path string literal, the optional `as` alias, the semicolon. The token
+ * stream is this file's own lexing, so the answer is the same whether
  * the analysis resolved the imports — a resolved check's merged module folds
  * the declarations out of its items — or not, and it answers mid-edit while
- * the program does not parse. A `use` declaration's `path` carries the
- * segments joined with `/` — the import the compiler resolves it as — with
- * `use` set, so the consumers below sort, resolve and rename it under the
- * one law both spellings share.
+ * the program does not parse.
  */
 export interface DocImportDecl {
   path: string;
   /**
-   * The alias the declaration spells (`j` of `import "std/json" as j;`, `xf`
-   * of `use graphics.linalg.transform as xf;`), read off the identifier
-   * token between `as` and the semicolon. Undefined for the plain form,
-   * whose module name is the path's stem.
+   * The alias the declaration spells (`j` of `import "std/json" as j;`),
+   * read off the identifier token between `as` and the semicolon. Undefined
+   * for the plain form, whose module name is the path's stem.
    */
   alias?: string;
   /** The alias identifier's own span, in file coordinates. */
   aliasSpan?: Span;
-  /** The whole `import "path";` / `use a.b.c;` statement, in file coordinates. */
+  /** The whole `import "path";` statement, in file coordinates. */
   span: Span;
-  /** True for the dotted-path spelling (`use a.b.c as x;`); the path reads as its slash form. */
-  use?: boolean;
 }
 
 export function importDeclsOf(doc: AnalysisDoc): DocImportDecl[] {
   const out: DocImportDecl[] = [];
   for (let i = 0; i < doc.tokens.length; i++) {
     const token = doc.tokens[i]!;
-    if (token.kind === "Use") {
-      // The dotted spelling: segment (`.` segment)*, optional `as`, `;`.
-      let at = i + 1;
-      const segments: string[] = [];
-      if (doc.tokens[at]?.kind !== "Ident") continue;
-      segments.push((doc.tokens[at] as { text: string }).text);
-      at += 1;
-      while (doc.tokens[at]?.kind === "Dot" && doc.tokens[at + 1]?.kind === "Ident") {
-        segments.push((doc.tokens[at + 1] as { text: string }).text);
-        at += 2;
-      }
-      let alias: string | undefined;
-      let aliasSpan: Span | undefined;
-      if (doc.tokens[at]?.kind === "As" && doc.tokens[at + 1]?.kind === "Ident") {
-        const aliasToken = doc.tokens[at + 1]!;
-        alias = aliasToken.text;
-        aliasSpan = aliasToken.span;
-        at += 2;
-      }
-      const semi = doc.tokens[at];
-      if (semi === undefined || semi.kind !== "Semi") continue;
-      const decl: DocImportDecl = {
-        path: segments.join("/"),
-        span: { start: token.span.start, end: semi.span.end },
-        use: true,
-      };
-      if (alias !== undefined && aliasSpan !== undefined) {
-        decl.alias = alias;
-        decl.aliasSpan = aliasSpan;
-      }
-      out.push(decl);
-      continue;
-    }
     if (token.kind !== "Import") continue;
     const pathToken = doc.tokens[i + 1];
     if (pathToken === undefined || pathToken.kind !== "StringLit") continue;

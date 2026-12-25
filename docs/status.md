@@ -1402,12 +1402,12 @@ registry disagree, so the page cannot drift from the probes.
 
 - `stderror/context-chain-three-hops`
 
-## usetgt
+## aliastgt
 
-- `usetgt/alias-three-deep`
-- `usetgt/plain-form-binds-stem`
-- `usetgt/directory-module`
-- `usetgt/alias-file-local`
+- `aliastgt/alias-three-deep`
+- `aliastgt/plain-form-binds-stem`
+- `aliastgt/directory-module`
+- `aliastgt/alias-file-local`
 
 ## cfgt
 
@@ -1415,7 +1415,7 @@ registry disagree, so the page cannot drift from the probes.
 - `cfgt/complement-arm-under-default`
 - `cfgt/browser-arm-under-browser`
 - `cfgt/wasm-arm-under-wasm`
-- `cfgt/aliased-use-target-arm`
+- `cfgt/aliased-import-target-arm`
 - `cfgt/no-arm-refuses-by-name`
 - `cfgt/fallback-closes-the-group`
 

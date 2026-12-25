@@ -921,8 +921,8 @@ function buildModuleIndex(module: Module): ModuleIndex {
         break;
       }
       default:
-        // An unhandled item kind (a `use`, say) answers nothing and does not
-        // claim: the reference walk's item loop continues past it.
+        // An unhandled item kind answers nothing and does not claim: the
+        // reference walk's item loop continues past it.
         break;
     }
   }

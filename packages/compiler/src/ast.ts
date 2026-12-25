@@ -106,7 +106,6 @@ export type Item =
   | StructDecl
   | EnumDecl
   | ImportDecl
-  | UseDecl
   | TraitDecl
   | ImplDecl
   | ExtDecl
@@ -545,44 +544,6 @@ export interface ImportDecl {
   /** Span of the alias identifier itself, in this file's coordinates. */
   aliasSpan?: Span;
   span: Span;
-}
-
-/**
- * The dotted-path spelling of the module binding: `use graphics.linalg.transform
- * as xf;` names the module `import "graphics/linalg/transform"` names — the
- * dot-separated segments read as the slash path's segments — and binds it to
- * the alias at file scope, exactly the way the quoted form's `as` does. A
- * `use` binds WHOLE modules only (aliases only, as imports are): an item the
- * module exports is still used qualified through the alias (`xf.compose(…)`),
- * never imported into the file's own namespace. The alias is optional: the
- * plain form binds the path's last segment, the same stem law the quoted
- * import keeps. The driver resolves the declaration through the import
- * machinery (the segments joined with `/`), so one law — candidates,
- * ambiguity, cycles, the module-name rules — answers both spellings; the
- * declaration keeps its own spelling for the formatter, the diagnostics and
- * the language server.
- */
-export interface UseDecl {
-  kind: "UseDecl";
-  /** The `#[...]` attributes spelled directly above the declaration. */
-  attributes?: Attribute[];
-  /** The path's segments as written, dot-separated in the source. */
-  segments: string[];
-  /** Each segment's own source span, parallel to `segments`. */
-  segmentSpans: Span[];
-  /**
-   * The file-local name the declaration binds (`xf` of `use a.b.c as xf;`).
-   * Absent for the plain form, which binds the last segment's name.
-   */
-  alias?: string;
-  /** Span of the alias identifier itself, in this file's coordinates. */
-  aliasSpan?: Span;
-  span: Span;
-}
-
-/** The slash path a `use` declaration's segments spell — the import it resolves as. */
-export function useDeclPath(decl: Pick<UseDecl, "segments">): string {
-  return decl.segments.join("/");
 }
 
 /**

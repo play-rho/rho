@@ -37,7 +37,6 @@ export type TokenKind =
   // refused in every position an identifier is expected (the parser names
   // each word's pin).
   | "Derive"
-  | "Use"
   | "Ext"
   | "Async"
   | "Await"
@@ -153,9 +152,6 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     dyn: "Dyn",
     extern: "Extern",
     defer: "Defer",
-    // The module-binding declaration's dotted-path spelling (`use a.b.c as
-    // x;` — the quoted `import`'s twin), wired at item position like `import`.
-    use: "Use",
     comptime: "Comptime",
     // Reserved words: each names a construct the grammar does not spell; the
     // lexer holds the word so it cannot drift into use as an identifier —

@@ -3325,10 +3325,6 @@
         {
           "type": "trait_declaration",
           "named": true
-        },
-        {
-          "type": "use_declaration",
-          "named": true
         }
       ]
     }
@@ -4066,47 +4062,6 @@
     "fields": {}
   },
   {
-    "type": "use_declaration",
-    "named": true,
-    "fields": {
-      "alias": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "path": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "use_path",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "use_path",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "variant_pattern",
     "named": true,
     "fields": {
@@ -4570,10 +4525,6 @@
   },
   {
     "type": "type",
-    "named": false
-  },
-  {
-    "type": "use",
     "named": false
   },
   {

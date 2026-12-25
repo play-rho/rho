@@ -1,11 +1,11 @@
 // title: linalg — the alias's pinned composition, checked in code
 
 // The project's own suite: the checks replicate the entry program's
-// computation through the same dotted alias and hold them to the exact
+// computation through the same aliased import and hold them to the exact
 // values the program answers and prints.
 
-use stage.linalg.transform as xf;
-use std.test;
+import "stage/linalg/transform" as xf;
+import "std/test";
 
 fn main() -> i32 {
   let mut s = test.suite();

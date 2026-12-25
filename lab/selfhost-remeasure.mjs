@@ -201,7 +201,7 @@ const KINDS = [
   "Eof", "Invalid",
   "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While", "Loop",
   "Return", "Break", "Continue", "True", "False", "Pub", "Import", "Const",
-  "Trait", "Impl", "For", "As", "Dyn", "Extern", "Defer", "Derive", "Use",
+  "Trait", "Impl", "For", "As", "Dyn", "Extern", "Defer", "Derive",
   "Ext", "Async", "Await", "Comptime",
   "Ident", "IntLit", "FloatLit", "StringLit", "RawStringLit", "BytesLit", "CharLit",
   "Plus", "Minus", "Star", "StarEq", "Slash", "SlashEq", "Percent", "PercentEq",

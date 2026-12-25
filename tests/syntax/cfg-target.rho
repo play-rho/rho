@@ -1,6 +1,6 @@
 // title: cfg target — the conditional compilation that selects by the build's target
 
-use std.test;
+import "std/test";
 
 #[cfg(target(node))]
 fn readConfig() -> i32 {

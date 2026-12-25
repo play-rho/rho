@@ -117,7 +117,7 @@ function isRhoIdentifier(name: string): boolean {
 const KEYWORDS = new Set([
   "fn", "let", "mut", "struct", "enum", "match", "if", "else", "while", "loop",
   "return", "break", "continue", "true", "false", "pub", "import", "const",
-  "trait", "impl", "for", "as", "dyn", "extern", "defer", "use", "comptime",
+  "trait", "impl", "for", "as", "dyn", "extern", "defer", "comptime",
   "derive", "ext", "async", "await", "self", "Self", "type", "get", "set",
   "static", "new", "class", "is", "in",
 ]);

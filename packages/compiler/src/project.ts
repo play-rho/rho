@@ -116,8 +116,6 @@ import {
   StructLitExpr,
   TraitDecl,
   TypeExpr,
-  UseDecl,
-  useDeclPath,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
@@ -1164,36 +1162,14 @@ function loadModuleFile(
   // collision law reads it: a second import binding the same name to a
   // DIFFERENT module is one error naming both lines and the `as` fix.
   const bound = new Map<string, { module: string; decl: ImportDecl }>();
-  /** The module bindings this file spelled `use` — the diagnostics name the spelling they were written in. */
-  const useSpellings = new Set<ImportDecl>();
 
   /** The 1-based line of a composite span inside THIS file's own source. */
   const lineOf = (span: Span): number =>
     source.slice(0, Math.max(0, Math.min(source.length, span.start - base))).split("\n").length;
 
-  /** How a declaration quotes itself in diagnostics: the spelling the file wrote. */
-  const declPath = (decl: ImportDecl): string => (useSpellings.has(decl) ? decl.path.split("/").join(".") : decl.path);
-
   for (const item of ast.items) {
-    // Both module-binding spellings resolve through this one loop: the
-    // quoted `import "a/b/c"` and the dotted `use a.b.c` (the segments
-    // joined with `/` name the same candidates, and every law below —
-    // validation, ambiguity, cycles, collisions — answers once for both).
-    if (item.kind !== "ImportDecl" && item.kind !== "UseDecl") continue;
-    let decl: ImportDecl;
-    if (item.kind === "UseDecl") {
-      if (item.segments.length === 0) continue; // the parser already refused the empty path
-      decl = {
-        kind: "ImportDecl",
-        path: useDeclPath(item),
-        span: item.span,
-        ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
-        ...(item.alias !== undefined ? { alias: item.alias, aliasSpan: item.aliasSpan } : {}),
-      };
-      useSpellings.add(decl);
-    } else {
-      decl = item;
-    }
+    if (item.kind !== "ImportDecl") continue;
+    const decl: ImportDecl = item;
     // The build's selection law: a cfg'd-out import never resolves, never
     // loads, and never binds — the module is not part of this build. The
     // binding's name joins the dropped table so a qualified use of one of
@@ -1235,7 +1211,7 @@ function loadModuleFile(
       if (typeOrTrait !== undefined) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${localName}' collides with a top-level ${typeOrTrait} of this file — a name cannot be both a module and a type; bind it under an alias — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${localName}Mod` : `import "${decl.path}" as ${localName}Mod`}`,
+          `import '${decl.path}': module name '${localName}' collides with a top-level ${typeOrTrait} of this file — a name cannot be both a module and a type; bind it under an alias — for example import "${decl.path}" as ${localName}Mod`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1356,7 +1332,7 @@ function loadModuleFile(
       if (RESERVED_MODULE_NAMES.has(decl.alias)) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module alias '${decl.alias}' is reserved; choose another name`,
+          `import '${decl.path}': module alias '${decl.alias}' is reserved; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1374,7 +1350,7 @@ function loadModuleFile(
       if (itemKind !== undefined) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
+          `import '${decl.path}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1385,7 +1361,7 @@ function loadModuleFile(
       if (!isValidModuleName(moduleName)) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module names come from the path's last segment, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as vector` : `import "${decl.path}" as vector`}`,
+          `import '${decl.path}': module names come from the path's last segment, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example import "${decl.path}" as vector`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1394,7 +1370,7 @@ function loadModuleFile(
       if (RESERVED_MODULE_NAMES.has(moduleName)) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${moduleName}' is reserved; rename the module`,
+          `import '${decl.path}': module name '${moduleName}' is reserved; rename the module`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1407,7 +1383,7 @@ function loadModuleFile(
       if (scope.types.has(moduleName) || scope.traits.has(moduleName)) {
         errorAt(
           state.diagnostics,
-          `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; bind it under an alias — for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${moduleName}Mod` : `import "${decl.path}" as ${moduleName}Mod`}`,
+          `import '${decl.path}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; bind it under an alias — for example import "${decl.path}" as ${moduleName}Mod`,
           decl.span,
         );
         fileScope.failedImports.add(localName);
@@ -1574,7 +1550,7 @@ function loadModuleFile(
           : distinct.map((a) => `'${a.display}'`).join(", ");
       errorAt(
         state.diagnostics,
-        `${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}' is ambiguous: it resolves to ${named}; a module binding must resolve to exactly one module`,
+        `import '${decl.path}' is ambiguous: it resolves to ${named}; a module binding must resolve to exactly one module`,
         decl.span,
         "E0212",
       );
@@ -1614,7 +1590,7 @@ function loadModuleFile(
             : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,
-        `cannot resolve ${useSpellings.has(decl) ? "use" : "import"} '${declPath(decl)}'; tried '${shapeCandidates.join(
+        `cannot resolve import '${decl.path}'; tried '${shapeCandidates.join(
           "', '",
         )}': ${where}`,
         decl.span,
@@ -1647,7 +1623,7 @@ function loadModuleFile(
         state.diagnostics,
         `two imports of this file both bind the module name '${localName}' (line ${lineOf(
           earlier.decl.span,
-        )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example ${useSpellings.has(decl) ? `use ${declPath(decl)} as ${localName}2;` : `import "${decl.path}" as ${localName}2;`}`,
+        )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
         decl.span,
       );
       fileScope.failedImports.add(localName);
@@ -1852,7 +1828,7 @@ function rewriteModule(
   };
   const out: Item[] = [];
   for (const item of items) {
-    if (item.kind === "ImportDecl" || item.kind === "UseDecl") continue; // consumed by the loader
+    if (item.kind === "ImportDecl") continue; // consumed by the loader
     if (item.kind === "FnDecl") {
       // rewriteFnDecl applies the mangled name (and skips it for methods).
       rewriteFnDecl(item, ctx, false);

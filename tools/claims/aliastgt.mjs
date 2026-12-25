@@ -1,16 +1,16 @@
-// The path-alias and target-selection claims: the dotted `use` binding
+// The path-alias and target-selection claims: the `import ... as` binding
 // resolving a three-deep module path to a short alias (qualified uses and
-// consts through it, the plain form binding the last segment, a use of a
-// directory module's entry, the alias riding a target arm), and the
+// consts through it, the plain form binding the last segment, a directory
+// module's entry, the alias riding a target arm), and the
 // `cfg(target(…))` selection law — the build's target picking one arm of a
 // pair, the complement arms covering the targets the program does not arm,
 // and the fallback refusal (E0239) naming the arms, the build's target and
-// the two fixes. A use rides the same resolution machinery as the quoted
-// import, so the alias participates in the module law end to end.
+// the two fixes. The alias rides the import machinery, so it participates
+// in the module law end to end.
 //
 // Part of the claimcheck registry: tools/claim-registry.mjs assembles the
 // one P array from these area files, in registry order. "TARGET-RUN" marks a
-// probe compiled under wantRet.target; "USE-PROJECT" marks the multi-file
+// probe compiled under wantRet.target; "PROJECT" marks the multi-file
 // probes (wantRet.files keys the candidate file paths).
 
 // Each probe: name, source, expected stdout (string, may be ""), expected
@@ -20,49 +20,49 @@
 
 const aliasFiles = {
   "main.rho":
-    'use stage.linalg.transform as xf;\n\nfn main() -> i32 {\n  let doubled = xf.compose(5);\n  println("compose(5) = ${doubled} scale ${xf.SCALE}");\n  doubled + xf.SCALE\n}\n',
+    'import "stage/linalg/transform" as xf;\n\nfn main() -> i32 {\n  let doubled = xf.compose(5);\n  println("compose(5) = ${doubled} scale ${xf.SCALE}");\n  doubled + xf.SCALE\n}\n',
   "stage/linalg/transform.rho":
     "pub const SCALE: i32 = 2;\n\npub fn compose(x: i32) -> i32 {\n  x * SCALE + 1\n}\n",
 };
 
 const dirUnitFiles = {
   "main.rho":
-    'use stage.paint as paint;\n\nfn main() -> i32 {\n  println("mixed: ${paint.mix(3, 4)}");\n  paint.mix(1, 1)\n}\n',
+    'import "stage/paint" as paint;\n\nfn main() -> i32 {\n  println("mixed: ${paint.mix(3, 4)}");\n  paint.mix(1, 1)\n}\n',
   "stage/paint/mod.rho":
     "pub fn mix(r: i32, b: i32) -> i32 {\n  blend(r, b)\n}\n\nfn blend(r: i32, b: i32) -> i32 {\n  r * 10 + b\n}\n",
 };
 
 export const aliastgt = [
-  // The dotted binding: a three-deep path, aliased, used qualified.
-  ["usetgt/alias-three-deep",
+  // The aliased import: a three-deep path, a short alias, used qualified.
+  ["aliastgt/alias-three-deep",
     "",
-    "USE-PROJECT",
+    "PROJECT",
     { files: aliasFiles, want: 13, out: "compose(5) = 11 scale 2\n" }],
   // The plain form binds the path's last segment.
-  ["usetgt/plain-form-binds-stem",
+  ["aliastgt/plain-form-binds-stem",
     "",
-    "USE-PROJECT",
+    "PROJECT",
     { files: {
       ...aliasFiles,
       // The plain form's own root, spread after so it wins the key.
-      "main.rho": "use stage.linalg.transform;\n\nfn main() -> i32 {\n  transform.compose(1)\n}\n",
+      "main.rho": 'import "stage/linalg/transform";\n\nfn main() -> i32 {\n  transform.compose(1)\n}\n',
     }, want: 3 }],
-  // A directory module's entry binds through the dotted spelling too, and
-  // the entry's private helpers resolve inside it.
-  ["usetgt/directory-module",
+  // A directory module's entry binds through the plain import too, and the
+  // entry's private helpers resolve inside it.
+  ["aliastgt/directory-module",
     "",
-    "USE-PROJECT",
+    "PROJECT",
     { files: dirUnitFiles, want: 11, out: "mixed: 34\n" }],
   // The alias is file-local: the imported sibling binds the same path under
   // its own name and the root qualifies both.
-  ["usetgt/alias-file-local",
+  ["aliastgt/alias-file-local",
     "",
-    "USE-PROJECT",
+    "PROJECT",
     { files: {
       "main.rho":
-        'use stage.linalg.transform as xf;\nimport "helper" as h;\n\nfn main() -> i32 {\n  xf.compose(h.twice(2))\n}\n',
+        'import "stage/linalg/transform" as xf;\nimport "helper" as h;\n\nfn main() -> i32 {\n  xf.compose(h.twice(2))\n}\n',
       "stage/linalg/transform.rho": "pub const SCALE: i32 = 2;\n\npub fn compose(x: i32) -> i32 {\n  x * SCALE\n}\n",
-      "helper.rho": "use stage.linalg.transform as t;\n\npub fn twice(x: i32) -> i32 {\n  t.compose(x) * 2\n}\n",
+      "helper.rho": 'import "stage/linalg/transform" as t;\n\npub fn twice(x: i32) -> i32 {\n  t.compose(x) * 2\n}\n',
     }, want: 16 }],
   // The target arms: the build's target picks the arm that runs.
   ["cfgt/node-arm-under-node",
@@ -86,15 +86,16 @@ export const aliastgt = [
     { target: "wasm",
       want: 5,
       src: "#[cfg(target(wasm))]\nfn pick() -> i32 { 5 }\n\n#[cfg(target(browser))]\nfn pick() -> i32 { 50 }\n\n#[cfg(target(node))]\nfn pick() -> i32 { 500 }\n\nfn main() -> i32 { pick() }\n" }],
-  // A use riding a target arm: the binding itself selects with the build.
-  ["cfgt/aliased-use-target-arm",
+  // An aliased import riding a target arm: the binding itself selects with
+  // the build.
+  ["cfgt/aliased-import-target-arm",
     "",
-    "USE-PROJECT",
+    "PROJECT",
     { target: "node",
       want: 8,
       files: {
         "main.rho":
-          '#[cfg(target(node))]\nuse stage.linalg.transform as xf;\n\nfn main() -> i32 {\n  xf.compose(4)\n}\n',
+          '#[cfg(target(node))]\nimport "stage/linalg/transform" as xf;\n\nfn main() -> i32 {\n  xf.compose(4)\n}\n',
         "stage/linalg/transform.rho": "pub const SCALE: i32 = 2;\n\npub fn compose(x: i32) -> i32 {\n  x * SCALE\n}\n",
       } }],
   // The fallback law: arms with no survivor under the build's target refuse

@@ -31,7 +31,6 @@ import {
   IfExpr,
   ImplDecl,
   ImportDecl,
-  UseDecl,
   IntLitExpr,
   InterpFormatSpec,
   StringLitExpr,
@@ -143,7 +142,6 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Enum",
   "Pub",
   "Import",
-  "Use",
   "Const",
   "Trait",
   "Impl",
@@ -980,9 +978,6 @@ class Parser {
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl(attributes);
     }
-    if (kind === "Use" && !isPub) {
-      return this.parseUseDecl(attributes);
-    }
     if (kind === "Const") {
       return this.parseConstDecl(isPub, startTok.span, attributes);
     }
@@ -1007,7 +1002,7 @@ class Parser {
       return undefined;
     }
     this.error(
-      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'use', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
     );
     this.synchronizeItem();
@@ -1055,16 +1050,15 @@ class Parser {
   }
 
   /**
-   * `import "vector";` — a module path written as a string literal. The
-   * path resolves relative to the importing file's directory; without an
-   * alias the module's name is the file's stem and becomes the qualifier for
-   * its items (`vector.Item`). `import "std/json" as j;` names the module
-   * in this file: the alias is an ordinary identifier (a keyword cannot
-   * spell one — the identifier expectation refuses it) that the checker and
-   * the project driver hold to the module-name laws (reserved names, and no
-   * collision with this file's top-level items). Only a string literal is
-   * accepted for the path: dotted or `.`-joined module paths have no
-   * meaning while modules are plain files.
+   * `import "vector";` — the one module-binding declaration, its path
+   * written as a string literal. The path resolves relative to the importing
+   * file's directory; without an alias the module's name is the file's stem
+   * and becomes the qualifier for its items (`vector.Item`).
+   * `import "std/json" as j;` names the module in this file: the alias is an
+   * ordinary identifier (a keyword cannot spell one — the identifier
+   * expectation refuses it) that the checker and the project driver hold to
+   * the module-name laws (reserved names, and no collision with this file's
+   * top-level items).
    */
   private parseImportDecl(attributes: Attribute[]): ImportDecl {
     const start = this.advance().span;
@@ -1100,68 +1094,6 @@ class Parser {
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
     const decl: ImportDecl = { kind: "ImportDecl", path, span: mergeSpans(start, end) };
-    if (attributes.length > 0) decl.attributes = attributes;
-    if (alias !== undefined && aliasSpan !== undefined) {
-      decl.alias = alias;
-      decl.aliasSpan = aliasSpan;
-    }
-    return decl;
-  }
-
-  /**
-   * `use a.b.c as x;` — the module binding's dotted-path spelling, the
-   * quoted `import`'s twin: the dot-separated segments read as the slash
-   * path's (`a.b.c` names what `import "a/b/c"` names) and the alias binds
-   * the module at file scope under the same laws — per-file name, reserved
-   * and collision checks, qualified use. The alias is optional: the plain
-   * form binds the last segment's name. Attributes ride the declaration
-   * like an import's (`#[cfg(target(node))] use std.fs as fs;`), and `pub`
-   * is refused the same way — a module binding is an import, never an
-   * export. One segment at least; `use` with no path is the E0100 at the
-   * first token the path expectation names.
-   */
-  private parseUseDecl(attributes: Attribute[]): UseDecl {
-    const start = this.advance().span; // 'use'
-
-    const segments: string[] = [];
-    const segmentSpans: Span[] = [];
-    const nameTok = this.expect("Ident", "the path's first segment after 'use' — a dotted module path, for example use graphics.linalg.transform as xf");
-    if (nameTok !== undefined) {
-      segments.push(nameTok.text);
-      segmentSpans.push(nameTok.span);
-      while (this.at("Dot")) {
-        this.advance(); // '.'
-        const part = this.expect("Ident", "a segment after the dot — the path is dot-separated module names (use a.b.c as x)");
-        if (part === undefined) break;
-        segments.push(part.text);
-        segmentSpans.push(part.span);
-      }
-    }
-
-    // The optional `as IDENT`, the quoted import's law verbatim: any token
-    // that is not an identifier refuses at the same position without a
-    // cascade (the semicolon expectation below reuses the offending token).
-    let alias: string | undefined;
-    let aliasSpan: Span | undefined;
-    if (this.eat("As")) {
-      const aliasTok = this.expect(
-        "Ident",
-        "an identifier after 'as' — the alias names the module in this file (for example use graphics.linalg.transform as xf)",
-      );
-      if (aliasTok !== undefined) {
-        alias = aliasTok.text;
-        aliasSpan = aliasTok.span;
-      }
-    }
-
-    const semi = this.expect("Semi", "';'");
-    const end = semi ? semi.span : segments.length > 0 ? segmentSpans[segmentSpans.length - 1]! : this.prev().span;
-    const decl: UseDecl = {
-      kind: "UseDecl",
-      segments,
-      segmentSpans,
-      span: mergeSpans(start, end),
-    };
     if (attributes.length > 0) decl.attributes = attributes;
     if (alias !== undefined && aliasSpan !== undefined) {
       decl.alias = alias;

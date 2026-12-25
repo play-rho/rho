@@ -53,7 +53,7 @@ describe("parser: parse errors point at the offending text", () => {
   it("a non-item at the top level points at the item start", () => {
     expectPointed(
       "let x = 5;",
-      "expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'use', 'const', or 'extern'), found 'let'",
+      "expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found 'let'",
       "let",
     );
   });

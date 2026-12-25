@@ -150,7 +150,6 @@ module.exports = grammar({
     _item_body: ($) =>
       choice(
         $.import_declaration,
-        $.use_declaration,
         $.constant_declaration,
         $.extern_declaration,
         $.function_declaration,
@@ -210,22 +209,6 @@ module.exports = grammar({
         optional(seq("as", field("alias", $.identifier))),
         ";",
       ),
-
-    // `use graphics.linalg.transform as xf;` — the module binding's
-    // dotted-path spelling, the quoted import's twin: dot-separated segment
-    // identifiers, the optional `as` alias, the semicolon. The segments are
-    // plain identifiers (`.` is the operator the expression rules own, but
-    // in this position the run is the path), so the flat repeat keeps the
-    // rule unambiguous against every other item start.
-    use_declaration: ($) =>
-      seq(
-        "use",
-        field("path", $.use_path),
-        optional(seq("as", field("alias", $.identifier))),
-        ";",
-      ),
-
-    use_path: ($) => seq($.identifier, repeat(seq(".", $.identifier))),
 
     constant_declaration: ($) =>
       seq(
