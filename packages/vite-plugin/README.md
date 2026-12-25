@@ -81,7 +81,7 @@ Options (all optional):
   mode's.
 - `link` — overrides the manifest's `[link]` table (the separate-wasm
   linking the manifest table grows).
-- `strict` — escalates the warning law to errors for CI.
+- `strict` — escalates the warnings to errors for CI.
 - `features` — the wasm feature tiers the build declares. An explicit list
   always wins. The default is AUTO: with no option, the plugin reads the
   project's browserslist (a `.browserslistrc` file or the package.json
@@ -125,12 +125,12 @@ wasm exports only the root's `pub fn`s).
 
 ## Threads: the `workers` option
 
-`rhoPlugin({ workers: 2 })` mirrors `rho run --workers N`'s law at the
+`rhoPlugin({ workers: 2 })` brings `rho run --workers N` to the
 bundler. A threads build (the module's manifest declares
 `[build] features = ["threads"]`) imports one shared memory under
 `rho.memory`; with `workers` spelled, the plugin refuses a module built
 without the feature or without the designated `workerMain(workerId: i32)`
-entry (each refusal naming its cure, the CLI's texts), the generated glue
+entry (each refusal naming the fix, in the CLI's words), the generated glue
 binds the shared memory itself (a memory the host hands in
 `options.imports` wins, and the instance's memory is exposed as
 `module.memory`), the runtime package's pool spawns at the module's import
@@ -140,8 +140,8 @@ main thread's own task — the Blob URL's script fetch — and a main that
 spins on worker-produced flags never yields it: running main before the
 workers are up livelocks the run), then joins the pool after a successful
 run (status 0) and terminates it on a failed or thrown one, so the
-declared type is `main(): Promise<...>`. A worker body's law is std/atomic's:
-allocation-free, no printing, no reading — pure arithmetic over the
+declared type is `main(): Promise<...>`. A worker body follows std/atomic's
+rules: allocation-free, no printing, no reading — pure arithmetic over the
 shared region's raw words. The pool is a client-environment shape: an SSR
 build loads the module without one (a Node host runs the CLI's
 `--workers` pool), and the PAGE needs cross-origin isolation — COOP/COEP
@@ -177,7 +177,7 @@ flavor:
 - A **dynamic-core** package (its module imports the shared `rho.core`
   surface) ships a callable loader, and the plugin serves the callable
   loader: a fresh validated instance per call, with the dynamic wiring (the
-  version refusal and the shared-memory law) inside, reading the numbers
+  version refusal and the shared-memory handshake) inside, reading the numbers
   from the package's shipped `abi.json`. A core passed through the options
   stays the override:
 

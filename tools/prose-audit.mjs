@@ -198,16 +198,6 @@ const STALE_MAIN_ALLOW = [
  * already; what remains here is the older pages' registered vocabulary.
  */
 export const PENDING_CURES = [
-  "packages/runtime/README.md",
-  "packages/cli/README.md",
-  "packages/std/README.md",
-  "packages/rho-libs/decimal/README.md",
-  "packages/lsp/README.md",
-  "packages/vite-plugin/README.md",
-  "packages/register/README.md",
-  "packages/esbuild-plugin/README.md",
-  "packages/webpack-plugin/README.md",
-  "packages/prettier-plugin-rho/README.md",
   "packages/site/src/assets/guide-copy.ts",
   "packages/site/src/assets/guide-blocks.ts",
   "packages/site/src/assets/cookbook-copy.ts",
@@ -215,7 +205,6 @@ export const PENDING_CURES = [
   "packages/site/src/assets/migration-copy.ts",
   "packages/site/src/assets/interop-copy.ts",
   "packages/cli/src/help.ts",
-  "packages/cli/src/manifest.ts",
   // The performance page's fragment: the prose passes the register, the
   // quoted console output carries the CLI's own internal vocabulary
   // ("library doors") — reference text, verbatim, until a cure finds a

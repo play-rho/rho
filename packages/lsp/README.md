@@ -59,7 +59,8 @@ binding name no identifier use reads, token stream and interpolation parts
 included — and add the missing through the auto-import search, an unresolved
 module-shaped use answered by exactly one sibling of its stem, the builtin
 std unit, or exactly one dependency-routed file; the doc comment above the
-block stays), inline variable (single-use bindings, a stated purity law,
+block stays), inline variable (single-use bindings, a purity requirement
+the refusal states when it is not met,
 refusals that read as rules), extract variable (one expression — a selection
 or a caret's innermost cover — into a `let` above its statement, numbered
 past anything the fn or module binds, refusing when no statement list hosts

@@ -19,10 +19,10 @@ re-implementing it inline, so a consumer gets:
   otherwise). Every instance carries its own linear memory, heap and leak
   counter.
 - **The WASI streams shims** (`wasiStreams`) — `fd_write`, `fd_read` and
-  `proc_exit` under the full span law: every span checked inside linear
-  memory before anything moves, EBADF on any lie, the count cell written
-  only on success, and the streaming decode and short-read remainder that
-  make a program behave identically under every host.
+  `proc_exit` with every span checked inside linear memory before anything
+  moves, `EBADF` on any span that lies about the memory, the count cell
+  written only on success, and the streaming decode and short-read
+  remainder that make a program behave identically under every host.
 - **The view machinery** (`makeViews`, `isDetached`) — one cached
   `DataView`/`Uint8Array` pair per memory, rebuilt whenever a grow replaces
   the buffer; a typed array over a detached buffer is refused by name,
@@ -49,7 +49,7 @@ re-implementing it inline, so a consumer gets:
   package call `createCore` themselves when their `options.core` is
   omitted, so a consumer needs no runtime import at all. A bundler build
   must serve the package's `core.wasm` beside the bundle (the same
-  sibling-asset law every generated library glue keeps), or hand the core
+  sibling-asset rule every generated library glue keeps), or hand the core
   bytes to `createCore({ bytes })` explicitly.
 - **Default bindings for std's system services** — `rho_clock`
   (`performance.now`, `Date.now`), `rho_securerandom`
@@ -58,8 +58,8 @@ re-implementing it inline, so a consumer gets:
   consumer of a `std/clock`, `std/securerandom` or `std/log` library needs
   no shim; an entry under `options.imports` overrides the default.
 
-- **The threads tier's worker pool** (`spawnRhoWorkerPool`) — the
-  `rho run --workers N` law in browser vocabulary: N workers in 1..64
+- **The threads tier's worker pool** (`spawnRhoWorkerPool`) — the browser
+  counterpart of `rho run --workers N`: N workers in 1..64
   over one compiled module and one shared `WebAssembly.Memory`, spawned
   before the caller runs `main`, each worker instantiating the same
   module against the same memory and calling the designated
@@ -67,7 +67,7 @@ re-implementing it inline, so a consumer gets:
   `pool.joined`, `pool.ready` settling once every worker holds its
   instance, and `pool.terminate()` for the failed-main path (parked
   workers nobody notifies must not hang the page past its own failure).
-  THE BLOB-FETCH LAW behind `pool.ready`: a worker's bootstrap — the
+  WHY `pool.ready` COMES FIRST: a worker's bootstrap — the
   Blob URL's script fetch — is the page's main thread's own task, so a
   `main` that runs immediately after the spawn and spins on
   worker-produced flags (a busy `while atomic.loadI32(flag) == 0 {}`)
@@ -89,6 +89,6 @@ re-implementing it inline, so a consumer gets:
 The package is browser-compatible by construction: no Node-only APIs. Its
 major version tracks the `rho_abi` format version the loaders gate on.
 
-Everything is proven by tests that compile real modules and run them —
-this package's suite pins the machinery, and the cli boundary suites drive
-every boundary value kind through a real compiled module's memory.
+Everything here is exercised by tests that compile real modules and run
+them, every boundary value kind included, so the statements above are the
+behavior you get, not aspirations.

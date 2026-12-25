@@ -48,7 +48,8 @@ imported by the path (against the working directory), its default export —
 when an object — is the namespace's function table and otherwise its named
 exports are, and the functions are raw wasm imports (i32/f32/f64 as JS
 numbers, i64 as `BigInt`; a rich `string`/`Bytes` extern crosses as the heap
-pointer, so the shim implements the boundary's borrow/alloc law itself). The
+pointer, so the shim manages the boundary's borrow-and-allocate handshake
+itself). The
 namespace spelled alone is `env`; `wasi_snapshot_preview1` and `rho` are the
 run's own namespaces and refuse the flag; a wanted function no shim exports is
 a clean error naming every missing pair; `--extern` repeats per namespace and
@@ -57,8 +58,8 @@ built-in `rho_clock` namespace carries the monotonic/wall clock pair
 `std/clock` wraps, so a clock-reading program runs with no flag —
 `--extern rho_clock=<module.mjs>` replaces it, and `--wasmtime` refuses a
 clock-reading module outright. A `.wasm` argument skips compilation: the
-module's bytes run as they stand through the same engine and host law, with
-the `rho.oom` hook bound when the module's own imports declare it; its
+module's bytes run as they stand through the same engine and host checks,
+with the `rho.oom` hook bound when the module's own imports declare it; its
 `rho_abi` section is checked first, so a module another compiler generation
 built is refused with the mismatch message and bytes that carry no section
 are refused as not a rho module — while the build flags and `--profile`,
@@ -71,7 +72,7 @@ comment headers. `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a
 comment: a file whose comment it cannot place is left untouched. Every
 command has a manual (`rho build --help` or `rho help build`) spelling its
-flags and laws; `rho version` prints the toolchain version.
+flags and rules; `rho version` prints the toolchain version.
 
 The compiler also emits more than a bare module: `rho build --dts` writes
 TypeScript declarations for the exported `pub fn`s beside the module,
@@ -128,7 +129,7 @@ does not resolve, an unknown reporter or format name — and 1 for a compile
 failure and every run verdict. The one exception is deliberate: `rho bench`'s
 quiet gate keeps its own 2, because a gate refusal is the measurement's
 verdict, not the invocation's. Each command's manual (`rho help <command>`)
-states its side of the law in its Exit row.
+states its exit statuses in its Exit row.
 
 Every command accepts `--quiet`/`-q` and `--verbose` as global flags. Quiet
 drops the progress chatter — the profile-selection line, the passing test
@@ -210,8 +211,8 @@ command selects one with `--profile <name>` (`rho build`, `rho run`,
 rejects every SIMD call at its site with E0213 (for engines without wasm
 SIMD support) and `debug = true` compiles the `debug_assert` checks.
 `overflow = "trap"` keeps the `i32`/`i64` `+`/`-`/`*` overflow traps in a
-release build (the default `"wrap"` is the wasm wrapping law). The
-precedence law is one chain, each
+release build (the default `"wrap"` keeps wasm's silent wrap). The
+precedence is one chain, each
 layer overriding the previous: the compiler defaults, then `[build]`, then
 the selected profile (only the keys it spells), then the command's flags.
 Without `--profile` the `[build]` section applies as is.
@@ -221,7 +222,7 @@ matrix rejects the unsafe ones: `fixed-memory` with an explicit
 `max-pages` (in one table, or across `[build]` and a profile — a flag
 stays an override), `oom = "hook"` under `--wasmtime`, and `features = []`
 against a program that calls a SIMD builtin. The CLI's `--help` spells the
-whole law, and the [guide's Build profiles
+full rules, and the [guide's Build profiles
 section](https://play-rho.github.io/rho/docs/guide/) shows an example.
 
 ## License
