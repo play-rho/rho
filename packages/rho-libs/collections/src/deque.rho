@@ -225,11 +225,8 @@ impl Deque[T] {
     let mut i = 0;
     while i < self.len {
       let cell = self.buf[(self.head + i) % self.buf.len()];
-      match cell.v {
-        Some(v) => {
-          out.push(v);
-        },
-        None => {},
+      if let Some(v) = cell.v {
+        out.push(v);
       }
       i += 1;
     }
@@ -439,12 +436,9 @@ impl Deque[T] {
     let mut i2 = 0;
     while i2 < self.len {
       let cell = self.buf[(self.head + i2) % cap];
-      match cell.v {
-        Some(v) => {
-          let sv: Option[T] = Some(v);
-          buf[i2] = Slot { v: sv };
-        },
-        None => {},
+      if let Some(v) = cell.v {
+        let sv: Option[T] = Some(v);
+        buf[i2] = Slot { v: sv };
       }
       i2 += 1;
     }

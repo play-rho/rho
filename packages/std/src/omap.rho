@@ -580,9 +580,8 @@ pub fn sortedEntries[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[(K, V)] 
   let ks = sort.sortBy(m.keys(), less);
   let mut out: Array[(K, V)] = Array.new();
   for k in ks {
-    match m.get(k) {
-      Some(v) => out.push((k, v)),
-      None => {},
+    if let Some(v) = m.get(k) {
+      out.push((k, v));
     }
   }
   out

@@ -348,35 +348,32 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     // scaled. A glyph with no outline (the space) is a zero box.
     let mut top = 0.0;
     let mut bot = 0.0;
-    match face.glyphPath(cp) {
-      Err(_) => {},
-      Ok(p) => {
-        let mut i = 0;
-        while i + 1 < p.segs.len() {
-          let y0 = p.segs[i + 1];
-          let cy = p.segs[i + 3];
-          let y1 = p.segs[i + 5];
-          if y0 > top {
-            top = y0;
-          }
-          if cy > top {
-            top = cy;
-          }
-          if y1 > top {
-            top = y1;
-          }
-          if y0 < bot {
-            bot = y0;
-          }
-          if cy < bot {
-            bot = cy;
-          }
-          if y1 < bot {
-            bot = y1;
-          }
-          i += 6;
+    if let Ok(p) = face.glyphPath(cp) {
+      let mut i = 0;
+      while i + 1 < p.segs.len() {
+        let y0 = p.segs[i + 1];
+        let cy = p.segs[i + 3];
+        let y1 = p.segs[i + 5];
+        if y0 > top {
+          top = y0;
         }
-      },
+        if cy > top {
+          top = cy;
+        }
+        if y1 > top {
+          top = y1;
+        }
+        if y0 < bot {
+          bot = y0;
+        }
+        if cy < bot {
+          bot = cy;
+        }
+        if y1 < bot {
+          bot = y1;
+        }
+        i += 6;
+      }
     }
     let hSp: i64 = if top > 0.0 {
       spOfUnits(sizePts, face.unitsPerEm, top)

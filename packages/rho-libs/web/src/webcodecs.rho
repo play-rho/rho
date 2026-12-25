@@ -667,17 +667,14 @@ impl VideoFrame {
       let yPacked = Bytes.new(self.planeBytes(0), 0);
       let uPacked = Bytes.new(self.planeBytes(1), 0);
       let vPacked = Bytes.new(self.planeBytes(2), 0);
-      match self.copyTo(yPacked, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(yPacked, 0) {
+        return out;
       }
-      match self.copyTo(uPacked, 1) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(uPacked, 1) {
+        return out;
       }
-      match self.copyTo(vPacked, 2) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(vPacked, 2) {
+        return out;
       }
       let mut row = 0;
       while row < self.height {
@@ -702,9 +699,8 @@ impl VideoFrame {
       }
     } else {
       let packed = Bytes.new(self.planeBytes(0), 0);
-      match self.copyTo(packed, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(packed, 0) {
+        return out;
       }
       let mut row = 0;
       while row < self.height {
