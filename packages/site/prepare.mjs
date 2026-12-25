@@ -2247,10 +2247,13 @@ function declaredImportsOf(wasm) {
  */
 async function buildVitePluginProbe() {
   const root = join(SITE, "test", "fixtures", "interop-demo");
-  process.chdir(root);
+  // The root rides the vite config as an absolute path: chdir-ing here
+  // would leave every later relative-path operation in this (very long)
+  // script resolving against the fixture directory — a latent trap with
+  // no reader today, and one chdir inside a build step is one too many.
   const { rhoPlugin } = await import("@play-rho/vite-plugin");
   await viteBuild({
-    root: ".",
+    root,
     base: "./",
     logLevel: "silent",
     plugins: [rhoPlugin()],

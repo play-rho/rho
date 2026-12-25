@@ -35,3 +35,23 @@ lab/.perfhot-old-dist/
 # The canvas interop probe generated artifacts (the test writes them fresh per run)
 demo/interop/canvas-host/bad-call.mjs
 demo/interop/canvas-host/tsconfig.bad.json
+
+# Source-side .rho.d.ts declarations are the bundler plugins' ephemeral
+# dev-loop convenience (the 139f law: gitignored, never shipped, never
+# promised under NodeNext). Every bundler build drops them beside the
+# .rho sources it walks — one esbuild build from an unpinned working
+# directory once dirtied the checkout with a few hundred of them, and the
+# 139 acceptance ("a clean build leaves git status clean") holds only
+# when the pattern is ignored here, at the root. The seven declarations
+# the vite and esbuild plugin suites pin as tracked content contracts
+# (each must read its own generator's current output) are un-ignored:
+# tracked-ness never answers to .gitignore, but the negations keep a
+# deleted-then-regenerated fixture visible instead of silently ignored.
+*.rho.d.ts
+!packages/vite-plugin/test/fixture-dev/src/app.rho.d.ts
+!packages/vite-plugin/test/fixture-shape/lib.rho.d.ts
+!packages/vite-plugin/test/fixture-simd/app.rho.d.ts
+!packages/vite-plugin/test/fixture-trap/app.rho.d.ts
+!packages/esbuild-plugin/test/fixture/lib.rho.d.ts
+!packages/esbuild-plugin/test/fixture/math.rho.d.ts
+!packages/esbuild-plugin/test/fixture-externs/math.rho.d.ts
