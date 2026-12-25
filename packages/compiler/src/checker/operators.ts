@@ -58,6 +58,21 @@ return class extends Base {
   ): boolean {
     const famType = this.ctx.simd(lanes);
     const famName = typeName(famType);
+    // The build's SIMD feature gate is the operator paths' law too: a build
+    // whose features omit 'simd' refuses the operator spelling at its site
+    // (E0213, the same voice the method spellings answer) — an operator
+    // lowering to a 0xFD instruction must never survive a simd-off build.
+    if (this.simdDisabled) {
+      this.error(
+        `SIMD operator '${op}' on '${famName}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
+        span,
+        "E0213",
+        {
+          help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
+        },
+      );
+      return false;
+    }
     const familyOp = SIMD_FAMILY_OPERATORS.get(lanes)?.get(op);
     if (familyOp === undefined) {
       if (op === "%" || op === "/") {
@@ -459,9 +474,22 @@ return class extends Base {
       // The float families carry the per-lane neg (one 0xFD instruction,
       // the scalar law per lane); the integer families have no lane neg
       // instruction (the wasm set has none) — the refusal names the
-      // splat-and-subtract spelling.
+      // splat-and-subtract spelling. The feature gate reads the family
+      // first: a simd-off build refuses the operator spelling (E0213)
+      // before any per-family shape question.
       const negLanes = simdFamilyOf(operandType);
       if (negLanes !== undefined) {
+        if (this.simdDisabled) {
+          this.error(
+            `SIMD operator '-' on '${typeName(operandType)}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
+            expr.span,
+            "E0213",
+            {
+              help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
+            },
+          );
+          return { kind: "error" };
+        }
         if (negLanes !== "f32x4" && negLanes !== "f64x2") {
           const surface = negLanes === "i32x4" ? "I32x4" : negLanes === "i64x2" ? "I64x2" : negLanes === "i16x8" ? "I16x8" : "I8x16";
           this.error(
