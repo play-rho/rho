@@ -116,6 +116,7 @@ function manifestProject(): { dir: string; manifestPath: string; manifestUri: st
     "rho.toml",
     ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"),
   );
+  put(dir, "vendor/geom/rho.toml", VENDOR_MANIFEST);
   put(dir, "vendor/geom/vec.rho", VEC_SOURCE);
   put(dir, "src/main.rho", MAIN_SOURCE);
   return {
@@ -136,6 +137,18 @@ const MANIFEST_WITH_DEP = [
   "",
   "[dependencies]",
   'geom = "vendor/geom"',
+  "",
+].join("\n");
+
+// The vendored package carries its own manifest: only a package whose root
+// has one enters the rho source graph, so the route the dependency names
+// resolves.
+const VENDOR_MANIFEST = [
+  "[package]",
+  'name = "geom"',
+  'version = "0.1.0"',
+  "# The unit ships at the package root.",
+  'source = "."',
   "",
 ].join("\n");
 
@@ -227,6 +240,7 @@ describe("LSP manifest-change refresh", () => {
   it("a manifest created above a file outside any project makes it a project file", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-manifest-create-"));
     try {
+      put(dir, "vendor/geom/rho.toml", VENDOR_MANIFEST);
       put(dir, "vendor/geom/vec.rho", VEC_SOURCE);
       const mainPath = put(dir, "main.rho", MAIN_SOURCE);
       const mainUri = pathToFileURL(mainPath).href;

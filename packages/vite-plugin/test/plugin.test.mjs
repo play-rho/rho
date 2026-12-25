@@ -868,6 +868,12 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-vendor-app-"));
     try {
       mkdirSync(join(dir, "vendor", "std"), { recursive: true });
+      // The vendored package carries its own manifest: only a package whose
+      // root has one enters the rho source graph.
+      writeFileSync(
+        join(dir, "vendor", "std", "rho.toml"),
+        '[package]\nname = "std"\nversion = "0.1.0"\n# The unit ships at the package root.\nsource = "."\n',
+      );
       writeFileSync(
         join(dir, "vendor", "std", "answer.rho"),
         "// The vendored std's one unit.\npub fn answer() -> i32 {\n  42\n}\n",
@@ -917,6 +923,11 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-vendor-dev-app-"));
     try {
       mkdirSync(join(dir, "vendor", "std"), { recursive: true });
+      // The vendored package carries its own manifest, here too in dev.
+      writeFileSync(
+        join(dir, "vendor", "std", "rho.toml"),
+        '[package]\nname = "std"\nversion = "0.1.0"\n# The unit ships at the package root.\nsource = "."\n',
+      );
       writeFileSync(
         join(dir, "vendor", "std", "answer.rho"),
         "// The vendored std's one unit.\npub fn answer() -> i32 {\n  42\n}\n",

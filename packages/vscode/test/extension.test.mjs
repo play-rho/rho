@@ -910,10 +910,22 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
-    assert.equal(fake.watchers.length, 2, "the .rho file watcher is created (the server's watched files and the Testing panel's discovery)");
+    // Four watchers: the server's synchronize pair and the Testing panel's
+    // discovery pair, each .rho sources and the rho.toml manifest tree the
+    // manifest-refresh work added (a manifest change re-resolves the open
+    // documents and re-lists the panel).
+    assert.equal(
+      fake.watchers.length,
+      4,
+      "the server's watched files and the Testing panel's discovery each carry the .rho and the rho.toml watcher",
+    );
     assert.ok(
       fake.watchers.some((watcher) => /\*\.rho/.test(watcher.glob)),
       `a registered watcher follows .rho sources on disk (got: ${fake.watchers.map((watcher) => watcher.glob).join(", ")})`,
+    );
+    assert.ok(
+      fake.watchers.some((watcher) => /rho\.toml/.test(watcher.glob)),
+      `a registered watcher follows rho.toml manifests on disk (got: ${fake.watchers.map((watcher) => watcher.glob).join(", ")})`,
     );
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));

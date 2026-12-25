@@ -107,7 +107,7 @@ fn main() -> i32 {
   s.eqI64("i8 -1 as i64 sign-extends", -1i64, sn);
   s.eqF64("i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
   s.eqI64("u16 all ones as i64 zero-extends", 65535i64, 65535u16);
-  s.eqI32("i8 -1 as byte wraps to 255", 255, sn);
+  s.eqI32("i8 -1 as byte wraps to 255", 255, sn as byte);
   s.eqI32("byte 255 as i8 wraps to -1", -1, 255 as i8);
   s.eqI32("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16);
   s.eqI32("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16);

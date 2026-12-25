@@ -74,7 +74,7 @@ function stripCustomSection(wasm, name) {
 }
 
 describe("cli: the exports map", () => {
-  it("declares exactly the browserslist, cache, doc, embed, glue, hostmode, manifest and profiles subpaths, and every target exists", () => {
+  it("declares exactly the browserslist, cache, doc, embed, glue, help, hostmode, manifest and profiles subpaths, and every target exists", () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
     // The CLI itself is a bin, not a library entry: importing the package
     // root would run the command, so `.` stays undeclared on purpose.
@@ -85,12 +85,15 @@ describe("cli: the exports map", () => {
     // is the feature-gate mapping the vite and webpack plugins apply.
     // `./hostmode` is the mode law itself: the per-host detection
     // and the one precedence chain the plugins and the CLI resolve through.
+    // `./help` is the command manual the site's prepare step renders from
+    // (packages/site/prepare.mjs imports @play-rho/cli/help).
     assert.deepEqual(Object.keys(pkg.exports).sort(), [
       "./browserslist",
       "./cache",
       "./doc",
       "./embed",
       "./glue",
+      "./help",
       "./hostmode",
       "./manifest",
       "./profiles",

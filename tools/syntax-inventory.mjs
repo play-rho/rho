@@ -340,7 +340,10 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: ["value struct Vec2 { x: f64, y: f64 }"],
     spec: ["value struct"],
-    readme: ["value struct"],
+    // No readme marker: the readme16 rewrite cut the README to 353 lines
+    // and value struct left its prose with the other constructs the docs
+    // hub and the generated cheat sheet now carry.
+    readme: [],
     sections: ["Value types: `value struct`"],
   },
   {

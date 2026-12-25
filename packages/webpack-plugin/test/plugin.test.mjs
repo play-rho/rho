@@ -247,6 +247,12 @@ describe("@play-rho/webpack-plugin", () => {
         join(dir, "rho.toml"),
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
       );
+      // The vendored package carries its own manifest: only a package whose
+      // root has one enters the rho source graph.
+      writeFileSync(
+        join(dir, "vendor", "geom", "rho.toml"),
+        ['[package]', 'name = "geom"', 'version = "0.1.0"', "# The module ships at the package root.", 'source = "."', ""].join("\n"),
+      );
       writeFileSync(join(dir, "vendor", "geom", "len.rho"), "pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n");
       writeFileSync(join(dir, "src", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n');
       writeFileSync(join(dir, "app.mjs"), 'import { hypotInt } from "./src/lib.rho";\nif (hypotInt(3, 4) !== 5n) process.exit(2);\nconsole.log("hypot:", hypotInt(3, 4));\n');
@@ -275,6 +281,12 @@ describe("@play-rho/webpack-plugin", () => {
       writeFileSync(
         join(dir, "rho.toml"),
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
+      );
+      // The vendored package carries its own manifest, here too: the pin's
+      // dependency graph needs the manifest the route resolves through.
+      writeFileSync(
+        join(dir, "vendor", "geom", "rho.toml"),
+        ['[package]', 'name = "geom"', 'version = "0.1.0"', "# The module ships at the package root.", 'source = "."', ""].join("\n"),
       );
       writeFileSync(join(dir, "vendor", "geom", "len.rho"), "pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n");
       writeFileSync(join(out, "elsewhere", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n');
