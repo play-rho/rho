@@ -2305,6 +2305,33 @@
     ]
    },
    "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
+  },
+  {
+   "record": "kernels149.json",
+   "kind": "ab-eras",
+   "harness": "lab/kernels149-ab.mjs",
+   "engines": "rho on V8, per config the same driver compiled with the SIMD tier on (the default build) and off (features: [])",
+   "retake": {
+    "command": [
+     "node",
+     "lab/kernels149-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/kernels149.json",
+    "headlines": [
+     "configs.axpy-f64-4096.ratios.naive on/off"
+    ]
+   },
+   "note": "the vectorizer's kernel A/B (item 149): every accelerated arm against its own SIMD-off scalar baseline, three spellings per config, the bit-exactness law held first; the committed harness re-takes the record verbatim (the drivers and sizes are pinned in it) and the record's own law holds the within-record interleaved min-of-rounds ratios as the claims — the methodDependency names the re-run trigger: a vec148 recognizer or emit change moves the ratios with no change to the package"
+  },
+  {
+   "record": "suggest-quadratic-ab.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "the did-you-mean error-path A/B (the suggestion budget gate, the length-window prefilter and the direct map iterables against master a4091c253) ran through a paired interleaved harness built in scratch trees for that session; the producing script was session tooling and is not committed anywhere",
+   "note": "row exists so the coverage law sees the file; all three levers landed (the diagnostic-tape budget gate, closestName's length window, the variadic name tables), so the pair is era-fixed and the record's ratios are final as taken — TODO for a future lane: commit a suggest-ab.mjs harness in the rcvlen-ab.mjs shape (a base worktree plus the current dist) if the magnitudes are quoted again"
   }
  ]
 }
