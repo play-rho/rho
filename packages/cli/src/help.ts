@@ -86,7 +86,6 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--shared, --both",
         text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, the flavor the entry is); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader spelling one contract",
       },
-      { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
       {
         flag: "--web",
@@ -108,7 +107,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--vectorize-report",
-        text: "print the loop vectorizer's per-loop remarks (one `vec ` line per candidate loop): the loops that vectorized with their window width, lane family and shape (map/reduce/copy), and the loops that stayed scalar with the reason — not a counting loop, bounds, body shape, unsupported call, alias, integer division, trap parity, unsupported op, narrow mask, mixed families, reassociation, heap element, size budget, operand shape, shift count, byte-uniform constant, family budget. Diagnostic only: the compiled bytes are identical with and without it, and a reporting build always compiles fresh (the cache holds bytes, not remarks); [build] vectorize-report spells the same",
+        text: "print the loop vectorizer's per-loop remarks (one `vec ` line per candidate loop): the loops that vectorized with their window width, lane family and shape (map/reduce/copy), and the loops that stayed scalar with the reason — every refusal names its own (unsupported call, alias, bounds, trap parity, integer division, reassociation, ...). Diagnostic only: the compiled bytes are identical with and without it, and a reporting build always compiles fresh (the cache holds bytes, not remarks); [build] vectorize-report spells the same",
       },
       {
         flag: "--sourcemap[=embedded|external]",
