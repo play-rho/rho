@@ -16,15 +16,15 @@ export const CHEATSHEET_COPY: Copy = {
     "cheat.eyebrow": "The cheat sheet",
     "cheat.head": "The whole surface, <em>one page</em>",
     "cheat.lede":
-      "Every construct's spelling, the types, the patterns, the Option and Result methods, the format specs, the import forms and the build commands — nothing but shapes, so the page stays one screen wide and the guide next door carries the prose. The syntax table and the method tables are generated from the compiler's own inventories at build time: a construct cannot be missing.",
+      "Every construct's spelling, the types, the patterns, the Option and Result methods, the format specs, the import forms and the build commands — nothing but shapes, so the page stays one screen wide and the guide beside it carries the prose. The syntax table and the method tables are generated from the compiler's own inventories at build time: a construct cannot be missing.",
 
     "cheat.syntax.title": "Syntax — every construct",
     "cheat.syntax.body":
-      "One row per construct the language carries — the same inventory the syntax index compiles and runs, grouped. The spelling is the contract: each shape below is pinned by a real program in the repository's syntax suite.",
+      "One row per construct the language carries — the same inventory the syntax index compiles and runs, grouped. The spelling is the contract: each shape below is checked by a real program in the repository's syntax suite.",
 
     "cheat.types.title": "Types",
     "cheat.types.body":
-      "Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and widening only ever loses nothing. A collection's element type must match exactly; a generic parameter never widens.",
+      "Nothing converts on its own — <code>as</code> is the only route between numeric kinds, and widening only ever loses nothing. A collection's element type must match exactly; a generic parameter never widens.",
     "cheat.types.nums": "integers exact at their width; floats are IEEE doubles and singles",
     "cheat.types.byte": "8-bit unsigned; every operation masks to the low 8 bits",
     "cheat.types.boolchar": "a bool is bool; a char is one Unicode scalar value",
@@ -114,11 +114,11 @@ export const CHEATSHEET_COPY: Copy = {
 
     "cheat.syntax.title": "语法——每个构造",
     "cheat.syntax.body":
-      "语言携带的每个构造一行——正是语法索引编译并运行的同一份清单，按组排列。写法即契约：下面的每个形状都由仓库语法套件里的真实程序钉住。",
+      "语言携带的每个构造一行——正是语法索引编译并运行的同一份清单，按组排列。写法即契约：下面的每个形状都由仓库语法套件里的真实程序验证。",
 
     "cheat.types.title": "类型",
     "cheat.types.body":
-      "没有任何东西自动转换——<code>as</code> 是数值类别之间唯一的门，而拓宽只在毫无损失时发生。集合的元素类型必须精确匹配；泛型参数永不拓宽。",
+      "没有任何东西自动转换——<code>as</code> 是数值类别之间唯一的转换途径，而拓宽只在毫无损失时发生。集合的元素类型必须精确匹配；泛型参数永不拓宽。",
     "cheat.types.nums": "整数在其宽度内精确；浮点数是 IEEE 双精度与单精度",
     "cheat.types.byte": "8 位无符号；每次运算都掩到低 8 位",
     "cheat.types.boolchar": "bool 就是布尔；char 是一个 Unicode 标量值",
