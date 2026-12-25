@@ -33,8 +33,8 @@ pub fn fetch(s: string) -> Result[i32, NetErr] {
     head = c;
   }
   if head == 'd' {
-    return Result.Err(NetErr.Offline(s));
+    return Err(NetErr.Offline(s));
   }
   let v = parse.parseHead(s)?;
-  return Result.Ok(v);
+  return Ok(v);
 }

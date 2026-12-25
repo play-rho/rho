@@ -172,15 +172,15 @@ fn deindex(m: mesh.Mesh) -> Array[f32] {
 
 fn main() -> i32 {
   let mut ctx = match webgl.new(webgl.settings("webgl.frame-1080", 1920, 1080)) {
-    Result.Err(e) => {
+    Err(e) => {
       println("open refused: \${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Err(_) => return 2,
-    Result.Ok(s) => s,
+    Err(_) => return 2,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(
     v,
@@ -188,65 +188,65 @@ fn main() -> i32 {
   );
   let _ = ctx.compileShader(v);
   match ctx.shaderStatus(v) {
-    Result.Err(_) => return 3,
-    Result.Ok(false) => return 4,
-    Result.Ok(true) => {},
+    Err(_) => return 3,
+    Ok(false) => return 4,
+    Ok(true) => {},
   }
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Err(_) => return 5,
-    Result.Ok(s) => s,
+    Err(_) => return 5,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; void main() { gl_FragColor = vec4(0.8, 0.4, 0.2, 1.0); }");
   let _ = ctx.compileShader(f);
   match ctx.shaderStatus(f) {
-    Result.Err(_) => return 6,
-    Result.Ok(false) => return 7,
-    Result.Ok(true) => {},
+    Err(_) => return 6,
+    Ok(false) => return 7,
+    Ok(true) => {},
   }
   let p = match ctx.createProgram() {
-    Result.Err(_) => return 8,
-    Result.Ok(prog) => prog,
+    Err(_) => return 8,
+    Ok(prog) => prog,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
   let _ = ctx.linkProgram(p);
   match ctx.programStatus(p) {
-    Result.Err(_) => return 9,
-    Result.Ok(false) => return 10,
-    Result.Ok(true) => {},
+    Err(_) => return 9,
+    Ok(false) => return 10,
+    Ok(true) => {},
   }
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Err(_) => return 11,
-    Result.Ok(l) => l,
+    Err(_) => return 11,
+    Ok(l) => l,
   };
   let u = match ctx.uniformLocation(p, "u_a") {
-    Result.Err(_) => return 12,
-    Result.Ok(l) => l,
+    Err(_) => return 12,
+    Ok(l) => l,
   };
   let grid = deindex(mesh.gridMesh(64, 64, 2.0));
   let ball = deindex(mesh.sphereMesh(0.5, 24, 16));
   let bg = match ctx.createBuffer() {
-    Result.Err(_) => return 13,
-    Result.Ok(b) => b,
+    Err(_) => return 13,
+    Ok(b) => b,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, bg);
   match ctx.bufferDataF32(webgl.ARRAY_BUFFER, grid) {
-    Result.Err(_) => return 14,
-    Result.Ok(n) => {
+    Err(_) => return 14,
+    Ok(n) => {
       if n != grid.len() * 4 {
         return 15;
       }
     },
   }
   let bs = match ctx.createBuffer() {
-    Result.Err(_) => return 16,
-    Result.Ok(b) => b,
+    Err(_) => return 16,
+    Ok(b) => b,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, bs);
   match ctx.bufferDataF32(webgl.ARRAY_BUFFER, ball) {
-    Result.Err(_) => return 17,
-    Result.Ok(_) => {},
+    Err(_) => return 17,
+    Ok(_) => {},
   }
   let _ = ctx.enable(webgl.DEPTH_TEST);
   let _ = ctx.viewport(0, 0, 1920, 1080);
@@ -268,8 +268,8 @@ fn main() -> i32 {
     let _ = ctx.vertexAttribPointer(loc, 3, webgl.FLOAT, false, 0, 0);
     let _ = ctx.drawArrays(webgl.TRIANGLES, 0, ballVerts);
     match ctx.readPixels(0, 0, 1920, 1080, frameBytes) {
-      Result.Err(_) => return 18,
-      Result.Ok(n) => {
+      Err(_) => return 18,
+      Ok(n) => {
         if n != pixels {
           return 19;
         }
@@ -287,8 +287,8 @@ fn main() -> i32 {
   }
   println("draw-1080 frames ${DRAW_FRAMES} grid \${gridVerts} ball \${ballVerts} spin \${spin}");
   match ctx.close() {
-    Result.Err(_) => return 21,
-    Result.Ok(_) => {},
+    Err(_) => return 21,
+    Ok(_) => {},
   }
   0
 }
@@ -297,8 +297,8 @@ fn main() -> i32 {
 /** The submission leg: the flushed driver minus the readback exactly. */
 export const DRAW_1080_SUBMISSION = DRAW_1080_FLUSH.replace(
   `    match ctx.readPixels(0, 0, 1920, 1080, frameBytes) {
-      Result.Err(_) => return 18,
-      Result.Ok(n) => {
+      Err(_) => return 18,
+      Ok(n) => {
         if n != pixels {
           return 19;
         }

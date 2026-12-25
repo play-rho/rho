@@ -10,7 +10,7 @@
 // The 40-bit group accumulator is an i64 (five bytes do not fit an i32).
 //
 // DECODING IS STRICT — a failed decode is an expected outcome and comes
-// back as `Result.Err(DecodeErr { msg, pos })`, following std/parse's
+// back as `Err(DecodeErr { msg, pos })`, following std/parse's
 // ParseErr shape; `pos` is the CHARACTER index into the input where the
 // failure sits. Each rejection:
 // - length not a multiple of 8, or a padding run starting at position 1,
@@ -144,7 +144,7 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
   let cs = s.chars();
   let n = cs.len();
   if n % 8 != 0 {
-    return Result.Err(DecodeErr { msg: "invalid base32 length", pos: n });
+    return Err(DecodeErr { msg: "invalid base32 length", pos: n });
   }
   let groups = n / 8;
   // Room for every group fully decoded; padding only shortens the output.
@@ -165,14 +165,14 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
       }
       let d = dataVal(c);
       if d < 0 {
-        return Result.Err(DecodeErr { msg: "invalid character", pos: base + k });
+        return Err(DecodeErr { msg: "invalid character", pos: base + k });
       }
       vals.push(d);
       k += 1;
     }
     if !last && padAt < 8 {
       // Padding is only legal in the final group.
-      return Result.Err(DecodeErr { msg: "invalid character", pos: base + padAt });
+      return Err(DecodeErr { msg: "invalid character", pos: base + padAt });
     }
     if last && padAt < 8 {
       // '=' may only sit at position 2, 4, 5, 6 or 7 of the final group
@@ -180,12 +180,12 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
       // '=' on, every character must BE '=' — "MY=X=====" is malformed,
       // not padded.
       if padAt == 1 || padAt == 3 || padAt == 6 {
-        return Result.Err(DecodeErr { msg: "invalid base32 length", pos: base + padAt });
+        return Err(DecodeErr { msg: "invalid base32 length", pos: base + padAt });
       }
       let mut k2 = padAt;
       while k2 < 8 {
         if cs[base + k2] != '=' {
-          return Result.Err(DecodeErr { msg: "invalid character", pos: base + k2 });
+          return Err(DecodeErr { msg: "invalid character", pos: base + k2 });
         }
         k2 += 1;
       }
@@ -211,7 +211,7 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
       // 35 bits carried, 32 consumed: the low 3 bits of the last data
       // character are unused and must be zero.
       if vals[6] & 0x07 != 0 {
-        return Result.Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 6 });
+        return Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 6 });
       }
       // The 35 bits sit low-aligned (the last character ends at bit 0),
       // so the four bytes read from the TOP of the carried field: the
@@ -224,11 +224,11 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
       // A first '=' at position 6 is unreachable from a legal encoding:
       // 30 bits carried, no whole extra byte — the length law above
       // already refused the shape; this arm exists for totality only.
-      return Result.Err(DecodeErr { msg: "invalid base32 length", pos: base + 6 });
+      return Err(DecodeErr { msg: "invalid base32 length", pos: base + 6 });
     } else if nData == 5 {
       // 25 bits carried, 24 consumed: the low 1 bit must be zero.
       if vals[4] & 0x01 != 0 {
-        return Result.Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 4 });
+        return Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 4 });
       }
       out.push((v >> 17 & 0xFF) as i32);
       out.push((v >> 9 & 0xFF) as i32);
@@ -236,23 +236,23 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
     } else if nData == 4 {
       // 20 bits carried, 16 consumed: the low 4 bits must be zero.
       if vals[3] & 0x0F != 0 {
-        return Result.Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 3 });
+        return Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 3 });
       }
       out.push((v >> 12 & 0xFF) as i32);
       out.push((v >> 4 & 0xFF) as i32);
     } else if nData == 2 {
       // 10 bits carried, 8 consumed: the low 2 bits must be zero.
       if vals[1] & 0x03 != 0 {
-        return Result.Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 1 });
+        return Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 1 });
       }
       out.push((v >> 2 & 0xFF) as i32);
     } else {
       // Unreachable under the padding law above (kept for totality).
-      return Result.Err(DecodeErr { msg: "invalid base32 length", pos: n });
+      return Err(DecodeErr { msg: "invalid base32 length", pos: n });
     }
     g += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Decode `s` and read the bytes as ASCII text — see the module header for
@@ -263,9 +263,9 @@ pub fn decodeToStrAll(s: string) -> Result[string, DecodeErr] {
   for i in 0..b.len() {
     let byte = b[i];
     if byte >= 0x80 {
-      return Result.Err(DecodeErr { msg: "non-ascii content", pos: i });
+      return Err(DecodeErr { msg: "non-ascii content", pos: i });
     }
     out += "${byte as byte as char}";
   }
-  Result.Ok(out)
+  Ok(out)
 }

@@ -28,7 +28,7 @@ fn main() {
   println("wrote ${data.len()} bytes for ${n} frames");
 
   match wav.read(data) {
-    Result.Ok(d) => {
+    Ok(d) => {
       println("decoded ${d.frameCount()} frames, fft size ${n}");
       // The decoded samples ride the same i32 lane; shift down to the
       // [-1, 1) f64 lane audio/dsp works in, apply the Hann window, and
@@ -42,13 +42,13 @@ fn main() {
       }
       // The transform answers no value (it works in place), so the
       // failure arm is all an `if let` needs.
-      if let Result.Err(e) = dsp.fft(re, im) {
+      if let Err(e) = dsp.fft(re, im) {
         println("fft failed: ${e.msg}");
         return;
       }
       let mags = match dsp.magnitude(re, im) {
-        Result.Ok(m) => m,
-        Result.Err(e) => {
+        Ok(m) => m,
+        Err(e) => {
           println("magnitude failed: ${e.msg}");
           return;
         },
@@ -67,7 +67,7 @@ fn main() {
       // amplitude/2 * window-sum (0.25 * 255.5 = 63.875) on the peak bin.
       println("peak magnitude ${best as i32} for the half-scale tone");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       return;
     },

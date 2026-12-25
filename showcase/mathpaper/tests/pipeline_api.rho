@@ -75,13 +75,13 @@ fn main() -> i32 {
   while i < 22 {
     let src = golden(i);
     match parse.parse(src) {
-      Result.Ok(n) => {
+      Ok(n) => {
         let l = layout.lay(f, n, 1.0);
         println(
           "g${i2(i)} ok nodes=${parse.countNodes(n)} asc=${l.asc} desc=${l.desc} wid=${l.wid}",
         );
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("g${i2(i)} REFUSED ${parse.errMsg(e)} @${parse.errPos(e)}");
         return 1;
       },
@@ -93,11 +93,11 @@ fn main() -> i32 {
   while i < 10 {
     let src = malformed(i);
     match parse.parse(src) {
-      Result.Ok(_) => {
+      Ok(_) => {
         println("e${i2(i)} ACCEPTED (the refusal law broke)");
         return 1;
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("e${i2(i)} ${parse.errMsg(e)} @${parse.errPos(e)}");
       },
     }
@@ -107,32 +107,32 @@ fn main() -> i32 {
   // The box height must equal numH + denH + ruleT + 2*fracPad, whatever
   // the stacks are (here: atoms, a sum, and a fraction in a fraction).
   match parse.parse("\\frac{a}{b}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("F1 ${fracLaw(f, onlyChild(n))}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("\\frac{a + b}{x^2}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("F2 ${fracLaw(f, onlyChild(n))}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("\\frac{\\frac{a}{b}}{c}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("F3 ${fracLaw(f, onlyChild(n))}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   // --- LAW S+ / S-: the scripts ---------------------------------------
   match parse.parse("x^2") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let node = onlyChild(n);
       let base = layout.lay(f, unwrapBase(node), 1.0);
@@ -140,12 +140,12 @@ fn main() -> i32 {
       let want = base.asc + script.asc;
       println("S+ ${approxEq(l.asc, want)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("x_i") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let node = onlyChild(n);
       let base = layout.lay(f, unwrapBase(node), 1.0);
@@ -153,23 +153,23 @@ fn main() -> i32 {
       let want = layout.subDrop() + script.asc + script.desc;
       println("S- ${approxEq(l.desc, want)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   // The script scale tag rides every script glyph instance.
   match parse.parse("x^{2k}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       println("SS ${hasScriptScale(l)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   // --- LAW Q: the radical ---------------------------------------------
   match parse.parse("\\sqrt{x^2 + y^2}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let body = unwrapSqrt(onlyChild(n));
       let c = layout.lay(f, body, 1.0);
@@ -177,7 +177,7 @@ fn main() -> i32 {
       let wantDesc = c.desc + 0.05;
       println("Q ${approxEq(l.asc, wantAsc)} ${approxEq(l.desc, wantDesc)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
@@ -192,11 +192,11 @@ fn main() -> i32 {
   i = 0;
   while i < 4 {
     match parse.parse(bcases[i]) {
-      Result.Ok(n) => {
+      Ok(n) => {
         let l = layout.lay(f, n, 1.0);
         println("B${i2(i + 1)} ${boxContains(f, l)}");
       },
-      Result.Err(_) => {
+      Err(_) => {
         return 1;
       },
     }
@@ -210,62 +210,62 @@ fn main() -> i32 {
   let wEq = glyphW(f, "o:=");
   let wPlus = glyphW(f, "o:+");
   match parse.parse("a=b") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let want = wA + layout.thick() + wEq + layout.thick() + wB;
       println("SP1 ${approxEq(l.wid, want)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("a+b") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let want = wA + layout.med() + wPlus + layout.med() + wB;
       println("SP2 ${approxEq(l.wid, want)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("ab") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       println("SP3 ${approxEq(l.wid, wA + wB)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   // The demotion law: a binary with nothing to bind acts ordinary.
   match parse.parse("a=-b") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       let wMinus = glyphW(f, "o:-");
       let want = wA + layout.thick() + wEq + layout.thick() + wMinus + wB;
       println("SP4 ${approxEq(l.wid, want)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   // --- golden SVG: length + CRC-32 (bytes pinned in the JS suite) -----
   match parse.parse("E = mc^2") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let svg = render.svgOf(f, layout.lay(f, n, 1.0));
       println("SVG1 len=${svg.len()} crc32=${crcOf(svg)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }
   match parse.parse("x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}") {
-    Result.Ok(n) => {
+    Ok(n) => {
       let svg = render.svgOf(f, layout.lay(f, n, 1.0));
       println("SVG2 len=${svg.len()} crc32=${crcOf(svg)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
   }

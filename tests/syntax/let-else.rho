@@ -17,7 +17,7 @@ fn pickOr(o: Option[i32]) -> i32 {
 }
 
 fn readOr(r: Result[i32, string]) -> i32 {
-  let Result.Ok(n) = r else { return -2; };
+  let Ok(n) = r else { return -2; };
   n + 1
 }
 
@@ -36,8 +36,8 @@ fn main() -> i32 {
 
   s.eqI32("a match binds the payload into the enclosing block", 82, pickOr(Some(41)));
   s.eqI32("a miss takes the else block's early return", -1, pickOr(None));
-  s.eqI32("Result unwraps through the same form", 6, readOr(Result.Ok(5)));
-  s.eqI32("a Result miss leaves through its own else", -2, readOr(Result.Err("bad")));
+  s.eqI32("Result unwraps through the same form", 6, readOr(Ok(5)));
+  s.eqI32("a Result miss leaves through its own else", -2, readOr(Err("bad")));
   s.eqStr("a custom enum unwraps like the built-ins", "held!", courseOr(Course.Held("held")));
   s.eqStr("the custom enum's miss path answers too", "none", courseOr(Course.Cancelled));
 

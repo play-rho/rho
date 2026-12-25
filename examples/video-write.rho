@@ -59,11 +59,11 @@ fn main() {
     progressive: true,
   };
   match spec.write(clip) {
-    Result.Ok(stream) => {
+    Ok(stream) => {
       println("wrote ${frames} frames into ${stream.len()} bytes");
       println("header ${headerOf(stream)}");
       match video.read(stream) {
-        Result.Ok(clipIn) => {
+        Ok(clipIn) => {
           println(
             "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
               "mono"
@@ -72,10 +72,10 @@ fn main() {
             }}",
           );
           match clipIn.yPlane(3) {
-            Result.Ok(plane) => {
+            Ok(plane) => {
               println("frame 3 mean luma ${video.meanLuma(plane)}");
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("plane read failed: ${e.msg}");
               return;
             },
@@ -83,13 +83,13 @@ fn main() {
           println("motion score ${clipIn.motionScore()}");
           println("checksum ${checksum(stream)}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("read failed: ${e.msg} at ${e.pos}");
           return;
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("write failed: ${e.msg} at ${e.pos}");
       return;
     },

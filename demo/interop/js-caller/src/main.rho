@@ -70,9 +70,9 @@ pub fn hueCode(h: Hue) -> i32 {
 /// `v`'s reciprocal as text, None at zero — the absence cell.
 pub fn ratio(v: i32) -> Option[string] {
   if v != 0 {
-    Option.Some("${100 / v}")
+    Some("${100 / v}")
   } else {
-    Option.None
+    None
   }
 }
 
@@ -82,8 +82,8 @@ pub fn ratio(v: i32) -> Option[string] {
 /// cell the caller sees as a thrown RhoError.
 pub fn safeHalf(v: f64) -> Result[f64, string] {
   if v < 0.0 {
-    Result.Err("negative input")
+    Err("negative input")
   } else {
-    Result.Ok(v / 2.0)
+    Ok(v / 2.0)
   }
 }

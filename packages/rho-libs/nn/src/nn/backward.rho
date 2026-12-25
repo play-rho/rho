@@ -274,5 +274,5 @@ fn denseBackwardImpl(
     j += 1;
   }
   let dX = gradOut.matmul(weights.transpose())?;
-  Result.Ok((dW, db, dX))
+  Ok((dW, db, dX))
 }

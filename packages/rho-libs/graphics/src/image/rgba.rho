@@ -400,8 +400,8 @@ impl BlendOp {
   ///   d.pixels[3] = 128;
   ///   let op = image.BlendOp.Xor;
   ///   match op.porterDuff(s, d) {
-  ///     Result.Ok(out) => println("a ${out.pixels[3]}"),
-  ///     Result.Err(e) => println(image.errMsg(e)),
+  ///     Ok(out) => println("a ${out.pixels[3]}"),
+  ///     Err(e) => println(image.errMsg(e)),
   ///   }
   ///   0
   /// }

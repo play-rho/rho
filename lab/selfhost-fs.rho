@@ -71,8 +71,8 @@ struct WalkSt {
 // Answers the file's byte count, or -1 when the read refused.
 fn takeFile(path: string, mut blob: Bytes) -> i64 {
   let data = match fs.readFile(path, 1073741824) {
-    Result.Ok(d) => d,
-    Result.Err(_) => return -1,
+    Ok(d) => d,
+    Err(_) => return -1,
   };
   let digest = fnvBytes(-3750763034362895579, data);
   lebU32(blob, data.len() as i64);
@@ -85,8 +85,8 @@ fn takeFile(path: string, mut blob: Bytes) -> i64 {
 // the tree.
 fn walkDir(dir: string, mut blob: Bytes, mut st: WalkSt) {
   let entries = match fs.listDir(dir) {
-    Result.Ok(e) => e,
-    Result.Err(_) => {
+    Ok(e) => e,
+    Err(_) => {
       st.failed += 1;
       return;
     },
@@ -98,7 +98,7 @@ fn walkDir(dir: string, mut blob: Bytes, mut st: WalkSt) {
     let path = dir + "/" + e.name;
     let s = fs.stat(path);
     match s {
-      Result.Ok(stat) => {
+      Ok(stat) => {
         if stat.kind == fs.FileKind.Directory {
           walkDir(path, blob, st);
         } else {
@@ -111,7 +111,7 @@ fn walkDir(dir: string, mut blob: Bytes, mut st: WalkSt) {
           }
         }
       },
-      Result.Err(_) => {
+      Err(_) => {
         // A stat refusal on a walk entry (the seam's symlink law: a link
         // past FileKind's five lands Other and stats as the target names).
         st.other += 1;
@@ -144,24 +144,24 @@ fn main() -> i32 {
   let mut afterStat: i64 = -1;
   let renamedPath = ".rho-selfhost-fs-out.tmp2";
   match fs.stat(outPath) {
-    Result.Ok(s) => {
+    Ok(s) => {
       afterStat = s.size;
       match fs.rename(outPath, renamedPath) {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
+        Ok(_) => {},
+        Err(_) => {
           println("rename failed");
           return 1;
         },
       }
       match fs.remove(renamedPath) {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
+        Ok(_) => {},
+        Err(_) => {
           println("remove failed");
           return 1;
         },
       }
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("stat failed");
       return 1;
     },

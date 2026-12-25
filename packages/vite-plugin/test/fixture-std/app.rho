@@ -12,7 +12,7 @@ import "std/text";
 fn main() -> i32 {
   println(text.split("a,b,c", ",").len());
   match json.parse("[3, 14, 159]".intoBytes()) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let mut total = 0;
       let mut i = 0;
       while i < v.arrLen() {
@@ -30,7 +30,7 @@ fn main() -> i32 {
       println(total);
       println(lib.tagged("rho"));
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("parse failed");
     },
   }

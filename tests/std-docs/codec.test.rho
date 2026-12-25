@@ -28,7 +28,7 @@ fn check(mut s: test.Suite, label: string, want: string, got: string) {
 // The doc examples' Bytes display: the UTF-8 text, or "?" when the bytes
 // are not valid UTF-8.
 fn showBytes(b: Bytes) -> string {
-  if let Option.Some(s) = string.fromBytes(b) {
+  if let Some(s) = string.fromBytes(b) {
     s
   } else {
     "?"
@@ -60,17 +60,17 @@ fn exBase64Encode() -> string {
 fn exBase64Decode() -> string {
   let mut out = "";
   match base64.decodeToStr("Zm8=") {
-    Result.Ok(s) => {
+    Ok(s) => {
       out += "${s}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
   let bad = ["Zm9", "Z=99", "AB=="];
   let mut i = 0;
   while i < bad.len() {
-    if let Result.Err(e) = base64.decode(bad[i]) {
+    if let Err(e) = base64.decode(bad[i]) {
       out += "err at ${e.pos}: ${e.msg}\n";
     }
     i += 1;
@@ -84,8 +84,8 @@ fn exBytesioI16() -> string {
   bytesio.writeI16LE(sb, -1);
   let ub = Bytes.new();
   bytesio.writeU16LE(ub, 65535);
-  if let Result.Ok((signed, _)) = bytesio.readI16LE(sb, 0) {
-    if let Result.Ok((unsigned, _)) = bytesio.readU16LE(ub, 0) {
+  if let Ok((signed, _)) = bytesio.readI16LE(sb, 0) {
+    if let Ok((unsigned, _)) = bytesio.readU16LE(ub, 0) {
       out += "${signed} ${unsigned} same ${sb == ub}\n";
     }
   }
@@ -96,10 +96,10 @@ fn exBytesioU32() -> string {
   let mut out = "";
   let b = Bytes.new();
   bytesio.writeU32LE(b, 0x01020304);
-  if let Result.Ok((v, next)) = bytesio.readU32LE(b, 0) {
+  if let Ok((v, next)) = bytesio.readU32LE(b, 0) {
     out += "${v} at ${next}\n";
   }
-  if let Result.Err(e) = bytesio.readU32LE(b, 3) {
+  if let Err(e) = bytesio.readU32LE(b, 3) {
     out += "${e.msg} at ${e.pos}\n";
   }
   out
@@ -119,10 +119,10 @@ fn exCsvFields() -> string {
   let ra = csv.parse(doc);
   let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   match ra {
-    Result.Ok(p) => {
+    Ok(p) => {
       planA = p;
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -138,10 +138,10 @@ fn exCsvOutside() -> string {
   let ra = csv.parse(doc);
   let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   match ra {
-    Result.Ok(p) => {
+    Ok(p) => {
       planA = p;
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -159,10 +159,10 @@ fn exCsvWriteJson() -> string {
   let ra = csv.parse(doc);
   let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   match ra {
-    Result.Ok(p) => {
+    Ok(p) => {
       planA = p;
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -176,10 +176,10 @@ fn exCsvWriteCsv() -> string {
   let ra = csv.parse(doc);
   let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   match ra {
-    Result.Ok(p) => {
+    Ok(p) => {
       planA = p;
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -211,12 +211,12 @@ fn exIniSections() -> string {
   let mut out = "";
   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
   match ini.parse(doc) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let n = p.secItems.len();
       out += "${n} sections\n";
       out += showBytes(ini.valueBytes(doc, p, 0, 0)) + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -227,11 +227,11 @@ fn exIniValue() -> string {
   let mut out = "";
   let doc = "[a]\nx = \"one\\ntwo\"\n".intoBytes();
   match ini.parse(doc) {
-    Result.Ok(p) => {
+    Ok(p) => {
       out += showBytes(ini.keyBytes(doc, p, 0, 0)) + "\n";
       out += showBytes(ini.valueBytes(doc, p, 0, 0)) + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -242,10 +242,10 @@ fn exIniJson() -> string {
   let mut out = "";
   let doc = "[a]\nx = 1\n".intoBytes();
   match ini.parse(doc) {
-    Result.Ok(p) => {
+    Ok(p) => {
       out += showBytes(ini.writeJson(doc, p));
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -256,10 +256,10 @@ fn exIniNormalize() -> string {
   let mut out = "";
   let doc = "; comment\n[a]\nx = 1\n\n[b]\ny = 2\n".intoBytes();
   match ini.parse(doc) {
-    Result.Ok(p) => {
+    Ok(p) => {
       out += showBytes(ini.writeIni(doc, p));
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
@@ -271,11 +271,11 @@ fn exInflateGzip() -> string {
   let src = "hello hello hello deflate".intoBytes();
   let g = inflate.gzipCompress(src);
   match inflate.inflateGzip(g) {
-    Result.Ok(back) => {
+    Ok(back) => {
       let same = bytesEq(src, back);
       out += "${same}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg} at ${e.pos}\n";
     },
   }
@@ -287,10 +287,10 @@ fn exInflateGzip() -> string {
   }
   bad.push(0);
   match inflate.inflateGzip(bad) {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "ok\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg}\n";
     },
   }
@@ -301,10 +301,10 @@ fn exJsonCanonical() -> string {
   let mut out = "";
   let doc = "{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes();
   match json.parse(doc) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += showBytes(v.serialize()) + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -322,22 +322,22 @@ fn exJsonGet() -> string {
   let mut out = "";
   let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
   match json.parse(doc) {
-    Result.Ok(v) => {
-      if let Option.Some(zone) = v.get("zone") {
-        if let Option.Some(s) = zone.asText() {
+    Ok(v) => {
+      if let Some(zone) = v.get("zone") {
+        if let Some(s) = zone.asText() {
           out += "${s}\n";
         }
       }
       match v.get("absent") {
-        Option.Some(_) => {
+        Some(_) => {
           out += "some\n";
         },
-        Option.None => {
+        None => {
           out += "none\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -350,12 +350,12 @@ fn exJsonGetOr() -> string {
   let mut out = "";
   let parsed = json.parse("{\"n\":3}".intoBytes());
   match parsed {
-    Result.Ok(doc) => {
+    Ok(doc) => {
       out += "${doc.getOr( "n",  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
       out += "${doc.getOr( "absent",  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
       out += "${doc.getOr( "absent",  json.Json.Str("dflt".intoBytes())).asText().unwrapOr("?")}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -366,12 +366,12 @@ fn exJsonAtOr() -> string {
   let mut out = "";
   let parsed = json.parse("[21.5,22]".intoBytes());
   match parsed {
-    Result.Ok(arr) => {
+    Ok(arr) => {
       out += "${arr.atOr( 1,  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
       out += "${arr.atOr( 9,  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
       out += "${arr.atOr( 0,  json.Json.Null).asInt().isNone()}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -382,18 +382,18 @@ fn exJsonAsInt() -> string {
   let mut out = "";
   let doc = "[22, 21.5]".intoBytes();
   match json.parse(doc) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let mut exact = false;
       let mut nearest = false;
-      if let Option.Some(first) = v.at(0) {
+      if let Some(first) = v.at(0) {
         exact = first.asInt().isSome();
       }
-      if let Option.Some(second) = v.at(1) {
+      if let Some(second) = v.at(1) {
         nearest = second.asInt().isSome();
       }
       out += "exact: ${exact}, nearest: ${nearest}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -404,15 +404,15 @@ fn exJsonAndThen() -> string {
   let mut out = "";
   let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
   match json.parse(doc) {
-    Result.Ok(v) => {
-      if let Option.Some(zone) = v.get("zone") {
+    Ok(v) => {
+      if let Some(zone) = v.get("zone") {
         out += zone.asText().unwrapOr("?") + "\n";
       }
       let n = v.get("n").andThen(fn(v) => v.asText());
       let absent = v.get("nope").andThen(fn(v) => v.asText());
       out += "${n.isNone()} ${absent.isNone()}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -423,10 +423,10 @@ fn exJsonSerializeText() -> string {
   let mut out = "";
   let doc = "{\"n\":2.0,\"tag\":\"attic\"}".intoBytes();
   match json.parse(doc) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += v.serializeText() + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
@@ -443,7 +443,7 @@ fn exJsonObj() -> string {
     ],
   );
   out += v.serializeText() + "\n";
-  if let Option.Some(x) = v.get("alpha") {
+  if let Some(x) = v.get("alpha") {
     out += "${x.asInt().unwrapOr(0 - 1)}\n";
   }
   out
@@ -457,10 +457,10 @@ fn exIoHeader() -> string {
   w.writeU16LE(0x0102);
   w.writeByte(0x7F);
   let mut r = io.overBytes(w.intoBytes());
-  if let Result.Ok(v) = r.readU16LE() {
+  if let Ok(v) = r.readU16LE() {
     out += "pair ${v}\n";
   }
-  if let Result.Ok(v) = r.readByte() {
+  if let Ok(v) = r.readByte() {
     out += "byte ${v} left ${r.remaining()}\n";
   }
   out
@@ -471,10 +471,10 @@ fn exIoOverBytes() -> string {
   let mut b = Bytes.new();
   bytesio.writeU16LE(b, 0x0102);
   let mut r = io.overBytes(b);
-  if let Result.Ok(v) = r.readU16LE() {
+  if let Ok(v) = r.readU16LE() {
     out += "${v}\n";
   }
-  if let Result.Err(e) = r.readU16LE() {
+  if let Err(e) = r.readU16LE() {
     out += "${io.errMsg(e)} at ${io.errPos(e)}\n";
   }
   out
@@ -484,7 +484,7 @@ fn exIoOverArray() -> string {
   let mut out = "";
   let xs: Array[byte] = [9, 8, 7];
   let mut r = io.overArray(xs);
-  if let Result.Ok(v) = r.readByte() {
+  if let Ok(v) = r.readByte() {
     out += "${v} ${r.remaining()}\n";
   }
   out
@@ -497,24 +497,24 @@ fn exIoRead() -> string {
   b.push(2);
   let mut r = io.overBytes(b);
   match r.read(2) {
-    Result.Ok(Option.Some(bytes)) => {
+    Ok(Some(bytes)) => {
       out += "got ${bytes.len()}\n";
     },
-    Result.Ok(Option.None) => {
+    Ok(None) => {
       out += "end\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${io.errMsg(e)}\n";
     },
   }
   match r.read(1) {
-    Result.Ok(Option.Some(_)) => {
+    Ok(Some(_)) => {
       out += "more\n";
     },
-    Result.Ok(Option.None) => {
+    Ok(None) => {
       out += "end\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err ${io.errMsg(e)}\n";
     },
   }
@@ -527,7 +527,7 @@ fn exIoReadAll() -> string {
   b.push(65);
   let mut r = io.overBytes(b);
   let _ = r.readByte();
-  if let Result.Ok(rest) = r.readAll() {
+  if let Ok(rest) = r.readAll() {
     out += "rest ${rest.len()}\n";
   }
   out
@@ -540,10 +540,10 @@ fn exIoReadUntil() -> string {
   b.push(0);
   b.push(4);
   let mut r = io.overBytes(b);
-  if let Result.Ok(frame) = r.readUntil(0) {
+  if let Ok(frame) = r.readUntil(0) {
     out += "frame ${frame.len()} at ${r.position()}\n";
   }
-  if let Result.Err(e) = r.readUntil(0) {
+  if let Err(e) = r.readUntil(0) {
     out += "${io.errMsg(e)} at ${io.errPos(e)}\n";
   }
   out
@@ -554,10 +554,10 @@ fn exIoReadByte() -> string {
   let mut b = Bytes.new();
   b.push(0xAB);
   let mut r = io.overBytes(b);
-  if let Result.Ok(v) = r.readByte() {
+  if let Ok(v) = r.readByte() {
     out += "${v}\n";
   }
-  if let Result.Err(e) = r.readByte() {
+  if let Err(e) = r.readByte() {
     out += "${io.errMsg(e)} at ${io.errPos(e)}\n";
   }
   out
@@ -568,11 +568,11 @@ fn exIoReadU32() -> string {
   let mut b = Bytes.new();
   bytesio.writeU32LE(b, 0x01020304);
   let mut r = io.overBytes(b);
-  if let Result.Ok(v) = r.readU32LE() {
+  if let Ok(v) = r.readU32LE() {
     out += "${v}\n";
   }
   let _ = r.seek(1);
-  if let Result.Err(e) = r.readU32LE() {
+  if let Err(e) = r.readU32LE() {
     out += "${io.errMsg(e)} at ${io.errPos(e)}\n";
   }
   out
@@ -585,7 +585,7 @@ fn exIoSkip() -> string {
   b.push(2);
   b.push(3);
   let mut r = io.overBytes(b);
-  if let Result.Ok(at) = r.skip(2) {
+  if let Ok(at) = r.skip(2) {
     out += "${at} ${r.remaining()}\n";
   }
   out
@@ -617,44 +617,44 @@ fn exIoIntoBytes() -> string {
 fn exSerialRoundtrip() -> string {
   let mut out = "";
   let p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "open refused: ${serial.errMsg(e)}\n";
       return out;
     },
-    Result.Ok(port) => port,
+    Ok(port) => port,
   };
   let mut e = codec.encoder();
   let _ = e.varint(1, 4);
   let sent = match p.write(codec.frameCrc32(e.intoBytes())) {
-    Result.Err(we) => {
+    Err(we) => {
       out += "write refused: ${serial.errMsg(we)}\n";
       return out;
     },
-    Result.Ok(n) => n,
+    Ok(n) => n,
   };
   let frame = match p.readAll(64) {
-    Result.Err(re) => {
+    Err(re) => {
       out += "read refused: ${serial.errMsg(re)}\n";
       return out;
     },
-    Result.Ok(f) => f,
+    Ok(f) => f,
   };
   let payload = match codec.unframeCrc32(frame) {
-    Result.Err(_) => {
+    Err(_) => {
       out += "frame bad\n";
       return out;
     },
-    Result.Ok(pl) => pl,
+    Ok(pl) => pl,
   };
   let mut r = io.overBytes(payload);
   let mut d = codec.decoder(r);
   let status = match d.uvarintField(1) {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0i64,
+    Ok(v) => v,
+    Err(_) => 0i64,
   };
   let mv = match d.fixed32Field(2) {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0 - 1,
+    Ok(v) => v,
+    Err(_) => 0 - 1,
   };
   out += "sent ${sent} read ${frame.len()} status ${status} mv ${mv}\n";
   out
@@ -665,10 +665,10 @@ fn exSerialRoundtrip() -> string {
 fn exSerialAbsent() -> string {
   let mut out = "";
   match serial.open("/dev/tty.absent", serial.settings(9600)) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${serial.errMsg(e)} at ${serial.errPos(e)}\n";
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "opened\n";
     },
   }
@@ -694,10 +694,10 @@ fn exSerialOpen() -> string {
   let mut out = "";
   let s = gpsSettings();
   match serial.open("/dev/tty.replay-gps", s) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${serial.errMsg(e)}\n";
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       out += "open ${p.isOpen()} bits ${s.dataBits}\n";
     },
   }
@@ -710,8 +710,8 @@ fn exSerialOpen() -> string {
 // host without the recorded farm answers the refusal the suite skips on.
 fn probeSerial(path: string, s: serial.Settings) -> Result[unit, serial.SerialErr] {
   match serial.open(path, s) {
-    Result.Err(e) => Result.Err(e),
-    Result.Ok(_) => Result.Ok(()),
+    Err(e) => Err(e),
+    Ok(_) => Ok(()),
   }
 }
 
@@ -725,18 +725,18 @@ fn exCodecHeader() -> string {
   let _ = e.fixed32(3, 3300);
   let mut r = io.overBytes(e.intoBytes());
   let mut d = codec.decoder(r);
-  if let Result.Ok(v) = d.uvarintField(1) {
+  if let Ok(v) = d.uvarintField(1) {
     out += "seq ${v}\n";
   }
-  if let Result.Ok(s) = d.bytesField(2) {
-    if let Option.Some(text) = string.fromBytes(s) {
+  if let Ok(s) = d.bytesField(2) {
+    if let Some(text) = string.fromBytes(s) {
       out += "label ${text}\n";
     }
   }
-  if let Result.Ok(v) = d.fixed32Field(3) {
+  if let Ok(v) = d.fixed32Field(3) {
     out += "mv ${v}\n";
   }
-  if let Result.Ok(Option.None) = d.tag() {
+  if let Ok(None) = d.tag() {
     out += "end\n";
   }
   out
@@ -764,10 +764,10 @@ fn exCodecUvarint() -> string {
   e.rawUvarint(0 - 1i64);
   let mut r = io.overBytes(e.intoBytes());
   let mut d = codec.decoder(r);
-  if let Result.Ok(v) = d.uvarint() {
+  if let Ok(v) = d.uvarint() {
     out += "all-ones ${v == 0 - 1i64}\n";
   }
-  if let Result.Err(err) = d.uvarint() {
+  if let Err(err) = d.uvarint() {
     out += "${codec.errMsg(err)} at ${codec.errPos(err)}\n";
   }
   out
@@ -781,9 +781,9 @@ fn exCodecSvarint() -> string {
   e.rawSvarint(0 - 9223372036854775807i64 - 1);
   let mut r = io.overBytes(e.intoBytes());
   let mut d = codec.decoder(r);
-  if let Result.Ok(a) = d.svarint() {
-    if let Result.Ok(b) = d.svarint() {
-      if let Result.Ok(c) = d.svarint() {
+  if let Ok(a) = d.svarint() {
+    if let Ok(b) = d.svarint() {
+      if let Ok(c) = d.svarint() {
         out += "${a} ${b} ${c}\n";
       }
     }
@@ -799,9 +799,9 @@ fn exCodecTag() -> string {
   let _ = e.fixed32(2, 99);
   let mut r = io.overBytes(e.intoBytes());
   let mut d = codec.decoder(r);
-  while let Result.Ok(Option.Some(t)) = d.tag() {
+  while let Ok(Some(t)) = d.tag() {
     if t.id == 1 {
-      if let Result.Ok(v) = d.uvarint() {
+      if let Ok(v) = d.uvarint() {
         out += "seq ${v}\n";
       }
     } else {
@@ -837,8 +837,8 @@ fn exCodecFrame() -> string {
   p.push(9);
   let frame = codec.frameCrc32(p);
   let mut r = io.overBytes(frame);
-  if let Result.Ok(wire) = r.readUntil(0) {
-    if let Result.Ok(back) = codec.unframeCrc32(wire) {
+  if let Ok(wire) = r.readUntil(0) {
+    if let Ok(back) = codec.unframeCrc32(wire) {
       out += "round trip ${back == p} of ${wire.len()} wire bytes\n";
     }
   }
@@ -876,12 +876,12 @@ fn exTomlParseAs() -> string {
   let mut out = "";
   let text = "[deps]\nleft = { npm = \"^1.0\" }\n".intoBytes();
   let doc: toml.TomlValue = toml.parse(text).unwrapOr(toml.TomlValue.Null);
-  if let Option.Some(t) = doc.getPath("deps.left") {
+  if let Some(t) = doc.getPath("deps.left") {
     match t.decode[TomlDep]() {
-      Result.Ok(d) => {
+      Ok(d) => {
         out += d.npm + "\n";
       },
-      Result.Err(e) => {
+      Err(e) => {
         out += "err: ${e.msg}\n";
       },
     }
@@ -940,14 +940,14 @@ fn main() -> i32 {
   // absent-path and settings fences pin the refusal laws themselves, so
   // they run on every host.
   match probeSerial("/dev/tty.replay-sensor", serial.settings(9600)) {
-    Result.Err(e) => s.skip("serial.roundtrip", serial.errMsg(e)),
-    Result.Ok(_) => check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip()),
+    Err(e) => s.skip("serial.roundtrip", serial.errMsg(e)),
+    Ok(_) => check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip()),
   }
   check(s, "serial.absent", "refused: no such device at 0\n", exSerialAbsent());
   check(s, "serial.settings", "9600 8 1\n", exSerialSettings());
   match probeSerial("/dev/tty.replay-gps", gpsSettings()) {
-    Result.Err(e) => s.skip("serial.open", serial.errMsg(e)),
-    Result.Ok(_) => check(s, "serial.open", "open true bits 8\n", exSerialOpen()),
+    Err(e) => s.skip("serial.open", serial.errMsg(e)),
+    Ok(_) => check(s, "serial.open", "open true bits 8\n", exSerialOpen()),
   }
   check(s, "json.serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
   check(s, "json.serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());

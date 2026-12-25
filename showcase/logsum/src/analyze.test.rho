@@ -17,9 +17,9 @@ import "std/test";
 fn ev(secs: i64, level: string, svc: string, msg: string, dur: i64) -> model.Event {
   let lvl = model.levelParse(level).unwrapOr(model.Level.Info);
   let d: Option[i64] = if dur >= 0 {
-    Option.Some(dur)
+    Some(dur)
   } else {
-    Option.None
+    None
   };
   model.Event { secs: secs, millis: 0, level: lvl, svc: svc, msg: msg, dur: d }
 }

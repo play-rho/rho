@@ -50,15 +50,15 @@ fn main() -> i32 {
 
   let parsed: Result[Array[model.Event], RenderErr] = parseEvents(lines, isJsonl);
   match parsed {
-    Result.Err(e) => {
+    Err(e) => {
       eprintln("logsum: ${e.msg}");
       1
     },
-    Result.Ok(events) => {
+    Ok(events) => {
       let st = analyze.analyze(events);
       print(report.render(st));
       println(summary.sentinel());
-      if let Option.Some(t) = string.fromBytes(summary.toJson(st).serialize()) {
+      if let Some(t) = string.fromBytes(summary.toJson(st).serialize()) {
         println(t);
       }
       if st.healthy {
@@ -82,17 +82,17 @@ fn parseEvents(lines: Array[string], isJsonl: bool) -> Result[Array[model.Event]
   // nothing the report prints and the exit code calls healthy.
   if lines.len() == 0 {
     let none: Array[model.Event] = Array.new();
-    return Result.Ok(none);
+    return Ok(none);
   }
   if !isJsonl {
     match csvlog.parseCsvLog(lines) {
-      Result.Ok(events) => Result.Ok(events),
-      Result.Err(e) => Result.Err(RenderErr { msg: csvlog.errText(e) }),
+      Ok(events) => Ok(events),
+      Err(e) => Err(RenderErr { msg: csvlog.errText(e) }),
     }
   } else {
     match jsonl.parseJsonl(lines) {
-      Result.Ok(events) => Result.Ok(events),
-      Result.Err(e) => Result.Err(RenderErr { msg: jsonl.lineErrMsg(e) }),
+      Ok(events) => Ok(events),
+      Err(e) => Err(RenderErr { msg: jsonl.lineErrMsg(e) }),
     }
   }
 }

@@ -110,11 +110,11 @@ fn main() -> i32 {
   let mut bad = 0;
   let mut sum: i64 = 0;
   match json.parse(doc.intoBytes()) {
-    Result.Err(e) => {
+    Err(e) => {
       bad = 1;
       sum += e.pos as i64;
     },
-    Result.Ok(v) => {
+    Ok(v) => {
       let rootN = v.memberCount();
       let mut oi = 0;
       while oi < rootN {
@@ -132,8 +132,8 @@ fn main() -> i32 {
             sum += c as i64;
           }
           match mm.val.asInt() {
-            Option.Some(n) => { sum += n; }
-            Option.None => { bad = 1; }
+            Some(n) => { sum += n; }
+            None => { bad = 1; }
           }
           prev = mm.key;
           mi += 1;
@@ -215,10 +215,10 @@ fn buildDoc(sections: i32) -> string {
 fn main() -> i32 {
   let doc = buildDoc({{S}});
   match ini.parse(doc.intoBytes()) {
-    Result.Err(e) => {
+    Err(e) => {
       0 - 1 - e.line
     },
-    Result.Ok(p) => p.secNameStart.len(),
+    Ok(p) => p.secNameStart.len(),
   }
 }
 `;

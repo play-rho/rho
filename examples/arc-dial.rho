@@ -28,13 +28,13 @@ fn main() {
     24,
     48,
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != w * h {
         println("field refused to paint the whole canvas: ${n}");
         return;
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("field fill failed: ${geom.errMsg(e)}");
       return;
     },
@@ -65,10 +65,10 @@ fn main() {
         b: 44,
       },
     ) {
-      Result.Ok(n) => {
+      Ok(n) => {
         tickPixels += n;
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("tick stroke refused: ${svg.errMsg(e)}");
         return;
       },
@@ -101,8 +101,8 @@ fn main() {
       b: 110,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       println("gauge stroke refused: ${svg.errMsg(e)}");
       -1
     },
@@ -112,12 +112,12 @@ fn main() {
   // points exactly (t = 0 and t = 1 pinned).
   let mut endpointsExact = false;
   match svg.pathPoly(gauge, geom.matIdentity(), 0.25) {
-    Result.Ok(poly) => {
+    Ok(poly) => {
       let n = poly.xy.len() / 2;
       endpointsExact = poly.xy[0] == gx0 && poly.xy[1] == gy0 && poly.xy[n * 2 - 2] == gx1 &&
         poly.xy[n * 2 - 1] == gy1;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   if !endpointsExact {
     println("the gauge arc's endpoints drifted off their declared points");
@@ -141,8 +141,8 @@ fn main() {
       b: 58,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       println("ring stroke refused: ${svg.errMsg(e)}");
       -1
     },
@@ -167,8 +167,8 @@ fn main() {
       b: 236,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       println("needle stroke refused: ${svg.errMsg(e)}");
       -1
     },
@@ -221,8 +221,8 @@ fn main() {
   println("canvas ${w}x${h}, image sum ${sum}");
   let png = image.encodePng(canvas);
   let round = match image.decodePng(png) {
-    Result.Ok(back) => image.pixelsEqual(back, canvas),
-    Result.Err(_) => false,
+    Ok(back) => image.pixelsEqual(back, canvas),
+    Err(_) => false,
   };
   println("png ${png.len()} bytes, decode round trip ${round}, checksum ${checksum(png)}");
 }

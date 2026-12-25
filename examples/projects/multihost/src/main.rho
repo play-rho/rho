@@ -65,18 +65,18 @@ pub fn label(s: Shape) -> string {
 /// The option crossing: Some for a positive input, None otherwise.
 pub fn maybe(v: i32) -> Option[string] {
   if v > 0 {
-    Option.Some("positive")
+    Some("positive")
   } else {
-    Option.None
+    None
   }
 }
 
 /// The result crossing: the quotient, or the division-by-zero Err.
 pub fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    Result.Err("division by zero")
+    Err("division by zero")
   } else {
-    Result.Ok(a / b)
+    Ok(a / b)
   }
 }
 
@@ -106,8 +106,8 @@ fn main() -> i32 {
     shrink(0.1) == 0.30000000000000004 &&
     dot(Vec2 { x: 3.0, y: 4.0 }, Vec2 { x: 1.0, y: 1.0 }) == 7.0 &&
     label(Shape.Named("n")) == "n" &&
-    maybe(1) == Option.Some("positive") &&
-    divide(8, 2) == Result.Ok(4) &&
+    maybe(1) == Some("positive") &&
+    divide(8, 2) == Ok(4) &&
     minmax(9, 2) == (2, 9) &&
     liveCount() == 0;
   if ok {

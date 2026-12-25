@@ -13,15 +13,15 @@ import "std/text";
 
 fn main() {
   let mut f = match fs.openRead("input.txt") {
-    Result.Ok(f) => f,
-    Result.Err(e) => {
+    Ok(f) => f,
+    Err(e) => {
       eprintln("grep: ${io.errMsg(e)}");
       return;
     },
   };
   let data = match io.readAll[fs.File](f, 1073741824) {
-    Result.Ok(d) => d,
-    Result.Err(e) => {
+    Ok(d) => d,
+    Err(e) => {
       eprintln("grep: ${io.errMsg(e)}");
       f.close();
       return;
@@ -40,13 +40,13 @@ fn main() {
   let mut at = 0;
   while at < whole.len() {
     let end = match text.indexOfFrom(whole, "\n", at) {
-      Option.Some(p) => p,
-      Option.None => whole.len(),
+      Some(p) => p,
+      None => whole.len(),
     };
     let line = text.stripSuffix(string.fromBytesLossy(io.slice(data, at, end - at)), "\r");
     let line = match line {
-      Option.Some(l) => l,
-      Option.None => string.fromBytesLossy(io.slice(data, at, end - at)),
+      Some(l) => l,
+      None => string.fromBytesLossy(io.slice(data, at, end - at)),
     };
     if text.contains(line, needle) {
       println("${no}: ${line}");

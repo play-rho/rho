@@ -125,7 +125,7 @@
 ///   let doc: json.Json = json.parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   println(text(doc.serialize()));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -236,7 +236,7 @@ struct Parsed {
 ///   println("${doc.atOr(1, json.Json.Null).asInt().unwrapOr(0 - 1)}");
 ///   println("${doc.atOr(9, json.Json.Null).asInt().unwrapOr(0 - 1)}");
 ///   println("${doc.atOr(0, json.Json.Null).asInt().isNone()}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -279,7 +279,7 @@ pub fn member(key: string, val: Json) -> Member {
 ///     json.member("mid", json.Json.Int(3)),
 ///   ]);
 ///   println(v.serializeText());
-///   if let Option.Some(x) = v.get("alpha") {
+///   if let Some(x) = v.get("alpha") {
 ///     println(x.asInt().unwrapOr(0 - 1));
 ///   }
 ///   0

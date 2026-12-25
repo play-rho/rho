@@ -12,8 +12,7 @@
 import "std/text";
 
 // The outcome of one push: "OK cp,cp" (completed code points in order) or
-// "ERR tag@pos" (an errored push carries no code points - the Result.Err
-// law).
+// "ERR tag@pos" (an errored push carries no code points - the Err law).
 fn showFed(f: text.Utf8Fed) -> string {
   let mut out = "";
   let mut i = 0;

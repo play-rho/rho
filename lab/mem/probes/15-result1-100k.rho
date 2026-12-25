@@ -5,7 +5,7 @@
 // The in-code pin: the unwrapped head and tail read back their stored
 // scalars (0 and 99999) — exit 0 says the 16 B class held the Ok values.
 fn makeOk(v: i32) -> Result[i32, i32] {
-  Result.Ok(v)
+  Ok(v)
 }
 
 fn main() -> i32 {
@@ -16,12 +16,12 @@ fn main() -> i32 {
     i += 1;
   }
   let a = match keep.get(0) {
-    Result.Ok(v) => v,
-    Result.Err(_) => -1,
+    Ok(v) => v,
+    Err(_) => -1,
   };
   let b = match keep.get(99999) {
-    Result.Ok(v) => v,
-    Result.Err(_) => -1,
+    Ok(v) => v,
+    Err(_) => -1,
   };
   if a == 0 && b == 99999 {
     0

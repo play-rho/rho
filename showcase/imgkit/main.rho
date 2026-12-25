@@ -29,8 +29,8 @@ fn main() -> i32 {
   let texts = scenes.galleryTexts();
   for k, name in names {
     match renderReport(name, texts[k]) {
-      Result.Ok(_) => {},
-      Result.Err(msg) => {
+      Ok(_) => {},
+      Err(msg) => {
         println("${name} FAILED: ${msg}");
         return 1;
       },
@@ -38,13 +38,13 @@ fn main() -> i32 {
   }
   // The determinism law, pinned live: same text, same bytes, twice.
   match replayCheck() {
-    Result.Ok(same) => {
+    Ok(same) => {
       println("replay: render and encode byte-identical = ${same}");
       if !same {
         return 1;
       }
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println("replay FAILED: ${msg}");
       return 1;
     },
@@ -70,21 +70,21 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
   let doc = svgout.svgDoc(sc, 0.25);
   let docCrc = hash.u32Hex(hash.crc32(doc));
   match svgout.crossPaths(sc, 0.25) {
-    Result.Err(e) => {
-      return Result.Err("cross paths refused: ${geom.errMsg(e)}");
+    Err(e) => {
+      return Err("cross paths refused: ${geom.errMsg(e)}");
     },
-    Result.Ok(paths) => {
+    Ok(paths) => {
       let total = paths.len();
       let mut ok = 0;
       let mut i = 0;
       while i < total {
         match svg.pathPoly(paths[i].d, geom.matIdentity(), 0.25) {
-          Result.Err(e) => {
-            return Result.Err(
+          Err(e) => {
+            return Err(
               "emitted path ${i} refused by graphics/svg: ${svg.errMsg(e)} @${svg.errPos(e)}",
             );
           },
-          Result.Ok(poly) => {
+          Ok(poly) => {
             if poly.xy == paths[i].flat {
               ok += 1;
             }
@@ -94,7 +94,7 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
       }
       println("  svg=${doc.chars().len()} chars crc=${docCrc} roundtrip=${ok}/${total}");
       if ok != total {
-        return Result.Err("only ${ok} of ${total} paths round-trip exactly");
+        return Err("only ${ok} of ${total} paths round-trip exactly");
       }
     },
   }
@@ -116,7 +116,7 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
     println(line);
     y += 1;
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // One thumbnail cell's character: the pixel's brightness band.
@@ -148,5 +148,5 @@ fn replayCheck() -> Result[bool, string] {
   })?;
   let pngA = image.encodePng(a);
   let pngB = image.encodePng(b);
-  Result.Ok(image.pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
+  Ok(image.pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
 }

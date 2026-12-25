@@ -66,14 +66,14 @@
 ///   let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
 ///   let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
 ///   match a.mix(b) {
-///     Result.Ok(m) => {
+///     Ok(m) => {
 ///       println(m.samples[0]);
 ///       match m.applyGain(0.5) {
-///         Result.Ok(g) => println(g.samples[0]),
-///         Result.Err(_) => println("refused"),
+///         Ok(g) => println(g.samples[0]),
+///         Err(_) => println("refused"),
 ///       }
 ///     },
-///     Result.Err(_) => println("refused"),
+///     Err(_) => println("refused"),
 ///   }
 ///   0
 /// }
@@ -440,13 +440,13 @@ impl Clip {
   ///   // is a function of the absolute sample index (a cut of a tone
   ///   // continues the phase of the next).
   ///   match audio.sine(440.0, 0.125, 8000) {
-  ///     Result.Ok(tone) => {
+  ///     Ok(tone) => {
   ///       match tone.rms() {
-  ///         Result.Ok(v) => println(v),
-  ///         Result.Err(_) => println("no reading"),
+  ///         Ok(v) => println(v),
+  ///         Err(_) => println("no reading"),
   ///       }
   ///     },
-  ///     Result.Err(_) => println("refused"),
+  ///     Err(_) => println("refused"),
   ///   }
   ///   0
   /// }
@@ -659,7 +659,7 @@ fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioEr
     }
     k += 1;
   }
-  Result.Ok(Clip { samples: out, rate: toRate, channels: c.channels })
+  Ok(Clip { samples: out, rate: toRate, channels: c.channels })
 }
 
 // The one-method run between the resample kernels and the tone

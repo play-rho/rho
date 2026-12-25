@@ -44,5 +44,5 @@ fn main() -> Result[i32, nn.NnErr] {
     println("input ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})");
     i += 1;
   }
-  Result.Ok(0)
+  Ok(0)
 }

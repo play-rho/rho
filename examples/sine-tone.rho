@@ -11,15 +11,15 @@ import "std/math";
 // One little-endian header field, read at `at` (0 when the run is short).
 fn header32(data: Bytes, at: i32) -> i32 {
   match bytesio.readU32LE(data, at) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => 0,
+    Ok((v, _)) => v,
+    Err(_) => 0,
   }
 }
 
 fn header16(data: Bytes, at: i32) -> i32 {
   match bytesio.readU16LE(data, at) {
-    Result.Ok((v, _)) => v,
-    Result.Err(_) => 0,
+    Ok((v, _)) => v,
+    Err(_) => 0,
   }
 }
 
@@ -49,7 +49,7 @@ fn main() {
   );
 
   match wav.read(data) {
-    Result.Ok(d) => {
+    Ok(d) => {
       // The samples come back in the same i32 lane: shift the 16-bit
       // lane down before comparing against half scale.
       let mut peak = 0;
@@ -67,7 +67,7 @@ fn main() {
       println("decoded: ${d.frameCount()} frames, ${d.bits}-bit mono");
       println("peak amplitude: ${peak} of 32768");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       return;
     },

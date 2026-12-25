@@ -221,10 +221,10 @@ fn main() -> i32 {
   src.pixels[0] = 200;
   src.pixels[3] = 128;
   match src.over(dst) {
-    Result.Err(_) => {
+    Err(_) => {
       return 7;
     },
-    Result.Ok(o) => {
+    Ok(o) => {
       // r = blendChannel(200, 255, 128) = 227, g/b = blendChannel(0, 255,
       // 128) = 127, a = blendChannel(255, 255, 128) = 255.
       if o.pixels[0] != 227 || o.pixels[1] != 127 || o.pixels[2] != 127 || o.pixels[3] != 255 {
@@ -247,10 +247,10 @@ fn main() -> i32 {
     i += 1;
   }
   match image.decodeRgba(image.encodePngRgba(img)) {
-    Result.Err(_) => {
+    Err(_) => {
       return 10;
     },
-    Result.Ok(back) => {
+    Ok(back) => {
       if !back.pixelsEqual(img) { return 11; }
     },
   }
@@ -315,13 +315,13 @@ fn boxDirect(img: image.Image, radius: i32) -> image.Image {
 
 fn refused(r: Result[image.Image, image.ImageErr]) -> bool {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       match e {
         image.ImageErr.BadArgs(_, _) => true,
         _ => false,
       }
     },
-    Result.Ok(_) => false,
+    Ok(_) => false,
   }
 }
 
@@ -329,27 +329,27 @@ fn main() -> i32 {
   let img = fillSeed(image.newImage(9, 7), 13371337, 3, 7);
   // Radius 0: the fresh-copy identity.
   match image.blurBox(img, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(b0) => {
+    Ok(b0) => {
       if !image.pixelsEqual(b0, img) { return 2; }
     },
   }
   // The separability law: the two-pass answer IS the direct box sum.
   match image.blurBox(img, 1) {
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     },
-    Result.Ok(b1) => {
+    Ok(b1) => {
       if !image.pixelsEqual(b1, boxDirect(img, 1)) { return 4; }
     },
   }
   match image.blurBox(img, 3) {
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     },
-    Result.Ok(b3) => {
+    Ok(b3) => {
       if !image.pixelsEqual(b3, boxDirect(img, 3)) { return 6; }
     },
   }
@@ -606,13 +606,13 @@ fn fillSeed(mut img: image.Image, seed0: i32, gm: i32, bm: i32) -> image.Image {
 
 fn refused(r: Result[image.Image, image.ImageErr]) -> bool {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       match e {
         image.ImageErr.BadArgs(_, _) => true,
         _ => false,
       }
     },
-    Result.Ok(_) => false,
+    Ok(_) => false,
   }
 }
 
@@ -620,10 +620,10 @@ fn main() -> i32 {
   let img = fillSeed(image.newImage(8, 6), 13371337, 3, 7);
   // The grid law: the identity resize reproduces the input bit for bit.
   match image.resizeBicubic(img, 8, 6) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(id) => {
+    Ok(id) => {
       if !image.pixelsEqual(id, img) { return 2; }
     },
   }
@@ -637,10 +637,10 @@ fn main() -> i32 {
     i += 1;
   }
   match image.resizeBicubic(konst, 9, 12) {
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     },
-    Result.Ok(up) => {
+    Ok(up) => {
       if up.width != 9 || up.height != 12 { return 4; }
       let mut j = 0;
       while j < 9 * 12 {
@@ -658,10 +658,10 @@ fn main() -> i32 {
   one.pixels[1] = 201;
   one.pixels[2] = 202;
   match image.resizeBicubic(one, 3, 3) {
-    Result.Err(_) => {
+    Err(_) => {
       return 6;
     },
-    Result.Ok(up1) => {
+    Ok(up1) => {
       let mut j = 0;
       while j < 9 {
         if up1.pixels[j * 3] != 200 || up1.pixels[j * 3 + 1] != 201 || up1.pixels[j * 3 + 2] != 202 {
@@ -686,10 +686,10 @@ fn main() -> i32 {
   b4.pixels[10] = 127;
   b4.pixels[11] = 0;
   match image.resizeBicubic(b4, 4, 4) {
-    Result.Err(_) => {
+    Err(_) => {
       return 8;
     },
-    Result.Ok(r4) => {
+    Ok(r4) => {
       if r4.pixels[0] != 0 || r4.pixels[1] != 0 || r4.pixels[2] != 255 { return 9; }
       if r4.pixels[9] != 90 || r4.pixels[10] != 45 || r4.pixels[11] != 165 { return 10; }
       if r4.pixels[36] != 180 || r4.pixels[37] != 90 || r4.pixels[38] != 75 { return 11; }
@@ -729,10 +729,10 @@ fn main() -> i32 {
   // edges half (128), the center full (255).
   let m = image.maskClear(4, 4);
   match geom.fillRingsCov(m, geom.Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom.FillRule.Nonzero) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != 9 { return 2; }
     },
   }
@@ -749,10 +749,10 @@ fn main() -> i32 {
   let inner: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
   let both = geom.Poly { xy: join(outer, inner), ringEnds: [4, 8] };
   match geom.fillRingsCov(mh, both, geom.FillRule.Nonzero) {
-    Result.Err(_) => {
+    Err(_) => {
       return 4;
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != 12 { return 5; }
     },
   }
@@ -765,18 +765,18 @@ fn main() -> i32 {
   mo.set(0, 0, 64);
   mo.set(2, 2, 128);
   match mh.over(mo) {
-    Result.Err(_) => {
+    Err(_) => {
       return 8;
     },
-    Result.Ok(u) => {
+    Ok(u) => {
       if u.get(0, 0) != 64 || u.get(2, 2) != 128 || u.get(1, 1) != 255 { return 9; }
     },
   }
   match mh.over(image.maskClear(3, 3)) {
-    Result.Ok(_) => {
+    Ok(_) => {
       return 10;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   // The anti-aliased paint chain end to end: the hole mask onto an
   // opaque slate surface, red at alpha 200 — full coverage composes to
@@ -853,32 +853,32 @@ fn rt(data: Bytes) -> bool {
   let d = inflate.deflateDynamicRaw(data);
   let b = inflate.deflateRaw(data);
   match inflate.inflateZlib(z) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !eq(back, data) { return false; }
       match inflate.inflateGzip(g) {
-        Result.Ok(back2) => {
+        Ok(back2) => {
           if !eq(back2, data) { return false; }
           match inflate.inflateRaw(f) {
-            Result.Ok(back3) => {
+            Ok(back3) => {
               if !eq(back3, data) { return false; }
               match inflate.inflateRaw(d) {
-                Result.Ok(back4) => {
+                Ok(back4) => {
                   if !eq(back4, data) { return false; }
                   match inflate.inflateRaw(b) {
-                    Result.Ok(back5) => eq(back5, data),
-                    Result.Err(_) => false,
+                    Ok(back5) => eq(back5, data),
+                    Err(_) => false,
                   }
                 }
-                Result.Err(_) => false,
+                Err(_) => false,
               }
             }
-            Result.Err(_) => false,
+            Err(_) => false,
           }
         }
-        Result.Err(_) => false,
+        Err(_) => false,
       }
     }
-    Result.Err(_) => false,
+    Err(_) => false,
   }
 }
 
@@ -964,10 +964,10 @@ fn main() -> i32 {
   }
   let b = inflate.deflateRaw(whole);
   match inflate.inflateRaw(b) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !eq(back, whole) { return 1; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 2;
     }
   }
@@ -975,10 +975,10 @@ fn main() -> i32 {
   let z = inflate.zlibCompress(whole);
   if z.len() != b.len() + 6 { return 3; }
   match inflate.inflateZlib(z) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !eq(back, whole) { return 4; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     }
   }
@@ -1014,20 +1014,20 @@ fn main() -> i32 {
   // 1000000 bytes + 5 per 65535-byte stored chunk (16 chunks) + 6 envelope.
   if z.len() != 1000086 { return 1; }
   match inflate.inflateZlib(z) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !eq(back, r) { return 2; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     }
   }
   // And a compressible megabyte through the Huffman paths.
   let t = inflate.deflateDynamicRaw(runsLike());
   match inflate.inflateRaw(t) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if back.len() != 1000000 { return 4; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     }
   }
@@ -1064,10 +1064,10 @@ fn main() -> i32 {
   let enc = image.encodePng(img);
   if enc.len() >= 128 * (96 * 3 + 1) + 57 { return 1; }
   match image.decodePng(enc) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !image.pixelsEqual(back, img) { return 2; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     }
   }
@@ -1096,10 +1096,10 @@ fn main() -> i32 {
     24,
     48,
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != w * h { return 1; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 2;
     }
   }
@@ -1113,18 +1113,18 @@ fn main() -> i32 {
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
   let painted = match svg.fillPath(canvas, heart, pen) {
-    Result.Ok(n) => n,
-    Result.Err(_) => 0,
+    Ok(n) => n,
+    Err(_) => 0,
   };
   if painted == 0 {
     return 3;
   }
   let png = image.encodePng(canvas);
   match image.decodePng(png) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !image.pixelsEqual(back, canvas) { return 4; }
     }
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     }
   }

@@ -26,14 +26,14 @@ fn check(label: string, ok: bool) {
 
 fn main() -> i32 {
   match lawLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("L FAIL ${msg}");
     },
   }
   match aaLayerLaws() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("A FAIL ${msg}");
     },
   }
@@ -52,10 +52,10 @@ fn lawLines() -> Result[i32, string] {
   ok = ok && image.blendChannel(100, 50, 0) == 50 && image.blendChannel(100, 50, 255) == 100 &&
     image.combineAlpha(255, 97) == 97;
   if !ok {
-    return Result.Err("the moved laws disagree");
+    return Err("the moved laws disagree");
   }
   check("L.laws", ok);
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The layer story: an opaque gold square at (2.5, 2.5) 5x5 (its edges cut
@@ -104,10 +104,10 @@ fn aaLayerLaws() -> Result[i32, string] {
         let ends: Array[i32] = [flat.len() / 2];
         let mask = image.maskClear(12, 12);
         match geom.fillRingsCov(mask, geom.Poly { xy: flat, ringEnds: ends }, st.rule) {
-          Result.Err(e) => {
-            return Result.Err("coverage refused: ${geom.errMsg(e)}");
+          Err(e) => {
+            return Err("coverage refused: ${geom.errMsg(e)}");
           },
-          Result.Ok(_) => {},
+          Ok(_) => {},
         }
         let c = color.solidOf(st.fill);
         let ea = image.combineAlpha(image.alphaOf(st.op), la);
@@ -150,12 +150,12 @@ fn aaLayerLaws() -> Result[i32, string] {
   // is where the story would end (the driver never flattens it).
   let png = image.encodePngRgba(surface);
   match image.decodeRgba(png) {
-    Result.Err(_) => {
-      return Result.Err("rgba decode refused");
+    Err(_) => {
+      return Err("rgba decode refused");
     },
-    Result.Ok(back) => {
+    Ok(back) => {
       check("L.png", back.pixelsEqual(surface));
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }

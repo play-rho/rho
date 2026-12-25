@@ -475,8 +475,8 @@ fn main() -> i32 {
     b: 80,
   };
   let filled = match svg.fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
-    Result.Ok(n) => n,
-    Result.Err(_) => -1,
+    Ok(n) => n,
+    Err(_) => -1,
   };
   if filled < 0 {
     return 1;
@@ -507,8 +507,8 @@ fn main() -> i32 {
     b: 30,
   };
   let stroked = match svg.strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
-    Result.Ok(n) => n,
-    Result.Err(_) => -1,
+    Ok(n) => n,
+    Err(_) => -1,
   };
   if stroked < 0 {
     return 3;
@@ -570,15 +570,15 @@ import "std/base64";
 
 fn main() -> i32 {
   match base64.decode("${toBase64(buildFont())}") {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(_) => {
+        Err(_) => {
           return 2;
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
             return 3;
           }
@@ -593,22 +593,22 @@ fn main() -> i32 {
             return 6;
           }
           match face.glyphPath(67) {
-            Result.Err(_) => {
+            Err(_) => {
               return 7;
             },
-            Result.Ok(p) => {
+            Ok(p) => {
               let toCanvas = geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1));
               match p.polyT(toCanvas, 0.25) {
-                Result.Err(_) => {
+                Err(_) => {
                   return 8;
                 },
-                Result.Ok(poly) => {
+                Ok(poly) => {
                   let canvas = image.newImage(60, 56);
                   match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {
-                    Result.Err(_) => {
+                    Err(_) => {
                       return 9;
                     },
-                    Result.Ok(painted) => {
+                    Ok(painted) => {
                       if painted != 638 {
                         return 10;
                       }
@@ -662,34 +662,34 @@ import "std/hash";
 fn main() -> i32 {
   let doc = pdf.pdfNew();
   match pdf.addPage(doc, 200.0, 100.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.setFillRgb(doc, 0, color.navy()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 2;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 3;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.fill(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return 4;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
-    Result.Err(_) => {
+    Err(_) => {
       return 5;
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let bytes = pdf.writePdf(doc);
   let again = pdf.writePdf(doc);
@@ -716,42 +716,42 @@ import "graphics/geom";
 // place, render, re-parse every path — leak-free.
 fn main() -> i32 {
   match base64.decode("${texFontB64}") {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(_) => {
+        Err(_) => {
           return 2;
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           match tex.fontNew(face, 10.0) {
-            Result.Err(_) => {
+            Err(_) => {
               return 3;
             },
-            Result.Ok(f) => {
+            Ok(f) => {
               match tex.typesetNew(f, 300.0, 120.0) {
-                Result.Err(_) => {
+                Err(_) => {
                   return 4;
                 },
-                Result.Ok(t) => {
+                Ok(t) => {
                   let nodes = t.paraOf("${texCorpus.golden}");
                   if nodes.len() == 0 || nodes.len() % 7 != 0 {
                     return 5;
                   }
                   match t.breakPara(nodes) {
-                    Result.Err(_) => {
+                    Err(_) => {
                       return 6;
                     },
-                    Result.Ok(b) => {
+                    Ok(b) => {
                       if b.overfullCount() != 0 || b.at.len() < 2 || b.total <= 0 {
                         return 7;
                       }
                       match t.layout(nodes, b) {
-                        Result.Err(_) => {
+                        Err(_) => {
                           return 8;
                         },
-                        Result.Ok(laid) => {
+                        Ok(laid) => {
                           if laid.cp.len() == 0 || laid.lineStart.len() != b.at.len() {
                             return 9;
                           }
@@ -796,10 +796,10 @@ fn countPaths(doc: string, from: i32) -> i32 {
     }
     let d = sliceOf(doc, dStart, dEnd);
     match svg.pathPoly(d, geom.matIdentity(), 0.25) {
-      Result.Err(_) => {
+      Err(_) => {
         return -1000000;
       },
-      Result.Ok(_) => {},
+      Ok(_) => {},
     }
     count += 1;
     at = indexOfFrom(doc, "<path d=\\\"", dEnd);
@@ -1103,8 +1103,8 @@ fn rangeKey() -> Bytes {
 
 fn tc7Msg() -> Bytes {
   match hex.decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   }
 }
 
@@ -1114,46 +1114,46 @@ fn main() -> i32 {
   // its 128-bit truncation, the first 16 bytes of the full tag checked
   // here).
   match hex.decode("4869205468657265") {
-    Result.Ok(hiThere) => {
+    Ok(hiThere) => {
       if !is(crypto.hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
     },
-    Result.Err(_) => { return 19; },
+    Err(_) => { return 19; },
   }
   if !is(crypto.hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
   if !is(crypto.hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
   match hex.decode("546573742057697468205472756e636174696f6e") {
-    Result.Ok(truncation) => {
+    Ok(truncation) => {
       if !is(crypto.hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
     },
-    Result.Err(_) => { return 20; },
+    Err(_) => { return 20; },
   }
   match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result.Ok(largerKey) => {
+    Ok(largerKey) => {
       if !is(crypto.hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
     },
-    Result.Err(_) => { return 21; },
+    Err(_) => { return 21; },
   }
   if !is(crypto.hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
   // HMAC-SHA-512: the same cases.
   match hex.decode("4869205468657265") {
-    Result.Ok(hiThere) => {
+    Ok(hiThere) => {
       if !is(crypto.hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
     },
-    Result.Err(_) => { return 22; },
+    Err(_) => { return 22; },
   }
   if !is(crypto.hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
   if !is(crypto.hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
   match hex.decode("546573742057697468205472756e636174696f6e") {
-    Result.Ok(truncation) => {
+    Ok(truncation) => {
       if !is(crypto.hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
     },
-    Result.Err(_) => { return 23; },
+    Err(_) => { return 23; },
   }
   match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result.Ok(largerKey) => {
+    Ok(largerKey) => {
       if !is(crypto.hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
     },
-    Result.Err(_) => { return 24; },
+    Err(_) => { return 24; },
   }
   if !is(crypto.hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
   // Test case 2 through the Str entry points, both widths (the twin
@@ -1251,40 +1251,40 @@ fn main() -> i32 {
     i += 1;
   }
   let re = match regex.compile("(\\\\w+)=(\\\\w+)") {
-    Result.Ok(r) => { r }
-    Result.Err(_) => { return 1; }
+    Ok(r) => { r }
+    Err(_) => { return 1; }
   };
   if !re.isMatch(hay) { return 2; }
   match re.find( hay) {
-    Option.Some(m) => {
+    Some(m) => {
       match m.group( 1) {
-        Option.Some(g) => {
+        Some(g) => {
           if g != "user" { return 3; }
         }
-        Option.None => { return 4; }
+        None => { return 4; }
       }
     }
-    Option.None => { return 5; }
+    None => { return 5; }
   }
   let ms = re.findAll(hay);
   if ms.len() != 200 { return 6; }
   let sep = match regex.compile("=") {
-    Result.Ok(r) => { r }
-    Result.Err(_) => { return 7; }
+    Ok(r) => { r }
+    Err(_) => { return 7; }
   };
   let parts = sep.split( hay);
   if parts.len() != 201 { return 8; }
   let mut rep = "";
   match re.replaceAll( hay,  "$2=$1") {
-    Result.Ok(r) => { rep = r; }
-    Result.Err(_) => { return 9; }
+    Ok(r) => { rep = r; }
+    Err(_) => { return 9; }
   }
   if text.indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
   // The catastrophic-backtracking shape a backtracking engine dreads,
   // answered in the same linear pass (and correctly false).
   let evil = match regex.compile("(a+)+$") {
-    Result.Ok(r) => { r }
-    Result.Err(_) => { return 11; }
+    Ok(r) => { r }
+    Err(_) => { return 11; }
   };
   if evil.isMatch(hay) { return 12; }
   0
@@ -1328,18 +1328,18 @@ fn monoStream() -> Bytes {
 fn main() -> i32 {
   let mut code = 0;
   match video.read(monoStream()) {
-    Result.Ok(v) => {
+    Ok(v) => {
       // A mono stream: u answers None, the luma plane 24 bytes of 90.
       match v.uPlane(0) {
         Some(_) => { code += 1; },
         None => {},
       }
       match v.yPlane(0) {
-        Result.Ok(y) => { if y.len() != 24 { code += 2; } },
-        Result.Err(_) => { code += 4; },
+        Ok(y) => { if y.len() != 24 { code += 2; } },
+        Err(_) => { code += 4; },
       }
     },
-    Result.Err(_) => { code += 8; },
+    Err(_) => { code += 8; },
   }
   // text's Option[i32], matched bare next door.
   match text.indexOf("y4m frames here", "frames") {

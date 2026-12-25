@@ -28,13 +28,13 @@ fn main() {
     24,
     48,
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != w * h {
         println("field refused to paint the whole canvas: ${n}");
         return;
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("field fill failed: ${geom.errMsg(e)}");
       return;
     },
@@ -51,17 +51,17 @@ fn main() {
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
   match svg.fillPath(canvas, heart, pen) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("heart fill covered ${n} pixels");
       println("canvas ${w}x${h}, image sum ${imgSum(canvas)}");
       let png = image.encodePng(canvas);
       let mut same = false;
       match image.decodePng(png) {
-        Result.Ok(back) => {
+        Ok(back) => {
           same = image.pixelsEqual(back, canvas);
           println("png ${png.len()} bytes, decode round trip ${same}, checksum ${checksum(png)}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("decode failed: ${image.errMsg(e)}");
           return;
         },
@@ -102,7 +102,7 @@ fn main() {
         return;
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("heart path refused: ${svg.errMsg(e)} at ${svg.errPos(e)}");
       return;
     },

@@ -6,8 +6,8 @@ fn main() -> Result[i32, string] {
   let parsed: Result[json.Json, string] = json.parse(body).mapErr(fn(e) => "${e.msg} at ${e.pos}");
   let doc = parsed?;
   let mut a: i64 = 0;
-  if let Option.Some(v) = doc.get("a") {
-    if let Option.Some(n) = v.asInt() {
+  if let Some(v) = doc.get("a") {
+    if let Some(n) = v.asInt() {
       a = n;
     }
   }
@@ -16,5 +16,5 @@ fn main() -> Result[i32, string] {
   for name in names {
     n += name.len();
   }
-  return Result.Ok(n + a as i32);
+  return Ok(n + a as i32);
 }

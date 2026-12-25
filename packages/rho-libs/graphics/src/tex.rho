@@ -152,7 +152,7 @@
 ///   let nodes = t.paraOf("A A A A A A A A A A A A");
 ///   let b = t.breakPara(nodes)?;
 ///   println("lines=${b.at.len()} overfull=${b.overfullCount()}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///

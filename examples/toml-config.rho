@@ -15,11 +15,11 @@ import "std/toml";
 fn main() {
   let src = "app = \"Greenhouse\"\n\n[device]\nname = \"esp32-c6\"\nfirmware = 7\n\n[schedule.water]\noffset_ms = 0x1F40\nratio = 0.75\nwindow = 2026-12-24T06:30:00Z\n\n[[zones]]\nname = \"north\"\nvalves = [1, 3, 5]\n\n[[zones]]\nname = \"south\"\nvalves = [2, 4]\n".intoBytes();
   let doc = match toml.parse(src) {
-    Result.Err(e) => {
+    Err(e) => {
       println("the sample config itself refused: ${e.errMsg()}");
       return;
     },
-    Result.Ok(d) => d,
+    Ok(d) => d,
   };
 
   // The reads a config loader composes, each one typed: the root app
@@ -30,9 +30,8 @@ fn main() {
   let offset = doc.getPath("schedule.water.offset_ms").unwrapOr(toml.TomlValue.Null).asInt();
   let ratio = doc.getPath("schedule.water.ratio").unwrapOr(toml.TomlValue.Null).asFloat();
   let mut window = "?";
-  if let Option.Some(b) = doc.getPath("schedule.water.window").unwrapOr(toml.TomlValue.Null).asDatetime(
-  ) {
-    if let Option.Some(s) = string.fromBytes(b) {
+  if let Some(b) = doc.getPath("schedule.water.window").unwrapOr(toml.TomlValue.Null).asDatetime() {
+    if let Some(s) = string.fromBytes(b) {
       window = s;
     }
   }
@@ -45,14 +44,14 @@ fn main() {
   let mut names = "";
   let mut valveSum: i64 = 0;
   let mut zoneCount = 0;
-  if let Option.Some(zones) = doc.getOr("zones", toml.TomlValue.Null).asArray() {
+  if let Some(zones) = doc.getOr("zones", toml.TomlValue.Null).asArray() {
     zoneCount = zones.len();
     for z in 0..zones.len() {
       if z > 0 {
         names += ", ";
       }
       names += zones[z].getOr("name", toml.TomlValue.Null).asText().unwrapOr("?");
-      if let Option.Some(vs) = zones[z].getOr("valves", toml.TomlValue.Null).asArray() {
+      if let Some(vs) = zones[z].getOr("valves", toml.TomlValue.Null).asArray() {
         for v in 0..vs.len() {
           valveSum += vs[v].asInt().unwrapOr(0i64);
         }
@@ -68,11 +67,11 @@ fn main() {
   // point the canonical style promises.
   let canon = doc.formatDoc();
   let again = match toml.parse(canon.intoBytes()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("the rewrite refused: ${e.errMsg()}");
       return;
     },
-    Result.Ok(d) => d,
+    Ok(d) => d,
   };
   println("rewrite parses equal: ${doc.equal( again)} (${canon.len()} chars)");
   println("formatting the rewrite is the rewrite: ${again.formatDoc() == canon}");
@@ -80,11 +79,11 @@ fn main() {
   // The refusal a typo earns, positioned: an unterminated basic string
   // on the sample's very first line.
   match toml.parse("app = \"Greenhouse\nfirmware = 7\n".intoBytes()) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("a broken document parsed?!");
       return;
     },
-    Result.Err(e) => println("broken doc: ${e.errMsg()} at ${e.errLine()}:${e.errCol()}"),
+    Err(e) => println("broken doc: ${e.errMsg()} at ${e.errLine()}:${e.errCol()}"),
   }
 
   println("zones ${zoneCount}, valves ${valveSum}");

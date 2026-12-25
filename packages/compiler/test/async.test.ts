@@ -143,7 +143,7 @@ describe("async: the callback form (slice 1)", () => {
     assert.equal(tickets.length, 1, "the call claimed exactly one ticket");
     assert.equal(stdout.join(""), "main returns\n", "the call answered before any completion ran");
 
-    // The resolve: the ticket's closure gets Result.Ok["first page"].
+    // The resolve: the ticket's closure gets Ok("first page").
     const ptr = writeString("first page");
     (instance.exports["rho_async_resolve$0"] as (...a: number[]) => void)(tickets[0]!, 1, ptr, 0, 0, 0, 0, 0);
     assert.equal(stdout.join(""), "main returns\ngot first page\n", "the completion ran on the host's turn");

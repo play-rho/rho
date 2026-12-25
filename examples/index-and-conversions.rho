@@ -23,9 +23,9 @@ struct Window {
 impl Window {
   fn tryGet(self, i: i32) -> Option[i32] {
     if i < 0 || i >= self.cells.len() {
-      return Option.None;
+      return None;
     }
-    return Option.Some(self.cells[i]);
+    return Some(self.cells[i]);
   }
 }
 
@@ -57,8 +57,8 @@ impl From[Bytes] for string {
 impl TryFrom[Bytes] for string {
   fn tryFrom(b: Bytes) -> Result[string, DecodeErr] {
     return match string.fromBytes(b) {
-      Option.Some(s) => Result.Ok(s),
-      Option.None => Result.Err(DecodeErr { at: 0 }),
+      Some(s) => Ok(s),
+      None => Err(DecodeErr { at: 0 }),
     };
   }
 }

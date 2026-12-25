@@ -16,15 +16,15 @@ import "std/test";
 // (or a whole) reader verdict as text, "ok" when it parsed.
 fn jsonlVerdict(lines: Array[string]) -> string {
   match jsonl.parseJsonl(lines) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => jsonl.lineErrMsg(e),
+    Ok(_) => "ok",
+    Err(e) => jsonl.lineErrMsg(e),
   }
 }
 
 fn csvVerdict(lines: Array[string]) -> string {
   match csvlog.parseCsvLog(lines) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => csvlog.errText(e),
+    Ok(_) => "ok",
+    Err(e) => csvlog.errText(e),
   }
 }
 
@@ -35,10 +35,10 @@ fn ladderText() -> string {
   let raws: Array[string] = ["info", "FaTaL", "urgent!", ""];
   for raw in raws {
     match model.levelParse(raw) {
-      Result.Ok(l) => {
+      Ok(l) => {
         out += "ok=${model.levelName(l)} ";
       },
-      Result.Err(text) => {
+      Err(text) => {
         out += "err=${text} ";
       },
     }
@@ -59,10 +59,10 @@ fn tsText() -> string {
   ];
   for c in cases {
     match model.tsParse(c) {
-      Result.Ok(pair) => {
+      Ok(pair) => {
         out += "ok=${pair.0}+${pair.1} ";
       },
-      Result.Err(e) => {
+      Err(e) => {
         out += "err=${e.text}: ${e.msg} ";
       },
     }
@@ -78,22 +78,22 @@ fn goldenJsonl() -> Array[string] {
 
 fn durText(d: Option[i64]) -> string {
   match d {
-    Option.Some(ms) => "${ms}ms",
-    Option.None => "none",
+    Some(ms) => "${ms}ms",
+    None => "none",
   }
 }
 
 // The three golden lines, field by field, in order.
 fn jsonlFields() -> string {
   match jsonl.parseJsonl(goldenJsonl()) {
-    Result.Ok(evs) => {
+    Ok(evs) => {
       let mut out = "";
       for ev in evs {
         out += "${ev.secs}+${ev.millis} ${model.levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
       }
       out
     },
-    Result.Err(e) => "err ${jsonl.lineErrMsg(e)}",
+    Err(e) => "err ${jsonl.lineErrMsg(e)}",
   }
 }
 
@@ -123,8 +123,8 @@ fn crlfJsonl() -> string {
     "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"crlf\"}\r",
   ];
   match jsonl.parseJsonl(lines) {
-    Result.Ok(evs) => "${evs.len()} events, msg=${evs[0].msg}",
-    Result.Err(e) => "err ${jsonl.lineErrMsg(e)}",
+    Ok(evs) => "${evs.len()} events, msg=${evs[0].msg}",
+    Err(e) => "err ${jsonl.lineErrMsg(e)}",
   }
 }
 
@@ -151,14 +151,14 @@ fn goldenCsv() -> Array[string] {
 
 fn csvFields() -> string {
   match csvlog.parseCsvLog(goldenCsv()) {
-    Result.Ok(evs) => {
+    Ok(evs) => {
       let mut out = "";
       for ev in evs {
         out += "${ev.secs}+${ev.millis} ${model.levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
       }
       out
     },
-    Result.Err(e) => "err ${csvlog.errText(e)}",
+    Err(e) => "err ${csvlog.errText(e)}",
   }
 }
 
@@ -211,8 +211,8 @@ fn csvRefusals() -> string {
 // half (the entry special-cases the empty input before detection).
 fn emptyCsv() -> string {
   match csvlog.parseCsvLog([]) {
-    Result.Ok(evs) => "${evs.len()} events",
-    Result.Err(e) => "err ${csvlog.errText(e)}",
+    Ok(evs) => "${evs.len()} events",
+    Err(e) => "err ${csvlog.errText(e)}",
   }
 }
 

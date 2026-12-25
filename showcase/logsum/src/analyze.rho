@@ -181,10 +181,10 @@ pub fn analyze(events: Array[model.Event]) -> Stats {
 
     // The durations and the per-minute histogram.
     match ev.dur {
-      Option.Some(ms) => {
+      Some(ms) => {
         durs.push(ms);
       },
-      Option.None => {},
+      None => {},
     }
     let bucket = ev.secs - floorMod(ev.secs, 60);
     minutes.set(bucket, minutes.get(bucket).unwrapOr(0) + 1);
@@ -199,14 +199,14 @@ pub fn analyze(events: Array[model.Event]) -> Stats {
     // The code table: only ERROR and FATAL messages are scanned.
     if levelRank(ev.level) >= levelRank(model.Level.Error) {
       match codeRe {
-        Option.Some(re) => {
+        Some(re) => {
           for m in re.findAll(ev.msg) {
-            if let Option.Some(code) = m.group(0) {
+            if let Some(code) = m.group(0) {
               codes.set(code, codes.get(code).unwrapOr(0) + 1);
             }
           }
         },
-        Option.None => {},
+        None => {},
       }
     }
   }
@@ -272,8 +272,8 @@ fn levelRank(l: model.Level) -> i32 {
 /// refusal from becoming a trap.
 fn compileOrNone(pat: string) -> Option[regex.Regex] {
   match regex.compile(pat) {
-    Result.Ok(re) => Option.Some(re),
-    Result.Err(_) => Option.None,
+    Ok(re) => Some(re),
+    Err(_) => None,
   }
 }
 
@@ -281,8 +281,8 @@ fn compileOrNone(pat: string) -> Option[regex.Regex] {
 /// compiled regex the message rides through unchanged.
 fn normalize(digs: Option[regex.Regex], msg: string) -> string {
   match digs {
-    Option.Some(re) => re.replaceAll(msg, "#").unwrapOr(msg),
-    Option.None => msg,
+    Some(re) => re.replaceAll(msg, "#").unwrapOr(msg),
+    None => msg,
   }
 }
 

@@ -10,8 +10,8 @@ fn main() {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },

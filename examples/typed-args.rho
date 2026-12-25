@@ -66,15 +66,15 @@ fn main() {
   // E = Shape.
   let shape = Result.Ok[string, Shape]("cache");
   let note = match shape {
-    Result.Ok(tag) => tag,
-    Result.Err(s) => label(s),
+    Ok(tag) => tag,
+    Err(s) => label(s),
   };
   let mut depth = 0;
   match cache.get("depth") {
-    Option.Some(n) => {
+    Some(n) => {
       depth = n;
     },
-    Option.None => {
+    None => {
       depth = -1;
     },
   }

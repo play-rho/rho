@@ -18,11 +18,11 @@ fn main() -> i32 {
   let texts = scenes.galleryTexts();
   for k, name in names {
     match artFor(texts[k]) {
-      Result.Err(msg) => {
+      Err(msg) => {
         println("REFUSED ${name}: ${msg}");
         return 1;
       },
-      Result.Ok(png) => {
+      Ok(png) => {
         println("@@${name} ${png.w}x${png.h}");
         println(base64.encode(png.bytes));
       },
@@ -46,5 +46,5 @@ fn artFor(text: string) -> Result[Art, string] {
   let img = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
     "render refused: ${paint.errMsg(e)} @${paint.errPos(e)}"
   })?;
-  Result.Ok(Art { w: sc.w, h: sc.h, bytes: image.encodePng(img) })
+  Ok(Art { w: sc.w, h: sc.h, bytes: image.encodePng(img) })
 }

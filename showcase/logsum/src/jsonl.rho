@@ -43,7 +43,7 @@ pub fn lineErrMsg(e: LineErr) -> string {
 /// The one refusal shape of this reader, spelled once so every member law
 /// below reads as `return bad(no, "...")`.
 fn bad(no: i32, m: string) -> Result[model.Event, LineErr] {
-  Result.Err(LineErr { line: no, msg: m })
+  Err(LineErr { line: no, msg: m })
 }
 
 /// Parse the whole array of lines; the first refusal answers `Err`.
@@ -51,22 +51,22 @@ pub fn parseJsonl(lines: Array[string]) -> Result[Array[model.Event], LineErr] {
   let mut events: Array[model.Event] = Array.new();
   for i in 0..lines.len() {
     match eventOf(lines[i], i + 1) {
-      Result.Ok(ev) => {
+      Ok(ev) => {
         events.push(ev);
       },
-      Result.Err(e) => return Result.Err(e),
+      Err(e) => return Err(e),
     }
   }
-  Result.Ok(events)
+  Ok(events)
 }
 
 /// One line to one event; `no` is the line's 1-based number.
 fn eventOf(line: string, no: i32) -> Result[model.Event, LineErr] {
   match json.parse(line.intoBytes()) {
-    Result.Err(e) => {
-      Result.Err(LineErr { line: no, msg: "not one JSON object: ${e.msg} at byte ${e.pos}" })
+    Err(e) => {
+      Err(LineErr { line: no, msg: "not one JSON object: ${e.msg} at byte ${e.pos}" })
     },
-    Result.Ok(v) => fields(v, no),
+    Ok(v) => fields(v, no),
   }
 }
 
@@ -77,11 +77,11 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   let tsv = v.get("ts");
   let ts: (i64, i32) = match tsv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => match string.fromBytes(b) {
-      Option.Some(s) => match model.tsParse(s) {
-        Result.Ok(t) => t,
-        Result.Err(e) => return bad(no, "bad ts '${e.text}': ${e.msg}"),
+      Some(s) => match model.tsParse(s) {
+        Ok(t) => t,
+        Err(e) => return bad(no, "bad ts '${e.text}': ${e.msg}"),
       },
-      Option.None => return bad(no, "ts must be a string or an integer"),
+      None => return bad(no, "ts must be a string or an integer"),
     },
     json.Json.Int(secs) => (secs, 0),
     _ => return bad(no, "missing or mistyped member 'ts'"),
@@ -91,33 +91,33 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   let lv = v.get("level");
   let lvlText: Option[string] = match lv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => string.fromBytes(b),
-    _ => Option.None,
+    _ => None,
   };
   let level = match lvlText {
-    Option.Some(s) => match model.levelParse(s) {
-      Result.Ok(l) => l,
-      Result.Err(raw) => return bad(no, "unknown level '${raw}'"),
+    Some(s) => match model.levelParse(s) {
+      Ok(l) => l,
+      Err(raw) => return bad(no, "unknown level '${raw}'"),
     },
-    Option.None => return bad(no, "missing or mistyped member 'level'"),
+    None => return bad(no, "missing or mistyped member 'level'"),
   };
 
   // msg: required.
   let mv = v.get("msg");
   let msg: Option[string] = match mv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => string.fromBytes(b),
-    _ => Option.None,
+    _ => None,
   };
   let msg = match msg {
-    Option.Some(s) => s,
-    Option.None => return bad(no, "missing or mistyped member 'msg'"),
+    Some(s) => s,
+    None => return bad(no, "missing or mistyped member 'msg'"),
   };
 
   // service: optional; "-" when the input named none.
   let sv = v.get("service");
   let svc = match sv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => match string.fromBytes(b) {
-      Option.Some(s) => s,
-      Option.None => return bad(no, "service must be a string"),
+      Some(s) => s,
+      None => return bad(no, "service must be a string"),
     },
     json.Json.Null => "-",
     _ => return bad(no, "service must be a string"),
@@ -127,17 +127,17 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // duration that arrives as 12.5 is a producer bug, not a rounding
   // opportunity).
   let dv = v.get("dur_ms");
-  let mut dur: Option[i64] = Option.None;
+  let mut dur: Option[i64] = None;
   match dv.unwrapOr(json.Json.Null) {
     json.Json.Null => {},
     json.Json.Int(ms) => {
       if ms < 0 {
         return bad(no, "dur_ms must be a non-negative integer");
       }
-      dur = Option.Some(ms);
+      dur = Some(ms);
     },
     _ => return bad(no, "dur_ms must be a non-negative integer"),
   }
 
-  Result.Ok(model.Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msg, dur: dur })
+  Ok(model.Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msg, dur: dur })
 }

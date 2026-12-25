@@ -868,17 +868,17 @@ fn main() -> i32 {
   // video: a mono stream's u plane answers None (the bare-None path),
   // the luma plane answers Some with the 90s the stream carries.
   match video.read(monoStream()) {
-    Result.Ok(v) => {
+    Ok(v) => {
       match v.uPlane(0) {
         Some(p) => println("u len=\${p.len()}"),
         None => println("u none"),
       }
       match v.yPlane(0) {
-        Result.Ok(y) => println("y mean=\${video.meanLuma(y)}"),
-        Result.Err(e) => println("y err \${e.msg}"),
+        Ok(y) => println("y mean=\${video.meanLuma(y)}"),
+        Err(e) => println("y err \${e.msg}"),
       }
     },
-    Result.Err(e) => println("read err \${e.msg}@\${e.pos}"),
+    Err(e) => println("read err \${e.msg}@\${e.pos}"),
   }
   // text: Option[i32] matched bare in this unit, while video's
   // Option[Array[byte]] instantiation lives next door.

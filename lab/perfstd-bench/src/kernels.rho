@@ -32,10 +32,10 @@ pub fn protocolSession(base: i64, pending: i32, conversations: i32) -> i64 {
     while k >= 0 {
       if k % 2 == 0 {
         match t.settle(now * 4096 + k, Bytes.new()) {
-          Result.Ok(_) => {
+          Ok(_) => {
             sum += 1;
           },
-          Result.Err(_) => {
+          Err(_) => {
             sum += 1000000;
           },
         }
@@ -106,7 +106,7 @@ pub fn xmlScan(doc: string, passes: i32) -> i64 {
     let mut going = true;
     while going {
       match t.next() {
-        Option.Some(xml.Tok.Open(_, name, a, sc)) => {
+        Some(xml.Tok.Open(_, name, a, sc)) => {
           open += 1;
           attrs += a.len();
           chars += name.len();
@@ -114,34 +114,34 @@ pub fn xmlScan(doc: string, passes: i32) -> i64 {
             selfClosed += 1;
           }
         },
-        Option.Some(xml.Tok.Close(_, name)) => {
+        Some(xml.Tok.Close(_, name)) => {
           close += 1;
           chars += name.len();
         },
-        Option.Some(xml.Tok.Text(_, s)) => {
+        Some(xml.Tok.Text(_, s)) => {
           text += 1;
           chars += s.len();
         },
-        Option.Some(xml.Tok.Comment(_, s)) => {
+        Some(xml.Tok.Comment(_, s)) => {
           comment += 1;
           chars += s.len();
         },
-        Option.Some(xml.Tok.CData(_, s)) => {
+        Some(xml.Tok.CData(_, s)) => {
           cdata += 1;
           chars += s.len();
         },
-        Option.Some(xml.Tok.Doctype(_, s)) => {
+        Some(xml.Tok.Doctype(_, s)) => {
           doctype += 1;
           chars += s.len();
         },
-        Option.Some(xml.Tok.Pi(_, target, s)) => {
+        Some(xml.Tok.Pi(_, target, s)) => {
           pi += 1;
           chars += target.len() + s.len();
         },
-        Option.Some(xml.Tok.Eof) => {
+        Some(xml.Tok.Eof) => {
           going = false;
         },
-        Option.None => {
+        None => {
           going = false;
         },
       }

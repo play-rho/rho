@@ -35,7 +35,7 @@ pub struct Utf8Feed {
 
 /// One push's outcome: the feed to keep using, the code points COMPLETED
 /// during this push in feed order (empty when the push hit an error — the
-/// Result.Err law: the error is the whole story), and the stream error when
+/// Err law: the error is the whole story), and the stream error when
 /// one occurred.
 pub struct Utf8Fed {
   feed: Utf8Feed,

@@ -56,8 +56,8 @@ fn main() {
   // The one failure surface: garbage refuses positioned, never parses
   // to something.
   match decimal.fromString("12.3.4").1 {
-    Option.Some(e) => println("\"12.3.4\" refused: ${e.msg} at ${e.pos}"),
-    Option.None => println("garbage parsed?!"),
+    Some(e) => println("\"12.3.4\" refused: ${e.msg} at ${e.pos}"),
+    None => println("garbage parsed?!"),
   }
 
   println("final charge: ${(total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway).toDecimalString()}");

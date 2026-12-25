@@ -16,11 +16,11 @@ fn main() -> i32 {
   let texts = scenes.galleryTexts();
   for k, name in names {
     match lineFor(name, texts[k]) {
-      Result.Err(msg) => {
+      Err(msg) => {
         println("${msg}");
         return 1;
       },
-      Result.Ok(line) => {
+      Ok(line) => {
         println("${line}");
       },
     }
@@ -38,5 +38,5 @@ fn lineFor(name: string, text: string) -> Result[string, string] {
   })?;
   let png = image.encodePng(img);
   let doc = svgout.svgDoc(sc, 0.25);
-  Result.Ok("${name} png=${png.len()} crc=${hash.u32Hex(hash.crc32Bytes(png))} xxh=${hash.u64Hex(hash.xxh64(png))} svg=${doc.chars().len()} scrc=${hash.u32Hex(hash.crc32(doc))}")
+  Ok("${name} png=${png.len()} crc=${hash.u32Hex(hash.crc32Bytes(png))} xxh=${hash.u64Hex(hash.xxh64(png))} svg=${doc.chars().len()} scrc=${hash.u32Hex(hash.crc32(doc))}")
 }

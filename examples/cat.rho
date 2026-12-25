@@ -12,15 +12,15 @@ import "std/stream";
 
 fn main() {
   let mut f = match fs.openRead("input.txt") {
-    Result.Ok(f) => f,
-    Result.Err(e) => {
+    Ok(f) => f,
+    Err(e) => {
       eprintln("cat: ${io.errMsg(e)}");
       return;
     },
   };
   let n = match io.copy(stream.stdout(), f, -1) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       eprintln("cat: ${io.errMsg(e)}");
       f.close();
       return;
