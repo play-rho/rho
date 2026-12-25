@@ -91,7 +91,7 @@ fn sineToneEx36() -> (i32, string) {
         }
         k += 1;
       }
-      out += "\ndecoded: ${wav.frameCount(d)} frames, ${d.bits}-bit mono";
+      out += "\ndecoded: ${d.frameCount()} frames, ${d.bits}-bit mono";
       out += "\npeak amplitude: ${peak} of 32768";
       (peak, out)
     },
@@ -120,7 +120,7 @@ fn spectrumEx41() -> (i32, string) {
   let mut out = "wrote ${data.len()} bytes for ${n} frames";
   match wav.read(data) {
     Result.Ok(d) => {
-      out += "\ndecoded ${wav.frameCount(d)} frames, fft size ${n}";
+      out += "\ndecoded ${d.frameCount()} frames, fft size ${n}";
       let w = dsp.hann(n);
       let mut re: Array[f64] = Array.new();
       let mut im: Array[f64] = Array.new();
@@ -176,7 +176,7 @@ fn audioChainEx44() -> (i32, string) {
     Result.Err(e) => return (-1, "sine failed: ${sayEx44(e)}"),
   };
   let mut out = "";
-  match audio.peak(tone) {
+  match tone.peak() {
     Result.Ok(v) => {
       out += "tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}";
     },
@@ -184,25 +184,25 @@ fn audioChainEx44() -> (i32, string) {
       out += "peak failed: ${sayEx44(e)}";
     },
   }
-  let faded = match audio.fadeIn(tone, 0.05) {
+  let faded = match tone.fadeIn(0.05) {
     Result.Ok(f) => f,
     Result.Err(e) => return (-1, "fade failed: ${sayEx44(e)}"),
   };
   out += "\nfade-in: frame 0 is ${faded.samples[0]}, frame 400 rides the tone: ${faded.samples[400] == tone.samples[400]}";
-  let echoed = match audio.echo(faded, 0.1, 0.4) {
+  let echoed = match faded.echo(0.1, 0.4) {
     Result.Ok(e2) => e2,
     Result.Err(e) => return (-1, "echo failed: ${sayEx44(e)}"),
   };
   out += "\necho: ${echoed.samples.len()} frames (2000 + four taps of 800)";
-  let normalized = match audio.normalize(echoed) {
+  let normalized = match echoed.normalize() {
     Result.Ok(n) => n,
     Result.Err(e) => return (-1, "normalize failed: ${sayEx44(e)}"),
   };
-  let rms = match audio.rms(normalized) {
+  let rms = match normalized.rms() {
     Result.Ok(r) => r,
     Result.Err(e) => return (-1, "rms failed: ${sayEx44(e)}"),
   };
-  let level = match audio.dbfs(normalized) {
+  let level = match normalized.dbfs() {
     Result.Ok(l) => l,
     Result.Err(e) => return (-1, "dbfs failed: ${sayEx44(e)}"),
   };
@@ -215,7 +215,7 @@ fn audioChainEx44() -> (i32, string) {
 // The example's exact printed lines and main's answer, built the same way.
 fn midiScaleEx96() -> (i32, string) {
   let mut out = "";
-  let on = midi.encode(midi.Msg.NoteOn(0, 60, 90)).unwrapOr(Bytes.new());
+  let on = midi.Msg.NoteOn(0, 60, 90).encode().unwrapOr(Bytes.new());
   out += "note on spells ${hex.encode(on, false)}";
   match midi.decode(on) {
     Result.Err(e) => return (0 - 1, "decode: ${midi.errMsg(e)}"),
@@ -226,13 +226,13 @@ fn midiScaleEx96() -> (i32, string) {
       _ => return (0 - 1, "decoded to another shape?!"),
     },
   }
-  match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
+  match midi.Msg.NoteOn(0, 60, 200).encode() {
     Result.Ok(_) => return (0 - 1, "velocity 200 encoded?!"),
     Result.Err(e) => {
       out += "\nvelocity 200 refused: ${midi.errMsg(e)}";
     },
   }
-  let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
+  let bend = midi.Msg.PitchBend(0, 8192).encode().unwrapOr(Bytes.new());
   out += "\ncenter bend spells ${hex.encode(bend, false)}";
   let mut t = midi.track();
   let _ = t.push(0, midi.metaTrackName("scale"));
@@ -242,13 +242,13 @@ fn midiScaleEx96() -> (i32, string) {
   let _ = t.push(0, midi.metaEndOfTrack());
   let mut f = midi.newFile(0, 480);
   f.addTrack(t);
-  let bytes = midi.write(f).unwrapOr(Bytes.new());
+  let bytes = f.write().unwrapOr(Bytes.new());
   out += "\nfile is ${bytes.len()} bytes, header ${hex.encode(io.slice(bytes, 0, 14), false)}";
   match midi.read(bytes) {
     Result.Err(e) => return (0 - 1, "read: ${midi.errMsg(e)}"),
     Result.Ok(back) => {
       out += "\nreads back format ${back.format()} division ${back.division()} tracks ${back.trackCount()} events ${back.tracks()[0].len()}";
-      out += "\nwrite(read(file)) is the file: ${midi.write(back).unwrapOr(Bytes.new()) == bytes}";
+      out += "\nwrite(read(file)) is the file: ${back.write().unwrapOr(Bytes.new()) == bytes}";
     },
   }
   (bytes.len(), out)

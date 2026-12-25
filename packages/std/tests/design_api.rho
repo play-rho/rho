@@ -159,7 +159,7 @@ fn transformLines() -> Result[i32, string] {
       return Result.Err("the identity draw refused");
     },
     Result.Ok(n) => {
-      println("T.id ${n} ${image.rgbaPixelsEqual(dst, src)}");
+      println("T.id ${n} ${dst.pixelsEqual( src)}");
     },
   }
   // The quarter-turn about the center: every destination center lands
@@ -629,9 +629,9 @@ fn shaderLines() -> Result[i32, string] {
   // The masked paint: two coverage bytes, 255 and 128 — the full one
   // writes the color exactly, the half one composes, the count is the
   // written pixels.
-  let mask = image.maskClear(2, 1);
-  image.maskSet(mask, 0, 0, 255);
-  image.maskSet(mask, 1, 0, 128);
+  let mut mask = image.maskClear(2, 1);
+  mask.set(0, 0, 255);
+  mask.set(1, 0, 128);
   let surf2 = image.rgbaNew(3, 1);
   let painted = design.maskOntoShader(surf2, mask, 1, 0, design.solidShader(col(200, 10, 10, 255)));
   // pixel (1, 0): ea 255 -> exact bytes; pixel (2, 0): ea 128 ->

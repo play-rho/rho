@@ -11,34 +11,71 @@ import "std/simd";
 
 // ------------------------------------------------------------ product --
 
-/// The matrix product, m x n times n x p into a fresh m x p matrix,
-/// accumulated in f32 over the i-k-j loop order (each output row is filled
-/// while its a-row weight stays in hand). Mismatched inner dimensions are
-/// a `ShapeMismatch`; a naive reference summing k in ascending order
-/// reproduces every element bit for bit.
-///
-/// The k loop walks FOUR output columns at a time through std/simd: lane t
-/// of the register accumulator holds cell (i, j + t) and takes exactly the
-/// scalar walk's products in exactly the scalar k-ascending order (one f32
-/// multiply and one f32 add per k), so the vector form is bit-identical to
-/// the plain loop — the width comes from the four independent outputs, not
-/// from any reassociation. The last n % 4 columns of each row stay scalar.
-/// The Unchecked window spellings carry the walk: the stride-4 loop keeps
-/// its width checks through the range analysis, and they are provably dead
-/// here (j + 4 <= n keeps every B window inside b.data, every accumulator
-/// window inside out.data), so the escape hatch earns its keep.
-///
-/// # Example
-///
-/// Prints `17 39`, then `inner dimensions do not match`.
-///
-/// The body is one call into the private `matmulImpl` pair (the capability
-/// law): the build's features list picks the arm — the std/simd
-/// window walk beside this function's own scalar walk for every column —
-/// and the two answer the same bits (tools/capabilities.test.mjs runs the
-/// unit's api drivers under both builds).
-pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
-  matmulImpl(a, b)
+// The product surface (the census): both matmuls and the transpose are Matrix methods.
+impl Matrix {
+  /// The matrix product, m x n times n x p into self fresh m x p matrix,
+  /// accumulated in f32 over the i-k-j loop order (each output row is filled
+  /// while its self-row weight stays in hand). Mismatched inner dimensions are
+  /// self `ShapeMismatch`; self naive reference summing k in ascending order
+  /// reproduces every element bit for bit.
+  ///
+  /// The k loop walks FOUR output columns at self time through std/simd: lane t
+  /// of the register accumulator holds cell (i, j + t) and takes exactly the
+  /// scalar walk's products in exactly the scalar k-ascending order (one f32
+  /// multiply and one f32 add per k), so the vector form is bit-identical to
+  /// the plain loop — the width comes from the four independent outputs, not
+  /// from any reassociation. The last n % 4 columns of each row stay scalar.
+  /// The Unchecked window spellings carry the walk: the stride-4 loop keeps
+  /// its width checks through the range analysis, and they are provably dead
+  /// here (j + 4 <= n keeps every B window inside b.data, every accumulator
+  /// window inside out.data), so the escape hatch earns its keep.
+  ///
+  /// # Example
+  ///
+  /// Prints `17 39`, then `inner dimensions do not match`.
+  ///
+  /// The body is one call into the private `matmulImpl` pair (the capability
+  /// law): the build's features list picks the arm — the std/simd
+  /// window walk beside this function's own scalar walk for every column —
+  /// and the two answer the same bits (tools/capabilities.test.mjs runs the
+  /// unit's api drivers under both builds).
+  pub fn matmul(self, b: Matrix) -> Result[Matrix, NnErr] {
+    matmulImpl(self, b)
+  }
+
+  /// The same product under 32-wide blocking of the i/k/j loops. The
+  /// accumulation order per output element is unchanged (k runs ascending
+  /// inside ascending blocks), so the answer is bit-identical to matmul's;
+  /// the blocking only walks the operands in cache-sized tiles.
+  ///
+  /// The tile's innermost loop moves four output columns per step: the cell's
+  /// running value is loaded, one f32 multiply and one f32 add land the
+  /// product, the four cells are stored back — per lane exactly the scalar
+  /// `+=` on the same cell in the same k order, so the tiles stay
+  /// bit-identical to the plain product. The last jEnd - jj % 4 columns of self
+  /// tile stay scalar. The body is one call into the private
+  /// `matmulBlockedImpl` pair — the build's features list picks the arm, and
+  /// the baseline is the same tile walk scalar all the way.
+  pub fn matmulBlocked(self, b: Matrix) -> Result[Matrix, NnErr] {
+    matmulBlockedImpl(self, b)
+  }
+
+  /// The transpose: element (r, c) of `self` lands at (c, r) of a fresh
+  /// matrix. Cannot fail.
+  pub fn transpose(self) -> Matrix {
+    let mut out = built(self.cols, self.rows);
+    let mut r = 0;
+    while r < self.rows {
+      let base = r * self.cols;
+      let mut c = 0;
+      while c < self.cols {
+        out.data[c * self.rows + r] = self.data[base + c];
+        c += 1;
+      }
+      r += 1;
+    }
+    out
+  }
 }
 
 // The accelerated/baseline pair behind `matmul` (the capability pair law):
@@ -113,23 +150,6 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     i += 1;
   }
   Result.Ok(out)
-}
-
-/// The same product under 32-wide blocking of the i/k/j loops. The
-/// accumulation order per output element is unchanged (k runs ascending
-/// inside ascending blocks), so the answer is bit-identical to matmul's;
-/// the blocking only walks the operands in cache-sized tiles.
-///
-/// The tile's innermost loop moves four output columns per step: the cell's
-/// running value is loaded, one f32 multiply and one f32 add land the
-/// product, the four cells are stored back — per lane exactly the scalar
-/// `+=` on the same cell in the same k order, so the tiles stay
-/// bit-identical to the plain product. The last jEnd - jj % 4 columns of a
-/// tile stay scalar. The body is one call into the private
-/// `matmulBlockedImpl` pair — the build's features list picks the arm, and
-/// the baseline is the same tile walk scalar all the way.
-pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
-  matmulBlockedImpl(a, b)
 }
 
 // The accelerated/baseline pair behind `matmulBlocked` (the capability pair law):
@@ -250,21 +270,4 @@ fn minI(a: i32, b: i32) -> i32 {
   } else {
     b
   }
-}
-
-/// The transpose: element (r, c) of `m` lands at (c, r) of a fresh
-/// matrix. Cannot fail.
-pub fn transpose(m: Matrix) -> Matrix {
-  let mut out = built(m.cols, m.rows);
-  let mut r = 0;
-  while r < m.rows {
-    let base = r * m.cols;
-    let mut c = 0;
-    while c < m.cols {
-      out.data[c * m.rows + r] = m.data[base + c];
-      c += 1;
-    }
-    r += 1;
-  }
-  out
 }

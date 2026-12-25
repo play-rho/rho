@@ -45,8 +45,14 @@
 /// fitting 16 bits, deltas at most 28 bits — the SMF varint's own bound)
 /// and refuses the rest; the tracks' events go out as their bodies
 /// spell, the header's track count from the tracks actually carried.
-/// The twin is exact: `write(read(f)) == f` for every well-formed file,
-/// and `read(write(s)) == s` for every `Smf` the builder makes.
+/// The twin is exact: writing back what `read` built reproduces the
+/// file byte for byte, and reading back what the builder wrote
+/// reproduces the `Smf`.
+///
+/// THE SURFACE CENSUS. The file's own spelling rides the type — `write`
+/// is an `impl Smf` method beside the reads. `read` stays free (it
+/// builds a file), and `newFile` and the `meta*` builders stay free —
+/// each constructs a file or a `Kind`, no receiver to ask yet.
 ///
 /// Deterministic behavior: every answer is a pure function of its
 /// bytes; no input traps — every refusal is midi's positioned `MidiErr`.
@@ -67,7 +73,7 @@
 ///   let _ = t.push(0, midi.metaEndOfTrack());
 ///   let mut f = midi.newFile(0, 480);
 ///   f.addTrack(t);
-///   let bytes = midi.write(f).unwrapOr(Bytes.new());
+///   let bytes = f.write().unwrapOr(Bytes.new());
 ///   println("file is ${bytes.len()} bytes");
 ///   println(hex.encode(bytes, false));
 ///   match midi.read(bytes) {
@@ -234,6 +240,68 @@ pub struct Smf {
   trks: Array[Track],
 }
 
+// The file's own spelling (the census): the bytes a file writes out ride the file. read stays free — it builds a file; newFile and the meta* builders stay free — they construct kinds and files.
+impl Smf {
+  /// The file's bytes, or the range refusal: a format past 2, a division
+  /// outside 16 bits, a track count past 16 bits. The tracks go out as
+  /// their events spell; a track whose last event is not an end-of-track
+  /// gains a delta-0 one — the shape every reader expects.
+  ///
+  /// # Params
+  ///
+  /// - s: the file to spell
+  ///
+  /// # Returns
+  ///
+  /// - the file's bytes, or the positioned refusal
+  pub fn write(self) -> Result[Bytes, MidiErr] {
+    if self.fmt < 0 || self.fmt > 2 {
+      return Result.Err(MidiErr.Range(0));
+    }
+    if self.division < 0 || self.division > 65535 {
+      return Result.Err(MidiErr.Range(4));
+    }
+    if self.trks.len() == 0 || self.trks.len() > 65535 {
+      return Result.Err(MidiErr.Range(6));
+    }
+    let mut out = Bytes.new(64);
+    out.push(0x4D);
+    out.push(0x54);
+    out.push(0x68);
+    out.push(0x64);
+    pushU32be(out, 6);
+    pushU16be(out, self.fmt);
+    pushU16be(out, self.trks.len());
+    pushU16be(out, self.division);
+    for t in self.trks {
+      let mut body = Bytes.new();
+      let mut endsEot = false;
+      let evs = t.evs;
+      for ev in evs {
+        if ev.delta < 0 || ev.delta > VARLEN_MAX {
+          return Result.Err(MidiErr.Range(8));
+        }
+        bytesio.extendFrom(body, varlenBytes(ev.delta));
+        bytesio.extendFrom(body, ev.body);
+        endsEot = isEndOfTrack(ev.kind);
+      }
+      if !endsEot {
+        body.push(0x00);
+        body.push(0xFF);
+        body.push(0x2F);
+        body.push(0x00);
+      }
+      out.push(0x4D);
+      out.push(0x54);
+      out.push(0x72);
+      out.push(0x6B);
+      pushU32be(out, body.len());
+      bytesio.extendFrom(out, body);
+    }
+    Result.Ok(out)
+  }
+}
+
 /// A fresh file of `format` (0, 1 or 2) at `division` — the raw 16-bit
 /// time-division word (ticks per quarter when its high bit is clear) —
 /// and no tracks; `addTrack` fills it.
@@ -398,65 +466,6 @@ pub fn meta(kind: i32, data: Bytes) -> Kind {
 
 // ------------------------------------------------------- the writer --
 
-/// The file's bytes, or the range refusal: a format past 2, a division
-/// outside 16 bits, a track count past 16 bits. The tracks go out as
-/// their events spell; a track whose last event is not an end-of-track
-/// gains a delta-0 one — the shape every reader expects.
-///
-/// # Params
-///
-/// - s: the file to spell
-///
-/// # Returns
-///
-/// - the file's bytes, or the positioned refusal
-pub fn write(s: Smf) -> Result[Bytes, MidiErr] {
-  if s.fmt < 0 || s.fmt > 2 {
-    return Result.Err(MidiErr.Range(0));
-  }
-  if s.division < 0 || s.division > 65535 {
-    return Result.Err(MidiErr.Range(4));
-  }
-  if s.trks.len() == 0 || s.trks.len() > 65535 {
-    return Result.Err(MidiErr.Range(6));
-  }
-  let mut out = Bytes.new(64);
-  out.push(0x4D);
-  out.push(0x54);
-  out.push(0x68);
-  out.push(0x64);
-  pushU32be(out, 6);
-  pushU16be(out, s.fmt);
-  pushU16be(out, s.trks.len());
-  pushU16be(out, s.division);
-  for t in s.trks {
-    let mut body = Bytes.new();
-    let mut endsEot = false;
-    let evs = t.evs;
-    for ev in evs {
-      if ev.delta < 0 || ev.delta > VARLEN_MAX {
-        return Result.Err(MidiErr.Range(8));
-      }
-      bytesio.extendFrom(body, varlenBytes(ev.delta));
-      bytesio.extendFrom(body, ev.body);
-      endsEot = isEndOfTrack(ev.kind);
-    }
-    if !endsEot {
-      body.push(0x00);
-      body.push(0xFF);
-      body.push(0x2F);
-      body.push(0x00);
-    }
-    out.push(0x4D);
-    out.push(0x54);
-    out.push(0x72);
-    out.push(0x6B);
-    pushU32be(out, body.len());
-    bytesio.extendFrom(out, body);
-  }
-  Result.Ok(out)
-}
-
 // True for the end-of-track meta (type 0x2F, any data — the law is the
 // type byte; the data is empty by construction).
 fn isEndOfTrack(k: Kind) -> bool {
@@ -493,7 +502,7 @@ fn varlenBytes(v: i64) -> Bytes {
 // byte with bit 7, a meta type past 127).
 fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
   match kind {
-    Kind.Channel(m) => encode(m),
+    Kind.Channel(m) => m.encode(),
     Kind.SysExF0(p) => {
       let mut body = Bytes.new(p.len() + 6);
       body.push(0xF0);

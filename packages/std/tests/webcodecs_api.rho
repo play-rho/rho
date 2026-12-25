@@ -215,7 +215,7 @@ fn main() -> i32 {
   // pack; bgra needs what rgba needs, slack strides count every row but
   // the last, and the i420 planes ride the half-canvas-rounded-up chroma
   // geometry (odd 5x3).
-  println("bytes rgba ${webcodecs.layoutBytes(webcodecs.layoutRgba(64, 48, 64 * 4))} bgra ${webcodecs.layoutBytes(webcodecs.layoutBgra(64, 48, 64 * 4))} slack ${webcodecs.layoutBytes(webcodecs.layoutRgba(64, 48, 300))} odd420 ${webcodecs.layoutBytes(webcodecs.layoutI420(5, 3, 5, 3, 3))}");
+  println("bytes rgba ${webcodecs.layoutRgba(64, 48, 64 * 4).bytes()} bgra ${webcodecs.layoutBgra(64, 48, 64 * 4).bytes()} slack ${webcodecs.layoutRgba(64, 48, 300).bytes()} odd420 ${webcodecs.layoutI420(5, 3, 5, 3, 3).bytes()}");
   // THE NUMBERS. Every stated-law refusal carries the pair: a buffer one
   // byte under the layout, a stride under its row bytes, a packed format
   // carrying chroma strides, a copyTo view under the plane, a plane the
@@ -644,7 +644,7 @@ fn main() -> i32 {
   // 8x8), the site reads landing on the subsampled chroma, the bounds
   // answers 0 (never a trap), the row read packed — and a packed frame
   // refuses (the view is an i420 shape).
-  match webcodecs.yuvView(yf) {
+  match yf.yuvView() {
     Result.Err(_) => {
       println("yuv BAD");
       return 1;
@@ -653,7 +653,7 @@ fn main() -> i32 {
       println("yuv ${vw.width()}x${vw.height()} lens ${vw.yLen()}/${vw.chromaLen()} y6 ${vw.yAt(6, 0)} u ${vw.uAt(3, 1)} v ${vw.vAt(3, 1)} oob ${vw.yAt(8, 0)} ${vw.yAt(0, 8)} row ${vw.yRow(7).len()} rowb ${vw.yRow(7)[0]}");
     },
   }
-  match webcodecs.yuvView(pf) {
+  match pf.yuvView() {
     Result.Err(e) => println("yuvrgba ${webcodecs.errMsg(e)}"),
     Result.Ok(_) => {
       println("yuvrgba BAD");
@@ -685,7 +685,7 @@ fn main() -> i32 {
   runFrames.push(pf);
   runFrames.push(pf);
   runFrames.push(pf);
-  match webcodecs.pipelineRun(penc, runFrames, ident, 3i32) {
+  match penc.run(runFrames, ident, 3i32) {
     Result.Err(e) => {
       println("run refused: ${webcodecs.errMsg(e)}");
       return 1;
@@ -699,7 +699,7 @@ fn main() -> i32 {
     Result.Ok(e) => e,
   };
   let noFrames: Array[webcodecs.VideoFrame] = Array.new();
-  match webcodecs.pipelineRun(penc2, noFrames, ident, 3i32) {
+  match penc2.run(noFrames, ident, 3i32) {
     Result.Err(e) => println("runempty ${webcodecs.errMsg(e)}"),
     Result.Ok(_) => {
       println("runempty BAD");

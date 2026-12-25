@@ -869,11 +869,11 @@ fn main() -> i32 {
   // the luma plane answers Some with the 90s the stream carries.
   match video.read(monoStream()) {
     Result.Ok(v) => {
-      match video.uPlane(v, 0) {
+      match v.uPlane(0) {
         Some(p) => println("u len=\${p.len()}"),
         None => println("u none"),
       }
-      match video.yPlane(v, 0) {
+      match v.yPlane(0) {
         Result.Ok(y) => println("y mean=\${video.meanLuma(y)}"),
         Result.Err(e) => println("y err \${e.msg}"),
       }

@@ -402,14 +402,14 @@ function fontHostileDriver(b64) {
     "        },\n" +
     "        Result.Ok(face) => {\n" +
     '          println("face=ok");\n' +
-    "          match font.glyphPath(face, 66) {\n" +
+    "          match face.glyphPath(66) {\n" +
     "            Result.Err(e) => {\n" +
     '              println("glyphB=${font.errMsg(e)}");\n' +
     "            },\n" +
     "            Result.Ok(_) => {\n" +
     '              println("glyphB=ok");\n' +
     "            },\n          }\n" +
-    "          match font.glyphPath(face, 67) {\n" +
+    "          match face.glyphPath(67) {\n" +
     "            Result.Err(e) => {\n" +
     '              println("glyphC=${font.errMsg(e)}");\n' +
     "            },\n" +
@@ -631,19 +631,19 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     "          }\n" +
     "        },\n      }\n    },\n  }\n}\n\n" +
     "fn deepOk(face: font.Face) -> bool {\n" +
-    "  match font.glyphPath(face, 65) {\n" +
+    "  match face.glyphPath(65) {\n" +
     "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
     "    Result.Ok(_) => {},\n  }\n" +
-    "  match font.glyphPath(face, 66) {\n" +
+    "  match face.glyphPath(66) {\n" +
     "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
     "    Result.Ok(_) => {},\n  }\n" +
-    "  match font.glyphPath(face, 67) {\n" +
+    "  match face.glyphPath(67) {\n" +
     "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
     "    Result.Ok(p) => {\n" +
-    "      match font.pathPolyT(p, geom.matScale(0.1, -0.1), 0.25) {\n" +
+    "      match p.polyT(geom.matScale(0.1, -0.1), 0.25) {\n" +
     "        Result.Err(_) => {\n" +
     "          return false;\n        },\n" +
     "        Result.Ok(poly) => {\n" +
@@ -653,8 +653,8 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     "              return false;\n            },\n" +
     "            Result.Ok(_) => {},\n          }\n" +
     "        },\n      }\n    },\n  }\n" +
-    "  let _ = font.advance(face, 65);\n" +
-    "  let _ = font.kern(face, 65, 66);\n" +
+    "  let _ = face.advance(65);\n" +
+    "  let _ = face.kern(65, 66);\n" +
     "  true\n}\n";
   const out = await runDriver(src, join(root, "packages", "std", "tests", "font_fuzz_gen.rho"));
   const lines = out.split("\n").filter((l) => l !== "");

@@ -227,7 +227,7 @@ fn main() -> i32 {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg.aabbRayHit(ray, box3) {
+  match ray.aabbHit(box3) {
     Option.Some(t) => {
       if t != 4.0 { return 1; }
     },
@@ -237,7 +237,7 @@ fn main() -> i32 {
     origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg.aabbRayHit(side, box3) {
+  match side.aabbHit(box3) {
     Option.None => {},
     Option.Some(_) => { return 3; },
   }
@@ -245,20 +245,20 @@ fn main() -> i32 {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
     dir: linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
   };
-  match linalg.aabbRayHit(inside, box3) {
+  match inside.aabbHit(box3) {
     Option.Some(t) => {
       if t != 0.0 { return 4; }
     },
     Option.None => { return 5; },
   }
   let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
-  match linalg.sphereRayHit(ray, sph) {
+  match ray.sphereHit(sph) {
     Option.Some(t) => {
       if t != 3.0 { return 6; }
     },
     Option.None => { return 7; },
   }
-  match linalg.sphereRayHit(inside, sph) {
+  match inside.sphereHit(sph) {
     Option.Some(t) => {
       if t != 2.0 { return 8; }
     },
@@ -268,13 +268,13 @@ fn main() -> i32 {
     origin: linalg.Vec3[f64] { x: 0.0, y: 5.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg.sphereRayHit(miss, sph) {
+  match miss.sphereHit(sph) {
     Option.None => {},
     Option.Some(_) => { return 10; },
   }
-  if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
-  if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
-  let un = linalg.aabbUnion(box3, linalg.Aabb[f64] {
+  if sph.contains(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
+  if sph.contains(linalg.Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
+  let un = box3.union(linalg.Aabb[f64] {
     min: linalg.Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
     max: linalg.Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
   });

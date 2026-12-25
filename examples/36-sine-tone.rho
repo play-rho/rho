@@ -64,7 +64,7 @@ fn main() -> i32 {
         }
         k += 1;
       }
-      println("decoded: ${wav.frameCount(d)} frames, ${d.bits}-bit mono");
+      println("decoded: ${d.frameCount()} frames, ${d.bits}-bit mono");
       println("peak amplitude: ${peak} of 32768");
       peak
     },

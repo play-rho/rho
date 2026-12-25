@@ -68,18 +68,19 @@
 /// `blendChannel` is the one source-over channel step
 /// (`(s*ea + d*(255-ea) + 127) / 255`, exact identity at ea 0 on dst and
 /// ea 255 on src — an opaque paint writes bit for bit). `Mask` is a
-/// per-pixel 0..255 coverage surface (`maskClear`, `maskGet`, `maskSet`,
-/// the `maskOver` max-union, `maskFromAlpha`); graphics/geom's `fillRingsCov`
-/// fills it exactly from rings, and `maskOnto` turns it into the
-/// soft-alpha paint that is this unit's anti-alias primitive.
+/// per-pixel 0..255 coverage surface (`maskClear` builds one, `get`,
+/// `set` and the `over` max-union are its methods, `maskFromAlpha` lifts
+/// a surface); graphics/geom's `fillRingsCov`
+/// fills it exactly from rings, and the surface's `maskOnto` method turns
+/// it into the soft-alpha paint that is this unit's anti-alias primitive.
 ///
 /// THE RGBA SURFACE. `Rgba { w, h, pixels }` carries `w * h * 4` interleaved
 /// bytes — red, green, blue, alpha — the compositing form the blend ops
 /// take and return, while the canonical `Image` stays RGB8-opaque.
-/// `rgbaFromImage` lifts an image (alpha 255), `over` composes source-over,
-/// `plus` accumulates additively (saturated, no wrap), `erase` softens
-/// alphas, and `imageFromRgba` flattens onto opaque black — the ONE place
-/// alpha is lost, by law, on the fn. What is NOT here, on purpose: color
+/// `rgbaFromImage` lifts an image (alpha 255), the surface's `over`
+/// composes source-over, its `plus` accumulates additively (saturated, no
+/// wrap), its `erase` softens alphas, and its `toImage` flattens onto
+/// opaque black — the ONE place alpha is lost, by law, on the fn. What is NOT here, on purpose: color
 /// management (no profiles, no gamma), premultiplied-alpha arithmetic in
 /// floats, and exact non-premultiplied source-over (the channels resolve
 /// against the destination's own bytes while the alpha composes exactly

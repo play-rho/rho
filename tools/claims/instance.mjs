@@ -535,26 +535,26 @@ fn main() -> i32 {
     let b = mkArr(n, 987654321);
     let ma = asMat(a, n);
     let mb = asMat(b, n);
-    match nn.add(ma, mb) {
+    match ma.add(mb) {
       Result.Ok(m) => { dev += cellDev(m, a, b, 0); }
       Result.Err(_) => { dev += 1000; }
     }
-    match nn.sub(ma, mb) {
+    match ma.sub(mb) {
       Result.Ok(m) => { dev += cellDev(m, a, b, 1); }
       Result.Err(_) => { dev += 1000; }
     }
-    match nn.hadamard(ma, mb) {
+    match ma.hadamard(mb) {
       Result.Ok(m) => { dev += cellDev(m, a, b, 2); }
       Result.Err(_) => { dev += 1000; }
     }
-    dev += cellDev(nn.scale(ma, 0.7071067811865476), a, b, 3);
+    dev += cellDev(ma.scale(0.7071067811865476), a, b, 3);
     n += 1;
   }
   let big = mkArr(1001, 424242424);
   let b2 = mkArr(1001, 987654321);
   let m = asMat(big, 1001);
   let mb = asMat(b2, 1001);
-  match nn.add(m, mb) {
+  match m.add(mb) {
     Result.Ok(added) => {
       let mut i = 0;
       while i < 1001 {
@@ -621,7 +621,7 @@ fn sgdDev(n: i32) -> i32 {
   let lr: f32 = 0.01;
   let mu: f32 = 0.9;
   let mut dev = 0;
-  match nn.sgdStep(p, pg, lr) {
+  match p.sgdStep(pg, lr) {
     Result.Ok(out) => {
       let mut i = 0;
       while i < n {
@@ -631,7 +631,7 @@ fn sgdDev(n: i32) -> i32 {
     }
     Result.Err(_) => { dev += 1000; }
   }
-  match nn.sgdMomentumStep(p, pg, pv, lr, mu) {
+  match p.sgdMomentumStep(pg, pv, lr, mu) {
     Result.Ok(pair) => {
       let (nextP, nextV) = pair;
       let mut i = 0;
@@ -655,8 +655,8 @@ fn main() -> i32 {
   let a = mkArr(1001, 123456789);
   let g = mkArr(1001, 987654321);
   let v = mkArr(1001, 555555555);
-  let first = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
-  let second = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let first = asMat(a, 1001).sgdMomentumStep(asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let second = asMat(a, 1001).sgdMomentumStep(asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
   match first {
     Result.Ok(f) => {
       match second {
@@ -729,7 +729,7 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
   let weights = asMat(mkArr(inCols * outCols, seedBase + 1), inCols, outCols);
   let gradOut = asMat(mkArr(inRows * outCols, seedBase + 2), inRows, outCols);
   let mut dev = 0;
-  match nn.denseBackward(input, weights, gradOut) {
+  match input.denseBackward(weights, gradOut) {
     Result.Ok(triple) => {
       let (dW, db, dX) = triple;
       if dW.rows != inCols || dW.cols != outCols { dev += 1000; }

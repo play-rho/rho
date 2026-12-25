@@ -48,10 +48,10 @@ fn exAudioMix() -> string {
   let sb: Array[f32] = [0.7];
   let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
   let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
-  match audio.mix(a, b) {
+  match a.mix(b) {
     Result.Ok(m) => {
       out += "${m.samples[0]}\n";
-      match audio.applyGain(m, 0.5) {
+      match m.applyGain(0.5) {
         Result.Ok(g) => {
           out += "${g.samples[0]}\n";
         },
@@ -71,7 +71,7 @@ fn exAudioRms() -> string {
   let mut out = "";
   match audio.sine(440.0, 0.125, 8000) {
     Result.Ok(tone) => {
-      match audio.rms(tone) {
+      match tone.rms() {
         Result.Ok(v) => {
           out += "${v}\n";
         },
@@ -89,12 +89,12 @@ fn exAudioRms() -> string {
 
 fn exDesignBlend() -> string {
   let mut out = "";
-  let mut src = color.withAlpha(color.Color { r: 200, g: 10, b: 10 }, 128);
-  let dst = color.withAlpha(color.Color { r: 10, g: 50, b: 60 }, 255);
+  let mut src = color.Color { r: 200, g: 10, b: 10 }.withAlpha(128);
+  let dst = color.Color { r: 10, g: 50, b: 60 }.withAlpha(255);
   let normal = design.blendPx(design.BlendMode.Normal, src, dst);
   out += "${normal.r},${normal.g},${normal.b},${normal.a}\n";
-  let a = color.withAlpha(color.Color { r: 100, g: 0, b: 0 }, 255);
-  let b = color.withAlpha(color.Color { r: 200, g: 200, b: 0 }, 255);
+  let a = color.Color { r: 100, g: 0, b: 0 }.withAlpha(255);
+  let b = color.Color { r: 200, g: 200, b: 0 }.withAlpha(255);
   let diff = design.blendPx(design.BlendMode.Difference, a, b);
   out += "${diff.r},${diff.g},${diff.b},${diff.a}\n";
   out
@@ -130,7 +130,7 @@ fn exDesignDrawImage() -> string {
   let dst = image.rgbaNew(3, 2);
   match design.drawImage(dst, src, geom.matIdentity()) {
     Result.Ok(n) => {
-      let copied = n == 6 && image.rgbaPixelsEqual(dst, src);
+      let copied = n == 6 && dst.pixelsEqual(src);
       out += "${copied}\n";
     },
     Result.Err(e) => {
@@ -380,12 +380,12 @@ fn exVideoY4m() -> string {
   let f0 = video.Y4mFrame { y: y0, u: zero, v: zero };
   let f1 = video.Y4mFrame { y: y1, u: zero, v: zero };
   let frames: Array[video.Y4mFrame] = [f0, f1];
-  match video.write(spec, frames) {
+  match spec.write(frames) {
     Result.Ok(data) => {
       match video.read(data) {
         Result.Ok(v) => {
-          out += "${video.frameCount(v)}\n";
-          match video.yPlane(v, 1) {
+          out += "${v.frameCount()}\n";
+          match v.yPlane(1) {
             Result.Ok(p) => {
               out += "${video.meanLuma(p)}\n";
             },
@@ -393,7 +393,7 @@ fn exVideoY4m() -> string {
               out += "${e.msg}\n";
             },
           }
-          out += "${video.motionScore(v)}\n";
+          out += "${v.motionScore()}\n";
         },
         Result.Err(e) => {
           return "read err: ${e.msg}\n";
@@ -554,8 +554,8 @@ fn exWebcodecsCanvas() -> string {
 
 fn main() -> i32 {
   let mut s = test.suite();
-  check(s, "audio.mix", "1.0\n0.5\n", exAudioMix());
-  check(s, "audio.rms", "0.70710677\n", exAudioRms());
+  check(s, "audio.Clip.mix", "1.0\n0.5\n", exAudioMix());
+  check(s, "audio.Clip.rms", "0.70710677\n", exAudioRms());
   check(s, "design.blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
   check(s, "design.composite", "0,255,0,255\n", exDesignComposite());
   check(s, "design.drawImage", "true\n", exDesignDrawImage());
@@ -575,7 +575,7 @@ fn main() -> i32 {
   check(s, "image.rgbFromYuv", "254,0,0\n128,128,128\n", exImageYuvInv());
   check(s, "image.resizeBicubic", "id=true at=200\n", exImageBicubic());
   check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
-  check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
+  check(s, "video.Y4mSpec.write/read", "2\n255.0\n255.0\n", exVideoY4m());
   check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
   check(s, "webcodecs.frame", "frame 64x48 fmt rgba copied 12288 first 0\n", exWebcodecsFrame());
   check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode());

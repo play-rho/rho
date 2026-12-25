@@ -569,13 +569,13 @@ pub fn drawTextGlyphs(
     // advances by advance + pair kern below), so it is rebuilt per glyph —
     // a matrix built before the loop would draw every glyph at x.
     let toPage = geom.matCompose(geom.matTranslate(pen, y), geom.matScale(scale, scale));
-    match font.glyphPath(face, cp) {
+    match face.glyphPath(cp) {
       Result.Err(e) => {
         return Result.Err(PdfErr.BadFont("U+${cp}: ${font.errMsg(e)}", cp));
       },
       Result.Ok(path) => {
         if path.ringEnds.len() > 0 {
-          match font.pathPolyT(path, toPage, tol) {
+          match path.polyT(toPage, tol) {
             Result.Err(ge) => {
               return Result.Err(
                 PdfErr.BadFont("U+${cp}: the outline does not flatten: ${geom.errMsg(ge)}", cp),
@@ -609,9 +609,9 @@ pub fn drawTextGlyphs(
             },
           }
         }
-        let mut step = font.advance(face, cp);
+        let mut step = face.advance(cp);
         if i + 1 < cs.len() {
-          step += font.kern(face, cp, cs[i + 1] as i32);
+          step += face.kern(cp, cs[i + 1] as i32);
         }
         pen += step * scale;
       },

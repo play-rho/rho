@@ -268,8 +268,7 @@ fn main() -> i32 {
     tone.push(1.0);
     i += 1;
   }
-  let clipShaped = audio.applyAdsr(
-    audio.Clip { samples: tone, rate: 1000, channels: 1 },
+  let clipShaped = audio.Clip { samples: tone, rate: 1000, channels: 1 }.applyAdsr(
     0.002,
     0.001,
     0.5,

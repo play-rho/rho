@@ -75,7 +75,7 @@ fn main() -> i32 {
   // clip cube passes all six planes; the four escapes each fail the
   // plane the law names.
   let p = linalg.mat4Perspective(1.0, 1.0, 0.5, 10.0);
-  let f = linalg.frustumFrom(p);
+  let f = p.toFrustum();
   // The extraction's shape: the side planes carry through the origin
   // (their offsets zero), left and right lean opposite ways.
   s.isTrue("frustum left leans in", f.left.n.x > 0.0);
@@ -110,7 +110,7 @@ fn main() -> i32 {
   let mut allIn = true;
   let mut i = 0;
   while i < spheres.len() {
-    if !linalg.sphereInFrustum(f, spheres[i]) {
+    if !f.containsSphere(spheres[i]) {
       allIn = false;
     }
     i += 1;
@@ -131,7 +131,7 @@ fn main() -> i32 {
   );
   let mut allOut = true;
   for i in 0..outs.len() {
-    if linalg.sphereInFrustum(f, outs[i]) {
+    if f.containsSphere(outs[i]) {
       allOut = false;
     }
   }
@@ -143,7 +143,7 @@ fn main() -> i32 {
     center: linalg.Vec3[f64] { x: 0.0, y: 10.0, z: 0.0 - 1.0 },
     radius: 20.0,
   };
-  s.isTrue("frustum sphere test is conservative", linalg.sphereInFrustum(f, straddle));
+  s.isTrue("frustum sphere test is conservative", f.containsSphere(straddle));
   // The box test's positive vertex: the unit box at the view axis
   // survives, the box parked outside the left plane culls, and the
   // box TOUCHING the near plane survives (a box whose near-side face
@@ -152,17 +152,17 @@ fn main() -> i32 {
     min: linalg.Vec3[f64] { x: 0.0 - 0.1, y: 0.0 - 0.1, z: 0.0 - 1.1 },
     max: linalg.Vec3[f64] { x: 0.1, y: 0.1, z: 0.0 - 0.9 },
   };
-  s.isTrue("frustum holds the view-axis box", linalg.aabbInFrustum(f, unit));
+  s.isTrue("frustum holds the view-axis box", f.containsAabb(unit));
   let parked = linalg.Aabb[f64] {
     min: linalg.Vec3[f64] { x: 100.0, y: 0.0 - 1.0, z: 0.0 - 2.0 },
     max: linalg.Vec3[f64] { x: 102.0, y: 1.0, z: 0.0 },
   };
-  s.isTrue("frustum culls the parked box", !linalg.aabbInFrustum(f, parked));
+  s.isTrue("frustum culls the parked box", !f.containsAabb(parked));
   let touching = linalg.Aabb[f64] {
     min: linalg.Vec3[f64] { x: 0.0 - 0.1, y: 0.0 - 0.1, z: 0.0 - 10.0 },
     max: linalg.Vec3[f64] { x: 0.1, y: 0.1, z: 0.0 - 0.5 },
   };
-  s.isTrue("frustum holds the touching box", linalg.aabbInFrustum(f, touching));
+  s.isTrue("frustum holds the touching box", f.containsAabb(touching));
 
   // --- the generators: the exact counts and corners ---
   // The ground grid: (cols+1)*(rows+1) vertices, two triangles per cell,

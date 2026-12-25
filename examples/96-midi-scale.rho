@@ -17,7 +17,7 @@ import "web/midi";
 fn main() -> i32 {
   // The wire spelling of a note: status 0x90 — note on, channel 0 —
   // then the data bytes, 60 the middle C.
-  let on = midi.encode(midi.Msg.NoteOn(0, 60, 90)).unwrapOr(Bytes.new());
+  let on = midi.Msg.NoteOn(0, 60, 90).encode().unwrapOr(Bytes.new());
   println("note on spells ${hex.encode(on, false)}");
 
   // The byte law reads both ways: decode answers the typed message.
@@ -30,14 +30,14 @@ fn main() -> i32 {
   }
 
   // The ranges ARE the law — nothing clamps, the refusal names where.
-  match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
+  match midi.Msg.NoteOn(0, 60, 200).encode() {
     Result.Ok(_) => println("velocity 200 encoded?!"),
     Result.Err(e) => println("velocity 200 refused: ${midi.errMsg(e)}"),
   }
 
   // The bend rides one 14-bit value, low seven bits first: 8192 is the
   // center, and the bytes say so.
-  let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
+  let bend = midi.Msg.PitchBend(0, 8192).encode().unwrapOr(Bytes.new());
   println("center bend spells ${hex.encode(bend, false)}");
 
   // The file: one format-0 track — a name, the tempo, one note held
@@ -51,7 +51,7 @@ fn main() -> i32 {
   let _ = t.push(0, midi.metaEndOfTrack());
   let mut f = midi.newFile(0, 480);
   f.addTrack(t);
-  let bytes = midi.write(f).unwrapOr(Bytes.new());
+  let bytes = f.write().unwrapOr(Bytes.new());
   println("file is ${bytes.len()} bytes, header ${hex.encode(io.slice(bytes, 0, 14), false)}");
 
   // Reading it back answers the typed file whole: the header's fields,
@@ -61,7 +61,7 @@ fn main() -> i32 {
     Result.Err(e) => println("read refused: ${midi.errMsg(e)}"),
     Result.Ok(back) => {
       println("reads back format ${back.format()} division ${back.division()} tracks ${back.trackCount()} events ${back.tracks()[0].len()}");
-      println("write(read(file)) is the file: ${midi.write(back).unwrapOr(Bytes.new()) == bytes}");
+      println("write(read(file)) is the file: ${back.write().unwrapOr(Bytes.new()) == bytes}");
     },
   }
 

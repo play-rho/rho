@@ -75,10 +75,9 @@ fn mlpXorEx43() -> (i32, string) {
     nn.Matrix { rows: 0, cols: 0, data: [] },
   );
   let w2 = nn.ofShape(2, 1, [20.0, 20.0]).unwrapOr(nn.Matrix { rows: 0, cols: 0, data: [] });
-  let hidden = nn.sigmoid(
-    nn.dense(x, w1, [-10.0, -10.0]).unwrapOr(nn.Matrix { rows: 0, cols: 0, data: [] }),
+  let hidden = x.dense(w1, [-10.0, -10.0]).unwrapOr(nn.Matrix { rows: 0, cols: 0, data: [] }).sigmoid(
   );
-  let out = nn.sigmoid(nn.dense(hidden, w2, [-10.0]).unwrapOr(nn.Matrix { rows: 0, cols: 0, data: [] })).data;
+  let out = hidden.dense(w2, [-10.0]).unwrapOr(nn.Matrix { rows: 0, cols: 0, data: [] }).sigmoid().data;
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
   let mut correct = 0;
   let mut lines = "";
@@ -130,7 +129,7 @@ fn adamEx45(
   v: nn.Matrix,
   step: i32,
 ) -> (nn.Matrix, nn.Matrix, nn.Matrix) {
-  nn.adamStep(w, g, m, v, 0.05, 0.9, 0.999, 0.00000001, step).unwrapOr(
+  w.adamStep(g, m, v, 0.05, 0.9, 0.999, 0.00000001, step).unwrapOr(
     (badEx45(), badEx45(), badEx45()),
   )
 }
@@ -156,13 +155,13 @@ fn nnTrainEx45() -> (i32, string) {
   let mut ones = matEx45(4, 2, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
   let mut step = 0;
   let losses = nn.trainLoop(800, fn() -> f32 {
-    let h = nn.sigmoid(nn.dense(x, w1, b1.data).unwrapOr(badEx45()));
-    let logits = nn.dense(h, w2, b2.data).unwrapOr(badEx45());
-    let loss = nn.softmaxCrossEntropy(logits, tt).unwrapOr(9.0);
-    let dz2 = nn.softmaxCrossEntropyGrad(logits, tt).unwrapOr(badEx45());
-    let back2 = nn.denseBackward(h, w2, dz2).unwrapOr((badEx45(), [0.0], badEx45()));
-    let dh2 = nn.hadamard(back2.2, nn.sub(ones, h).unwrapOr(badEx45())).unwrapOr(badEx45());
-    let back1 = nn.denseBackward(x, w1, dh2).unwrapOr((badEx45(), [0.0], badEx45()));
+    let h = x.dense(w1, b1.data).unwrapOr(badEx45()).sigmoid();
+    let logits = h.dense(w2, b2.data).unwrapOr(badEx45());
+    let loss = logits.softmaxCrossEntropy(tt).unwrapOr(9.0);
+    let dz2 = logits.softmaxCrossEntropyGrad(tt).unwrapOr(badEx45());
+    let back2 = h.denseBackward(w2, dz2).unwrapOr((badEx45(), [0.0], badEx45()));
+    let dh2 = back2.2.hadamard(ones.sub(h).unwrapOr(badEx45())).unwrapOr(badEx45());
+    let back1 = x.denseBackward(w1, dh2).unwrapOr((badEx45(), [0.0], badEx45()));
     step += 1;
     let s1 = adamEx45(w1, back1.0, m1, v1, step);
     w1 = s1.0;
@@ -182,8 +181,8 @@ fn nnTrainEx45() -> (i32, string) {
     vb2 = sb2.2;
     loss
   });
-  let h = nn.sigmoid(nn.dense(x, w1, b1.data).unwrapOr(badEx45()));
-  let probs = nn.softmax(nn.dense(h, w2, b2.data).unwrapOr(badEx45()));
+  let h = x.dense(w1, b1.data).unwrapOr(badEx45()).sigmoid();
+  let probs = h.dense(w2, b2.data).unwrapOr(badEx45()).softmax();
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
   let mut out = "loss ${fmt.f64(losses.0 as f64, col)} -> ${fmt.f64(losses.1 as f64, col)} over 800 epochs";
   let mut correct = 0;

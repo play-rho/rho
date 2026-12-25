@@ -268,10 +268,10 @@ fn main() -> i32 {
     min: linalg.Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
     max: linalg.Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
   };
-  let un = linalg.aabbUnion(bx, by);
+  let un = bx.union(by);
   println("aabb=${un.min.x} ${un.min.y} ${un.max.x} ${un.max.y} ${un.max.z}");
-  let pin = linalg.aabbContains(bx, linalg.Vec3[f64] { x: 1.0, y: -1.0, z: 0.5 });
-  let pout = linalg.aabbContains(bx, linalg.Vec3[f64] { x: 1.5, y: 0.0, z: 0.0 });
+  let pin = bx.contains(linalg.Vec3[f64] { x: 1.0, y: -1.0, z: 0.5 });
+  let pout = bx.contains(linalg.Vec3[f64] { x: 1.5, y: 0.0, z: 0.0 });
   println("aabbpt=${pin} ${pout}");
   let ray = linalg.Ray[f64] {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
@@ -288,7 +288,7 @@ fn main() -> i32 {
   let mut boxT = -1.0;
   let mut boxMiss = false;
   let mut boxBehind = false;
-  match linalg.aabbRayHit(ray, bx) {
+  match ray.aabbHit(bx) {
     Option.Some(t) => {
       boxT = t;
     },
@@ -296,13 +296,13 @@ fn main() -> i32 {
       boxMiss = true;
     },
   }
-  match linalg.aabbRayHit(rayMiss, bx) {
+  match rayMiss.aabbHit(bx) {
     Option.None => {
       boxMiss = true;
     },
     Option.Some(_) => {},
   }
-  match linalg.aabbRayHit(rayBack, bx) {
+  match rayBack.aabbHit(bx) {
     Option.None => {
       boxBehind = true;
     },
@@ -315,7 +315,7 @@ fn main() -> i32 {
     dir: linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
   };
   let mut inT = -7.0;
-  match linalg.aabbRayHit(rayIn, bx) {
+  match rayIn.aabbHit(bx) {
     Option.Some(t) => {
       inT = t;
     },
@@ -325,7 +325,7 @@ fn main() -> i32 {
   let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
   let mut sphT = -1.0;
   let mut sphMiss = false;
-  match linalg.sphereRayHit(ray, sph) {
+  match ray.sphereHit(sph) {
     Option.Some(t) => {
       sphT = t;
     },
@@ -334,14 +334,14 @@ fn main() -> i32 {
     },
   }
   let mut sphInT = -1.0;
-  match linalg.sphereRayHit(rayIn, sph) {
+  match rayIn.sphereHit(sph) {
     Option.Some(t) => {
       sphInT = t;
     },
     Option.None => {},
   }
-  let onS = linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
-  let offS = linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.1, y: 0.0, z: 0.0 });
+  let onS = sph.contains(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  let offS = sph.contains(linalg.Vec3[f64] { x: 2.1, y: 0.0, z: 0.0 });
   println("raysph=${sphT} miss=${sphMiss} in=${sphInT} has=${onS} ${offS}");
 
   // -- half floats: the corners, bit-exact --------------------------------

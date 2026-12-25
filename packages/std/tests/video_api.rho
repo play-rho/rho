@@ -100,7 +100,7 @@ fn planeBar(
 fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   match r {
     Result.Ok(v) => {
-      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video.frameCount(v)}";
+      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${v.frameCount()}";
       out
     },
     Result.Err(e) => {
@@ -115,7 +115,7 @@ fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
 fn uLen(d: Result[video.Y4m, video.Y4mErr]) -> i32 {
   match d {
     Result.Ok(v) => {
-      match video.uPlane(v, 0) {
+      match v.uPlane(0) {
         Some(p) => p.len(),
         None => 0 - 1,
       }
@@ -125,7 +125,7 @@ fn uLen(d: Result[video.Y4m, video.Y4mErr]) -> i32 {
 }
 
 fn showY(v: video.Y4m, k: i32) -> string {
-  match video.yPlane(v, k) {
+  match v.yPlane(k) {
     Result.Ok(p) => {
       let out = "y${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
@@ -138,7 +138,7 @@ fn showY(v: video.Y4m, k: i32) -> string {
 }
 
 fn showU(v: video.Y4m, k: i32) -> string {
-  match video.uPlane(v, k) {
+  match v.uPlane(k) {
     Some(p) => {
       let out = "u${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
@@ -151,7 +151,7 @@ fn showU(v: video.Y4m, k: i32) -> string {
 }
 
 fn showV(v: video.Y4m, k: i32) -> string {
-  match video.vPlane(v, k) {
+  match v.vPlane(k) {
     Some(p) => {
       let out = "v${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
@@ -212,7 +212,7 @@ fn showW(r: Result[Bytes, video.Y4mErr], label: string) -> string {
 fn rtFacts(b: Bytes) -> string {
   match video.read(b) {
     Result.Ok(v) => {
-      let out = "rt ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} frames=${video.frameCount(v)} mono=${v.mono} prog=${v.progressive}";
+      let out = "rt ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} frames=${v.frameCount()} mono=${v.mono} prog=${v.progressive}";
       out
     },
     Result.Err(e) => {
@@ -227,19 +227,19 @@ fn rtFacts(b: Bytes) -> string {
 fn rtPlanes(b: Bytes) -> string {
   match video.read(b) {
     Result.Ok(v) => {
-      match video.yPlane(v, 0) {
+      match v.yPlane(0) {
         Result.Ok(p0) => {
-          let u = match video.uPlane(v, 0) {
+          let u = match v.uPlane(0) {
             Some(q) => q[0] as i32,
             None => -1,
           };
-          let w = match video.vPlane(v, 0) {
+          let w = match v.vPlane(0) {
             Some(q) => q[0] as i32,
             None => -1,
           };
           let y0 = p0[0] as i32;
-          if video.frameCount(v) > 1 {
-            match video.yPlane(v, 1) {
+          if v.frameCount() > 1 {
+            match v.yPlane(1) {
               Result.Ok(p1) => {
                 let out = "rt y0=${y0} y1=${p1[0] as i32} u=${u} v=${w}";
                 out
@@ -282,14 +282,14 @@ fn rewriteSame(b: Bytes) -> string {
       };
       let mut frames: Array[video.Y4mFrame] = Array.new();
       let mut k = 0;
-      while k < video.frameCount(v) {
-        match video.yPlane(v, k) {
+      while k < v.frameCount() {
+        match v.yPlane(k) {
           Result.Ok(y) => {
-            let u = match video.uPlane(v, k) {
+            let u = match v.uPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
             };
-            let w = match video.vPlane(v, k) {
+            let w = match v.vPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
             };
@@ -302,7 +302,7 @@ fn rewriteSame(b: Bytes) -> string {
         }
         k += 1;
       }
-      match video.write(spec, frames) {
+      match spec.write(frames) {
         Result.Ok(again) => {
           let mut same = again.len() == b.len();
           let mut i = 0;
@@ -335,14 +335,14 @@ fn framesOf(r: Result[video.Y4m, video.Y4mErr]) -> Array[video.Y4mFrame] {
   match r {
     Result.Ok(v) => {
       let mut k = 0;
-      while k < video.frameCount(v) {
-        match video.yPlane(v, k) {
+      while k < v.frameCount() {
+        match v.yPlane(k) {
           Result.Ok(y) => {
-            let u = match video.uPlane(v, k) {
+            let u = match v.uPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
             };
-            let w = match video.vPlane(v, k) {
+            let w = match v.vPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
             };
@@ -378,7 +378,7 @@ fn main() -> i32 {
       println(showY(v, 0));
       println(showU(v, 0));
       println(showV(v, 0));
-      println("score1=${video.motionScore(v)}");
+      println("score1=${v.motionScore()}");
     },
     Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");
@@ -397,7 +397,7 @@ fn main() -> i32 {
       println(showU(v, 0));
       println(showV(v, 1));
       println(showY(v, 1));
-      println("score2=${video.motionScore(v)}");
+      println("score2=${v.motionScore()}");
     },
     Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");
@@ -456,7 +456,7 @@ fn main() -> i32 {
       println(showY(v, 0));
       println(showY(v, 1));
       println(showY(v, 2));
-      println("score5=${video.motionScore(v)}");
+      println("score5=${v.motionScore()}");
     },
     Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");
@@ -470,7 +470,7 @@ fn main() -> i32 {
   let d6 = video.read(s6);
   match d6 {
     Result.Ok(v) => {
-      println("flip=${video.motionScore(v)}");
+      println("flip=${v.motionScore()}");
       println(showY(v, 5));
     },
     Result.Err(e) => {
@@ -482,7 +482,7 @@ fn main() -> i32 {
   let d7 = video.read(s7);
   match d7 {
     Result.Ok(v) => {
-      println("empty=${video.frameCount(v)} score=${video.motionScore(v)}");
+      println("empty=${v.frameCount()} score=${v.motionScore()}");
       println(showY(v, 0));
     },
     Result.Err(e) => {
@@ -553,7 +553,7 @@ fn main() -> i32 {
     wFrames.push(video.Y4mFrame { y: fillB(12, 100 + w * 5), u: fillB(4, 50), v: fillB(4, 200) });
     w += 1;
   }
-  let wOut = video.write(spec, wFrames);
+  let wOut = spec.write(wFrames);
   println(showW(wOut, "w420"));
   match wOut {
     Result.Ok(stream) => {
@@ -577,7 +577,7 @@ fn main() -> i32 {
   };
   let mut monoFrames: Array[video.Y4mFrame] = Array.new();
   monoFrames.push(video.Y4mFrame { y: fillB(24, 90), u: fillB(3, 1), v: fillB(3, 2) });
-  let monoOut = video.write(specMono, monoFrames);
+  let monoOut = specMono.write(monoFrames);
   println(showW(monoOut, "wmono"));
   match monoOut {
     Result.Ok(stream) => {
@@ -591,7 +591,7 @@ fn main() -> i32 {
   // An empty frame list: a legal header-only stream, and the reader
   // answers zero frames.
   let noFrames: Array[video.Y4mFrame] = Array.new();
-  let emptyOut = video.write(spec, noFrames);
+  let emptyOut = spec.write(noFrames);
   println(showW(emptyOut, "wempty"));
   match emptyOut {
     Result.Ok(stream) => {
@@ -608,8 +608,7 @@ fn main() -> i32 {
     legacy,
     frame(planeFill(16, 7), planeFill(4, 128), planeFill(4, 129), true, " Xskip"),
   );
-  let legacyOut = video.write(
-    video.Y4mSpec { width: 4, height: 4, rateNum: 10, rateDen: 1, mono: false, progressive: true },
+  let legacyOut = video.Y4mSpec { width: 4, height: 4, rateNum: 10, rateDen: 1, mono: false, progressive: true }.write(
     framesOf(video.read(legacy)),
   );
   println(showW(legacyOut, "canon"));
@@ -619,15 +618,7 @@ fn main() -> i32 {
   // message, and the frame size the i32 byte math cannot express.
   println(
     showW(
-      video.write(
-        video.Y4mSpec {
-          width: 0,
-          height: 3,
-          rateNum: 25,
-          rateDen: 1,
-          mono: false,
-          progressive: true,
-        },
+      video.Y4mSpec { width: 0, height: 3, rateNum: 25, rateDen: 1, mono: false, progressive: true }.write(
         wFrames,
       ),
       "wz",
@@ -635,15 +626,7 @@ fn main() -> i32 {
   );
   println(
     showW(
-      video.write(
-        video.Y4mSpec {
-          width: 4,
-          height: 0,
-          rateNum: 25,
-          rateDen: 1,
-          mono: false,
-          progressive: true,
-        },
+      video.Y4mSpec { width: 4, height: 0, rateNum: 25, rateDen: 1, mono: false, progressive: true }.write(
         wFrames,
       ),
       "wz",
@@ -651,15 +634,7 @@ fn main() -> i32 {
   );
   println(
     showW(
-      video.write(
-        video.Y4mSpec {
-          width: 4,
-          height: 3,
-          rateNum: 0,
-          rateDen: 1,
-          mono: false,
-          progressive: true,
-        },
+      video.Y4mSpec { width: 4, height: 3, rateNum: 0, rateDen: 1, mono: false, progressive: true }.write(
         wFrames,
       ),
       "wz",
@@ -667,15 +642,7 @@ fn main() -> i32 {
   );
   println(
     showW(
-      video.write(
-        video.Y4mSpec {
-          width: 4,
-          height: 3,
-          rateNum: 25,
-          rateDen: 0,
-          mono: false,
-          progressive: true,
-        },
+      video.Y4mSpec { width: 4, height: 3, rateNum: 25, rateDen: 0, mono: false, progressive: true }.write(
         wFrames,
       ),
       "wz",
@@ -683,15 +650,7 @@ fn main() -> i32 {
   );
   println(
     showW(
-      video.write(
-        video.Y4mSpec {
-          width: 4,
-          height: 3,
-          rateNum: 25,
-          rateDen: 1,
-          mono: false,
-          progressive: false,
-        },
+      video.Y4mSpec { width: 4, height: 3, rateNum: 25, rateDen: 1, mono: false, progressive: false }.write(
         wFrames,
       ),
       "wz",
@@ -700,13 +659,13 @@ fn main() -> i32 {
   let mut badY: Array[video.Y4mFrame] = Array.new();
   badY.push(video.Y4mFrame { y: fillB(12, 1), u: fillB(4, 2), v: fillB(4, 3) });
   badY.push(video.Y4mFrame { y: fillB(11, 1), u: fillB(4, 2), v: fillB(4, 3) });
-  println(showW(video.write(spec, badY), "wz"));
+  println(showW(spec.write(badY), "wz"));
   let mut badU: Array[video.Y4mFrame] = Array.new();
   badU.push(video.Y4mFrame { y: fillB(12, 1), u: fillB(3, 2), v: fillB(4, 3) });
-  println(showW(video.write(spec, badU), "wz"));
+  println(showW(spec.write(badU), "wz"));
   let mut badV: Array[video.Y4mFrame] = Array.new();
   badV.push(video.Y4mFrame { y: fillB(12, 1), u: fillB(4, 2), v: fillB(5, 3) });
-  println(showW(video.write(spec, badV), "wz"));
+  println(showW(spec.write(badV), "wz"));
   let bigSpec = video.Y4mSpec {
     width: 46341,
     height: 46341,
@@ -715,6 +674,6 @@ fn main() -> i32 {
     mono: true,
     progressive: true,
   };
-  println(showW(video.write(bigSpec, noFrames), "wz"));
+  println(showW(bigSpec.write(noFrames), "wz"));
   0
 }

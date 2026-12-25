@@ -47,7 +47,7 @@ fn adam(
   v: nn.Matrix,
   step: i32,
 ) -> (nn.Matrix, nn.Matrix, nn.Matrix) {
-  nn.adamStep(w, g, m, v, 0.05, 0.9, 0.999, 0.00000001, step).unwrapOr((bad(), bad(), bad()))
+  w.adamStep(g, m, v, 0.05, 0.9, 0.999, 0.00000001, step).unwrapOr((bad(), bad(), bad()))
 }
 
 fn main() -> i32 {
@@ -76,15 +76,15 @@ fn main() -> i32 {
   let mut ones = mat(4, 2, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
   let mut step = 0;
   let losses = nn.trainLoop(800, fn() -> f32 {
-    let h = nn.sigmoid(nn.dense(x, w1, b1.data).unwrapOr(bad()));
-    let logits = nn.dense(h, w2, b2.data).unwrapOr(bad());
-    let loss = nn.softmaxCrossEntropy(logits, tt).unwrapOr(9.0);
+    let h = x.dense(w1, b1.data).unwrapOr(bad()).sigmoid();
+    let logits = h.dense(w2, b2.data).unwrapOr(bad());
+    let loss = logits.softmaxCrossEntropy(tt).unwrapOr(9.0);
     // The head's gradient lands straight on the logits; the hidden side
     // picks up its sigmoid's h * (1 - h) on the way through.
-    let dz2 = nn.softmaxCrossEntropyGrad(logits, tt).unwrapOr(bad());
-    let back2 = nn.denseBackward(h, w2, dz2).unwrapOr((bad(), [0.0], bad()));
-    let dh2 = nn.hadamard(back2.2, nn.sub(ones, h).unwrapOr(bad())).unwrapOr(bad());
-    let back1 = nn.denseBackward(x, w1, dh2).unwrapOr((bad(), [0.0], bad()));
+    let dz2 = logits.softmaxCrossEntropyGrad(tt).unwrapOr(bad());
+    let back2 = h.denseBackward(w2, dz2).unwrapOr((bad(), [0.0], bad()));
+    let dh2 = back2.2.hadamard(ones.sub(h).unwrapOr(bad())).unwrapOr(bad());
+    let back1 = x.denseBackward(w1, dh2).unwrapOr((bad(), [0.0], bad()));
     step += 1;
     let s1 = adam(w1, back1.0, m1, v1, step);
     w1 = s1.0;
@@ -104,8 +104,8 @@ fn main() -> i32 {
     vb2 = sb2.2;
     loss
   });
-  let h = nn.sigmoid(nn.dense(x, w1, b1.data).unwrapOr(bad()));
-  let probs = nn.softmax(nn.dense(h, w2, b2.data).unwrapOr(bad()));
+  let h = x.dense(w1, b1.data).unwrapOr(bad()).sigmoid();
+  let probs = h.dense(w2, b2.data).unwrapOr(bad()).softmax();
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
   println("loss ${fmt.f64(losses.0, col)} -> ${fmt.f64(losses.1, col)} over 800 epochs");
   let mut correct = 0;

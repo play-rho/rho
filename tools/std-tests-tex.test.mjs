@@ -70,7 +70,7 @@ const REAL_FONTS = [
 function realFontDriver(b64, cps, withKern) {
   const probes = cps.map((cp) => `  probe(face, ${cp});`).join("\n");
   const kernFn = withKern
-    ? '\n\nfn kernLine(face: font.Face) -> string {\n  "kern ${font.kern(face, 32, 36)} miss=${font.kern(face, 129300, 129301)}"\n}'
+    ? '\n\nfn kernLine(face: font.Face) -> string {\n  "kern ${face.kern(32, 36)} miss=${face.kern(129300, 129301)}"\n}'
     : "";
   const kernCall = withKern ? '\n  println(kernLine(face));' : "";
   return (
@@ -84,12 +84,12 @@ function realFontDriver(b64, cps, withKern) {
     '          println("face err ${font.errMsg(e)}");\n          return 1;\n    },\n' +
     "        Result.Ok(face) => {\n" +
     '          println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap}");\n' +
-    "          let m = font.metrics(face, 16.0);\n" +
+    "          let m = face.metrics(16.0);\n" +
     '          println("m16 asc=${m.asc} desc=${m.desc} adv=${m.adv}");' +
     kernCall + "\n" + probes + "\n" +
     "        },\n      }\n    },\n  }\n  0\n}\n\n" +
     "fn probe(face: font.Face, cp: i32) {\n" +
-    "  match font.glyphPath(face, cp) {\n" +
+    "  match face.glyphPath(cp) {\n" +
     "    Result.Err(e) => {\n" +
     '      println("cp=${cp} err ${font.errMsg(e)}");\n' +
     "    },\n" +
@@ -100,7 +100,7 @@ function realFontDriver(b64, cps, withKern) {
     "        sum += p.segs[i];\n" +
     "        i += 1;\n" +
     "      }\n" +
-    '      println("cp=${cp} adv=${font.advance(face, cp)} segs=${font.pathSegCount(p)} rings=${p.ringEnds.len()} sum=${sum}");\n' +
+    '      println("cp=${cp} adv=${face.advance(cp)} segs=${p.segCount()} rings=${p.ringEnds.len()} sum=${sum}");\n' +
     "    },\n  }\n}" +
     kernFn + "\n"
   );

@@ -7,6 +7,21 @@
 /// the optimizers that turn gradients into updated weights — all pure,
 /// state-passing, and seeded-deterministic end to end.
 ///
+/// THE SURFACE CENSUS. Every operation whose subject is a matrix lives on
+/// the type: shape, at, row and col (the reads, `impl Matrix` in
+/// mod.rho), matmul, matmulBlocked and transpose (product.rho), dense,
+/// conv2dValid, conv2dSame and maxpool2d (conv.rho), add, sub, hadamard,
+/// scale, relu, sigmoid, tanh and softmax (elementwise.rho),
+/// denseBackward, conv2dBackward and maxpool2x2Backward (backward.rho),
+/// mseGrad, softmaxCrossEntropy and softmaxCrossEntropyGrad (losses.rho)
+/// and sgdStep, sgdMomentumStep and adamStep (optim.rho) — the receiver
+/// the free spellings took first is the dot's left side now. The
+/// builders stay free: ofShape, zeros, xavierInit and heInit construct a
+/// matrix (no matrix to ask yet); trainLoop drives a caller closure; the
+/// vector primitives (argmax, sum, mean, mse) run on plain f32 arrays;
+/// errMsg reads the error — all the receiver-less surface the module
+/// keeps free.
+///
 /// THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
 /// element (r, c) at data[r * cols + c]. The fields are public and are the
 /// hot path — the ops below read and write `data` by index directly — while
@@ -109,10 +124,10 @@
 ///   // shape guard refuses the mismatched product before touching a cell.
 ///   let a = nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]).mapErr(fn(e) => nn.errMsg(e))?;
 ///   let b = nn.ofShape(2, 1, [5.0, 6.0]).mapErr(fn(e) => nn.errMsg(e))?;
-///   let p = nn.matmul(a, b).mapErr(fn(e) => nn.errMsg(e))?;
-///   println("${nn.at(p, 0, 0).mapErr(fn(e) => nn.errMsg(e))?} ${nn.at(p, 1, 0).mapErr(fn(e) => nn.errMsg(e))?}");
+///   let p = a.matmul( b).mapErr(fn(e) => nn.errMsg(e))?;
+///   println("${p.at( 0,  0).mapErr(fn(e) => nn.errMsg(e))?} ${p.at( 1,  0).mapErr(fn(e) => nn.errMsg(e))?}");
 ///   let bad = nn.ofShape(1, 3, [1.0, 2.0, 3.0]).mapErr(fn(e) => nn.errMsg(e))?;
-///   match nn.matmul(a, bad) {
+///   match a.matmul( bad) {
 ///     Result.Ok(_) => println("ok"),
 ///     Result.Err(e) => println(nn.errMsg(e)),
 ///   }
@@ -150,6 +165,58 @@ pub struct Matrix {
   rows: i32,
   cols: i32,
   data: Array[f32],
+}
+
+// The matrix's own reads (the census in the module header). ofShape and zeros stay free — they build a matrix; trainLoop and the two inits are the training module's free surface (no matrix receiver at all).
+impl Matrix {
+  /// The shape as a (rows, cols) pair.
+  pub fn shape(self) -> (i32, i32) {
+    let mut out = (self.rows, self.cols);
+    out
+  }
+
+  /// The weight at (r, c). An index outside the matrix is a
+  /// `ShapeMismatch` — never a trap.
+  pub fn at(self, r: i32, c: i32) -> Result[f32, NnErr] {
+    if r < 0 || r >= self.rows {
+      return shapeF("row index outside the matrix");
+    }
+    if c < 0 || c >= self.cols {
+      return shapeF("col index outside the matrix");
+    }
+    Result.Ok(self.data[r * self.cols + c])
+  }
+
+  /// Row `r` copied into a fresh array. An out-of-range row is a
+  /// `ShapeMismatch`.
+  pub fn row(self, r: i32) -> Result[Array[f32], NnErr] {
+    if r < 0 || r >= self.rows {
+      return shapeA("row index outside the matrix");
+    }
+    let mut out: Array[f32] = Array.new();
+    let base = r * self.cols;
+    let mut c = 0;
+    while c < self.cols {
+      out.push(self.data[base + c]);
+      c += 1;
+    }
+    Result.Ok(out)
+  }
+
+  /// Column `c` copied into a fresh array. An out-of-range column is a
+  /// `ShapeMismatch`.
+  pub fn col(self, c: i32) -> Result[Array[f32], NnErr] {
+    if c < 0 || c >= self.cols {
+      return shapeA("col index outside the matrix");
+    }
+    let mut out: Array[f32] = Array.new();
+    let mut r = 0;
+    while r < self.rows {
+      out.push(self.data[r * self.cols + c]);
+      r += 1;
+    }
+    Result.Ok(out)
+  }
 }
 
 // The Err twins the ops below return; each names its variant at the call
@@ -240,55 +307,6 @@ pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] 
 pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
   checkDims(rows, cols)?;
   Result.Ok(built(rows, cols))
-}
-
-/// The shape as a (rows, cols) pair.
-pub fn shape(m: Matrix) -> (i32, i32) {
-  let mut out = (m.rows, m.cols);
-  out
-}
-
-/// The weight at (r, c). An index outside the matrix is a
-/// `ShapeMismatch` — never a trap.
-pub fn at(m: Matrix, r: i32, c: i32) -> Result[f32, NnErr] {
-  if r < 0 || r >= m.rows {
-    return shapeF("row index outside the matrix");
-  }
-  if c < 0 || c >= m.cols {
-    return shapeF("col index outside the matrix");
-  }
-  Result.Ok(m.data[r * m.cols + c])
-}
-
-/// Row `r` copied into a fresh array. An out-of-range row is a
-/// `ShapeMismatch`.
-pub fn row(m: Matrix, r: i32) -> Result[Array[f32], NnErr] {
-  if r < 0 || r >= m.rows {
-    return shapeA("row index outside the matrix");
-  }
-  let mut out: Array[f32] = Array.new();
-  let base = r * m.cols;
-  let mut c = 0;
-  while c < m.cols {
-    out.push(m.data[base + c]);
-    c += 1;
-  }
-  Result.Ok(out)
-}
-
-/// Column `c` copied into a fresh array. An out-of-range column is a
-/// `ShapeMismatch`.
-pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
-  if c < 0 || c >= m.cols {
-    return shapeA("col index outside the matrix");
-  }
-  let mut out: Array[f32] = Array.new();
-  let mut r = 0;
-  while r < m.rows {
-    out.push(m.data[r * m.cols + c]);
-    r += 1;
-  }
-  Result.Ok(out)
 }
 
 // ------------------------------------------------------------- train --

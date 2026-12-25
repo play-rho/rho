@@ -15,7 +15,7 @@ fn hexLine(r: Result[color.Rgba, color.ColorErr]) -> string {
       out
     },
     Result.Ok(p) => {
-      let out = "ok ${color.toHexRgba(p)}";
+      let out = "ok ${p.toHexRgba()}";
       out
     },
   }
@@ -29,7 +29,7 @@ fn rgbLine(r: Result[color.Color, color.ColorErr]) -> string {
       out
     },
     Result.Ok(c) => {
-      let out = "ok ${color.toHex(c)}";
+      let out = "ok ${c.toHex()}";
       out
     },
   }
@@ -78,15 +78,17 @@ fn main() -> i32 {
   println("r-max=${rgbLine(color.rgb(2147483647, 2147483647, 2147483647))}");
 
   // The total functions at their extremes: clamps and wraps, no traps.
-  println("t-min=${color.toHex(color.mix(color.red(), color.blue(), 0 - 2147483647 - 1))}");
-  println("t-max=${color.toHex(color.mix(color.red(), color.blue(), 2147483647))}");
-  println("h-min=${color.toHex(color.fromHsl(0 - 2147483647 - 1, 0 - 2147483647 - 1, 0 - 2147483647 - 1))}");
-  println("h-max=${color.toHex(color.fromHsl(2147483647, 2147483647, 2147483647))}");
+  println("t-min=${color.red().mix( color.blue(),  0 - 2147483647 - 1).toHex()}");
+  println("t-max=${color.red().mix( color.blue(),  2147483647).toHex()}");
+  println(
+    "h-min=${color.fromHsl(0 - 2147483647 - 1, 0 - 2147483647 - 1, 0 - 2147483647 - 1).toHex()}",
+  );
+  println("h-max=${color.fromHsl(2147483647, 2147483647, 2147483647).toHex()}");
   // The struct is transparent (module header's THE ERROR LAW): a Color
   // written directly with out-of-range channels is outside the range
   // law, and contrast answers the clamped bytes' ratio — the one place
   // out-of-range bytes could trap a lookup.
   let hostileLo = color.Color { r: 0 - 2147483647 - 1, g: 2147483647, b: 128 };
-  println("c-hostile=${color.contrast(hostileLo, color.white())}");
+  println("c-hostile=${hostileLo.contrast( color.white())}");
   0
 }

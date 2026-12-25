@@ -65,7 +65,7 @@ fn main() -> i32 {
   println("gen n=${xs.len()} sum=${sumF(xs)} head=${headOf(xs, 8)}");
   // The 8000 -> 44100 resample: 44100 output frames, every value the f32
   // rounding of the f64 blend at its exact position.
-  let rs = audio.resample(c, 44100);
+  let rs = c.resample(44100);
   match rs {
     Result.Ok(v) => {
       println(
@@ -88,7 +88,7 @@ fn main() -> i32 {
   }
   imp.set(0, 1.0);
   let big = clipOf(imp, 1048576);
-  let e = audio.echo(big, 0.25, 0.5);
+  let e = big.echo(0.25, 0.5);
   match e {
     Result.Ok(v) => {
       let taps = "${v.samples[0]} ${v.samples[262144]} ${v.samples[524288]} ${v.samples[786432]} ${v.samples[1048576]}";
@@ -108,7 +108,7 @@ fn main() -> i32 {
     tone.push(1.0);
     s += 1;
   }
-  let shaped = audio.applyAdsr(clipOf(tone, 100000), 0.1, 0.1, 0.25, 0.2);
+  let shaped = clipOf(tone, 100000).applyAdsr(0.1, 0.1, 0.25, 0.2);
   match shaped {
     Result.Ok(v) => {
       let pins = "${v.samples[0]} ${v.samples[1]} ${v.samples[9999]} ${v.samples[10000]} ${v.samples[19999]} ${v.samples[50000]} ${v.samples[80000]} ${v.samples[99999]}";
@@ -126,7 +126,7 @@ fn main() -> i32 {
   let toneClip = audio.sine(1024.0, 1.0, 65536);
   match toneClip {
     Result.Ok(t) => {
-      let spec = audio.spectrum(t);
+      let spec = t.spectrum();
       match spec {
         Result.Ok(m) => {
           let mut best = 0;

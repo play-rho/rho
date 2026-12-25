@@ -31,7 +31,7 @@ fn csvToJsonEx39() -> (i32, string) {
       return (0 - 1, "plan: ${e}");
     },
     Result.Ok(p) => {
-      let count = csv.recordCount(p);
+      let count = p.recordCount();
       let mut stations: Set[string] = Set.new();
       let mut rows: Array[RecordEx39] = Array.new();
       let mut r = 1;

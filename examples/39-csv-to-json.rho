@@ -59,7 +59,7 @@ fn main() -> Result[i32, AppErr] {
   let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
   let src = table.intoBytes();
   let plan = csv.parse(src)?;
-  let count = csv.recordCount(plan);
+  let count = plan.recordCount();
   let mut stations: Set[string] = Set.new();
   let mut rows: Array[Record] = Array.new();
   let mut r = 1;

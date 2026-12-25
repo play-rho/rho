@@ -74,10 +74,10 @@ fn main() -> i32 {
   }
   match wav.read(data) {
     Result.Ok(d) => {
-      let quiet = audio.applyGain(audio.fromWav(d), 0.5);
+      let quiet = audio.fromWav(d).applyGain(0.5);
       match quiet {
         Result.Ok(c) => {
-          match audio.toWav(c, 16) {
+          match c.toWav(16) {
             Result.Ok(bytes) => {
               emit(bytes);
               print("\n");

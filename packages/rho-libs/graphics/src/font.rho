@@ -37,12 +37,21 @@
 /// degenerate quad whose control point sits on the chord's midpoint, so
 /// every segment flattens through `geom.flattenQuad` unchanged — lines
 /// are exactly their chords under the flattener's own distance law.
-/// `pathPoly` walks a whole `Path` through that flattener at a caller
+/// `poly` walks a whole `Path` through that flattener at a caller
 /// tolerance into a `geom.Poly`, which `geom.fillRings` paints straight
 /// onto a graphics/image canvas: outline, then flattened polygon, then fill,
 /// with no glue between the units (the chain the showcases need). Scaling
 /// to a canvas stays the caller's `geom.Mat2d` (the y-down flip is
 /// `matScale(s, -s)` — the same law graphics/svg renders under).
+///
+/// THE SURFACE CENSUS. The face's and the path's own questions live on
+/// the types: `advance`, `kern`, `metrics`, `glyphPath` and
+/// `glyphPathById` are `impl Face` methods, and the path walk reads
+/// `segCount`, `polyT` and `poly` — `impl Path` methods carrying the
+/// free `path*` names' walks (the prefix the qualification carried
+/// drops). `faceNew` stays free (the constructor — no face to ask yet)
+/// and `errMsg` stays free beside it (the failure's short reason, the
+/// std error-companion convention).
 ///
 /// THE METRICS. `metrics(face, size)` scales `hhea`'s line into pixels:
 /// `asc` the ascender, `desc` the descender (typically negative), `adv`
@@ -98,10 +107,10 @@
 ///   // advance and kern answer FONT UNITS — scale at the call site.
 ///   let data = base64.decode(fixtureB64())?;
 ///   let face = font.faceNew(data)?;
-///   let m = font.metrics(face, 16.0);
+///   let m = face.metrics(16.0);
 ///   println("${m.asc} ${m.desc} ${m.adv}");
-///   println(font.advance(face, 65));
-///   println(font.kern(face, 65, 66));
+///   println(face.advance(65));
+///   println(face.kern(65, 66));
 ///   Result.Ok(0)
 /// }
 /// ```
@@ -271,6 +280,112 @@ pub struct Face {
   kernL: Array[i32],
   kernR: Array[i32],
   kernV: Array[i32],
+}
+
+// The face's own questions (the surface census in the module header):
+// the metrics reading, the width and the pair, and the two outline
+// reads.
+impl Face {
+  /// The line metrics at `size` pixels per em: `asc` the scaled ascender,
+  /// `desc` the scaled descender (typically negative), `adv` the scaled
+  /// baseline-to-baseline line advance (ascender - descender + lineGap).
+  /// The scale is size / unitsPerEm, applied multiplicatively to each raw
+  /// value; a non-finite size propagates like the arithmetic it came from
+  /// (the geometry units' THE NUMBERS law).
+  ///
+  /// # Example
+  ///
+  /// Prints `12.8 -3.2 17.6` — the fixture's line metrics scaled to 16 pt — then `600` and `-100`, advance and kern in font units.
+  ///
+  /// The chain crosses TWO units' errors (std/base64's then graphics/font's), so
+  /// the example carries its own error enum with one variant per unit and a
+  /// `From` bridge apiece — the style guide's error convention. Each `?`
+  /// converts implicitly (no `mapErr` at the crossing), and a failure line
+  /// rides the compiler-synthesized `Show`: a truncated file reports
+  /// `error: Font(Truncated("...")) at example.rho:29:9` — the variant's
+  /// name and its payload, one line.
+  pub fn metrics(self, size: f64) -> Metrics {
+    let scale = size / self.unitsPerEm as f64;
+    Metrics {
+      asc: self.ascender as f64 * scale,
+      desc: self.descender as f64 * scale,
+      adv: (self.ascender - self.descender + self.lineGap) as f64 * scale,
+    }
+  }
+
+  /// The advance width of the glyph `codepoint` maps to, in FONT UNITS
+  /// (scale by size / `Face.unitsPerEm` — the same scale `metrics`
+  /// applies). A codepoint outside the cmap answers 0.0 (THE METRICS'
+  /// total-behavior law); `advance(0)` reads .notdef through the
+  /// cmap like any other codepoint. Never traps.
+  pub fn advance(self, codepoint: i32) -> f64 {
+    let gid = glyphIndex(self, codepoint).unwrapOr(-1);
+    advanceById(self, gid)
+  }
+
+  /// The horizontal kern between the glyphs `left` and `right` map to, in
+  /// FONT UNITS (the raw format 0 pair value — scale by size /
+  /// `Face.unitsPerEm`). 0.0 when the font carries no kern table, either
+  /// codepoint maps to no glyph, or the pair is absent (the documented
+  /// total-behavior law for the Result-free signature). Never traps.
+  pub fn kern(self, left: i32, right: i32) -> f64 {
+    if self.kernOff < 0 || self.kernL.len() == 0 {
+      return 0.0;
+    }
+    let lg = glyphIndex(self, left).unwrapOr(-1);
+    let rg = glyphIndex(self, right).unwrapOr(-1);
+    let n = self.kernL.len();
+    let mut i = 0;
+    while i < n {
+      if self.kernL[i] == lg && self.kernR[i] == rg {
+        return self.kernV[i] as f64;
+      }
+      i += 1;
+    }
+    0.0
+  }
+
+  /// The outline of the glyph `codepoint` maps to, as a `Path` in font
+  /// units (THE PATH in the module header). A codepoint outside the cmap
+  /// answers `NoGlyph` — pointed, never a silent empty path;
+  /// `glyphPathById` reads a glyph by id (e.g. .notdef, gid 0).
+  pub fn glyphPath(self, codepoint: i32) -> Result[Path, FontErr] {
+    let gid = glyphIndex(self, codepoint)?;
+    if gid < 0 {
+      return Result.Err(FontErr.NoGlyph("U+${codepoint} maps to no glyph in the cmap"));
+    }
+    if gid >= self.numGlyphs {
+      // The mapping itself is the malformed thing here (a corrupt cmap or
+      // a wrong numGlyphs), so this is the Cmap variant — glyphPathById's
+      // direct-id twin refuses BadTable.
+      return Result.Err(
+        FontErr.Cmap(
+          "the cmap maps U+${codepoint} to glyph ${gid} beyond numGlyphs ${self.numGlyphs}",
+        ),
+      );
+    }
+    self.glyphPathById(gid)
+  }
+
+  /// The outline of glyph `gid` by id, as a `Path` in font units — the
+  /// cmap-independent twin of `glyphPath` (.notdef is gid 0). A gid
+  /// outside numGlyphs is `BadTable`.
+  pub fn glyphPathById(self, gid: i32) -> Result[Path, FontErr] {
+    if gid < 0 || gid >= self.numGlyphs {
+      return Result.Err(FontErr.BadTable("glyph ${gid} lies outside numGlyphs ${self.numGlyphs}"));
+    }
+    // The cycle law's visited set: true while gid is on the component
+    // chain being built, cleared on the way up — a diamond passes, a loop
+    // refuses (THE HOSTILE-INPUT LAW).
+    let mut seen: Array[bool] = Array.new(self.numGlyphs);
+    let mut i = 0;
+    while i < self.numGlyphs {
+      seen.push(false);
+      i += 1;
+    }
+    seen[gid] = true;
+    buildGid(self, gid, seen, 1)
+  }
 }
 
 // The kern format 0 pair loader: header (version, nTables), then each
@@ -705,38 +820,6 @@ fn advanceById(face: Face, gid: i32) -> f64 {
   }
 }
 
-/// The advance width of the glyph `codepoint` maps to, in FONT UNITS
-/// (scale by size / `Face.unitsPerEm` — the same scale `metrics`
-/// applies). A codepoint outside the cmap answers 0.0 (THE METRICS'
-/// total-behavior law); `advance(face, 0)` reads .notdef through the
-/// cmap like any other codepoint. Never traps.
-pub fn advance(face: Face, codepoint: i32) -> f64 {
-  let gid = glyphIndex(face, codepoint).unwrapOr(-1);
-  advanceById(face, gid)
-}
-
-/// The horizontal kern between the glyphs `left` and `right` map to, in
-/// FONT UNITS (the raw format 0 pair value — scale by size /
-/// `Face.unitsPerEm`). 0.0 when the font carries no kern table, either
-/// codepoint maps to no glyph, or the pair is absent (the documented
-/// total-behavior law for the Result-free signature). Never traps.
-pub fn kern(face: Face, left: i32, right: i32) -> f64 {
-  if face.kernOff < 0 || face.kernL.len() == 0 {
-    return 0.0;
-  }
-  let lg = glyphIndex(face, left).unwrapOr(-1);
-  let rg = glyphIndex(face, right).unwrapOr(-1);
-  let n = face.kernL.len();
-  let mut i = 0;
-  while i < n {
-    if face.kernL[i] == lg && face.kernR[i] == rg {
-      return face.kernV[i] as f64;
-    }
-    i += 1;
-  }
-  0.0
-}
-
 /// The three scaled line metrics (see `metrics`): `asc` the scaled
 /// ascender, `desc` the scaled descender (typically negative), `adv` the
 /// scaled baseline-to-baseline line advance.
@@ -744,33 +827,6 @@ pub struct Metrics {
   asc: f64,
   desc: f64,
   adv: f64,
-}
-
-/// The line metrics at `size` pixels per em: `asc` the scaled ascender,
-/// `desc` the scaled descender (typically negative), `adv` the scaled
-/// baseline-to-baseline line advance (ascender - descender + lineGap).
-/// The scale is size / unitsPerEm, applied multiplicatively to each raw
-/// value; a non-finite size propagates like the arithmetic it came from
-/// (the geometry units' THE NUMBERS law).
-///
-/// # Example
-///
-/// Prints `12.8 -3.2 17.6` — the fixture's line metrics scaled to 16 pt — then `600` and `-100`, advance and kern in font units.
-///
-/// The chain crosses TWO units' errors (std/base64's then graphics/font's), so
-/// the example carries its own error enum with one variant per unit and a
-/// `From` bridge apiece — the style guide's error convention. Each `?`
-/// converts implicitly (no `mapErr` at the crossing), and a failure line
-/// rides the compiler-synthesized `Show`: a truncated file reports
-/// `error: Font(Truncated("...")) at example.rho:29:9` — the variant's
-/// name and its payload, one line.
-pub fn metrics(face: Face, size: f64) -> Metrics {
-  let scale = size / face.unitsPerEm as f64;
-  Metrics {
-    asc: face.ascender as f64 * scale,
-    desc: face.descender as f64 * scale,
-    adv: (face.ascender - face.descender + face.lineGap) as f64 * scale,
-  }
 }
 
 // --------------------------------------------------------------- path --
@@ -781,7 +837,7 @@ pub fn metrics(face: Face, size: f64) -> Metrics {
 /// k owns segments `ringEnds[k - 1] .. ringEnds[k]`). A LINE is the
 /// degenerate quad whose control point sits on the chord's midpoint, so
 /// every segment flattens through `geom.flattenQuad` unchanged
-/// (`pathPoly` is that walk). Coordinates are FONT UNITS, y-up, baseline
+/// (`poly` is that walk). Coordinates are FONT UNITS, y-up, baseline
 /// origin — scale and flip through a `geom.Mat2d` at the caller.
 /// Treat the fields as read-only (the Face law).
 pub struct Path {
@@ -789,113 +845,75 @@ pub struct Path {
   ringEnds: Array[i32],
 }
 
-/// The segment count of the whole path (one sixth of `segs`' length).
-pub fn pathSegCount(path: Path) -> i32 {
-  path.segs.len() / 6
-}
-
-/// The walk itself: every segment flattens through `geom.flattenQuad`
-/// at `tol`, every flattened point crosses `m` (graphics/geom's `Mat2d`) on
-/// its way into the ring, and the rings land in a `geom.Poly` ready for
-/// `geom.fillRings` — so a typesetter goes `glyphPath` -> `pathPolyT`
-/// (the y-down flip is `matCompose(matTranslate(0, h), matScale(s, -s))`)
-/// -> fill with nothing between; `pathPoly` is this walk under the
-/// identity. The flattening tolerance is in DEVICE pixels (the tolerance
-/// the transformed chords are held to) — the same law graphics/svg's renderer
-/// states. Contours close themselves (the walk ends every ring at its
-/// start point), so the fill's implicit closure joins a point to itself
-/// and paints nothing. `GeomErr.BadArgs` on a non-finite control point
-/// or a non-positive or non-finite tolerance (the flattener's own law —
-/// a Path the parser built always carries finite integers).
-pub fn pathPolyT(path: Path, m: geom.Mat2d, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
-  let mut xy: Array[f64] = Array.new();
-  let mut ends: Array[i32] = Array.new();
-  let mut segAt = 0;
-  let mut ring = 0;
-  let rings = path.ringEnds.len();
-  while ring < rings {
-    let ringEnd = path.ringEnds[ring];
-    let mut first = true;
-    while segAt < ringEnd {
-      let p0x = path.segs[segAt * 6];
-      let p0y = path.segs[segAt * 6 + 1];
-      let cx = path.segs[segAt * 6 + 2];
-      let cy = path.segs[segAt * 6 + 3];
-      let p1x = path.segs[segAt * 6 + 4];
-      let p1y = path.segs[segAt * 6 + 5];
-      let pts = geom.flattenQuad((p0x, p0y), (cx, cy), (p1x, p1y), tol)?;
-      let mut i = if first {
-        0
-      } else {
-        2
-      };
-      while i < pts.len() {
-        let t = geom.matApply(m, pts[i], pts[i + 1]);
-        xy.push(t.0);
-        xy.push(t.1);
-        i += 2;
-      }
-      first = false;
-      segAt += 1;
-    }
-    ends.push(xy.len() / 2);
-    ring += 1;
+// The path's own questions (the census): the segment count and the two
+// flatten walks — the free `path*` names' prefix was qualification.
+impl Path {
+  /// The segment count of the whole path (one sixth of `segs`' length).
+  pub fn segCount(self) -> i32 {
+    self.segs.len() / 6
   }
-  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
-}
 
-/// The path as a fillable `geom.Poly` — one ring per contour, every
-/// segment flattened at `tol` under the identity map (`pathPolyT` is the
-/// walk and its transformed generalization; this is the
-/// outline -> flattened polygon -> fill chain with no glue). The
-/// refusal law is `pathPolyT`'s.
-pub fn pathPoly(path: Path, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
-  pathPolyT(path, geom.matIdentity(), tol)
+  /// The walk itself: every segment flattens through `geom.flattenQuad`
+  /// at `tol`, every flattened point crosses `m` (graphics/geom's `Mat2d`) on
+  /// its way into the ring, and the rings land in a `geom.Poly` ready for
+  /// `geom.fillRings` — so a typesetter goes `glyphPath` -> `polyT`
+  /// (the y-down flip is `matCompose(matTranslate(0, h), matScale(s, -s))`)
+  /// -> fill with nothing between; `poly` is this walk under the
+  /// identity. The flattening tolerance is in DEVICE pixels (the tolerance
+  /// the transformed chords are held to) — the same law graphics/svg's renderer
+  /// states. Contours close themselves (the walk ends every ring at its
+  /// start point), so the fill's implicit closure joins a point to itself
+  /// and paints nothing. `GeomErr.BadArgs` on a non-finite control point
+  /// or a non-positive or non-finite tolerance (the flattener's own law —
+  /// a Path the parser built always carries finite integers).
+  pub fn polyT(self, m: geom.Mat2d, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
+    let mut xy: Array[f64] = Array.new();
+    let mut ends: Array[i32] = Array.new();
+    let mut segAt = 0;
+    let mut ring = 0;
+    let rings = self.ringEnds.len();
+    while ring < rings {
+      let ringEnd = self.ringEnds[ring];
+      let mut first = true;
+      while segAt < ringEnd {
+        let p0x = self.segs[segAt * 6];
+        let p0y = self.segs[segAt * 6 + 1];
+        let cx = self.segs[segAt * 6 + 2];
+        let cy = self.segs[segAt * 6 + 3];
+        let p1x = self.segs[segAt * 6 + 4];
+        let p1y = self.segs[segAt * 6 + 5];
+        let pts = geom.flattenQuad((p0x, p0y), (cx, cy), (p1x, p1y), tol)?;
+        let mut i = if first {
+          0
+        } else {
+          2
+        };
+        while i < pts.len() {
+          let t = geom.matApply(m, pts[i], pts[i + 1]);
+          xy.push(t.0);
+          xy.push(t.1);
+          i += 2;
+        }
+        first = false;
+        segAt += 1;
+      }
+      ends.push(xy.len() / 2);
+      ring += 1;
+    }
+    Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
+  }
+
+  /// The path as a fillable `geom.Poly` — one ring per contour, every
+  /// segment flattened at `tol` under the identity map (`polyT` is the
+  /// walk and its transformed generalization; this is the
+  /// outline -> flattened polygon -> fill chain with no glue). The
+  /// refusal law is `polyT`'s.
+  pub fn poly(self, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
+    self.polyT(geom.matIdentity(), tol)
+  }
 }
 
 // ---------------------------------------------------------------- glyf --
-
-/// The outline of the glyph `codepoint` maps to, as a `Path` in font
-/// units (THE PATH in the module header). A codepoint outside the cmap
-/// answers `NoGlyph` — pointed, never a silent empty path;
-/// `glyphPathById` reads a glyph by id (e.g. .notdef, gid 0).
-pub fn glyphPath(face: Face, codepoint: i32) -> Result[Path, FontErr] {
-  let gid = glyphIndex(face, codepoint)?;
-  if gid < 0 {
-    return Result.Err(FontErr.NoGlyph("U+${codepoint} maps to no glyph in the cmap"));
-  }
-  if gid >= face.numGlyphs {
-    // The mapping itself is the malformed thing here (a corrupt cmap or
-    // a wrong numGlyphs), so this is the Cmap variant — glyphPathById's
-    // direct-id twin refuses BadTable.
-    return Result.Err(
-      FontErr.Cmap(
-        "the cmap maps U+${codepoint} to glyph ${gid} beyond numGlyphs ${face.numGlyphs}",
-      ),
-    );
-  }
-  glyphPathById(face, gid)
-}
-
-/// The outline of glyph `gid` by id, as a `Path` in font units — the
-/// cmap-independent twin of `glyphPath` (.notdef is gid 0). A gid
-/// outside numGlyphs is `BadTable`.
-pub fn glyphPathById(face: Face, gid: i32) -> Result[Path, FontErr] {
-  if gid < 0 || gid >= face.numGlyphs {
-    return Result.Err(FontErr.BadTable("glyph ${gid} lies outside numGlyphs ${face.numGlyphs}"));
-  }
-  // The cycle law's visited set: true while gid is on the component
-  // chain being built, cleared on the way up — a diamond passes, a loop
-  // refuses (THE HOSTILE-INPUT LAW).
-  let mut seen: Array[bool] = Array.new(face.numGlyphs);
-  let mut i = 0;
-  while i < face.numGlyphs {
-    seen.push(false);
-    i += 1;
-  }
-  seen[gid] = true;
-  buildGid(face, gid, seen, 1)
-}
 
 // One glyph id's loca span: (offset, length) inside glyf. The offset
 // pair must run forward and land inside the table (THE HOSTILE-INPUT

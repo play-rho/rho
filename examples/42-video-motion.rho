@@ -44,10 +44,15 @@ fn main() -> i32 {
   }
 
   // The writer over the same frames must land the very same bytes.
-  match video.write(
-    video.Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
-    clip,
-  ) {
+  let spec = video.Y4mSpec {
+    width: w,
+    height: h,
+    rateNum: 25,
+    rateDen: 1,
+    mono: false,
+    progressive: true,
+  };
+  match spec.write(clip) {
     Result.Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
     Result.Err(e) => {
       println("write failed: ${e.msg}");

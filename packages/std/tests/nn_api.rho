@@ -352,63 +352,63 @@ fn naiveConvSame(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
 // helper answers the value and would surface a wrong `Err` as the marker
 // matrix's shape (1 x 1 of 9), which no pinned line shows.
 fn mm(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
-  match nn.matmul(a, b) {
+  match a.matmul(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn mmb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
-  match nn.matmulBlocked(a, b) {
+  match a.matmulBlocked(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn ad(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
-  match nn.add(a, b) {
+  match a.add(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn sb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
-  match nn.sub(a, b) {
+  match a.sub(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn hd(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
-  match nn.hadamard(a, b) {
+  match a.hadamard(b) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn dn(input: nn.Matrix, weights: nn.Matrix, bias: Array[f32]) -> nn.Matrix {
-  match nn.dense(input, weights, bias) {
+  match input.dense(weights, bias) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn cv(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
-  match nn.conv2dValid(input, kernel) {
+  match input.conv2dValid(kernel) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn cs(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
-  match nn.conv2dSame(input, kernel) {
+  match input.conv2dSame(kernel) {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
 }
 
 fn mp(input: nn.Matrix) -> nn.Matrix {
-  match nn.maxpool2d(input) {
+  match input.maxpool2d() {
     Result.Ok(m) => m,
     Result.Err(_) => oneM(9.0),
   }
@@ -436,8 +436,8 @@ fn matmulLine() -> string {
 // the involution law.
 fn transposeLine() -> string {
   let m = gridM(2, 3);
-  let t = nn.transpose(m);
-  let twice = diffCount(nn.transpose(t), m) == 0;
+  let t = m.transpose();
+  let twice = diffCount(t.transpose(), m) == 0;
   let out = "transpose ${joinF32(t.data)} shape=${t.rows}x${t.cols} twice=${twice}";
   out
 }
@@ -460,7 +460,7 @@ fn elemLine() -> string {
   let add = diffVec(ad(a, b).data, sum);
   let sub = diffVec(sb(a, b).data, dif);
   let hadamard = diffVec(hd(a, b).data, had);
-  let scaled = nn.scale(a, 2.0);
+  let scaled = a.scale(2.0);
   let mut two: Array[f32] = Array.new();
   let mut rel: Array[f32] = Array.new();
   i = 0;
@@ -474,7 +474,7 @@ fn elemLine() -> string {
     i += 1;
   }
   let scale = diffVec(scaled.data, two);
-  let relu = diffVec(nn.relu(a).data, rel);
+  let relu = diffVec(a.relu().data, rel);
   let out = "elem add=${add} sub=${sub} had=${hadamard} scale=${scale} relu=${relu}";
   out
 }
@@ -483,10 +483,10 @@ fn elemLine() -> string {
 // pinned midpoints (sigmoid(0) = 0.5, tanh(0) = 0).
 fn actsLine() -> string {
   let g = gridM(3, 4);
-  let sig = diffCount(nn.sigmoid(g), naiveMap(g, sigOne));
-  let tanh = diffCount(nn.tanh(g), naiveMap(g, tanhOne));
-  let sig0 = nn.sigmoid(oneM(0.0)).data[0];
-  let tanh0 = nn.tanh(oneM(0.0)).data[0];
+  let sig = diffCount(g.sigmoid(), naiveMap(g, sigOne));
+  let tanh = diffCount(g.tanh(), naiveMap(g, tanhOne));
+  let sig0 = oneM(0.0).sigmoid().data[0];
+  let tanh0 = oneM(0.0).tanh().data[0];
   let out = "acts sig=${sig} tanh=${tanh} sig0=${sig0} tanh0=${tanh0}";
   out
 }
@@ -495,10 +495,10 @@ fn actsLine() -> string {
 // keeps every exponential at most 1), a uniform row at 0.25 each, and the
 // row-sum law.
 fn softmaxLine() -> string {
-  let big = nn.softmax(rowM([1000.0, 1000.0, -1000.0, 0.0]));
-  let half = nn.softmax(rowM([1000.0, -1000.0]));
-  let huge = nn.softmax(rowM([10000.0, -10000.0, 0.0]));
-  let uniform = nn.softmax(rowM([2.0, 2.0, 2.0, 2.0]));
+  let big = rowM([1000.0, 1000.0, -1000.0, 0.0]).softmax();
+  let half = rowM([1000.0, -1000.0]).softmax();
+  let huge = rowM([10000.0, -10000.0, 0.0]).softmax();
+  let uniform = rowM([2.0, 2.0, 2.0, 2.0]).softmax();
   let probs = joinF32(big.data);
   let s = nn.sum(big.data);
   let rowsum = s > 0.999999 && s < 1.000001;
@@ -737,27 +737,27 @@ fn errorsLine() -> string {
   let e3 = errM(nn.ofShape(2, 2, [1.0, 2.0, 3.0]));
   let e4 = errM(nn.zeros(65536, 65536));
   let m2 = gridM(2, 2);
-  let e5 = errF(nn.at(m2, 2, 0));
-  let e6 = errF(nn.at(m2, 0, 5));
-  let e7 = errA(nn.row(m2, -1));
-  let e8 = errA(nn.col(m2, 2));
-  let e9 = errM(nn.matmul(gridM(2, 3), gridM(2, 2)));
-  let e10 = errM(nn.add(gridM(2, 2), gridM(2, 3)));
+  let e5 = errF(m2.at(2, 0));
+  let e6 = errF(m2.at(0, 5));
+  let e7 = errA(m2.row(-1));
+  let e8 = errA(m2.col(2));
+  let e9 = errM(gridM(2, 3).matmul(gridM(2, 2)));
+  let e10 = errM(gridM(2, 2).add(gridM(2, 3)));
   let input = rowM([1.0, 2.0]);
   let wData: Array[f32] = [1.0, 0.0, 0.0, 1.0];
   let weights = nn.Matrix { rows: 2, cols: 2, data: wData };
-  let e11 = errM(nn.dense(gridM(2, 2), weights, [1.0]));
+  let e11 = errM(gridM(2, 2).dense(weights, [1.0]));
   let w3Data: Array[f32] = [1.0, 0.0, 0.0, 1.0, 2.0, 0.0];
   let weights3 = nn.Matrix { rows: 3, cols: 2, data: w3Data };
-  let e12 = errM(nn.dense(input, weights3, [1.0, 1.0]));
-  let e13 = errM(nn.conv2dValid(gridM(4, 4), gridM(2, 3)));
-  let e14 = errM(nn.conv2dSame(gridM(4, 4), gridM(2, 2)));
+  let e12 = errM(input.dense(weights3, [1.0, 1.0]));
+  let e13 = errM(gridM(4, 4).conv2dValid(gridM(2, 3)));
+  let e14 = errM(gridM(4, 4).conv2dSame(gridM(2, 2)));
   let eyeData: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
   let eye = nn.Matrix { rows: 3, cols: 3, data: eyeData };
-  let e15 = errM(nn.conv2dValid(gridM(2, 2), eye));
+  let e15 = errM(gridM(2, 2).conv2dValid(eye));
   let even = nn.Matrix { rows: 3, cols: 3, data: gridM(3, 3).data };
-  let e16 = errM(nn.maxpool2d(even));
-  let e17 = errM(nn.maxpool2d(gridM(2, 3)));
+  let e16 = errM(even.maxpool2d());
+  let e17 = errM(gridM(2, 3).maxpool2d());
   let e18 = errF(nn.mse([1.0], [1.0, 2.0]));
   let e19 = errF(nn.mse(Array.new(), Array.new()));
   let e20 = errI(nn.argmax(Array.new()));
@@ -766,7 +766,7 @@ fn errorsLine() -> string {
   // The untouched law: the failed add above left both inputs as they were.
   let a = gridM(2, 2);
   let b = gridM(2, 2);
-  match nn.add(a, gridM(2, 3)) {
+  match a.add(gridM(2, 3)) {
     Result.Ok(_) => {},
     Result.Err(_) => {},
   }

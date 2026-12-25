@@ -98,7 +98,7 @@ fn firstDiff(want: Array[f32], got: Array[f32]) -> i32 {
 // the no-diff walk, and the rate/channel facts of the answer.
 fn pinClip(mut s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
   let want = refResample(c, toRate);
-  let got = match audio.resample(c, toRate) {
+  let got = match c.resample(toRate) {
     Result.Ok(r) => r.samples,
     Result.Err(_) => {
       s.isTrue("${label} refused", false);
@@ -147,7 +147,7 @@ fn main() -> i32 {
   let extremeClip = audio.Clip { samples: extremes, rate: 8000, channels: 1 };
   pinClip(s, "extremes 1:1", extremeClip, 8000);
   pinClip(s, "extremes 3:2", extremeClip, 12000);
-  let extremeAnswer = match audio.resample(extremeClip, 8000) {
+  let extremeAnswer = match extremeClip.resample(8000) {
     Result.Ok(r) => r,
     Result.Err(_) => audio.Clip { samples: Array.new(), rate: 8000, channels: 1 },
   };
@@ -159,7 +159,7 @@ fn main() -> i32 {
   // 0) and the write clamps — 2.5 writes 1.0, -2.5 writes -1.0.
   let hotSamples: Array[f32] = [2.5];
   let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
-  match audio.resample(hot, 8000) {
+  match hot.resample(8000) {
     Result.Ok(r) => {
       s.eqF64("clamp top", 1.0, r.samples[0]);
     },
@@ -169,7 +169,7 @@ fn main() -> i32 {
   }
   let coldClip: Array[f32] = [0.0 - 2.5];
   let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
-  match audio.resample(cold, 8000) {
+  match cold.resample(8000) {
     Result.Ok(r) => {
       s.eqF64("clamp bottom", 0.0 - 1.0, r.samples[0]);
     },
@@ -190,7 +190,7 @@ fn main() -> i32 {
   // The refusal laws ride the shared prevalidation, both arms: an empty
   // clip and a non-positive rate.
   let empty = audio.Clip { samples: Array.new(), rate: 8000, channels: 1 };
-  match audio.resample(empty, 16000) {
+  match empty.resample(16000) {
     Result.Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("empty refused", true);
     },
@@ -198,7 +198,7 @@ fn main() -> i32 {
       s.isTrue("empty refused", false);
     },
   }
-  match audio.resample(seededClip(4, 1, 8000, 51), 0) {
+  match seededClip(4, 1, 8000, 51).resample(0) {
     Result.Err(audio.AudioErr.BadParams) => {
       s.isTrue("rate 0 refused", true);
     },

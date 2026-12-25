@@ -15,7 +15,7 @@ fn main() -> i32 {
   println("32-bit mono, 8 frames -> ${w.len()} bytes (44-byte header + ${w.len() - 44} data)");
   match wav.read(w) {
     Result.Ok(d) => {
-      println("read ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav.frameCount(d)}, first=${d.samples[0]} last=${d.samples[wav.frameCount(d) - 1]}");
+      println("read ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${d.frameCount()}, first=${d.samples[0]} last=${d.samples[d.frameCount() - 1]}");
       let again = wav.write(d.sampleRate, d.channels, d.bits, d.samples);
       println("write-read-write stable = ${again == w}");
     },

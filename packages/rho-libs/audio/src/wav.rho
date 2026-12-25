@@ -39,6 +39,11 @@
 /// padding, nothing else. Same arguments, same bytes — the output is a
 /// pure function of its input, with no timestamps or host state.
 ///
+/// THE SURFACE CENSUS. The data's own question rides the type —
+/// `frameCount` is an `impl WavData` method. `read` and `write` stay
+/// free: one parses bytes into data, the other builds bytes from
+/// arguments — neither asks a WavData anything.
+///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same samples or the same error; no
 /// input traps, and every run is leak-free (the test drivers end at zero
@@ -73,9 +78,12 @@ pub struct WavData {
   samples: Array[i32],
 }
 
-/// Frames are sample groups: frames(d) = samples.len() / channels.
-pub fn frameCount(d: WavData) -> i32 {
-  d.samples.len() / d.channels
+// The data's own question (the census). read and write stay free — they parse and build.
+impl WavData {
+  /// Frames are sample groups: frames(d) = samples.len() / channels.
+  pub fn frameCount(self) -> i32 {
+    self.samples.len() / self.channels
+  }
 }
 
 /// One parse failure: `msg` is a short reason and `pos` the byte offset

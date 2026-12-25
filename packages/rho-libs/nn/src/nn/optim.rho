@@ -27,21 +27,112 @@ fn betaPow(beta: f32, t: i32) -> f64 {
   r
 }
 
-/// One plain gradient-descent step: param - lr * grad, the f32 scale
-/// applied before the subtraction, into a fresh matrix. Shapes must agree
-/// (`ShapeMismatch`); the learning rate has no invalid value. The
-/// arguments are never touched — the NEW parameter is the answer, the old
-/// one stays exactly as it was.
-///
-/// The loop walks FOUR elements at a time through std/simd: the rate
-/// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
-/// per lane in the scalar order, so every cell lands the scalar bits. The
-/// last n % 4 cells stay scalar (the add doc carries the window law the
-/// walk shares). The accelerated arm of the capability pair: the body is
-/// one call into the private `sgdStepImpl` pair, whose baseline arm is the
-/// plain scalar loop.
-pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
-  sgdStepImpl(param, grad, lr)
+// The optimizer surface (the census): every step asks its parameter matrix first.
+impl Matrix {
+  /// One plain gradient-descent step: self - lr * grad, the f32 scale
+  /// applied before the subtraction, into a fresh matrix. Shapes must agree
+  /// (`ShapeMismatch`); the learning rate has no invalid value. The
+  /// arguments are never touched — the NEW parameter is the answer, the old
+  /// one stays exactly as it was.
+  ///
+  /// The loop walks FOUR elements at a time through std/simd: the rate
+  /// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
+  /// per lane in the scalar order, so every cell lands the scalar bits. The
+  /// last n % 4 cells stay scalar (the add doc carries the window law the
+  /// walk shares). The accelerated arm of the capability pair: the body is
+  /// one call into the private `sgdStepImpl` pair, whose baseline arm is the
+  /// plain scalar loop.
+  pub fn sgdStep(self, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+    sgdStepImpl(self, grad, lr)
+  }
+
+  /// One momentum SGD step, the state passed in and out (the TRAINING LAW):
+  /// velocity' = mu * velocity + grad, then self' = self - lr * velocity'
+  /// — the UPDATED velocity drives the step (PyTorch's convention). Both
+  /// answers are fresh matrices, the three arguments untouched; a saved copy
+  /// of (self', velocity') replays the identical trajectory. The three
+  /// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
+  ///
+  /// The loop walks FOUR elements at a time through std/simd: the rate and
+  /// momentum splats once, then f32x4Mul/f32x4Add for the velocity and
+  /// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
+  /// the scalar order (the updated velocity lane feeds the step lane), so
+  /// both answers land the scalar bits. The last n % 4 cells stay scalar
+  /// (the add doc carries the window law the walk shares). The accelerated
+  /// arm of the capability pair: the body is one call into the private
+  /// `sgdMomentumStepImpl` pair, whose baseline arm is the plain scalar
+  /// loop.
+  pub fn sgdMomentumStep(
+    self,
+    grad: Matrix,
+    velocity: Matrix,
+    lr: f32,
+    mu: f32,
+  ) -> Result[(Matrix, Matrix), NnErr] {
+    sgdMomentumStepImpl(self, grad, velocity, lr, mu)
+  }
+
+  /// One Adam step (Kingma & Ba 2015), the state passed in and out: m' =
+  /// beta1*m + (1-beta1)*grad and v' = beta2*v + (1-beta2)*grad^2 (the f32
+  /// elementwise products in that order), the bias corrections
+  /// 1 - beta1^t and 1 - beta2^t computed ONCE per call (betaPow's f64
+  /// loop, rounded to f32), the corrected mHat = m'/corr and vHat = v'/corr
+  /// divided elementwise, and the step landing on
+  /// self' = self - lr * (mHat / (sqrt(vHat) + eps)) — the epsilon
+  /// OUTSIDE the square root, the standard placement. sqrt widens to f64,
+  /// adds eps there, and rounds to f32 once per element (the
+  /// transcendental law). t is the 1-based step count. The answers
+  /// (self', m', v') are fresh matrices; the four arguments are untouched,
+  /// and a saved copy replays the identical trajectory.
+  ///
+  /// Errors: a step count below 1, a beta outside [0, 1), or a negative
+  /// epsilon is a `BadParams`; disagreeing shapes are a `ShapeMismatch`.
+  pub fn adamStep(
+    self,
+    grad: Matrix,
+    m: Matrix,
+    v: Matrix,
+    lr: f32,
+    beta1: f32,
+    beta2: f32,
+    eps: f32,
+    t: i32,
+  ) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+    if t < 1 {
+      return paramsP("step count must be at least 1");
+    }
+    if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
+      return paramsP("betas must lie in [0, 1)");
+    }
+    if eps < 0.0 {
+      return paramsP("epsilon must not be negative");
+    }
+    if !sameShape(self, grad) || !sameShape(self, m) || !sameShape(self, v) {
+      return shapePM("shapes differ");
+    }
+    let oneMinusB1: f32 = 1.0 - beta1;
+    let oneMinusB2: f32 = 1.0 - beta2;
+    let corrM = (1.0 - betaPow(beta1, t)) as f32;
+    let corrV = (1.0 - betaPow(beta2, t)) as f32;
+    let mut nextM = built(self.rows, self.cols);
+    let mut nextV2 = built(self.rows, self.cols);
+    let mut nextP = built(self.rows, self.cols);
+    let n = self.rows * self.cols;
+    let mut i = 0;
+    while i < n {
+      let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
+      let g2 = grad.data[i] * grad.data[i];
+      let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
+      let mHat = mNew / corrM;
+      let vHat = vNew / corrV;
+      let denom = (math.sqrt(vHat) + eps) as f32;
+      nextM.data[i] = mNew;
+      nextV2.data[i] = vNew;
+      nextP.data[i] = self.data[i] - lr * (mHat / denom);
+      i += 1;
+    }
+    Result.Ok((nextP, nextM, nextV2))
+  }
 }
 
 // The accelerated/baseline pair behind `sgdStep` (the capability pair law):
@@ -90,32 +181,6 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     i += 1;
   }
   Result.Ok(out)
-}
-
-/// One momentum SGD step, the state passed in and out (the TRAINING LAW):
-/// velocity' = mu * velocity + grad, then param' = param - lr * velocity'
-/// — the UPDATED velocity drives the step (PyTorch's convention). Both
-/// answers are fresh matrices, the three arguments untouched; a saved copy
-/// of (param', velocity') replays the identical trajectory. The three
-/// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
-///
-/// The loop walks FOUR elements at a time through std/simd: the rate and
-/// momentum splats once, then f32x4Mul/f32x4Add for the velocity and
-/// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
-/// the scalar order (the updated velocity lane feeds the step lane), so
-/// both answers land the scalar bits. The last n % 4 cells stay scalar
-/// (the add doc carries the window law the walk shares). The accelerated
-/// arm of the capability pair: the body is one call into the private
-/// `sgdMomentumStepImpl` pair, whose baseline arm is the plain scalar
-/// loop.
-pub fn sgdMomentumStep(
-  param: Matrix,
-  grad: Matrix,
-  velocity: Matrix,
-  lr: f32,
-  mu: f32,
-) -> Result[(Matrix, Matrix), NnErr] {
-  sgdMomentumStepImpl(param, grad, velocity, lr, mu)
 }
 
 // The accelerated/baseline pair behind `sgdMomentumStep` (the capability pair law):
@@ -186,66 +251,4 @@ fn sgdMomentumStepImpl(
     i += 1;
   }
   Result.Ok((nextP, nextV))
-}
-
-/// One Adam step (Kingma & Ba 2015), the state passed in and out: m' =
-/// beta1*m + (1-beta1)*grad and v' = beta2*v + (1-beta2)*grad^2 (the f32
-/// elementwise products in that order), the bias corrections
-/// 1 - beta1^t and 1 - beta2^t computed ONCE per call (betaPow's f64
-/// loop, rounded to f32), the corrected mHat = m'/corr and vHat = v'/corr
-/// divided elementwise, and the step landing on
-/// param' = param - lr * (mHat / (sqrt(vHat) + eps)) — the epsilon
-/// OUTSIDE the square root, the standard placement. sqrt widens to f64,
-/// adds eps there, and rounds to f32 once per element (the
-/// transcendental law). t is the 1-based step count. The answers
-/// (param', m', v') are fresh matrices; the four arguments are untouched,
-/// and a saved copy replays the identical trajectory.
-///
-/// Errors: a step count below 1, a beta outside [0, 1), or a negative
-/// epsilon is a `BadParams`; disagreeing shapes are a `ShapeMismatch`.
-pub fn adamStep(
-  param: Matrix,
-  grad: Matrix,
-  m: Matrix,
-  v: Matrix,
-  lr: f32,
-  beta1: f32,
-  beta2: f32,
-  eps: f32,
-  t: i32,
-) -> Result[(Matrix, Matrix, Matrix), NnErr] {
-  if t < 1 {
-    return paramsP("step count must be at least 1");
-  }
-  if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
-    return paramsP("betas must lie in [0, 1)");
-  }
-  if eps < 0.0 {
-    return paramsP("epsilon must not be negative");
-  }
-  if !sameShape(param, grad) || !sameShape(param, m) || !sameShape(param, v) {
-    return shapePM("shapes differ");
-  }
-  let oneMinusB1: f32 = 1.0 - beta1;
-  let oneMinusB2: f32 = 1.0 - beta2;
-  let corrM = (1.0 - betaPow(beta1, t)) as f32;
-  let corrV = (1.0 - betaPow(beta2, t)) as f32;
-  let mut nextM = built(param.rows, param.cols);
-  let mut nextV2 = built(param.rows, param.cols);
-  let mut nextP = built(param.rows, param.cols);
-  let n = param.rows * param.cols;
-  let mut i = 0;
-  while i < n {
-    let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
-    let g2 = grad.data[i] * grad.data[i];
-    let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
-    let mHat = mNew / corrM;
-    let vHat = vNew / corrV;
-    let denom = (math.sqrt(vHat) + eps) as f32;
-    nextM.data[i] = mNew;
-    nextV2.data[i] = vNew;
-    nextP.data[i] = param.data[i] - lr * (mHat / denom);
-    i += 1;
-  }
-  Result.Ok((nextP, nextM, nextV2))
 }

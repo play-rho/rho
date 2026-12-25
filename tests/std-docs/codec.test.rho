@@ -126,7 +126,7 @@ fn exCsvFields() -> string {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
-  let records = csv.recordCount(planA);
+  let records = planA.recordCount();
   out += "${records} records\n";
   out += "name=${showBytes(csv.fieldBytes(doc, planA, 1, 0))} lang=${showBytes(csv.fieldBytes(doc, planA, 1, 1))}\n";
   out
@@ -145,7 +145,7 @@ fn exCsvOutside() -> string {
       out += "err ${e.line}:${e.col}: ${e.msg}\n";
     },
   }
-  let records = csv.recordCount(planA);
+  let records = planA.recordCount();
   out += "${records} records\n";
   out += showBytes(csv.fieldBytes(doc, planA, 1, 0)) + "\n";
   let missing = csv.fieldBytes(doc, planA, 5, 9).len();

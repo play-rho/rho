@@ -52,6 +52,15 @@
 /// demerits and reports it in `Breaks.over` — a quality document has
 /// none. There is no greedy path here; the DP is the only breaker.
 ///
+/// THE SURFACE CENSUS. The engine's own questions live on the types:
+/// `charBox` is `impl TexFont`; `paraOf`, `breakPara`, `layout`,
+/// `layoutDoc`, `glyphD` and `svgOf` are `impl Typeset` methods;
+/// `overfullCount` is an `impl Breaks` method. The builders stay free —
+/// `fontNew` and `typesetNew` construct (no font or engine to ask yet) —
+/// and the scaled-point conversions (`spPerPt`, `spOf`, `ptOf`,
+/// `spOfUnits`) and `badness` stay free: their receivers are primitive
+/// scalars, the one surface the impl convention does not carry.
+///
 /// THE ASSEMBLY. `paraOf` turns text into nodes: words become kerned
 /// character runs (graphics/font's pair kerns become explicit kerns; a
 /// character the face does not map takes a zero box — the ink is
@@ -140,9 +149,9 @@
 ///   let face = font.faceNew(data)?;
 ///   let f = tex.fontNew(face, 10.0)?;
 ///   let t = tex.typesetNew(f, 60.0, 200.0)?;
-///   let nodes = tex.paraOf(t, "A A A A A A A A A A A A");
-///   let b = tex.breakPara(t, nodes)?;
-///   println("lines=${b.at.len()} overfull=${tex.overfullCount(b)}");
+///   let nodes = t.paraOf("A A A A A A A A A A A A");
+///   let b = t.breakPara(nodes)?;
+///   println("lines=${b.at.len()} overfull=${b.overfullCount()}");
 ///   Result.Ok(0)
 /// }
 /// ```
@@ -261,6 +270,21 @@ struct TexFont {
   cd: Array[i64],
 }
 
+// One codepoint's box is the font's own question (the census).
+impl TexFont {
+  /// One codepoint's box at the run's font: (width, height, depth) in
+  /// scaled points — the same numbers the node run carries. Unmapped
+  /// codepoints answer a zero box.
+  pub fn charBox(self, cp: i32) -> (i64, i64, i64) {
+    let idx = asciiIdx(cp);
+    if idx >= 0 {
+      (self.cw[idx], self.ch[idx], self.cd[idx])
+    } else {
+      (0, 0, 0)
+    }
+  }
+}
+
 /// Font units to scaled points at one face size (`sizePts` points, the
 /// face's `upem` units per em): the division folds into the same single
 /// multiply `spOf` quantizes, so the crossing is one round-half-up
@@ -290,18 +314,6 @@ fn asciiIdx(cp: i32) -> i32 {
   }
 }
 
-/// One codepoint's box at the run's font: (width, height, depth) in
-/// scaled points — the same numbers the node run carries. Unmapped
-/// codepoints answer a zero box.
-pub fn charBox(f: TexFont, cp: i32) -> (i64, i64, i64) {
-  let idx = asciiIdx(cp);
-  if idx >= 0 {
-    (f.cw[idx], f.ch[idx], f.cd[idx])
-  } else {
-    (0, 0, 0)
-  }
-}
-
 /// One face at one size: builds the scaled caches `TexFont` carries.
 /// `sizePts` must be positive and finite. (One face per `TexFont`;
 /// bold-and-italic runs are not supported.)
@@ -309,24 +321,24 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   if !isPos(sizePts) {
     return Result.Err(TexErr.BadArgs("the font size must be positive and finite"));
   }
-  let m = font.metrics(face, sizePts);
+  let m = face.metrics(sizePts);
   let emSp = spOf(sizePts);
   // The interword glue: the face's own space advance when it maps one,
   // else a third of the em; stretch space/2, shrink space/3, extra space
   // space/3 (cmr10's proportions, THE ASSEMBLY).
-  let spaceUnits = font.advance(face, 32);
+  let spaceUnits = face.advance(32);
   let spaceW = if spaceUnits > 0.0 {
     spOfUnits(sizePts, face.unitsPerEm, spaceUnits)
   } else {
     emSp / 3
   };
-  let hyphenUnits = font.advance(face, 45);
+  let hyphenUnits = face.advance(45);
   let mut cw: Array[i64] = Array.new(asciiCount());
   let mut ch: Array[i64] = Array.new(asciiCount());
   let mut cd: Array[i64] = Array.new(asciiCount());
   let mut cp = asciiBase();
   while cp < asciiBase() + asciiCount() {
-    let wUnits = font.advance(face, cp);
+    let wUnits = face.advance(cp);
     let wSp: i64 = if wUnits > 0.0 {
       spOfUnits(sizePts, face.unitsPerEm, wUnits)
     } else {
@@ -336,7 +348,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     // scaled. A glyph with no outline (the space) is a zero box.
     let mut top = 0.0;
     let mut bot = 0.0;
-    match font.glyphPath(face, cp) {
+    match face.glyphPath(cp) {
       Result.Err(_) => {},
       Result.Ok(p) => {
         let mut i = 0;
@@ -435,6 +447,413 @@ struct Typeset {
   dblHyphDem: i64,
   finalHyphDem: i64,
   emergency: i64,
+}
+
+// x
+impl Typeset {
+  /// The paragraph's horizontal list as the flat node run (THE MODEL):
+  /// the parindent box, the kerned words with their hyphenation
+  /// discretionaries and interword glue (the space-factor law), and TeX's
+  /// tail — a prohibitive penalty, the parfill glue (one fil), the eject.
+  pub fn paraOf(self, text: string) -> Array[i64] {
+    let nodes: Array[i64] = Array.new();
+    pushNode(nodes, ndHbox(), self.parindent, 0, 0, 0, 0, 0);
+    let cs = text.chars();
+    let n = cs.len();
+    let mut i = 0;
+    let mut wordStart = 0;
+    let mut prevSf = 1000;
+    let mut haveWord = false;
+    while i <= n {
+      let atSpace = i == n || cs[i] as i32 == 32;
+      if atSpace {
+        if haveWord {
+          pushWord(self, nodes, sliceText(cs, wordStart, i));
+          // The interword glue after this word, scaled by the word's
+          // trailing space factor (THE ASSEMBLY's plain-TeX law).
+          let sf = prevSf;
+          let mut w = self.font.spaceW;
+          if sf >= 2000 {
+            w += self.font.extraSpace;
+          }
+          let stretch = self.font.spaceStretch * sf / 1000;
+          let shrink = self.font.spaceShrink * 1000 / sf;
+          pushNode(nodes, ndGlue(), w, stretch, orPt(), shrink, orPt(), gkSpace());
+          haveWord = false;
+        }
+        wordStart = i + 1;
+      } else {
+        if !haveWord {
+          haveWord = true;
+          wordStart = i;
+        }
+        prevSf = sfOf(cs[i] as i32);
+      }
+      i += 1;
+    }
+    // TeX's tail: nothing may break inside the last word, the parfill
+    // glue absorbs the last line, the eject forces the final break.
+    pushNode(nodes, ndPen(), 10000, 0, 0, 0, 0, 0);
+    pushNode(nodes, ndGlue(), 0, 1, orFil(), 0, orPt(), gkParfill());
+    pushNode(nodes, ndPen(), -10000, 0, 0, 0, 0, 0);
+    nodes
+  }
+
+  /// The paragraph's line breaks — the Knuth-Plass dynamic program (THE
+  /// BREAKS). An unbreakable paragraph answers overfull lines through the
+  /// emergency pass and its honest last resort rather than an error.
+  pub fn breakPara(self, nodes: Array[i64]) -> Result[Breaks, TexErr] {
+    if nodes.len() == 0 || nodes.len() % slot() != 0 {
+      return Result.Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
+    }
+    // Pass 1: the strict DP. Pass 2: the emergency stretch (only when the
+    // caller armed it). Pass 3: the honest last resort.
+    let mut chain = dpPass(self, nodes, 0, false);
+    if chain.len() == 0 && self.emergency > 0 {
+      chain = dpPass(self, nodes, self.emergency, false);
+    }
+    if chain.len() == 0 {
+      chain = dpPass(self, nodes, 0, true);
+    }
+    if chain.len() == 0 {
+      return Result.Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
+    }
+    // The per-line facts, recomputed along the chosen breaks (the same
+    // walk `layout` makes, so the pinned badness is the placed line's).
+    let mut at: Array[i32] = Array.new();
+    let mut fit: Array[i32] = Array.new();
+    let mut bad: Array[i32] = Array.new();
+    let mut dem: Array[i64] = Array.new();
+    let mut over: Array[i32] = Array.new();
+    let mut total: i64 = 0;
+    let mut start = 0;
+    let mut prevHyph = false;
+    for step in chain {
+      let kind = fld(nodes, step, 0);
+      let preW: i64 = if kind == ndDisc() { fld(nodes, step, 2) } else { 0 };
+      let mut w = preW;
+      let mut s0: i64 = 0;
+      let mut s1: i64 = 0;
+      let mut s2: i64 = 0;
+      let mut s3: i64 = 0;
+      let mut k: i64 = 0;
+      // The window law (windowStart): the previous line's breaking node is
+      // no line's content, so this line's walk starts past it.
+      let mut i = windowStart(start);
+      while i < step {
+        // A disc mid-line contributes its replacement; the end disc's
+        // replacement is replaced by its pre (already counted above).
+        let kk = fld(nodes, i, 0);
+        if kk == ndDisc() {
+          w += fld(nodes, i, 3);
+        } else {
+          let after = walkAdd(Walk { w: 0, s0: 0, s1: 0, s2: 0, s3: 0, k: 0 }, nodes, i);
+          w += after.w;
+          s0 += after.s0;
+          s1 += after.s1;
+          s2 += after.s2;
+          s3 += after.s3;
+          k += after.k;
+        }
+        i += 1;
+      }
+      let short = self.measure - w;
+      let mut b = 0;
+      let mut isOver = 0;
+      if short > 0 {
+        if s1 > 0 || s2 > 0 || s3 > 0 {
+          b = 0;
+        } else {
+          b = badness(short, s0);
+        }
+      } else {
+        if -short > k {
+          b = 10001;
+          isOver = 1;
+        } else {
+          b = badness(-short, k);
+        }
+      }
+      // The line's own demerits (the DP's formula, replayed for the pin).
+      let pi: i64 = if kind == ndPen() {
+        fld(nodes, step, 1)
+      } else {
+        if kind == ndDisc() {
+          self.hyphenPen
+        } else {
+          0
+        }
+      };
+      let mut d = self.linePen + b;
+      if i64abs(d) >= 10000 {
+        d = 100000000;
+      } else {
+        d = d * d;
+      }
+      if pi != 0 {
+        if pi > 0 {
+          d += pi * pi;
+        } else {
+          if pi > -10000 {
+            d -= pi * pi;
+          }
+        }
+      }
+      let thisHyph = if kind == ndDisc() {
+        true
+      } else {
+        if kind == ndPen() {
+          fld(nodes, step, 2) == 1
+        } else {
+          false
+        }
+      };
+      if thisHyph && prevHyph {
+        d += self.dblHyphDem;
+      }
+      at.push(step);
+      fit.push(0);
+      bad.push(b);
+      dem.push(d);
+      over.push(isOver);
+      total += d;
+      start = step;
+      prevHyph = thisHyph;
+    }
+    Result.Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
+  }
+
+  /// The paragraph laid out: line placement plus the vertical law (THE
+  /// PARAGRAPH AND PAGE). Answers the paragraph-relative `Laid` on page 0
+  /// (call `layoutDoc` for the paginated, page-relative form).
+  pub fn layout(self, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] {
+    let mut out = newLaid(self.measure, b.total);
+    let mut start = 0;
+    let mut prevDepth: i64 = 0;
+    let mut y: i64 = 0;
+    let mut first = true;
+    let mut k = 0;
+    let mut bottom: i64 = 0;
+    while k < b.at.len() {
+      let step = b.at[k];
+      let nat = measureLine(self, nodes, start, step);
+      let realY: i64 = if first {
+        if self.topSkip > nat.1 {
+          self.topSkip
+        } else {
+          nat.1
+        }
+      } else {
+        y + interline(self.leading, prevDepth, nat.1)
+      };
+      let placed = layoutLine(
+        self,
+        nodes,
+        start,
+        step,
+        b.bad[k],
+        b.dem[k],
+        b.over[k],
+        0,
+        ptOf(realY),
+        out,
+      );
+      y = realY;
+      prevDepth = placed.1;
+      let lineBottom = y + placed.1;
+      if lineBottom > bottom {
+        bottom = lineBottom;
+      }
+      start = step;
+      first = false;
+      k += 1;
+    }
+    out.height = ptOf(bottom);
+    Result.Ok(out)
+  }
+
+  /// A whole document laid out: the text splits into paragraphs on blank
+  /// lines; each paragraph runs through THE ASSEMBLY, THE BREAKS and the
+  /// vertical law; the parskip glue separates paragraphs; and lines flow
+  /// onto pages of `self.pageHeight` (a line whose baseline would carry past
+  /// the page opens the next one, its first baseline riding `topSkip`
+  /// again). `Laid.linePage` names each line's page and `Laid.y` is the
+  /// baseline position within that page.
+  pub fn layoutDoc(self, text: string) -> Result[Laid, TexErr] {
+    let mut out = newLaid(self.measure, 0);
+    let paras = splitParas(text);
+    let mut top: i64 = 0;
+    let mut page = 0;
+    let mut prevDepth: i64 = 0;
+    let mut firstOfPage = true;
+    for p in 0..paras.len() {
+      let nodes = self.paraOf(paras[p]);
+      let b = self.breakPara(nodes)?;
+
+      let mut start = 0;
+      let mut firstOfPara = true;
+      let mut k = 0;
+      while k < b.at.len() {
+        let step = b.at[k];
+        let nat = measureLine(self, nodes, start, step);
+
+        let yHere: i64 = if firstOfPage {
+          if self.topSkip > nat.1 {
+            self.topSkip
+          } else {
+            nat.1
+          }
+        } else {
+          if firstOfPara {
+            top + interline(self.leading, prevDepth, nat.1) + self.parskipW
+          } else {
+            top + interline(self.leading, prevDepth, nat.1)
+          }
+        };
+        if yHere + nat.2 > self.pageHeight && !firstOfPage {
+          // The line carries past the page: open the next one.
+          page += 1;
+          firstOfPage = true;
+          prevDepth = 0;
+          let yNew: i64 = if self.topSkip > nat.1 {
+            self.topSkip
+          } else {
+            nat.1
+          };
+          let placed = layoutLine(
+            self,
+            nodes,
+            start,
+            step,
+            b.bad[k],
+            b.dem[k],
+            b.over[k],
+            page,
+            ptOf(yNew),
+            out,
+          );
+          top = yNew;
+          prevDepth = placed.1;
+        } else {
+          let placed = layoutLine(
+            self,
+            nodes,
+            start,
+            step,
+            b.bad[k],
+            b.dem[k],
+            b.over[k],
+            page,
+            ptOf(yHere),
+            out,
+          );
+          top = yHere;
+          prevDepth = placed.1;
+        }
+        out.totalDemerits += b.dem[k];
+        firstOfPage = false;
+        firstOfPara = false;
+        start = step;
+        k += 1;
+      }
+    }
+    // The content height: the fullest page's last baseline + depth.
+    let mut maxBottom = 0.0;
+    let mut k2 = 0;
+    while k2 < out.lineY.len() {
+      let bottom = out.lineY[k2] + out.lineDepth[k2];
+      if bottom > maxBottom {
+        maxBottom = bottom;
+      }
+      k2 += 1;
+    }
+    out.height = maxBottom;
+    Result.Ok(out)
+  }
+
+  /// One glyph's SVG path data: the face's own outline for `cp` (graphics/font's
+  /// glyphPath — quadratic segments in font units, y up, baseline origin)
+  /// transformed to the page point (x, y) — the glyph's baseline origin,
+  /// y down — and rounded to two decimals (the emitter's byte-stability
+  /// law). One M per contour, one Q per segment (a line is the degenerate
+  /// quadratic whose control sits on the chord, so Q draws it exactly).
+  /// A codepoint the face does not map answers an empty path.
+  pub fn glyphD(self, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
+    let p = match self.font.face.glyphPath(cp) {
+      Result.Err(_) => {
+        return Result.Ok("");
+      },
+      Result.Ok(p) => p,
+    };
+    let s = self.font.sizePts / self.font.upem as f64;
+    let mut d = "";
+    let rings = p.ringEnds.len();
+    let mut seg = 0;
+    let mut ring = 0;
+    while ring < rings {
+      let ringEnd = p.ringEnds[ring];
+      if seg < ringEnd {
+        let x0 = x + p.segs[seg * 6] * s;
+        let y0 = y - p.segs[seg * 6 + 1] * s;
+        d += "M${fmt.fixed(x0, 2)} ${fmt.fixed(y0, 2)}";
+      }
+      while seg < ringEnd {
+        let cx = x + p.segs[seg * 6 + 2] * s;
+        let cy = y - p.segs[seg * 6 + 3] * s;
+        let x1 = x + p.segs[seg * 6 + 4] * s;
+        let y1 = y - p.segs[seg * 6 + 5] * s;
+        d += "Q${fmt.fixed(cx, 2)} ${fmt.fixed(cy, 2)} ${fmt.fixed(x1, 2)} ${fmt.fixed(y1, 2)}";
+        seg += 1;
+      }
+      ring += 1;
+    }
+    Result.Ok(d)
+  }
+
+  /// One page of the laid document as a standalone SVG snippet (THE INK):
+  /// the glyphs of that page, each its own path, black fill, no stroke,
+  /// framed by `margin` points of whitespace. Every URL-free byte is a
+  /// pure function of the laid geometry — the same layout renders
+  /// byte-identical SVG run after run.
+  pub fn svgOf(self, laid: Laid, page: i32, margin: f64) -> string {
+    // The page's extent: the widest line (the measure) and the deepest
+    // bottom of its lines.
+    let mut bottom = 0.0;
+    let mut k = 0;
+    while k < laid.lineY.len() {
+      if laid.linePage[k] == page {
+        let b = laid.lineY[k] + laid.lineDepth[k];
+        if b > bottom {
+          bottom = b;
+        }
+      }
+      k += 1;
+    }
+    let w = laid.width + 2.0 * margin;
+    let h = bottom + 2.0 * margin;
+    let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt.fixed(w, 2)} ${fmt.fixed(h, 2)}\" width=\"${fmt.fixed(w, 2)}\" height=\"${fmt.fixed(h, 2)}\">";
+    out += "<g fill=\"#000000\" stroke=\"none\">";
+    let lines = laid.lineStart.len();
+    let mut start = 0;
+    k = 0;
+    while k < lines {
+      if laid.linePage[k] == page {
+        let end = laid.lineStart[k];
+        let mut gi = start;
+        while gi < end {
+          let d = self.glyphD(laid.cp[gi], margin + laid.x[gi], laid.lineY[k]).unwrapOr("");
+          if d.len() > 0 {
+            out += "<path d=\"" + d + "\"/>";
+          }
+          gi += 1;
+        }
+      }
+      start = laid.lineStart[k];
+      k += 1;
+    }
+    out += "</g></svg>";
+    out
+  }
 }
 
 /// A run `measure` points wide on pages `pageHeight` points tall, every
@@ -564,54 +983,6 @@ fn pushNode(mut nodes: Array[i64], kind: i64, x1: i64, x2: i64, x3: i64, x4: i64
   nodes.push(x6);
 }
 
-/// The paragraph's horizontal list as the flat node run (THE MODEL):
-/// the parindent box, the kerned words with their hyphenation
-/// discretionaries and interword glue (the space-factor law), and TeX's
-/// tail — a prohibitive penalty, the parfill glue (one fil), the eject.
-pub fn paraOf(t: Typeset, text: string) -> Array[i64] {
-  let nodes: Array[i64] = Array.new();
-  pushNode(nodes, ndHbox(), t.parindent, 0, 0, 0, 0, 0);
-  let cs = text.chars();
-  let n = cs.len();
-  let mut i = 0;
-  let mut wordStart = 0;
-  let mut prevSf = 1000;
-  let mut haveWord = false;
-  while i <= n {
-    let atSpace = i == n || cs[i] as i32 == 32;
-    if atSpace {
-      if haveWord {
-        pushWord(t, nodes, sliceText(cs, wordStart, i));
-        // The interword glue after this word, scaled by the word's
-        // trailing space factor (THE ASSEMBLY's plain-TeX law).
-        let sf = prevSf;
-        let mut w = t.font.spaceW;
-        if sf >= 2000 {
-          w += t.font.extraSpace;
-        }
-        let stretch = t.font.spaceStretch * sf / 1000;
-        let shrink = t.font.spaceShrink * 1000 / sf;
-        pushNode(nodes, ndGlue(), w, stretch, orPt(), shrink, orPt(), gkSpace());
-        haveWord = false;
-      }
-      wordStart = i + 1;
-    } else {
-      if !haveWord {
-        haveWord = true;
-        wordStart = i;
-      }
-      prevSf = sfOf(cs[i] as i32);
-    }
-    i += 1;
-  }
-  // TeX's tail: nothing may break inside the last word, the parfill
-  // glue absorbs the last line, the eject forces the final break.
-  pushNode(nodes, ndPen(), 10000, 0, 0, 0, 0, 0);
-  pushNode(nodes, ndGlue(), 0, 1, orFil(), 0, orPt(), gkParfill());
-  pushNode(nodes, ndPen(), -10000, 0, 0, 0, 0, 0);
-  nodes
-}
-
 fn sliceText(cs: Array[char], from: i32, to: i32) -> string {
   let mut out = "";
   let mut i = from;
@@ -665,11 +1036,11 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
         // THE MODEL's disc record: the hyphen codepoint, its pre width,
         // and empty replacement/post (the pre glyph's height and depth
         // are re-derived from the face at layout time).
-        pushNode(nodes, ndDisc(), f.hyphenCp, charBox(f, f.hyphenCp).0, 0, 0, 0, 0);
+        pushNode(nodes, ndDisc(), f.hyphenCp, f.charBox(f.hyphenCp).0, 0, 0, 0, 0);
       }
       bi += 1;
     }
-    let (w, h, d) = charBox(f, c);
+    let (w, h, d) = f.charBox(c);
     pushNode(nodes, ndChar(), c, w, h, d, 0, 0);
     if c == 45 && w > 0 {
       pushNode(nodes, ndPen(), t.exHyphenPen, 1, 0, 0, 0, 0);
@@ -677,7 +1048,7 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
     i += 1;
     if i < n {
       let nk = cs[i] as i32;
-      let kUnits = font.kern(f.face, c, nk);
+      let kUnits = f.face.kern(c, nk);
       if kUnits != 0.0 {
         let amt = spOfUnits(f.sizePts, f.upem, kUnits);
         if amt != 0 {
@@ -704,13 +1075,16 @@ struct Breaks {
   total: i64,
 }
 
-/// The number of overfull lines a break chose (an honest document has 0).
-pub fn overfullCount(b: Breaks) -> i32 {
-  let mut n = 0;
-  for v in b.over {
-    n += v;
+// The break answer's own question (the census).
+impl Breaks {
+  /// The number of overfull lines a break chose (an honest document has 0).
+  pub fn overfullCount(self) -> i32 {
+    let mut n = 0;
+    for v in self.over {
+      n += v;
+    }
+    n
   }
-  n
 }
 
 // The running width accumulator: natural width, the four stretch
@@ -1041,130 +1415,6 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
   Array.new()
 }
 
-/// The paragraph's line breaks — the Knuth-Plass dynamic program (THE
-/// BREAKS). An unbreakable paragraph answers overfull lines through the
-/// emergency pass and its honest last resort rather than an error.
-pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
-  if nodes.len() == 0 || nodes.len() % slot() != 0 {
-    return Result.Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
-  }
-  // Pass 1: the strict DP. Pass 2: the emergency stretch (only when the
-  // caller armed it). Pass 3: the honest last resort.
-  let mut chain = dpPass(t, nodes, 0, false);
-  if chain.len() == 0 && t.emergency > 0 {
-    chain = dpPass(t, nodes, t.emergency, false);
-  }
-  if chain.len() == 0 {
-    chain = dpPass(t, nodes, 0, true);
-  }
-  if chain.len() == 0 {
-    return Result.Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
-  }
-  // The per-line facts, recomputed along the chosen breaks (the same
-  // walk `layout` makes, so the pinned badness is the placed line's).
-  let mut at: Array[i32] = Array.new();
-  let mut fit: Array[i32] = Array.new();
-  let mut bad: Array[i32] = Array.new();
-  let mut dem: Array[i64] = Array.new();
-  let mut over: Array[i32] = Array.new();
-  let mut total: i64 = 0;
-  let mut start = 0;
-  let mut prevHyph = false;
-  for step in chain {
-    let kind = fld(nodes, step, 0);
-    let preW: i64 = if kind == ndDisc() { fld(nodes, step, 2) } else { 0 };
-    let mut w = preW;
-    let mut s0: i64 = 0;
-    let mut s1: i64 = 0;
-    let mut s2: i64 = 0;
-    let mut s3: i64 = 0;
-    let mut k: i64 = 0;
-    // The window law (windowStart): the previous line's breaking node is
-    // no line's content, so this line's walk starts past it.
-    let mut i = windowStart(start);
-    while i < step {
-      // A disc mid-line contributes its replacement; the end disc's
-      // replacement is replaced by its pre (already counted above).
-      let kk = fld(nodes, i, 0);
-      if kk == ndDisc() {
-        w += fld(nodes, i, 3);
-      } else {
-        let after = walkAdd(Walk { w: 0, s0: 0, s1: 0, s2: 0, s3: 0, k: 0 }, nodes, i);
-        w += after.w;
-        s0 += after.s0;
-        s1 += after.s1;
-        s2 += after.s2;
-        s3 += after.s3;
-        k += after.k;
-      }
-      i += 1;
-    }
-    let short = t.measure - w;
-    let mut b = 0;
-    let mut isOver = 0;
-    if short > 0 {
-      if s1 > 0 || s2 > 0 || s3 > 0 {
-        b = 0;
-      } else {
-        b = badness(short, s0);
-      }
-    } else {
-      if -short > k {
-        b = 10001;
-        isOver = 1;
-      } else {
-        b = badness(-short, k);
-      }
-    }
-    // The line's own demerits (the DP's formula, replayed for the pin).
-    let pi: i64 = if kind == ndPen() {
-      fld(nodes, step, 1)
-    } else {
-      if kind == ndDisc() {
-        t.hyphenPen
-      } else {
-        0
-      }
-    };
-    let mut d = t.linePen + b;
-    if i64abs(d) >= 10000 {
-      d = 100000000;
-    } else {
-      d = d * d;
-    }
-    if pi != 0 {
-      if pi > 0 {
-        d += pi * pi;
-      } else {
-        if pi > -10000 {
-          d -= pi * pi;
-        }
-      }
-    }
-    let thisHyph = if kind == ndDisc() {
-      true
-    } else {
-      if kind == ndPen() {
-        fld(nodes, step, 2) == 1
-      } else {
-        false
-      }
-    };
-    if thisHyph && prevHyph {
-      d += t.dblHyphDem;
-    }
-    at.push(step);
-    fit.push(0);
-    bad.push(b);
-    dem.push(d);
-    over.push(isOver);
-    total += d;
-    start = step;
-    prevHyph = thisHyph;
-  }
-  Result.Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
-}
-
 // ------------------------------------------------------------- layout --
 
 /// The typeset paragraph: every glyph's codepoint and exact page
@@ -1285,7 +1535,7 @@ fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i
     i += 1;
   }
   if hangsPre(nodes, start, step) {
-    let hy = charBox(t.font, fld(nodes, step, 1) as i32);
+    let hy = t.font.charBox(fld(nodes, step, 1) as i32);
     if hy.0 > 0 {
       wk = Walk { w: wk.w + hy.0, s0: wk.s0, s1: wk.s1, s2: wk.s2, s3: wk.s3, k: wk.k };
       if hy.1 > hMax {
@@ -1401,7 +1651,7 @@ fn layoutLine(
     i += 1;
   }
   if hangsPre(nodes, start, step) {
-    let hy = charBox(t.font, fld(nodes, step, 1) as i32);
+    let hy = t.font.charBox(fld(nodes, step, 1) as i32);
     if hy.0 > 0 {
       out.cp.push(fld(nodes, step, 1) as i32);
       out.x.push(ptOf(pen));
@@ -1419,155 +1669,7 @@ fn layoutLine(
   (hMax, dMax)
 }
 
-/// The paragraph laid out: line placement plus the vertical law (THE
-/// PARAGRAPH AND PAGE). Answers the paragraph-relative `Laid` on page 0
-/// (call `layoutDoc` for the paginated, page-relative form).
-pub fn layout(t: Typeset, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] {
-  let mut out = newLaid(t.measure, b.total);
-  let mut start = 0;
-  let mut prevDepth: i64 = 0;
-  let mut y: i64 = 0;
-  let mut first = true;
-  let mut k = 0;
-  let mut bottom: i64 = 0;
-  while k < b.at.len() {
-    let step = b.at[k];
-    let nat = measureLine(t, nodes, start, step);
-    let realY: i64 = if first {
-      if t.topSkip > nat.1 {
-        t.topSkip
-      } else {
-        nat.1
-      }
-    } else {
-      y + interline(t.leading, prevDepth, nat.1)
-    };
-    let placed = layoutLine(
-      t,
-      nodes,
-      start,
-      step,
-      b.bad[k],
-      b.dem[k],
-      b.over[k],
-      0,
-      ptOf(realY),
-      out,
-    );
-    y = realY;
-    prevDepth = placed.1;
-    let lineBottom = y + placed.1;
-    if lineBottom > bottom {
-      bottom = lineBottom;
-    }
-    start = step;
-    first = false;
-    k += 1;
-  }
-  out.height = ptOf(bottom);
-  Result.Ok(out)
-}
-
 // ------------------------------------------------------ document flow --
-
-/// A whole document laid out: the text splits into paragraphs on blank
-/// lines; each paragraph runs through THE ASSEMBLY, THE BREAKS and the
-/// vertical law; the parskip glue separates paragraphs; and lines flow
-/// onto pages of `t.pageHeight` (a line whose baseline would carry past
-/// the page opens the next one, its first baseline riding `topSkip`
-/// again). `Laid.linePage` names each line's page and `Laid.y` is the
-/// baseline position within that page.
-pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
-  let mut out = newLaid(t.measure, 0);
-  let paras = splitParas(text);
-  let mut top: i64 = 0;
-  let mut page = 0;
-  let mut prevDepth: i64 = 0;
-  let mut firstOfPage = true;
-  for p in 0..paras.len() {
-    let nodes = paraOf(t, paras[p]);
-    let b = breakPara(t, nodes)?;
-
-    let mut start = 0;
-    let mut firstOfPara = true;
-    let mut k = 0;
-    while k < b.at.len() {
-      let step = b.at[k];
-      let nat = measureLine(t, nodes, start, step);
-
-      let yHere: i64 = if firstOfPage {
-        if t.topSkip > nat.1 {
-          t.topSkip
-        } else {
-          nat.1
-        }
-      } else {
-        if firstOfPara {
-          top + interline(t.leading, prevDepth, nat.1) + t.parskipW
-        } else {
-          top + interline(t.leading, prevDepth, nat.1)
-        }
-      };
-      if yHere + nat.2 > t.pageHeight && !firstOfPage {
-        // The line carries past the page: open the next one.
-        page += 1;
-        firstOfPage = true;
-        prevDepth = 0;
-        let yNew: i64 = if t.topSkip > nat.1 {
-          t.topSkip
-        } else {
-          nat.1
-        };
-        let placed = layoutLine(
-          t,
-          nodes,
-          start,
-          step,
-          b.bad[k],
-          b.dem[k],
-          b.over[k],
-          page,
-          ptOf(yNew),
-          out,
-        );
-        top = yNew;
-        prevDepth = placed.1;
-      } else {
-        let placed = layoutLine(
-          t,
-          nodes,
-          start,
-          step,
-          b.bad[k],
-          b.dem[k],
-          b.over[k],
-          page,
-          ptOf(yHere),
-          out,
-        );
-        top = yHere;
-        prevDepth = placed.1;
-      }
-      out.totalDemerits += b.dem[k];
-      firstOfPage = false;
-      firstOfPara = false;
-      start = step;
-      k += 1;
-    }
-  }
-  // The content height: the fullest page's last baseline + depth.
-  let mut maxBottom = 0.0;
-  let mut k2 = 0;
-  while k2 < out.lineY.len() {
-    let bottom = out.lineY[k2] + out.lineDepth[k2];
-    if bottom > maxBottom {
-      maxBottom = bottom;
-    }
-    k2 += 1;
-  }
-  out.height = maxBottom;
-  Result.Ok(out)
-}
 
 // The blank-line split (the paragraph separator). Runs of one or more
 // blank lines between non-blank lines each count once; leading and
@@ -1626,89 +1728,4 @@ fn splitLines(text: string) -> Array[string] {
   }
   out
 }
-
 // ----------------------------------------------------------------- ink --
-
-/// One glyph's SVG path data: the face's own outline for `cp` (graphics/font's
-/// glyphPath — quadratic segments in font units, y up, baseline origin)
-/// transformed to the page point (x, y) — the glyph's baseline origin,
-/// y down — and rounded to two decimals (the emitter's byte-stability
-/// law). One M per contour, one Q per segment (a line is the degenerate
-/// quadratic whose control sits on the chord, so Q draws it exactly).
-/// A codepoint the face does not map answers an empty path.
-pub fn glyphD(t: Typeset, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
-  let p = match font.glyphPath(t.font.face, cp) {
-    Result.Err(_) => {
-      return Result.Ok("");
-    },
-    Result.Ok(p) => p,
-  };
-  let s = t.font.sizePts / t.font.upem as f64;
-  let mut d = "";
-  let rings = p.ringEnds.len();
-  let mut seg = 0;
-  let mut ring = 0;
-  while ring < rings {
-    let ringEnd = p.ringEnds[ring];
-    if seg < ringEnd {
-      let x0 = x + p.segs[seg * 6] * s;
-      let y0 = y - p.segs[seg * 6 + 1] * s;
-      d += "M${fmt.fixed(x0, 2)} ${fmt.fixed(y0, 2)}";
-    }
-    while seg < ringEnd {
-      let cx = x + p.segs[seg * 6 + 2] * s;
-      let cy = y - p.segs[seg * 6 + 3] * s;
-      let x1 = x + p.segs[seg * 6 + 4] * s;
-      let y1 = y - p.segs[seg * 6 + 5] * s;
-      d += "Q${fmt.fixed(cx, 2)} ${fmt.fixed(cy, 2)} ${fmt.fixed(x1, 2)} ${fmt.fixed(y1, 2)}";
-      seg += 1;
-    }
-    ring += 1;
-  }
-  Result.Ok(d)
-}
-
-/// One page of the laid document as a standalone SVG snippet (THE INK):
-/// the glyphs of that page, each its own path, black fill, no stroke,
-/// framed by `margin` points of whitespace. Every URL-free byte is a
-/// pure function of the laid geometry — the same layout renders
-/// byte-identical SVG run after run.
-pub fn svgOf(t: Typeset, laid: Laid, page: i32, margin: f64) -> string {
-  // The page's extent: the widest line (the measure) and the deepest
-  // bottom of its lines.
-  let mut bottom = 0.0;
-  let mut k = 0;
-  while k < laid.lineY.len() {
-    if laid.linePage[k] == page {
-      let b = laid.lineY[k] + laid.lineDepth[k];
-      if b > bottom {
-        bottom = b;
-      }
-    }
-    k += 1;
-  }
-  let w = laid.width + 2.0 * margin;
-  let h = bottom + 2.0 * margin;
-  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt.fixed(w, 2)} ${fmt.fixed(h, 2)}\" width=\"${fmt.fixed(w, 2)}\" height=\"${fmt.fixed(h, 2)}\">";
-  out += "<g fill=\"#000000\" stroke=\"none\">";
-  let lines = laid.lineStart.len();
-  let mut start = 0;
-  k = 0;
-  while k < lines {
-    if laid.linePage[k] == page {
-      let end = laid.lineStart[k];
-      let mut gi = start;
-      while gi < end {
-        let d = glyphD(t, laid.cp[gi], margin + laid.x[gi], laid.lineY[k]).unwrapOr("");
-        if d.len() > 0 {
-          out += "<path d=\"" + d + "\"/>";
-        }
-        gi += 1;
-      }
-    }
-    start = laid.lineStart[k];
-    k += 1;
-  }
-  out += "</g></svg>";
-  out
-}
