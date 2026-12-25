@@ -353,64 +353,64 @@ fn naiveConvSame(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
 // matrix's shape (1 x 1 of 9), which no pinned line shows.
 fn mm(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match a.matmul(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn mmb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match a.matmulBlocked(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn ad(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match a.add(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn sb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match a.sub(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn hd(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match a.hadamard(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn dn(input: nn.Matrix, weights: nn.Matrix, bias: Array[f32]) -> nn.Matrix {
   match input.dense(weights, bias) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn cv(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
   match input.conv2dValid(kernel) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn cs(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
   match input.conv2dSame(kernel) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn mp(input: nn.Matrix) -> nn.Matrix {
   match input.maxpool2d() {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
@@ -510,20 +510,20 @@ fn softmaxLine() -> string {
 // the empty error.
 fn argmaxLine() -> string {
   let tie = match nn.argmax([3.0, 7.0, 7.0, -2.0]) {
-    Result.Ok(i) => "${i}",
-    Result.Err(_) => "err",
+    Ok(i) => "${i}",
+    Err(_) => "err",
   };
   let all = match nn.argmax([5.0, 5.0, 5.0]) {
-    Result.Ok(i) => "${i}",
-    Result.Err(_) => "err",
+    Ok(i) => "${i}",
+    Err(_) => "err",
   };
   let pick = match nn.argmax([0.0, -2.0, -2.0, 5.0]) {
-    Result.Ok(i) => "${i}",
-    Result.Err(_) => "err",
+    Ok(i) => "${i}",
+    Err(_) => "err",
   };
   let empty = match nn.argmax(Array.new()) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   };
   let out = "argmax tie=${tie} all=${all} pick=${pick} empty=${empty}";
   out
@@ -535,18 +535,18 @@ fn statsLine() -> string {
   let v: Array[f32] = [1.5, 2.5, 3.5];
   let s = nn.sum(v);
   let m = match nn.mean(v) {
-    Result.Ok(x) => "${x}",
-    Result.Err(_) => "err",
+    Ok(x) => "${x}",
+    Err(_) => "err",
   };
   let a: Array[f32] = [1.0, 2.0];
   let b: Array[f32] = [2.0, 4.0];
   let self0 = match nn.mse(a, a) {
-    Result.Ok(x) => "${x}",
-    Result.Err(_) => "err",
+    Ok(x) => "${x}",
+    Err(_) => "err",
   };
   let pair = match nn.mse(a, b) {
-    Result.Ok(x) => "${x}",
-    Result.Err(_) => "err",
+    Ok(x) => "${x}",
+    Err(_) => "err",
   };
   let emptySum = nn.sum(Array.new());
   let out = "stats sum=${s} mean=${m} mseSelf=${self0} mse=${pair} emptySum=${emptySum}";
@@ -636,18 +636,18 @@ fn initLine() -> string {
   let first = nn.xavierInit(4, 3, seed);
   let second = nn.xavierInit(4, 3, seed);
   let replay = match first {
-    Result.Ok(f) => {
+    Ok(f) => {
       match second {
-        Result.Ok(s) => diffCount(f.0, s.0) == 0 && f.1.s0 == s.1.s0 && f.1.s1 == s.1.s1 && f.1.s2 == s.1.s2 && f.1.s3 == s.1.s3,
-        Result.Err(_) => false,
+        Ok(s) => diffCount(f.0, s.0) == 0 && f.1.s0 == s.1.s0 && f.1.s1 == s.1.s1 && f.1.s2 == s.1.s2 && f.1.s3 == s.1.s3,
+        Err(_) => false,
       }
     },
-    Result.Err(_) => false,
+    Err(_) => false,
   };
   // Xavier's bound: |w| <= sqrt(6 / (rows + cols)) by construction.
   let limit = math.sqrt(6.0 / 7.0);
   let xb = match first {
-    Result.Ok(f) => {
+    Ok(f) => {
       let mut inBounds = true;
       let mut i = 0;
       while i < f.0.data.len() {
@@ -659,7 +659,7 @@ fn initLine() -> string {
       }
       inBounds
     },
-    Result.Err(_) => false,
+    Err(_) => false,
   };
   // He's draw: |w| < 6 * sigma = 3.0 for 8x16 weights, and the sample mean
   // of that pinned stream sits near 0.
@@ -668,7 +668,7 @@ fn initLine() -> string {
   let mut hm = false;
   let mut adv = false;
   match he {
-    Result.Ok(h) => {
+    Ok(h) => {
       let mut inBounds = true;
       let mut acc = 0.0;
       let mut i = 0;
@@ -684,7 +684,7 @@ fn initLine() -> string {
       hm = acc / h.0.data.len() as f64 > -0.15 && acc / h.0.data.len() as f64 < 0.15;
       adv = h.1.s0 != seed.s0 || h.1.s1 != seed.s1;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   let out = "init replay=${replay} xb=${xb} hb=${hb} hm=${hm} adv=${adv}";
   out
@@ -694,36 +694,36 @@ fn initLine() -> string {
 // unit answers.
 fn errM(r: Result[nn.Matrix, nn.NnErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
 fn errF(r: Result[f32, nn.NnErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
 fn errI(r: Result[i32, nn.NnErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
 fn errA(r: Result[Array[f32], nn.NnErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
 fn errP(r: Result[(nn.Matrix, random.Xo), nn.NnErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => "err: ${nn.errMsg(e)}",
+    Ok(_) => "ok",
+    Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
@@ -767,8 +767,8 @@ fn errorsLine() -> string {
   let a = gridM(2, 2);
   let b = gridM(2, 2);
   match a.add(gridM(2, 3)) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {},
+    Ok(_) => {},
+    Err(_) => {},
   }
   let untouched = diffCount(a, gridM(2, 2)) == 0 && diffCount(b, gridM(2, 2)) == 0;
   let out = "errors ${e1} ${e2} ${e3} ${e4} ${e5} ${e6} ${e7} ${e8} ${e9} ${e10} ${e11} ${e12} ${e13} ${e14} ${e15} ${e16} ${e17} ${e18} ${e19} ${e20} ${e21} ${e22} untouched=${untouched}";

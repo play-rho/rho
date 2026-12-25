@@ -1,6 +1,7 @@
 // The sibling same-stem unit: imported as `ub` by the import-alias language
 // test. Same stem (`vec`) as the unit under a/, different file.
 
+/// Describe fn `unit`.
 pub fn unit() -> i32 {
   7
 }

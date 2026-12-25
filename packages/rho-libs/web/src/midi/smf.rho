@@ -209,11 +209,11 @@ impl Track {
   /// - `Ok` once the event is in, or the positioned refusal
   pub fn push(mut self, delta: i64, kind: Kind) -> Result[unit, MidiErr] {
     if delta < 0 || delta > VARLEN_MAX {
-      return Result.Err(MidiErr.Range(0));
+      return Err(MidiErr.Range(0));
     }
     let body = kindBody(kind)?;
     self.evs.push(Event { delta: delta, kind: kind, body: body });
-    Result.Ok(())
+    Ok(())
   }
 
   /// The events, in file order.
@@ -256,13 +256,13 @@ impl Smf {
   /// - the file's bytes, or the positioned refusal
   pub fn write(self) -> Result[Bytes, MidiErr] {
     if self.fmt < 0 || self.fmt > 2 {
-      return Result.Err(MidiErr.Range(0));
+      return Err(MidiErr.Range(0));
     }
     if self.division < 0 || self.division > 65535 {
-      return Result.Err(MidiErr.Range(4));
+      return Err(MidiErr.Range(4));
     }
     if self.trks.len() == 0 || self.trks.len() > 65535 {
-      return Result.Err(MidiErr.Range(6));
+      return Err(MidiErr.Range(6));
     }
     let mut out = Bytes.new(64);
     out.push(0x4D);
@@ -279,7 +279,7 @@ impl Smf {
       let evs = t.evs;
       for ev in evs {
         if ev.delta < 0 || ev.delta > VARLEN_MAX {
-          return Result.Err(MidiErr.Range(8));
+          return Err(MidiErr.Range(8));
         }
         bytesio.extendFrom(body, varlenBytes(ev.delta));
         bytesio.extendFrom(body, ev.body);
@@ -298,7 +298,7 @@ impl Smf {
       pushU32be(out, body.len());
       bytesio.extendFrom(out, body);
     }
-    Result.Ok(out)
+    Ok(out)
   }
 }
 
@@ -508,31 +508,31 @@ fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
       body.push(0xF0);
       for i in 0..p.len() {
         if p[i] > 127 {
-          return Result.Err(MidiErr.Range(i));
+          return Err(MidiErr.Range(i));
         }
       }
       bytesio.extendFrom(body, varlenBytes(p.len() + 1));
       bytesio.extendFrom(body, p);
       body.push(0xF7);
-      Result.Ok(body)
+      Ok(body)
     },
     Kind.SysExF7(raw) => {
       let mut body = Bytes.new(raw.len() + 5);
       body.push(0xF7);
       bytesio.extendFrom(body, varlenBytes(raw.len()));
       bytesio.extendFrom(body, raw);
-      Result.Ok(body)
+      Ok(body)
     },
     Kind.Meta(t, d) => {
       if t < 0 || t > 127 {
-        return Result.Err(MidiErr.Range(0));
+        return Err(MidiErr.Range(0));
       }
       let mut body = Bytes.new(d.len() + 3);
       body.push(0xFF);
       body.push(t);
       bytesio.extendFrom(body, varlenBytes(d.len()));
       bytesio.extendFrom(body, d);
-      Result.Ok(body)
+      Ok(body)
     },
   }
 }
@@ -572,20 +572,20 @@ fn pushU32be(mut out: Bytes, v: i32) {
 /// - the file, or the positioned refusal
 pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
   if b.len() < 14 || b[0] != 0x4D || b[1] != 0x54 || b[2] != 0x68 || b[3] != 0x64 {
-    return Result.Err(MidiErr.BadContainer(0));
+    return Err(MidiErr.BadContainer(0));
   }
   let headerLen = u32beAt(b, 4);
   if headerLen != 6 {
-    return Result.Err(MidiErr.BadContainer(4));
+    return Err(MidiErr.BadContainer(4));
   }
   let fmt = u16beAt(b, 8);
   let ntrks = u16beAt(b, 10);
   let div = u16beAt(b, 12);
   if fmt > 2 {
-    return Result.Err(MidiErr.Range(8));
+    return Err(MidiErr.Range(8));
   }
   if ntrks == 0 {
-    return Result.Err(MidiErr.Range(10));
+    return Err(MidiErr.Range(10));
   }
   let mut tracks: Array[Track] = Array.new();
   let mut at = 14;
@@ -593,13 +593,13 @@ pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
   while t < ntrks {
     if at + 8 > b.len() || b[at] != 0x4D || b[at + 1] != 0x54 || b[at + 2] != 0x72 ||
       b[at + 3] != 0x6B {
-      return Result.Err(MidiErr.BadContainer(at));
+      return Err(MidiErr.BadContainer(at));
     }
     let declared = u32beAt(b, at + 4);
     let start = at + 8;
     let end = start + declared;
     if end > b.len() {
-      return Result.Err(MidiErr.Truncated(start));
+      return Err(MidiErr.Truncated(start));
     }
     let trk = readTrack(b, start, end)?;
     tracks.push(trk);
@@ -607,9 +607,9 @@ pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
     t += 1;
   }
   if at != b.len() {
-    return Result.Err(MidiErr.Trailing(at));
+    return Err(MidiErr.Trailing(at));
   }
-  Result.Ok(Smf { fmt: fmt, division: div, trks: tracks })
+  Ok(Smf { fmt: fmt, division: div, trks: tracks })
 }
 
 // One track's events over its declared span [start, end): the delta
@@ -625,23 +625,23 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
     let delta = d.0;
     at = d.1;
     if at >= end {
-      return Result.Err(MidiErr.Truncated(at));
+      return Err(MidiErr.Truncated(at));
     }
     let st = b[at];
     if st == 0xFF {
       // The meta event: FF, the type byte, the varint length, the data.
       let next = at + 2;
       if next > end {
-        return Result.Err(MidiErr.Truncated(at));
+        return Err(MidiErr.Truncated(at));
       }
       let metaType = b[at + 1];
       if metaType > 127 {
-        return Result.Err(MidiErr.BadData(at + 1));
+        return Err(MidiErr.BadData(at + 1));
       }
       let dl = varlenAt(b, next)?;
       let dataAt = dl.1;
       if dataAt + dl.0 > end {
-        return Result.Err(MidiErr.Truncated(dataAt));
+        return Err(MidiErr.Truncated(dataAt));
       }
       let data = sliceOf(b, dataAt, dl.0);
       let mut body = Bytes.new(dataAt + dl.0 - at);
@@ -659,7 +659,7 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       let sl = varlenAt(b, at)?;
       let dataAt = sl.1;
       if dataAt + sl.0 > end {
-        return Result.Err(MidiErr.Truncated(dataAt));
+        return Err(MidiErr.Truncated(dataAt));
       }
       let data = sliceOf(b, dataAt, sl.0);
       let payloadLen = if sl.0 > 0 && data[sl.0 - 1] == 0xF7 { sl.0 - 1 } else { sl.0 };
@@ -677,7 +677,7 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       let sl = varlenAt(b, at)?;
       let dataAt = sl.1;
       if dataAt + sl.0 > end {
-        return Result.Err(MidiErr.Truncated(dataAt));
+        return Err(MidiErr.Truncated(dataAt));
       }
       let data = sliceOf(b, dataAt, sl.0);
       let mut body = Bytes.new(dataAt + sl.0 - at + 1);
@@ -691,11 +691,11 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       // A channel message at full status. F1..FE are the system
       // statuses no SMF event carries.
       if st >= 0xF1 {
-        return Result.Err(MidiErr.BadStatus(at));
+        return Err(MidiErr.BadStatus(at));
       }
       let n = dataBytes(st);
       if at + 1 + n > end {
-        return Result.Err(MidiErr.Truncated(at));
+        return Err(MidiErr.Truncated(at));
       }
       let spelled = sliceOf(b, at, 1 + n);
       let m = decode(spelled)?;
@@ -707,11 +707,11 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       // The decode sees status + data; the body keeps the file's own
       // short spelling — the write's byte-exact truth.
       if running < 0 {
-        return Result.Err(MidiErr.BadStatus(at));
+        return Err(MidiErr.BadStatus(at));
       }
       let n = dataBytes(running);
       if at + n > end {
-        return Result.Err(MidiErr.Truncated(at));
+        return Err(MidiErr.Truncated(at));
       }
       let mut spelled = Bytes.new(1 + n);
       spelled.push(running);
@@ -726,9 +726,9 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
     }
   }
   if at != end {
-    return Result.Err(MidiErr.BadContainer(at));
+    return Err(MidiErr.BadContainer(at));
   }
-  Result.Ok(trk)
+  Ok(trk)
 }
 
 // The SMF varint's read: the value (at most four 7-bit groups — the
@@ -739,16 +739,16 @@ fn varlenAt(b: Bytes, at: i32) -> Result[(i32, i32), MidiErr] {
   let mut i = 0;
   while i < 4 {
     if at + i >= b.len() {
-      return Result.Err(MidiErr.Truncated(at));
+      return Err(MidiErr.Truncated(at));
     }
     let byte = b[at + i];
     v = v << 7 | (byte & 0x7F) as i32;
     if byte & 0x80 == 0 {
-      return Result.Ok((v, at + i + 1));
+      return Ok((v, at + i + 1));
     }
     i += 1;
   }
-  Result.Err(MidiErr.BadData(at))
+  Err(MidiErr.BadData(at))
 }
 
 fn u16beAt(b: Bytes, at: i32) -> i32 {

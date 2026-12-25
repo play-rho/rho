@@ -109,8 +109,8 @@ fn nest(n: i32) -> string {
 
 fn jrep(b: Bytes) -> string {
   match json.parse(b) {
-    Result.Ok(v) => "ok ${show(v.serialize())}",
-    Result.Err(e) => "ERR ${e.errMsg()}@${e.errPos()}",
+    Ok(v) => "ok ${show(v.serialize())}",
+    Err(e) => "ERR ${e.errMsg()}@${e.errPos()}",
   }
 }
 
@@ -118,7 +118,7 @@ fn jrep(b: Bytes) -> string {
 
 fn crep(src: Bytes) -> string {
   match csv.parse(src) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let mut out = "ok r=${p.recordCount()}";
       let mut r = 0;
       while r < p.recordCount() {
@@ -136,7 +136,7 @@ fn crep(src: Bytes) -> string {
       }
       out
     },
-    Result.Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+    Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
   }
 }
 
@@ -144,8 +144,8 @@ fn crep(src: Bytes) -> string {
 
 fn irep(src: Bytes) -> string {
   match ini.parse(src) {
-    Result.Ok(p) => "ok ${show(ini.writeJson(src, p))}",
-    Result.Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+    Ok(p) => "ok ${show(ini.writeJson(src, p))}",
+    Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
   }
 }
 
@@ -153,8 +153,8 @@ fn irep(src: Bytes) -> string {
 
 fn wrep(b: Bytes) -> string {
   match wav.read(b) {
-    Result.Ok(d) => "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${d.frameCount()}",
-    Result.Err(e) => "ERR ${e.msg}@${e.pos}",
+    Ok(d) => "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${d.frameCount()}",
+    Err(e) => "ERR ${e.msg}@${e.pos}",
   }
 }
 

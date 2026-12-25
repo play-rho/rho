@@ -329,25 +329,25 @@ fn main() -> i32 {
   println("hyph a=${hyphen.hyphenate(w1)} b=${hyphen.hyphenate(w2)} c=${hyphen.hyphenate(w3)} d=${hyphen.hyphenate(w4)} e=${hyphen.hyphenate(w5)} f=${hyphen.hyphenate(w6)} g=${hyphen.hyphenate(w7)} h=${hyphen.hyphenate(w8)} i=${hyphen.hyphenate(w9)} j=${hyphen.hyphenate(w10)} k=${hyphen.hyphenate(w11)} l=${hyphen.hyphenate(w12)} m=${hyphen.hyphenate(w13)} n=${hyphen.hyphenate(w14)} o=${hyphen.hyphenate(w15)}");
 
   let data = match base64.decode(fixtureB64()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("b64 err ${e.msg}");
       return 1;
     },
-    Result.Ok(d) => d,
+    Ok(d) => d,
   };
   let face = match font.faceNew(data) {
-    Result.Err(e) => {
+    Err(e) => {
       println("face err ${font.errMsg(e)}");
       return 1;
     },
-    Result.Ok(fc) => fc,
+    Ok(fc) => fc,
   };
   let f = match tex.fontNew(face, 10.0) {
-    Result.Err(e) => {
+    Err(e) => {
       println("font err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(tf) => tf,
+    Ok(tf) => tf,
   };
   println("font upem=${f.upem} asc=${f.asc} desc=${f.desc} space=${f.spaceW} stretch=${f.spaceStretch} shrink=${f.spaceShrink} extra=${f.extraSpace} hyphen=${f.hyphenW}");
   // THE MEASURE: the engine's quantum and its round-half-up — the two
@@ -361,11 +361,11 @@ fn main() -> i32 {
   println("box A=${boxA.0} ${boxA.1} ${boxA.2} zero=${boxU.0} ${boxU.1} ${boxU.2}");
 
   let t = match tex.typesetNew(f, 300.0, 120.0) {
-    Result.Err(e) => {
+    Err(e) => {
       println("typeset err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(ts) => ts,
+    Ok(ts) => ts,
   };
 
   // The assembly: node kind counts and every interword glue the space
@@ -414,11 +414,11 @@ fn main() -> i32 {
   // The golden paragraph: the DP's chosen breaks, line by line.
   let nodes = t.paraOf(goldenText());
   let b = match t.breakPara(nodes) {
-    Result.Err(e) => {
+    Err(e) => {
       println("break err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(br) => br,
+    Ok(br) => br,
   };
   let mut k = 0;
   while k < b.at.len() {
@@ -434,19 +434,19 @@ fn main() -> i32 {
   // The narrow measure: "WebAssembly," alone is wider than 64 pt, so
   // first-fit must overflow where the DP hyphenates.
   let tn = match tex.typesetNew(f, 64.0, 120.0) {
-    Result.Err(e) => {
+    Err(e) => {
       println("typeset err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(ts) => ts,
+    Ok(ts) => ts,
   };
   let nnodes = tn.paraOf(goldenText());
   let nb2 = match tn.breakPara(nnodes) {
-    Result.Err(e) => {
+    Err(e) => {
       println("break err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(br) => br,
+    Ok(br) => br,
   };
   let mut discs = 0;
   let mut ni = 0;
@@ -464,11 +464,11 @@ fn main() -> i32 {
 
   // The exact geometry.
   let laid = match t.layout(nodes, b) {
-    Result.Err(e) => {
+    Err(e) => {
       println("layout err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   println("laid glyphs=${laid.cp.len()} width=${fmt.fixed(laid.width, 2)} height=${fmt.fixed(laid.height, 2)} total=${laid.totalDemerits}");
   let mut ys = "";
@@ -489,11 +489,11 @@ fn main() -> i32 {
 
   // Document flow and the ink.
   let doc = match t.layoutDoc(goldenText()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("doc err ${tex.errMsg(e)}");
       return 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let mut page = 0;
   k = 0;
@@ -532,10 +532,10 @@ fn countPaths(doc: string, from: i32) -> i32 {
     let dEnd = indexOfFrom(doc, "\"", dStart);
     let d = sliceStr(doc, dStart, dEnd);
     match svg.pathPoly(d, geom.matIdentity(), 0.25) {
-      Result.Err(e) => {
+      Err(e) => {
         println("BAD PATH at ${at}: ${svg.errMsg(e)}");
       },
-      Result.Ok(_) => {},
+      Ok(_) => {},
     }
     count += 1;
     at = indexOfFrom(doc, "<path d=\"", dEnd);

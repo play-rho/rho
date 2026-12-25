@@ -122,10 +122,7 @@ fn patternsStringsEx23() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
-    Ok(v) => v,
-    Err(_) => -1,
-  });
+  s.eqI32("03-result: quarter(80, 2) -> Ok(20)", 20, quarterEx03(80, 2).unwrapOr(-1));
 
   s.eqI32("14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
 

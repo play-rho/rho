@@ -10,11 +10,11 @@ import "graphics/color";
 // One refusal line for a fromHex/fromHexRgba result: msg@pos or ok-hex.
 fn hexLine(r: Result[color.Rgba, color.ColorErr]) -> string {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       let out = "${e.msg}@${e.pos}";
       out
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = "ok ${p.toHexRgba()}";
       out
     },
@@ -24,11 +24,11 @@ fn hexLine(r: Result[color.Rgba, color.ColorErr]) -> string {
 // One refusal line for an rgb result: msg@pos or ok-hex.
 fn rgbLine(r: Result[color.Color, color.ColorErr]) -> string {
   match r {
-    Result.Err(e) => {
+    Err(e) => {
       let out = "${e.msg}@${e.pos}";
       out
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       let out = "ok ${c.toHex()}";
       out
     },

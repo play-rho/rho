@@ -147,7 +147,7 @@ fn bitsEx54() -> i32 {
     msbAtEx54(msb, 15, 1) == 1 &&
     msb.len() == 2;
   if ok {
-    5 + 300 + 1 + msb.len() as i32 * 10
+    5 + 300 + 1 + msb.len() * 10
   } else {
     -1
   }
@@ -278,7 +278,7 @@ fn factorialEx68(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
   let mut k = 2;
   while k <= n {
-    acc = acc.mul(bigint.fromI64(k as i64));
+    acc = acc.mul(bigint.fromI64(k));
     k += 1;
   }
   acc

@@ -174,7 +174,7 @@ impl Utf8Feed {
             return Utf8Fed {
               feed: Utf8Feed { pend, start, pos },
               cps: cps,
-              err: Option.Some(Utf8Err { msg, pos: pos - 1 }),
+              err: Some(Utf8Err { msg, pos: pos - 1 }),
             };
           }
           start = pos;
@@ -211,12 +211,12 @@ impl Utf8Feed {
           return Utf8Fed {
             feed: Utf8Feed { pend, start, pos },
             cps: cps,
-            err: Option.Some(Utf8Err { msg, pos: start }),
+            err: Some(Utf8Err { msg, pos: start }),
           };
         }
       }
     }
-    let none: Option[Utf8Err] = Option.None;
+    let none: Option[Utf8Err] = None;
     Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
   }
 
@@ -230,10 +230,10 @@ impl Utf8Feed {
       Utf8Fed {
         feed: self,
         cps: cps,
-        err: Option.Some(Utf8Err { msg: "truncated sequence", pos: self.start }),
+        err: Some(Utf8Err { msg: "truncated sequence", pos: self.start }),
       }
     } else {
-      Utf8Fed { feed: self, cps: cps, err: Option.None }
+      Utf8Fed { feed: self, cps: cps, err: None }
     }
   }
 }

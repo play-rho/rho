@@ -49,10 +49,7 @@ fn parseHead(s: string) -> Result[i32, ParseErr] {
   }
   // charAt answers Option[char]; the empty case already returned, so the
   // None arm never fires and c is the head character.
-  let c = match s.charAt(0) {
-    Some(ch) => ch,
-    None => ' ',
-  };
+  let c = s.charAt(0).unwrapOr(' ');
   if c == '?' {
     return Err(ParseErr.BadStart(c));
   }

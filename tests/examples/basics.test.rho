@@ -202,14 +202,14 @@ const BIG_EX76: i64 = 987654321;
 fn digitalRootEx76(n0: i64) -> i64 {
   let mut n = n0;
   loop {
-    if n < BASE_EX76 as i64 {
+    if n < BASE_EX76 {
       return n;
     }
     let mut sum: i64 = 0;
     let mut rest = n;
     while rest > 0 {
-      sum += rest % BASE_EX76 as i64;
-      rest /= BASE_EX76 as i64;
+      sum += rest % BASE_EX76;
+      rest /= BASE_EX76;
     }
     n = sum;
   }
@@ -268,7 +268,7 @@ impl MeterEx77 {
   fn observe(mut self) -> i64 {
     let mut i = 0;
     while i < 4 {
-      let _ = self.record(i as i64 + 1i64);
+      let _ = self.record(i + 1i64);
       i += 1;
     }
     return self.stats.total;
@@ -283,7 +283,7 @@ fn counterEx77() -> i64 {
   m.stats.samples = m.stats.samples + 1;
   let throughAlias = alias.stats.total;
   let observed = m.observe();
-  return throughAlias + observed + m.stats.samples as i64;
+  return throughAlias + observed + m.stats.samples;
 }
 
 fn main() -> i32 {

@@ -26,10 +26,7 @@ impl Cmp for WordEx25 {
 }
 
 fn bumpEx25(mut counts: Map[string, i32], word: string) {
-  let seen = match counts.get(word) {
-    Some(n) => n,
-    None => 0,
-  };
+  let seen = counts.get(word).unwrapOr(0);
   counts.set(word, seen + 1);
 }
 
@@ -244,10 +241,7 @@ fn regexLogEx66() -> (i32, string) {
         }
         let user = m.group(3).unwrapOr("?");
         let path = m.group(4).unwrapOr("?");
-        let duration = match parse.parseI32(m.group(6).unwrapOr("-1")) {
-          Ok(n) => n,
-          Err(_) => -1,
-        };
+        let duration = parse.parseI32(m.group(6).unwrapOr("-1")).unwrapOr(-1);
         if duration > slowest {
           slowest = duration;
           slowPath = path;

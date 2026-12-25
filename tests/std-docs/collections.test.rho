@@ -22,13 +22,11 @@ import "std/text";
 // fenced helpers spell it.
 fn joinI32(xs: Array[i32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < xs.len() {
+  for i in 0..xs.len() {
     if i > 0 {
       out += " ";
     }
     out += "${xs[i]}";
-    i += 1;
   }
   out
 }
@@ -251,13 +249,11 @@ fn exDequeEnds() -> string {
   d.pushBack(3);
   let arr = d.toFrontArray();
   let mut line = "[";
-  let mut i = 0;
-  while i < arr.len() {
+  for i in 0..arr.len() {
     if i > 0 {
       line += ", ";
     }
     line += "${arr[i]}";
-    i += 1;
   }
   out += line + "]\n";
   if let Some(v) = d.popFront() {

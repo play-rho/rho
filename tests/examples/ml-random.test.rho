@@ -94,7 +94,7 @@ fn mlpXorEx43() -> (i32, string) {
     if call == a ^ b {
       correct += 1;
     }
-    let line = "input ${a} ${b} -> ${fmt.f64(p as f64, col)} (rounds to ${call})";
+    let line = "input ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})";
     if i > 0 {
       lines += "\n";
     }
@@ -184,7 +184,7 @@ fn nnTrainEx45() -> (i32, string) {
   let h = x.dense(w1, b1.data).unwrapOr(badEx45()).sigmoid();
   let probs = h.dense(w2, b2.data).unwrapOr(badEx45()).softmax();
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
-  let mut out = "loss ${fmt.f64(losses.0 as f64, col)} -> ${fmt.f64(losses.1 as f64, col)} over 800 epochs";
+  let mut out = "loss ${fmt.f64(losses.0, col)} -> ${fmt.f64(losses.1, col)} over 800 epochs";
   let mut correct = 0;
   for i in 0..4 {
     let a = i / 2 % 2;
@@ -198,7 +198,7 @@ fn nnTrainEx45() -> (i32, string) {
     if call == a ^ b {
       correct += 1;
     }
-    out += "\ninput ${a} ${b} -> ${fmt.f64(p as f64, col)} (rounds to ${call})";
+    out += "\ninput ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})";
   }
   (correct, out)
 }

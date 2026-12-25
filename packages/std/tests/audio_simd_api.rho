@@ -99,8 +99,8 @@ fn firstDiff(want: Array[f32], got: Array[f32]) -> i32 {
 fn pinClip(mut s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
   let want = refResample(c, toRate);
   let got = match c.resample(toRate) {
-    Result.Ok(r) => r.samples,
-    Result.Err(_) => {
+    Ok(r) => r.samples,
+    Err(_) => {
       s.isTrue("${label} refused", false);
       Array.new[f32]()
     },
@@ -148,8 +148,8 @@ fn main() -> i32 {
   pinClip(s, "extremes 1:1", extremeClip, 8000);
   pinClip(s, "extremes 3:2", extremeClip, 12000);
   let extremeAnswer = match extremeClip.resample(8000) {
-    Result.Ok(r) => r,
-    Result.Err(_) => audio.Clip { samples: Array.new(), rate: 8000, channels: 1 },
+    Ok(r) => r,
+    Err(_) => audio.Clip { samples: Array.new(), rate: 8000, channels: 1 },
   };
   // The -0.0 input at frame 1 blends to +0.0 in the reference's own
   // arithmetic; pin the sign so the arms cannot drift to -0.0 together.
@@ -160,20 +160,20 @@ fn main() -> i32 {
   let hotSamples: Array[f32] = [2.5];
   let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
   match hot.resample(8000) {
-    Result.Ok(r) => {
+    Ok(r) => {
       s.eqF64("clamp top", 1.0, r.samples[0]);
     },
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("clamp top refused", false);
     },
   }
   let coldClip: Array[f32] = [0.0 - 2.5];
   let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
   match cold.resample(8000) {
-    Result.Ok(r) => {
+    Ok(r) => {
       s.eqF64("clamp bottom", 0.0 - 1.0, r.samples[0]);
     },
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("clamp bottom refused", false);
     },
   }
@@ -191,7 +191,7 @@ fn main() -> i32 {
   // clip and a non-positive rate.
   let empty = audio.Clip { samples: Array.new(), rate: 8000, channels: 1 };
   match empty.resample(16000) {
-    Result.Err(audio.AudioErr.EmptyBuffer) => {
+    Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("empty refused", true);
     },
     _ => {
@@ -199,7 +199,7 @@ fn main() -> i32 {
     },
   }
   match seededClip(4, 1, 8000, 51).resample(0) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("rate 0 refused", true);
     },
     _ => {

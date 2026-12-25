@@ -41,7 +41,7 @@ fn setsBytesMapsEx17() -> i32 {
   header.push(0x6F);
   let mut bytes = 0;
   for b in header {
-    bytes += b as i32;
+    bytes += b;
   }
   let mut stock: Map[string, i32] = { "bolt": 5, "nut": 9 };
   let had = stock.remove("bolt");
@@ -357,7 +357,7 @@ fn ledgerEx85() -> (i32, string) {
   let mut errors: Map[string, i32] = Map.new();
   for h in log {
     hits.set(h.route, hits.getOr(h.route, 0) + 1);
-    ms.set(h.route, ms.getOr(h.route, 0i64) + h.ms as i64);
+    ms.set(h.route, ms.getOr(h.route, 0i64) + h.ms);
     if h.status >= 500 {
       errors.set(h.route, errors.getOr(h.route, 0) + 1);
     }
@@ -376,14 +376,14 @@ fn ledgerEx85() -> (i32, string) {
   for route in routes {
     let n = hits.getOr(route, 0);
     let errs = errors.getOr(route, 0);
-    let avg = ms.getOr(route, 0i64) / n as i64;
+    let avg = ms.getOr(route, 0i64) / n;
     out += "\n${fmt.str(route, routeCol)} ${fmt.i32(n, hitsCol)} ${fmt.i32(errs, errCol)} ${fmt.i64(avg, avgCol)}";
   }
   let mut worst = "";
   let mut worstAvg = 0i64;
   for route in routes {
     let n = hits.getOr(route, 0);
-    let avg = ms.getOr(route, 0i64) / n as i64;
+    let avg = ms.getOr(route, 0i64) / n;
     if avg > worstAvg {
       worstAvg = avg;
       worst = route;
@@ -427,13 +427,11 @@ fn main() -> i32 {
     wantQ += "\n" + line;
   }
   let mut gotQ = "";
-  let mut qi = 0;
-  while qi < qlog.len() {
+  for qi in 0..qlog.len() {
     if qi > 0 {
       gotQ += "\n";
     }
     gotQ += qlog[qi];
-    qi += 1;
   }
   s.eqStr("35-print-queue: every logged line, in run order", wantQ, gotQ);
   for line in qlog {

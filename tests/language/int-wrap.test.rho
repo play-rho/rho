@@ -58,9 +58,9 @@ fn main() -> i32 {
   // byte: the mask law keeps wrapping modulo 256 in every build.
   let bmax = 255 as byte;
   let b1 = 1 as byte;
-  s.eqI32("byte add wraps modulo 256", 0, (bmax + b1) as i32);
-  s.eqI32("byte sub wraps below zero", 255, (0 as byte - b1) as i32);
-  s.eqI32("byte mul wraps modulo 256", 254, (bmax * 2 as byte) as i32);
+  s.eqI32("byte add wraps modulo 256", 0, bmax + b1);
+  s.eqI32("byte sub wraps below zero", 255, 0 as byte - b1);
+  s.eqI32("byte mul wraps modulo 256", 254, bmax * 2 as byte);
 
   // Compound assignments ride the same wrap.
   let mut x = max;

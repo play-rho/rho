@@ -62,25 +62,25 @@ fn mixLine() -> string {
   let mut line = "mix err";
   let m = a.mix(b);
   match m {
-    Result.Ok(v) => {
+    Ok(v) => {
       let mut dst = clipOf([0.25, 0.5, 0.0 - 0.75], 8000);
       let src = clipOf([0.25, 0.75, 0.0 - 0.5], 8000);
       let into = dst.mixInto(src);
       match into {
-        Result.Ok(_) => {
+        Ok(_) => {
           let ok = dst.samples[0] == v.samples[0] && dst.samples[1] == v.samples[1] &&
             dst.samples[2] == v.samples[2];
           let kept = src.samples[0] == 0.25 && src.samples[2] == 0.0 - 0.5;
           let c = "mix=${joinF32(v.samples)} into=${ok} kept=${kept}";
           line = c;
         },
-        Result.Err(e) => {
+        Err(e) => {
           let d = "mixInto ${showErr(e)}";
           line = d;
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "mix ${showErr(e)}";
       line = z;
     },
@@ -96,17 +96,17 @@ fn stereoLine() -> string {
   let mut line = "stereo err";
   let s = m.toStereo();
   match s {
-    Result.Ok(st) => {
+    Ok(st) => {
       let back = st.toMono();
       match back {
-        Result.Ok(mo) => {
+        Ok(mo) => {
           let dup = st.channels == 2 && st.samples.len() == 4 && st.samples[0] == 0.25 &&
             st.samples[1] == 0.25 &&
             st.samples[3] == 0.0 - 0.5;
           let avg = mo.channels == 1 && mo.samples[0] == 0.25 && mo.samples[1] == 0.0 - 0.5;
           let packed = match audio.interleave(st.samples, st.samples) {
-            Result.Ok(p) => p,
-            Result.Err(_) => {
+            Ok(p) => p,
+            Err(_) => {
               let q: Array[f32] = Array.new();
               q
             },
@@ -114,29 +114,29 @@ fn stereoLine() -> string {
           let un = audio.deinterleave(packed);
           let mut twin = false;
           match un {
-            Result.Ok(pair) => {
+            Ok(pair) => {
               twin = pair.0.len() == 4 && pair.0[1] == 0.25 && pair.1[0] == 0.25;
             },
-            Result.Err(_) => {},
+            Err(_) => {},
           }
           let odd = audio.deinterleave([0.25, 0.5, 0.75]);
           let mut oddErr = "ok";
           match odd {
-            Result.Ok(_) => {},
-            Result.Err(e) => {
+            Ok(_) => {},
+            Err(e) => {
               oddErr = showErr(e);
             },
           }
           let c = "stereo dup=${dup} avg=${avg} twin=${twin} odd=${oddErr}";
           line = c;
         },
-        Result.Err(e) => {
+        Err(e) => {
           let d = "toMono ${showErr(e)}";
           line = d;
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "toStereo ${showErr(e)}";
       line = z;
     },
@@ -151,31 +151,31 @@ fn gainLine() -> string {
   let mut line = "gain err";
   let g = a.applyGain(2.0);
   match g {
-    Result.Ok(v) => {
+    Ok(v) => {
       let silent = clipOf([0.0, 0.0], 8000);
       let n = a.normalize();
       let ns = silent.normalize();
       let mut nTxt = "ok";
       match n {
-        Result.Ok(nv) => {
+        Ok(nv) => {
           let c = "${joinF32(nv.samples)} peak=${nv.samples[1]}";
           nTxt = c;
         },
-        Result.Err(e) => {
+        Err(e) => {
           nTxt = showErr(e);
         },
       }
       let mut sTxt = "ok";
       match ns {
-        Result.Ok(_) => {},
-        Result.Err(e) => {
+        Ok(_) => {},
+        Err(e) => {
           sTxt = showErr(e);
         },
       }
       let c = "gain=${joinF32(v.samples)} norm=${nTxt} silent=${sTxt}";
       line = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "gain ${showErr(e)}";
       line = z;
     },
@@ -209,44 +209,44 @@ fn fadeLine() -> string {
   let mut fxTxt = "err";
   let mut longTxt = "ok";
   match fi {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.samples[0]} ${v.samples[15]} ${v.samples[8]}";
       fiTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       fiTxt = showErr(e);
     },
   }
   match fo {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.samples[15]} ${v.samples[0]} ${v.samples[8]}";
       foTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       foTxt = showErr(e);
     },
   }
   match fe {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.samples[15]} ${v.samples[0]}";
       feTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       feTxt = showErr(e);
     },
   }
   match fx {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.samples[15]} ${v.samples[0]}";
       fxTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       fxTxt = showErr(e);
     },
   }
   match long {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       longTxt = showErr(e);
     },
   }
@@ -280,41 +280,41 @@ fn meterLine() -> string {
   let mut d1Txt = "err";
   let mut pTxt = "err";
   match r1 {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v} exact=${v == 0.5}";
       r1Txt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       r1Txt = showErr(e);
     },
   }
   match r2 {
-    Result.Ok(v) => {
+    Ok(v) => {
       let dev = devF64(v, refRms(xs));
       let c = "dev=${dev}";
       r2Txt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       r2Txt = showErr(e);
     },
   }
   match d1 {
-    Result.Ok(v) => {
+    Ok(v) => {
       let want = 20.0 * math.log10(0.5);
       let dev = devF64(v, want);
       let c = "${v} dev=${dev}";
       d1Txt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       d1Txt = showErr(e);
     },
   }
   match p {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v}";
       pTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       pTxt = showErr(e);
     },
   }
@@ -348,53 +348,53 @@ fn resampleLine() -> string {
   let mut hugeTxt = "ok";
   let mut legalTxt = "err";
   match same {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.samples.len()} exact=${v.samples[0] == 0.25 && v.samples[2] == 0.0 - 0.25}";
       sameTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       sameTxt = showErr(e);
     },
   }
   match up {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.rate}:${joinF32(v.samples)}";
       upTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       upTxt = showErr(e);
     },
   }
   match zero {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       zeroTxt = showErr(e);
     },
   }
   match wrap {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "frames=${v.samples.len()}";
       wrapTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       wrapTxt = showErr(e);
     },
   }
   match huge {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "frames=${v.samples.len()}";
       hugeTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       hugeTxt = showErr(e);
     },
   }
   match legal {
-    Result.Ok(v) => {
+    Ok(v) => {
       let c = "${v.rate}:${v.samples.len()}";
       legalTxt = c;
     },
-    Result.Err(e) => {
+    Err(e) => {
       legalTxt = showErr(e);
     },
   }
@@ -411,36 +411,36 @@ fn structureLine() -> string {
   let mut line = "structure err";
   let c = a.concat(b);
   match c {
-    Result.Ok(v) => {
+    Ok(v) => {
       let other = clipOf([0.0], 44100);
       let mm = a.concat(other);
       let mut mmTxt = "ok";
       match mm {
-        Result.Ok(_) => {},
-        Result.Err(e) => {
+        Ok(_) => {},
+        Err(e) => {
           mmTxt = showErr(e);
         },
       }
       let stereo = a.toStereo();
       let mut chTxt = "ok";
       match stereo {
-        Result.Ok(st) => {
+        Ok(st) => {
           let cc = a.concat(st);
           match cc {
-            Result.Ok(_) => {},
-            Result.Err(e) => {
+            Ok(_) => {},
+            Err(e) => {
               chTxt = showErr(e);
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           chTxt = showErr(e);
         },
       }
       let d = "concat=${joinF32(v.samples)} rate=${v.rate} mm=${mmTxt} ch=${chTxt}";
       line = d;
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "concat ${showErr(e)}";
       line = z;
     },
@@ -466,9 +466,9 @@ fn toneLine() -> string {
   let mut range = "err";
   let mut nyq = "ok";
   match t1 {
-    Result.Ok(l) => {
+    Ok(l) => {
       match t2 {
-        Result.Ok(sg) => {
+        Ok(sg) => {
           let mut ident = true;
           let mut i = 0;
           while i < l.samples.len() {
@@ -485,60 +485,60 @@ fn toneLine() -> string {
           let peakT = l.peak();
           let mut pk: f32 = 0.0;
           match peakT {
-            Result.Ok(v) => {
+            Ok(v) => {
               pk = v;
             },
-            Result.Err(_) => {},
+            Err(_) => {},
           }
           let c = "ident=${ident} drift=${drift0} ${drift1} pk=${pk}";
           phase = c;
         },
-        Result.Err(e) => {
+        Err(e) => {
           phase = showErr(e);
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       phase = showErr(e);
     },
   }
   match sqT {
-    Result.Ok(s) => {
+    Ok(s) => {
       sq = "${s.samples[0]} ${s.samples[1]} ${s.samples[15]} ${s.samples[16]}";
     },
-    Result.Err(e) => {
+    Err(e) => {
       sq = showErr(e);
     },
   }
   match sawT {
-    Result.Ok(s) => {
+    Ok(s) => {
       match triT {
-        Result.Ok(t) => {
+        Ok(t) => {
           let peakT = t.peak();
           let mut triPeak: f32 = 0.0;
           match peakT {
-            Result.Ok(v) => {
+            Ok(v) => {
               triPeak = v;
             },
-            Result.Err(_) => {},
+            Err(_) => {},
           }
           let lo = s.samples[0];
           let mid = s.samples[16];
           let c = "saw=${lo} ${mid} tripeak=${triPeak}";
           range = c;
         },
-        Result.Err(e) => {
+        Err(e) => {
           range = showErr(e);
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       range = showErr(e);
     },
   }
   match nyqT {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       nyq = showErr(e);
     },
   }
@@ -563,20 +563,20 @@ fn adsrLine() -> string {
   let mut line = "adsr err";
   let v = a.applyAdsr(0.002, 0.002, 0.5, 0.003);
   match v {
-    Result.Ok(c) => {
+    Ok(c) => {
       let big = clipOf(xs, 1000);
       let over = big.applyAdsr(0.004, 0.004, 0.5, 0.004);
       let mut overTxt = "ok";
       match over {
-        Result.Ok(_) => {},
-        Result.Err(e) => {
+        Ok(_) => {},
+        Err(e) => {
           overTxt = showErr(e);
         },
       }
       let d = "adsr=${c.samples[0]} ${c.samples[4]} ${c.samples[7]} ${c.samples[9]} over=${overTxt}";
       line = d;
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "adsr ${showErr(e)}";
       line = z;
     },
@@ -599,11 +599,11 @@ fn adsrRelLine() -> string {
   let mut line = "adsrrel err";
   let v = a.applyAdsr(0.002, 0.002, 0.5, 0.001);
   match v {
-    Result.Ok(c) => {
+    Ok(c) => {
       let d = "adsrrel head=${c.samples[0]} pre=${c.samples[8]} tail=${c.samples[9]}";
       line = d;
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "adsrrel ${showErr(e)}";
       line = z;
     },
@@ -620,7 +620,7 @@ fn effectsLine() -> string {
   let mut line = "effects err";
   let sc = a.softClip();
   match sc {
-    Result.Ok(s) => {
+    Ok(s) => {
       // The impulse echo: one 1.0 frame, delay 2 frames, feedback 0.5.
       let imp = clipOf([1.0], 8000);
       let e = imp.echo(0.00025, 0.5);
@@ -628,7 +628,7 @@ fn effectsLine() -> string {
       let mut eTxt = "err";
       let mut zeroTxt = "ok";
       match e {
-        Result.Ok(v) => {
+        Ok(v) => {
           // length = 1 + 4 * 2 = 9; taps at 2, 4, 6, 8 carry
           // 0.5, 0.25, 0.125, 0.0625; every other frame is silent.
           let taps = "${v.samples[0]} ${v.samples[2]} ${v.samples[4]} ${v.samples[6]} ${v.samples[8]}";
@@ -637,20 +637,20 @@ fn effectsLine() -> string {
           let c = "len=${v.samples.len()} taps=${taps} rest=${rest}";
           eTxt = c;
         },
-        Result.Err(ex) => {
+        Err(ex) => {
           eTxt = showErr(ex);
         },
       }
       match zero {
-        Result.Ok(_) => {},
-        Result.Err(ex) => {
+        Ok(_) => {},
+        Err(ex) => {
           zeroTxt = showErr(ex);
         },
       }
       let d = "effects sc=${s.samples[0]} ${s.samples[1]} ${eTxt} zero=${zeroTxt}";
       line = d;
     },
-    Result.Err(ex) => {
+    Err(ex) => {
       let z = "softClip ${showErr(ex)}";
       line = z;
     },
@@ -665,7 +665,7 @@ fn bridgeLine() -> string {
   let tone = audio.sine(1000.0, 0.016, 8000);
   let mut line = "bridge err";
   match tone {
-    Result.Ok(c) => {
+    Ok(c) => {
       // Bin 1000 Hz over 128 frames at 8000 Hz is bin 16.
       let win = audio.Clip { samples: c.samples, rate: c.rate, channels: c.channels };
       let mut b16: Array[f32] = Array.new();
@@ -682,10 +682,10 @@ fn bridgeLine() -> string {
       let mut specTxt = "err";
       let mut badTxt = "ok";
       match bytes {
-        Result.Ok(b) => {
+        Ok(b) => {
           let read = wav.read(b);
           match read {
-            Result.Ok(d) => {
+            Ok(d) => {
               let back = audio.fromWav(d);
               // 16-bit stores the top bits: every round-tripped sample
               // sits within half a 16-bit step of the original.
@@ -701,18 +701,18 @@ fn bridgeLine() -> string {
               let e = "rate=${d.sampleRate} ch=${d.channels} worst=${worst} ok=${worst < 3.1e-5}";
               bytesTxt = e;
             },
-            Result.Err(e) => {
+            Err(e) => {
               let f = "read ${e.msg}";
               bytesTxt = f;
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           bytesTxt = showErr(e);
         },
       }
       match spec {
-        Result.Ok(m) => {
+        Ok(m) => {
           let mut best = 0;
           let mut bestV = 0.0;
           for k in 0..m.len() {
@@ -724,20 +724,20 @@ fn bridgeLine() -> string {
           let e = "bins=${m.len()} peak=${best} mag=${bestV}";
           specTxt = e;
         },
-        Result.Err(e) => {
+        Err(e) => {
           specTxt = showErr(e);
         },
       }
       match bad {
-        Result.Ok(_) => {},
-        Result.Err(e) => {
+        Ok(_) => {},
+        Err(e) => {
           badTxt = showErr(e);
         },
       }
       let d = "bridge wav ${bytesTxt} spec ${specTxt} odd=${badTxt}";
       line = d;
     },
-    Result.Err(e) => {
+    Err(e) => {
       let z = "tone ${showErr(e)}";
       line = z;
     },
@@ -754,8 +754,8 @@ fn errorsLine() -> string {
   let mut e1 = "ok";
   let r = empty.rms();
   match r {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e1 = showErr(e);
     },
   }
@@ -763,40 +763,40 @@ fn errorsLine() -> string {
   let mut e2 = "ok";
   let m = a.mix(other);
   match m {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e2 = showErr(e);
     },
   }
   let mut e3 = "ok";
   let t = audio.sine(4000.0, 0.01, 8000);
   match t {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e3 = showErr(e);
     },
   }
   let mut e4 = "ok";
   let f = a.fadeIn(1.0);
   match f {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e4 = showErr(e);
     },
   }
   let mut e5 = "ok";
   let d = clipOf([0.0, 0.0], 8000).dbfs();
   match d {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e5 = showErr(e);
     },
   }
   let mut e6 = "ok";
   let w = a.toWav(12);
   match w {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e6 = showErr(e);
     },
   }
@@ -804,16 +804,16 @@ fn errorsLine() -> string {
   let mixLen = clipOf([0.25, 0.5], 8000);
   let mm = a.mix(mixLen);
   match mm {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e7 = showErr(e);
     },
   }
   let mut e8 = "ok";
   let ad = a.applyAdsr(0.1, 0.1, 0.5, 0.1);
   match ad {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e8 = showErr(e);
     },
   }
@@ -823,24 +823,24 @@ fn errorsLine() -> string {
   let mut e9 = "ok";
   let ie = audio.interleave(Array.new(), [0.25]);
   match ie {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e9 = showErr(e);
     },
   }
   let mut e10 = "ok";
   let im = audio.interleave([0.25], [0.25, 0.5]);
   match im {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e10 = showErr(e);
     },
   }
   let mut e11 = "ok";
   let tm = clipOf([0.25, 0.5], 8000).toMono();
   match tm {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       e11 = showErr(e);
     },
   }
@@ -848,16 +848,16 @@ fn errorsLine() -> string {
   let stereoSrc = clipOf([0.25], 8000);
   let st = stereoSrc.toStereo();
   match st {
-    Result.Ok(s) => {
+    Ok(s) => {
       let ts = s.toStereo();
       match ts {
-        Result.Ok(_) => {},
-        Result.Err(e) => {
+        Ok(_) => {},
+        Err(e) => {
           e12 = showErr(e);
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       e12 = showErr(e);
     },
   }
@@ -876,10 +876,10 @@ fn laneLine() -> string {
   let lane = clipOf([1.0, 0.5, 0.0 - 1.0, 2.0, 0.0 - 2.0], 8000).toWavSamples();
   let mut laneTxt = "err";
   match lane {
-    Result.Err(e) => {
+    Err(e) => {
       laneTxt = showErr(e);
     },
-    Result.Ok(xs) => {
+    Ok(xs) => {
       let a = "lane=${xs[0]},${xs[1]},${xs[2]},${xs[3]},${xs[4]}";
       laneTxt = a;
     },
@@ -887,10 +887,10 @@ fn laneLine() -> string {
   let emptyLane = clipOf([], 8000).toWavSamples();
   let mut emptyTxt = "ok";
   match emptyLane {
-    Result.Err(e) => {
+    Err(e) => {
       emptyTxt = showErr(e);
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   "lane-run ${laneTxt} empty=${emptyTxt}"
 }

@@ -16,8 +16,8 @@ import "std/text";
 // vector's, keeping the row visible in the exact-line pins).
 fn rx(p: string) -> regex.Regex {
   match regex.compile(p) {
-    Result.Ok(re) => re,
-    Result.Err(e) => {
+    Ok(re) => re,
+    Err(e) => {
       println("UNEXPECTED COMPILE ERR ${e.msg}@${e.pos}");
       rx("")
     },
@@ -43,8 +43,8 @@ fn showMatches(re: regex.Regex, s: string) -> string {
 // pattern unexpectedly compiles).
 fn refusal(p: string) -> string {
   match regex.compile(p) {
-    Result.Ok(_) => "COMPILED?!",
-    Result.Err(e) => {
+    Ok(_) => "COMPILED?!",
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -185,55 +185,55 @@ fn main() -> i32 {
   // ---------------------------------------------- groups and captures --
   let g = rx("(\\w+)=(\\w+)");
   match g.find("a=1 b=2") {
-    Option.Some(m) => {
+    Some(m) => {
       let out = "g0=${m.group( 0).unwrapOr("?")} g1=${m.group( 1).unwrapOr("?")} g2=${m.group( 2).unwrapOr("?")} count=${m.groupCount()}";
       println(out);
     },
-    Option.None => {
+    None => {
       println("g none");
     },
   }
   match g.find("x") {
-    Option.Some(_) => {
+    Some(_) => {
       println("g2 matched?!");
     },
-    Option.None => {
+    None => {
       println("g2 none");
     },
   }
   match g.find("a=1") {
-    Option.Some(m) => {
+    Some(m) => {
       println("grange1=${m.group( 3).isNone()} neg=${m.group( -1).isNone()}");
     },
-    Option.None => {
+    None => {
       println("grange none");
     },
   }
   match rx("((a)b)").find("ab") {
-    Option.Some(m) => {
+    Some(m) => {
       let out = "nested1=${m.group( 1).unwrapOr("?")} nested2=${m.group( 2).unwrapOr("?")} count=${m.groupCount()}";
       println(out);
     },
-    Option.None => {
+    None => {
       println("nested none");
     },
   }
   match rx("(a)(b)?").find("a") {
-    Option.Some(m) => {
+    Some(m) => {
       let out = "unset=${m.group( 2).isNone()} set=${m.group( 1).unwrapOr("?")}";
       println(out);
     },
-    Option.None => {
+    None => {
       println("unset none");
     },
   }
   // repeat captures: the last iteration's text wins
   match rx("(a|b)+").find("abab") {
-    Option.Some(m) => {
+    Some(m) => {
       let out = "repcap=${m.group( 1).unwrapOr("?")}";
       println(out);
     },
-    Option.None => {
+    None => {
       println("repcap none");
     },
   }
@@ -376,10 +376,10 @@ fn main() -> i32 {
     "uni class=${showMatches(rx("[^a-z]+"), "abcπdef")} lit=${showMatches(rx("日本"), "x日本語y")}",
   );
   match rx("(é+)x").find("aéééxb") {
-    Option.Some(m) => {
+    Some(m) => {
       println("uni grp=${m.group( 1).unwrapOr("?")} whole=${m.group( 0).unwrapOr("?")}");
     },
-    Option.None => {
+    None => {
       println("uni grp none");
     },
   }
@@ -451,7 +451,7 @@ fn main() -> i32 {
   let mut fi = 0;
   let mut groups = 0;
   while fi < 20 {
-    if let Option.Some(m) = reuse.find("  key=val  ") {
+    if let Some(m) = reuse.find("  key=val  ") {
       groups += m.groupCount();
     }
     fi += 1;
@@ -473,12 +473,12 @@ fn main() -> i32 {
   let mut same = 0;
   while ri < 20 {
     match reuse.replaceFirst("no match here", "<$0>") {
-      Result.Ok(s) => {
+      Ok(s) => {
         if s == "no match here" {
           same += 1;
         }
       },
-      Result.Err(_) => {},
+      Err(_) => {},
     }
     ri += 1;
   }
@@ -497,7 +497,7 @@ fn main() -> i32 {
   let mut ci = 0;
   while ci < 200 {
     let doc = "id=${ci} n=${199 - ci} tail=x";
-    if let Option.Some(m) = cross.find(doc) {
+    if let Some(m) = cross.find(doc) {
       if m.group(1).unwrapOr("?") == "${199 - ci}" {
         crossSum += ci;
       }

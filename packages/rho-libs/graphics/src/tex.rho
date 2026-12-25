@@ -319,7 +319,7 @@ fn asciiIdx(cp: i32) -> i32 {
 /// bold-and-italic runs are not supported.)
 pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   if !isPos(sizePts) {
-    return Result.Err(TexErr.BadArgs("the font size must be positive and finite"));
+    return Err(TexErr.BadArgs("the font size must be positive and finite"));
   }
   let m = face.metrics(sizePts);
   let emSp = spOf(sizePts);
@@ -349,8 +349,8 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     let mut top = 0.0;
     let mut bot = 0.0;
     match face.glyphPath(cp) {
-      Result.Err(_) => {},
-      Result.Ok(p) => {
+      Err(_) => {},
+      Ok(p) => {
         let mut i = 0;
         while i + 1 < p.segs.len() {
           let y0 = p.segs[i + 1];
@@ -393,7 +393,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     cd.push(dSp);
     cp += 1;
   }
-  Result.Ok(
+  Ok(
     TexFont {
       face: face,
       sizePts: sizePts,
@@ -504,7 +504,7 @@ impl Typeset {
   /// emergency pass and its honest last resort rather than an error.
   pub fn breakPara(self, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     if nodes.len() == 0 || nodes.len() % slot() != 0 {
-      return Result.Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
+      return Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
     }
     // Pass 1: the strict DP. Pass 2: the emergency stretch (only when the
     // caller armed it). Pass 3: the honest last resort.
@@ -516,7 +516,7 @@ impl Typeset {
       chain = dpPass(self, nodes, 0, true);
     }
     if chain.len() == 0 {
-      return Result.Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
+      return Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
     }
     // The per-line facts, recomputed along the chosen breaks (the same
     // walk `layout` makes, so the pinned badness is the placed line's).
@@ -620,7 +620,7 @@ impl Typeset {
       start = step;
       prevHyph = thisHyph;
     }
-    Result.Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
+    Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
   }
 
   /// The paragraph laid out: line placement plus the vertical law (THE
@@ -669,7 +669,7 @@ impl Typeset {
       k += 1;
     }
     out.height = ptOf(bottom);
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// A whole document laid out: the text splits into paragraphs on blank
@@ -768,7 +768,7 @@ impl Typeset {
       k2 += 1;
     }
     out.height = maxBottom;
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// One glyph's SVG path data: the face's own outline for `cp` (graphics/font's
@@ -780,10 +780,10 @@ impl Typeset {
   /// A codepoint the face does not map answers an empty path.
   pub fn glyphD(self, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
     let p = match self.font.face.glyphPath(cp) {
-      Result.Err(_) => {
-        return Result.Ok("");
+      Err(_) => {
+        return Ok("");
       },
-      Result.Ok(p) => p,
+      Ok(p) => p,
     };
     let s = self.font.sizePts / self.font.upem as f64;
     let mut d = "";
@@ -807,7 +807,7 @@ impl Typeset {
       }
       ring += 1;
     }
-    Result.Ok(d)
+    Ok(d)
   }
 
   /// One page of the laid document as a standalone SVG snippet (THE INK):
@@ -864,12 +864,12 @@ impl Typeset {
 /// finite.
 pub fn typesetNew(f: TexFont, measure: f64, pageHeight: f64) -> Result[Typeset, TexErr] {
   if !isPos(measure) {
-    return Result.Err(TexErr.BadArgs("the measure must be positive and finite"));
+    return Err(TexErr.BadArgs("the measure must be positive and finite"));
   }
   if !isPos(pageHeight) {
-    return Result.Err(TexErr.BadArgs("the page height must be positive and finite"));
+    return Err(TexErr.BadArgs("the page height must be positive and finite"));
   }
-  Result.Ok(
+  Ok(
     Typeset {
       font: f,
       measure: spOf(measure),

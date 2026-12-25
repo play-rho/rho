@@ -124,12 +124,12 @@ fn main() -> i32 {
   let b = gridM(33, 37);
   let mut line = "blocked err";
   let blocked = match a.matmulBlocked(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   };
   let plain = match a.matmul(b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   };
   let d1 = diffCount(blocked, naiveMatmul(a, b));
   let d2 = diffCount(blocked, plain);
@@ -141,8 +141,8 @@ fn main() -> i32 {
   // later mutation of the array reads back through the matrix.
   let mut d: Array[f32] = [5.0, 6.0, 7.0, 8.0];
   let aliasM = match nn.ofShape(2, 2, d) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   };
   d.set(0, 42.0);
   let alias = aliasM.data[0] == 42.0 && aliasM.data[3] == 8.0 && aliasM.rows == 2 &&

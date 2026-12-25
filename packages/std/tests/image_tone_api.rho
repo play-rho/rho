@@ -27,34 +27,34 @@ fn main() -> i32 {
     i += 1;
   }
   match image.blurGaussian(flat, 1.5) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("gaussian constant refused", false);
     },
-    Result.Ok(b) => {
+    Ok(b) => {
       s.eqI64("gaussian constant keeps the bytes", 6 * 5 * 3 * 100i64, sumOf(b.pixels));
     },
   }
   match image.blurGaussian(flat, 0.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("gaussian refuses sigma 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("gaussian sigma 0 accepted", false);
     },
   }
   match image.blurGaussian(flat, 0.0 - 1.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("gaussian refuses negative sigma", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("gaussian negative sigma accepted", false);
     },
   }
   match image.blurGaussian(flat, 100.001) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("gaussian refuses sigma past the cap", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("gaussian oversize sigma accepted", false);
     },
   }
@@ -69,10 +69,10 @@ fn main() -> i32 {
   spike.pixels[7] = 255;
   spike.pixels[8] = 255;
   match image.blurGaussian(spike, 1.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("gaussian spike refused", false);
     },
-    Result.Ok(b) => {
+    Ok(b) => {
       s.eqI32("gaussian spike at 0", 14, b.pixels[0]);
       s.eqI32("gaussian spike at 1", 62, b.pixels[3]);
       s.eqI32("gaussian spike at 2 (center)", 102, b.pixels[6]);
@@ -90,36 +90,36 @@ fn main() -> i32 {
   ramp.pixels[4] = 255;
   ramp.pixels[5] = 255;
   match image.levels(ramp, 0, 255, 1000, 0, 255) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("levels identity refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("levels identity black", 0, out.pixels[0]);
       s.eqI32("levels identity white", 255, out.pixels[3]);
     },
   }
   match image.levels(ramp, 0, 255, 1000, 51, 204) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("levels window refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("levels window floor", 51, out.pixels[0]);
       s.eqI32("levels window ceiling", 204, out.pixels[3]);
     },
   }
   match image.levels(ramp, 200, 100, 1000, 0, 255) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("levels refuses blackIn >= whiteIn", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("levels inverted window accepted", false);
     },
   }
   match image.levels(ramp, 0, 255, 0, 0, 255) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("levels refuses gamma 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("levels gamma 0 accepted", false);
     },
   }
@@ -131,10 +131,10 @@ fn main() -> i32 {
   pts.push(255);
   pts.push(255);
   match image.curves(ramp, pts) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("curves identity refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("curves identity black", 0, out.pixels[0]);
       s.eqI32("curves identity white", 255, out.pixels[3]);
     },
@@ -151,10 +151,10 @@ fn main() -> i32 {
   gray.pixels[1] = 64;
   gray.pixels[2] = 64;
   match image.curves(gray, mid) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("curves midpoint refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("curves halfway cell", 32, out.pixels[0]);
     },
   }
@@ -162,10 +162,10 @@ fn main() -> i32 {
   one.push(0);
   one.push(0);
   match image.curves(gray, one) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("curves refuses one point", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("curves one point accepted", false);
     },
   }
@@ -175,10 +175,10 @@ fn main() -> i32 {
   dup.push(10);
   dup.push(255);
   match image.curves(gray, dup) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("curves refuses a repeated input", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("curves repeated input accepted", false);
     },
   }
@@ -192,29 +192,29 @@ fn main() -> i32 {
   halfBlue.pixels[3] = 128;
   let opSrc = image.BlendOp.Src;
   match opSrc.porterDuff(opaqueRed, halfBlue) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd src refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd src r", 200, out.pixels[0]);
       s.eqI32("pd src a", 255, out.pixels[3]);
     },
   }
   let opClear = image.BlendOp.Clear;
   match opClear.porterDuff(opaqueRed, halfBlue) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd clear refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd clear a", 0, out.pixels[3]);
     },
   }
   let opOver = image.BlendOp.Over;
   match opOver.porterDuff(opaqueRed, halfBlue) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd over refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd over opaque src r", 200, out.pixels[0]);
       s.eqI32("pd over opaque src a", 255, out.pixels[3]);
     },
@@ -225,29 +225,29 @@ fn main() -> i32 {
   halfB.pixels[3] = 128;
   let opXor = image.BlendOp.Xor;
   match opXor.porterDuff(halfA, halfB) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd xor refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd xor of halves", 127, out.pixels[3]);
     },
   }
   let mut clear2 = image.rgbaNew(1, 1);
   let opOut = image.BlendOp.Out;
   match opOut.porterDuff(opaqueRed, clear2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd out refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd out over transparent", 200, out.pixels[0]);
     },
   }
   let opPlus = image.BlendOp.Plus;
   match opPlus.porterDuff(halfBlue, halfBlue) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd plus refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("pd plus saturates alpha", 255, out.pixels[3]);
     },
   }
@@ -257,10 +257,10 @@ fn main() -> i32 {
   s.eqI32("unpremultiply round trip", 120, upm.pixels[2]);
   let mut oddShape = image.rgbaNew(2, 1);
   match opOver.porterDuff(opaqueRed, oddShape) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("pd refuses mismatched sizes", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("pd accepted mismatched sizes", false);
     },
   }
@@ -272,19 +272,19 @@ fn main() -> i32 {
   one.pixels[2] = 90;
   let png = image.encodePng(one);
   match image.rgbaForCanvas(png) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bridge decode refused a png", false);
     },
-    Result.Ok(px) => {
+    Ok(px) => {
       s.eqI32("bridge decode keeps red", 30, px.pixels[0]);
       s.eqI32("bridge decode is opaque", 255, px.pixels[3]);
     },
   }
   match image.rgbaForCanvas(Bytes.new(4, 0)) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bridge names the host seam for other bytes", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("bridge accepted non-image bytes", false);
     },
   }
@@ -292,24 +292,24 @@ fn main() -> i32 {
   win.pixels[0] = 255;
   win.pixels[3] = 255;
   match image.pngFromCanvasView(win.pixels, 2, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bridge encode refused", false);
     },
-    Result.Ok(bytes) => match image.decodeRgba(bytes) {
-      Result.Err(_) => {
+    Ok(bytes) => match image.decodeRgba(bytes) {
+      Err(_) => {
         s.isTrue("bridge encode does not decode", false);
       },
-      Result.Ok(back) => {
+      Ok(back) => {
         s.eqI32("bridge encode round trips alpha", 255, back.pixels[3]);
         s.eqI32("bridge encode round trips red", 255, back.pixels[0]);
       },
     },
   }
   match image.pngFromCanvasView(Bytes.new(4, 0), 2, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bridge encode refuses a short window", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("bridge encode accepted a short window", false);
     },
   }

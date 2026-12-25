@@ -102,10 +102,10 @@ fn layerLines() -> Result[i32, string] {
   top.canvas.pixels[3] = 255;
   let base = design.layerNew(1, 1);
   match design.composite([base, top], 1, 1) {
-    Result.Err(e) => {
-      return Result.Err("the opacity composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the opacity composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => {
+    Ok(surface) => {
       println(
         "L.op ${surface.pixels[0]} ${surface.pixels[1]} ${surface.pixels[2]} ${surface.pixels[3]}",
       );
@@ -123,24 +123,24 @@ fn layerLines() -> Result[i32, string] {
   faint.opacity = 0.001;
   faint.canvas.pixels[3] = 255;
   match design.composite([bg, top, faint], 1, 1) {
-    Result.Err(e) => {
-      return Result.Err("the hidden composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the hidden composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => {
+    Ok(surface) => {
       println("L.hidden ${surface.pixels[0]} ${surface.pixels[3]}");
     },
   }
   // The stack's shape refusal, named by the layer's index.
   let odd = design.layerNew(2, 2);
   match design.composite([bg, odd], 1, 1) {
-    Result.Ok(_) => {
-      return Result.Err("a mismatched stack must refuse");
+    Ok(_) => {
+      return Err("a mismatched stack must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("L.mismatch ${design.errMsg(e)}");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The transform: identity bit for bit, the quarter-turn permutation,
@@ -155,10 +155,10 @@ fn transformLines() -> Result[i32, string] {
   }
   let dst = image.rgbaNew(2, 2);
   match design.drawImage(dst, src, geom.matIdentity()) {
-    Result.Err(_) => {
-      return Result.Err("the identity draw refused");
+    Err(_) => {
+      return Err("the identity draw refused");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       println("T.id ${n} ${dst.pixelsEqual( src)}");
     },
   }
@@ -171,10 +171,10 @@ fn transformLines() -> Result[i32, string] {
   );
   let rot = image.rgbaNew(2, 2);
   match design.drawImage(rot, src, m) {
-    Result.Err(_) => {
-      return Result.Err("the quarter-turn refused");
+    Err(_) => {
+      return Err("the quarter-turn refused");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       let want: Array[i32] = [
         70,
         80,
@@ -210,10 +210,10 @@ fn transformLines() -> Result[i32, string] {
     src,
     geom.Mat2d { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 },
   ) {
-    Result.Ok(_) => {
-      return Result.Err("a singular transform must refuse");
+    Ok(_) => {
+      return Err("a singular transform must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("T.singular ${design.errMsg(e)}");
     },
   }
@@ -221,10 +221,10 @@ fn transformLines() -> Result[i32, string] {
   // border stays transparent.
   let big = image.rgbaNew(4, 4);
   match design.drawImage(big, src, geom.matTranslate(2.0, 1.0)) {
-    Result.Err(_) => {
-      return Result.Err("the translate draw refused");
+    Err(_) => {
+      return Err("the translate draw refused");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       let mut ok = n == 4;
       let mut y = 0;
       while y < 4 {
@@ -253,7 +253,7 @@ fn transformLines() -> Result[i32, string] {
       println("T.place ${ok}");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The gradients: the stops' endpoint exactness, the segment lerps, the
@@ -270,10 +270,10 @@ fn gradientLines() -> Result[i32, string] {
   ];
   let surf1 = image.rgbaNew(2, 1);
   let g1 = match design.gradLinear(0.5, 0.0, 1.5, 0.0, line1) {
-    Result.Err(e) => {
-      return Result.Err("the endpoint gradient refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the endpoint gradient refused: ${design.errMsg(e)}");
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   let n = design.fillRegion(surf1, 0, 0, 2, 1, g1);
   println(
@@ -283,10 +283,10 @@ fn gradientLines() -> Result[i32, string] {
   // centers past 1 — the last stop's bytes answer there too.
   let surf2 = image.rgbaNew(3, 1);
   let g2 = match design.gradLinear(0.5, 0.0, 1.5, 0.0, line1) {
-    Result.Err(_) => {
-      return Result.Err("the clamp gradient refused");
+    Err(_) => {
+      return Err("the clamp gradient refused");
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   design.fillRegion(surf2, 0, 0, 3, 1, g2);
   println("G.clamp ${surf2.pixels[8]} ${surf2.pixels[11]}");
@@ -302,10 +302,10 @@ fn gradientLines() -> Result[i32, string] {
   ];
   let surf3 = image.rgbaNew(4, 1);
   let g3 = match design.gradLinear(0.5, 0.0, 3.5, 0.0, ramp) {
-    Result.Err(_) => {
-      return Result.Err("the ramp refused");
+    Err(_) => {
+      return Err("the ramp refused");
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   design.fillRegion(surf3, 0, 0, 4, 1, g3);
   println("G.ramp ${surf3.pixels[0]} ${surf3.pixels[4]} ${surf3.pixels[8]} ${surf3.pixels[12]}");
@@ -319,10 +319,10 @@ fn gradientLines() -> Result[i32, string] {
   ];
   let surf4 = image.rgbaNew(2, 1);
   let g4 = match design.gradLinear(0.5, 0.0, 1.5, 0.0, fade) {
-    Result.Err(_) => {
-      return Result.Err("the fade refused");
+    Err(_) => {
+      return Err("the fade refused");
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   let nf = design.fillRegion(surf4, 0, 0, 2, 1, g4);
   println("G.alpha ${nf} ${surf4.pixels[3]} ${surf4.pixels[7]}");
@@ -334,19 +334,19 @@ fn gradientLines() -> Result[i32, string] {
   ];
   let surf5 = image.rgbaNew(2, 1);
   let g5 = match design.gradRadial(0.5, 0.5, 1.0, ring) {
-    Result.Err(_) => {
-      return Result.Err("the radial refused");
+    Err(_) => {
+      return Err("the radial refused");
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   design.fillRegion(surf5, 0, 0, 2, 1, g5);
   println("G.radial ${surf5.pixels[0]} ${surf5.pixels[6]}");
   // The refusals: every constructor voice, positioned by index.
   match design.gradLinear(0.0, 0.0, 1.0, 0.0, []) {
-    Result.Ok(_) => {
-      return Result.Err("an empty stop list must refuse");
+    Ok(_) => {
+      return Err("an empty stop list must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("G.err ${design.errMsg(e)}");
     },
   }
@@ -355,39 +355,39 @@ fn gradientLines() -> Result[i32, string] {
     design.stop(0.4, col(255, 255, 255, 255)),
   ];
   match design.gradLinear(0.0, 0.0, 1.0, 0.0, bad1) {
-    Result.Ok(_) => {
-      return Result.Err("a descending stop list must refuse");
+    Ok(_) => {
+      return Err("a descending stop list must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("G.err ${design.errMsg(e)}");
     },
   }
   let bad2: Array[design.GradStop] = [design.stop(1.5, col(0, 0, 0, 255))];
   match design.gradRadial(0.0, 0.0, 1.0, bad2) {
-    Result.Ok(_) => {
-      return Result.Err("an out-of-range stop must refuse");
+    Ok(_) => {
+      return Err("an out-of-range stop must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("G.err ${design.errMsg(e)}");
     },
   }
   match design.gradLinear(2.0, 0.0, 2.0, 0.0, line1) {
-    Result.Ok(_) => {
-      return Result.Err("a degenerate axis must refuse");
+    Ok(_) => {
+      return Err("a degenerate axis must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("G.err ${design.errMsg(e)}");
     },
   }
   match design.gradRadial(0.0, 0.0, 0.0, line1) {
-    Result.Ok(_) => {
-      return Result.Err("a zero radius must refuse");
+    Ok(_) => {
+      return Err("a zero radius must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("G.err ${design.errMsg(e)}");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The shapes and strokes: coverage counts, the cap choice, the
@@ -397,15 +397,15 @@ fn shapeLines() -> Result[i32, string] {
   // (the geom coverage probe's own grid), so the paint answers 9.
   let surf = image.rgbaNew(4, 4);
   match design.rectPoly(0.5, 0.5, 2.0, 2.0) {
-    Result.Err(e) => {
-      return Result.Err("rectPoly refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("rectPoly refused: ${design.errMsg(e)}");
     },
-    Result.Ok(rect) => {
+    Ok(rect) => {
       match design.fillPolyOnto(surf, rect, geom.FillRule.Nonzero, col(255, 0, 0, 255)) {
-        Result.Err(e) => {
-          return Result.Err("the rect fill refused: ${design.errMsg(e)}");
+        Err(e) => {
+          return Err("the rect fill refused: ${design.errMsg(e)}");
         },
-        Result.Ok(n) => {
+        Ok(n) => {
           println("S.rect ${n}");
         },
       }
@@ -423,15 +423,15 @@ fn shapeLines() -> Result[i32, string] {
   // and the ring's point count.
   let surf2 = image.rgbaNew(20, 20);
   match design.ellipsePoly(10.0, 10.0, 5.0, 5.0, 0.25) {
-    Result.Err(e) => {
-      return Result.Err("ellipsePoly refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("ellipsePoly refused: ${design.errMsg(e)}");
     },
-    Result.Ok(ell) => {
+    Ok(ell) => {
       match design.fillPolyOnto(surf2, ell, geom.FillRule.Nonzero, col(0, 200, 0, 255)) {
-        Result.Err(e) => {
-          return Result.Err("the ellipse fill refused: ${design.errMsg(e)}");
+        Err(e) => {
+          return Err("the ellipse fill refused: ${design.errMsg(e)}");
         },
-        Result.Ok(n) => {
+        Ok(n) => {
           println("S.ellipse ${n} ${ell.xy.len() / 2}");
         },
       }
@@ -444,17 +444,17 @@ fn shapeLines() -> Result[i32, string] {
   let mut round = design.penNew(2.0);
   round.cap = geom.LineCap.Round;
   match design.strokeOnto(surf3, round, line, false, col(0, 0, 255, 255)) {
-    Result.Err(e) => {
-      return Result.Err("the round stroke refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the round stroke refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       let surf4 = image.rgbaNew(10, 10);
       let butt = design.penNew(2.0);
       match design.strokeOnto(surf4, butt, line, false, col(0, 0, 255, 255)) {
-        Result.Err(e) => {
-          return Result.Err("the butt stroke refused: ${design.errMsg(e)}");
+        Err(e) => {
+          return Err("the butt stroke refused: ${design.errMsg(e)}");
         },
-        Result.Ok(nb) => {
+        Ok(nb) => {
           println("S.stroke ${n} ${nb}");
         },
       }
@@ -469,10 +469,10 @@ fn shapeLines() -> Result[i32, string] {
     false,
     col(0, 0, 255, 255),
   ) {
-    Result.Ok(_) => {
-      return Result.Err("a zero width must refuse");
+    Ok(_) => {
+      return Err("a zero width must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("S.err ${design.errMsg(e)}");
     },
   }
@@ -487,18 +487,18 @@ fn shapeLines() -> Result[i32, string] {
     geom.FillRule.Nonzero,
     col(0, 0, 255, 255),
   ) {
-    Result.Ok(_) => {
-      return Result.Err("an odd point run must refuse");
+    Ok(_) => {
+      return Err("an odd point run must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("S.err ${design.errMsg(e)}");
     },
   }
   match design.rectPoly(0.0, 0.0, 0.0, 1.0) {
-    Result.Ok(_) => {
-      return Result.Err("a zero side must refuse");
+    Ok(_) => {
+      return Err("a zero side must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("S.err ${design.errMsg(e)}");
     },
   }
@@ -514,61 +514,61 @@ fn shapeLines() -> Result[i32, string] {
     false,
     col(0, 0, 255, 255),
   ) {
-    Result.Ok(_) => {
-      return Result.Err("a non-finite coordinate must refuse");
+    Ok(_) => {
+      return Err("a non-finite coordinate must refuse");
     },
-    Result.Err(design.DesignErr.GeomErr(m)) => {
+    Err(design.DesignErr.GeomErr(m)) => {
       println("S.err-bridge ${m}");
     },
-    Result.Err(_) => {
-      return Result.Err("the geometry refusal must carry the GeomErr variant");
+    Err(_) => {
+      return Err("the geometry refusal must carry the GeomErr variant");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The text: the fixture face's painted counts, the kerned width, the
 // unmapped codepoints, the refusals.
 fn textLines() -> Result[i32, string] {
   let data = match base64.decode(fontB64()) {
-    Result.Err(_) => {
-      return Result.Err("the fixture font did not decode");
+    Err(_) => {
+      return Err("the fixture font did not decode");
     },
-    Result.Ok(d) => d,
+    Ok(d) => d,
   };
   let face = match font.faceNew(data) {
-    Result.Err(e) => {
-      return Result.Err("the fixture face refused: ${font.errMsg(e)}");
+    Err(e) => {
+      return Err("the fixture face refused: ${font.errMsg(e)}");
     },
-    Result.Ok(f) => f,
+    Ok(f) => f,
   };
   // ABC at 24 px: the pen walks advance 600/800/600 scaled by 0.024
   // with the A-B kern -100 scaled — painted counts and widths.
   let surf = image.rgbaNew(80, 40);
   let lay = design.textLayout(4.0, 32.0, 24.0);
   match design.textOnto(surf, face, "ABC", lay, col(255, 0, 0, 255)) {
-    Result.Err(e) => {
-      return Result.Err("the text refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the text refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       println("X.count ${n}");
     },
   }
   match design.textWidth(face, "ABC", 24.0) {
-    Result.Err(e) => {
-      return Result.Err("textWidth refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("textWidth refused: ${design.errMsg(e)}");
     },
-    Result.Ok(w) => {
+    Ok(w) => {
       println("X.width ${w}");
     },
   }
   // The kerned pair: A then B — advance 600 + kern(-100) + advance 800
   // = 1300 font units = 31.2 px at 24.
   match design.textWidth(face, "AB", 24.0) {
-    Result.Err(_) => {
-      return Result.Err("the pair width refused");
+    Err(_) => {
+      return Err("the pair width refused");
     },
-    Result.Ok(w) => {
+    Ok(w) => {
       println("X.kern ${w}");
     },
   }
@@ -581,15 +581,15 @@ fn textLines() -> Result[i32, string] {
     design.textLayout(2.0, 15.0, 12.0),
     col(0, 0, 255, 255),
   ) {
-    Result.Err(e) => {
-      return Result.Err("unmapped text refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("unmapped text refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       match design.textWidth(face, "ZZ", 12.0) {
-        Result.Err(_) => {
-          return Result.Err("unmapped width refused");
+        Err(_) => {
+          return Err("unmapped width refused");
         },
-        Result.Ok(w) => {
+        Ok(w) => {
           println("X.unmapped ${n} ${w}");
         },
       }
@@ -597,20 +597,20 @@ fn textLines() -> Result[i32, string] {
   }
   // The refusals: the size and the tolerance.
   match design.textOnto(surf2, face, "A", design.textLayout(2.0, 15.0, 0.0), col(0, 0, 255, 255)) {
-    Result.Ok(_) => {
-      return Result.Err("a zero size must refuse");
+    Ok(_) => {
+      return Err("a zero size must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("X.err ${design.errMsg(e)}");
     },
   }
   match design.textOnto(surf2, face, "A", design.textLayout(2.0, 15.0, 12.0), col(0, 0, 255, 255)) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {
-      return Result.Err("the default tolerance must be accepted");
+    Ok(_) => {},
+    Err(_) => {
+      return Err("the default tolerance must be accepted");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The shader paints: fillRegion's clip, the transparent no-op, the
@@ -652,10 +652,10 @@ fn shaderLines() -> Result[i32, string] {
   let psurf = image.rgbaNew(2, 1);
   let tri = geom.Poly { xy: [0.0, 0.0, 2.0, 0.0, 0.0, 1.0], ringEnds: [3] };
   match design.fillPolyShader(psurf, tri, geom.FillRule.Nonzero, design.solidShader(col(255, 0, 0, 255))) {
-    Result.Err(e) => {
+    Err(e) => {
       println("F.poly err ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       println("F.poly ${n} ${psurf.pixels[0]},${psurf.pixels[1]},${psurf.pixels[2]},${psurf.pixels[3]} ${psurf.pixels[4]},${psurf.pixels[5]},${psurf.pixels[6]},${psurf.pixels[7]}");
     },
   }
@@ -665,56 +665,56 @@ fn shaderLines() -> Result[i32, string] {
   );
   // The empty-size refusal.
   match design.composite([], 0, 4) {
-    Result.Ok(_) => {
-      return Result.Err("a zero width must refuse");
+    Ok(_) => {
+      return Err("a zero width must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("E.err ${design.errMsg(e)}");
     },
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 fn main() -> i32 {
   blendLines();
   match layerLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },
   }
   match transformLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },
   }
   match gradientLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },
   }
   match shapeLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },
   }
   match textLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },
   }
   match shaderLines() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("FAIL ${msg}");
       return 1;
     },

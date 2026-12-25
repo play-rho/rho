@@ -72,52 +72,52 @@ fn main() -> i32 {
   // sign-extend — wrap, negation, field write, compound assignment.
   let mut a: u16 = 65535u16;
   a += 1;
-  s.eqI32("u16 all ones + 1 masks to 0", 0, a as i32);
+  s.eqI32("u16 all ones + 1 masks to 0", 0, a);
   let mut b: i8 = 127i8;
   b += 1;
-  s.eqI32("i8 max + 1 wraps to the minimum", -128, b as i32);
+  s.eqI32("i8 max + 1 wraps to the minimum", -128, b);
   let mut c: i16 = 32767i16;
   c += 1;
-  s.eqI32("i16 max + 1 wraps to the minimum", -32768, c as i32);
+  s.eqI32("i16 max + 1 wraps to the minimum", -32768, c);
   let y: i8 = -128i8;
-  s.eqI32("negating the i8 minimum stays the minimum", -128, (-y) as i32);
+  s.eqI32("negating the i8 minimum stays the minimum", -128, -y);
   let cell = Cell { w: 60000u32, narrow: 100i8 };
   let mut mutCell = cell;
   mutCell.narrow += 40i8;
-  s.eqI32("an i8 field write sign-extends", -116, mutCell.narrow as i32);
+  s.eqI32("an i8 field write sign-extends", -116, mutCell.narrow);
 
   // Shifts: the signed narrow propagates the sign, the unsigned narrow
   // shifts zeros in; both stay in their own width.
   let sn: i8 = -1i8;
-  s.eqI32("i8 >> 1 propagates the sign", -1, (sn >> 1i8) as i32);
+  s.eqI32("i8 >> 1 propagates the sign", -1, sn >> 1i8);
   let tn: i16 = -32768i16;
-  s.eqI32("i16 >> 8 propagates the sign", -128, (tn >> 8i16) as i32);
+  s.eqI32("i16 >> 8 propagates the sign", -128, tn >> 8i16);
   let un: u16 = 32768u16;
-  s.eqI32("u16 >> 8 shifts zeros in", 128, (un >> 8u16) as i32);
+  s.eqI32("u16 >> 8 shifts zeros in", 128, un >> 8u16);
 
   // Comparisons run at the canonical value: the signed pair orders
   // negative, u16 stays non-negative, i8 division truncates signed.
   s.isTrue("i8 -1 < 0 orders signed", sn < 0i8);
   s.isTrue("u16 all ones is ABOVE zero", 65535u16 > 0u16);
-  s.eqI32("i8 division truncates toward zero", -3, (-7i8 / 2i8) as i32);
-  s.eqI32("i8 remainder keeps the dividend's sign", -1, (-7i8 % 2i8) as i32);
+  s.eqI32("i8 division truncates toward zero", -3, -7i8 / 2i8);
+  s.eqI32("i8 remainder keeps the dividend's sign", -1, -7i8 % 2i8);
 
   // Conversions: the signed narrow sign-extends into i64 and float, the
   // unsigned narrow zero-extends; the bit-pattern wraps are explicit.
-  s.eqI64("i8 -1 as i64 sign-extends", -1i64, sn as i64);
+  s.eqI64("i8 -1 as i64 sign-extends", -1i64, sn);
   s.eqF64("i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
-  s.eqI64("u16 all ones as i64 zero-extends", 65535i64, 65535u16 as i64);
-  s.eqI32("i8 -1 as byte wraps to 255", 255, sn as byte);
-  s.eqI32("byte 255 as i8 wraps to -1", -1, 255 as i8 as i32);
-  s.eqI32("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16 as i32);
-  s.eqI32("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16 as i32);
+  s.eqI64("u16 all ones as i64 zero-extends", 65535i64, 65535u16);
+  s.eqI32("i8 -1 as byte wraps to 255", 255, sn);
+  s.eqI32("byte 255 as i8 wraps to -1", -1, 255 as i8);
+  s.eqI32("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16);
+  s.eqI32("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16);
 
   // Float -> narrow saturates at each narrow domain (the byte clamp law
   // generalized): 300.9 as i8 clamps to 127, 70000.0 as u16 to 65535.
-  s.eqI32("300.9 as i8 saturates at 127", 127, 300.9 as i8 as i32);
-  s.eqI32("1e30 as i16 saturates at the max", 32767, 1e30 as i16 as i32);
-  s.eqI32("70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16 as i32);
-  s.eqI32("0.5 as u16 truncates to 0", 0, 0.5 as u16 as i32);
+  s.eqI32("300.9 as i8 saturates at 127", 127, 300.9 as i8);
+  s.eqI32("1e30 as i16 saturates at the max", 32767, 1e30 as i16);
+  s.eqI32("70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16);
+  s.eqI32("0.5 as u16 truncates to 0", 0, 0.5 as u16);
 
   // The interpolation prints the canonical decimal: i8/i16 carry the
   // sign, the unsigned pair prints its non-negative reading, u64 its

@@ -99,11 +99,11 @@ fn planeBar(
 
 fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${v.frameCount()}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -114,23 +114,23 @@ fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
 // chromaSize tie-in's observable).
 fn uLen(d: Result[video.Y4m, video.Y4mErr]) -> i32 {
   match d {
-    Result.Ok(v) => {
+    Ok(v) => {
       match v.uPlane(0) {
         Some(p) => p.len(),
         None => 0 - 1,
       }
     },
-    Result.Err(_) => 0 - 1,
+    Err(_) => 0 - 1,
   }
 }
 
 fn showY(v: video.Y4m, k: i32) -> string {
   match v.yPlane(k) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = "y${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "y${k} err ${e.msg}";
       out
     },
@@ -197,11 +197,11 @@ fn headerOf(b: Bytes) -> string {
 
 fn showW(r: Result[Bytes, video.Y4mErr], label: string) -> string {
   match r {
-    Result.Ok(b) => {
+    Ok(b) => {
       let out = "${label} hdr=${headerOf(b)} len=${b.len()} sum=${hash.fnv1a32Bytes(b) & 2147483647}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "werr ${e.msg}@${e.pos}";
       out
     },
@@ -211,11 +211,11 @@ fn showW(r: Result[Bytes, video.Y4mErr], label: string) -> string {
 // The reader-answers-the-writer pin: every header fact comes back.
 fn rtFacts(b: Bytes) -> string {
   match video.read(b) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "rt ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} frames=${v.frameCount()} mono=${v.mono} prog=${v.progressive}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "rt err ${e.msg}@${e.pos}";
       out
     },
@@ -226,9 +226,9 @@ fn rtFacts(b: Bytes) -> string {
 // 1's first luma byte when a second frame exists.
 fn rtPlanes(b: Bytes) -> string {
   match video.read(b) {
-    Result.Ok(v) => {
+    Ok(v) => {
       match v.yPlane(0) {
-        Result.Ok(p0) => {
+        Ok(p0) => {
           let u = match v.uPlane(0) {
             Some(q) => q[0] as i32,
             None => -1,
@@ -240,11 +240,11 @@ fn rtPlanes(b: Bytes) -> string {
           let y0 = p0[0] as i32;
           if v.frameCount() > 1 {
             match v.yPlane(1) {
-              Result.Ok(p1) => {
+              Ok(p1) => {
                 let out = "rt y0=${y0} y1=${p1[0] as i32} u=${u} v=${w}";
                 out
               },
-              Result.Err(e) => {
+              Err(e) => {
                 let out = "rt err ${e.msg}";
                 out
               },
@@ -254,13 +254,13 @@ fn rtPlanes(b: Bytes) -> string {
             out
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           let out = "rt err ${e.msg}";
           out
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "rt err ${e.msg}@${e.pos}";
       out
     },
@@ -271,7 +271,7 @@ fn rtPlanes(b: Bytes) -> string {
 // planes, write again — the bytes must come back identical.
 fn rewriteSame(b: Bytes) -> string {
   match video.read(b) {
-    Result.Ok(v) => {
+    Ok(v) => {
       let spec = video.Y4mSpec {
         width: v.width,
         height: v.height,
@@ -284,7 +284,7 @@ fn rewriteSame(b: Bytes) -> string {
       let mut k = 0;
       while k < v.frameCount() {
         match v.yPlane(k) {
-          Result.Ok(y) => {
+          Ok(y) => {
             let u = match v.uPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
@@ -295,7 +295,7 @@ fn rewriteSame(b: Bytes) -> string {
             };
             frames.push(video.Y4mFrame { y: bytesOf(y), u: u, v: w });
           },
-          Result.Err(e) => {
+          Err(e) => {
             let out = "rewrite err ${e.msg}";
             return out;
           },
@@ -303,7 +303,7 @@ fn rewriteSame(b: Bytes) -> string {
         k += 1;
       }
       match spec.write(frames) {
-        Result.Ok(again) => {
+        Ok(again) => {
           let mut same = again.len() == b.len();
           let mut i = 0;
           while same && i < b.len() {
@@ -315,13 +315,13 @@ fn rewriteSame(b: Bytes) -> string {
           let out = "rewrite same=${same}";
           out
         },
-        Result.Err(e) => {
+        Err(e) => {
           let out = "rewrite err ${e.msg}@${e.pos}";
           out
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "rewrite err ${e.msg}@${e.pos}";
       out
     },
@@ -333,11 +333,11 @@ fn rewriteSame(b: Bytes) -> string {
 fn framesOf(r: Result[video.Y4m, video.Y4mErr]) -> Array[video.Y4mFrame] {
   let mut out: Array[video.Y4mFrame] = Array.new();
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let mut k = 0;
       while k < v.frameCount() {
         match v.yPlane(k) {
-          Result.Ok(y) => {
+          Ok(y) => {
             let u = match v.uPlane(k) {
               Some(q) => bytesOf(q),
               None => Bytes.new(0),
@@ -348,14 +348,14 @@ fn framesOf(r: Result[video.Y4m, video.Y4mErr]) -> Array[video.Y4mFrame] {
             };
             out.push(video.Y4mFrame { y: bytesOf(y), u: u, v: w });
           },
-          Result.Err(_) => {
+          Err(_) => {
             return out;
           },
         }
         k += 1;
       }
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   out
 }
@@ -373,14 +373,14 @@ fn main() -> i32 {
   }
   let d1 = video.read(s1);
   match d1 {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showY(v, 0));
       println(showU(v, 0));
       println(showV(v, 0));
       println("score1=${v.motionScore()}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -392,14 +392,14 @@ fn main() -> i32 {
   s2 = concat(s2, frame(yMono1, planeFill(0, 0), planeFill(0, 0), false, ""));
   let d2 = video.read(s2);
   match d2 {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showU(v, 0));
       println(showV(v, 1));
       println(showY(v, 1));
       println("score2=${v.motionScore()}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -408,11 +408,11 @@ fn main() -> i32 {
   s3 = concat(s3, frame(planeFill(16, 7), planeFill(4, 128), planeFill(4, 129), true, " X"));
   let d3 = video.read(s3);
   match d3 {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showU(v, 0));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -422,12 +422,12 @@ fn main() -> i32 {
   s4 = concat(s4, frame(planeFill(35, 16), planeFill(12, 128), planeFill(12, 128), true, ""));
   let d4 = video.read(s4);
   match d4 {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showU(v, 0));
       println(showY(v, 1));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -451,14 +451,14 @@ fn main() -> i32 {
   }
   let d5 = video.read(s5);
   match d5 {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showY(v, 0));
       println(showY(v, 1));
       println(showY(v, 2));
       println("score5=${v.motionScore()}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -469,11 +469,11 @@ fn main() -> i32 {
   s6 = concat(s6, frame(planeFill(4, 0), planeFill(0, 0), planeFill(0, 0), false, ""));
   let d6 = video.read(s6);
   match d6 {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("flip=${v.motionScore()}");
       println(showY(v, 5));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -481,11 +481,11 @@ fn main() -> i32 {
   let s7 = header(4, 4, 10, 1, " C420");
   let d7 = video.read(s7);
   match d7 {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("empty=${v.frameCount()} score=${v.motionScore()}");
       println(showY(v, 0));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -556,12 +556,12 @@ fn main() -> i32 {
   let wOut = spec.write(wFrames);
   println(showW(wOut, "w420"));
   match wOut {
-    Result.Ok(stream) => {
+    Ok(stream) => {
       println(rtFacts(stream));
       println(rtPlanes(stream));
       println(rewriteSame(stream));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("werr ${e.msg}@${e.pos}");
     },
   }
@@ -580,11 +580,11 @@ fn main() -> i32 {
   let monoOut = specMono.write(monoFrames);
   println(showW(monoOut, "wmono"));
   match monoOut {
-    Result.Ok(stream) => {
+    Ok(stream) => {
       println(rtFacts(stream));
       println(rtPlanes(stream));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("werr ${e.msg}@${e.pos}");
     },
   }
@@ -594,10 +594,10 @@ fn main() -> i32 {
   let emptyOut = spec.write(noFrames);
   println(showW(emptyOut, "wempty"));
   match emptyOut {
-    Result.Ok(stream) => {
+    Ok(stream) => {
       println(rtFacts(stream));
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("werr ${e.msg}@${e.pos}");
     },
   }

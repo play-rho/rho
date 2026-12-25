@@ -124,10 +124,8 @@ fn main() -> i32 {
   s.eqStr("a heap-typed break value moves out whole and leak-free", "0,1,4,9,", {
     let row = buildRow(4);
     let mut acc = "";
-    let mut i = 0;
-    while i < row.len() {
+    for i in 0..row.len() {
       acc = acc + "${row[i]},";
-      i += 1;
     }
     acc
   });

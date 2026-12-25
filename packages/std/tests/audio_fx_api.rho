@@ -51,10 +51,10 @@ fn main() -> i32 {
   // (1000 Hz at 48 kHz: the period 48 frames, the edge's correction
   // riding frames 46..50).
   match audio.sawBandLimited(1000.0, 0.002, 48000) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("saw bl refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       s.eqI64("saw bl length", 96i64, c.samples.len());
       s.eqI32("saw bl rate", 48000, c.rate);
       s.eqI32("saw bl channels", 1, c.channels);
@@ -67,10 +67,10 @@ fn main() -> i32 {
     },
   }
   match audio.squareBandLimited(1000.0, 0.002, 48000) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("square bl refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       // The difference of two band-limited saws a half cycle apart: the
       // first half-cycle rides -0.5 (the leading corrections cancel in
       // the difference), and the range stays inside [-1, 1].
@@ -89,10 +89,10 @@ fn main() -> i32 {
     },
   }
   match audio.triangleBandLimited(1000.0, 0.002, 48000) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("triangle bl refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       // The construction's own law, pinned in the same arithmetic: the
       // triangle IS the running sum of the band-limited square at dt*4
       // per frame — the driver walks the square's f32 samples itself and
@@ -102,10 +102,10 @@ fn main() -> i32 {
       s.eqF64("triangle bl k0", 0.0, c.samples[0]);
       s.eqF64("triangle bl k3", 0.0 - 0.125, c.samples[3]);
       match audio.squareBandLimited(1000.0, 0.002, 48000) {
-        Result.Err(_) => {
+        Err(_) => {
           s.isTrue("triangle source refused", false);
         },
-        Result.Ok(sq) => {
+        Ok(sq) => {
           let scale = 1000.0 / 48000.0 * 4.0;
           let mut acc = 0.0;
           let mut same = true;
@@ -134,26 +134,26 @@ fn main() -> i32 {
   // The argument law is the naive generators' own: rate 0, a duration
   // naming no frame, and a frequency at or past Nyquist refuse.
   match audio.sawBandLimited(1000.0, 0.002, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("saw bl refuses rate 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("saw bl accepted rate 0", false);
     },
   }
   match audio.squareBandLimited(1000.0, 0.0, 48000) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("square bl refuses empty", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("square bl accepted empty", false);
     },
   }
   match audio.triangleBandLimited(24000.0, 0.002, 48000) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("triangle bl refuses nyquist", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("triangle bl accepted nyquist", false);
     },
   }
@@ -164,10 +164,10 @@ fn main() -> i32 {
   // constant's own mix sum 0.375 — exact at f32 — while the head (the
   // reads before the line's start) stays dry at 0.25.
   match constClip(2000, 0.25).chorus(0.01, 0.001, 1.0, 0.5) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("chorus refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       s.eqI64("chorus keeps the length", 2000i64, c.samples.len());
       s.eqI32("chorus keeps the rate", 48000, c.rate);
       s.eqF64("chorus head stays dry", 0.25, c.samples[0]);
@@ -176,10 +176,10 @@ fn main() -> i32 {
   }
   // Silence stays silence (every read of the zero line is zero).
   match constClip(480, 0.0).chorus(0.005, 0.001, 1.0, 1.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("chorus silence refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       let mut allZero = true;
       let mut k = 0;
       while k < c.samples.len() {
@@ -195,7 +195,7 @@ fn main() -> i32 {
   // non-positive wobble rate.
   let silent = audio.Clip { samples: Array.new(), rate: 48000, channels: 1 };
   match silent.chorus(0.005, 0.001, 1.0, 0.5) {
-    Result.Err(audio.AudioErr.EmptyBuffer) => {
+    Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("chorus refuses empty", true);
     },
     _ => {
@@ -203,7 +203,7 @@ fn main() -> i32 {
     },
   }
   match constClip(480, 0.5).chorus(0.0, 0.001, 1.0, 0.5) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("chorus refuses a zero delay", true);
     },
     _ => {
@@ -211,7 +211,7 @@ fn main() -> i32 {
     },
   }
   match constClip(480, 0.5).chorus(0.005, 0.001, 0.0, 0.5) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("chorus refuses rate 0", true);
     },
     _ => {
@@ -238,10 +238,10 @@ fn main() -> i32 {
   let wet = naiveConvolve(xs, ir);
   let clip = audio.Clip { samples: xs, rate: 48000, channels: 1 };
   match clip.reverb(ir, 1.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("reverb refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       s.eqI64("reverb length carries the tail", 64 + 8 - 1, c.samples.len());
       let mut worst = 0.0;
       for j in 0..wet.len() {
@@ -256,10 +256,10 @@ fn main() -> i32 {
   }
   // Mix 0 is the dry identity bit for bit; the refusals name themselves.
   match clip.reverb(ir, 0.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("reverb dry refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       let mut same = true;
       let mut j = 0;
       while j < 64 {
@@ -272,7 +272,7 @@ fn main() -> i32 {
     },
   }
   match silent.reverb(ir, 0.5) {
-    Result.Err(audio.AudioErr.EmptyBuffer) => {
+    Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("reverb refuses empty", true);
     },
     _ => {
@@ -280,7 +280,7 @@ fn main() -> i32 {
     },
   }
   match clip.reverb(Array.new(), 0.5) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("reverb refuses an empty ir", true);
     },
     _ => {
@@ -292,10 +292,10 @@ fn main() -> i32 {
   // A quiet constant 0.1 sits 20 dB under the -6 dB threshold: no
   // compression, the multiply by gain 1 exact — the answer bit for bit.
   match constClip(480, 0.1).compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("compress quiet refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       let mut same = true;
       let mut k = 0;
       while k < 480 {
@@ -314,10 +314,10 @@ fn main() -> i32 {
   // AT the first frame's peak, so the whole run is the settled state;
   // the 1% room is the smoother's own rounding).
   match constClip(480, 0.9).compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("compress loud refused", false);
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       s.eqI64("compress keeps the length", 480i64, c.samples.len());
       let over = 20.0 * math.log10(0.9) + 6.0;
       let want = 0.9 * math.pow(10.0, (0.0 - over * (1.0 - 1.0 / 4.0)) / 20.0);
@@ -333,7 +333,7 @@ fn main() -> i32 {
   // The refusals: an empty clip, a threshold outside [-60, 0], a ratio
   // under 1, a non-positive attack.
   match silent.compress(0.0 - 6.0, 4.0, 0.005, 0.05) {
-    Result.Err(audio.AudioErr.EmptyBuffer) => {
+    Err(audio.AudioErr.EmptyBuffer) => {
       s.isTrue("compress refuses empty", true);
     },
     _ => {
@@ -341,7 +341,7 @@ fn main() -> i32 {
     },
   }
   match constClip(480, 0.5).compress(0.0 - 61.0, 4.0, 0.005, 0.05) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses threshold -61", true);
     },
     _ => {
@@ -349,7 +349,7 @@ fn main() -> i32 {
     },
   }
   match constClip(480, 0.5).compress(0.0 - 6.0, 0.5, 0.005, 0.05) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses ratio 0.5", true);
     },
     _ => {
@@ -357,7 +357,7 @@ fn main() -> i32 {
     },
   }
   match constClip(480, 0.5).compress(0.0 - 6.0, 4.0, 0.0, 0.05) {
-    Result.Err(audio.AudioErr.BadParams) => {
+    Err(audio.AudioErr.BadParams) => {
       s.isTrue("compress refuses attack 0", true);
     },
     _ => {

@@ -91,7 +91,7 @@ fn bytesFill() -> i32 {
   let b = Bytes.new(4, 255);
   let mut s: i32 = 0;
   for v in b {
-    s += v as i32;
+    s += v;
   }
   let empty = Bytes.new(0, 7);
   b.len() * 1000 + s + empty.len()

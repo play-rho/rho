@@ -2,16 +2,19 @@
 // Its stem (`vec`) is shared with the sibling under b/ — the per-file
 // namespace law lets both load side by side under two aliases.
 
+/// Describe struct `Point`.
 pub struct Point {
   x: i32,
   y: i32,
 }
 
+/// Describe enum `Kind`.
 pub enum Kind {
   A,
   B,
 }
 
+/// Describe fn `dot`.
 pub fn dot(p: Point, q: Point) -> i32 {
   p.x * q.x + p.y * q.y
 }

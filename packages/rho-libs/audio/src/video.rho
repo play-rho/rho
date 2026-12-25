@@ -153,7 +153,7 @@ impl Y4m {
     }
     let px = self.width * self.height;
     match planeOf(self, frame, 0, px) {
-      Some(p) => Result.Ok(p),
+      Some(p) => Ok(p),
       None => failIdx("frame out of range"),
     }
   }
@@ -303,7 +303,7 @@ impl Y4mSpec {
         bytesio.extendFrom(out, f.v);
       }
     }
-    Result.Ok(out)
+    Ok(out)
   }
 }
 
@@ -318,11 +318,11 @@ pub struct Y4mFrame {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
-  Result.Err(Y4mErr { msg, pos })
+  Err(Y4mErr { msg, pos })
 }
 
 fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
-  Result.Err(Y4mErr { msg, pos: 0 })
+  Err(Y4mErr { msg, pos: 0 })
 }
 
 // The ASCII byte value at i, or -1 past the end.
@@ -543,7 +543,7 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
     pos += step;
     count += 1;
   }
-  Result.Ok(
+  Ok(
     Y4m {
       width: w,
       height: h,
@@ -597,7 +597,7 @@ pub fn meanLuma(plane: Array[byte]) -> f64 {
 // ------------------------------------------------------------- writer --
 
 fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
-  Result.Err(Y4mErr { msg, pos: 0 })
+  Err(Y4mErr { msg, pos: 0 })
 }
 
 // The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m

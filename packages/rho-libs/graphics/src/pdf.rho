@@ -288,15 +288,15 @@ pub fn pageCount(doc: Pdf) -> i32 {
 /// EMPTY content stream.
 pub fn addPage(mut doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
   if !math.isFin(w) || w <= 0.0 {
-    return Result.Err(PdfErr.BadPage("page width must be finite and positive", 0));
+    return Err(PdfErr.BadPage("page width must be finite and positive", 0));
   }
   if !math.isFin(h) || h <= 0.0 {
-    return Result.Err(PdfErr.BadPage("page height must be finite and positive", 1));
+    return Err(PdfErr.BadPage("page height must be finite and positive", 1));
   }
   doc.pageW.push(w);
   doc.pageH.push(h);
   doc.ops.push("");
-  Result.Ok(doc.ops.len() - 1)
+  Ok(doc.ops.len() - 1)
 }
 
 /// The page's content-stream text as it stands — every operator the
@@ -305,18 +305,18 @@ pub fn addPage(mut doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
 /// with `BadPage` at the index.
 pub fn pageContent(doc: Pdf, page: i32) -> Result[string, PdfErr] {
   if page < 0 || page >= doc.ops.len() {
-    return Result.Err(PdfErr.BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
+    return Err(PdfErr.BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
   }
-  Result.Ok(doc.ops[page])
+  Ok(doc.ops[page])
 }
 
 // The page-index guard every drawing call opens with (THE ERROR LAW's
 // BadPage/index law).
 fn pageOk(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
   if page < 0 || page >= doc.ops.len() {
-    return Result.Err(PdfErr.BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
+    return Err(PdfErr.BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
   }
-  Result.Ok(page)
+  Ok(page)
 }
 
 // Append one operator line to the page's stream — the amortized in-place
@@ -333,13 +333,13 @@ fn emit(mut doc: Pdf, page: i32, op: string) {
 pub fn moveTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   if !math.isFin(x) {
-    return Result.Err(PdfErr.BadArgs("x must be finite", 0));
+    return Err(PdfErr.BadArgs("x must be finite", 0));
   }
   if !math.isFin(y) {
-    return Result.Err(PdfErr.BadArgs("y must be finite", 1));
+    return Err(PdfErr.BadArgs("y must be finite", 1));
   }
   emit(doc, p, "${num(x)} ${num(y)} m\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Add a line to (x, y) — the `l` operator. Non-finite x (arg 0) or y
@@ -347,13 +347,13 @@ pub fn moveTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
 pub fn lineTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   if !math.isFin(x) {
-    return Result.Err(PdfErr.BadArgs("x must be finite", 0));
+    return Err(PdfErr.BadArgs("x must be finite", 0));
   }
   if !math.isFin(y) {
-    return Result.Err(PdfErr.BadArgs("y must be finite", 1));
+    return Err(PdfErr.BadArgs("y must be finite", 1));
   }
   emit(doc, p, "${num(x)} ${num(y)} l\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Add a cubic bezier with controls (c1x, c1y), (c2x, c2y) ending at
@@ -374,12 +374,12 @@ pub fn curveTo(
   let mut i = 0;
   while i < 6 {
     if !math.isFin(xs[i]) {
-      return Result.Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
+      return Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
     i += 1;
   }
   emit(doc, p, "${num(c1x)} ${num(c1y)} ${num(c2x)} ${num(c2y)} ${num(x)} ${num(y)} c\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Close the current subpath — the `h` operator (the last point joins
@@ -387,7 +387,7 @@ pub fn curveTo(
 pub fn closePath(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   emit(doc, p, "h\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Append a rectangle subpath — the `re` operator, corner (x, y) and
@@ -399,19 +399,19 @@ pub fn rect(doc: Pdf, page: i32, x: f64, y: f64, w: f64, h: f64) -> Result[i32, 
   let mut i = 0;
   while i < 4 {
     if !math.isFin(xs[i]) {
-      return Result.Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
+      return Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
     i += 1;
   }
   emit(doc, p, "${num(x)} ${num(y)} ${num(w)} ${num(h)} re\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Paint the current path's outline — the `S` operator.
 pub fn stroke(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   emit(doc, p, "S\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Paint the current path's interior by the nonzero winding number rule —
@@ -420,7 +420,7 @@ pub fn stroke(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
 pub fn fill(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   emit(doc, p, "f\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Set the stroke color — `RG`, three 0..1 channels spelled at three
@@ -428,7 +428,7 @@ pub fn fill(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
 pub fn setStrokeRgb(doc: Pdf, page: i32, c: color.Color) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   emit(doc, p, "${chan(c.r)} ${chan(c.g)} ${chan(c.b)} RG\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Set the fill color — `rg`, the fill twin of `setStrokeRgb` (the color
@@ -436,7 +436,7 @@ pub fn setStrokeRgb(doc: Pdf, page: i32, c: color.Color) -> Result[i32, PdfErr] 
 pub fn setFillRgb(doc: Pdf, page: i32, c: color.Color) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   emit(doc, p, "${chan(c.r)} ${chan(c.g)} ${chan(c.b)} rg\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// Set the line width — the `w` operator. Negative (arg 0) or non-finite
@@ -444,10 +444,10 @@ pub fn setFillRgb(doc: Pdf, page: i32, c: color.Color) -> Result[i32, PdfErr] {
 pub fn setLineWidth(doc: Pdf, page: i32, w: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   if !math.isFin(w) || w < 0.0 {
-    return Result.Err(PdfErr.BadArgs("line width must be finite and non-negative", 0));
+    return Err(PdfErr.BadArgs("line width must be finite and non-negative", 0));
   }
   emit(doc, p, "${num(w)} w\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 // ------------------------------------------------------------- two texts --
@@ -481,15 +481,15 @@ fn escByte(out: string, b: i32) -> string {
 // LAW's BadText law).
 fn escText(s: string) -> Result[string, PdfErr] {
   match text.latin1Encode(s) {
-    Result.Err(e) => {
-      Result.Err(PdfErr.BadText("codepoint above U+00FF at ${e.pos} — the base-14 path spells Latin-1; drawTextGlyphs renders honestly", e.pos))
+    Err(e) => {
+      Err(PdfErr.BadText("codepoint above U+00FF at ${e.pos} — the base-14 path spells Latin-1; drawTextGlyphs renders honestly", e.pos))
     },
-    Result.Ok(bytes) => {
+    Ok(bytes) => {
       let mut out = "";
       for i in 0..bytes.len() {
         out = escByte(out, bytes[i]);
       }
-      Result.Ok(out)
+      Ok(out)
     },
   }
 }
@@ -511,17 +511,17 @@ pub fn drawText(
 ) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   if !math.isFin(x) {
-    return Result.Err(PdfErr.BadArgs("x must be finite", 0));
+    return Err(PdfErr.BadArgs("x must be finite", 0));
   }
   if !math.isFin(y) {
-    return Result.Err(PdfErr.BadArgs("y must be finite", 1));
+    return Err(PdfErr.BadArgs("y must be finite", 1));
   }
   if !math.isFin(size) || size <= 0.0 {
-    return Result.Err(PdfErr.BadArgs("size must be finite and positive", 2));
+    return Err(PdfErr.BadArgs("size must be finite and positive", 2));
   }
   let esc = escText(content)?;
   emit(doc, p, "BT\n/F1 ${num(size)} Tf\n${num(x)} ${num(y)} Td\n(${esc}) Tj\nET\n");
-  Result.Ok(p)
+  Ok(p)
 }
 
 /// EMBEDDED-GLYPH HONEST TEXT (TWO TEXTS): every codepoint's outline
@@ -548,16 +548,16 @@ pub fn drawTextGlyphs(
 ) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
   if !math.isFin(x) {
-    return Result.Err(PdfErr.BadArgs("x must be finite", 0));
+    return Err(PdfErr.BadArgs("x must be finite", 0));
   }
   if !math.isFin(y) {
-    return Result.Err(PdfErr.BadArgs("y must be finite", 1));
+    return Err(PdfErr.BadArgs("y must be finite", 1));
   }
   if !math.isFin(size) || size <= 0.0 {
-    return Result.Err(PdfErr.BadArgs("size must be finite and positive", 2));
+    return Err(PdfErr.BadArgs("size must be finite and positive", 2));
   }
   if !math.isFin(tol) || tol <= 0.0 {
-    return Result.Err(PdfErr.BadArgs("tol must be finite and positive", 3));
+    return Err(PdfErr.BadArgs("tol must be finite and positive", 3));
   }
   let scale = size / face.unitsPerEm as f64;
   let cs = content.chars();
@@ -570,18 +570,18 @@ pub fn drawTextGlyphs(
     // a matrix built before the loop would draw every glyph at x.
     let toPage = geom.matCompose(geom.matTranslate(pen, y), geom.matScale(scale, scale));
     match face.glyphPath(cp) {
-      Result.Err(e) => {
-        return Result.Err(PdfErr.BadFont("U+${cp}: ${font.errMsg(e)}", cp));
+      Err(e) => {
+        return Err(PdfErr.BadFont("U+${cp}: ${font.errMsg(e)}", cp));
       },
-      Result.Ok(path) => {
+      Ok(path) => {
         if path.ringEnds.len() > 0 {
           match path.polyT(toPage, tol) {
-            Result.Err(ge) => {
-              return Result.Err(
+            Err(ge) => {
+              return Err(
                 PdfErr.BadFont("U+${cp}: the outline does not flatten: ${geom.errMsg(ge)}", cp),
               );
             },
-            Result.Ok(poly) => {
+            Ok(poly) => {
               let mut ring = 0;
               let rings = poly.ringEnds.len();
               while ring < rings {
@@ -618,7 +618,7 @@ pub fn drawTextGlyphs(
     }
     i += 1;
   }
-  Result.Ok(p)
+  Ok(p)
 }
 
 // --------------------------------------------------------------- writer --

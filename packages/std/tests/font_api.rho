@@ -63,17 +63,17 @@ fn polyEq(a: geom.Poly, b: geom.Poly) -> bool {
 
 fn main() -> i32 {
   match base64.decode(fontB64()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("b64 err ${e.msg}");
       return 1;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(e) => {
+        Err(e) => {
           println("face err ${font.errMsg(e)}");
           return 1;
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap} longLoca=${face.longLoca}");
           let m12 = face.metrics(12.0);
           println("m12 asc=${m12.asc} desc=${m12.desc} adv=${m12.adv}");
@@ -82,39 +82,39 @@ fn main() -> i32 {
           println("adv A=${face.advance( 65)} B=${face.advance( 66)} C=${face.advance( 67)} z=${face.advance( 90)} cp0=${face.advance( 0)}");
           println("kern AB=${face.kern( 65,  66)} BA=${face.kern( 66,  65)} CC=${face.kern( 67,  67)} ZZ=${face.kern( 90,  90)}");
           match face.glyphPath(65) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "A"));
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("A err ${font.errMsg(e)}");
             },
           }
           match face.glyphPath(66) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "B"));
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("B err ${font.errMsg(e)}");
             },
           }
           match face.glyphPath(67) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "C"));
               // THE CHAIN: outline -> flatten at 0.25 device px under the
               // glyph-to-canvas map (0.1 scale, y flipped into a 60x56
               // canvas) -> nonzero fill. Probes: the body paints, the
               // hole does not, the underside of the hole does.
               match p.polyT(geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1)), 0.25) {
-                Result.Err(e) => {
+                Err(e) => {
                   println("poly err ${geom.errMsg(e)}");
                 },
-                Result.Ok(poly) => {
+                Ok(poly) => {
                   let canvas = image.newImage(60, 56);
                   match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {
-                    Result.Err(e) => {
+                    Err(e) => {
                       println("fill err ${geom.errMsg(e)}");
                     },
-                    Result.Ok(painted) => {
+                    Ok(painted) => {
                       let mut count = 0;
                       let mut i = 0;
                       while i < canvas.pixels.len() {
@@ -130,7 +130,7 @@ fn main() -> i32 {
                 },
               }
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("C err ${font.errMsg(e)}");
             },
           }
@@ -139,49 +139,49 @@ fn main() -> i32 {
           // fill chain with no glue) — and the flattener's tolerance
           // guard refuses a non-positive tol.
           match face.glyphPath(67) {
-            Result.Ok(p) => {
+            Ok(p) => {
               match p.poly(0.25) {
-                Result.Err(e) => {
+                Err(e) => {
                   println("polyid err ${geom.errMsg(e)}");
                 },
-                Result.Ok(poly) => {
+                Ok(poly) => {
                   let same = match p.polyT(geom.matIdentity(), 0.25) {
-                    Result.Err(_) => false,
-                    Result.Ok(t) => polyEq(poly, t),
+                    Err(_) => false,
+                    Ok(t) => polyEq(poly, t),
                   };
                   println("polyid pts=${poly.xy.len() / 2} same=${same}");
                 },
               }
               match p.poly(0.0) {
-                Result.Err(e) => println("poly0 err ${geom.errMsg(e)}"),
-                Result.Ok(_) => println("poly0 BAD"),
+                Err(e) => println("poly0 err ${geom.errMsg(e)}"),
+                Ok(_) => println("poly0 BAD"),
               }
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("polyid setup err ${font.errMsg(e)}");
             },
           }
           match face.glyphPath(90) {
-            Result.Ok(_) => {
+            Ok(_) => {
               println("z ok?");
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("z err ${font.errMsg(e)}");
             },
           }
           match face.glyphPathById(0) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println("notdef segs=${p.segCount()}");
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("notdef err ${font.errMsg(e)}");
             },
           }
           match face.glyphPathById(99) {
-            Result.Ok(_) => {
+            Ok(_) => {
               println("gid99 ok?");
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("gid99 err ${font.errMsg(e)}");
             },
           }
@@ -191,29 +191,29 @@ fn main() -> i32 {
   }
   // The long-loca build: the same glyphs through 4-byte loca entries.
   match base64.decode(fontLongB64()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(e) => {
+        Err(e) => {
           println("long err ${font.errMsg(e)}");
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           println("long longLoca=${face.longLoca}");
           match face.glyphPath(65) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "longA"));
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("longA err ${font.errMsg(e)}");
             },
           }
           match face.glyphPath(66) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "longB"));
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("longB err ${font.errMsg(e)}");
             },
           }
@@ -224,31 +224,31 @@ fn main() -> i32 {
   // The format-12-cmap build: the preferred subtable switches and every
   // answer must follow.
   match base64.decode(fontFmt12B64()) {
-    Result.Err(_) => {
+    Err(_) => {
       return 1;
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(e) => {
+        Err(e) => {
           println("f12 err ${font.errMsg(e)}");
         },
-        Result.Ok(face) => {
+        Ok(face) => {
           println(
             "f12 adv A=${face.advance( 65)} z=${face.advance( 90)} kernAB=${face.kern( 65,  66)}",
           );
           match face.glyphPath(65) {
-            Result.Ok(p) => {
+            Ok(p) => {
               println(segLine(p, "f12A"));
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("f12A err ${font.errMsg(e)}");
             },
           }
           match face.glyphPath(90) {
-            Result.Ok(_) => {
+            Ok(_) => {
               println("f12z ok?");
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("f12z err ${font.errMsg(e)}");
             },
           }

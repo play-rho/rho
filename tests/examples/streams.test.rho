@@ -213,10 +213,8 @@ fn deviceSessionEx95() -> (i32, string) {
   bytesio.extendFrom(wire, frameA);
   bytesio.extendFrom(wire, frameB);
   let mut noisy = Bytes.new();
-  let mut i = 0;
-  while i < wire.len() {
+  for i in 0..wire.len() {
     noisy.push(if i == 2 { wire[i] ^ 0xFF } else { wire[i] });
-    i += 1;
   }
   let mut s = protocol.stream();
   let cuts: Array[i32] = [0, 4, 9];

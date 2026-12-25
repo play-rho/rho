@@ -47,8 +47,8 @@ fn hexDigit(v: i32) -> string {
 fn doc(s: string) -> string {
   let r = toml.parse(s.intoBytes());
   match r {
-    Result.Ok(v) => v.formatDoc(),
-    Result.Err(e) => {
+    Ok(v) => v.formatDoc(),
+    Err(e) => {
       let out = "ERR ${e.errMsg()}@${e.errLine()}:${e.errCol()}";
       out
     },
@@ -59,8 +59,8 @@ fn doc(s: string) -> string {
 fn value(s: string) -> string {
   let r = toml.parse(s.intoBytes());
   match r {
-    Result.Ok(v) => v.format(),
-    Result.Err(e) => {
+    Ok(v) => v.format(),
+    Err(e) => {
       let out = "ERR ${e.errMsg()}@${e.errLine()}:${e.errCol()}";
       out
     },
@@ -70,8 +70,8 @@ fn value(s: string) -> string {
 // "some"/"none" for an Option whose payload cannot print directly.
 fn hasSome[T](o: Option[T]) -> string {
   match o {
-    Option.Some(_) => "some",
-    Option.None => "none",
+    Some(_) => "some",
+    None => "none",
   }
 }
 
@@ -174,15 +174,15 @@ fn main() -> i32 {
   badUtf8.push(0xFF);
   badUtf8.push(0x0A);
   match toml.parse(badUtf8) {
-    Result.Ok(_) => println("e39=PARSED"),
-    Result.Err(e) => println("e39=ERR ${e.msg}@${e.line}:${e.col}"),
+    Ok(_) => println("e39=PARSED"),
+    Err(e) => println("e39=ERR ${e.msg}@${e.line}:${e.col}"),
   }
 
   // --- the access API over the manifest ---
   let m = toml.parse(manifestText.intoBytes());
   let root = match m {
-    Result.Ok(v) => v,
-    Result.Err(e) => {
+    Ok(v) => v,
+    Err(e) => {
       println("m=ERR ${e.msg}");
       return 1;
     },
@@ -194,8 +194,8 @@ fn main() -> i32 {
   println("m5=${hasSome(root.getPath("package.missing"))}");
   let badParse = toml.parse("k =".intoBytes());
   let m6 = match badParse {
-    Result.Err(e) => e.errLine(),
-    Result.Ok(_) => 0 - 1,
+    Err(e) => e.errLine(),
+    Ok(_) => 0 - 1,
   };
   println("m6=${m6}");
   let miss = root.getOr("absent", toml.TomlValue.Null);
@@ -234,15 +234,15 @@ fn main() -> i32 {
     toml.TomlValue.Null,
   );
   match fruitDoc.getPath("fruit") {
-    Option.Some(fa) => {
+    Some(fa) => {
       match fa.asArray() {
-        Option.Some(items) => {
+        Some(items) => {
           println("m21=${items.len()} ${items[0].memberCount()} ${hasSome(items[0].asStr())} ${hasSome(items[0].asBool())}");
         },
-        Option.None => println("m21=notarray"),
+        None => println("m21=notarray"),
       }
     },
-    Option.None => println("m21=miss"),
+    None => println("m21=miss"),
   }
   println("m22=${hasSome(root.asArray())} ${hasSome(toml.TomlValue.Int(3).asArray())}");
   // findEntry: the Bytes-key scan get() rides — hit, miss, non-table.
@@ -277,59 +277,59 @@ fn main() -> i32 {
   let tree = pkg.toTree();
   println("t1=${tree.isOk()}");
   match tree {
-    Result.Ok(j) => {
+    Ok(j) => {
       match toml.fromTree(j) {
-        Result.Ok(back) => {
+        Ok(back) => {
           println("t2=${back.equal(pkg)}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("t2=ERR ${e.msg}");
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("t1=ERR ${e.msg}");
     },
   }
   let dtTree = toml.TomlValue.Datetime("1979-05-27".intoBytes()).toTree();
   let t3 = match dtTree {
-    Result.Err(e) => e.msg,
-    Result.Ok(_) => "ok",
+    Err(e) => e.msg,
+    Ok(_) => "ok",
   };
   println("t3=${t3}");
   let nullConv = toml.fromTree(json.Json.Null);
   let t4 = match nullConv {
-    Result.Err(e) => e.msg,
-    Result.Ok(_) => "ok",
+    Err(e) => e.msg,
+    Ok(_) => "ok",
   };
   println("t4=${t4}");
   match root.getPath("dependencies.\"@rho-libs/ini\"") {
-    Option.Some(t) => {
+    Some(t) => {
       match t.decode[Dep]() {
-        Result.Ok(d) => println("t5=${d.npm}"),
-        Result.Err(e) => println("t5=ERR ${e.msg}"),
+        Ok(d) => println("t5=${d.npm}"),
+        Err(e) => println("t5=ERR ${e.msg}"),
       }
     },
-    Option.None => println("t5=MISSING"),
+    None => println("t5=MISSING"),
   }
   match toml.encode[Point](Point { x: 3, y: 4 }) {
-    Result.Ok(v) => println("t6=${v.format()}"),
-    Result.Err(e) => println("t6=ERR ${e.msg}"),
+    Ok(v) => println("t6=${v.format()}"),
+    Err(e) => println("t6=ERR ${e.msg}"),
   }
-  match toml.encode[Maybe](Maybe { name: Option.None }) {
-    Result.Ok(v) => println("t7=${v.format()}"),
-    Result.Err(e) => println("t7=${e.msg}"),
+  match toml.encode[Maybe](Maybe { name: None }) {
+    Ok(v) => println("t7=${v.format()}"),
+    Err(e) => println("t7=${e.msg}"),
   }
   let parsed = toml.parseAs[Point]("x = 7\ny = 8\n".intoBytes());
   let t8 = match parsed {
-    Result.Ok(pt) => pt.x * 10 + pt.y,
-    Result.Err(_) => (0 - 1) as i64,
+    Ok(pt) => pt.x * 10 + pt.y,
+    Err(_) => (0 - 1) as i64,
   };
   println("t8=${t8}");
   let badAs = toml.parseAs[Point]("k = 1\n".intoBytes());
   let t9 = match badAs {
-    Result.Err(e) => e.msg,
-    Result.Ok(_) => "ok",
+    Err(e) => e.msg,
+    Ok(_) => "ok",
   };
   println("t9=${t9}");
 

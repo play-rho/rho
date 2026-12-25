@@ -289,24 +289,24 @@ fn main() -> i32 {
   let mut boxMiss = false;
   let mut boxBehind = false;
   match ray.aabbHit(bx) {
-    Option.Some(t) => {
+    Some(t) => {
       boxT = t;
     },
-    Option.None => {
+    None => {
       boxMiss = true;
     },
   }
   match rayMiss.aabbHit(bx) {
-    Option.None => {
+    None => {
       boxMiss = true;
     },
-    Option.Some(_) => {},
+    Some(_) => {},
   }
   match rayBack.aabbHit(bx) {
-    Option.None => {
+    None => {
       boxBehind = true;
     },
-    Option.Some(_) => {},
+    Some(_) => {},
   }
   println("raybox=${boxT} miss=${boxMiss} behind=${boxBehind}");
   // The origin inside: the near t clamps to 0.
@@ -316,29 +316,29 @@ fn main() -> i32 {
   };
   let mut inT = -7.0;
   match rayIn.aabbHit(bx) {
-    Option.Some(t) => {
+    Some(t) => {
       inT = t;
     },
-    Option.None => {},
+    None => {},
   }
   println("rayboxin=${inT}");
   let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
   let mut sphT = -1.0;
   let mut sphMiss = false;
   match ray.sphereHit(sph) {
-    Option.Some(t) => {
+    Some(t) => {
       sphT = t;
     },
-    Option.None => {
+    None => {
       sphMiss = true;
     },
   }
   let mut sphInT = -1.0;
   match rayIn.sphereHit(sph) {
-    Option.Some(t) => {
+    Some(t) => {
       sphInT = t;
     },
-    Option.None => {},
+    None => {},
   }
   let onS = sph.contains(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
   let offS = sph.contains(linalg.Vec3[f64] { x: 2.1, y: 0.0, z: 0.0 });

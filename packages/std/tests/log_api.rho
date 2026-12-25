@@ -33,12 +33,12 @@ fn main() -> i32 {
   // law4 — levelParse reads any ASCII casing of the five names; an
   // unknown word, a rank number and the empty string answer None.
   match log.levelParse("WARN") {
-    Option.Some(l) => println("law4=${l.name()}"),
-    Option.None => println("law4=none"),
+    Some(l) => println("law4=${l.name()}"),
+    None => println("law4=none"),
   }
   match log.levelParse("InFo") {
-    Option.Some(l) => println("law4=${l.name()}"),
-    Option.None => println("law4=none"),
+    Some(l) => println("law4=${l.name()}"),
+    None => println("law4=none"),
   }
   println(
     "law4x=${log.levelParse("verbose").isNone()} ${log.levelParse("2").isNone()} ${log.levelParse("").isNone()}",

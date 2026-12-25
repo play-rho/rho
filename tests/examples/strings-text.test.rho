@@ -135,7 +135,7 @@ fn hexEx57() -> i32 {
     Err(_) => {},
   };
   let aCode = "a".chars()[0] as i32;
-  0x72 + back.len() as i32 * 5 + hex.digitVal(aCode)
+  0x72 + back.len() * 5 + hex.digitVal(aCode)
 }
 
 // --- 70-text-encodings.rho: UTF-8 streaming, UTF-16 pairs, Latin-1 ---

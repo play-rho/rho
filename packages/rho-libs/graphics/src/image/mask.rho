@@ -45,7 +45,7 @@ impl Mask {
   /// is a BadArgs refusal (pos 0), never a silent crop.
   pub fn over(self, b: Mask) -> Result[Mask, ImageErr] {
     if self.w != b.w || self.h != b.h {
-      return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
+      return Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
     }
     let mut out = maskClear(self.w, self.h);
     let n = self.w * self.h;
@@ -60,7 +60,7 @@ impl Mask {
       };
       i += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 }
 

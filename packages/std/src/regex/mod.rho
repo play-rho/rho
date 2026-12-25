@@ -261,9 +261,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
     let c = cs[i];
     if c == '$' {
       if i + 1 >= cs.len() {
-        return Result.Err(
-          failErr("dangling '$' in replacement (write $$ for a literal dollar)", i),
-        );
+        return Err(failErr("dangling '$' in replacement (write $$ for a literal dollar)", i));
       }
       let c2 = cs[i + 1];
       if c2 == '$' {
@@ -283,7 +281,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           if v > nG {
             let msg = "unknown group reference $${v}";
-            return Result.Err(failErr(msg, i));
+            return Err(failErr(msg, i));
           }
           // The group's span read straight from the match's caps: an
           // unset group (negative start, or end behind start) expands
@@ -295,7 +293,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           i = j;
         } else {
-          return Result.Err(failErr("unknown group reference", i));
+          return Err(failErr("unknown group reference", i));
         }
       }
     } else {
@@ -303,7 +301,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
       i += 1;
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 import "text";
@@ -344,9 +342,9 @@ impl Regex {
     // minimum, and the drain's upgrades (the same pass findAll uses) are
     // what make it leftmost-first. isMatch is the only stop-at-first user.
     if scanOnce(self, cs, n, 0, false, self.sc) {
-      Option.Some(toMatch(self.sc, s))
+      Some(toMatch(self.sc, s))
     } else {
-      Option.None
+      None
     }
   }
 
@@ -441,13 +439,13 @@ impl Regex {
     let cs = s.chars();
     let n = cs.len();
     if !scanOnce(self, cs, n, 0, false, self.sc) {
-      return Result.Ok(s);
+      return Ok(s);
     }
     let m = toMatch(self.sc, s);
     let exp = expand(self, m, replacement, cs)?;
     // The splices build from the ONE snapshot the scan already decoded —
     // per splice the cost is the piece, not the whole text.
-    Result.Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
+    Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
   }
 
   /// Every match of `re` in `s` replaced by the expanded replacement,
@@ -470,7 +468,7 @@ impl Regex {
       last = m.end;
     }
     out += sliceOf(cs, last, n);
-    Result.Ok(out)
+    Ok(out)
   }
 }
 
@@ -490,13 +488,13 @@ impl Match {
   pub fn group(self, i: i32) -> Option[string] {
     let nG = self.groupCount();
     if i < 0 || i > nG {
-      return Option.None;
+      return None;
     }
     let s = self.caps[i * 2];
     let e = self.caps[i * 2 + 1];
     if s < 0 || e < s {
-      return Option.None;
+      return None;
     }
-    Option.Some(text.substring(self.text, s, e))
+    Some(text.substring(self.text, s, e))
   }
 }

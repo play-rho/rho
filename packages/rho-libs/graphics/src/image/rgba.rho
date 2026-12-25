@@ -72,7 +72,7 @@ impl Rgba {
   /// untouched.
   pub fn over(self, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     if self.w != dst.w || self.h != dst.h {
-      return Result.Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
+      return Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
     }
     let mut out = blankRgba(self.w, self.h);
     let n = self.w * self.h;
@@ -85,7 +85,7 @@ impl Rgba {
       out.pixels.push(blendChannel(255, dst.pixels[i * 4 + 3], sa));
       i += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// The additive op, pixel by pixel: each channel takes the source's
@@ -97,7 +97,7 @@ impl Rgba {
   /// untouched.
   pub fn plus(self, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     if self.w != dst.w || self.h != dst.h {
-      return Result.Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
+      return Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
     }
     let mut out = blankRgba(self.w, self.h);
     let n = self.w * self.h;
@@ -112,7 +112,7 @@ impl Rgba {
       out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
       i += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// Soft erase: every pixel's alpha falls to `(a * (255 - amount) + 127) /
@@ -411,7 +411,7 @@ impl BlendOp {
   /// rounds to the byte 128, both sides' survivors sharing the pixel.
   pub fn porterDuff(self, src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
     if src.w != dst.w || src.h != dst.h {
-      return Result.Err(ImageErr.BadArgs("porterDuff needs two same-sized surfaces", 0));
+      return Err(ImageErr.BadArgs("porterDuff needs two same-sized surfaces", 0));
     }
     let ps = src.premultiply();
     let pd = dst.premultiply();
@@ -441,6 +441,6 @@ impl BlendOp {
       }
       i += 1;
     }
-    Result.Ok(out.unpremultiply())
+    Ok(out.unpremultiply())
   }
 }

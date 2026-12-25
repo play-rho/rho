@@ -170,8 +170,8 @@ impl TomlValue {
   /// The payload of `TomlValue.Bool`, None for every other variant.
   pub fn asBool(self) -> Option[bool] {
     match self {
-      TomlValue.Bool(x) => Option.Some(x),
-      _ => Option.None,
+      TomlValue.Bool(x) => Some(x),
+      _ => None,
     }
   }
 
@@ -180,24 +180,24 @@ impl TomlValue {
   /// reads back as one: only `TomlValue.Int` answers Some.
   pub fn asInt(self) -> Option[i64] {
     match self {
-      TomlValue.Int(n) => Option.Some(n),
-      _ => Option.None,
+      TomlValue.Int(n) => Some(n),
+      _ => None,
     }
   }
 
   /// The payload of `TomlValue.Float`, None for every other variant.
   pub fn asFloat(self) -> Option[f64] {
     match self {
-      TomlValue.Float(x) => Option.Some(x),
-      _ => Option.None,
+      TomlValue.Float(x) => Some(x),
+      _ => None,
     }
   }
 
   /// The bytes of `TomlValue.Str`, None for every other variant.
   pub fn asStr(self) -> Option[Bytes] {
     match self {
-      TomlValue.Str(s) => Option.Some(s),
-      _ => Option.None,
+      TomlValue.Str(s) => Some(s),
+      _ => None,
     }
   }
 
@@ -205,8 +205,8 @@ impl TomlValue {
   /// variant — the value exactly as the document wrote it.
   pub fn asDatetime(self) -> Option[Bytes] {
     match self {
-      TomlValue.Datetime(s) => Option.Some(s),
-      _ => Option.None,
+      TomlValue.Datetime(s) => Some(s),
+      _ => None,
     }
   }
 
@@ -214,8 +214,8 @@ impl TomlValue {
   /// array of tables is an Arr of Table values; `asArray` answers it too.
   pub fn asArray(self) -> Option[Array[TomlValue]] {
     match self {
-      TomlValue.Arr(items) => Option.Some(items),
-      _ => Option.None,
+      TomlValue.Arr(items) => Some(items),
+      _ => None,
     }
   }
 
@@ -241,12 +241,12 @@ impl TomlValue {
     match self {
       TomlValue.Arr(items) => {
         if i >= 0 && i < items.len() {
-          Option.Some(items[i])
+          Some(items[i])
         } else {
-          Option.None
+          None
         }
       },
-      _ => Option.None,
+      _ => None,
     }
   }
 
@@ -264,12 +264,12 @@ impl TomlValue {
     match self {
       TomlValue.Table(entries) => {
         if i >= 0 && i < entries.len() {
-          Option.Some(entries[i])
+          Some(entries[i])
         } else {
-          Option.None
+          None
         }
       },
-      _ => Option.None,
+      _ => None,
     }
   }
 
@@ -284,13 +284,13 @@ impl TomlValue {
         let mut i = 0;
         while i < n {
           if entries[i].key == key {
-            return Option.Some(entries[i].val);
+            return Some(entries[i].val);
           }
           i += 1;
         }
-        Option.None
+        None
       },
-      _ => Option.None,
+      _ => None,
     }
   }
 
@@ -340,11 +340,11 @@ impl TomlValue {
       if quoted == 0 {
         if c == 0x2E {
           match walkSeg(cur, seg) {
-            Option.Some(next) => {
+            Some(next) => {
               cur = next;
               seg = Bytes.new();
             },
-            Option.None => return Option.None,
+            None => return None,
           }
         } else {
           if c == 0x22 || c == 0x27 {
@@ -364,7 +364,7 @@ impl TomlValue {
     }
     if quoted != 0 {
       // An unterminated quoted segment is a malformed path, not a miss.
-      return Option.None;
+      return None;
     }
     walkSeg(cur, seg)
   }
@@ -384,8 +384,8 @@ impl TomlValue {
   /// a Str, or bytes that are not valid UTF-8, both answer None.
   pub fn asText(self) -> Option[string] {
     match self.asStr() {
-      Option.Some(b) => string.fromBytes(b),
-      Option.None => Option.None,
+      Some(b) => string.fromBytes(b),
+      None => None,
     }
   }
 
@@ -528,35 +528,35 @@ impl TomlValue {
   /// one-to-one, the table entries in the key order they hold.
   pub fn toTree(self) -> Result[json.Json, ParseErr] {
     match self {
-      TomlValue.Null => Result.Err(tomlErr("a Null does not ride the tree")),
-      TomlValue.Bool(p) => Result.Ok(json.Json.Bool(p)),
-      TomlValue.Int(n) => Result.Ok(json.Json.Int(n)),
-      TomlValue.Float(x) => Result.Ok(json.Json.Float(x)),
-      TomlValue.Str(s) => Result.Ok(json.Json.Str(s)),
-      TomlValue.Datetime(s) => Result.Err(tomlErr("a datetime does not ride the tree")),
+      TomlValue.Null => Err(tomlErr("a Null does not ride the tree")),
+      TomlValue.Bool(p) => Ok(json.Json.Bool(p)),
+      TomlValue.Int(n) => Ok(json.Json.Int(n)),
+      TomlValue.Float(x) => Ok(json.Json.Float(x)),
+      TomlValue.Str(s) => Ok(json.Json.Str(s)),
+      TomlValue.Datetime(s) => Err(tomlErr("a datetime does not ride the tree")),
       TomlValue.Arr(items) => {
         let mut out: Array[json.Json] = Array.new(items.len());
         for i in 0..items.len() {
           match items[i].toTree() {
-            Result.Ok(j) => {
+            Ok(j) => {
               out.push(j);
             },
-            Result.Err(e) => return Result.Err(e),
+            Err(e) => return Err(e),
           }
         }
-        Result.Ok(json.Json.Arr(out))
+        Ok(json.Json.Arr(out))
       },
       TomlValue.Table(entries) => {
         let mut out: Array[json.Member] = Array.new(entries.len());
         for i in 0..entries.len() {
           match entries[i].val.toTree() {
-            Result.Ok(j) => {
+            Ok(j) => {
               out.push(json.Member { key: entries[i].key, val: j });
             },
-            Result.Err(e) => return Result.Err(e),
+            Err(e) => return Err(e),
           }
         }
-        Result.Ok(json.Json.Obj(out))
+        Ok(json.Json.Obj(out))
       },
     }
   }
@@ -583,7 +583,7 @@ impl TomlValue {
 fn walkSeg(cur: TomlValue, seg: Bytes) -> Option[TomlValue] {
   match cur {
     TomlValue.Table(_) => cur.findEntry(seg),
-    _ => Option.None,
+    _ => None,
   }
 }
 
@@ -613,34 +613,34 @@ pub fn parse(text: Bytes) -> Result[TomlValue, ParseErr] {
 /// refuses (TOML has no null); every other shape maps one-to-one.
 pub fn fromTree(v: json.Json) -> Result[TomlValue, ParseErr] {
   match v {
-    json.Json.Null => Result.Err(tomlErr("null does not fit a TOML document")),
-    json.Json.Bool(p) => Result.Ok(TomlValue.Bool(p)),
-    json.Json.Int(n) => Result.Ok(TomlValue.Int(n)),
-    json.Json.Float(x) => Result.Ok(TomlValue.Float(x)),
-    json.Json.Str(s) => Result.Ok(TomlValue.Str(s)),
+    json.Json.Null => Err(tomlErr("null does not fit a TOML document")),
+    json.Json.Bool(p) => Ok(TomlValue.Bool(p)),
+    json.Json.Int(n) => Ok(TomlValue.Int(n)),
+    json.Json.Float(x) => Ok(TomlValue.Float(x)),
+    json.Json.Str(s) => Ok(TomlValue.Str(s)),
     json.Json.Arr(items) => {
       let mut out: Array[TomlValue] = Array.new(items.len());
       for i in 0..items.len() {
         match fromTree(items[i]) {
-          Result.Ok(t) => {
+          Ok(t) => {
             out.push(t);
           },
-          Result.Err(e) => return Result.Err(e),
+          Err(e) => return Err(e),
         }
       }
-      Result.Ok(TomlValue.Arr(out))
+      Ok(TomlValue.Arr(out))
     },
     json.Json.Obj(members) => {
       let mut out: Array[Entry] = Array.new(members.len());
       for i in 0..members.len() {
         match fromTree(members[i].val) {
-          Result.Ok(t) => {
+          Ok(t) => {
             out.push(Entry { key: members[i].key, val: t });
           },
-          Result.Err(e) => return Result.Err(e),
+          Err(e) => return Err(e),
         }
       }
-      Result.Ok(TomlValue.Table(out))
+      Ok(TomlValue.Table(out))
     },
   }
 }

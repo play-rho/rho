@@ -208,7 +208,7 @@ fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     out.data[i] = a.data[i] + b.data[i];
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `add` pair: under a build whose features list
@@ -252,7 +252,7 @@ fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     out.data[i] = a.data[i] - b.data[i];
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `sub` pair: under a build whose features list
@@ -297,7 +297,7 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     out.data[i] = a.data[i] * b.data[i];
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `hadamard` pair: under a build whose features
@@ -396,7 +396,7 @@ pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
     }
     i += 1;
   }
-  Result.Ok(best)
+  Ok(best)
 }
 
 /// The f32 left-to-right sum. The empty array sums to 0.0 (a total
@@ -414,7 +414,7 @@ pub fn mean(v: Array[f32]) -> Result[f32, NnErr] {
   if v.len() == 0 {
     return emptyF("empty input");
   }
-  Result.Ok(sum(v) / v.len() as f32)
+  Ok(sum(v) / v.len() as f32)
 }
 
 /// The mean squared error over paired arrays, accumulated in f32: the
@@ -433,5 +433,5 @@ pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
     let d = a[i] - b[i];
     acc += d * d;
   }
-  Result.Ok(acc / a.len() as f32)
+  Ok(acc / a.len() as f32)
 }

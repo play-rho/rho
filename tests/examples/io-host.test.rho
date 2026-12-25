@@ -95,7 +95,7 @@ fn hotLoopEx47(n: i32) -> i64 {
   let mut acc: i64 = 0;
   let mut i = 0;
   while i < n {
-    acc += i as i64;
+    acc += i;
     i += 1;
   }
   acc
@@ -219,8 +219,7 @@ fn stdinEmptyLineEx51() -> string {
 
 fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
-  let mut i = 0;
-  while i < lines.len() {
+  for i in 0..lines.len() {
     match base64.decode(lines[i]) {
       Ok(chunk) => {
         bytesio.extendFrom(out, chunk);
@@ -229,7 +228,6 @@ fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
         return Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
-    i += 1;
   }
   Ok(out)
 }
@@ -239,7 +237,7 @@ fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
 // carries, all in one composite.
 fn bridgeProbeEx50(lines: Array[string]) -> i64 {
   match decodeB64LinesEx50(lines) {
-    Ok(d) => d.len() as i64 * 10000000000 + d[0] as i64 * 1000000 + d[8] as i64 * 1000 + d[9] as i64,
+    Ok(d) => d.len() as i64 * 10000000000 + d[0] as i64 * 1000000 + d[8] as i64 * 1000 + d[9],
     Err(_) => 0 - 1,
   }
 }
@@ -409,7 +407,7 @@ struct SinkEx87 {
 
 impl io.Writer for SinkEx87 {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
-    self.n += buf.len() as i64;
+    self.n += buf.len();
     Ok(buf.len())
   }
 }
@@ -457,8 +455,7 @@ fn wcLineEx88(content: string) -> string {
     if done == false {
       lines += 1;
       let bytes = line.intoBytes();
-      let mut i = 0;
-      while i < bytes.len() {
+      for i in 0..bytes.len() {
         let b = bytes[i];
         let ws = b == 32 || b == 9 || b == 13;
         if ws {
@@ -467,7 +464,6 @@ fn wcLineEx88(content: string) -> string {
           inWord = true;
           words += 1;
         }
-        i += 1;
       }
     }
   }
