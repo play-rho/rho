@@ -59,7 +59,7 @@
      "kernels.fnv.rho_ms"
     ]
    },
-   "note": "the 2026-12-19 walls re-take (load 4.52, the least-loaded committed run); refreshed on master the same way it was made"
+   "note": "the 2026-12-19 walls re-take (load 4.52); refreshed on master the same way it was made — the 2026-12-25 loaded-era re-take (walls-retake-2026-12-25.json) beside it reads load 3.68"
   },
   {
    "record": "walls-nodevirt-off.json",
@@ -2192,6 +2192,34 @@
     }
    ],
    "note": "the compile kernels' two hottest allocation pools: constprop's layer resolution pinned every answer into EVERY layer the walk passed (a lowered 20000-arm match minted ~8.3M vcache entries per compile at avg 34 layers per resolution, 91% of the pass's Map writes, most never hit — a pin is a pure memo, so the pins are now bounded to the 4 nearest the query and every fold answers identically), and planFunc's per-plan containers (a reader-index Map per instruction list even where a linear scan is cheaper, plus a fresh empty array per fold-walk membership miss — the index now builds only for lists at 24+ instructions and the misses read shared frozen empties). Published session under the bar throughout (per-kernel 1-minute load max 23-31, calibration worst 1.098x): the deep-match kernels read 0.796-0.907 whole (loop-match@20000 0.796, big-match@20000 0.846, big-match@5000 0.907), imgkit 0.955, the flat-container kernels 0.98-1.02 with no regression anywhere, byte identity ALL EQUAL on every round of every kernel; a side-switching scavenge driver at a fixed 16 MiB semi-space reads big-match's constprop 49.0 -> 26.0 scavenges per compile and the whole kernel 150.7 -> 123.7 (-18% young-gen mass), tracking the wall win"
+  },
+  {
+   "record": "walls-retake-2026-12-25.json",
+   "kind": "absolute",
+   "harness": "lab/perfaudit-ab.mjs (the compile-scaling A/B) beside lab/run.mjs and lab/compute-run.mjs (the runtime benches)",
+   "engines": "rho compiler A/B on V8 in one process (base = the perfaudit lane's pre-lever dist snapshot at /tmp/perfaudit/dist-base, built at master 116a95d8a; lever = the worktree dist), plus the four-kernel baseline's rho/js/rust/wasmtime columns and the compute kernels' rho/js/wasmtime columns",
+   "retake": {
+    "command": [
+     "node",
+     "lab/perfaudit-ab.mjs",
+     "--rounds",
+     "11",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/compile-scaling-quiet.json",
+    "headlines": [
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.big-match@5000.wholeRatio",
+     "kernels.loop-match@20000.wholeRatio",
+     "kernels.many-functions@2000.wholeRatio",
+     "kernels.generic-heavy@2000.wholeRatio",
+     "kernels.wide-struct@4000.wholeRatio",
+     "kernels.imgkit.wholeRatio"
+    ]
+   },
+   "note": "the loaded-era walls re-take (lane walls-retake, 2026-12-25): the machine carried sibling compiling agents all session (1-minute load 3.7-10.5, measurement windows 3.6-6.3 against the 120 saturation bar; 77 A/B rounds read calibration 0.984-1.046x, inside the 2.5x factor on every round, no round flagged), so the ABSOLUTE walls are floors and the claims are the within-record ratios and the byte identity: the walk lever's win reproduced on all seven compile-scaling kernels (whole 0.936-0.963, part2 0.896-0.976), the fresh lever side sits within noise of the perfaudit session (+0.4..+6.1 percent whole; wide-struct@4000's part2 min in the small-kernel churn band), the differential corpus read ALL EQUAL on every family with the five synthetic kernels' byte counts reproducing the committed session exactly (imgkit -3 / heart-svg -153 bytes are the two families whose SOURCES moved: the receiver-first migration and the gallery rename), and the four-kernel and compute benches re-measured beside walls-retake.json and compute-baseline.json (flat to better, mandel +5.3 percent the one named exception for the quiet re-visit); the record also observes the lab kernels' modules ~2.2 KB larger than the 12-19 era in two steps (by the 12-21 baseline.json, then by the 12-25 base) - load-independent fact, inside the lab pins' byte budgets, unexplained, named for the codegen owners; the quiet re-visit is this command plus node lab/run.mjs --out <file> and node lab/compute-run.mjs --out <file> on a machine under the recipe's load < 1.5 bar; the three raw runner JSONs staged under results/walls-retake/ were lost uncommitted the same day - the coverage test's real-gate leg wipes that staging directory by design and ran while the lane's records sat inside it - so this summary record (whose distilled blocks were transcribed from the raws and checked column-for-column against them before the loss) is the surviving form, its raw_loss section spelling the whole story; the lane also re-pointed perfaudit-ab.mjs's heart-svg corpus entry (dead path since the gallery rename)"
   }
  ]
 }
