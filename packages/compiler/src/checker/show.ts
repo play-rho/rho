@@ -35,7 +35,7 @@ import {
   RhoType,
   SetType,
   StructType,
-  typeName, EnumDef } from "../types.js";
+  typeName, EnumDef, isVecValue } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { resultMainShape } from "./coverage.js";
@@ -134,7 +134,7 @@ return class extends Base {
    * gates refuse it and name Show.
    */
   canShow(type: RhoType, visiting: Set<string>): boolean {
-    if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
+    if (type.kind === "prim") return type.name !== "unit" && !isVecValue(type);
     if (type.kind === "dyn") return type.traitName === "Show";
     if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
     // An opaque handle prints no tree: the id is the host's, not
@@ -324,7 +324,7 @@ return class extends Base {
     const z = showZeroSpan();
     switch (type.kind) {
       case "prim":
-        return { kind: "NamedType", name: type.name === "v128" ? "V128" : type.name, typeArgs: [], span: z };
+        return { kind: "NamedType", name: typeName(type), typeArgs: [], span: z };
       case "bytes":
         return { kind: "NamedType", name: "Bytes", typeArgs: [], span: z };
       case "struct": {

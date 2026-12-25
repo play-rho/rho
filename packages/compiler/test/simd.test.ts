@@ -173,17 +173,22 @@ describe("V128 type", () => {
     assert.equal(interp.diagnostics[0]!.code, "E0200", "the types fallback family");
   });
 
-  it("refuses casts touching V128 in either position", () => {
+  it("refuses casts touching a SIMD vector in either position (the raw and the typed surface alike)", () => {
     const toV = check(
       "fn main() -> i32 { let v = 1.0f32 as V128; return 0; }",
     );
     assert.equal(toV.ok, false);
-    assert.match(toV.diagnostics[0]!.message, /V128 has no casts/);
+    assert.match(toV.diagnostics[0]!.message, /SIMD vectors have no casts/);
     const fromV = check(
       "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let x = v as f32; return 0; }",
     );
     assert.equal(fromV.ok, false);
-    assert.match(fromV.diagnostics[0]!.message, /V128 has no casts/);
+    assert.match(fromV.diagnostics[0]!.message, /SIMD vectors have no casts/);
+    const toFam = check(
+      "fn main() -> i32 { let v = 1.0f32 as F32x4; return 0; }",
+    );
+    assert.equal(toFam.ok, false);
+    assert.match(toFam.diagnostics[0]!.message, /cannot cast 'f32' to 'F32x4'/);
   });
 
   it("refuses non-literal and out-of-range lane indices (the wasm immediate law)", () => {

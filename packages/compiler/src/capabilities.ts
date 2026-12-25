@@ -581,9 +581,20 @@ export function inferSourceCapabilities(
   const features = new Set<string>(statedRequires(ast.attributes));
   const hostGroups = new Set<string>();
   const mentionV128 = (type: unknown): void => {
-    // TypeExpr nodes carry their written name; `V128` is the SIMD vector's
-    // spelling in every type position the parser accepts.
-    if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "V128") {
+    // TypeExpr nodes carry their written name; `V128` and the six lane-typed
+    // family primitives (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`,
+    // `I8x16`) are the SIMD vectors' spellings in every type position the
+    // parser accepts.
+    const name = type !== null && typeof type === "object" ? (type as { name?: unknown }).name : undefined;
+    if (
+      name === "V128" ||
+      name === "F32x4" ||
+      name === "I32x4" ||
+      name === "F64x2" ||
+      name === "I64x2" ||
+      name === "I16x8" ||
+      name === "I8x16"
+    ) {
       features.add("simd");
     }
     // The builtin `dynamic`: the same textual law — the written

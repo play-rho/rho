@@ -2,7 +2,7 @@
 // Checker members on the Show precedent (the packed layout).
 
 import { TypeExpr } from "../ast.js";
-import { RhoType, isHeap, isV128, packedFieldTypeLegal, typeName } from "../types.js";
+import { RhoType, isHeap, isVecValue, packedFieldTypeLegal, typeName } from "../types.js";
 import { Checker, CheckerCtor } from "./core.js";
 
 export function WithPacked<TBase extends CheckerCtor>(Base: TBase) {
@@ -48,7 +48,7 @@ return class extends Base {
     if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
       return false;
     }
-    if (isV128(ft)) {
+    if (isVecValue(ft)) {
       this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of packed struct '${ownerName}'`);
       return false;
     }

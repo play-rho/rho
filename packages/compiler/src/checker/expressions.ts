@@ -40,7 +40,7 @@ import {
   RhoType,
   isFormattable,
   isHeap,
-  isV128,
+  isVecValue,
   isValueStruct,
   typeName,
   typesEqual,
@@ -51,6 +51,7 @@ import { headSegmentSpan } from "./names.js";
 import { twoSegmentPathSpan } from "./naming-lints.js";
 import { overloadSigSpelling } from "./overload-types.js";
 import { CAST_TARGETS, DynReboxTarget, DynVtableEntry, EnumCtorInfo } from "./records.js";
+import { isSimdFamilyHead } from "./surfaces.js";
 
 export function WithExpressions<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -540,7 +541,7 @@ return class extends Base {
     return (
       head === "Array" || head === "Map" || head === "Set" || head === "Bytes" ||
       head === "Weak" || head === "f64" || head === "f32" || head === "string" ||
-      head === "f16" || head === "bf16"
+      head === "f16" || head === "bf16" || isSimdFamilyHead(head)
     );
   }
 
@@ -938,11 +939,13 @@ return class extends Base {
       return { kind: "error" };
     }
 
-    // V128 takes no `as` casts in either position: lanes move through
-    // extract/replace and splat, never through the scalar cast table.
-    if (isV128(targetType) || isV128(fromType)) {
+    // The SIMD vectors take no `as` casts in either position: lanes move
+    // through the splats, the extract/replace methods and the conversion
+    // surface, never through the scalar cast table.
+    if (isVecValue(targetType) || isVecValue(fromType)) {
+      const toVec = isVecValue(targetType);
       this.error(
-        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': V128 has no casts — use ${isV128(targetType) ? "f32x4Splat/i32x4Splat" : "extractLane methods"} to move values across the scalar/vector line`,
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': SIMD vectors have no casts — use ${toVec ? "F32x4.splat/I32x4.splat" : "the lane/withLane methods"} to move values across the scalar/vector line`,
         expr.span,
       );
       return { kind: "error" };

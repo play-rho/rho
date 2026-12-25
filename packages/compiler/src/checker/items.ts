@@ -32,6 +32,7 @@ import {
   isPackedView,
   isSlice,
   isV128,
+  isVecValue,
   isValueStruct,
   layoutEnumVariants,
   layoutStructFields,
@@ -1189,7 +1190,7 @@ return class extends Base {
         );
         return { kind: "error" };
       }
-      if (isV128(elem)) {
+      if (isVecValue(elem)) {
         this.refuseHeapValue(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`);
         return { kind: "error" };
       }
@@ -1692,18 +1693,20 @@ return class extends Base {
   }
 
   /**
-   * The V128 placement refusal: SIMD vectors are pure values (like f64) that
-   * never live on the heap and never ride a pointer, so every construct that
-   * would box, embed, or point at one is a loud type error rather than a
-   * miscompile. `what` names the refused placement for the message. The
-   * allowed carriers are exactly: locals, rho function parameters and
-   * returns (including closure bodies' parameters), and the wasm operand
-   * stack between them.
+   * The SIMD-vector placement refusal: the raw `V128` and the six lane-typed
+   * family primitives (`F32x4`, `I32x4`, ...) are pure values (like f64)
+   * that never live on the heap and never ride a pointer, so every construct
+   * that would box, embed, or point at one is a loud type error rather than
+   * a miscompile. `what` names the refused placement for the message; the
+   * diagnostic names the type it refused (the family's own name on the typed
+   * surface). The allowed carriers are exactly: locals, rho function
+   * parameters and returns (including closure bodies' parameters), and the
+   * wasm operand stack between them.
    */
   refuseHeapValue(t: RhoType, span: Span, what: string): boolean {
-    if (isV128(t)) {
+    if (isVecValue(t)) {
       this.error(
-        `${what} cannot hold V128: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
+        `${what} cannot hold ${typeName(t)}: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
         span,
         "E0214",
       );
@@ -1805,7 +1808,7 @@ return class extends Base {
    */
   refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
-    if (isV128(t)) {
+    if (isVecValue(t)) {
       return this.refuseHeapValue(t, span, what);
     }
     // A packed-struct view is a borrowed (region, offset) pair — an array
@@ -2279,7 +2282,7 @@ return class extends Base {
     if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
       return false;
     }
-    if (isV128(ft)) {
+    if (isVecValue(ft)) {
       this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of value struct '${ownerName}'`);
       return false;
     }

@@ -5,7 +5,7 @@ import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
 import { Span, closestName, makeWarning, MAX_DIAGNOSTICS } from "../span.js";
-import { FnSignature, RhoType, isPackedView, isSlice, isV128, typeName } from "../types.js";
+import { FnSignature, RhoType, isPackedView, isSlice, isVecValue, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { suggestionClause } from "./names.js";
@@ -654,9 +654,9 @@ return class extends Base {
     // stores them member-wise, and every read copies them back out — no heap
     // object, no RC word per capture. The aggregate law below moves the
     // value (a `let mut` one boxes into a cell whose field is the group).
-    if (isV128(binding.type)) {
+    if (isVecValue(binding.type)) {
       this.error(
-        `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
+        `cannot capture '${name}' in a closure: its type ${typeName(binding.type)} is a pure value that never lives on the heap — pass it as a closure parameter instead`,
         span,
         "E0214",
       );

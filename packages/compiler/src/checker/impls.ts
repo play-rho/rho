@@ -12,6 +12,7 @@ import {
   isFixArray,
   isSlice,
   isValueStruct,
+  isVecValue,
   typeName,
   typesEqual,
 } from "../types.js";
@@ -1355,7 +1356,7 @@ return class extends Base {
       targetType.kind === "struct" ||
       targetType.kind === "enum" ||
       targetType.kind === "bytes" ||
-      (targetType.kind === "prim" && targetType.name !== "v128" && targetType.name !== "unit");
+      (targetType.kind === "prim" && !isVecValue(targetType) && targetType.name !== "unit");
     if (!joinable) {
       return `a ${traitName} impl converts into a user struct or enum, or a scalar prim, string or Bytes — '${tName}' has no conversion surface to join`;
     }

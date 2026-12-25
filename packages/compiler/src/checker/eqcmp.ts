@@ -16,6 +16,7 @@ import {
   RhoType,
   StructType,
   isNumeric,
+  isVecValue,
   typeName,
 } from "../types.js";
 import { Checker, CheckerCtor } from "./core.js";
@@ -47,7 +48,7 @@ return class extends Base {
    * terminate.
    */
   canEq(type: RhoType, visiting: Set<string>): boolean {
-    if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
+    if (type.kind === "prim") return type.name !== "unit" && !isVecValue(type);
     if (type.kind === "bytes") return true;
     if (type.kind === "array") return this.canEq(type.elem, visiting);
     if (type.kind === "map" || type.kind === "set") return false;

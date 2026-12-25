@@ -35,6 +35,7 @@ import {
   isIntLike,
   isSlice,
   isValueStruct,
+  simdFamilyOf,
   typeName,
   typesEqual,
 } from "../types.js";
@@ -56,6 +57,7 @@ import {
   RETIRED_UNSIGNED_METHODS,
   SIMD_ARRAY_METHODS,
   SIMD_BYTES_METHODS,
+  SIMD_FAMILY_METHODS,
   SIMD_SLICE_METHODS,
   SIMD_SPLAT_METHODS,
   SIMD_V128_METHODS,
@@ -135,6 +137,137 @@ return class extends Base {
       methodName === "loadF32x4Unchecked" ||
       methodName === "loadI32x4Unchecked"
     );
+  }
+
+  /**
+   * Whether `methodName` is one of the builtin SIMD methods of this vector
+   * receiver's own surface: the raw `V128` table for `V128`, the family's
+   * own table for the lane-typed primitives. Keyed by the receiver TYPE (not
+   * by a global name set — the typed surface's bare names must never collide
+   * with user methods), so the method-value gate names the right law.
+   */
+  isSimdMethodOfType(recvType: RhoType, methodName: string): boolean {
+    if (recvType.kind === "prim" && recvType.name === "v128") {
+      return SIMD_V128_METHODS.has(methodName) || SIMD_SPLAT_METHODS.has(methodName);
+    }
+    const lanes = simdFamilyOf(recvType);
+    return lanes !== undefined && (SIMD_FAMILY_METHODS.get(lanes)?.has(methodName) === true || methodName === "splat");
+  }
+
+  /**
+   * The typed SIMD method call, resolved: the receiver is one of the six
+   * lane-typed primitives and the name is on its family's table. The same
+   * operand laws the raw surface runs — the family-bit-every-operand
+   * difference is that each argument unifies against the RECEIVER's own
+   * family type, so a cross-family argument is the ordinary type error
+   * naming both families, never a silent reinterpret. Its own method (not an
+   * inline branch of `checkMethodCallExpr`): the postfix chains recurse
+   * through that walk, and this branch's locals must not widen every frame
+   * on the chain.
+   */
+  checkSimdFamilyMethodCall(
+    expr: CallExpr,
+    methodName: string,
+    recvType: RhoType,
+    lanes: SimdLanes,
+    shape: { op: import("../checker/surfaces.js").SimdOp; kind: "bin" | "un" | "shift" | "extract" | "replace" | "select" | "shuffle"; ext?: "s" | "u" },
+  ): RhoType {
+    if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+    const { op, kind } = shape;
+    const famType = this.ctx.simd(lanes);
+    const famName = typeName(recvType);
+    const scalar = simdScalarTypeOf(lanes);
+    const scalarCtx =
+      scalar === "f32" ? this.ctx.f32 : scalar === "f64" ? this.ctx.f64 : scalar === "i64" ? this.ctx.i64 : this.ctx.i32;
+    const wantArgs =
+      kind === "replace" ? 2
+        : kind === "select" ? 2
+          : kind === "shuffle" ? 17
+            : kind === "bin" || kind === "shift" ? 1
+              : kind === "extract" ? 1
+                : 0;
+    if (expr.args.length !== wantArgs) {
+      this.error(
+        `SIMD method '${methodName}' on '${famName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+        expr.span,
+        "E0206",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    let lane: number | undefined = undefined;
+    let shuffleLanes: number[] | undefined = undefined;
+    if (kind === "bin") {
+      const at = this.checkExpr(expr.args[0]!, famType);
+      this.unify(at, famType, expr.args[0]!.span, `SIMD method '${methodName}' on '${famName}' argument`);
+    } else if (kind === "shift") {
+      // The count is an i32 operand: the instruction wraps it modulo the
+      // lane width exactly like the scalar shifts.
+      const ct = this.checkExpr(expr.args[0]!, this.ctx.i32);
+      this.unify(ct, this.ctx.i32, expr.args[0]!.span, `SIMD method '${methodName}' count`);
+    } else if (kind === "select") {
+      // bitselect: (a, b, mask) — receiver a, then b, then the mask. All
+      // three one family: the mask is the family's own compare-mask value,
+      // so the raw surface's cross-family blend cannot be spelled.
+      for (const argIndex of [0, 1]) {
+        const at = this.checkExpr(expr.args[argIndex]!, famType);
+        this.unify(at, famType, expr.args[argIndex]!.span, `SIMD method '${methodName}' on '${famName}' argument`);
+      }
+    } else if (kind === "shuffle") {
+      // The second operand comes first (the receiver is the first source),
+      // then the sixteen indices: compile-time literals 0..31 (0..15 read
+      // the receiver's bytes, 16..31 the argument's); the wasm instruction
+      // carries them as sixteen immediate bytes.
+      shuffleLanes = shuffleLanesOf(expr.args);
+      if (shuffleLanes === undefined) {
+        this.error(
+          `SIMD method '${methodName}' on '${famName}' needs a '${famName}' argument and then sixteen compile-time integer literals in 0..31`,
+          expr.span,
+          "E0206",
+        );
+      }
+      const bt = this.checkExpr(expr.args[0]!, famType);
+      this.unify(bt, famType, expr.args[0]!.span, `SIMD method '${methodName}' on '${famName}' argument`);
+      for (let ai = 1; ai < expr.args.length; ai++) {
+        const a = expr.args[ai]!;
+        const it = this.checkExpr(a, this.ctx.i32);
+        this.unify(it, this.ctx.i32, a.span, "SIMD shuffle lane index");
+      }
+    } else if (kind === "extract") {
+      // The lane comes first (it reads as the selector); the read answers
+      // the family's scalar — signed or zero-extended on i8x16/i16x8.
+      lane = laneIndexOf(expr.args[0]!, lanes);
+      if (lane === undefined) {
+        const bound = simdLaneCount(lanes) - 1;
+        this.error(
+          `SIMD method '${methodName}' on '${famName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+      }
+      const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
+    } else if (kind === "replace") {
+      lane = laneIndexOf(expr.args[0]!, lanes);
+      if (lane === undefined) {
+        const bound = simdLaneCount(lanes) - 1;
+        this.error(
+          `SIMD method '${methodName}' on '${famName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+      }
+      const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
+      const vt = this.checkExpr(expr.args[1]!, scalarCtx);
+      this.unify(vt, scalarCtx, expr.args[1]!.span, "SIMD lane value");
+    }
+    const call: BuiltinCallInfo = { kind: "simd", isMethod: true, simdOp: op, simdLanes: lanes };
+    if ((kind === "extract" || kind === "replace") && lane !== undefined) call.simdLane = lane;
+    if (shuffleLanes !== undefined) call.simdShuffleLanes = shuffleLanes;
+    this.builtinCalls.set(expr, call);
+    if (kind === "extract") return scalarCtx;
+    return famType;
   }
 
   checkMethodCallExpr(
@@ -1160,6 +1293,25 @@ return class extends Base {
         this.builtinCalls.set(expr, call);
         if (kind === "extract") return scalarCtx;
         return this.ctx.v128;
+      }
+    }
+
+    // The typed SIMD surface: the same intrinsic shapes over the six
+    // lane-typed primitives (F32x4, I32x4, ...). The receiver's TYPE carries
+    // the family, so the methods lose the raw surface's family prefix
+    // (`a.add(b)`, `a.lt(b)`, `a.lane(0)`) and every operand unifies against
+    // the receiver's own family — the cross-family call the raw surface
+    // silently reinterprets is here the ordinary type error, naming both
+    // families. The lowering records the same `simdOp`/`simdLanes` pair the
+    // raw spelling records: byte-identical instructions underneath. The
+    // dispatch lives in its own method: this walk is the checker's deepest
+    // recursion (the postfix chains), and the branch's locals must not widen
+    // every frame on the chain.
+    {
+      const lanes = simdFamilyOf(recvType);
+      const shape = lanes !== undefined ? SIMD_FAMILY_METHODS.get(lanes)?.get(methodName) : undefined;
+      if (lanes !== undefined && shape !== undefined) {
+        return this.checkSimdFamilyMethodCall(expr, methodName, recvType, lanes, shape);
       }
     }
 

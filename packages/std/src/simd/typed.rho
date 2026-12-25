@@ -1,0 +1,872 @@
+/// simd/typed — the lane-typed SIMD surface: the same operations std/simd's
+/// raw wrappers pin, carried by six family-typed primitive values (`F32x4`,
+/// `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`) instead of the raw `V128`.
+///
+/// THE TYPES. A family value is the same 16-byte wasm v128 local the raw
+/// `V128` carries, with the lane family in the TYPE — so the family rides
+/// every value through locals, parameters and returns, and the checker
+/// refuses a cross-family call with the ordinary type error naming both
+/// families instead of silently reinterpreting the lanes. Every function
+/// here mirrors the raw wrapper of the same name one for one: same name,
+/// same argument order, same per-lane law, same single wasm instruction —
+/// only the types differ (`typed.f32x4Add(a, b)` takes `F32x4` values where
+/// `simd.f32x4Add(a, b)` takes `V128`). The raw module keeps compiling
+/// beside this one; the `V128 <-> family` bridges move bits between the two
+/// surfaces with no instruction.
+///
+/// THE METHODS ARE THE SURFACE. These wrappers are the free-function
+/// spelling of what the values already carry as methods: `typed.f32x4Add(a,
+/// b)` is `a.add(b)`, the splats are the types' associated constructors
+/// (`F32x4.splat(x)`), and the operators (`a * b + c`, the integer
+/// families' `& | ^ << >>`) are builtin. A hot kernel writes the method and
+/// operator spellings directly; the wrappers exist so the two surfaces'
+/// function inventories stay parallel while both compile.
+///
+/// THE LAWS. Identical to the raw wrappers' — per-lane IEEE arithmetic and
+/// rounding on the float families, per-lane wrapping arithmetic and the
+/// lane-blind bit ops on the integer families, the saturating forms at the
+/// lane width, compare-mask methods (`a.lt(b)` answering the family's mask)
+/// and `a.select(b, mask)` as the one ternary. A family value is a pure
+/// value type: never on the heap, never behind a pointer, never across the
+/// JS boundary — exactly `V128`'s law, the refusal list included. Lane
+/// reads (`v.lane(i)`, `v.laneS(i)`/`v.laneU(i)` on the narrow families)
+/// and writes (`v.withLane(i, x)`) are methods on the values, taking the
+/// lane as a compile-time literal, and `i8x16.shuffle`'s sixteen indices
+/// are compile-time literals too — the wasm immediates' own law, wrapped
+/// only in this documentation. The conversions, the extended loads and the
+/// window loads/stores join this module with the typed-windows slice.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/simd/typed";
+///
+/// fn main() -> i32 {
+///   // The typed spelling: the family lives in the value, the methods
+///   // lose the raw surface's family prefix.
+///   let a = typed.F32x4.splat(2.0);
+///   let b = typed.F32x4.splat(3.0);
+///   let m = typed.f32x4Mul(a, b);
+///   println("${m.lane(0)} ${m.lane(1)} ${m.lane(2)} ${m.lane(3)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `6 6 6 6`.
+
+// ------------------------------------------------------------- f32x4 ---
+
+/// Broadcast one f32 into all four lanes of a fresh F32x4: the only way to
+#[cfg(simd)]
+pub fn f32x4Splat(x: f32) -> F32x4 {
+  F32x4.splat(x)
+}
+
+/// Per-lane IEEE f32 addition: four independent `+`.
+#[cfg(simd)]
+pub fn f32x4Add(a: F32x4, b: F32x4) -> F32x4 {
+  a.add(b)
+}
+
+/// Per-lane IEEE f32 subtraction.
+#[cfg(simd)]
+pub fn f32x4Sub(a: F32x4, b: F32x4) -> F32x4 {
+  a.sub(b)
+}
+
+/// Per-lane IEEE f32 multiplication.
+#[cfg(simd)]
+pub fn f32x4Mul(a: F32x4, b: F32x4) -> F32x4 {
+  a.mul(b)
+}
+
+/// Per-lane IEEE f32 division.
+#[cfg(simd)]
+pub fn f32x4Div(a: F32x4, b: F32x4) -> F32x4 {
+  a.div(b)
+}
+
+/// Per-lane minimum with the wasm zero/NaN law: NaN propagates from either
+#[cfg(simd)]
+pub fn f32x4Min(a: F32x4, b: F32x4) -> F32x4 {
+  a.min(b)
+}
+
+/// Per-lane maximum with the wasm zero/NaN law: `max(+0, -0)` is `+0`.
+#[cfg(simd)]
+pub fn f32x4Max(a: F32x4, b: F32x4) -> F32x4 {
+  a.max(b)
+}
+
+/// Per-lane sign-bit clear: `abs(-0.0)` is `+0.0` in every lane.
+#[cfg(simd)]
+pub fn f32x4Abs(a: F32x4) -> F32x4 {
+  a.abs()
+}
+
+/// Per-lane negation.
+#[cfg(simd)]
+pub fn f32x4Neg(a: F32x4) -> F32x4 {
+  a.neg()
+}
+
+/// Per-lane correctly rounded IEEE square root.
+#[cfg(simd)]
+pub fn f32x4Sqrt(a: F32x4) -> F32x4 {
+  a.sqrt()
+}
+
+/// Per-lane ceiling (the scalar `ceil` law, four lanes).
+#[cfg(simd)]
+pub fn f32x4Ceil(a: F32x4) -> F32x4 {
+  a.ceil()
+}
+
+/// Per-lane floor.
+#[cfg(simd)]
+pub fn f32x4Floor(a: F32x4) -> F32x4 {
+  a.floor()
+}
+
+/// Per-lane truncation toward zero.
+#[cfg(simd)]
+pub fn f32x4Trunc(a: F32x4) -> F32x4 {
+  a.trunc()
+}
+
+/// Per-lane nearest (ties to even — the scalar `nearest` law).
+#[cfg(simd)]
+pub fn f32x4Nearest(a: F32x4) -> F32x4 {
+  a.nearest()
+}
+
+/// Per-lane equality mask: all-ones where `a` equals `b`, all-zeros where it
+#[cfg(simd)]
+pub fn f32x4Eq(a: F32x4, b: F32x4) -> F32x4 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn f32x4Ne(a: F32x4, b: F32x4) -> F32x4 {
+  a.ne(b)
+}
+
+/// Per-lane less-than mask.
+#[cfg(simd)]
+pub fn f32x4Lt(a: F32x4, b: F32x4) -> F32x4 {
+  a.lt(b)
+}
+
+/// Per-lane less-or-equal mask.
+#[cfg(simd)]
+pub fn f32x4Le(a: F32x4, b: F32x4) -> F32x4 {
+  a.le(b)
+}
+
+/// Per-lane greater-than mask.
+#[cfg(simd)]
+pub fn f32x4Gt(a: F32x4, b: F32x4) -> F32x4 {
+  a.gt(b)
+}
+
+/// Per-lane greater-or-equal mask.
+#[cfg(simd)]
+pub fn f32x4Ge(a: F32x4, b: F32x4) -> F32x4 {
+  a.ge(b)
+}
+
+// ------------------------------------------------------------- i32x4 ---
+
+/// Broadcast one i32 into all four lanes of a fresh I32x4.
+#[cfg(simd)]
+pub fn i32x4Splat(x: i32) -> I32x4 {
+  I32x4.splat(x)
+}
+
+/// Per-lane wrapping i32 addition — the scalar i32 `+` law, four lanes at once.
+#[cfg(simd)]
+pub fn i32x4Add(a: I32x4, b: I32x4) -> I32x4 {
+  a.add(b)
+}
+
+/// Per-lane wrapping i32 subtraction.
+#[cfg(simd)]
+pub fn i32x4Sub(a: I32x4, b: I32x4) -> I32x4 {
+  a.sub(b)
+}
+
+/// Per-lane wrapping i32 multiplication.
+#[cfg(simd)]
+pub fn i32x4Mul(a: I32x4, b: I32x4) -> I32x4 {
+  a.mul(b)
+}
+
+/// Lane-wise bitwise AND (the lane-blind 128-bit bitwise and).
+#[cfg(simd)]
+pub fn i32x4And(a: I32x4, b: I32x4) -> I32x4 {
+  a.and(b)
+}
+
+/// Lane-wise bitwise OR.
+#[cfg(simd)]
+pub fn i32x4Or(a: I32x4, b: I32x4) -> I32x4 {
+  a.or(b)
+}
+
+/// Lane-wise bitwise XOR.
+#[cfg(simd)]
+pub fn i32x4Xor(a: I32x4, b: I32x4) -> I32x4 {
+  a.xor(b)
+}
+
+/// Per-lane left shift; the count rides an i32 operand and wraps modulo 32
+#[cfg(simd)]
+pub fn i32x4Shl(a: I32x4, count: i32) -> I32x4 {
+  a.shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes; the count wraps modulo 32).
+#[cfg(simd)]
+pub fn i32x4ShrS(a: I32x4, count: i32) -> I32x4 {
+  a.shrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes; the count wraps modulo 32).
+#[cfg(simd)]
+pub fn i32x4ShrU(a: I32x4, count: i32) -> I32x4 {
+  a.shrU(count)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i32x4MinS(a: I32x4, b: I32x4) -> I32x4 {
+  a.minS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i32x4MinU(a: I32x4, b: I32x4) -> I32x4 {
+  a.minU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i32x4MaxS(a: I32x4, b: I32x4) -> I32x4 {
+  a.maxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i32x4MaxU(a: I32x4, b: I32x4) -> I32x4 {
+  a.maxU(b)
+}
+
+/// Per-lane equality mask over the i32 lanes.
+#[cfg(simd)]
+pub fn i32x4Eq(a: I32x4, b: I32x4) -> I32x4 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i32x4Ne(a: I32x4, b: I32x4) -> I32x4 {
+  a.ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i32x4LtS(a: I32x4, b: I32x4) -> I32x4 {
+  a.ltS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i32x4LtU(a: I32x4, b: I32x4) -> I32x4 {
+  a.ltU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i32x4GtS(a: I32x4, b: I32x4) -> I32x4 {
+  a.gtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i32x4GtU(a: I32x4, b: I32x4) -> I32x4 {
+  a.gtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4LeS(a: I32x4, b: I32x4) -> I32x4 {
+  a.leS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4LeU(a: I32x4, b: I32x4) -> I32x4 {
+  a.leU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4GeS(a: I32x4, b: I32x4) -> I32x4 {
+  a.geS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i32x4GeU(a: I32x4, b: I32x4) -> I32x4 {
+  a.geU(b)
+}
+
+// ------------------------------------------------------------- f64x2 ---
+
+/// Broadcast one f64 into both lanes of a fresh F64x2.
+#[cfg(simd)]
+pub fn f64x2Splat(x: f64) -> F64x2 {
+  F64x2.splat(x)
+}
+
+/// Per-lane IEEE f64 addition: two independent `+`.
+#[cfg(simd)]
+pub fn f64x2Add(a: F64x2, b: F64x2) -> F64x2 {
+  a.add(b)
+}
+
+/// Per-lane IEEE f64 subtraction.
+#[cfg(simd)]
+pub fn f64x2Sub(a: F64x2, b: F64x2) -> F64x2 {
+  a.sub(b)
+}
+
+/// Per-lane IEEE f64 multiplication.
+#[cfg(simd)]
+pub fn f64x2Mul(a: F64x2, b: F64x2) -> F64x2 {
+  a.mul(b)
+}
+
+/// Per-lane IEEE f64 division.
+#[cfg(simd)]
+pub fn f64x2Div(a: F64x2, b: F64x2) -> F64x2 {
+  a.div(b)
+}
+
+/// Per-lane minimum with the wasm zero/NaN law (the scalar `min` law, per
+#[cfg(simd)]
+pub fn f64x2Min(a: F64x2, b: F64x2) -> F64x2 {
+  a.min(b)
+}
+
+/// Per-lane maximum with the wasm zero/NaN law.
+#[cfg(simd)]
+pub fn f64x2Max(a: F64x2, b: F64x2) -> F64x2 {
+  a.max(b)
+}
+
+/// Per-lane sign-bit clear.
+#[cfg(simd)]
+pub fn f64x2Abs(a: F64x2) -> F64x2 {
+  a.abs()
+}
+
+/// Per-lane negation.
+#[cfg(simd)]
+pub fn f64x2Neg(a: F64x2) -> F64x2 {
+  a.neg()
+}
+
+/// Per-lane correctly rounded IEEE square root.
+#[cfg(simd)]
+pub fn f64x2Sqrt(a: F64x2) -> F64x2 {
+  a.sqrt()
+}
+
+/// Per-lane ceiling.
+#[cfg(simd)]
+pub fn f64x2Ceil(a: F64x2) -> F64x2 {
+  a.ceil()
+}
+
+/// Per-lane floor.
+#[cfg(simd)]
+pub fn f64x2Floor(a: F64x2) -> F64x2 {
+  a.floor()
+}
+
+/// Per-lane truncation toward zero.
+#[cfg(simd)]
+pub fn f64x2Trunc(a: F64x2) -> F64x2 {
+  a.trunc()
+}
+
+/// Per-lane nearest (ties to even).
+#[cfg(simd)]
+pub fn f64x2Nearest(a: F64x2) -> F64x2 {
+  a.nearest()
+}
+
+/// Per-lane equality mask over the f64 lanes.
+#[cfg(simd)]
+pub fn f64x2Eq(a: F64x2, b: F64x2) -> F64x2 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn f64x2Ne(a: F64x2, b: F64x2) -> F64x2 {
+  a.ne(b)
+}
+
+/// Per-lane less-than mask.
+#[cfg(simd)]
+pub fn f64x2Lt(a: F64x2, b: F64x2) -> F64x2 {
+  a.lt(b)
+}
+
+/// Per-lane less-or-equal mask.
+#[cfg(simd)]
+pub fn f64x2Le(a: F64x2, b: F64x2) -> F64x2 {
+  a.le(b)
+}
+
+/// Per-lane greater-than mask.
+#[cfg(simd)]
+pub fn f64x2Gt(a: F64x2, b: F64x2) -> F64x2 {
+  a.gt(b)
+}
+
+/// Per-lane greater-or-equal mask.
+#[cfg(simd)]
+pub fn f64x2Ge(a: F64x2, b: F64x2) -> F64x2 {
+  a.ge(b)
+}
+
+// ------------------------------------------------------------- i64x2 ---
+
+/// Broadcast one i64 into both lanes of a fresh I64x2.
+#[cfg(simd)]
+pub fn i64x2Splat(x: i64) -> I64x2 {
+  I64x2.splat(x)
+}
+
+/// Per-lane wrapping i64 addition — the scalar i64 `+` law, two lanes.
+#[cfg(simd)]
+pub fn i64x2Add(a: I64x2, b: I64x2) -> I64x2 {
+  a.add(b)
+}
+
+/// Per-lane wrapping i64 subtraction.
+#[cfg(simd)]
+pub fn i64x2Sub(a: I64x2, b: I64x2) -> I64x2 {
+  a.sub(b)
+}
+
+/// Per-lane wrapping i64 multiplication.
+#[cfg(simd)]
+pub fn i64x2Mul(a: I64x2, b: I64x2) -> I64x2 {
+  a.mul(b)
+}
+
+/// Lane-wise bitwise AND.
+#[cfg(simd)]
+pub fn i64x2And(a: I64x2, b: I64x2) -> I64x2 {
+  a.and(b)
+}
+
+/// Lane-wise bitwise OR.
+#[cfg(simd)]
+pub fn i64x2Or(a: I64x2, b: I64x2) -> I64x2 {
+  a.or(b)
+}
+
+/// Lane-wise bitwise XOR.
+#[cfg(simd)]
+pub fn i64x2Xor(a: I64x2, b: I64x2) -> I64x2 {
+  a.xor(b)
+}
+
+/// Per-lane left shift; the count wraps modulo 64.
+#[cfg(simd)]
+pub fn i64x2Shl(a: I64x2, count: i32) -> I64x2 {
+  a.shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i64x2ShrS(a: I64x2, count: i32) -> I64x2 {
+  a.shrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i64x2ShrU(a: I64x2, count: i32) -> I64x2 {
+  a.shrU(count)
+}
+
+/// Per-lane equality mask over the i64 lanes.
+#[cfg(simd)]
+pub fn i64x2Eq(a: I64x2, b: I64x2) -> I64x2 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i64x2Ne(a: I64x2, b: I64x2) -> I64x2 {
+  a.ne(b)
+}
+
+/// Per-lane signed less-than mask (the i64x2 compares are signed-only — the
+#[cfg(simd)]
+pub fn i64x2LtS(a: I64x2, b: I64x2) -> I64x2 {
+  a.ltS(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i64x2GtS(a: I64x2, b: I64x2) -> I64x2 {
+  a.gtS(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i64x2LeS(a: I64x2, b: I64x2) -> I64x2 {
+  a.leS(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i64x2GeS(a: I64x2, b: I64x2) -> I64x2 {
+  a.geS(b)
+}
+
+// ------------------------------------------------------------- i16x8 ---
+
+/// Broadcast the low 16 bits of one i32 into all eight i16 lanes (the wasm
+#[cfg(simd)]
+pub fn i16x8Splat(x: i32) -> I16x8 {
+  I16x8.splat(x)
+}
+
+/// Per-lane wrapping i16 addition — the scalar 16-bit wrap law, eight lanes.
+#[cfg(simd)]
+pub fn i16x8Add(a: I16x8, b: I16x8) -> I16x8 {
+  a.add(b)
+}
+
+/// Per-lane wrapping i16 subtraction.
+#[cfg(simd)]
+pub fn i16x8Sub(a: I16x8, b: I16x8) -> I16x8 {
+  a.sub(b)
+}
+
+/// Per-lane wrapping i16 multiplication (the low 16 bits of the product).
+#[cfg(simd)]
+pub fn i16x8Mul(a: I16x8, b: I16x8) -> I16x8 {
+  a.mul(b)
+}
+
+/// Per-lane saturating i16 addition (signed lanes clamp at the i16 range).
+#[cfg(simd)]
+pub fn i16x8AddSatS(a: I16x8, b: I16x8) -> I16x8 {
+  a.addSatS(b)
+}
+
+/// Per-lane saturating addition (unsigned lanes clamp at the u16 range).
+#[cfg(simd)]
+pub fn i16x8AddSatU(a: I16x8, b: I16x8) -> I16x8 {
+  a.addSatU(b)
+}
+
+/// Per-lane saturating i16 subtraction (signed lanes clamp).
+#[cfg(simd)]
+pub fn i16x8SubSatS(a: I16x8, b: I16x8) -> I16x8 {
+  a.subSatS(b)
+}
+
+/// Per-lane saturating subtraction (unsigned lanes clamp).
+#[cfg(simd)]
+pub fn i16x8SubSatU(a: I16x8, b: I16x8) -> I16x8 {
+  a.subSatU(b)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i16x8MinS(a: I16x8, b: I16x8) -> I16x8 {
+  a.minS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i16x8MinU(a: I16x8, b: I16x8) -> I16x8 {
+  a.minU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i16x8MaxS(a: I16x8, b: I16x8) -> I16x8 {
+  a.maxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i16x8MaxU(a: I16x8, b: I16x8) -> I16x8 {
+  a.maxU(b)
+}
+
+/// The Q15 fixed-point multiply: `(a * b + 0x4000) >> 15` with the i16
+#[cfg(simd)]
+pub fn i16x8Q15MulrSatS(a: I16x8, b: I16x8) -> I16x8 {
+  a.q15MulrSatS(b)
+}
+
+/// Per-lane rounded unsigned average: `(a + b + 1) / 2`.
+#[cfg(simd)]
+pub fn i16x8AvgrU(a: I16x8, b: I16x8) -> I16x8 {
+  a.avgrU(b)
+}
+
+/// Per-lane left shift; the count wraps modulo 16.
+#[cfg(simd)]
+pub fn i16x8Shl(a: I16x8, count: i32) -> I16x8 {
+  a.shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i16x8ShrS(a: I16x8, count: i32) -> I16x8 {
+  a.shrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i16x8ShrU(a: I16x8, count: i32) -> I16x8 {
+  a.shrU(count)
+}
+
+/// Per-lane equality mask over the i16 lanes.
+#[cfg(simd)]
+pub fn i16x8Eq(a: I16x8, b: I16x8) -> I16x8 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i16x8Ne(a: I16x8, b: I16x8) -> I16x8 {
+  a.ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i16x8LtS(a: I16x8, b: I16x8) -> I16x8 {
+  a.ltS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i16x8LtU(a: I16x8, b: I16x8) -> I16x8 {
+  a.ltU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i16x8GtS(a: I16x8, b: I16x8) -> I16x8 {
+  a.gtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i16x8GtU(a: I16x8, b: I16x8) -> I16x8 {
+  a.gtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8LeS(a: I16x8, b: I16x8) -> I16x8 {
+  a.leS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8LeU(a: I16x8, b: I16x8) -> I16x8 {
+  a.leU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8GeS(a: I16x8, b: I16x8) -> I16x8 {
+  a.geS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i16x8GeU(a: I16x8, b: I16x8) -> I16x8 {
+  a.geU(b)
+}
+
+// ------------------------------------------------------------- i8x16 ---
+
+/// Broadcast the low 8 bits of one i32 into all sixteen i8 lanes (the wasm
+#[cfg(simd)]
+pub fn i8x16Splat(x: i32) -> I8x16 {
+  I8x16.splat(x)
+}
+
+/// Per-lane wrapping i8 addition — the scalar 8-bit wrap law, sixteen lanes.
+#[cfg(simd)]
+pub fn i8x16Add(a: I8x16, b: I8x16) -> I8x16 {
+  a.add(b)
+}
+
+/// Per-lane wrapping i8 subtraction.
+#[cfg(simd)]
+pub fn i8x16Sub(a: I8x16, b: I8x16) -> I8x16 {
+  a.sub(b)
+}
+
+/// Per-lane saturating i8 addition (signed lanes clamp at the i8 range).
+#[cfg(simd)]
+pub fn i8x16AddSatS(a: I8x16, b: I8x16) -> I8x16 {
+  a.addSatS(b)
+}
+
+/// Per-lane saturating addition (unsigned lanes clamp at the u8 range).
+#[cfg(simd)]
+pub fn i8x16AddSatU(a: I8x16, b: I8x16) -> I8x16 {
+  a.addSatU(b)
+}
+
+/// Per-lane saturating i8 subtraction (signed lanes clamp).
+#[cfg(simd)]
+pub fn i8x16SubSatS(a: I8x16, b: I8x16) -> I8x16 {
+  a.subSatS(b)
+}
+
+/// Per-lane saturating subtraction (unsigned lanes clamp).
+#[cfg(simd)]
+pub fn i8x16SubSatU(a: I8x16, b: I8x16) -> I8x16 {
+  a.subSatU(b)
+}
+
+/// Per-lane signed minimum.
+#[cfg(simd)]
+pub fn i8x16MinS(a: I8x16, b: I8x16) -> I8x16 {
+  a.minS(b)
+}
+
+/// Per-lane unsigned minimum.
+#[cfg(simd)]
+pub fn i8x16MinU(a: I8x16, b: I8x16) -> I8x16 {
+  a.minU(b)
+}
+
+/// Per-lane signed maximum.
+#[cfg(simd)]
+pub fn i8x16MaxS(a: I8x16, b: I8x16) -> I8x16 {
+  a.maxS(b)
+}
+
+/// Per-lane unsigned maximum.
+#[cfg(simd)]
+pub fn i8x16MaxU(a: I8x16, b: I8x16) -> I8x16 {
+  a.maxU(b)
+}
+
+/// Per-lane rounded unsigned average: `(a + b + 1) / 2`.
+#[cfg(simd)]
+pub fn i8x16AvgrU(a: I8x16, b: I8x16) -> I8x16 {
+  a.avgrU(b)
+}
+
+/// Per-lane population count of each byte.
+#[cfg(simd)]
+pub fn i8x16Popcnt(a: I8x16) -> I8x16 {
+  a.popcnt()
+}
+
+/// Per-lane left shift; the count wraps modulo 8.
+#[cfg(simd)]
+pub fn i8x16Shl(a: I8x16, count: i32) -> I8x16 {
+  a.shl(count)
+}
+
+/// Per-lane arithmetic right shift (signed lanes).
+#[cfg(simd)]
+pub fn i8x16ShrS(a: I8x16, count: i32) -> I8x16 {
+  a.shrS(count)
+}
+
+/// Per-lane logical right shift (unsigned lanes).
+#[cfg(simd)]
+pub fn i8x16ShrU(a: I8x16, count: i32) -> I8x16 {
+  a.shrU(count)
+}
+
+/// The byte lookup: result lane `i` is `b[a[i]]` where the second operand is
+#[cfg(simd)]
+pub fn i8x16Swizzle(a: I8x16, table: I8x16) -> I8x16 {
+  a.swizzle(table)
+}
+
+/// Per-lane equality mask over the i8 lanes.
+#[cfg(simd)]
+pub fn i8x16Eq(a: I8x16, b: I8x16) -> I8x16 {
+  a.eq(b)
+}
+
+/// Per-lane inequality mask.
+#[cfg(simd)]
+pub fn i8x16Ne(a: I8x16, b: I8x16) -> I8x16 {
+  a.ne(b)
+}
+
+/// Per-lane signed less-than mask.
+#[cfg(simd)]
+pub fn i8x16LtS(a: I8x16, b: I8x16) -> I8x16 {
+  a.ltS(b)
+}
+
+/// Per-lane unsigned less-than mask.
+#[cfg(simd)]
+pub fn i8x16LtU(a: I8x16, b: I8x16) -> I8x16 {
+  a.ltU(b)
+}
+
+/// Per-lane signed greater-than mask.
+#[cfg(simd)]
+pub fn i8x16GtS(a: I8x16, b: I8x16) -> I8x16 {
+  a.gtS(b)
+}
+
+/// Per-lane unsigned greater-than mask.
+#[cfg(simd)]
+pub fn i8x16GtU(a: I8x16, b: I8x16) -> I8x16 {
+  a.gtU(b)
+}
+
+/// Per-lane signed less-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16LeS(a: I8x16, b: I8x16) -> I8x16 {
+  a.leS(b)
+}
+
+/// Per-lane unsigned less-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16LeU(a: I8x16, b: I8x16) -> I8x16 {
+  a.leU(b)
+}
+
+/// Per-lane signed greater-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16GeS(a: I8x16, b: I8x16) -> I8x16 {
+  a.geS(b)
+}
+
+/// Per-lane unsigned greater-or-equal mask.
+#[cfg(simd)]
+pub fn i8x16GeU(a: I8x16, b: I8x16) -> I8x16 {
+  a.geU(b)
+}
+

@@ -1,0 +1,101 @@
+// std/simd/typed test driver: the lane-typed surface's wrappers at their
+// documented boundaries — the associated splat constructors, the f32x4
+// arithmetic family checked per lane against scalar twins built by hand
+// (the NaN law of min included), the i32x4 arithmetic and the lane-blind
+// bit ops, the compare-mask methods and the per-family select ternary, and
+// the lane reads/writes at the family's own indices. One line per family:
+// columns report 1 = matched the documented answer exactly, 0 = did not.
+// The typed mirror's laws are the raw wrappers' laws (same name, same
+// argument order, same instruction), so this driver walks the same answers
+// the raw simd_api.rho walks, spelled over F32x4/I32x4 values.
+import "std/simd/typed";
+
+fn f32Eq(a: f32, b: f32) -> bool {
+  // Exact bit compare via the values this driver uses: every expected value
+  // is a small exact float, so == is the honest comparison (no NaN here).
+  a == b
+}
+
+fn col(ok: bool) -> i32 {
+  if ok {
+    1
+  } else {
+    0
+  }
+}
+
+fn main() -> i32 {
+  // -- splat: the associated constructors ---------------------------------
+  let one = typed.f32x4Splat(1.0);
+  let splatOk = f32Eq(one.lane(0), 1.0) && f32Eq(one.lane(3), 1.0);
+  let ione = typed.i32x4Splat(-7);
+  let splatOk = splatOk && ione.lane(0) == -7 && ione.lane(3) == -7;
+  let hone = typed.i16x8Splat(1000);
+  let splatOk = splatOk && hone.laneS(0) == 1000 && hone.laneU(7) == 1000;
+
+  // -- f32x4 arithmetic: (1, 2, 3, 4) op (10, 20, 30, 40) -----------------
+  let v = one.withLane(1, 2.0).withLane(2, 3.0).withLane(3, 4.0);
+  let w = typed.f32x4Splat(10.0).withLane(1, 20.0).withLane(2, 30.0).withLane(3, 40.0);
+  let sum = typed.f32x4Add(v, w);
+  let dif = typed.f32x4Sub(w, v);
+  let quo = typed.f32x4Div(w, typed.f32x4Splat(10.0));
+  let f32Arith = f32Eq(sum.lane(0), 11.0) && f32Eq(sum.lane(3), 44.0) &&
+    f32Eq(dif.lane(1), 18.0) &&
+    f32Eq(quo.lane(2), 3.0);
+
+  // min/max with the NaN propagation law (NaN wins over any operand, per
+  // lane; the zeros' ORDER is the raw surface's bit-exact pin).
+  let zeros = typed.f32x4Splat(0.0);
+  let negZero = typed.f32x4Neg(zeros);
+  let mn = typed.f32x4Min(zeros, negZero);
+  let nan = typed.f32x4Div(zeros, zeros);
+  let nanMin = typed.f32x4Min(nan, one);
+  let f32MinMax = f32Eq(mn.lane(0), 0.0) && nanMin.lane(0) != nanMin.lane(0);
+
+  // abs/neg/sqrt per lane: sqrt of a negative lane is NaN (pinned as NaN).
+  let mixed = typed.f32x4Splat(-4.0).withLane(1, -0.0).withLane(2, 9.0);
+  let absv = typed.f32x4Abs(mixed);
+  let sqrtv = typed.f32x4Sqrt(mixed);
+  let sqrtNan = sqrtv.lane(0);
+  let f32Unary = f32Eq(absv.lane(0), 4.0) && f32Eq(absv.lane(1), 0.0) &&
+    f32Eq(sqrtv.lane(2), 3.0) &&
+    sqrtNan != sqrtNan;
+
+  // -- i32x4 arithmetic + the lane-blind bit ops ---------------------------
+  let x = typed.i32x4Splat(7).withLane(1, 100).withLane(2, -3);
+  let y = typed.i32x4Splat(3);
+  let ia = typed.i32x4Add(x, y);
+  let is = typed.i32x4Sub(y, x);
+  let im = typed.i32x4Mul(x, y);
+  let andv = typed.i32x4And(x, y);
+  let orv = typed.i32x4Or(x, y);
+  let xorv = typed.i32x4Xor(x, y);
+  let shl = typed.i32x4Shl(x, 2);
+  let i32Arith = ia.lane(0) == 10 && ia.lane(1) == 103 &&
+    is.lane(2) == 6 &&
+    im.lane(0) == 21 &&
+    im.lane(2) == -9 &&
+    andv.lane(0) == 3 &&
+    orv.lane(0) == 7 &&
+    xorv.lane(0) == 4 &&
+    shl.lane(1) == 400;
+
+  // -- compare masks and the per-family select ternary ---------------------
+  // (1, 100, -3, 3) < 10 lane-wise: true, false, true, true — the mask
+  // blends the operands through select.
+  let mask = typed.i32x4LtS(x, y);
+  let picked = x.select(y, mask);
+  let maskOk = picked.lane(0) == 3 && picked.lane(1) == 3 && picked.lane(2) == -3 && picked.lane(3) == 3;
+  let eqv = typed.i32x4Eq(x, typed.i32x4Splat(7));
+  let maskOk = maskOk && eqv.lane(0) == -1 && eqv.lane(1) == 0;
+
+  // -- lane reads and writes at the family's own indices -------------------
+  let f64v = typed.f64x2Splat(2.5).withLane(1, 4.5);
+  let lanesOk = f64v.lane(0) == 2.5 && f64v.lane(1) == 4.5 &&
+    hone.withLane(3, -2).laneS(3) == -2 &&
+    typed.i8x16Splat(200).laneU(15) == 200;
+
+  println("splat=${col(splatOk)} f32arith=${col(f32Arith)} f32minmax=${col(f32MinMax)} f32unary=${col(f32Unary)}");
+  println("i32arith=${col(i32Arith)} mask=${col(maskOk)} lanes=${col(lanesOk)}");
+  0
+}
