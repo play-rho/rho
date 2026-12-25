@@ -1,0 +1,190 @@
+<!--
+  the modules page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards and hands
+  it to the page route. The manifest and dependency cards show the
+  spellings the scaffolds and the compiler accept; the project card's
+  data-expect is its real stdout.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="modules.eyebrow">Modules &amp; packages</p>
+        <h1 data-i18n-html="modules.head">Modules, <em>rho.toml</em> and packages</h1>
+        <p class="lede" data-i18n-html="modules.lede">
+          A program grows from one file to a project: files import files, a manifest
+          names the package and its dependencies, and npm carries the packages. This
+          page is the map — the guide's modules and projects sections run the language
+          side.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../publishing/" data-i18n="nav.publishing">Publishing</a>
+          <a class="btn" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../cli/" data-i18n="nav.cli">CLI</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:modules -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="units">
+        <div>
+          <h2 data-i18n="modules.units.title">Modules and imports</h2>
+          <p data-i18n-html="modules.units.body">
+            A file is a module; its stem is its name. <code>import "geometry";</code>
+            pulls the sibling <code>geometry.rho</code> in, and every imported item is
+            used through the module — <code>geometry.triangle(6, 4)</code>. Nothing
+            re-exports: each file imports what it uses, and a cycle would be a compile
+            error naming the chain. A directory with a <code>mod.rho</code> inside is a
+            module too, and an import can name a dependency's module
+            (<code>import "std/json";</code>, <code>import "graphics/color";</code>).
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-project data-expect="6 x 7 = 42
+6 + 7 = 13
+" data-name="modules.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">modules.rho</span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <div class="project-panes">
+              <pre class="code" data-file="main.rho"><code><!-- @rho
+// The sibling module's stem is its name; everything imported
+// is used through it — math.mul. A dot-call the module's own
+// surface cannot answer resolves over the imported units too.
+import "math";
+
+fn main() {
+  println("6 x 7 = ${math.mul(6, 7)}");
+  println("6 + 7 = ${math.add(6, 7)}");
+}
+--></code></pre>
+              <pre class="code" data-file="math.rho"><code><!-- @rho
+// A library module: no main here — only the root file owns one.
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn mul(a: i32, b: i32) -> i32 {
+  a * b
+}
+--></code></pre>
+            </div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="manifest">
+        <div>
+          <h2 data-i18n="modules.manifest.title">The manifest: rho.toml</h2>
+          <p data-i18n-html="modules.manifest.body">
+            <code>rho.toml</code> at the project root is the authored authority: the
+            package's name and version, the entry (the default is
+            <code>src/main.rho</code>; a library names its entry explicitly and has no
+            main), the dependencies, and the optional <code>[build]</code> keys —
+            memory, debugging, leak policy — with named
+            <code>[profiles.&lt;name&gt;]</code> tables a command selects. Every key is
+            optional; the scaffold writes the common ones as commented-out lines to
+            edit.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="a program manifest and a library manifest">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho.toml</span>
+            </figcaption>
+            <pre class="code"><code># A program: the entry defaults to src/main.rho.
+[package]
+name = "hello"
+version = "0.1.0"
+
+# A library: the entry is spelled, and there is no main.
+[package]
+name = "sample"
+version = "0.1.0"
+entry = "src/sample.rho"</code></pre>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="deps">
+        <div>
+          <h2 data-i18n="modules.deps.title">Dependencies</h2>
+          <p data-i18n-html="modules.deps.body">
+            A dependency maps a name to a source. A path inside the project
+            (<code>geom = "vendor/geom"</code>) vendors a package's directory — paths
+            stay inside the project. The <code>{ npm = "…" }</code> spelling names an
+            installed npm package: <code>npm install</code> fetches it, the compiler
+            never does. The standard library is no exception — importing
+            <code>std/…</code> requires declaring <code>@play-rho/std</code> and
+            installing it, and an undeclared import is refused with the exact lines to
+            add. Extension libraries (<code>@rho-libs/csv</code>,
+            <code>@rho-libs/graphics</code>, …) resolve the same way: the npm scope is
+            the package identity, the unscoped name is the import path.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="the manifest's [dependencies] table, the three spellings">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho.toml — [dependencies]</span>
+            </figcaption>
+            <pre class="code"><code>[dependencies]
+# The standard library: declare it, install it, import std/…
+std = { package = "@play-rho/std", version = "^0.1.0" }
+
+# An extension library: npm scope is the identity, the
+# unscoped name is the import path (import "graphics/color";)
+"@rho-libs/graphics" = { npm = "^0.1.0" }
+
+# A vendored path, inside the project (import "geom/shape";)
+geom = "vendor/geom"</code></pre>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="projection">
+        <div>
+          <h2 data-i18n="modules.projection.title">The npm projection</h2>
+          <p data-i18n-html="modules.projection.body">
+            A package that ships rho sources — <code>@play-rho/std</code>, every
+            <code>@rho-libs/*</code> — publishes a <code>package.json</code> projected
+            from its <code>rho.toml</code>: identity, version, dependencies and the file
+            list all derive from the manifest, never drift from it. <code>rho
+            sync</code> regenerates the projection; <code>rho sync --check</code> fails
+            when a tracked copy no longer carries the manifest's answers; <code>rho
+            pack</code> stages the npm publication from the manifest alone. A compiled
+            library is the other shape — its published <code>package.json</code> is
+            generated into <code>dist/</code> by <code>rho build --lib</code>, and the
+            <a href="../publishing/">publishing</a> page walks it.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> cd packages/std
+<span class="prompt">$</span> rho sync --check
+<span class="out">packages/std/package.json is in sync with rho.toml's publication projection</span></pre>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="modules.next.title">Where next</h2>
+          <p data-i18n-html="modules.next.body">
+            The <a href="../publishing/">publishing</a> page continues with the artifact
+            set and the hosts; the <a href="../guide/">guide</a>'s modules section runs
+            multi-file programs; the <a href="../cli/">CLI reference</a> spells every
+            command the manifest drives.
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

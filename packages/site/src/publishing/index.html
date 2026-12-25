@@ -1,0 +1,170 @@
+<!--
+  the publishing page: the <main> content only — the page chrome
+  (doctype, head, topbar, footer) is rendered by the React app in app/;
+  the build (prepare.mjs) reads this fragment, decorates its code cards
+  and hands it to the page route. The transcripts show what the commands
+  really print (the artifact set's lines are a real rho build --lib
+  run's).
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="publishing.eyebrow">Publishing &amp; hosts</p>
+        <h1 data-i18n-html="publishing.head">Publish it, <em>then run it everywhere</em></h1>
+        <p class="lede" data-i18n-html="publishing.lede">
+          One source, several artifact paths: the npm library a TypeScript consumer
+          imports, the WASI command a WASI engine runs, the component face other hosts
+          bind. This page walks the library set end to end and names the commands for
+          each host.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../start/" data-i18n="nav.start">Get started</a>
+          <a class="btn" href="../interop/" data-i18n="nav.interop">Interop</a>
+          <a class="btn" href="../cli/" data-i18n="nav.cli">CLI</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:publishing -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="artifacts">
+        <div>
+          <h2 data-i18n="publishing.artifacts.title">The artifact set</h2>
+          <p data-i18n-html="publishing.artifacts.body">
+            <code>rho build --lib</code> roots the wasm's exports on the entry module's
+            <code>pub fn</code>s alone — everything without <code>pub</code> stays
+            private, and unused private code is tree-shaken out of the build. The set
+            lands in <code>dist/</code>: the static <code>&lt;name&gt;.wasm</code>, the
+            ES-module glue <code>&lt;name&gt;.js</code> (the import initializes the
+            module once and answers one validated method per export, the module object
+            as the default export, a direct named export beside it), the declarations
+            <code>&lt;name&gt;.d.ts</code>, <code>&lt;name&gt;.abi.json</code> — the
+            memory and boundary signatures a host reads without parsing the wasm — and
+            the publish manifest <code>package.json</code>. Publish the set whole; the
+            registry never sees the sources.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build --lib --out dist
+<span class="out">wrote dist/sample.wasm (6187 bytes)</span>
+<span class="out">wrote dist/sample.js (standalone glue, 2 exports)</span>
+<span class="out">wrote dist/sample.d.ts (glue declarations)</span>
+<span class="out">wrote dist/sample.abi.json (ABI identity and boundary signatures)</span>
+<span class="out">wrote dist/package.json (the publishable package document)</span></pre>
+      </section>
+
+      <section class="guide-stop" id="shapes">
+        <div>
+          <h2 data-i18n="publishing.shapes.title">Standalone or shared</h2>
+          <p data-i18n-html="publishing.shapes.body">
+            The default shape is <strong>standalone</strong>: one wasm carries its own
+            runtime copy, the glue reads the sibling wasm, the consumer loads with no
+            options — the right default for a library shipped on its own. When several
+            rho libraries ship into one app, <code>rho build --lib --shared</code>
+            makes each import the runtime instead of embedding it: the glue acquires a
+            core through the <code>@play-rho/runtime</code> package, or takes
+            <code>options.core</code> from a host that owns the runtime, so one runtime
+            instance serves every library. <code>--both</code> writes the two loaders
+            beside one wasm.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="publish">
+        <div>
+          <h2 data-i18n="publishing.publish.title">Version, pack, publish</h2>
+          <p data-i18n-html="publishing.publish.body">
+            The version is the manifest's: <code>[package] version</code> in
+            <code>rho.toml</code> is the npm version the artifact set publishes. Move
+            it by semver — patch for a fix with the same surface, minor for a new
+            export, major for a boundary-breaking change — and bump before every
+            publish; npm refuses a version that is already published.
+            <code>npm run pack</code> (the scaffold's script: <code>rho build
+            --lib</code>, then <code>npm pack</code> over <code>dist/</code>) writes
+            the tarball; <code>npm publish dist/&lt;name&gt;-&lt;version&gt;.tgz</code>
+            ships it.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> npm run pack
+<span class="out">sample-0.1.0.tgz</span>
+<span class="prompt">$</span> npm publish dist/sample-0.1.0.tgz
+<span class="out">+ sample@0.1.0</span></pre>
+      </section>
+
+      <section class="guide-stop" id="sources">
+        <div>
+          <h2 data-i18n="publishing.sources.title">Source packages: rho pack</h2>
+          <p data-i18n-html="publishing.sources.body">
+            Packages that ship rho sources — <code>@play-rho/std</code>, the
+            <code>@rho-libs/*</code> extension libraries — publish differently:
+            <code>rho pack</code> stages the npm publication from
+            <code>rho.toml</code> alone into <code>target/pack/</code> (identity,
+            dependencies keyed by their npm names, the source tree, README and
+            LICENSE), and <code>npm pack</code> inside the staging directory writes
+            the tarball. A consumer declares the dependency in its
+            <code>rho.toml</code>, installs it with npm, and imports under the
+            unscoped name; the <a href="../modules/">modules</a> page shows the
+            manifest spellings.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho pack
+<span class="out">wrote target/pack/package.json (the authored JS surface merged with the projection of rho.toml)</span>
+<span class="out">wrote target/pack/rho.toml</span>
+<span class="out">wrote target/pack/README.md</span>
+<span class="out">wrote target/pack/LICENSE</span>
+<span class="out">staged target/pack (5 top-level entries) — 'npm pack' inside it builds the tarball</span>
+<span class="prompt">$</span> cd target/pack &amp;&amp; npm pack</pre>
+      </section>
+
+      <section class="guide-stop" id="hosts">
+        <div>
+          <h2 data-i18n="publishing.hosts.title">The hosts</h2>
+          <p data-i18n-html="publishing.hosts.body">
+            One source builds into every artifact path. The <strong>npm library</strong>
+            runs where an ES module runs — Node, the browser page, a bundler's build.
+            The <strong>WASI command</strong> runs under any WASI preview1 engine:
+            <code>rho run app.wasm</code> in the in-process engine, <code>rho run
+            app.wasm --wasmtime</code> under wasmtime. The <strong>component</strong>
+            face (<code>rho build --component</code>) wraps the module with the
+            component-model adapters and a WIT world spelling the
+            <code>#[export]</code> surface, for hosts that bind components. The full
+            matrix — engines, feature tiers, per-host commands — is
+            <a href="https://github.com/play-rho/rho/blob/master/docs/hosts.md" rel="noopener noreferrer">docs/hosts.md</a>,
+            and the <a href="../interop/">interop</a> page walks the JavaScript
+            boundary itself.
+          </p>
+        </div>
+        <div class="wrap-inner">
+          <table class="cheat-table">
+            <thead>
+              <tr><th data-i18n="publishing.hosts.th.artifact">Artifact path</th><th data-i18n="publishing.hosts.th.runs">Runs under</th><th data-i18n="publishing.hosts.th.command">The command</th></tr>
+            </thead>
+            <tbody>
+              <tr><td data-i18n="publishing.hosts.r1.artifact">the npm library</td><td data-i18n="publishing.hosts.r1.runs">Node, the browser, a bundler's build</td><td><code>npm run pack</code> → the tarball</td></tr>
+              <tr><td data-i18n="publishing.hosts.r2.artifact">the WASI command</td><td data-i18n="publishing.hosts.r2.runs">the in-process engine, wasmtime, WASI preview1 hosts</td><td><code>rho run app.wasm [--wasmtime]</code></td></tr>
+              <tr><td data-i18n="publishing.hosts.r3.artifact">the component face</td><td data-i18n="publishing.hosts.r3.runs">hosts that bind components</td><td><code>rho build --component</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="publishing.next.title">Where next</h2>
+          <p data-i18n-html="publishing.next.body">
+            The <a href="../cli/">CLI reference</a> spells every flag <code>rho
+            build</code> and <code>rho pack</code> take; the <a href="../start/">getting-started</a>
+            page runs the whole library path once; the <a href="../faq/">FAQ</a>
+            answers the boundary questions (an i64 is a bigint, a view is a borrow,
+            dispose once).
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

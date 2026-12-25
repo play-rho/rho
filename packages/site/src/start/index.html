@@ -1,0 +1,249 @@
+<!--
+  the getting-started page: the <main> content only — the page chrome
+  (doctype, head, topbar, footer) is rendered by the React app in app/;
+  the build (prepare.mjs) reads this fragment, decorates its code cards
+  and hands it to the page route. The English text ships with data-i18n
+  attributes so the language switch can translate it, exactly as on the
+  guide page. The transcripts show what the commands really print; the
+  runnable card's data-expect is its real stdout.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="start.eyebrow">Getting started</p>
+        <h1 data-i18n-html="start.head">From an empty directory to <em>a library on npm</em></h1>
+        <p class="lede" data-i18n-html="start.lede">
+          One path, in order: install the command, scaffold, test, build, pack, install
+          the tarball somewhere else, call it from TypeScript. Every command this page
+          shows is one that runs — follow along in a terminal and you end with a
+          consumer importing your library.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../publishing/" data-i18n="nav.publishing">Publishing</a>
+          <a class="btn" href="../glossary/" data-i18n="nav.glossary">Glossary</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:start -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="install">
+        <div>
+          <h2 data-i18n="start.install.title">Install the command</h2>
+          <p data-i18n-html="start.install.body">
+            The packages are not on a registry yet, so the <code>rho</code> command builds
+            from the repository — Node.js 24 and pnpm 10 are the only requirements. The
+            alias keeps the command on your <code>PATH</code>; point it at your checkout.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> pnpm install &amp;&amp; pnpm build
+<span class="prompt">$</span> alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'</pre>
+      </section>
+
+      <section class="guide-stop" id="first-project">
+        <div>
+          <h2 data-i18n="start.first.title">Your first program</h2>
+          <p data-i18n-html="start.first.body">
+            <code>rho init</code> scaffolds a project: the manifest <code>rho.toml</code>,
+            the entry <code>src/main.rho</code>, a smoke test <code>src/main.test.rho</code>,
+            a README and a <code>.gitignore</code> for <code>/target</code>.
+            <code>rho run</code> inside it compiles the project and runs <code>main()</code>.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho init hello
+<span class="out">created hello/rho.toml</span>
+<span class="out">created hello/README.md</span>
+<span class="out">created hello/src/main.rho</span>
+<span class="out">created hello/src/main.test.rho</span>
+<span class="out">created hello/.gitignore</span>
+<span class="out">scaffolded 'hello' — run 'rho run' inside hello to build and run it</span>
+<span class="prompt">$</span> cd hello
+<span class="prompt">$</span> rho run
+<span class="out">hello, world</span></pre>
+      </section>
+
+      <section class="guide-stop" id="test">
+        <div>
+          <h2 data-i18n="start.test.title">Test it</h2>
+          <p data-i18n-html="start.test.body">
+            <code>rho test</code> runs every <code>*.test.rho</code> under the project. A
+            test's verdict is its run's exit status: <code>main</code> returns 0 when the
+            checks passed, 1 with the failure printed when one did not. The scaffold's
+            suite checks the compiler before you write a line.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="the scaffold's test file, shown verbatim">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">src/main.test.rho</span>
+            </figcaption>
+            <pre class="code"><code>// title: smoke — the scaffold compiles and runs
+
+// A test's verdict is its run's exit status: main returns 0 when the
+// checks passed, 1 with the failure printed when one did not.
+// Expectations live in code, never in comment headers. This scaffold
+// declares no dependency, so the checks are plain code; the std/test
+// suite is the shape once a project declares the standard library.
+fn main() -> i32 {
+  if 2 + 2 != 4 {
+    println("smoke: want 4, got a different sum");
+    return 1;
+  }
+  0
+}</code></pre>
+          </figure>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho test
+<span class="out">✔ smoke — the scaffold compiles and runs</span>
+<span class="out">1 passed, 0 failed</span></pre>
+      </section>
+
+      <section class="guide-stop" id="library">
+        <div>
+          <h2 data-i18n="start.library.title">Turn it into a library</h2>
+          <p data-i18n-html="start.library.body">
+            <code>rho init --lib</code> scaffolds the library shape: no <code>main</code> —
+            a library exports functions, it does not run. The public module's
+            <code>pub fn</code>s are the exports; <code>rho test</code> runs the suite
+            beside the module. The card below calls the scaffold's two functions from a
+            <code>main</code> once, so you can see them work before the host ever does.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho init --lib sample
+<span class="out">created sample/rho.toml</span>
+<span class="out">created sample/src/sample.rho</span>
+<span class="out">created sample/src/sample.test.rho</span>
+<span class="out">created sample/package.json</span>
+<span class="out">created sample/README.md</span>
+<span class="out">created sample/.gitignore</span>
+<span class="out">scaffolded 'sample' — run 'rho test' inside sample, and 'rho build --lib --out dist' for the npm package</span></pre>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="the scaffold's public module, shown verbatim">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">src/sample.rho</span>
+            </figcaption>
+            <pre class="code"><code>/// Double an integer — the boundary carries it out as a JS number.
+pub fn twice(x: i32) -> i32 {
+  x * 2
+}
+
+/// Greet one name; the boundary carries the string out as a JS string.
+pub fn greet(name: string) -> string {
+  "hello, ${name}!"
+}</code></pre>
+          </figure>
+          <figure class="code-card" data-inline data-expect="hello, rho!
+twice(21) = 42
+" data-name="try-sample.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">try-sample.rho</span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// The scaffold's two functions, called once from a main
+// so you can see them answer before the host ever does.
+fn twice(x: i32) -> i32 {
+  x * 2
+}
+
+fn greet(name: string) -> string {
+  "hello, ${name}!"
+}
+
+fn main() {
+  println(greet("rho"));
+  println("twice(21) = ${twice(21)}");
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="build">
+        <div>
+          <h2 data-i18n="start.build.title">Build and pack</h2>
+          <p data-i18n-html="start.build.body">
+            <code>npm run build</code> (it runs <code>rho build --lib</code>) writes the
+            publishable set into <code>dist/</code>: the static <code>sample.wasm</code>,
+            the ES-module glue <code>sample.js</code> — one validated method per export —
+            the declarations <code>sample.d.ts</code>, the ABI record
+            <code>sample.abi.json</code> and the publish manifest
+            <code>package.json</code>. <code>npm run pack</code> packs the tarball; the
+            tarball is the whole package, and npm never sees the rho sources.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build --lib --out dist
+<span class="out">wrote dist/sample.wasm (6187 bytes)</span>
+<span class="out">wrote dist/sample.js (standalone glue, 2 exports)</span>
+<span class="out">wrote dist/sample.d.ts (glue declarations)</span>
+<span class="out">wrote dist/sample.abi.json (ABI identity and boundary signatures)</span>
+<span class="out">wrote dist/package.json (the publishable package document)</span>
+<span class="prompt">$</span> npm pack ./dist --pack-destination dist
+<span class="out">sample-0.1.0.tgz</span></pre>
+      </section>
+
+      <section class="guide-stop" id="consume">
+        <div>
+          <h2 data-i18n="start.consume.title">Call it from TypeScript</h2>
+          <p data-i18n-html="start.consume.body">
+            In a fresh directory, install the tarball like any package. The import answers
+            the module object — one validated method per export — with a direct named
+            export beside it, and <code>loadSample()</code> opens a fresh instance when one
+            call needs isolation. <code>tsc --strict</code> over the generated
+            declarations is the consumer-side check; <code>liveObjects()</code> reads the
+            exit-time leak counter, and a call that leaves nothing behind reads 0.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> mkdir ../consumer &amp;&amp; cd ../consumer
+<span class="prompt">$</span> npm init -y
+<span class="prompt">$</span> npm install ../sample/dist/sample-0.1.0.tgz
+<span class="out">added 1 package</span></pre>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="the consumer's TypeScript, not rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">try.mts</span>
+            </figcaption>
+            <pre class="code"><code>import sample, { loadSample, type SampleRhoModule } from "sample";
+
+const n: number = sample.twice(21); // 42
+const s: string = sample.greet("TS"); // hello, TS!
+const lib: SampleRhoModule = await loadSample(); // a fresh instance
+console.log(n, s, lib.liveObjects()); // 42 hello, TS! 0</code></pre>
+          </figure>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> npx tsc --strict --module nodenext --target es2022 try.mts
+<span class="prompt">$</span> node try.mjs
+<span class="out">42 hello, TS! 0</span></pre>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="start.next.title">Where next</h2>
+          <p data-i18n-html="start.next.body">
+            The docs section continues in reading order — every page links the next. The
+            <a href="../guide/">guide</a> teaches the language one runnable step at a
+            time; <a href="../errors/">errors</a> shows how failures read;
+            <a href="../modules/">modules</a> explains <code>rho.toml</code>, imports and
+            dependencies; <a href="../interop/">interop</a> walks the JavaScript boundary
+            both directions; <a href="../publishing/">publishing</a> covers the artifact
+            set, versioning and the hosts; the <a href="../cli/">CLI reference</a> lists
+            every command; and the <a href="../faq/">FAQ</a> answers the traps. Words rho
+            uses its own way live in the <a href="../glossary/">glossary</a>.
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

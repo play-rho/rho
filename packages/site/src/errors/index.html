@@ -1,0 +1,227 @@
+<!--
+  the errors page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards, generates
+  the diagnostic code index at the @errors-index marker and hands it to
+  the page route. The diagnostic transcripts are the checker's real
+  output; the runnable card's data-expect is its real stdout.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="errors.eyebrow">Errors</p>
+        <h1 data-i18n-html="errors.head">Errors are values, <em>diagnostics read like this</em></h1>
+        <p class="lede" data-i18n-html="errors.lede">
+          Two halves: the errors your program answers (Option, Result, ?) and the
+          errors the compiler answers (diagnostics, codes, explanations). Both are
+          designed to be read, not decoded.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../faq/" data-i18n="nav.faq">FAQ</a>
+          <a class="btn" href="../glossary/" data-i18n="nav.glossary">Glossary</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:errors -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="values">
+        <div>
+          <h2 data-i18n="errors.values.title">Failure is Result, absence is Option</h2>
+          <p data-i18n-html="errors.values.body">
+            A function that can fail answers <code>Result[T, E]</code>; a lookup that can
+            miss answers <code>Option[T]</code>. <code>?</code> hands the failure straight
+            back to the caller — on a <code>Result</code> the error early-returns (through
+            a <code>From</code> impl when the two error types differ), on an
+            <code>Option</code> a <code>None</code> early-returns <code>None</code> — so
+            the happy path stays flat and a <code>match</code> at the top decides what a
+            failure means.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-expect="the larger value is 9
+refused: the values are equal
+" data-name="larger.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">larger.rho</span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// A failure answers early: `?` hands the Err to the caller,
+// and the match at the top decides what it means.
+fn larger(a: i32, b: i32) -> Result[i32, string] {
+  if a == b {
+    return Err("the values are equal");
+  }
+  Ok(if a > b { a } else { b })
+}
+
+fn main() {
+  match larger(3, 9) {
+    Ok(v) => println("the larger value is ${v}"),
+    Err(msg) => println("refused: ${msg}"),
+  }
+  match larger(5, 5) {
+    Ok(v) => println("the larger value is ${v}"),
+    Err(msg) => println("refused: ${msg}"),
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="2024 0
+" data-name="option-or.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">option-or.rho</span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// Absence is Option: a Map's get answers Option, and
+// unwrapOr spells the fallback in one call.
+fn main() {
+  let mut m: Map[string, i32] = Map.new();
+  m.set("rho", 2024);
+  println("${m.get("rho").unwrapOr(0)} ${m.get("rust").unwrapOr(0)}");
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="reading">
+        <div>
+          <h2 data-i18n="errors.reading.title">Reading a diagnostic</h2>
+          <p data-i18n-html="errors.reading.body">
+            A diagnostic names the file, line and column, shows the offending span under a
+            caret, and — where the checker knows a root cause's second place — attaches a
+            NOTE with its own labeled span. A typo'd name carries a structured
+            suggestion, and every report ends with the code's name and its
+            <code>rho --explain</code> pointer. The texts below are the checker's own
+            output.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="the checker's output for a type mismatch">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="errors.reading.card1">a mismatch, with its NOTE</span>
+            </figcaption>
+            <pre class="code"><code>diag1.rho:2:16: error[E0200]: initializing 'x': expected 'i32', found 'string'
+  |
+2 |   let x: i32 = "s";
+  |                ^^^
+
+note: expected 'i32' because of this annotation
+  |
+2 |   let x: i32 = "s";
+  |          ^^^
+note: E0200 type-error — docs/errors.md#E0200 (rho --explain E0200)</code></pre>
+          </figure>
+          <figure class="code-card" data-static="the checker's output for a typo'd name">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="errors.reading.card2">a typo, with its suggestion</span>
+            </figcaption>
+            <pre class="code"><code>diag3.rho:3:11: error[E0200]: undefined variable 'cont' — did you mean 'count'?
+  |
+3 |   count = cont + 1;
+  |           ^^^^
+
+help: did you mean 'count'?
+note: E0200 type-error — docs/errors.md#E0200 (rho --explain E0200)</code></pre>
+          </figure>
+        </div>
+        <p class="muted" data-i18n-html="errors.reading.body2">
+          The language server maps the NOTE to related information, and its quick fixes
+          match on the diagnostic's structured data — never on the message text — so a
+          suggestion survives a wording change and a rename lands where the span names.
+        </p>
+      </section>
+
+      <section class="guide-stop" id="explain">
+        <div>
+          <h2 data-i18n="errors.explain.title">rho --explain, and the code index</h2>
+          <p data-i18n-html="errors.explain.body">
+            Every diagnostic code has a registry entry: the short name, the phase and
+            family, what the family covers, the rule behind the code, the repair, and a
+            minimal reproducer. <code>rho --explain E0200</code> prints it in the
+            terminal; the table below is the whole index, generated from the same
+            registry this build compiles with. The full page — every code with its
+            reproducer's compiled output — lives in the repository at
+            <a href="https://github.com/play-rho/rho/blob/master/docs/errors.md" rel="noopener noreferrer">docs/errors.md</a>,
+            the same address the checker, the LSP and <code>rho --explain</code> point at.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho --explain E0200
+<span class="out">E0200 — type-error</span>
+<span class="out">type checker · family: types &amp; bindings (fallback)</span>
+<span class="out"></span>
+<span class="out">Cause:</span>
+<span class="out">  the program breaks a general type or binding rule no dedicated family</span>
+<span class="out">  owns — a value of one type flows into a slot of another, a name is not</span>
+<span class="out">  defined, a literal is out of range for its type, an assignment targets</span>
+<span class="out">  an immutable binding.</span>
+<span class="out"></span>
+<span class="out">Fix:</span>
+<span class="out">  read the message's found/expected pair and repair at the reported</span>
+<span class="out">  position — cast explicitly with `as`, define or import the missing</span>
+<span class="out">  name, or correct the value.</span>
+<span class="out"></span>
+<span class="out">  […]</span>
+<span class="out"></span>
+<span class="out">Reproducer:</span>
+<span class="out">  fn main() -> i32 { let x: i32 = "s"; 0 }</span>
+<span class="out"></span>
+<span class="out">More: docs/errors.md#E0200</span></pre>
+        <div class="wrap-inner">
+          <table class="cheat-table">
+            <thead>
+              <tr><th data-i18n="errors.index.th.code">Code</th><th data-i18n="errors.index.th.name">Name</th><th data-i18n="errors.index.th.summary">What it covers</th></tr>
+            </thead>
+            <tbody>
+<!-- @errors-index -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="exits">
+        <div>
+          <h2 data-i18n="errors.exits.title">Exit codes and the leak report</h2>
+          <p data-i18n-html="errors.exits.body">
+            <code>rho run</code> exits with the status <code>main()</code> returned,
+            truncated to 0..255 like any POSIX process. A <code>Result</code> main's
+            <code>Err</code> prints one <code>error: … at file:line:col</code> line on
+            stderr and fails the run. And a program whose objects are still alive when
+            <code>main</code> returns fails with exit 1 and a report naming each leaked
+            type and its allocation site — <code>rho test</code> holds a test file to the
+            same standard, and <code>[build] allow-leaks = true</code> opts a build out.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="errors.next.title">Where next</h2>
+          <p data-i18n-html="errors.next.body">
+            The <a href="../faq/">FAQ</a> answers the traps each with a runnable card —
+            the reference cycle and its <code>Weak[T]</code> fix among them. The
+            <a href="../modules/">modules</a> page explains what a <code>rho.toml</code>
+            declares; the <a href="../guide/">guide</a>'s errors section runs the
+            file-reading shape end to end.
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

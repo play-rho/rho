@@ -104,7 +104,7 @@ export const LANDING_COPY: Copy = {
     "install.eyebrow": "Get started",
     "install.title": "Install",
     "install.lede":
-      "Install the <code>rho</code> command from npm — Node.js 24 or later is the only requirement. <code>rho init</code> scaffolds a project, and <code>rho run</code> inside it compiles and runs it.",
+      "The packages are not on a registry yet, so build the <code>rho</code> command from the repository — Node.js 24 and pnpm 10 are the only requirements. <code>rho init</code> scaffolds a project, and <code>rho run</code> inside it compiles and runs it; the <a href=\"./docs/start/\">getting-started page</a> walks the whole path to a published library.",
     "install.playground":
       "Prefer to skip the terminal? The <a href=\"./playground/\">playground</a> runs the same compiler in your browser.",
   },
@@ -195,7 +195,7 @@ export const LANDING_COPY: Copy = {
     "install.eyebrow": "开始上手",
     "install.title": "安装",
     "install.lede":
-      "从 npm 安装 <code>rho</code> 命令——只需要 Node.js 24 或更新版本。<code>rho init</code> 搭好一个项目，在其中运行 <code>rho run</code> 即可编译并执行它。",
+      "各包还未发布到 registry，所以 <code>rho</code> 命令要从仓库构建——只需要 Node.js 24 和 pnpm 10。<code>rho init</code> 搭好一个项目，在其中运行 <code>rho run</code> 即可编译并执行它；<a href=\"./docs/start/\">快速上手页</a>会走完到发布库的整条路径。",
     "install.playground": "不想碰终端？<a href=\"./playground/\">Playground</a> 在浏览器里运行同一个编译器。",
   },
 };

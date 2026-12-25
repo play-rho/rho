@@ -5,10 +5,11 @@
   none — the hub is pure links) and hands it to the page route. The
   English text ships with data-i18n attributes so the language switch can
   translate it, exactly as before. The card grid reuses the std index's
-  card classes; the ten cards are the Docs section's pages in the order
-  the section's pager reads them (guide, migration, cookbook, faq,
-  cheatsheet, spec, style, abi, interop, examples), so the hub and the
-  pager tell one story.
+  card classes; the first group is the reading path in the order the
+  section's pager reads it (start, guide, errors, modules, interop,
+  publishing, cli, faq, glossary), the second gathers the supplementary
+  pages (migration, cookbook, cheatsheet, spec, style, abi, examples), so
+  the hub, the nav and the pager tell one story.
 -->
 
 <main>
@@ -17,24 +18,71 @@
         <p class="eyebrow" data-i18n="docs.eyebrow">The docs</p>
         <h1 data-i18n-html="docs.head">The docs, <em>one path through</em></h1>
         <p class="lede" data-i18n-html="docs.lede">
-          Ten pages teach and specify the language: a runnable guide, the migration
-          guides for the three origins, task-shaped recipes, the traps as a FAQ, the
-          one-page cheat sheet, the rule-by-rule overview, the style conventions, the
-          compiled module's ABI, the JavaScript boundary and the whole example
-          gallery — every card on every page compiles right here in your browser.
+          One reading path carries a newcomer from an empty directory to a published,
+          JavaScript-consumed library: get started, the language guide, errors, modules
+          and rho.toml, the JavaScript boundary, publishing and hosts, the CLI
+          reference, the FAQ — with the glossary of rho's own words and the
+          supplementary pages beside them. Every card on the pages that teach compiles
+          right here in your browser.
         </p>
       </div>
     </section>
 
     <div class="wrap">
       <section class="std-unit-group">
-        <h3 class="std-group-label" data-i18n="docs.group.label">The ten docs pages</h3>
+        <h3 class="std-group-label" data-i18n="docs.group.path">The reading path</h3>
         <div class="std-units-index docs-index">
+        <a class="std-unit-card" href="start/">
+          <span class="std-unit-card-name" data-i18n="nav.start">Get started</span>
+          <span class="std-unit-card-path">docs/start</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.start">From an empty directory to a tested, built, JavaScript-consumed library — every command shown is one that runs.</span>
+        </a>
         <a class="std-unit-card" href="guide/">
           <span class="std-unit-card-name" data-i18n="nav.guide">Guide</span>
           <span class="std-unit-card-path">docs/guide</span>
-          <span class="std-unit-card-desc" data-i18n="docs.card.guide">The language, one runnable step at a time — twenty short sections, every card live.</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.guide">The language, one runnable step at a time — twenty-two short sections, every card live.</span>
         </a>
+        <a class="std-unit-card" href="errors/">
+          <span class="std-unit-card-name" data-i18n="nav.errors">Errors</span>
+          <span class="std-unit-card-path">docs/errors</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.errors">Failure is Result, absence is Option; how a diagnostic reads, rho --explain, and the whole code index.</span>
+        </a>
+        <a class="std-unit-card" href="modules/">
+          <span class="std-unit-card-name" data-i18n="nav.modules">Modules</span>
+          <span class="std-unit-card-path">docs/modules</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.modules">Modules and imports, the rho.toml manifest, dependencies — std, the extension libraries, vendored paths — and the npm projection.</span>
+        </a>
+        <a class="std-unit-card" href="interop/">
+          <span class="std-unit-card-name" data-i18n="nav.interop">Interop</span>
+          <span class="std-unit-card-path">docs/interop</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.interop">The typed JavaScript boundary: rho_abi, generated glue and a live editable demo.</span>
+        </a>
+        <a class="std-unit-card" href="publishing/">
+          <span class="std-unit-card-name" data-i18n="nav.publishing">Publishing</span>
+          <span class="std-unit-card-path">docs/publishing</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.publishing">The dist/ artifact set, standalone or shared, versioning, npm publish, and the hosts one source builds into.</span>
+        </a>
+        <a class="std-unit-card" href="cli/">
+          <span class="std-unit-card-name" data-i18n="nav.cli">CLI</span>
+          <span class="std-unit-card-path">docs/cli</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.cli">Every command's usage, flags, worked examples and exit statuses — generated from the help tables rho help renders.</span>
+        </a>
+        <a class="std-unit-card" href="faq/">
+          <span class="std-unit-card-name" data-i18n="nav.faq">FAQ</span>
+          <span class="std-unit-card-path">docs/faq</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.faq">The traps written down — each answered with a runnable card that pins the behavior.</span>
+        </a>
+        <a class="std-unit-card" href="glossary/">
+          <span class="std-unit-card-name" data-i18n="nav.glossary">Glossary</span>
+          <span class="std-unit-card-path">docs/glossary</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.glossary">The words rho uses its own way — host, boundary, handle, receiver, view, dynamic, package projection — each defined once.</span>
+        </a>
+        </div>
+      </section>
+
+      <section class="std-unit-group">
+        <h3 class="std-group-label" data-i18n="docs.group.more">Also in the docs</h3>
+        <div class="std-units-index docs-index">
         <a class="std-unit-card" href="migration/">
           <span class="std-unit-card-name" data-i18n="nav.migration">Migrating</span>
           <span class="std-unit-card-path">docs/migration</span>
@@ -44,11 +92,6 @@
           <span class="std-unit-card-name" data-i18n="nav.cookbook">Cookbook</span>
           <span class="std-unit-card-path">docs/cookbook</span>
           <span class="std-unit-card-desc" data-i18n="docs.card.cookbook">Task-shaped recipes, every card runnable: JSON into structs, CSV, PNG, canvas filters, checksums, wire frames.</span>
-        </a>
-        <a class="std-unit-card" href="faq/">
-          <span class="std-unit-card-name" data-i18n="nav.faq">FAQ</span>
-          <span class="std-unit-card-path">docs/faq</span>
-          <span class="std-unit-card-desc" data-i18n="docs.card.faq">The traps written down — each answered with a runnable card that pins the behavior.</span>
         </a>
         <a class="std-unit-card" href="cheatsheet/">
           <span class="std-unit-card-name" data-i18n="nav.cheatsheet">Cheat sheet</span>
@@ -69,11 +112,6 @@
           <span class="std-unit-card-name" data-i18n="nav.abi">ABI</span>
           <span class="std-unit-card-path">docs/spec/abi</span>
           <span class="std-unit-card-desc" data-i18n="docs.card.abi">The compiled module's contract — the rho_abi section's grammar, the heap layout, the boundary value table and the loading paths.</span>
-        </a>
-        <a class="std-unit-card" href="interop/">
-          <span class="std-unit-card-name" data-i18n="nav.interop">Interop</span>
-          <span class="std-unit-card-path">docs/interop</span>
-          <span class="std-unit-card-desc" data-i18n="docs.card.interop">The typed JavaScript boundary: rho_abi, generated glue and a live editable demo.</span>
         </a>
         <a class="std-unit-card" href="examples/">
           <span class="std-unit-card-name" data-i18n="nav.examples">Examples</span>

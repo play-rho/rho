@@ -296,10 +296,13 @@
             compiler in your browser.
           </p>
         </div>
-        <pre class="terminal"><span class="prompt">$</span> npm install -g @play-rho/cli
+        <pre class="terminal"><span class="prompt">$</span> pnpm install &amp;&amp; pnpm build
+<span class="prompt">$</span> alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
 <span class="prompt">$</span> rho init hello
 <span class="out">created hello/rho.toml</span>
+<span class="out">created hello/README.md</span>
 <span class="out">created hello/src/main.rho</span>
+<span class="out">created hello/src/main.test.rho</span>
 <span class="out">created hello/.gitignore</span>
 <span class="out">scaffolded 'hello' — run 'rho run' inside hello to build and run it</span>
 <span class="prompt">$</span> cd hello

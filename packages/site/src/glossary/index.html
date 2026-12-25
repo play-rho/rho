@@ -1,0 +1,148 @@
+<!--
+  the glossary page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment and hands it to the page route. One
+  section per term, in the order the other pages link to it; the
+  definitions are the shared vocabulary the docs then use.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="glossary.eyebrow">Glossary</p>
+        <h1 data-i18n-html="glossary.head">The words <em>rho uses its own way</em></h1>
+        <p class="lede" data-i18n-html="glossary.lede">
+          Seven words carry rho's specific meanings. Each is defined here once; the
+          rest of the docs use the same word the same way, and link here on first use.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../start/" data-i18n="nav.start">Get started</a>
+          <a class="btn" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../interop/" data-i18n="nav.interop">Interop</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:glossary -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="host">
+        <div>
+          <h2 data-i18n="glossary.host.title">Host</h2>
+          <p data-i18n-html="glossary.host.body">
+            The program a rho module runs inside: a browser page, a Node process, a
+            wasm engine such as wasmtime, an Electron app. The host loads the module,
+            supplies the imports the module declares (<code>extern</code>
+            declarations), and decides when the module's functions run. The same
+            module runs under many hosts — that is the point of compiling to
+            WebAssembly.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="boundary">
+        <div>
+          <h2 data-i18n="glossary.boundary.title">Boundary</h2>
+          <p data-i18n-html="glossary.boundary.body">
+            The crossing point between a rho module and its host. Values that cross
+            are converted by one value table — numbers, strings, bytes, callbacks,
+            handles — and every crossing is validated by name before anything moves,
+            so a wrong argument is refused with the parameter's name instead of
+            trapping inside the module. The generated glue (<code>&lt;name&gt;.js</code>
+            and <code>&lt;name&gt;.d.ts</code>) is the boundary's concrete shape;
+            <code>liveObjects()</code>, the module's exit-time leak counter, is how a
+            crossing proves it left nothing behind.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="handle">
+        <div>
+          <h2 data-i18n="glossary.handle.title">Handle</h2>
+          <p data-i18n-html="glossary.handle.body">
+            A host-side object that stands for a live rho value across the boundary. A
+            <code>#[export(handle)]</code> struct gets a generated JavaScript class:
+            constructing it hands the host a reference the class holds, the type's
+            <code>pub</code> methods are the members, and <code>dispose()</code> (or a
+            TypeScript <code>using</code> block, via <code>[Symbol.dispose]</code>)
+            releases it once. Using a handle after dispose is refused by name.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="receiver">
+        <div>
+          <h2 data-i18n="glossary.receiver.title">Receiver</h2>
+          <p data-i18n-html="glossary.receiver.body">
+            The value a method is called on — <code>self</code> in the method's
+            header. A plain <code>self</code> takes the value; <code>mut self</code>
+            marks the mutating methods, which borrow the caller's object in place, so
+            its binding stays fully usable after every call. The receiver of a
+            <code>mut</code> call must be a mutable place: a <code>let mut</code>
+            binding, or a field chain over one.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="view">
+        <div>
+          <h2 data-i18n="glossary.view.title">View</h2>
+          <p data-i18n-html="glossary.view.body">
+            A borrow over another value's live memory. <code>xs[start..end]</code>
+            yields a <code>Slice[T]</code> — a small header over the owner's storage,
+            not a copy: reads and writes go straight to the live elements, so growth
+            through another alias is visible, and the view cannot outlive the owner's
+            scope. Out-of-range access traps with a located record, never clamps.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="dynamic">
+        <div>
+          <h2 data-i18n="glossary.dynamic.title">Dynamic (dyn Trait)</h2>
+          <p data-i18n-html="glossary.dynamic.body">
+            A trait object: <code>dyn Trait</code> boxes a value behind a vtable so
+            one collection can hold every implementation of a trait, and a call
+            through the box reaches the implementation of the value inside. Dispatch
+            happens at call time and costs a vtable hop. Where the set of types is
+            fixed and known, a generic with a bound keeps every call statically
+            dispatched — reach for <code>dyn</code> when the values only arrive
+            together at run time.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="package-projection">
+        <div>
+          <h2 data-i18n="glossary.projection.title">Package projection</h2>
+          <p data-i18n-html="glossary.projection.body">
+            The npm <code>package.json</code> a rho package's <code>rho.toml</code>
+            generates. The manifest is the authored authority — identity, version,
+            dependencies, files — and the projection is derived from it: <code>rho
+            sync</code> regenerates the copy, <code>rho sync --check</code> fails when
+            a tracked copy drifts, <code>rho pack</code> stages the npm publication
+            from the manifest alone. A compiled library's projection is generated into
+            <code>dist/</code> by <code>rho build --lib</code>. One direction, always:
+            manifest to package.json.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="glossary.next.title">Where next</h2>
+          <p data-i18n-html="glossary.next.body">
+            The <a href="../start/">getting-started</a> page uses most of these words
+            in one pass; the <a href="../interop/">interop</a> page shows the boundary
+            and the handles live; the <a href="../modules/">modules</a> page works the
+            manifest and its projection.
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

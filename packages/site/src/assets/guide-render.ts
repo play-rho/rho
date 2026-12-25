@@ -21,25 +21,59 @@ import { EXAMPLE_RUNS } from "./example-expects.ts";
 const esc = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-const cardBar = (name: string): string =>
+/** The badge digest for a printed-only card: one line as the line, more
+ * as the count — the same shapes the gallery's badges use. */
+function printedBadge(printed: string): string {
+  const lines = printed.split("\n");
+  const trailing = lines[lines.length - 1] === "" ? 1 : 0;
+  const count = lines.length - trailing;
+  return count === 1 ? `→ ${lines[0]}` : `prints ${count} lines`;
+}
+
+/** A card's result digest, stated at render. Example cards and status-main
+ * inline cards carry a `data-expect` contract; the build's badge pass fills
+ * those from it. A printed-only card (the unit mains) has no contract in
+ * its head — its digest is stated here, so the bar never shows an empty
+ * arrow. */
+function cardDigest(card: RhoCard): string | undefined {
+  if (card.shape === "example") return undefined;
+  if (card.shape === "project") return printedBadge(card.printed);
+  if (card.expect !== undefined) return undefined;
+  return card.printed !== undefined ? printedBadge(card.printed) : undefined;
+}
+
+const cardBar = (name: string, digest?: string): string =>
   `            <figcaption class="code-card-bar">\n` +
   `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
   `              <span class="name">${esc(name)}</span>\n` +
-  `              <span class="card-expect" data-badge></span>\n` +
+  `              <span class="card-expect"${digest === undefined ? " data-badge" : ""}>${digest === undefined ? "" : esc(digest)}</span>\n` +
   `              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>\n` +
   `            </figcaption>`;
 
 const runOutput = `            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>`;
 
+/** An example card's head: the recorded run's stdout is the card's
+ * `data-expect` contract; an example without a recorded run fails the
+ * build here (regenerate src/assets/example-expects.ts). */
+function exampleHead(card: Extract<RhoCard, { shape: "example" }>): string {
+  const run = EXAMPLE_RUNS[card.file];
+  if (run === undefined) {
+    throw new Error(
+      `the example card '${card.file}' has no recorded run — regenerate src/assets/example-expects.ts`,
+    );
+  }
+  return `data-example="${esc(card.file)}"${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""} data-badge data-expect="${esc(run.stdout)}"`;
+}
+
 /** One rho card, in the figure shape decorate() and the card engines read. */
 function renderCard(card: RhoCard): string {
   const head =
     card.shape === "example"
-      ? `data-example="${esc(card.file)}"${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""} data-badge data-expect="${esc(EXAMPLE_RUNS[card.file].stdout)}"`
+      ? exampleHead(card)
       : card.shape === "inline"
-? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""}${card.fsInput !== undefined ? ` data-fs-input="${esc(card.fsInput).replaceAll("\n", "&#10;")}"` : ""} data-expect="${card.expect}" data-name="${esc(card.name)}"`
+? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""}${card.fsInput !== undefined ? ` data-fs-input="${esc(card.fsInput).replaceAll("\n", "&#10;")}"` : ""}${card.expect !== undefined ? ` data-expect="${card.expect}"` : ""} data-name="${esc(card.name)}"`
                 : `data-project data-expect="${esc(card.printed)}" data-name="${esc(card.name)}"`;
-  const parts = [`          <figure class="code-card" ${head}>`, cardBar(card.shape === "example" ? card.file : card.name)];
+  const parts = [`          <figure class="code-card" ${head}>`, cardBar(card.shape === "example" ? card.file : card.name, cardDigest(card))];
   if (card.shape === "example") {
     parts.push(`            <pre class="code"><code><!-- @code --></code></pre>`);
   } else if (card.shape === "inline") {
