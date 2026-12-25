@@ -26,22 +26,15 @@ struct Seg {
 // exactly one path.
 fn stateKey(path: Array[Seg]) -> string {
   let mut s = "";
-  let n = path.len();
-  let mut i = 0;
-  while i < n {
-    let seg = path[i];
-    let kn = seg.key.len();
-    s = s + "${kn}:";
-    let mut j = 0;
-    while j < kn {
-      s = s + "${seg.key.getUnchecked(j) as byte as char}";
-      j += 1;
+  for seg in path {
+    s += "${seg.key.len()}:";
+    for b in seg.key {
+      s += "${b as char}";
     }
     if seg.idx >= 0 {
-      s = s + "#${seg.idx}";
+      s += "#${seg.idx}";
     }
-    s = s + "|";
-    i += 1;
+    s += "|";
   }
   s
 }
@@ -50,10 +43,8 @@ fn stateKey(path: Array[Seg]) -> string {
 // own).
 fn pathCopy[T](path: Array[T]) -> Array[T] {
   let mut out: Array[T] = Array.new(path.len());
-  let mut i = 0;
-  while i < path.len() {
-    out.push(path[i]);
-    i += 1;
+  for x in path {
+    out.push(x);
   }
   out
 }
@@ -72,10 +63,7 @@ fn tableEntries(v: TomlValue) -> Array[Entry] {
 // already proven every node it touches is a table it may create.
 fn treeEnsure(mut root: TomlValue, path: Array[Seg]) {
   let mut tbl = tableEntries(root);
-  let n = path.len();
-  let mut i = 0;
-  while i < n {
-    let seg = path[i];
+  for seg in path {
     let slot = entrySlot(tbl, seg.key);
     if slot < 0 {
       insertEntry(tbl, seg.key, TomlValue.Table(Array.new()));
@@ -92,7 +80,6 @@ fn treeEnsure(mut root: TomlValue, path: Array[Seg]) {
       }
     }
     tbl = tableEntries(node);
-    i += 1;
   }
 }
 
@@ -100,10 +87,7 @@ fn treeEnsure(mut root: TomlValue, path: Array[Seg]) {
 // write addresses. The caller has proven the walk legal.
 fn treeNode(mut root: TomlValue, path: Array[Seg]) -> TomlValue {
   let mut node = root;
-  let n = path.len();
-  let mut i = 0;
-  while i < n {
-    let seg = path[i];
+  for seg in path {
     let tbl = tableEntries(node);
     let s = entrySlot(tbl, seg.key);
     if s < 0 {
@@ -122,7 +106,6 @@ fn treeNode(mut root: TomlValue, path: Array[Seg]) -> TomlValue {
         _ => return TomlValue.Null,
       }
     }
-    i += 1;
   }
   node
 }
@@ -132,10 +115,8 @@ fn treeNode(mut root: TomlValue, path: Array[Seg]) -> TomlValue {
 // returned array).
 fn parentEntries(mut root: TomlValue, path: Array[Seg]) -> Array[Entry] {
   let mut short: Array[Seg] = Array.new();
-  let mut i = 0;
-  while i < path.len() - 1 {
+  for i in 0..path.len() - 1 {
     short.push(path[i]);
-    i += 1;
   }
   if short.len() == 0 {
     return tableEntries(root);
@@ -168,8 +149,7 @@ fn headerOp(
   let n = keys.len();
   // The walk through the intermediates: every one must be a table the
   // header may walk (or create).
-  let mut i = 0;
-  while i < n - 1 {
+  for i in 0..n - 1 {
     let mut seg = Seg { key: keys[i], idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
@@ -198,7 +178,6 @@ fn headerOp(
         _ => return Result.Err(errAt(at, 39)),
       }
     }
-    i += 1;
   }
   // The final segment: the node the header defines.
   let seg = Seg { key: keys[n - 1], idx: 0 - 1 };
@@ -273,8 +252,7 @@ fn keyOp(
 ) -> Result[i32, ParseErr] {
   let mut path: Array[Seg] = pathCopy(cur);
   let n = keys.len();
-  let mut i = 0;
-  while i < n - 1 {
+  for i in 0..n - 1 {
     let seg = Seg { key: keys[i], idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
@@ -292,7 +270,6 @@ fn keyOp(
         _ => return Result.Err(errAt(at, 34)),
       }
     }
-    i += 1;
   }
   let seg = Seg { key: keys[n - 1], idx: 0 - 1 };
   path.push(seg);

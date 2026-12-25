@@ -143,6 +143,34 @@
 //           vocabulary) miss into the fresh parse, and plausible lies
 //           (a foreign AST, poisoned diagnostics) never throw and never
 //           break the produced module's run
+//   routes  manifest/resolver shapes the valid-but-weird manifest family
+//           never draws: `[package].source` roots at every law's edge
+//           (valid spellings beside a missing root, a root that names a
+//           file, absolute and `..`-climbing spellings) and
+//           `[dependencies]` tables at theirs (path deps inside the
+//           project and every refusing shape — missing, a file, the
+//           project itself, climbs; the route/package and npm spellings;
+//           two routes at one npm package with conflicting ranges; two
+//           spellings whose routes collide; `std` in every mood; a
+//           duplicate TOML key) — the pipeline either succeeds or refuses
+//           with the pointed law named, and a compile through the answered
+//           scopes never loads a file the declared routes do not account
+//           for (an undeclared route never resolves)
+//   fmtgen  the formatter contract over the grammar-generated corpus with
+//           comments the generators never place: whole-line, trailing,
+//           doc-run, block-comment and between-tokens insertions at every
+//           line boundary of a fresh genProgram draw — fmt∘fmt
+//           idempotence, the never-lose-a-comment count, the AST equality,
+//           and (for plain whole-line insertions) the parse itself must
+//           survive every placement
+//   smap    the sourcemap laws over compiled programs: the map is v3,
+//           single-line, its decoded mappings ascend by module byte offset
+//           inside the emitted wasm, every source names a file the compile
+//           loaded with the verbatim text embedded, each mapping's
+//           line/column resolves back to its own file's text (never a
+//           neighbor's), the embedded spelling's section decodes to the
+//           same document, and — over projects every file of which keeps a
+//           statement — the map's file set equals the compiled unit set
 // Oracles, applied to every strategy:
 //   - the compiler never throws an undiagnosed error (any throw is a bug)
 //   - every diagnostic obeys the span law: 0 <= start <= end <= len
@@ -6239,6 +6267,7 @@ async function manifestFaces() {
       loadAuthoringManifest: resolver.loadAuthoringManifest,
       publicationProjection: resolver.publicationProjection,
       syncState: resolver.syncState,
+      routeName: resolver.routeName,
       ResolverManifestError: resolver.ManifestError,
     };
   }
@@ -6469,6 +6498,907 @@ async function fuzzManifest(r, seed, label) {
   }
 }
 
+// ---------- routes mode: manifest/resolver shapes ----------
+// The route-resolution family, beside the manifest family's valid-but-weird
+// texts: it lays the packages out on disk and drives the whole pipeline the
+// way rho build does — loadManifest, the dependency-scope walk, then the
+// end-to-end compile through the answered scopes. Every case draws one edge
+// of one law:
+//
+//   - `[package].source`: the valid spellings (each with its layout), a
+//     root that is missing, one that names a file, absolute and
+//     `..`-climbing spellings, an empty and a non-string value;
+//   - `[dependencies]`: path deps inside the project and every refusing
+//     shape (missing target, a file, the project itself, `..` climbs,
+//     absolute spellings); the route/package and npm spellings with the
+//     install laid out; the uninstalled registry dep; two routes at ONE npm
+//     package with conflicting ranges (nothing may merge them); two
+//     spellings whose ROUTES collide (a plain key and a scoped key with the
+//     same suffix); `std` as false / true / a path / an empty table; the
+//     mixed and unknown-key tables; a scoped key over the string and
+//     route/package spellings; an invalid dep name; a duplicate TOML key;
+//     a dependency whose own manifest carries a bad source root;
+//   - the undeclared-route probes: the entry imports a route no table
+//     declares — including the shape where the FILES sit in the tree but
+//     no manifest routes to them.
+//
+// The oracle, per case: loadManifest either refuses with the CLI's
+// ManifestError naming the broken law (the case's keyword — a refusal with
+// the wrong law named is a finding) or answers a Manifest obeying its field
+// laws; the scope walk never throws anything but a ManifestError with a
+// message, answers directories that exist, and its root scope names exactly
+// the declared routes in manifest order; the compile leg either refuses
+// with pointed diagnostics (the undeclared-route probes must) or compiles
+// — and then every loaded module names the entry, a file under the
+// project's own tree, or a file under a DECLARED route's root.
+
+/** The dependency unit the layouts write: statements, so it is real source. */
+function routeDepUnit(fnName, k, j) {
+  return `pub fn ${fnName}(x: i32) -> i32 {\n  let t = x + ${k};\n  return t * ${j};\n}\n`;
+}
+
+/** The entry program over `imports`: [{ spec, stem, fn }] — calls each. */
+function routeEntryMain(imports, tail) {
+  let s = imports.map((i) => `import ${JSON.stringify(i.spec)};`).join("\n") + (imports.length > 0 ? "\n" : "");
+  s += "fn main() -> i32 {\n";
+  for (const i of imports) s += `  let v${i.stem.replace(/\W/g, "")} = ${i.stem}.${i.fn}(1);\n`;
+  s += `  return ${tail};\n}\n`;
+  return s;
+}
+
+/** Write one dep unit under `dir` (manifest-relative) and answer its shape. */
+function layDepUnit(root, dir, fileName, fnName) {
+  const abs = join(root, dir);
+  mkdirSync(abs, { recursive: true });
+  writeFileSync(join(abs, fileName), routeDepUnit(fnName, 2, 3));
+  return { stem: fileName.replace(/\.rho$/, ""), fn: fnName };
+}
+function routeKeyOf(depRoot) {
+  const parts = depRoot.split("/");
+  return parts[parts.length - 1];
+}
+
+/**
+ * One route case: the layout under `root` and the rho.toml text describing
+ * it. The answer carries `keyword` (null = the case must be ACCEPTED; a
+ * string = the refusal's message must name it) and, for accept cases, the
+ * entry's imports so the compile leg can hold the module-set law.
+ */
+function genRouteCase(r, root) {
+  const roll = r.f();
+  if (roll < 0.38) return genRouteSourceCase(r, root);
+  if (roll < 0.9) return genRouteDepCase(r, root);
+  return genRouteGhostCase(r, root);
+}
+
+function genRouteSourceCase(r, root) {
+  const draw = r.f();
+  const pkg = (source) => `["package"]\nname = "app"\nversion = "0.1.0"\n${source !== undefined ? `source = ${JSON.stringify(source)}\n` : ""}`;
+  const entry = "fn main() -> i32 {\n  let x = 3;\n  return x - 3;\n}\n";
+  if (draw < 0.55) {
+    // A valid spelling: the layout sits where the normalized root names.
+    const shapes = [
+      { spelling: "src", main: "src/main.rho" },
+      { spelling: "lib", main: "lib/main.rho" },
+      { spelling: ".", main: "main.rho" },
+      { spelling: "deep/nested/src", main: "deep/nested/src/main.rho" },
+      { spelling: "./src", main: "src/main.rho" },
+      { spelling: "src/", main: "src/main.rho" },
+    ];
+    const shape = r.pick(shapes);
+    mkdirSync(dirname(join(root, shape.main)), { recursive: true });
+    writeFileSync(join(root, shape.main), entry);
+    return { text: pkg(shape.spelling), keyword: null, imports: [], entry: shape.main };
+  }
+  if (draw < 0.7) {
+    // The root names nothing: the pointed filesystem refusal.
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "main.rho"), entry);
+    return { text: pkg(r.pick(["gone", "deep/nope"])), keyword: "does not exist inside the package", imports: [], entry: "src/main.rho" };
+  }
+  if (draw < 0.8) {
+    // The root names a FILE.
+    writeFileSync(join(root, "asfile"), entry);
+    return { text: pkg("asfile"), keyword: "names a file", imports: [], entry: "asfile" };
+  }
+  if (draw < 0.85) {
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "main.rho"), entry);
+    return { text: pkg("/tmp/rho-fuzz-abs"), keyword: "relative to rho.toml", imports: [], entry: "src/main.rho" };
+  }
+  if (draw < 0.95) {
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "main.rho"), entry);
+    return { text: pkg(r.pick(["../outside", "src/../up"])), keyword: "climb out of the package", imports: [], entry: "src/main.rho" };
+  }
+  if (draw < 0.98) {
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "main.rho"), entry);
+    return { text: pkg(""), keyword: `invalid source ''`, imports: [], entry: "src/main.rho" };
+  }
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "main.rho"), entry);
+  return { text: pkg(7), keyword: "quoted relative directory", imports: [], entry: "src/main.rho" };
+}
+
+function genRouteDepCase(r, root) {
+  const draw = r.f();
+  const pkg = (deps) => `["package"]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n${deps}`;
+  const entryAt = (imports) => {
+    mkdirSync(join(root, "src"), { recursive: true });
+    const main = routeEntryMain(imports, "0");
+    writeFileSync(join(root, "src", "main.rho"), main);
+    return main;
+  };
+  if (draw < 0.2) {
+    // A path dep inside the project, laid out; optionally carrying its own
+    // manifest (a valid one, or one whose source root is missing — the
+    // walk must then refuse with THAT manifest's law). The unit sits where
+    // the dep's own manifest state answers: a nested manifest's configured
+    // root is `src`, an un-manifested dep keeps its files at its root (the
+    // npm layout whose files are their own declaration).
+    const depRoot = r.pick(["vendor/geom", "libs/tiny"]);
+    const depHasManifest = r.chance(0.5);
+    const depSource = depHasManifest ? (r.chance(0.3) ? "missing" : "src") : ".";
+    const unitDir = depHasManifest ? join(depRoot, "src") : depRoot;
+    const unit = layDepUnit(root, unitDir, "zero.rho", "zero");
+    const imports = [{ spec: `${routeKeyOf(depRoot)}/zero`, stem: unit.stem, fn: unit.fn }];
+    entryAt(imports);
+    let text = pkg(`${routeKeyOf(depRoot)} = ${JSON.stringify(depRoot)}\n`);
+    if (depHasManifest) {
+      mkdirSync(join(root, depRoot), { recursive: true });
+      writeFileSync(join(root, depRoot, "rho.toml"), `["package"]\nname = ${JSON.stringify(routeKeyOf(depRoot))}\nversion = "0.1.0"\n${depSource !== "src" ? `source = ${JSON.stringify(depSource)}\n` : ""}`);
+    }
+    return {
+      text,
+      keyword: depSource === "missing" ? "does not exist inside the package" : null,
+      at: depSource === "missing" ? "walk" : undefined,
+      imports,
+      entry: "src/main.rho",
+    };
+  }
+  if (draw < 0.3) {
+    // Path dep targets that cannot resolve or cannot be spelled.
+    const bad = r.pick([
+      { dep: "vendor/void", keyword: "does not exist", at: "walk" },
+      { dep: "plainfile", keyword: "is not a directory", at: "walk", file: true },
+      { dep: ".", keyword: "must not point at the project itself", at: "load" },
+      { dep: "../sibling", keyword: "climb out of the project", at: "load" },
+      { dep: "/tmp/rho-fuzz-dep", keyword: "must be a relative path", at: "load" },
+    ]);
+    if (bad.file) writeFileSync(join(root, "plainfile"), "fn f() -> i32 {\n  0\n}\n");
+    entryAt([]);
+    return { text: pkg(`geom = ${JSON.stringify(bad.dep)}\n`), keyword: bad.keyword, at: bad.at, imports: [], entry: "src/main.rho" };
+  }
+  if (draw < 0.45) {
+    // The route/package spelling with the install laid out: a plain source
+    // directory (files at the root) or a manifest+src package.
+    const withManifest = r.chance(0.5);
+    const nm = join(root, "node_modules", "rho-geo");
+    mkdirSync(join(nm, withManifest ? "src" : "."), { recursive: true });
+    writeFileSync(join(nm, withManifest ? "src" : ".", "unit.rho"), routeDepUnit("unit", 4, 5));
+    if (withManifest) writeFileSync(join(nm, "rho.toml"), `["package"]\nname = "rho-geo"\nversion = "1.0.0"\n`);
+    const imports = [{ spec: "geo/unit", stem: "unit", fn: "unit" }];
+    entryAt(imports);
+    return { text: pkg(`geo = { package = "rho-geo", version = "^1.0.0" }\n`), keyword: null, imports, entry: "src/main.rho" };
+  }
+  if (draw < 0.53) {
+    // The npm spelling with a scoped install; the route is the unscoped
+    // NAME (`@acme/rho-words` routes under `rho-words`).
+    const nm = join(root, "node_modules", "@acme", "rho-words");
+    mkdirSync(nm, { recursive: true });
+    writeFileSync(join(nm, "word.rho"), routeDepUnit("word", 1, 2));
+    const imports = [{ spec: "rho-words/word", stem: "word", fn: "word" }];
+    entryAt(imports);
+    return { text: pkg(`"@acme/rho-words" = { npm = "^4.0.0" }\n`), keyword: null, imports, entry: "src/main.rho" };
+  }
+  if (draw < 0.58) {
+    // The uninstalled registry dep: the walk's pointed cure.
+    entryAt([]);
+    const spelling = r.chance(0.5)
+      ? `geo = { package = "rho-geo", version = "^1.0.0" }\n`
+      : `"@acme/rho-words" = { npm = "^4.0.0" }\n`;
+    return { text: pkg(spelling), keyword: "is not installed", at: "walk", imports: [], entry: "src/main.rho" };
+  }
+  if (draw < 0.66) {
+    // Two routes at ONE npm package, conflicting ranges: both resolve,
+    // nothing merges, the scope table carries both names in order.
+    const nm = join(root, "node_modules", "rho-g");
+    mkdirSync(nm, { recursive: true });
+    writeFileSync(join(nm, "one.rho"), routeDepUnit("one", 2, 2));
+    const imports = [{ spec: "g1/one", stem: "one", fn: "one" }];
+    entryAt(imports);
+    return {
+      text: pkg(`g1 = { package = "rho-g", version = "^1.0.0" }\ng2 = { package = "rho-g", version = "^9.9.9" }\n`),
+      keyword: null,
+      imports,
+      entry: "src/main.rho",
+      scopeNames: ["g1", "g2"],
+    };
+  }
+  if (draw < 0.72) {
+    // The route collision: a plain key and a scoped key whose suffix is the
+    // same route. Both installs exist; the walk answers both entries.
+    const nmA = join(root, "node_modules", "rho-words");
+    mkdirSync(nmA, { recursive: true });
+    writeFileSync(join(nmA, "word.rho"), routeDepUnit("word", 1, 1));
+    const nmB = join(root, "node_modules", "@scope", "rho-words");
+    mkdirSync(nmB, { recursive: true });
+    writeFileSync(join(nmB, "word.rho"), routeDepUnit("word", 3, 3));
+    const imports = [{ spec: "words/word", stem: "word", fn: "word" }];
+    entryAt(imports);
+    return {
+      text: pkg(`words = { package = "rho-words", version = "^1.0.0" }\n"@scope/words" = { npm = "^2.0.0" }\n`),
+      keyword: null,
+      imports,
+      entry: "src/main.rho",
+      scopeNames: ["words", "words"],
+    };
+  }
+  if (draw < 0.8) {
+    // `std` in every mood: false (legal removal), true (spells nothing), a
+    // path (a legal replacement dep), an empty table (no range spelled).
+    const mood = r.pick(["false", "true", "path", "empty"]);
+    let text;
+    let keyword = null;
+    let at;
+    let imports = [];
+    if (mood === "false") {
+      entryAt([]);
+      text = pkg("std = false\n");
+    } else if (mood === "true") {
+      entryAt([]);
+      text = pkg("std = true\n");
+      keyword = "spells nothing";
+      at = "load";
+    } else if (mood === "path") {
+      const unit = layDepUnit(root, "vendor/std", "unit.rho", "unit");
+      imports = [{ spec: "std/unit", stem: "unit", fn: "unit" }];
+      entryAt(imports);
+      text = pkg(`std = "vendor/std"\n`);
+    } else {
+      entryAt([]);
+      text = pkg("std = {}\n");
+      keyword = "must spell a range";
+      at = "load";
+    }
+    return { text, keyword, at, imports, entry: "src/main.rho" };
+  }
+  if (draw < 0.9) {
+    // The refusing table spellings.
+    const bad = r.pick([
+      { line: `m = { package = "p", npm = "^1" }\n`, keyword: "mixes the two table spellings" },
+      { line: `m = { version = "^1", wat = "x" }\n`, keyword: "accepts only" },
+      { line: `"@s/p" = "vendor/x"\n`, keyword: "a scoped name is an npm package" },
+      { line: `-lead = "vendor/x"\n`, keyword: "invalid dependency name" },
+      { line: `"@lonely" = { npm = "^1" }\n`, keyword: "invalid dependency name" },
+      { line: `"@s/p" = { package = "@s/p", version = "^1" }\n`, keyword: "not an import route" },
+    ]);
+    entryAt([]);
+    return { text: pkg(bad.line), keyword: bad.keyword, at: "load", imports: [], entry: "src/main.rho" };
+  }
+  // The duplicate key: the TOML layer's positioned refusal.
+  entryAt([]);
+  return {
+    text: pkg(`geom = "vendor/a"\ngeom = "vendor/b"\n`),
+    keyword: "is set twice",
+    at: "load",
+    positioned: true,
+    imports: [],
+    entry: "src/main.rho",
+  };
+}
+
+function genRouteGhostCase(r, root) {
+  // The undeclared-route probe: the entry imports a route no table names.
+  // Two shapes — nothing at all under the ghost prefix, and the FILES
+  // physically present but unmanifested: either way the pipeline must
+  // refuse (the files' presence is never an implicit route).
+  const laid = r.chance(0.5);
+  if (laid) {
+    const nm = join(root, "vendor", "ghost");
+    mkdirSync(nm, { recursive: true });
+    writeFileSync(join(nm, "unit.rho"), routeDepUnit("unit", 1, 1));
+  }
+  const imports = [{ spec: "ghost/unit", stem: "unit", fn: "unit" }];
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "main.rho"), routeEntryMain(imports, "0"));
+  return {
+    text: `["package"]\nname = "app"\nversion = "0.1.0"\n`,
+    keyword: null,
+    ghost: true,
+    imports,
+    entry: "src/main.rho",
+  };
+}
+
+async function fuzzRoutes(r, seed, label) {
+  const faces = await manifestFaces();
+  const root = mkdtempSync(join(os.tmpdir(), "rho-fuzz-routes-"));
+  let caseInfo;
+  let caseText;
+  let caseWasMutated = false;
+  try {
+    caseInfo = genRouteCase(r, root);
+    caseText = caseInfo.text;
+    writeFileSync(join(root, "rho.toml"), caseText);
+    if (r.chance(0.15)) {
+      // The mutation half: the same base oracle, the keyword pins dropped —
+      // a mutated text may lawfully fail anywhere.
+      caseText = mutateManifestText(r, caseText);
+      caseWasMutated = true;
+      writeFileSync(join(root, "rho.toml"), caseText);
+    }
+    const filePath = join(root, "rho.toml");
+    const failBody = (why) => fail(label, seed, "routes", `${caseText}\n---\nseed=${seed} keyword=${caseInfo.keyword}`, why);
+    let manifest;
+    try {
+      manifest = faces.loadManifest(filePath);
+      familyCounts.routesAccepted++;
+    } catch (err) {
+      familyCounts.routesRefused++;
+      if (err instanceof faces.ResolverManifestError) {
+        return failBody(`loadManifest leaked the resolver's ManifestError: ${String(err.stack || err).slice(0, 300)}`);
+      }
+      if (!(err instanceof faces.ManifestError)) {
+        return failBody(`loadManifest threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+      }
+      const msg = err.message;
+      if (typeof msg !== "string" || msg.length === 0) return failBody("ManifestError with an empty message");
+      if (!caseWasMutated && caseInfo.keyword !== null) {
+        if (!msg.includes(caseInfo.keyword)) {
+          return failBody(`refused with the wrong law named: wanted ${JSON.stringify(caseInfo.keyword)} in ${JSON.stringify(msg.slice(0, 200))}`);
+        }
+        familyCounts.routesKeywordPins++;
+        if (caseInfo.positioned && !/^.*:(\d+):(\d+): /.test(msg)) {
+          return failBody(`duplicate-key refusal carried no line:column position: ${msg.slice(0, 160)}`);
+        }
+      }
+      manifest = undefined;
+    }
+    // The load-stage refusals must refuse AT the load; a walk-stage case
+    // lawfully loads and refuses when the dependency graph is walked.
+    if (
+      manifest !== undefined &&
+      !caseWasMutated &&
+      caseInfo.keyword !== null &&
+      (caseInfo.at ?? "load") === "load"
+    ) {
+      return failBody(`must refuse (${JSON.stringify(caseInfo.keyword)}) but the manifest loaded`);
+    }
+    if (manifest !== undefined) {
+      checkManifestObject(manifest, filePath, label, seed, failBody);
+      let scopes;
+      try {
+        scopes = faces.loadDependencyScopes(manifest);
+      } catch (err) {
+        if (err instanceof faces.ResolverManifestError) {
+          return failBody(`loadDependencyScopes leaked the resolver's ManifestError: ${String(err.stack || err).slice(0, 300)}`);
+        }
+        if (!(err instanceof faces.ManifestError)) {
+          return failBody(`loadDependencyScopes threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+        }
+        if (typeof err.message !== "string" || err.message.length === 0) failBody("scope-walk ManifestError with an empty message");
+        if (!caseWasMutated && caseInfo.keyword !== null && (caseInfo.at ?? "load") === "walk") {
+          if (!err.message.includes(caseInfo.keyword)) {
+            failBody(`the walk refused with the wrong law named: wanted ${JSON.stringify(caseInfo.keyword)} in ${JSON.stringify(err.message.slice(0, 200))}`);
+          } else {
+            familyCounts.routesKeywordPins++;
+          }
+        }
+        scopes = undefined;
+      }
+      if (scopes !== undefined) {
+        for (const scope of scopes) {
+          let isDir = false;
+          try { isDir = statSync(scope.dir).isDirectory(); } catch {}
+          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scope.dir)}`);
+          for (const dep of scope.dependencies) {
+            if (typeof dep.root !== "string" || dep.root.length === 0) failBody(`scope walk answered an empty dependency root for ${JSON.stringify(dep.name)}`);
+          }
+        }
+        // The root scope names exactly the declared routes, in manifest
+        // order — the walk may resolve, refuse, or dedupe physical
+        // projects, but it never invents, drops or reorders a route name.
+        const want = manifest.dependencies.map((d) => faces.routeName(d.name));
+        const got = scopes[0].dependencies.map((d) => d.name);
+        if (caseInfo.scopeNames !== undefined) {
+          // The collision and two-routes shapes pin the exact table.
+          if (JSON.stringify(got) !== JSON.stringify(caseInfo.scopeNames)) {
+            failBody(`scope table for the ${caseInfo.scopeNames.join("/")} shape is ${JSON.stringify(got)}`);
+          }
+        } else if (JSON.stringify(got) !== JSON.stringify(want)) {
+          failBody(`root scope routes ${JSON.stringify(got)} != declared ${JSON.stringify(want)}`);
+        }
+      }
+      // The end-to-end leg: compile through the answered scopes the way
+      // rho build drives them.
+      if (scopes !== undefined) {
+        const display = join(root, manifest.entry);
+        let pc;
+        try {
+          pc = compileProject(readFileSync(display, "utf8"), {
+            path: display,
+            resolve: (p) => {
+              const abs = p.startsWith("/") ? p : join(root, p.replace(/^\.\//, ""));
+              try {
+                return readFileSync(abs, "utf8");
+              } catch {
+                return null;
+              }
+            },
+            scopes: scopes.map(({ dir, dependencies }) => ({ dir, dependencies })),
+          });
+        } catch (err) {
+          return failBody(`the routes compile leg threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
+        }
+        const legSrc = `${caseText}\n---\n${readFileSync(display, "utf8")}`;
+        spanLaw(pc.result.diagnostics, legSrc, label, seed, "routes");
+        if (caseInfo.ghost) {
+          // The undeclared-route law: the pipeline refuses, pointedly.
+          if (pc.result.ok) {
+            failBody(`an undeclared route compiled — ghost resolved through ${pc.modules.map((m) => m.path).join(", ")}`);
+          } else {
+            const pointed = pc.result.diagnostics.some((d) => d.message.includes("cannot resolve"));
+            if (!pointed) failBody(`an undeclared route refused with ${pc.result.diagnostics[0]?.code ?? "nothing"} instead of a cannot-resolve diagnostic`);
+            else familyCounts.routesGhostRefused++;
+          }
+        } else if (!pc.result.ok) {
+          failBody(`the routes project refused: ${pc.result.diagnostics[0]?.message}`);
+        } else {
+          // The module-set law: every loaded file is the entry, a file of
+          // the project's own tree, or a file under a declared route's
+          // root. The compiler's own embedded sources exempt.
+          const prefixes = [root, ...scopes.map((s) => s.dir), ...scopes.flatMap((s) => s.dependencies.map((d) => d.root))]
+            .map((p) => String(p).split("\\").join("/").replace(/\/$/, ""));
+          for (const module of pc.modules) {
+            const p = module.path.split("\\").join("/");
+            if (SMAP_EMBEDDED_PATHS.includes(p)) continue;
+            if (p === display.split("\\").join("/")) continue;
+            if (prefixes.some((pre) => p === pre || p.startsWith(`${pre}/`))) continue;
+            failBody(`the compile loaded a file no declared route accounts for: ${JSON.stringify(p)}`);
+          }
+          familyCounts.routesCompiled++;
+          const orig = await runSurfaceCompiled(pc.result.wasm, label, seed, legSrc, false);
+          if (orig !== null && BigInt(orig.ret) !== BigInt(0)) {
+            failBody(`the routes project returned ${orig.ret}, mirror 0`);
+          }
+        }
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// ---------- fmtgen mode: the formatter over comment-placed corpora ----------
+// The grammar generators place comments only through sprinkleComment's one
+// shape (a whole-line `//` note at a body indent). This family takes a
+// fresh genProgram draw and inserts comments at every other placement the
+// grammar must treat as layout: the very first and very last line,
+// whole-line notes at any indent, trailing notes after code, doc runs above
+// items, standalone block comments, and a block comment wedged BETWEEN the
+// tokens of a `} else {` line. The oracle is the structural contract plus
+// one new pin: a plain whole-line insertion (never `///`, never between
+// tokens) may not break a parse that was clean — comments are whitespace to
+// the grammar, whatever line they sit on.
+function genFmtCorpus(r, base) {
+  let src = base;
+  let onlyWholeLine = true;
+  const text = () => r.pick(["fuzz", "note", "x".repeat(r.int(1, 50)), "see http://x/", "a */ inside"]);
+  // Block-comment shapes cannot carry a `*/` inside — the pair ends the
+  // comment and spills the rest as tokens, a generator artifact, not a
+  // placement the grammar could judge.
+  const blockText = () => text().replace(/\*\//g, "*");
+  const rounds = r.int(1, 4);
+  for (let i = 0; i < rounds; i++) {
+    const ls = src.split("\n");
+    if (ls.length < 2) break;
+    const op = r.int(0, 7);
+    if (op === 0) {
+      ls.splice(r.int(0, ls.length), 0, "  ".repeat(r.int(0, 3)) + "// " + text());
+    } else if (op === 1) {
+      // Trailing after code — never after a line that already carries one.
+      const at = r.int(0, ls.length - 1);
+      ls[at] = ls[at].includes("//") ? ls[at] : `${ls[at]}  // ${text()}`;
+    } else if (op === 2) {
+      // A doc run above an item line (or anywhere, when the draw has none).
+      const items = ls.map((l, k) => [l, k]).filter(([l]) => /^(pub )?(fn|struct|enum|trait|impl) /.test(l.trim()));
+      onlyWholeLine = false;
+      if (items.length === 0) ls.splice(r.int(0, ls.length), 0, "/// " + text());
+      else {
+        const [, k] = r.pick(items);
+        ls.splice(k, 0, "/// " + text());
+      }
+    } else if (op === 3) {
+      ls.splice(r.int(0, ls.length), 0, "  ".repeat(r.int(0, 2)) + "/* block " + blockText() + " */");
+    } else if (op === 4) {
+      // Between the tokens of a brace-else line — the comment sits INSIDE
+      // the line, where only the lexer's skipping makes it layout.
+      const at = r.int(0, ls.length - 1);
+      if (ls[at].includes("} else {")) {
+        onlyWholeLine = false;
+        ls[at] = ls[at].replace("} else {", `} /* ${blockText()} */ else {`);
+      } else {
+        ls[at] = ls[at].includes("//") ? ls[at] : `${ls[at]}  // ${text()}`;
+      }
+    } else if (op === 5) {
+      ls.push("// eof " + text());
+    } else if (op === 6) {
+      ls.unshift("// top " + text());
+    } else {
+      // A nested block comment, whole-line.
+      ls.splice(r.int(0, ls.length), 0, `/* outer /* nested ${blockText()} */ still */`);
+    }
+    src = ls.join("\n");
+  }
+  return { src, onlyWholeLine };
+}
+
+function fuzzFmtgen(r, seed, label) {
+  const base = genProgram(r).src;
+  const baseParsed = parse(base);
+  const corpus = genFmtCorpus(r, base);
+  familyCounts.fmtgenCases++;
+  if (baseParsed.diagnostics.length === 0 && corpus.onlyWholeLine) {
+    // The placement law: a whole-line comment insertion cannot break a
+    // clean parse — the lexer skips it wherever whitespace goes.
+    const reparsed = parse(corpus.src);
+    spanLaw(reparsed.diagnostics, corpus.src, label, seed, "fmtgen");
+    if (reparsed.diagnostics.length > 0) {
+      fail(label, seed, "fmtgen", corpus.src, `a whole-line comment broke the parse: ${reparsed.diagnostics[0].message}`);
+    } else {
+      familyCounts.fmtgenParsePins++;
+    }
+  }
+  try {
+    checkFormatter(corpus.src, label, seed, "fmtgen");
+  } catch (e) {
+    fail(label, seed, "fmtgen", corpus.src, `formatter threw: ${e.stack || e}`);
+  }
+}
+
+// ---------- smap mode: the sourcemap/offset laws ----------
+// The compiler's own embedded sources: they ride every compile's module
+// list (the builtins' surface and the reserved core/raw intrinsic), carry
+// no mapping sites (the emitter stamps user bodies only), and so must
+// never reach the map's file table.
+const SMAP_EMBEDDED_PATHS = ["core/builtins/mod.rho", "core-raw://intrinsic/mod.rho"];
+
+// For programs that compile with `build.sourcemap`, the map's JSON obeys:
+// v3, one mappings line, `names` empty; the decoded segments ascend by
+// module byte offset and stay inside the emitted wasm; every source names
+// a file the compile loaded with its text embedded VERBATIM
+// (`sourcesContent`); each mapping's line/column resolves inside that
+// file's own text, and the file the composite base search answers for the
+// resolved offset is the file the map already named (no cross-file
+// straddling); the compiler's embedded sources never reach the map; and —
+// over projects every user file of which keeps a statement (the generator's
+// guarantee: every fn carries `let`+`return`, and main calls every module's
+// fn so nothing tree-shakes away) — the map's file set EQUALS the compiled
+// unit set. The embedded spelling's custom section decodes to the same
+// document; two compiles answer byte-identical maps.
+function smapLineStarts(source) {
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+/** Decode the mappings string: four VLQ fields per segment, one line. */
+function smapDecode(mapJson, label, seed, src, failBody) {
+  let map;
+  try {
+    map = JSON.parse(mapJson);
+  } catch (e) {
+    failBody(`the sourcemap is not JSON: ${String(e).slice(0, 120)}`);
+    return undefined;
+  }
+  if (map.version !== 3) failBody(`the sourcemap is version ${map.version}, not 3`);
+  if (typeof map.mappings !== "string") failBody("the sourcemap carries no mappings string");
+  if (map.mappings.includes(";")) failBody("the mappings string carries a generated line break");
+  if (!Array.isArray(map.sources)) failBody("the sourcemap carries no sources array");
+  if (!Array.isArray(map.sourcesContent)) failBody("the sourcemap carries no sourcesContent");
+  if (Array.isArray(map.names) && map.names.length !== 0) failBody("the sourcemap carries names");
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const entries = [];
+  let genCol = 0;
+  let srcIdx = 0;
+  let srcLine = 0;
+  let srcCol = 0;
+  let i = 0;
+  const s = map.mappings;
+  const decode = () => {
+    let result = 0;
+    let shift = 0;
+    let cont = true;
+    while (cont) {
+      const d = B64.indexOf(s[i++] ?? "=");
+      if (d < 0) {
+        failBody(`the mappings string carries a non-VLQ character at ${i - 1}`);
+        throw new smapStop();
+      }
+      cont = (d & 32) !== 0;
+      result += (d & 31) * Math.pow(2, shift);
+      shift += 5;
+    }
+    const negative = (result & 1) === 1;
+    result = Math.floor(result / 2);
+    return negative ? -result : result;
+  };
+  try {
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === ",") {
+        i++;
+        continue;
+      }
+      genCol += decode();
+      srcIdx += decode();
+      srcLine += decode();
+      srcCol += decode();
+      entries.push({ offset: genCol, srcIndex: srcIdx, line: srcLine, column: srcCol });
+    }
+  } catch (e) {
+    if (e instanceof smapStop) return undefined;
+    throw e;
+  }
+  return { map, entries };
+}
+class smapStop extends Error {}
+
+function sourceMappingUrlOf(wasm) {
+  const dv = new DataView(wasm.buffer, wasm.byteOffset, wasm.byteLength);
+  const readU32 = () => {
+    let r = 0;
+    let s = 0;
+    for (;;) {
+      const b = dv.getUint8(i++);
+      r |= (b & 0x7f) << s;
+      s += 7;
+      if (!(b & 0x80)) return r;
+    }
+  };
+  let i = 8;
+  while (i < wasm.length) {
+    const id = dv.getUint8(i++);
+    const size = readU32();
+    const end = i + size;
+    if (id === 0) {
+      const nameLen = readU32();
+      const name = new TextDecoder().decode(wasm.subarray(i, i + nameLen));
+      if (name === "sourceMappingURL") {
+        return new TextDecoder().decode(wasm.subarray(i + nameLen, end));
+      }
+    }
+    i = end;
+  }
+  return undefined;
+}
+
+/**
+ * The whole map oracle over one finished project compile. `equalFiles`
+ * asks the file-set equality (the caller generated a project where every
+ * user file keeps a statement); `embedded` asks the section-decode law.
+ */
+function checkSmap(pc, label, seed, src, { equalFiles, embedded }) {
+  const failBody = (why) => fail(label, seed, "smap", src, why);
+  const res = pc.result;
+  if (!res.ok) return failBody(`the smap shape refused: ${res.diagnostics[0]?.message}`);
+  if (res.sourceMap === undefined) return failBody("a sourcemap build answered no map");
+  familyCounts.smapMaps++;
+  const decoded = smapDecode(res.sourceMap, label, seed, src, failBody);
+  if (decoded === undefined) return;
+  const { map, entries } = decoded;
+  familyCounts.smapEntries += entries.length;
+  const moduleByPath = new Map(pc.modules.map((m) => [m.path, m]));
+  const sources = map.sources;
+  for (let i = 0; i < sources.length; i++) {
+    const module = moduleByPath.get(sources[i]);
+    if (module === undefined) {
+      failBody(`the map names a file the compile never loaded: ${JSON.stringify(sources[i])}`);
+      continue;
+    }
+    if (map.sourcesContent[i] !== module.source) {
+      failBody(`sourcesContent[${i}] is not the unit's text (embedded verbatim is the law)`);
+    }
+    if (SMAP_EMBEDDED_PATHS.includes(sources[i])) {
+      failBody(`the compiler's embedded source ${JSON.stringify(sources[i])} reached the map`);
+    }
+  }
+  if (equalFiles) {
+    const userPaths = pc.modules.map((m) => m.path).filter((p) => !SMAP_EMBEDDED_PATHS.includes(p));
+    const want = [...userPaths].sort().join("|");
+    const got = [...sources].sort().join("|");
+    if (want !== got) failBody(`the map's file set ${JSON.stringify(got)} != the compiled unit set ${JSON.stringify(want)}`);
+    else familyCounts.smapEqualities++;
+  }
+  let lastOffset = -1;
+  for (const entry of entries) {
+    if (entry.offset <= lastOffset) {
+      failBody(`mappings do not ascend: ${lastOffset} then ${entry.offset}`);
+      break;
+    }
+    lastOffset = entry.offset;
+    if (entry.offset >= res.wasm.byteLength) {
+      failBody(`a mapping's module offset ${entry.offset} lies outside the emitted wasm (${res.wasm.byteLength} bytes)`);
+    }
+    if (entry.srcIndex < 0 || entry.srcIndex >= sources.length) {
+      failBody(`a mapping names source index ${entry.srcIndex} of ${sources.length}`);
+      continue;
+    }
+    const path = sources[entry.srcIndex];
+    const module = moduleByPath.get(path);
+    if (module === undefined) continue;
+    const starts = smapLineStarts(module.source);
+    if (entry.line < 0 || entry.line >= starts.length) {
+      failBody(`a mapping's line ${entry.line} lies outside ${JSON.stringify(path)} (${starts.length} lines)`);
+      continue;
+    }
+    const lineEnd = entry.line + 1 < starts.length ? starts[entry.line + 1] - 1 : module.source.length;
+    if (entry.column < 0 || entry.column > lineEnd - starts[entry.line]) {
+      failBody(`a mapping's column ${entry.column} lies outside line ${entry.line} of ${JSON.stringify(path)}`);
+      continue;
+    }
+    // The composite-owner law: the file the base search answers for the
+    // resolved offset is the file the map named — never a neighbor's text.
+    const local = starts[entry.line] + entry.column;
+    const offset = module.base + local;
+    let owner = undefined;
+    for (const m of pc.modules) {
+      if (m.base <= offset && (owner === undefined || m.base > owner.base)) owner = m;
+    }
+    if (owner === undefined || owner.path !== path) {
+      failBody(`the mapping at ${offset} resolves to ${JSON.stringify(owner?.path ?? "nothing")}, not its own file ${JSON.stringify(path)}`);
+    }
+  }
+  // The section law: the pointer exists, and the embedded spelling's URL
+  // decodes to this exact document.
+  const url = sourceMappingUrlOf(res.wasm);
+  if (url === undefined) failBody("no sourceMappingURL section on a sourcemap build");
+  else if (embedded) {
+    if (!url.startsWith("data:application/json;base64,")) {
+      failBody(`the embedded spelling's section is ${JSON.stringify(url.slice(0, 40))}…, not the data URL`);
+    } else {
+      const decodedText = Buffer.from(url.slice("data:application/json;base64,".length), "base64").toString("utf8");
+      if (decodedText !== res.sourceMap) failBody("the embedded section's document differs from the map the result carried");
+      else familyCounts.smapEmbedded++;
+    }
+  }
+}
+
+/** The family's own project shapes: statement-rich, everything called. */
+function genSmapProject(r) {
+  const n = r.int(1, 3);
+  const names = r.shuffle(["aa", "bb", "cc"]).slice(0, n);
+  const files = [];
+  for (let i = 0; i < n; i++) {
+    const k = r.int(1, 9);
+    const j = r.int(1, 9);
+    files.push([names[i] + ".rho", `pub fn v${i}(x: i32) -> i32 {\n  let t = x + ${k};\n  return t * ${j};\n}\n`]);
+  }
+  let main = names.map((nm) => `import "${nm}";`).join("\n") + "\n\nfn main() -> i32 {\n";
+  for (let i = 0; i < n; i++) main += `  let _ = ${names[i]}.v${i}(${r.int(1, 9)});\n`;
+  main += "  let done = 1;\n  return done - 1;\n}\n";
+  files.push(["main.rho", main]);
+  return { files, mainPath: "main.rho" };
+}
+
+function genSmapDepProject(r) {
+  const k = r.int(1, 9);
+  const files = [
+    ["/proj/vendor/geo/unit.rho", `pub fn val(x: i32) -> i32 {\n  let t = x + ${k};\n  return t * 2;\n}\n`],
+    ["/proj/src/main.rho", 'import "geo/unit";\n\nfn main() -> i32 {\n  let v = unit.val(2);\n  let w = v + 1;\n  return w - w;\n}\n'],
+  ];
+  return {
+    files,
+    mainPath: "/proj/src/main.rho",
+    scopes: [{ dir: "/proj/src", dependencies: [{ name: "geo", root: "/proj/vendor/geo" }] }],
+  };
+}
+
+async function fuzzSmap(r, seed, label) {
+  const roll = r.f();
+  if (roll < 0.45) {
+    // A gen draw, single file: the map's laws over whatever the grammar
+    // produced. Draws that refuse or carry std imports (extra modules the
+    // statement guarantee does not cover) are skipped honestly.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const g = genProgram(r);
+      if (/import "\.\.\//.test(g.src)) continue;
+      if (!/^\s+(let |return |if |while |for |loop |println|match )/m.test(g.src)) continue;
+      const embedded = r.chance(0.25);
+      let pc;
+      try {
+        pc = compileProject(g.src, {
+          path: "/smap/main.rho",
+          resolve: () => null,
+          build: { sourcemap: embedded ? "embedded" : "external" },
+        });
+      } catch (e) {
+        return fail(label, seed, "smap", g.src, `compiler threw: ${e.stack || e}`);
+      }
+      if (!pc.result.ok) continue;
+      const src = `${g.src}\n---\nsmap single-file`;
+      checkSmap(pc, label, seed, src, { equalFiles: true, embedded });
+      if (r.chance(0.25)) {
+        const again = compileProject(g.src, {
+          path: "/smap/main.rho",
+          resolve: () => null,
+          build: { sourcemap: embedded ? "embedded" : "external" },
+        });
+        if (again.result.sourceMap !== pc.result.sourceMap) {
+          fail(label, seed, "smap", src, "two builds of one source answered different maps");
+        } else familyCounts.smapDeterministic++;
+      }
+      return;
+    }
+    familyCounts.smapSkips++;
+    return;
+  }
+  if (roll < 0.75) {
+    // The family's own multi-file project: the file-set equality holds.
+    const g = genSmapProject(r);
+    const table = new Map(g.files);
+    const embedded = r.chance(0.2);
+    let pc;
+    try {
+      pc = compileProject(table.get(g.mainPath), {
+        path: g.mainPath,
+        resolve: (p) => table.get(p.replace(/^\.\//, "")) ?? null,
+        build: { sourcemap: embedded ? "embedded" : "external" },
+      });
+    } catch (e) {
+      return fail(label, seed, "smap", g.files.map((f) => f[1]).join("\n---\n"), `compiler threw: ${e.stack || e}`);
+    }
+    const src = g.files.map((f) => f.join(":")).join("\n---\n");
+    checkSmap(pc, label, seed, src, { equalFiles: true, embedded });
+    spanLaw(pc.result.diagnostics, src, label, seed, "smap");
+    if (pc.result.ok) {
+      const orig = await runCompiled(pc.result.wasm, label, seed, "smap", src);
+      if (orig !== null && BigInt(orig.ret) !== BigInt(0)) {
+        fail(label, seed, "smap", src, `the smap project returned ${orig.ret}, mirror 0`);
+      }
+    }
+    return;
+  }
+  if (roll < 0.95) {
+    // The dep-scoped variant: the equality covers the dependency's file too.
+    const g = genSmapDepProject(r);
+    const table = new Map(g.files);
+    let pc;
+    try {
+      pc = compileProject(table.get(g.mainPath), {
+        path: g.mainPath,
+        resolve: (p) => table.get(p) ?? null,
+        scopes: g.scopes,
+        build: { sourcemap: "external" },
+      });
+    } catch (e) {
+      return fail(label, seed, "smap", g.files.map((f) => f[1]).join("\n---\n"), `compiler threw: ${e.stack || e}`);
+    }
+    const src = g.files.map((f) => f.join(":")).join("\n---\n");
+    checkSmap(pc, label, seed, src, { equalFiles: true, embedded: false });
+    return;
+  }
+  // The embedded spelling over a dep project: the section is the map.
+  const g = genSmapDepProject(r);
+  const table = new Map(g.files);
+  let pc;
+  try {
+    pc = compileProject(table.get(g.mainPath), {
+      path: g.mainPath,
+      resolve: (p) => table.get(p) ?? null,
+      scopes: g.scopes,
+      build: { sourcemap: "embedded" },
+    });
+  } catch (e) {
+    return fail(label, seed, "smap", g.files.map((f) => f[1]).join("\n---\n"), `compiler threw: ${e.stack || e}`);
+  }
+  checkSmap(pc, label, seed, g.files.map((f) => f[1]).join("\n---\n"), { equalFiles: true, embedded: true });
+}
+
 // ---------- supply mode: the parsed-module supply ----------
 // The parse-cache seam, driven the way the language server drives it: a
 // host-held table of one file's parse result, consulted before the loader
@@ -6660,7 +7590,30 @@ async function fuzzSupply(r, seed, label) {
 // The new families' activity counters, for the campaign summary: a family
 // that stops firing shows up here as a zero line, the way the emission
 // rates watch the gen generators.
-const familyCounts = { manifestAccepted: 0, manifestRefused: 0, manifestMutated: 0, manifestDifferential: 0, manifestCompiled: 0, surfaceRuns: 0, surfaceOomShapes: 0, supplyReplays: 0, supplyLies: 0 };
+const familyCounts = {
+  manifestAccepted: 0,
+  manifestRefused: 0,
+  manifestMutated: 0,
+  manifestDifferential: 0,
+  manifestCompiled: 0,
+  surfaceRuns: 0,
+  surfaceOomShapes: 0,
+  supplyReplays: 0,
+  supplyLies: 0,
+  routesAccepted: 0,
+  routesRefused: 0,
+  routesKeywordPins: 0,
+  routesGhostRefused: 0,
+  routesCompiled: 0,
+  fmtgenCases: 0,
+  fmtgenParsePins: 0,
+  smapMaps: 0,
+  smapEntries: 0,
+  smapEqualities: 0,
+  smapEmbedded: 0,
+  smapDeterministic: 0,
+  smapSkips: 0,
+};
 
 // ---------- failure reporting ----------
 let failures = 0;
@@ -6849,17 +7802,20 @@ for (let k = 0; k < totalSeeds; k++) {
   const mode = (() => {
     if (only !== "all") return only;
     const w = r.f();
-    if (w < 0.17) return "gen";
-    if (w < 0.37) return "expr";
-    if (w < 0.55) return "mut";
-    if (w < 0.62) return "stress";
-    if (w < 0.71) return "multi";
-    if (w < 0.77) return "extern";
-    if (w < 0.81) return "inflate";
-    if (w < 0.86) return "async";
-    if (w < 0.92) return "surface";
-    if (w < 0.97) return "manifest";
-    return "supply";
+    if (w < 0.15) return "gen";
+    if (w < 0.33) return "expr";
+    if (w < 0.51) return "mut";
+    if (w < 0.58) return "stress";
+    if (w < 0.67) return "multi";
+    if (w < 0.73) return "extern";
+    if (w < 0.77) return "inflate";
+    if (w < 0.82) return "async";
+    if (w < 0.88) return "surface";
+    if (w < 0.93) return "manifest";
+    if (w < 0.96) return "supply";
+    if (w < 0.98) return "routes";
+    if (w < 0.995) return "fmtgen";
+    return "smap";
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
@@ -6879,6 +7835,30 @@ async function fuzzSeed(r, seed, mode, label) {
       await fuzzManifest(r, seed, label);
     } catch (e) {
       fail(label, seed, mode, "(see mode dump)", `manifest family threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  if (mode === "routes") {
+    try {
+      await fuzzRoutes(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `routes family threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  if (mode === "fmtgen") {
+    try {
+      fuzzFmtgen(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `fmtgen family threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  if (mode === "smap") {
+    try {
+      await fuzzSmap(r, seed, label);
+    } catch (e) {
+      fail(label, seed, mode, "(see mode dump)", `smap family threw: ${e.stack || e}`);
     }
     return;
   }
@@ -7143,7 +8123,7 @@ async function fuzzSeed(r, seed, mode, label) {
 }
 
 const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile})`;
-const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies`;
+const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
 const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
 const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
 const trapSummary = trappedTotal === 0

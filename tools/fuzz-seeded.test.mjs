@@ -4,7 +4,12 @@
  * over the same seed window print the same summary (modulo the elapsed-time
  * figures) and exit 0 — and the gen seed that once exposed the
  * canonicalizer's span-key false positive (`segmentSpans` escaping the
- * AST-comparison filter, fixed 2026-12) stays green.
+ * AST-comparison filter, fixed 2026-12) stays green. Each new family rides
+ * the same pin: routes (manifest/resolver shapes), fmtgen (the formatter
+ * over comment-placed corpora) and smap (the sourcemap laws) must all be
+ * deterministic in their draws and their verdicts — the temp directories
+ * the routes family lays its packages under differ per run, but the
+ * accept/refuse shape and every counter a summary carries must not.
  */
 
 import { describe, it } from "node:test";
@@ -51,5 +56,32 @@ describe("the fuzz harness's seeded reproducibility", () => {
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /^FUZZ OK — 2 seeds,/m);
     assert.equal(run.stdout.includes("FUZZ FAIL"), false);
+  });
+
+  it("the routes family is deterministic in its draws and fires every law", () => {
+    const a = fuzz("--seeds", "5", "--mode", "routes", "--quiet");
+    const b = fuzz("--seeds", "5", "--mode", "routes", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /routes \d+ accepted \/ \d+ refused \(\d+ keyword pins/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same route shapes, same verdicts");
+  });
+
+  it("the fmtgen family is deterministic and its whole-line placement pin fires", () => {
+    const a = fuzz("--seeds", "5", "--mode", "fmtgen", "--quiet");
+    const b = fuzz("--seeds", "5", "--mode", "fmtgen", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /fmtgen 5 cases \+ \d+ parse pins/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same comment placements, same verdicts");
+  });
+
+  it("the smap family is deterministic and its laws fire", () => {
+    const a = fuzz("--seeds", "5", "--mode", "smap", "--quiet");
+    const b = fuzz("--seeds", "5", "--mode", "smap", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /smap \d+ maps \/ \d+ entries \(\d+ file-set equalities/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same maps, same verdicts");
   });
 });

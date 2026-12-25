@@ -251,13 +251,13 @@ function collectPatternBindings(
     }
     case "VariantPat": {
       // The resolved shape of the pattern: `fields` has one entry per payload
-      // slot (multi-payload variants included); `binding` is the legacy
-      // single-payload view kept for out-of-tree consumers.
+      // slot; a slot the checker recovered (its arm refused by name) still
+      // knows its payload's type from the enum definition.
       const fieldInfos =
         info !== undefined && info.kind === "variant" ? info.fields : [];
-      const legacyBindingType =
-        info !== undefined && info.kind === "variant" && info.binding !== undefined
-          ? info.binding.type
+      const payloads =
+        info !== undefined && info.kind === "variant"
+          ? info.def.variants[info.variantIndex]?.payloads
           : undefined;
       for (let i = 0; i < pattern.fields.length; i++) {
         const fieldPat = pattern.fields[i]!;
@@ -266,7 +266,7 @@ function collectPatternBindings(
           const slotType =
             slotInfo !== undefined && slotInfo.kind === "bind"
               ? slotInfo.type
-              : legacyBindingType;
+              : payloads?.[i];
           const binding: LocalBinding = {
             kind: "pattern",
             name: fieldPat.name,

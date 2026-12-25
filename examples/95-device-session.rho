@@ -58,10 +58,8 @@ fn main() -> i32 {
   bytesio.extendFrom(wire, frameA);
   bytesio.extendFrom(wire, frameB);
   let mut noisy = Bytes.new();
-  let mut i = 0;
-  while i < wire.len() {
-    noisy.push(if i == 2 { wire[i] ^ 0xFF } else { wire[i] });
-    i += 1;
+  for i, b in wire {
+    noisy.push(if i == 2 { b ^ 0xFF } else { b });
   }
 
   // The reader joins mid-frame and feeds what arrives, chunks as they

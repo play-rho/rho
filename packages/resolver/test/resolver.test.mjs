@@ -178,6 +178,20 @@ describe("the authoring grammar", () => {
       assert.deepEqual(manifest.dependencies.map((d) => d.route), ["geom"]);
       assert.equal(manifest.stdDisabled, false);
     }));
+
+  it("the DEFAULT source root is not a claim: the reader accepts its absence", () =>
+    inScratch((dir) => {
+      // No `source` key spelled: the default `src` stands unvalidated — the
+      // filesystem law is the AUTHOR's claim, checked where the author made
+      // it (the spelled key's own load). The manifest-only project (build
+      // features or dependencies around bare files beside rho.toml) is a
+      // real shape the reader must keep serving; a consumer that needs the
+      // sources answers through the projection's sourceRoot when it reads.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      const manifest = loadAuthoringManifest(join(dir, "rho.toml"));
+      assert.equal(manifest.pkg.source, "src");
+      assert.equal(manifest.pkg.name, "app");
+    }));
 });
 
 describe("route resolution", () => {

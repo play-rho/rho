@@ -1050,9 +1050,8 @@ export function formatEnumDecl(decl: EnumDecl, def?: EnumDef): string {
   if (def !== undefined && def.variants.length > 0) {
     const body = def.variants
       .map((v) => {
-        const payloads = v.payloads ?? (v.payload !== undefined ? [v.payload] : []);
-        return payloads.length > 0
-          ? `  ${v.name}(${payloads.map(formatRhoType).join(", ")}),`
+        return v.payloads.length > 0
+          ? `  ${v.name}(${v.payloads.map(formatRhoType).join(", ")}),`
           : `  ${v.name},`;
       })
       .join("\n");
@@ -1078,9 +1077,8 @@ export function formatVariantSignature(
 ): string {
   const layout = def?.variants.find((v) => v.name === variant.name);
   if (layout !== undefined) {
-    const payloads = layout.payloads ?? (layout.payload !== undefined ? [layout.payload] : []);
-    return payloads.length > 0
-      ? `${enumName}.${layout.name}(${payloads.map(formatRhoType).join(", ")})`
+    return layout.payloads.length > 0
+      ? `${enumName}.${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
       : `${enumName}.${layout.name}`;
   }
   if (variant.payload !== undefined && variant.payload.length > 0) {

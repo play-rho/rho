@@ -254,7 +254,7 @@ describe("docInlineCodeSpans", () => {
   });
 
   it("fenced blocks are code, not spans, and never contribute", () => {
-    const doc = "`set` sets.\n\n# Example\n\n```rho\nlet s = bitset.set(s, 1);\n```\n\n`bits` walks.";
+    const doc = "`set` sets.\n\n# Example\n\n```rho\nlet mut s = bitset.new();\ns[1] = true;\n```\n\n`bits` walks.";
     assert.deepEqual(docInlineCodeSpans(doc), ["set", "bits"]);
   });
 

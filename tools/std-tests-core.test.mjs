@@ -1254,6 +1254,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "n35=-0",
       "n36=1e999",
       "n37=0",
+      "n38=0", // the plain zero-fraction spelling
       // Equality edges: signed zeros compare equal across the numeric
       // pair, exact i64 magnitudes past 2^53 stay distinct.
       "q6=true",

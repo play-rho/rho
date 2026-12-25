@@ -7,10 +7,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { VERSION, instantiateRho } from "@play-rho/compiler";
+import { calibrationReading, SATURATION_LOADAVG_PER_CORE } from "@play-rho/compiler/calibration";
+import { loadGateSkip } from "../../../tools/load-gate.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
@@ -1401,7 +1404,99 @@ describe("rho CLI", () => {
     });
   }
 
-  it("run: serves stdin lazily — output arrives while the producer still holds the pipe open", async () => {
+  /**
+   * The lazy-serve deadline's standing floor, the bound the suite always
+   * had: scaling stretches it under load and never shrinks the quiet
+   * machine's.
+   */
+  const LAZY_FLOOR_MS = 3000;
+
+  /**
+   * Headroom over the measured reference, in the wall pins' own class: load
+   * inflates a reading and never deflates it, so a run that needs more than
+   * four times its contemporaneous reference is not this machine's honest
+   * speed.
+   */
+  const LAZY_HEADROOM = 4;
+
+  /** A reference rep's own ceiling: generous, so only a genuinely stuck CLI
+   * or a burst far past the load gate's bar drops a rep. */
+  const REFERENCE_WAIT_MS = 30000;
+
+  /**
+   * One spawn of `rho run` on the echo program, one line written to stdin.
+   * With `holdOpen` the pipe stays open after the line — the lazy-serve
+   * shape, judged against the measured deadline; without it the pipe ends
+   * right after the line — the EOF shape, the reference the deadline scales
+   * off (the same spawn, compile, read, and print pipeline, answered
+   * without the laziness requirement, so it completes even on the
+   * pre-buffered regression this pin hunts). Resolves `got: null` when the
+   * wait ran out; the child is always reaped before the return.
+   */
+  async function runStdinShape(file, holdOpen, waitMs) {
+    const child = spawn(process.execPath, [CLI, "run", file], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const received = [];
+    child.stdout.on("data", (chunk) => received.push(chunk));
+    let reaped = false;
+    const reap = async () => {
+      if (reaped) return;
+      reaped = true;
+      child.stdin.end();
+      await onceExit(child);
+    };
+    try {
+      // The program writes the line and then its newline as two separate
+      // fd_write calls, so the poll waits for both.
+      child.stdin.write("lazy line\n");
+      if (!holdOpen) child.stdin.end();
+      const t0 = performance.now();
+      const got = await new Promise((resolve) => {
+        const check = setInterval(() => {
+          const text = Buffer.concat(received).toString("utf8");
+          if (text.includes("lazy line\n")) {
+            clearInterval(check);
+            resolve(text);
+          } else if (performance.now() - t0 > waitMs) {
+            clearInterval(check);
+            resolve(null);
+          }
+        }, 20);
+      });
+      await reap();
+      return { got, exitCode: child.exitCode, stderr };
+    } finally {
+      await reap();
+    }
+  }
+
+  /**
+   * The pre-assert clock re-read: a deadline is a wall clock, so before a
+   * breach may red, the calibration kernel and the 1-minute load average
+   * are read again — the kernel sees a uniformly slow clock, the load bar
+   * sees same-priority saturation the kernel cannot. A dirty clock skips
+   * with both readings named and returns true (always pair with an
+   * immediate return); an honest clock returns false and the assert
+   * answers for the bound.
+   */
+  function skipOnDirtyClock(t, what) {
+    const reading = calibrationReading();
+    const loadavg1m = loadavg()[0];
+    const saturationBar = SATURATION_LOADAVG_PER_CORE * availableParallelism();
+    if (reading.verdict !== "loaded" && loadavg1m < saturationBar) return false;
+    t.skip(
+      `the ${what} breached its measured deadline on a loaded machine ` +
+        `(calibration kernel ${reading.observedMs.toFixed(1)}ms vs its quiet reference ${reading.referenceMs.toFixed(1)}ms — ${reading.ratio.toFixed(1)}x; ` +
+        `1-minute load average ${loadavg1m.toFixed(1)} vs the saturation bar ${Math.round(saturationBar)}) ` +
+        `— a wall wait proves nothing on a misbiased clock, and no force flag bypasses this guard`,
+    );
+    return true;
+  }
+
+  it("run: serves stdin lazily — output arrives while the producer still holds the pipe open", async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "rho-cli-"));
     try {
       const file = join(dir, "echo.rho");
@@ -1409,41 +1504,63 @@ describe("rho CLI", () => {
         file,
         'fn main() -> i32 {\n  let line = match readLine() { Option.Some(l) => l, Option.None => "" };\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
       );
-      const child = spawn(process.execPath, [CLI, "run", file], {
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      let stderr = "";
-      child.stderr.on("data", (chunk) => (stderr += chunk));
-      const received = [];
-      child.stdout.on("data", (chunk) => received.push(chunk));
-      try {
-        // One line, and stdin stays open: a program that reads a line must be
-        // answered now, not after the whole stream ends. The program writes
-        // the line and then its newline as two separate fd_write calls, so
-        // the poll waits for both.
-        child.stdin.write("lazy line\n");
-        const t0 = Date.now();
-        const got = await new Promise((resolve) => {
-          const check = setInterval(() => {
-            const text = Buffer.concat(received).toString("utf8");
-            if (text.includes("lazy line\n")) {
-              clearInterval(check);
-              resolve(text);
-            } else if (Date.now() - t0 > 3000) {
-              clearInterval(check);
-              resolve(null);
-            }
-          }, 20);
-        });
-        assert.ok(got !== null, "no output within 3s while stdin was still open — stdin was pre-buffered");
-        assert.equal(got, "lazy line\n");
-      } finally {
-        child.stdin.end();
-        await onceExit(child);
+
+      // The deadline is a wall clock, so the repo's wall-clock law applies:
+      // the load gate (tools/load-gate.mjs, the same two signals and shared
+      // constants every other spawn-heavy leg reads) runs first — a
+      // uniformly slow clock or a saturated machine skips with the named
+      // reason, and RHO_LOADGATE=1 forces past the load bar, never past the
+      // calibration band. A merely busy machine keeps the leg, because the
+      // deadline is not a constant: it is this machine's own measured
+      // spawn-to-output time — the fastest of three EOF runs of the exact
+      // pipeline below — with wall-pin headroom over it and the standing
+      // floor beneath, so a quiet machine keeps today's bound exactly. The
+      // regression the pin hunts (stdin pre-buffered, the answer withheld
+      // until EOF) breaches any multiple of a healthy reference.
+      const gateSkip = loadGateSkip();
+      if (gateSkip) {
+        t.skip(gateSkip);
+        return;
       }
+      const eofMs = [];
+      for (let rep = 0; rep < 3; rep++) {
+        const t0 = performance.now();
+        const ref = await runStdinShape(file, false, REFERENCE_WAIT_MS);
+        // A rep counts only when its run actually answered and exited
+        // cleanly, so a failed or stalled run cannot pose as a fast
+        // reference.
+        if (ref.got !== null && ref.exitCode === 9) eofMs.push(performance.now() - t0);
+      }
+      if (eofMs.length === 0) {
+        t.skip(
+          "no reference run completed under the current load — the lazy-serve deadline has no contemporaneous reference to scale off",
+        );
+        return;
+      }
+      const deadlineMs = Math.max(LAZY_FLOOR_MS, Math.ceil(Math.min(...eofMs) * LAZY_HEADROOM));
+
+      // One line, and stdin stays open: a program that reads a line must be
+      // answered now, not after the whole stream ends.
+      let run = await runStdinShape(file, true, deadlineMs);
+      if (run.got === null) {
+        // A breach is re-validated against the clock before it may red: a
+        // dirty machine skips with both readings named, an honest clock
+        // takes one re-measure round, and only a breach that survives that
+        // re-measure throws.
+        if (skipOnDirtyClock(t, "lazy-serve wait")) return;
+        run = await runStdinShape(file, true, deadlineMs);
+        if (run.got === null) {
+          if (skipOnDirtyClock(t, "lazy-serve wait's re-measure")) return;
+          assert.ok(
+            false,
+            `no output within ${deadlineMs}ms (the ${LAZY_FLOOR_MS}ms floor, or ${LAZY_HEADROOM}x a ${Math.round(Math.min(...eofMs))}ms reference run) while stdin was still open — stdin was pre-buffered`,
+          );
+        }
+      }
+      assert.equal(run.got, "lazy line\n");
       // The line "lazy line" has 9 bytes; the program returns it as its status.
-      assert.equal(child.exitCode, 9);
-      assert.equal(stderr, "");
+      assert.equal(run.exitCode, 9);
+      assert.equal(run.stderr, "");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

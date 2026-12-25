@@ -20,10 +20,8 @@
  * - The toolchain's standard library installs as `@play-rho/std`. Its leg
  *   answers at the installed package directory itself — the units ship at
  *   the package root, the same npm law every rho package follows, so
- *   `import "std/x";` resolves `node_modules/@play-rho/std/x.rho`. (A
- *   package published before the packages law carried the units one level
- *   down under `std/`; that layout still answers, for an older pinned
- *   install.) A project that installed the package compiles against it in
+ *   `import "std/x";` resolves `node_modules/@play-rho/std/x.rho`. A
+ *   project that installed the package compiles against it in
  *   preference to the std the toolchain bundles. An explicit
  *   `[dependencies] std = …` manifest entry still outranks both (that law
  *   lives in the hosts' scope builders).
@@ -62,21 +60,19 @@ export function nodeModulesPackageRoot(fromDir: string, name: string): string | 
 
 /**
  * The installed toolchain std for `fromDir`, or null when `@play-rho/std`
- * is not installed above it: the nearest `node_modules/@play-rho/std`
- * walking up, answering the directory its `std/…` imports route under —
- * the package root, where the units ship (the current npm layout); a
- * package published before the packages law carried them one level down
- * under `std/`, and that layout answers when the root holds no units. With
- * `real`, the path goes through the filesystem first (`realpathSync`), for
- * hosts whose prefix matching needs the resolved spelling.
+ * is not installed above it or the nearest install ships no units: the
+ * nearest `node_modules/@play-rho/std` walking up, answering the package
+ * root, where the units ship (the npm layout law). With `real`, the path
+ * goes through the filesystem first (`realpathSync`), for hosts whose
+ * prefix matching needs the resolved spelling.
  */
 export function installedStdRoot(fromDir: string, real = false): string | null {
   const pkg = nodeModulesPackageRoot(fromDir, "@play-rho/std");
   if (pkg === null) return null;
-  // The current layout: units at the package root. The legacy one: one
-  // level down, under std/ — answers only when the root holds no units.
-  const root = hasRhoUnit(pkg) ? pkg : `${pkg}/std`;
-  if (!isDirectory(root)) return null;
+  // The package answers only when it ships units: an install holding none
+  // is not a std the hosts should route std imports through.
+  if (!hasRhoUnit(pkg)) return null;
+  const root = pkg;
   if (!real) return root;
   try {
     return normalizeDir(realpathSync(root));

@@ -14,7 +14,7 @@
  * the toolchain's std with a vendored copy.
  *
  * The bundled directory is the DEFAULT leg, not the only one: a project
- * that npm-installed `@play-rho/std` (a pinned older version, say) gets
+ * that npm-installed `@play-rho/std` (a pinned version, say) gets
  * that copy — `resolvedStdDependency` prefers the nearest
  * `node_modules/@play-rho/std` walking up from the project (see
  * `@play-rho/compiler/node`) and falls back to what this package ships.

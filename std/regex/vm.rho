@@ -362,10 +362,8 @@ fn stepList(
 // searched string.
 fn toMatch(sc: Scratch, s: string) -> Match {
   let mut caps: Array[i32] = Array.new(sc.mCaps.len());
-  let mut i = 0;
-  while i < sc.mCaps.len() {
-    caps.push(sc.mCaps[i]);
-    i += 1;
+  for c in sc.mCaps {
+    caps.push(c);
   }
   Match { start: sc.cell[2], end: sc.cell[3], caps: caps, text: s }
 }

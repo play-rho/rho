@@ -187,12 +187,19 @@ law; the record's kind stays the trapping operation's own.
 **The exit handoff.** `std/process`'s exit never calls its host import at
 the source call site under unwind: the host shim's throw is a host-side
 exception no `try_table` can catch, and calling it there would abandon
-every frame without cleanup. The call site throws the module's exit tag
-(the status word is the tag's parameter); the unwinding runs every pad
-down to the export boundary, and the boundary's exit landing runs the
-same restore and hands the status to the same host import — the host's
-`RhoExit` surfaces after the pads, exactly as the exit pin states. Exit
-is not a trap: the record stays clean and the instance stays usable.
+every frame without cleanup. The handoff itself is the exit intrinsic —
+`core/raw`'s `rawExit`, whose extern lowers to the fixed
+`rho_process.process.procExitHost` import every embedder binds;
+`std/process`'s `exit` is the user surface spelled over it, and any rho
+wrapper a source spells around the call keeps the same law. The unwind
+build recognizes the exit landing by the intrinsic mark — the compiler
+pins the extern's wasm field and marks the declaration — never by the
+name a source spelling would derive. The call site throws the module's
+exit tag (the status word is the tag's parameter); the unwinding runs
+every pad down to the export boundary, and the boundary's exit landing
+runs the same restore and hands the status to the same host import — the
+host's `RhoExit` surfaces after the pads, exactly as the exit pin states.
+Exit is not a trap: the record stays clean and the instance stays usable.
 
 **Verification and parity.** The pads are composed after RC insert from
 facts the lowering and rc-insert recorded on the IR (`fn.padDefers`,

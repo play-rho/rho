@@ -16554,18 +16554,15 @@ pub fn graphemeStarts(s: string) -> Array[i32] {
   }
   starts.push(0);
   let mut cls: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < cs.len() {
-    cls.push(gcbClass(GCB, cs[i] as i32));
-    i += 1;
+  for c in cs {
+    cls.push(gcbClass(GCB, c as i32));
   }
   let mut riRun = if cls[0] == 7 {
     1
   } else {
     0
   };
-  i = 1;
-  while i < cs.len() {
+  for i in 1..cs.len() {
     let b = breakable(GCB, PICT, INCB, cs, cls, i, riRun);
     if b {
       starts.push(i);
@@ -16579,7 +16576,6 @@ pub fn graphemeStarts(s: string) -> Array[i32] {
     } else {
       riRun = 0;
     }
-    i += 1;
   }
   starts
 }

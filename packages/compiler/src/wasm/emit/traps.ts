@@ -712,7 +712,10 @@ export function emitHookFireFromScratch(
  * writes the record from the caught payload. No hook fire and no state
  * restore here: these boundaries are not instance entries (their callers'
  * prologues own the resets), and the panic hook's law names the instance
- * entries as the fire sites.
+ * entries as the fire sites. The scratch base counts the body's PARAMETERS
+ * ahead of the declared locals — wasm numbers the parameters first, so a
+ * wrapped body with parameters computes its landing slots after them, never
+ * over them.
  *
  * The shapes are the same blocks the FuncEmitter writes (see the header):
  * `block A (the body's result type) > block C (trap landing, the
@@ -738,6 +741,12 @@ export function wrapRuntimeBodyWithBoundary(
      * multi-result body has no wrapped spelling — the wrapper refuses.
      */
     results: number[];
+    /**
+     * The wrapped body's parameter count, straight off the defs table: wasm
+     * numbers the parameters ahead of every declared local, so the six
+     * scratch slots appended to the locals declaration live AFTER them.
+     */
+    params: number;
   },
 ): Uint8Array {
   // Re-encode the body's locals declaration with the six scratch slots
@@ -767,7 +776,15 @@ export function wrapRuntimeBodyWithBoundary(
   const lastI32 = groups[groups.length - 1];
   if (lastI32 !== undefined && lastI32.type === ValType.I32) lastI32.count += 6;
   else groups.push({ count: 6, type: ValType.I32 });
-  const scratchBase = groups.reduce((n, g) => n + g.count, 0) - 6;
+  // The scratch base sits after the parameters AND the body's own declared
+  // locals — the params are locals 0..n to the engine but absent from the
+  // declaration, so the declared total alone undercounts by exactly the
+  // parameter count. A body whose miscomputed window covers a non-i32
+  // declared local fails module validation at instantiate; one whose window
+  // happens to land on i32 slots only writes the record through the body's
+  // own parameter slots — the reads answer consistently (they share the
+  // wrong window) while the parameters are clobbered under the record.
+  const scratchBase = parts.params + groups.reduce((n, g) => n + g.count, 0) - 6;
 
   const aBytes = parts.results.length === 0
     ? BLOCK_VOID

@@ -14,6 +14,9 @@
  * buffer growth, a map `set`'s overwrite drop hook, a hash table's rehash,
  * and a sort's permutation loop. Continued use is real: the same
  * instance's other exports run after the trap and their outputs are exact.
+ * The unwind build's leg: a trap raised inside a wrapped plumbing body a
+ * host drives crosses the boundary's typed catch and lands its record at
+ * the landing — complete and exact, never a bare record-less trap.
  */
 
 import { describe, it } from "node:test";
@@ -450,5 +453,59 @@ describe("trap law: reset requires an outstanding count of zero", () => {
     assert.equal(live(), 1);
     assert.equal(reset(), 1, "the reset drops the host-held allocation");
     assert.equal(live(), 0);
+  });
+});
+
+describe("trap law: a trap crossing the unwind boundary lands its record", () => {
+  // A panic="unwind" build raises every trap as the module's own tag
+  // carrying the six record words, and the record is written ONCE — at the
+  // boundary's landing. The plumbing exports a host may call are wrapped in
+  // that boundary: a trap raised inside one crosses the wrapper's typed
+  // catch and lands in the record-writing landing, never as a bare,
+  // record-less trap. The doors below raise deterministic traps (the table
+  // door's guard, the allocator's out-of-memory) from inside wrapped bodies
+  // a host drives, and the record must read complete and exact afterwards.
+  const BOUNDARY = `pub fn shout(s: string) -> string { s }\npub fn make() -> Map[string, i32] { Map.new() }\npub fn clean() -> i32 { 11 }\nfn main() -> i32 { 0 }`;
+
+  async function buildUnwind(fixedMemory = false): Promise<{ instance: WebAssembly.Instance; view: DataView }> {
+    const result = compile(BOUNDARY, { path: "boundary.rho", build: { panic: "unwind", fixedMemory } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    return { instance, view };
+  }
+
+  it("the table door's bad tag lands the kind-13 record exact, and the plumbing leaves it pending", async () => {
+    const { instance, view } = await buildUnwind();
+    const tableNew = instance.exports["rho_abi_table_new"] as (tag: number, wide: number) => number;
+    assert.throws(() => tableNew(99, 0), WebAssembly.RuntimeError, "the refused tag traps");
+    // The record is the guard's own: kind 13 (the invalid boundary span),
+    // the offending tag as the index, the band's top as the bound — written
+    // by the landing, whose six words rode the tag the try_table caught.
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), 13);
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 99);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 9);
+    // The plumbing is not an entry: the record stays pending across further
+    // door calls, and only a clean export entry clears it.
+    assert.ok(tableNew(4, 0) > 0, "the happy door answers while the record pends");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), 13, "the record survives the happy door");
+    assert.equal((instance.exports["clean"] as () => number)(), 11);
+    assert.deepEqual(trapState(instance), { kind: TRAP_KIND_NONE, leaked: 0 });
+  });
+
+  it("the boundary allocator's out-of-memory lands the kind-2 record with the length readable", async () => {
+    const { instance, view } = await buildUnwind(true);
+    const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+    const read = instance.exports["rho_trap"] as (ptr: number, cap: number) => number;
+    assert.throws(() => alloc(0x40000000, 1), WebAssembly.RuntimeError, "the failed allocation traps");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_OOM);
+    // The length word rides the record the landing wrote, and the reporting
+    // read answers the byte length the record carries.
+    assert.ok(read(0, 0) > 0, "the reporting read answers a byte length");
+    // The instance is usable: a fresh allocation answers and a clean entry
+    // clears the record.
+    assert.ok(alloc(4, 1) > 0, "the heap keeps working after the boundary trap");
+    assert.equal((instance.exports["clean"] as () => number)(), 11);
+    assert.deepEqual(trapState(instance), { kind: TRAP_KIND_NONE, leaked: 0 });
   });
 });

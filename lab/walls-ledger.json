@@ -2068,6 +2068,72 @@
    "engines": "V8 heap retention, gc'd deltas (node --expose-gc): the pre-cut incremental.ts and the cut one run side by side in one process over one built dist, the pre-cut cache instances driven through the built compileProject's unchanged session interface, the leg order alternated across four measured rounds after an unmeasured warm-up session apiece, the medians the record",
    "note": "the watch session's function-reuse retention census (the pre-cut commit 1e03f14fb: the host-held cache pinned the finished build's whole graph twice — `last` held the session whose constructor properties retained the CheckResult, the ResolutionIndex, the fingerprint memo and the per-build closure maps, and the recorded entries were never pruned for renamed or deleted functions). The cuts: finishBuild prunes the entries to the finished build's own function set (a checkout move keeps every name and every entry) and records a stats-and-names summary as `last`, so the session's inputs die with the compile that built them; the webpack loader keys its caches by the compiler instance, the vite plugin clears at dev-server close, and the bundler plugins drop caches whose entry file is gone. Measured over a three-build session (entry importing std/json plus four local units, forty functions, a deleting edit between builds): 18.24 MiB -> 6.90 MiB (-62%), the old mass 12.73 MiB in the session pin and 5.76 MiB in the recorded units plus dirty-law state, 363 -> 359 entries; retention is heap, not wall, so this row carries no retake headlines — the driver reruns as-is.",
    "reason": "the driver reruns as-is (lab/memreuse-retention.mjs over the standing pre-cut commit pin) and the record refreshes itself in place; the measurement is a gc'd heap census, not a wall, so there is no quiet-window retake to take"
+  },
+  {
+   "record": "rc-dropwalk.json",
+   "kind": "ab-eras",
+   "harness": "lab/rc-dropwalk-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-cure pass rides the pristine dist copy rc-base.js beside the cured rc.js; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/rc-dropwalk-ab.mjs",
+     "--rounds",
+     "6",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/rc-dropwalk.json",
+    "headlines": [
+     "kernels.big-match@20000.part2Ratio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.wholeRatio",
+     "differential"
+    ]
+   },
+   "eras": [
+    {
+     "name": "rc-base",
+     "commit": "the lever landing commit parent",
+     "note": "the base side is a build artifact outside the tree (dist/src/rc-base.js, wiped by a clean build) — regenerate it from the pre-cure source per the harness header recipe: check the landing commit parent's packages/compiler/src/rc.ts out, build, copy dist/src/rc.js to dist/src/rc-base.js, restore the cured source, rebuild"
+    }
+   ],
+   "note": "the rc insertion pass's bulk drop walks read the slot-bearing frame list (the cure rides one file, packages/compiler/src/rc.ts): a return inside arm N of a lowered match scanned N+1 ownership frames before the change — 200,050,003 empty frame visits and zero drops among them, counted on the 20,000-arm kernel where the walk was 9.4% of the whole compile; the published session rode per-kernel 1-minute loads of 59-112 (under the saturation bar, calibration worst 1.263x) so the ratios are claims and the walls floors: the big-match kernel's rc-to-emit window 1149.02 -> 749.07 ms (0.652) and whole compile 2247.17 -> 1941.65 ms (0.864), the 8-round confirmation session reads the no-deep-return kernels flat (generic-heavy 0.989 part2 / 1.028 whole — the published session's 1.13 was burst alignment), byte identity ALL EQUAL on every round of every kernel in both sessions, claimcheck GREEN=1034 RED=0, and the fast suite's failure set is identical on both sides of the change (the one red is the base's own pre-existing std-docs formatter drift, stash-bisected)"
+  },
+  {
+   "record": "lsp-workerjobs.json",
+   "kind": "ab-eras",
+   "harness": "lab/lsp-workerjobs-ab.mjs",
+   "engines": "V8 heap retention, gc'd deltas (node --expose-gc): master a14f509ec's handlers.ts and this lane's run side by side in one process over one built dist, each driving its own fresh real worker servers through the same open-edit-close session; the retention fields and the in-flight table are the verdicts (the A/B ran inside a saturated window — walls recorded as context only)",
+   "retake": {
+    "command": [
+     "node",
+     "--expose-gc",
+     "lab/lsp-workerjobs-ab.mjs",
+     "--old-ref",
+     "a14f509ec"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/lsp-workerjobs.json",
+    "headlines": [
+     "in_flight_table_max_over_settles.old",
+     "in_flight_table_max_over_settles.new",
+     "retained_after_close_first_cycle_median_bytes.old",
+     "retained_after_close_last_cycle_median_bytes.old",
+     "retained_after_close_last_cycle_median_bytes.new"
+    ]
+   },
+   "note": "the worker run table's need-round leak A/B (master a14f509ec: the need retry re-registered the run under a new seq without deleting the old entry — one job handle per need round, each carrying the dispatch text, the universe seeds and the promise, held for the worker's whole life; every first dispatch takes a need round, so an open-edit-close session accrued entries without bound — the 50-document probe climbed ~1.98 MB of gc'd heap per cycle with every document closed). The cure deletes the superseded seq at the moment the run moves on, the delete every other exit path already performed: the table reads max 292 entries per settle on the old leg against 1 on the new (the one run actually in flight), the closed-session retention is flat instead of climbing, and the legs' publishes stay identical per the cycle fingerprint."
+  },
+  {
+   "record": "memaudit2-survey.json",
+   "kind": "census",
+   "harness": "lab/lsp-steady.mjs + the audit's inline probes (compile-once/compile-loop drivers, /usr/bin/time -l peak reads, the snapshot retainer walk)",
+   "engines": "V8 heap retention and /usr/bin/time max RSS over the real compiled compiler and the real LSP server; memory metrics are load-insensitive and stand as verdicts while the audit window's walls are named and claimed nowhere (load 17 -> 155.8 over the saturation bar 120, the calibration kernel quiet at 1.0x — the darwin corner the ledger names)",
+   "note": "the second memory/complexity audit's survey record: compiler peak linear (131.8/183.6/207.1 MB peak RSS over 30/240/480 generated units, ~50-110 KB per added unit), cross-compile retention plateauing (46.4 -> 48.0 MB by round 25 then flat), sourcemap lifetime opt-in and sink-clean with no caller retaining one, the playground/site loop single-slot with the worker pool terminated per run (the browser heap leg skipped, named: saturated-load attribution), the project-graph walks Map-keyed and request-shaped with no new quadratic site, the pack path zipping in-memory entries and the pack path staging exactly one copy. Its one HIGH is the worker run table's leak, cured on the same lane with its own record.",
+   "reason": "the survey's numbers ride one-off probes against the lane's tree (the generated-project compile drivers, the /usr/bin/time peak reads, the heap-snapshot retainer walk) and its one rerunnable driver is the A/B, whose retake lives on the fix record's own row (lsp-workerjobs.json); the survey re-measures on the next audit lane, never by retake"
   }
  ]
 }

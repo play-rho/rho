@@ -24,6 +24,15 @@
  *  - This file is outside the scan: its header has to spell the patterns
  *    it enforces.
  *
+ * Beside the vocabulary, the file holds the retired-spelling law: an
+ * import names a module, so the retired std key spelling — the `../std/`
+ * path prefix — reads zero wherever a key can live (`.rho` sources and
+ * `.toml` manifests over the scope plus `demo/`). The `../std/` byte
+ * sequence in a TypeScript or JavaScript harness is a filesystem path to
+ * the std tree on disk (a test reading `std/simd.rho`, the CLI locating
+ * its generated copy) or a site-relative href — not a module key — and is
+ * outside this pin by construction.
+ *
  * Scope: every `packages/<pkg>/src` and `packages/<pkg>/test`, the
  * packages' own `.rho` sources (`std/`, `packages/std`,
  * `packages/rho-libs`, `packages/cli/rho-libs`, `packages/core`),
@@ -135,6 +144,23 @@ function violations() {
   return found;
 }
 
+/** The demo tree's .rho and .toml files — where a retired key could live. */
+function* demoWalk(dir) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      yield* demoWalk(join(dir, entry.name));
+    } else if (entry.name.endsWith(".rho") || entry.name.endsWith(".toml")) {
+      yield join(dir, entry.name);
+    }
+  }
+}
+
+function demoFiles() {
+  return [...demoWalk(join(REPO, "demo"))];
+}
+
 describe("the cleanup pass's census", () => {
   it("the banned vocabulary reads zero over the sweep's scope", () => {
     const files = scopeFiles();
@@ -144,6 +170,38 @@ describe("the cleanup pass's census", () => {
       found,
       [],
       `the banned vocabulary must read zero; ${found.length} hits:\n${found.slice(0, 40).join("\n")}`,
+    );
+  });
+
+  it("the retired std key spelling reads zero where a key can live", () => {
+    // An import names a module, never a file, so the retired `../std/`
+    // key spelling has no lawful home in a .rho source or a .toml
+    // manifest — over the census's scope plus demo/, the pin reads zero.
+    // The same bytes in a TS/JS harness are a filesystem path or a
+    // site-relative href, not a module key, so those extensions are
+    // outside the pin by construction (see the header).
+    const files = scopeFiles().concat(demoFiles());
+    const keyFiles = files.filter((f) => f.endsWith(".rho") || f.endsWith(".toml"));
+    assert.ok(keyFiles.length > 300, `the key scope must not silently shrink (read ${keyFiles.length} files)`);
+    const found = [];
+    for (const file of keyFiles) {
+      let text;
+      try {
+        text = readFileSync(file, "utf8");
+      } catch {
+        continue;
+      }
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].includes("../std/")) {
+          found.push(`${file.replace(`${REPO}/`, "")}:${i + 1}: [retired std key] ${lines[i].trim().slice(0, 120)}`);
+        }
+      }
+    }
+    assert.deepEqual(
+      found,
+      [],
+      `the retired std key spelling must read zero; ${found.length} hits:\n${found.slice(0, 40).join("\n")}`,
     );
   });
 
@@ -177,5 +235,10 @@ describe("the cleanup pass's census", () => {
     // And a work lane the list does not carry is caught.
     const stray = /(?<![A-Za-z])lane-[a-z]+/.exec("the lane-sweep3 branch");
     assert.ok(stray !== undefined && !LAWFUL_LANE_WORDS.has(stray[0]));
+    // And the retired std key spelling is caught in a .rho line: the
+    // bytes are the bytes — the pin's scope (key-bearing extensions only)
+    // is what keeps the harnesses' lawful filesystem paths outside.
+    assert.ok('import "../std/text.rho";'.includes("../std/"));
+    assert.ok('new URL("../std/", import.meta.url)'.includes("../std/"));
   });
 });

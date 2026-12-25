@@ -2016,6 +2016,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kind (F11: the leaf-conversion door cut, not shipped broken; F12: the
   export-result shell drop fixed).
 
+- **the fuzz harness gains three families for the surfaces the earlier
+  campaigns left blind** — `routes` lays whole package trees on disk and
+  drives the manifest pipeline the way `rho build` does: `[package]`
+  source roots at every law's edge (the valid spellings beside a missing
+  root, a root naming a file, absolute and climbing spellings, empty and
+  non-string values), `[dependencies]` tables at theirs (path deps
+  inside the project and every refusing shape; the route/package and npm
+  spellings with the install laid out; the uninstalled registry dep; two
+  routes at one npm package with conflicting ranges; two spellings whose
+  routes collide; `std` as false / true / a path / an empty table; the
+  mixed and unknown-key tables; invalid dep names; a duplicate TOML key;
+  a dependency whose own manifest carries a bad source root), and the
+  undeclared-route probes — the oracle pins the refusal's law by name at
+  the stage that owns it (load or walk), the scope table's exact route
+  names, and a compile through the answered scopes whose every loaded
+  module a declared route accounts for. `fmtgen` takes fresh grammar
+  draws and inserts comments at the placements the generators never
+  produce — first line, last line, trailing after code, doc runs above
+  items, standalone and nested block comments, and a block comment
+  wedged between the tokens of a `} else {` line — pinning the parse
+  survival of whole-line insertions beside the formatter's structural
+  contract. `smap` compiles with `build.sourcemap` and holds the map's
+  laws: v3, one mappings line, decoded segments ascending by module byte
+  offset inside the emitted wasm, every source a loaded file with its
+  text embedded verbatim, each mapping's line/column resolving inside
+  its own file's text and to the file the composite base search answers,
+  the embedded spelling's section decoding to the same document, two
+  builds byte-identical, and — over projects every user file of which
+  keeps a statement — the map's file set equal to the compiled unit set.
+  Each family rides the harness's reproducibility pins. The routes
+  family's probes also wrote the default-source-root boundary down where
+  it lives now: the spelled key's filesystem refusal stays at the load,
+  the manifest-only project (features and dependencies around bare files
+  beside rho.toml) keeps loading with the default `src` unvalidated, and
+  the source-roots and authoring-grammar suites pin both sides.
+
 ### Changed
 
 - **the LSP's worker universe lives across its jobs and every analysis
@@ -2107,6 +2143,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`bigint.divmodBig` answers a zero-magnitude divisor with
+  `(zero, zero)` instead of a nonsense division** — the module header's
+  no-traps law promises every out-of-domain argument a documented
+  result, but the long-division entry carried a `b` nonzero precondition
+  instead of one, and its actual out-of-domain behavior was the absurd
+  `(a, a)`: the quotient equal to the dividend, the remainder right
+  behind it, both violating the `0 <= r < b` law the entry states. The
+  guard answers `divmodSmall`'s documented out-of-domain result, the doc
+  comment states the law, and the std/bigint driver pins it beside the
+  function's first direct pins at all (the q·b+r division law over a
+  2^64-boundary magnitude, the exact, zero-quotient and by-one shapes,
+  and `bitLen`'s bit counts) — every internal caller (fmt, parse,
+  json's bignum) divides by nonzero magnitudes, so no existing printed
+  line moves.
+
+- **One stale call site in the std-docs numeric suite returns to the
+  printer's form** — the dogimpl migration's call-site rewrite left
+  `numeric.test.rho`'s `decimal.Dec.fmtParts` check hand-wrapped across
+  five lines where the printer's own width law (100 columns; the call is
+  95) spells one line, so the doc-examples suite's formatter-clean pin
+  went red on the base. The file is formatted back (fmt∘fmt idempotent),
+  and the suite's own character-exact run pins that the rewrite carried
+  no behavior.
+
+- **The LSP's worker run table stops holding every need round's entry
+  for the session's whole life** — a worker `need` round moved the run
+  to a new seq and re-registered it without dropping the old entry,
+  though no worker message can ever answer the old seq again: one
+  handle per need round (carrying the dispatch text, the universe
+  seeds and the promise) stayed in `workerJobs` until shutdown, and
+  every first dispatch of a document takes a need round, so an
+  open-edit-close session accrued entries without bound — a
+  50-document probe climbing ~1.98 MB of js heap per open-edit-close
+  cycle with every document closed, the heap snapshot's retainer walk
+  naming the table. The cure is the delete the other exits already do:
+  the superseded seq drops the moment the run moves on, and a settled
+  analysis leaves the table empty (the pin drives open-change-change
+  through a real need round and asserts zero entries after every
+  settle; the interleaved A/B's publishes stay identical leg to leg —
+  the record `lab/results/lsp-workerjobs.json`). Beside it the per-uri
+  generation counter dies with the document's close: its only readers
+  are the in-flight publish guards, and against a missing entry every
+  guard suppresses, so a closed document's straggler dispatch cannot
+  publish and a thousands-of-files session no longer holds one entry
+  per uri ever dispatched.
+- **The esbuild plugin parses each compile's source map once** — the
+  glue offset table called `parseWasmSourceMap` twice per module (once
+  for `sources`, again for `frames`), two full JSON parses of the same
+  map per compile; the parsed map is now read twice instead, the
+  generated glue bytes identical (the plugin's fast suite pins them).
 - **`rho build` answers the shared region's orphan build shape with the
   E0256 diagnostic instead of a raw stack** — the manifest loader accepts
   `[build].shared-region-bytes` without the `threads` tier on purpose (a
@@ -2146,6 +2232,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cycle-collector suite pins the collector's and the reset's own laws
   through an unwind build (the exact counts the abort builds answer,
   instantiation included).
+- **The unwind boundary wrapper's scratch slots sit after the wrapped
+  body's parameters** — the wrapper counted its six record slots from
+  the body's declared locals alone, but wasm numbers the parameters
+  ahead of the declaration, so a parametered body's landing window slid
+  up over the body's own locals: `rho_abi_table_insert` (six i32
+  parameters, a declared run with an i64 inside it) emitted a module no
+  engine accepted — `rho build` with `panic = "unwind"` beside any
+  export signature carrying a `Map` or a `Set` failed validation at
+  instantiate. Bodies whose miscomputed window happened to land on i32
+  slots only were silently wrong the other way — the landing clobbered
+  the body's parameters and read the record back from the same wrong
+  slots, so the record survived by accident while the parameters lay
+  clobbered under it. The wrapper now takes the parameter count
+  off the defs row beside the result valtypes, and the pins hold the
+  cured wrapper at all three faces: the Map/Set boundary instantiates
+  under unwind and the table doors drive, a trap raised inside a
+  wrapped door lands its record exact at the boundary's landing (the
+  invalid-span kind 13 with its index and bound words, the allocator's
+  out-of-memory kind 2 with the length readable — the plumbing leaves a
+  pending record alone, a clean export entry clears it), and the
+  boundary drop frees exactly the host-held allocation.
+- **A write through an immutable slice view keeps the mutability law's
+  own refusal** — an element write, compound write or `setUnchecked`
+  through a view binding declared `let` refuses with the index-write
+  and mut-call diagnostics naming the view binding and its `let mut`
+  fix, the owner's mutability never lending the view one; the pin holds
+  the refusals beside the legal shape (a `let mut` view over an
+  immutable owner writes through and leaks nothing).
 - **The `[package].source` root answers its filesystem law at the
   manifest load** — a source root that names a file, or names nothing,
   now refuses where every consumer reads rho.toml, with the same

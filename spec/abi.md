@@ -114,9 +114,14 @@ above are the contract's permanent shape: an addition — a new record kind,
 a new pool node kind, a new VALUE kind — bumps `abiMinor` and never
 refuses a reader at run time. The one place a minor refuses is the
 build-time gate: a package whose shipped `rho` marker names an ABI pair
-other than the compiler building against it is refused naming both pairs,
-and the cure is rebuilding the package with the current toolchain (the
-bundler plugins' gate). The additions so far: 1.1 the panic-hook and
+this build's runtime does not serve — a foreign major, or a minor newer
+than the runtime's own — is refused naming both pairs, and the cure is
+rebuilding the package with the current toolchain (the bundler plugins'
+gate, `checkAbiWithinRuntime`). An older or equal minor loads: the gate is
+deliberately stricter than the reader's law — a reader never refuses a
+minor, and a build controls both sides, so the refusal's point is catching
+a stale package at build time, never at instantiation in the page. The
+additions so far: 1.1 the panic-hook and
 variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
 link and core records, 1.4 the `fn` VALUE kind (chapter 5's closures-out
 crossing, the `rho_invoke` / `rho_js_release` specification exports

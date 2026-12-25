@@ -36,23 +36,30 @@ through `rho build --web`.
   snake_case belongs to the runtime primitives and is never
   user-visible.** The snake_case functions the emitter's vocabulary is
   written in (`array_push`, `str_from_bytes`, `weak_new`,
-  `f64_from_bits` and their kin) resolve only inside the files the
-  project loader resolved under the `std` dependency; elsewhere the
-  name is undefined (E0205) with the camelCase surface named, because
-  every primitive has a user twin — the constructor sugar
+  `f64_from_bits` and their kin) resolve only inside the compiler's
+  reserved intrinsic module `core/raw` — the raw implementation
+  vocabulary's one door, answered by `import "core/raw"` in a manifest
+  project and a manifest-less single file alike — and the bare spelling
+  refuses at every other site with that door named (E0205). Nothing
+  about a name, a route, a directory or a filename resolves one, the
+  standard library's own files included: a std unit calls the builtin
+  surface exactly the way a user program does, because every primitive
+  has a user twin — the constructor sugar
   (`Array.new()`, `Weak.new(v)`), a method or static spelling
   (`a.push(v)`, `s.len()`, `f64.fromBits(b)`, `w.upgrade()`), or the
   qualified namespace form (`string.fromBytes(b)`). The eight visible
   builtins (`print`, `println`, `eprint`, `eprintln`, `readLine`,
   `assert`, `debug_assert`, `unreachable`) are the language's own
-  vocabulary and resolve everywhere; the primitives themselves are
+  vocabulary and resolve everywhere; beside them the public builtin
+  families — the threads tier's atomic operations, gated on the build's
+  `threads` feature alone (E0213), and the memory statistics' readers —
+  resolve bare in every source. The primitives themselves are
   documented in spec/internals/primitives.md, never in the user-facing
   builtin pages. `Weak[T]` is the weak-reference type's only spelling —
   the type names are PascalCase like every other type, and the lowercase
-  `weak[T]` form refuses with the pointed error naming `Weak[T]`.
-  Inside the standard library's own files the bare spellings stay
-  accepted for the runtime's own code; the four bare constructor
-  spellings are the exception — they left the language, and the
+  `weak[T]` form refuses with the pointed error naming `Weak[T]`. The
+  four bare constructor spellings (`array_new()`, `map_new()`,
+  `set_new()`, `bytes_new()`) left the language outright, and the
   name refuses everywhere (std included) with the sugar named. The
   checker's naming lint (W0201) warns on the
   underscore shapes this section outlaws.

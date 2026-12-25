@@ -42,13 +42,12 @@ describe("installedStdRoot: the real=true spelling law", () => {
       mkdirSync(target, { recursive: true });
       writeFileSync(join(target, "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
       const app = join(dir, "app");
-      const pkgDir = join(app, "node_modules", "@play-rho", "std");
-      mkdirSync(pkgDir, { recursive: true });
-      symlinkSync(target, join(pkgDir, "std"), "dir");
+      mkdirSync(join(app, "node_modules", "@play-rho"), { recursive: true });
+      symlinkSync(target, join(app, "node_modules", "@play-rho", "std"), "dir");
 
       const walked = installedStdRoot(app);
       assert.ok(walked !== null, "the symlinked install answers");
-      assert.equal(walked, `${app.split("\\").join("/")}/node_modules/@play-rho/std/std`);
+      assert.equal(walked, `${app.split("\\").join("/")}/node_modules/@play-rho/std`);
       assert.ok(walked.includes("app/node_modules"), "the default spelling names the link");
 
       const real = installedStdRoot(app, true);
@@ -63,7 +62,7 @@ describe("installedStdRoot: the real=true spelling law", () => {
 
   it("over a real directory both spellings name the same resolved path", () =>
     inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
       const walked = installedStdRoot(dir);
       const real = installedStdRoot(dir, true);
       assert.ok(walked !== null && real !== null);
@@ -82,7 +81,7 @@ describe("installedStdRoot: the real=true spelling law", () => {
 describe("nodeModulesPackageRoot: the walk's boundary", () => {
   it("walks UP through directories without their own node_modules", () =>
     inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
       const deep = join(dir, "deep", "a", "b");
       mkdirSync(deep, { recursive: true });
       assert.equal(
@@ -96,7 +95,7 @@ describe("nodeModulesPackageRoot: the walk's boundary", () => {
     inScratch(async (dir) => {
       // The install lives under ns1; ns2 is a SIBLING subtree — walking up
       // from it never crosses into ns1, so the walk is null all the way.
-      put(dir, join("ns1", "node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
+      put(dir, join("ns1", "node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 5 }\n");
       const ns2 = join(dir, "ns2", "leaf");
       mkdirSync(ns2, { recursive: true });
       assert.equal(nodeModulesPackageRoot(ns2, "@play-rho/std"), null);

@@ -108,13 +108,10 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
 // Does `cp` match this class? The negation flag flips the verdict.
 fn classMatches(def: ClassDef, cp: i32) -> bool {
   let mut hit = false;
-  let mut i = 0;
-  while i < def.ranges.len() {
-    let r = def.ranges[i];
+  for r in def.ranges {
     if cp >= r.lo && cp <= r.hi {
       hit = true;
     }
-    i += 1;
   }
   if def.negated {
     !hit
