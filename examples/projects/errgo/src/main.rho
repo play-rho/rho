@@ -47,7 +47,7 @@ fn score(v: Result[i32, net.NetErr]) -> i32 {
 fn collect(first: string) -> Result[i32, net.NetErr] {
   let a = net.fetch(first)?;
   let b = net.fetch("56")?;
-  return Result.Ok(a + b);
+  return Ok(a + b);
 }
 
 /// One line per outcome: the value on success, the converted error's
@@ -108,7 +108,7 @@ fn main() -> i32 {
   let a = score(net.fetch("42"));
   let b = score(net.fetch("down"));
   let c = score(net.fetch("x9"));
-  let d = score(Result.Err(fallback));
+  let d = score(Err(fallback));
   let e = score(collect("99999"));
   let f = sorted.get(0).len();
   return a * 100 + b + c + d + e + f;

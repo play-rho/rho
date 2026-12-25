@@ -87,8 +87,8 @@ fn main() -> Result[i32, AppErr] {
   let read = text.intoBytes();
   let back: Array[Record] = json.parseAs[Array[Record]](read)?;
   if back.toJson().serializeText() != text {
-    return Result.Err(AppErr.RoundTrip);
+    return Err(AppErr.RoundTrip);
   }
   println("round : ${back.len()} records read back identical");
-  Result.Ok(0)
+  Ok(0)
 }

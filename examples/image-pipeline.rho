@@ -34,14 +34,14 @@ fn main() {
   // Encode to PNG, decode those bytes back, and demand every pixel back.
   let png = image.encodePng(img);
   match image.decodePng(png) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !image.pixelsEqual(img, back) {
         println("png     : ${png.len()} bytes, pixels differ!");
         return;
       }
       println("png     : ${png.len()} bytes, decode matches");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("png     : rejected (${image.errMsg(e)} at ${image.errPos(e)})");
       return;
     },
@@ -50,13 +50,13 @@ fn main() {
   // Downscale to half size, then to BT.601 gray; the checksum is the CRC-32
   // of the gray bytes, the same tag a fixture would pin.
   match image.resizeBilinear(img, 16, 8) {
-    Result.Ok(small) => {
+    Ok(small) => {
       let gray = image.toGray(small);
       let tag = hash.u32Hex(hash.crc32Bytes(gray.pixels));
       println("resized : ${gray.width}x${gray.height}, gray crc32 = ${tag}");
       return;
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("resized : rejected (${image.errMsg(e)} at ${image.errPos(e)})");
       return;
     },

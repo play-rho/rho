@@ -12,11 +12,11 @@ import "../render";
 fn main() -> i32 {
   let f = glyphs.fontNew();
   match parse.parse("E = mc^2") {
-    Result.Ok(n) => {
+    Ok(n) => {
       print(render.svgOf(f, layout.lay(f, n, 1.0)));
       println("");
       0
     },
-    Result.Err(_) => 1,
+    Err(_) => 1,
   }
 }

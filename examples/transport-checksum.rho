@@ -20,7 +20,7 @@ fn main() {
 
   // The receive side: decode strictly, then re-hash and compare.
   match base64.decode(wire) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if back == bytes && hash.u32Hex(hash.crc32Bytes(back)) == tag {
         println("decoded : ${back.len()} bytes, checksum matches");
       } else {
@@ -28,7 +28,7 @@ fn main() {
         return;
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("decoded : rejected (${e.msg} at ${e.pos})");
       return;
     },
@@ -43,14 +43,14 @@ fn main() {
     tampered += "${c}";
   }
   match base64.decode(tampered) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if hash.u32Hex(hash.crc32Bytes(back)) == tag {
         println("tampered : checksum matches?!");
         return;
       }
       println("tampered : checksum mismatch - rejected");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("tampered : rejected (${e.msg} at ${e.pos})");
     },
   }

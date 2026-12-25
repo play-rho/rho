@@ -70,38 +70,38 @@ pub fn crossPaths(scene: shapes.Scene, tol: f64) -> Result[Array[CrossPath], geo
   let bgKind = shapes.ShapeKind.Rect(0.0, 0.0, w, h);
   let bgSt = shapes.Style { filled: true, fill: scene.bg, ..shapes.styleDefault() };
   match shapePath(bgKind, bgSt, tol) {
-    Result.Err(e) => {
-      return Result.Err(e);
+    Err(e) => {
+      return Err(e);
     },
-    Result.Ok(cp) => {
+    Ok(cp) => {
       out.push(cp);
     },
   }
   for layer in scene.layers {
     for s in layer.shapes {
       match shapePath(s.kind, s.style, tol) {
-        Result.Err(e) => {
-          return Result.Err(e);
+        Err(e) => {
+          return Err(e);
         },
-        Result.Ok(cp) => {
+        Ok(cp) => {
           out.push(cp);
         },
       }
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // One shape's CrossPath: the `d` from the transformed segments, the
 // flattened device run for the round-trip law, and the paint facts.
 fn shapePath(kind: shapes.ShapeKind, st: shapes.Style, tol: f64) -> Result[CrossPath, geom.GeomErr] {
   match shapes.devicePath(kind, st, tol) {
-    Result.Err(e) => {
-      Result.Err(e)
+    Err(e) => {
+      Err(e)
     },
-    Result.Ok(flat) => {
+    Ok(flat) => {
       let dev = shapes.deviceSegs(kind, st);
-      Result.Ok(
+      Ok(
         CrossPath {
           d: dOf(dev),
           flat: flat,

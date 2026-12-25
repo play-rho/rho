@@ -133,19 +133,19 @@ fn exHexEncodeI64() -> string {
 fn exHexDecode() -> string {
   let mut out = "";
   match hex.decode("666F") {
-    Result.Ok(b) => {
-      if let Option.Some(s) = string.fromBytes(b) {
+    Ok(b) => {
+      if let Some(s) = string.fromBytes(b) {
         out += "${s}\n";
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err: ${e.msg}\n";
     },
   }
   let bad = ["abc", "6z"];
   let mut i = 0;
   while i < bad.len() {
-    if let Result.Err(e) = hex.decode(bad[i]) {
+    if let Err(e) = hex.decode(bad[i]) {
       out += "err at ${e.pos}: ${e.msg}\n";
     }
     i += 1;
@@ -163,26 +163,26 @@ fn exHyphen() -> string {
 fn exParseI32() -> string {
   let mut out = "";
   match parse.parseI32("-2147483648") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseI32("-2147483649") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseI32(" 1") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
@@ -192,26 +192,26 @@ fn exParseI32() -> string {
 fn exParseI64() -> string {
   let mut out = "";
   match parse.parseI64In("0xFF", 16) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseI64("-9223372036854775808") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseI64In("10", 8) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
@@ -221,26 +221,26 @@ fn exParseI64() -> string {
 fn exParseF64() -> string {
   let mut out = "";
   match parse.parseF64("0.1") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseF64("2.5e-3") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match parse.parseF64(" 1") {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
@@ -250,24 +250,24 @@ fn exParseF64() -> string {
 fn exRegexGroups() -> string {
   let mut out = "";
   match regex.compile("(\\w+)=(\\w+)") {
-    Result.Ok(re) => {
-      if let Option.Some(m) = re.find("  key=val  ") {
-        if let Option.Some(g1) = m.group(1) {
-          if let Option.Some(g2) = m.group(2) {
+    Ok(re) => {
+      if let Some(m) = re.find("  key=val  ") {
+        if let Some(g1) = m.group(1) {
+          if let Some(g2) = m.group(2) {
             out += "${g1}=${g2}\n";
           }
         }
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match regex.compile("(a)\\1") {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "ok\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
@@ -277,34 +277,34 @@ fn exRegexGroups() -> string {
 fn exRegexFindAll() -> string {
   let mut out = "";
   match regex.compile("a*") {
-    Result.Ok(re) => {
+    Ok(re) => {
       let ms = re.findAll("aba");
       let mut pieces: Array[string] = Array.new();
       let mut i = 0;
       while i < ms.len() {
-        if let Option.Some(t) = ms[i].group(0) {
+        if let Some(t) = ms[i].group(0) {
           pieces.push("\"${t}\"");
         }
         i += 1;
       }
       out += text.join(pieces, "|") + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
   match regex.compile("o") {
-    Result.Ok(re) => {
+    Ok(re) => {
       match re.replaceAll("foo boo", "<$0>") {
-        Result.Ok(s) => {
+        Ok(s) => {
           out += "${s}\n";
         },
-        Result.Err(e) => {
+        Err(e) => {
           out += "err at ${e.pos}: ${e.msg}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
@@ -375,11 +375,11 @@ fn exTextSplitN() -> string {
 
 fn exTextSplitOnce() -> string {
   let mut out = "";
-  if let Option.Some((key, value)) = text.splitOnce("k=v=w", "=") {
+  if let Some((key, value)) = text.splitOnce("k=v=w", "=") {
     out += "${key}|${value}\n";
   }
   out += "${text.splitOnce("no-sep", "=").isNone()}\n";
-  if let Option.Some((before, after)) = text.splitOnce("plain", "") {
+  if let Some((before, after)) = text.splitOnce("plain", "") {
     out += "[${before}][${after}]\n";
   }
   out

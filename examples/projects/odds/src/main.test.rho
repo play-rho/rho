@@ -21,8 +21,8 @@ fn lines() -> string {
 fn classicAsI32() -> i32 {
   let classic = comb.binom(49, 6);
   match bigint.toI64(classic) {
-    Option.Some(exact) => exact as i32,
-    Option.None => -1,
+    Some(exact) => exact as i32,
+    None => -1,
   }
 }
 

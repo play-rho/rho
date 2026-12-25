@@ -325,10 +325,10 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom.GeomErr] {
       },
       Seg.Cv(x1, y1, x2, y2, x, y) => {
         match geom.flattenCubic((cx, cy), (x1, y1), (x2, y2), (x, y), tol) {
-          Result.Err(e) => {
-            return Result.Err(e);
+          Err(e) => {
+            return Err(e);
           },
-          Result.Ok(arc) => {
+          Ok(arc) => {
             // The arc includes both endpoints; the start is already in.
             let mut k = 1;
             let m = arc.len() / 2;
@@ -344,7 +344,7 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom.GeomErr] {
       },
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The device path a shape paints and emits: user outline, transformed,

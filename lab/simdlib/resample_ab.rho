@@ -23,10 +23,10 @@ fn main() -> i32 {
   let mut r = 0;
   while r < reps {
     match clip.resample(44100) {
-      Result.Ok(out) => {
+      Ok(out) => {
         sink = out.samples;
       },
-      Result.Err(_) => {
+      Err(_) => {
         return 1;
       },
     }

@@ -6,7 +6,7 @@
 // known BEFORE it is written, which is why the record body is built
 // first here); the cursor is an explicit `pos` the CALLER carries,
 // because no struct method can mutate a receiver; and no read ever
-// traps — touching a byte outside the buffer is a Result.Err carrying
+// traps — touching a byte outside the buffer is an Err carrying
 // the position the read was ASKED at. Endianness is explicit at every
 // call: LE and BE spellings exist side by side and both decode to the
 // same two's-complement i64.
@@ -76,7 +76,7 @@ fn main() -> Result[i32, string] {
   let magic = mp.0;
   let mut pos = mp.1;
   if magic != "RSQ1".intoBytes() {
-    return Result.Err("not an RSQ1 container");
+    return Err("not an RSQ1 container");
   }
   let vp = buf.readU8(pos).mapErr(bioMap)?;
   pos = vp.1;
@@ -90,7 +90,7 @@ fn main() -> Result[i32, string] {
     let lp = buf.readU16BE(pos).mapErr(bioMap)?;
     let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMap)?;
     let payload = string.fromBytes(bp.0);
-    if let Option.Some(s) = payload {
+    if let Some(s) = payload {
       if r > 0 {
         records += ", ";
       }
@@ -122,7 +122,7 @@ fn main() -> Result[i32, string] {
   // One past the end is not a trap — the read fails where it was ASKED,
   // with the cursor position, not the first missing byte.
   let mut failLine = "none";
-  if let Result.Err(e) = buf.readU16BE(pos) {
+  if let Err(e) = buf.readU16BE(pos) {
     failLine = "${e.msg} at ${e.pos}";
   }
   println("read past the end: ${failLine}");
@@ -139,5 +139,5 @@ fn main() -> Result[i32, string] {
   let at0 = bomd.peek(0);
   println("bom: mark ends at ${mark}, peek at 0 sees ${at0}");
 
-  Result.Ok(0)
+  Ok(0)
 }

@@ -13,7 +13,7 @@ import "std/json";
 // Bytes to text — the document's strings are Bytes (rho strings are
 // opaque), and these payloads are valid UTF-8 by construction.
 fn text(b: Bytes) -> string {
-  if let Option.Some(s) = string.fromBytes(b) {
+  if let Some(s) = string.fromBytes(b) {
     s
   } else {
     "?"
@@ -24,7 +24,7 @@ fn text(b: Bytes) -> string {
 // could miss (a key that is absent) into the Null value, whose every
 // shape question answers None — still no trap.
 fn value(v: Option[json.Json]) -> json.Json {
-  if let Option.Some(x) = v {
+  if let Some(x) = v {
     x
   } else {
     json.Json.Null
@@ -34,7 +34,7 @@ fn value(v: Option[json.Json]) -> json.Json {
 // The shape probe the number law needs: does this value carry an exact
 // i64? Null answers false like any non-Int shape.
 fn isInt(v: json.Json) -> bool {
-  if let Option.Some(_) = v.asInt() {
+  if let Some(_) = v.asInt() {
     true
   } else {
     false
@@ -52,7 +52,7 @@ fn main() -> Result[i32, string] {
   let mut keys = "";
   let mut i = 0;
   while i < doc.memberCount() {
-    if let Option.Some(m) = doc.memberAt(i) {
+    if let Some(m) = doc.memberAt(i) {
       if i > 0 {
         keys += ", ";
       }
@@ -88,7 +88,7 @@ fn main() -> Result[i32, string] {
   // levels (objects and arrays) above the leaves. The missing key's
   // None-shaped read costs one line here: isInt(miss) is false.
   let mut zoneText = "";
-  if let Option.Some(b) = value(doc.findMember("zone".intoBytes())).asStr() {
+  if let Some(b) = value(doc.findMember("zone".intoBytes())).asStr() {
     zoneText = text(b);
   }
   println("zone = ${zoneText}, depth ${doc.depth()} (missing key is Int: ${isInt(miss)})");
@@ -104,10 +104,10 @@ fn main() -> Result[i32, string] {
   // offset 8, where a value was required).
   let bad = "{\"zone\":}".intoBytes();
   let mut failLine = "none";
-  if let Result.Err(e) = json.parse(bad) {
+  if let Err(e) = json.parse(bad) {
     failLine = "${e.msg} at ${e.pos}";
   }
   println("bad doc: ${failLine}");
 
-  Result.Ok(0)
+  Ok(0)
 }

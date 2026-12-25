@@ -59,18 +59,18 @@ pub fn levelName(l: Level) -> string {
 pub fn levelParse(s: string) -> Result[Level, string] {
   let up = s.toUpper();
   match up {
-    "TRACE" => Result.Ok(Level.Trace),
-    "DEBUG" => Result.Ok(Level.Debug),
-    "INFO" => Result.Ok(Level.Info),
-    "WARN" => Result.Ok(Level.Warn),
-    "ERROR" => Result.Ok(Level.Error),
-    "FATAL" => Result.Ok(Level.Fatal),
-    _ => Result.Err(s),
+    "TRACE" => Ok(Level.Trace),
+    "DEBUG" => Ok(Level.Debug),
+    "INFO" => Ok(Level.Info),
+    "WARN" => Ok(Level.Warn),
+    "ERROR" => Ok(Level.Error),
+    "FATAL" => Ok(Level.Fatal),
+    _ => Err(s),
   }
 }
 
 /// One normalized log event; see the module header. `svc` is "-" when the
-/// input named no service; `dur` is Option.None when it carried no
+/// input named no service; `dur` is None when it carried no
 /// duration.
 struct Event {
   secs: i64,
@@ -94,10 +94,10 @@ struct TsErr {
 /// is tried first, so "2026" is 2026 seconds after the epoch, not a year.
 pub fn tsParse(s: string) -> Result[(i64, i32), TsErr] {
   match parse.parseI64(s) {
-    Result.Ok(v) => Result.Ok((v, 0)),
-    Result.Err(_) => match time.parseRfc3339(s) {
-      Result.Ok(t) => Result.Ok(t),
-      Result.Err(e) => Result.Err(TsErr { text: s, msg: e.msg }),
+    Ok(v) => Ok((v, 0)),
+    Err(_) => match time.parseRfc3339(s) {
+      Ok(t) => Ok(t),
+      Err(e) => Err(TsErr { text: s, msg: e.msg }),
     },
   }
 }

@@ -28,24 +28,24 @@ fn readAllInput() -> Result[Bytes, string] {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
     };
     if done == false {
       match base64.decode(line) {
-        Result.Ok(chunk) => {
+        Ok(chunk) => {
           bytesio.extendFrom(out, chunk);
         },
-        Result.Err(e) => {
-          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        Err(e) => {
+          return Err("stdin is not base64 (${e.msg} at ${e.pos})");
         },
       }
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The three ways the audio layer refuses, as text for the console.
@@ -60,10 +60,10 @@ fn say(e: audio.AudioErr) -> string {
 fn main() {
   let mut data: Bytes = Bytes.new();
   match readAllInput() {
-    Result.Ok(d) => {
+    Ok(d) => {
       data = d;
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println(msg);
       return;
     },
@@ -73,12 +73,12 @@ fn main() {
     return;
   }
   match wav.read(data) {
-    Result.Ok(d) => {
+    Ok(d) => {
       let quiet = audio.fromWav(d).applyGain(0.5);
       match quiet {
-        Result.Ok(c) => {
+        Ok(c) => {
           match c.toWav(16) {
-            Result.Ok(bytes) => {
+            Ok(bytes) => {
               emit(bytes);
               print("\n");
               println(
@@ -86,19 +86,19 @@ fn main() {
               );
               return;
             },
-            Result.Err(e) => {
+            Err(e) => {
               println("re-encode failed: ${say(e)}");
               return;
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("gain failed: ${say(e)}");
           return;
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("not a WAV this example reads: ${e.msg} at byte ${e.pos}");
       return;
     },

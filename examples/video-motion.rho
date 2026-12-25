@@ -53,15 +53,15 @@ fn main() {
     progressive: true,
   };
   match spec.write(clip) {
-    Result.Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
-    Result.Err(e) => {
+    Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
+    Err(e) => {
       println("write failed: ${e.msg}");
       return;
     },
   }
 
   match video.read(hand) {
-    Result.Ok(clipIn) => {
+    Ok(clipIn) => {
       println(
         "stream: ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
           "mono"
@@ -71,8 +71,8 @@ fn main() {
       );
       for f in 0..clipIn.frameCount() {
         match clipIn.yPlane(f) {
-          Result.Ok(p) => println("frame ${f} mean luma ${p.meanLuma()}"),
-          Result.Err(e) => {
+          Ok(p) => println("frame ${f} mean luma ${p.meanLuma()}"),
+          Err(e) => {
             println("plane read failed: ${e.msg}");
             return;
           },
@@ -80,7 +80,7 @@ fn main() {
       }
       println("motion score ${clipIn.motionScore()}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       return;
     },

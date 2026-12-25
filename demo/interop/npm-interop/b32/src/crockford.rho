@@ -172,11 +172,11 @@ pub fn decodeAll(s: string) -> Result[Bytes, rfc4648.DecodeErr] {
       v = 48;
     } else if v == 85 {
       // U reserves the checksum position this module does not implement.
-      return Result.Err(rfc4648.DecodeErr { msg: "invalid character", pos: i });
+      return Err(rfc4648.DecodeErr { msg: "invalid character", pos: i });
     }
     let d = dataVal(v as byte as char);
     if d < 0 {
-      return Result.Err(rfc4648.DecodeErr { msg: "invalid character", pos: i });
+      return Err(rfc4648.DecodeErr { msg: "invalid character", pos: i });
     }
     acc = acc << 5 | d as i64;
     bits += 5;
@@ -187,5 +187,5 @@ pub fn decodeAll(s: string) -> Result[Bytes, rfc4648.DecodeErr] {
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

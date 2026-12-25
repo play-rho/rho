@@ -16,10 +16,10 @@ fn main() {
   // comes back as the same three bytes.
   let mut back = "".intoBytes();
   match hex.decode(upper) {
-    Result.Ok(b) => {
+    Ok(b) => {
       back = b;
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("unexpected rejection: ${e.msg}");
       return;
     },
@@ -36,18 +36,18 @@ fn main() {
   // The strict half: one bad character fails the whole text, and the
   // position points at the offender; an odd tail fails at its start.
   match hex.decode("7r68") {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("'7r68' decoded?!");
       return;
     },
-    Result.Err(e) => println("rejected \"7r68\": ${e.msg} at ${e.pos}"),
+    Err(e) => println("rejected \"7r68\": ${e.msg} at ${e.pos}"),
   }
   match hex.decode("726") {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("'726' decoded?!");
       return;
     },
-    Result.Err(e) => println("rejected \"726\": ${e.msg} at ${e.pos}"),
+    Err(e) => println("rejected \"726\": ${e.msg} at ${e.pos}"),
   }
 
   println("'r' decodes to ${hex.digitVal(aCode)}, ${back.len()} bytes back");

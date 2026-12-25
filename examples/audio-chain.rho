@@ -23,10 +23,10 @@ fn main() -> Result[i32, audio.AudioErr] {
   // 0.25 s at 8000 Hz is exactly 2000 frames.
   let tone = audio.sine(440.0, 0.25, 8000)?;
   match tone.peak() {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("peak failed: ${say(e)}");
     },
   }
@@ -47,5 +47,5 @@ fn main() -> Result[i32, audio.AudioErr] {
   let rms = normalized.rms()?;
   let level = normalized.dbfs()?;
   println("normalized: peak 1, rms ${rms}, level ${level} dBFS");
-  Result.Ok(0)
+  Ok(0)
 }

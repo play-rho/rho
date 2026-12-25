@@ -1127,8 +1127,8 @@ fn lexOp(mut st: St) {
 
 fn main() -> i32 {
   let data = match fs.readFile(CORPUS_PATH, 1073741824) {
-    Result.Ok(d) => d,
-    Result.Err(_) => {
+    Ok(d) => d,
+    Err(_) => {
       println("corpus read failed");
       return 1;
     },

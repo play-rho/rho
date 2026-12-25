@@ -104,13 +104,13 @@ fn hexVal(c: char) -> i32 {
 fn hexByte(cs: Array[char], i: i32) -> Result[i32, HexErr] {
   let hi = hexVal(cs[i]);
   if hi < 0 {
-    return Result.Err(HexErr { msg: "bad hex digit", at: i });
+    return Err(HexErr { msg: "bad hex digit", at: i });
   }
   let lo = hexVal(cs[i + 1]);
   if lo < 0 {
-    return Result.Err(HexErr { msg: "bad hex digit", at: i + 1 });
+    return Err(HexErr { msg: "bad hex digit", at: i + 1 });
   }
-  Result.Ok(hi * 16 + lo)
+  Ok(hi * 16 + lo)
 }
 
 /// Parse one color token: `#rgb` or `#rrggbb`, lower or upper case, the
@@ -121,7 +121,7 @@ fn hexByte(cs: Array[char], i: i32) -> Result[i32, HexErr] {
 pub fn parseHex(s: string) -> Result[Rgb, HexErr] {
   let cs = s.chars();
   if cs.len() < 1 || cs[0] != '#' {
-    return Result.Err(HexErr { msg: "a color starts with '#'", at: 0 });
+    return Err(HexErr { msg: "a color starts with '#'", at: 0 });
   }
   if cs.len() == 4 {
     // #rgb: one digit per channel, doubled (SVG's own #abc law: 4a -> 44).
@@ -130,30 +130,30 @@ pub fn parseHex(s: string) -> Result[Rgb, HexErr] {
     while k < 3 {
       let d = hexVal(cs[k + 1]);
       if d < 0 {
-        return Result.Err(HexErr { msg: "bad hex digit", at: k + 1 });
+        return Err(HexErr { msg: "bad hex digit", at: k + 1 });
       }
       ch.push(d * 16 + d);
       k += 1;
     }
-    Result.Ok(Rgb { r: ch[0], g: ch[1], b: ch[2] })
+    Ok(Rgb { r: ch[0], g: ch[1], b: ch[2] })
   } else {
     if cs.len() == 7 {
       match hexByte(cs, 1) {
-        Result.Err(e) => {
-          Result.Err(e)
+        Err(e) => {
+          Err(e)
         },
-        Result.Ok(r) => {
+        Ok(r) => {
           match hexByte(cs, 3) {
-            Result.Err(e) => {
-              Result.Err(e)
+            Err(e) => {
+              Err(e)
             },
-            Result.Ok(g) => {
+            Ok(g) => {
               match hexByte(cs, 5) {
-                Result.Err(e) => {
-                  Result.Err(e)
+                Err(e) => {
+                  Err(e)
                 },
-                Result.Ok(b) => {
-                  Result.Ok(Rgb { r: r, g: g, b: b })
+                Ok(b) => {
+                  Ok(Rgb { r: r, g: g, b: b })
                 },
               }
             },
@@ -163,7 +163,7 @@ pub fn parseHex(s: string) -> Result[Rgb, HexErr] {
     } else {
       // The length itself is the failure: point one past the last
       // character, where the missing digits were wanted.
-      Result.Err(HexErr { msg: "a color is #rgb or #rrggbb", at: cs.len() })
+      Err(HexErr { msg: "a color is #rgb or #rrggbb", at: cs.len() })
     }
   }
 }
@@ -190,11 +190,11 @@ pub fn parsePaint(s: string) -> Result[Paint, HexErr] {
   }
   if arrow < 0 {
     match parseHex(s) {
-      Result.Err(e) => {
-        Result.Err(e)
+      Err(e) => {
+        Err(e)
       },
-      Result.Ok(c) => {
-        Result.Ok(Paint.Solid(c))
+      Ok(c) => {
+        Ok(Paint.Solid(c))
       },
     }
   } else {
@@ -211,27 +211,27 @@ pub fn parsePaint(s: string) -> Result[Paint, HexErr] {
       }
     }
     if at < 0 {
-      return Result.Err(HexErr { msg: "a gradient ends '@deg'", at: n });
+      return Err(HexErr { msg: "a gradient ends '@deg'", at: n });
     }
     let fromTok = tokenOf(cs, 0, arrow);
     let toTok = tokenOf(cs, arrow + 2, at);
     match parseHex(fromTok) {
-      Result.Err(e) => {
-        Result.Err(HexErr { msg: e.msg, at: e.at + 1 })
+      Err(e) => {
+        Err(HexErr { msg: e.msg, at: e.at + 1 })
       },
-      Result.Ok(c0) => {
+      Ok(c0) => {
         match parseHex(toTok) {
-          Result.Err(e) => {
-            Result.Err(HexErr { msg: e.msg, at: e.at + arrow + 2 })
+          Err(e) => {
+            Err(HexErr { msg: e.msg, at: e.at + arrow + 2 })
           },
-          Result.Ok(c1) => {
+          Ok(c1) => {
             let degTok = tokenOf(cs, at + 1, n);
             match parse.parseF64(degTok) {
-              Result.Err(_) => {
-                Result.Err(HexErr { msg: "bad gradient angle", at: at + 1 })
+              Err(_) => {
+                Err(HexErr { msg: "bad gradient angle", at: at + 1 })
               },
-              Result.Ok(deg) => {
-                Result.Ok(Paint.Linear(deg, c0, c1))
+              Ok(deg) => {
+                Ok(Paint.Linear(deg, c0, c1))
               },
             }
           },

@@ -81,8 +81,8 @@ import "std/hash";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   }
 }
 
@@ -92,10 +92,10 @@ fn main() -> i32 {
   let mut i = 0;
   while i < ${reps} {
     match inflate.inflateZlib(data) {
-      Result.Ok(b) => {
+      Ok(b) => {
         acc = acc + (b.len() + (hash.crc32Bytes(b) & 0x3F)) & 0xFFFF;
       },
-      Result.Err(_) => {
+      Err(_) => {
         acc = acc + 1000;
       },
     }
@@ -112,26 +112,26 @@ import "std/base64";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   }
 }
 
 fn main() -> i32 {
   let data = dec64("${FIXTURE_B64}");
   let payload = match inflate.inflateZlib(data) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   };
   // The round trip once, outside the timed loop: the compress leg's own
   // behavior check (the payload must come back whole).
   match inflate.inflateGzip(inflate.gzipCompress(payload)) {
-    Result.Ok(b) => {
+    Ok(b) => {
       if b.len() != payload.len() {
         return 2;
       }
     },
-    Result.Err(_) => return 3,
+    Err(_) => return 3,
   }
   let mut acc = 0;
   let mut i = 0;

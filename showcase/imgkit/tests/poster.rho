@@ -35,21 +35,21 @@ fn col(r: i32, g: i32, b: i32, a: i32) -> color.Rgba {
 
 fn main() -> i32 {
   match posterLaws() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("P FAIL ${msg}");
       return 1;
     },
   }
   match fontFace() {
-    Result.Err(msg) => {
+    Err(msg) => {
       println("P FAIL ${msg}");
       return 1;
     },
-    Result.Ok(face) => {
+    Ok(face) => {
       match goldenLines(face) {
-        Result.Ok(_) => {},
-        Result.Err(msg) => {
+        Ok(_) => {},
+        Err(msg) => {
           println("P FAIL ${msg}");
           return 1;
         },
@@ -62,16 +62,16 @@ fn main() -> i32 {
 // The fixture face, or the reason it refused.
 fn fontFace() -> Result[font.Face, string] {
   match base64.decode(fontB64()) {
-    Result.Err(_) => {
-      return Result.Err("fixture font did not decode");
+    Err(_) => {
+      return Err("fixture font did not decode");
     },
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Err(e) => {
-          return Result.Err("face refused: ${font.errMsg(e)}");
+        Err(e) => {
+          return Err("face refused: ${font.errMsg(e)}");
         },
-        Result.Ok(face) => {
-          Result.Ok(face)
+        Ok(face) => {
+          Ok(face)
         },
       }
     },
@@ -85,28 +85,28 @@ fn posterLaws() -> Result[i32, string] {
   // opaque backdrop answers the documented integer law per pixel.
   let mut bad = design.layerNew(4, 6);
   match design.composite([bad], 4, 5) {
-    Result.Ok(_) => {
-      return Result.Err("a mismatched layer must refuse");
+    Ok(_) => {
+      return Err("a mismatched layer must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       let msg = design.errMsg(e);
       if msg != "layer 0 is 4x6, the stack composites 4x5" {
-        return Result.Err("the mismatch voice drifted: ${msg}");
+        return Err("the mismatch voice drifted: ${msg}");
       }
     },
   }
   match design.composite([bad], 4, 6) {
-    Result.Ok(surface) => {
+    Ok(surface) => {
       let mut k = 0;
       while k < 4 * 6 * 4 {
         if surface.pixels[k] != 0 {
-          return Result.Err("the empty stack must answer transparent");
+          return Err("the empty stack must answer transparent");
         }
         k += 1;
       }
     },
-    Result.Err(e) => {
-      return Result.Err("a same-sized stack refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("a same-sized stack refused: ${design.errMsg(e)}");
     },
   }
   let mut backdrop = design.layerNew(1, 1);
@@ -122,10 +122,10 @@ fn posterLaws() -> Result[i32, string] {
   over.canvas.pixels[2] = 80;
   over.canvas.pixels[3] = 128;
   match design.composite([backdrop, over], 1, 1) {
-    Result.Err(e) => {
-      return Result.Err("the blend composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("the blend composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => {
+    Ok(surface) => {
       // B = multiply step; ea = combineAlpha(128, alphaOf(0.5) = 128)
       // = 64; the paint law per channel; alpha = source-over 255.
       let br = design.blendChannelMode(design.BlendMode.Multiply, 100, 200);
@@ -138,7 +138,7 @@ fn posterLaws() -> Result[i32, string] {
       let wantA = image.blendChannel(255, 255, ea);
       if surface.pixels[0] != wantR || surface.pixels[1] != wantG || surface.pixels[2] != wantB ||
         surface.pixels[3] != wantA {
-        return Result.Err("the Multiply composite drifted from the law");
+        return Err("the Multiply composite drifted from the law");
       }
     },
   }
@@ -156,12 +156,12 @@ fn posterLaws() -> Result[i32, string] {
   }
   let mut idst = image.rgbaNew(2, 2);
   match design.drawImage(idst, src, geom.matIdentity()) {
-    Result.Err(_) => {
-      return Result.Err("the identity draw refused");
+    Err(_) => {
+      return Err("the identity draw refused");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != 4 || !idst.pixelsEqual(src) {
-        return Result.Err("the identity draw must copy bit for bit");
+        return Err("the identity draw must copy bit for bit");
       }
     },
   }
@@ -171,10 +171,10 @@ fn posterLaws() -> Result[i32, string] {
   );
   let mut rdst = image.rgbaNew(2, 2);
   match design.drawImage(rdst, src, quarter) {
-    Result.Err(_) => {
-      return Result.Err("the quarter-turn draw refused");
+    Err(_) => {
+      return Err("the quarter-turn draw refused");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       let want: Array[i32] = [
         70,
         80,
@@ -194,12 +194,12 @@ fn posterLaws() -> Result[i32, string] {
         255,
       ];
       if n != 4 {
-        return Result.Err("the quarter-turn must cover the whole square");
+        return Err("the quarter-turn must cover the whole square");
       }
       let mut j = 0;
       while j < 16 {
         if rdst.pixels[j] != want[j] {
-          return Result.Err("the quarter-turn must permute the texels exactly");
+          return Err("the quarter-turn must permute the texels exactly");
         }
         j += 1;
       }
@@ -210,33 +210,33 @@ fn posterLaws() -> Result[i32, string] {
     src,
     geom.Mat2d { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 },
   ) {
-    Result.Ok(_) => {
-      return Result.Err("a singular transform must refuse");
+    Ok(_) => {
+      return Err("a singular transform must refuse");
     },
-    Result.Err(e) => {
+    Err(e) => {
       if design.errMsg(e) != "drawImage needs an invertible transform" {
-        return Result.Err("the singular voice drifted: ${design.errMsg(e)}");
+        return Err("the singular voice drifted: ${design.errMsg(e)}");
       }
     },
   }
   println("P.transform ok");
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The poster itself, twice, byte for byte: the golden line and the
 // replay law.
 fn goldenLines(face: font.Face) -> Result[i32, string] {
   let a = match renderPoster(face, true) {
-    Result.Err(msg) => {
-      return Result.Err(msg);
+    Err(msg) => {
+      return Err(msg);
     },
-    Result.Ok(surface) => surface,
+    Ok(surface) => surface,
   };
   let b = match renderPoster(face, false) {
-    Result.Err(msg) => {
-      return Result.Err(msg);
+    Err(msg) => {
+      return Err(msg);
     },
-    Result.Ok(surface) => surface,
+    Ok(surface) => surface,
   };
   let pngA = image.encodePngRgba(a);
   let pngB = image.encodePngRgba(b);
@@ -244,9 +244,9 @@ fn goldenLines(face: font.Face) -> Result[i32, string] {
   println("poster 480x320 png=${pngA.len()} crc=${hash.u32Hex(hash.crc32Bytes(pngA))} xxh=${hash.u64Hex(hash.xxh64(pngA))}");
   println("poster replay render and encode byte-identical = ${same}");
   if !same {
-    return Result.Err("the poster must render deterministically");
+    return Err("the poster must render deterministically");
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The composed design: six layers, bottom-first.
@@ -282,10 +282,10 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
       design.stop(1.0, col(217, 79, 106, 255)),
     ],
   ) {
-    Result.Err(e) => {
-      return Result.Err("sky refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("sky refused: ${design.errMsg(e)}");
     },
-    Result.Ok(g) => g,
+    Ok(g) => g,
   };
   design.fillRegion(bg.canvas, 0, 0, w, h, sky);
 
@@ -302,10 +302,10 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
       design.stop(1.0, col(255, 170, 110, 0)),
     ],
   ) {
-    Result.Err(e) => {
-      return Result.Err("glow refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("glow refused: ${design.errMsg(e)}");
     },
-    Result.Ok(g) => g,
+    Ok(g) => g,
   };
   design.fillRegion(glow.canvas, 0, 0, w, h, bloom);
   glow.opacity = 0.9;
@@ -324,10 +324,10 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
     90.0,
     [design.stop(0.0, col(255, 210, 74, 255)), design.stop(1.0, col(255, 122, 61, 255))],
   ) {
-    Result.Err(e) => {
-      return Result.Err("tile gradient refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("tile gradient refused: ${design.errMsg(e)}");
     },
-    Result.Ok(g) => g,
+    Ok(g) => g,
   };
   design.fillRegion(tile, 0, 0, 140, 90, sun);
   let place = geom.matCompose(
@@ -335,15 +335,15 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
     geom.matCompose(design.rotateDeg(-15.0), geom.matTranslate(-70.0, -45.0)),
   );
   match design.drawImage(art.canvas, tile, place) {
-    Result.Err(e) => {
-      return Result.Err("tile draw refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("tile draw refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       // The rotated rect covers about 140x90 worth of pixels; the
       // exact count is deterministic but the LAW is the center texel
       // (checked below), so the count only pins a sane band here.
       if n < 10000 || n > 15000 {
-        return Result.Err("the tile's drawn count left its band: ${n}");
+        return Err("the tile's drawn count left its band: ${n}");
       }
     },
   }
@@ -353,16 +353,16 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   // the radial gradient fills the rim.
   let mut cut = design.layerNew(w, h);
   let outer = match design.ellipsePoly(340.0, 210.0, 92.0, 72.0, 0.25) {
-    Result.Err(e) => {
-      return Result.Err("outer ring refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("outer ring refused: ${design.errMsg(e)}");
     },
-    Result.Ok(p) => p,
+    Ok(p) => p,
   };
   let inner = match design.ellipsePoly(340.0, 210.0, 46.0, 34.0, 0.25) {
-    Result.Err(e) => {
-      return Result.Err("inner ring refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("inner ring refused: ${design.errMsg(e)}");
     },
-    Result.Ok(p) => p,
+    Ok(p) => p,
   };
   let mut rings = outer.xy;
   let innerN = inner.xy.len() / 2;
@@ -385,18 +385,18 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
       design.stop(1.0, col(20, 107, 140, 255)),
     ],
   ) {
-    Result.Err(e) => {
-      return Result.Err("lagoon refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("lagoon refused: ${design.errMsg(e)}");
     },
-    Result.Ok(g) => g,
+    Ok(g) => g,
   };
   match design.fillPolyShader(cut.canvas, annulus, geom.FillRule.EvenOdd, lagoon) {
-    Result.Err(e) => {
-      return Result.Err("annulus refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("annulus refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n < 14000 || n > 18000 {
-        return Result.Err("the annulus's painted count left its band: ${n}");
+        return Err("the annulus's painted count left its band: ${n}");
       }
     },
   }
@@ -414,12 +414,12 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   pen.cap = geom.LineCap.Round;
   pen.join = geom.LineJoin.Round;
   match design.strokeOnto(line.canvas, pen, wave, false, col(255, 233, 168, 255)) {
-    Result.Err(e) => {
-      return Result.Err("wave refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("wave refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n < 2000 || n > 4500 {
-        return Result.Err("the wave's painted count left its band: ${n}");
+        return Err("the wave's painted count left its band: ${n}");
       }
     },
   }
@@ -428,16 +428,16 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   // cutout layer, so the hole law has its "below" answer to read. The
   // law checks read these, then the text layer joins for the artifact.
   let bottom = match design.composite([bg, glow, art, cut, line], w, h) {
-    Result.Err(e) => {
-      return Result.Err("composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => surface,
+    Ok(surface) => surface,
   };
   let noCut = match design.composite([bg, glow, art, line], w, h) {
-    Result.Err(e) => {
-      return Result.Err("no-cut composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("no-cut composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => surface,
+    Ok(surface) => surface,
   };
   if checks {
     posterChecks(bottom, noCut, tile)?;
@@ -450,41 +450,41 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   let lay = design.textLayout(36.0, 96.0, 52.0);
   let white = col(255, 255, 255, 255);
   match design.textOnto(text.canvas, face, "ABC", lay, white) {
-    Result.Err(e) => {
-      return Result.Err("text refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("text refused: ${design.errMsg(e)}");
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       if n < 700 || n > 2200 {
-        return Result.Err("the text's painted count left its band: ${n}");
+        return Err("the text's painted count left its band: ${n}");
       }
     },
   }
   match design.textWidth(face, "ABC", 52.0) {
-    Result.Err(e) => {
-      return Result.Err("textWidth refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("textWidth refused: ${design.errMsg(e)}");
     },
-    Result.Ok(tw) => {
+    Ok(tw) => {
       let mut under = design.penNew(3.0);
       under.cap = geom.LineCap.Round;
       let uline: Array[f64] = [36.0, 112.0, 36.0 + tw, 112.0];
       match design.strokeOnto(text.canvas, under, uline, false, col(255, 210, 74, 255)) {
-        Result.Err(e) => {
-          return Result.Err("underline refused: ${design.errMsg(e)}");
+        Err(e) => {
+          return Err("underline refused: ${design.errMsg(e)}");
         },
-        Result.Ok(n) => {
+        Ok(n) => {
           if n < 250 || n > 550 {
-            return Result.Err("the underline's painted count left its band: ${n}");
+            return Err("the underline's painted count left its band: ${n}");
           }
         },
       }
     },
   }
   match design.composite([bg, glow, art, cut, line, text], w, h) {
-    Result.Err(e) => {
-      return Result.Err("final composite refused: ${design.errMsg(e)}");
+    Err(e) => {
+      return Err("final composite refused: ${design.errMsg(e)}");
     },
-    Result.Ok(surface) => {
-      Result.Ok(surface)
+    Ok(surface) => {
+      Ok(surface)
     },
   }
 }
@@ -508,7 +508,7 @@ fn posterChecks(bottom: image.Rgba, noCut: image.Rgba, tile: image.Rgba) -> Resu
   let mut k = 0;
   while k < 4 {
     if tile.pixels[tc + k] != bottom.pixels[pc + k] {
-      return Result.Err("the tile's center texel drifted through the rotation");
+      return Err("the tile's center texel drifted through the rotation");
     }
     k += 1;
   }
@@ -531,13 +531,13 @@ fn posterChecks(bottom: image.Rgba, noCut: image.Rgba, tile: image.Rgba) -> Resu
     ch += 1;
   }
   if !same {
-    return Result.Err("the cutout's hole must show the stack below it");
+    return Err("the cutout's hole must show the stack below it");
   }
   if bottom.pixels[rim + 3] != 255 {
-    return Result.Err("the poster's pixels must end opaque");
+    return Err("the poster's pixels must end opaque");
   }
   if covered {
-    return Result.Err("the cutout's rim must cover the stack below it");
+    return Err("the cutout's rim must cover the stack below it");
   }
   println("P.cutout ok");
   // The wave: the exact stroke color sits on its path (a full-coverage
@@ -554,8 +554,8 @@ fn posterChecks(bottom: image.Rgba, noCut: image.Rgba, tile: image.Rgba) -> Resu
     i += 1;
   }
   if golds < 100 {
-    return Result.Err("the wave's stroke color never landed full-coverage");
+    return Err("the wave's stroke color never landed full-coverage");
   }
   println("P.stroke ok (${golds})");
-  Result.Ok(0)
+  Ok(0)
 }

@@ -34,10 +34,10 @@ fn exColor() -> string {
   let mut out = "";
   out += color.red().toHex() + "\n";
   match color.fromHex("#Ff00Ff") {
-    Result.Err(_) => {
+    Err(_) => {
       return "parse failed\n";
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       out += f.toHex() + "\n";
     },
   }
@@ -51,20 +51,20 @@ fn exColor() -> string {
 fn exFontMetrics() -> string {
   let mut out = "";
   match base64.decode(fixtureB64()) {
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Ok(face) => {
+        Ok(face) => {
           let m = face.metrics(16.0);
           out += "${m.asc} ${m.desc} ${m.adv}\n";
           out += "${face.advance( 65)}\n";
           out += "${face.kern( 65,  66)}\n";
         },
-        Result.Err(e) => {
+        Err(e) => {
           return "font err: ${font.errMsg(e)}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "base64 err: ${e.msg}\n";
     },
   }
@@ -77,11 +77,11 @@ fn exGeomMat() -> string {
   let p = geom.matApply(m, 0.5, -2.0);
   out += "${p.0} ${p.1}\n";
   match geom.matInvert(m) {
-    Result.Ok(inv) => {
+    Ok(inv) => {
       let q = geom.matApply(inv, p.0, p.1);
       out += "${q.0} ${q.1}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += geom.errMsg(e) + "\n";
     },
   }
@@ -91,7 +91,7 @@ fn exGeomMat() -> string {
 fn exGeomFlatten() -> string {
   let mut out = "";
   match geom.flattenQuad((0.0, 0.0), (0.0, 1.0), (1.0, 1.0), 0.5) {
-    Result.Ok(pts) => {
+    Ok(pts) => {
       out += "${pts.len()}\n";
       let mut line = "";
       let mut i = 0;
@@ -104,7 +104,7 @@ fn exGeomFlatten() -> string {
       }
       out += line + "\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "geom err: ${geom.errMsg(e)}\n";
     },
   }
@@ -115,42 +115,42 @@ fn exPdfContent() -> string {
   let mut out = "";
   let doc = pdf.pdfNew();
   match pdf.addPage(doc, 612.0, 792.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return "addPage failed\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.setFillRgb(doc, 0, color.navy()) {
-    Result.Err(_) => {
+    Err(_) => {
       return "setFillRgb failed\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.rect(doc, 0, 0.0, 0.0, 612.0, 792.0) {
-    Result.Err(_) => {
+    Err(_) => {
       return "rect failed\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.fill(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return "fill failed\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match pdf.drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
-    Result.Err(_) => {
+    Err(_) => {
       return "drawText failed\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let pages = pdf.pageCount(doc);
   out += "${pages} page\n";
   match pdf.pageContent(doc, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       return "pageContent failed\n";
     },
-    Result.Ok(content) => {
+    Ok(content) => {
       let lines = text.split(content, "\n");
       let mut i = 0;
       while i < lines.len() {
@@ -171,16 +171,16 @@ fn exPdfContent() -> string {
 // rebuilding its stdout against the recorded fixtures.
 fn exWebglRoundtrip() -> string {
   let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-    Result.Err(e) => {
+    Err(e) => {
       return "create refused: ${webgl.errMsg(e)}\n";
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Err(_) => {
+    Err(_) => {
       return "shader refused\n";
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(
     v,
@@ -188,23 +188,23 @@ fn exWebglRoundtrip() -> string {
   );
   let _ = ctx.compileShader(v);
   let vs = match ctx.shaderStatus(v) {
-    Result.Err(_) => false,
-    Result.Ok(ok) => ok,
+    Err(_) => false,
+    Ok(ok) => ok,
   };
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Err(_) => {
+    Err(_) => {
       return "fragment refused\n";
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
   let _ = ctx.compileShader(f);
   let _ = ctx.shaderStatus(f);
   let p = match ctx.createProgram() {
-    Result.Err(_) => {
+    Err(_) => {
       return "program refused\n";
     },
-    Result.Ok(prog) => prog,
+    Ok(prog) => prog,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
@@ -212,26 +212,26 @@ fn exWebglRoundtrip() -> string {
   let _ = ctx.programStatus(p);
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Err(_) => 0 - 1,
-    Result.Ok(l) => l,
+    Err(_) => 0 - 1,
+    Ok(l) => l,
   };
   let uTint = match ctx.uniformLocation(p, "u_tint") {
-    Result.Err(_) => 0 - 1,
-    Result.Ok(l) => l,
+    Err(_) => 0 - 1,
+    Ok(l) => l,
   };
   let b = match ctx.createBuffer() {
-    Result.Err(_) => {
+    Err(_) => {
       return "buffer refused\n";
     },
-    Result.Ok(buf) => buf,
+    Ok(buf) => buf,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
   let up = match ctx.bufferData(
     webgl.ARRAY_BUFFER,
     webgl.f32Bytes([0.0, 1.0, -1.0, -1.0, 1.0, -1.0]),
   ) {
-    Result.Err(_) => 0 - 1,
-    Result.Ok(n) => n,
+    Err(_) => 0 - 1,
+    Ok(n) => n,
   };
   let _ = ctx.enable(webgl.DEPTH_TEST);
   let _ = ctx.vertexAttribPointer(loc, 2, webgl.FLOAT, false, 0, 0);
@@ -242,8 +242,8 @@ fn exWebglRoundtrip() -> string {
   let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
   let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
   let read = match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Err(_) => 0 - 1,
-    Result.Ok(n) => n,
+    Err(_) => 0 - 1,
+    Ok(n) => n,
   };
   let mut red = 0;
   let mut i = 0;
@@ -254,12 +254,12 @@ fn exWebglRoundtrip() -> string {
     i += 1;
   }
   let clearA: f32 = match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(_) => 0.0,
-    Result.Ok(a) => a[3],
+    Err(_) => 0.0,
+    Ok(a) => a[3],
   };
   let vpW = match ctx.getInts(webgl.VIEWPORT, 4) {
-    Result.Err(_) => 0 - 1,
-    Result.Ok(xs) => xs[2],
+    Err(_) => 0 - 1,
+    Ok(xs) => xs[2],
   };
   "vs ${vs} loc ${loc} u ${uTint} up ${up} read ${read} red ${red} clear-a ${clearA} vp-w ${vpW}\n"
 }
@@ -269,10 +269,10 @@ fn exWebglRoundtrip() -> string {
 fn exWebglAbsent() -> string {
   let mut out = "";
   match webgl.new(webgl.settings("webgl.absent", 8, 8)) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${webgl.errMsg(e)} at ${webgl.errPos(e)}\n";
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "created\n";
     },
   }
@@ -291,10 +291,10 @@ fn exWebglNew() -> string {
   let mut out = "";
   let s = webgl.settings("webgl.replay-tri", 8, 8);
   match webgl.new(s) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${webgl.errMsg(e)}\n";
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       out += "created ${c.isLive()} ${webgl.pixelsLen(s.width, s.height)} bytes\n";
     },
   }
@@ -305,39 +305,39 @@ fn exTexBadness() -> string {
   let mut out = "";
   out += "badness(65536, 65536) = ${tex.badness(65536, 65536)}\n";
   match base64.decode(fixtureB64()) {
-    Result.Ok(data) => {
+    Ok(data) => {
       match font.faceNew(data) {
-        Result.Ok(face) => {
+        Ok(face) => {
           match tex.fontNew(face, 10.0) {
-            Result.Ok(f) => {
+            Ok(f) => {
               match tex.typesetNew(f, 60.0, 200.0) {
-                Result.Ok(t) => {
+                Ok(t) => {
                   let nodes = t.paraOf("A A A A A A A A A A A A");
                   match t.breakPara(nodes) {
-                    Result.Ok(b) => {
+                    Ok(b) => {
                       out += "lines=${b.at.len()} overfull=${b.overfullCount()}\n";
                     },
-                    Result.Err(e) => {
+                    Err(e) => {
                       return "breakPara err: ${tex.errMsg(e)}\n";
                     },
                   }
                 },
-                Result.Err(e) => {
+                Err(e) => {
                   return "typesetNew err: ${tex.errMsg(e)}\n";
                 },
               }
             },
-            Result.Err(e) => {
+            Err(e) => {
               return "fontNew err: ${tex.errMsg(e)}\n";
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           return "faceNew err: ${font.errMsg(e)}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "base64 err: ${e.msg}\n";
     },
   }
@@ -404,57 +404,57 @@ fn webgpuGaussWgsl() -> string {
 // fixtures.
 fn exWebgpuGauss() -> string {
   let dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
-    Result.Err(e) => {
+    Err(e) => {
       return "create refused: ${webgpu.errMsg(e)}\n";
     },
-    Result.Ok(d) => d,
+    Ok(d) => d,
   };
   let f16 = match dev.hasFeature(webgpu.Feature.ShaderF16) {
-    Result.Err(_) => {
+    Err(_) => {
       return "feature read refused\n";
     },
-    Result.Ok(f) => f,
+    Ok(f) => f,
   };
   let maxBuf = match dev.limitMaxBufferSize() {
-    Result.Err(_) => 0i64,
-    Result.Ok(n) => n,
+    Err(_) => 0i64,
+    Ok(n) => n,
   };
   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-    Result.Err(_) => {
+    Err(_) => {
       return "input refused\n";
     },
-    Result.Ok(b) => b,
+    Ok(b) => b,
   };
   let _ = dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8]));
   let module = match dev.createShaderModule(webgpuGaussWgsl()) {
-    Result.Err(_) => {
+    Err(_) => {
       return "module refused\n";
     },
-    Result.Ok(m) => m,
+    Ok(m) => m,
   };
   let pipe = match dev.createComputePipeline(module) {
-    Result.Err(_) => {
+    Err(_) => {
       return "pipeline refused\n";
     },
-    Result.Ok(p) => p,
+    Ok(p) => p,
   };
   let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
-    Result.Err(_) => {
+    Err(_) => {
       return "output refused\n";
     },
-    Result.Ok(b) => b,
+    Ok(b) => b,
   };
   let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
-    Result.Err(_) => {
+    Err(_) => {
       return "staging refused\n";
     },
-    Result.Ok(b) => b,
+    Ok(b) => b,
   };
   let mut enc = match dev.createCommandEncoder() {
-    Result.Err(_) => {
+    Err(_) => {
       return "encoder refused\n";
     },
-    Result.Ok(e) => e,
+    Ok(e) => e,
   };
   let _ = enc.beginComputePass();
   let _ = enc.setPipeline(pipe);
@@ -462,18 +462,18 @@ fn exWebgpuGauss() -> string {
   let _ = enc.endComputePass();
   let _ = enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64);
   let cb = match enc.finish() {
-    Result.Err(_) => {
+    Err(_) => {
       return "finish refused\n";
     },
-    Result.Ok(done) => done,
+    Ok(done) => done,
   };
   let count = cb.commandCount();
   let _ = dev.queueSubmit(cb);
   let _ = staging.map(webgpu.MapMode.Read);
   let mut words = Bytes.new(32, 0);
   let got = match staging.getMappedRange(0i64, words) {
-    Result.Err(_) => 0,
-    Result.Ok(n) => n,
+    Err(_) => 0,
+    Ok(n) => n,
   };
   let mut squares = "";
   let mut i = 0;
@@ -489,10 +489,10 @@ fn exWebgpuGauss() -> string {
 fn exWebgpuAbsent() -> string {
   let mut out = "";
   match webgpu.new(webgpu.settings("webgpu.absent")) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}\n";
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "created\n";
     },
   }
@@ -512,10 +512,10 @@ fn exWebgpuNew() -> string {
   let s = webgpu.settings("webgpu.replay-gauss");
   let mut out = "";
   match webgpu.new(s) {
-    Result.Err(e) => {
+    Err(e) => {
       out += "refused: ${webgpu.errMsg(e)}\n";
     },
-    Result.Ok(d) => {
+    Ok(d) => {
       out += "created ${d.isLive()}\n";
     },
   }
@@ -529,15 +529,15 @@ fn exWebgpuNew() -> string {
 // skips on.
 fn probeWebgl(name: string, w: i32, h: i32) -> Result[unit, webgl.WebglErr] {
   match webgl.new(webgl.settings(name, w, h)) {
-    Result.Err(e) => Result.Err(e),
-    Result.Ok(_) => Result.Ok(()),
+    Err(e) => Err(e),
+    Ok(_) => Ok(()),
   }
 }
 
 fn probeWebgpu(name: string) -> Result[unit, webgpu.WgpuErr] {
   match webgpu.new(webgpu.settings(name)) {
-    Result.Err(e) => Result.Err(e),
-    Result.Ok(_) => Result.Ok(()),
+    Err(e) => Err(e),
+    Ok(_) => Ok(()),
   }
 }
 
@@ -555,24 +555,24 @@ fn main() -> i32 {
   // pins the same values it always pinned. The absent-name and settings
   // fences pin the refusal laws themselves, so they run on every host.
   match probeWebgl("webgl.replay-tri", 8, 8) {
-    Result.Err(e) => s.skip("webgl.roundtrip", webgl.errMsg(e)),
-    Result.Ok(_) => check(s, "webgl.roundtrip", "vs true loc 0 u 0 up 24 read 256 red 36 clear-a 1.0 vp-w 8\n", exWebglRoundtrip()),
+    Err(e) => s.skip("webgl.roundtrip", webgl.errMsg(e)),
+    Ok(_) => check(s, "webgl.roundtrip", "vs true loc 0 u 0 up 24 read 256 red 36 clear-a 1.0 vp-w 8\n", exWebglRoundtrip()),
   }
   check(s, "webgl.absent", "refused: no such context at 0\n", exWebglAbsent());
   check(s, "webgl.settings", "webgl.replay-tri 8x8\n", exWebglSettings());
   match probeWebgl("webgl.replay-tri", 8, 8) {
-    Result.Err(e) => s.skip("webgl.new", webgl.errMsg(e)),
-    Result.Ok(_) => check(s, "webgl.new", "created true 256 bytes\n", exWebglNew()),
+    Err(e) => s.skip("webgl.new", webgl.errMsg(e)),
+    Ok(_) => check(s, "webgl.new", "created true 256 bytes\n", exWebglNew()),
   }
   match probeWebgpu("webgpu.replay-gauss") {
-    Result.Err(e) => s.skip("webgpu.gauss", webgpu.errMsg(e)),
-    Result.Ok(_) => check(s, "webgpu.gauss", "f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49 64\n", exWebgpuGauss()),
+    Err(e) => s.skip("webgpu.gauss", webgpu.errMsg(e)),
+    Ok(_) => check(s, "webgpu.gauss", "f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49 64\n", exWebgpuGauss()),
   }
   check(s, "webgpu.absent", "refused: no such adapter at 0\n", exWebgpuAbsent());
   check(s, "webgpu.settings", "webgpu.replay-gauss\n", exWebgpuSettings());
   match probeWebgpu("webgpu.replay-gauss") {
-    Result.Err(e) => s.skip("webgpu.new", webgpu.errMsg(e)),
-    Result.Ok(_) => check(s, "webgpu.new", "created true\n", exWebgpuNew()),
+    Err(e) => s.skip("webgpu.new", webgpu.errMsg(e)),
+    Ok(_) => check(s, "webgpu.new", "created true\n", exWebgpuNew()),
   }
   check(
     s,

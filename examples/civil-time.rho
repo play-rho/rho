@@ -31,8 +31,8 @@ fn main() {
   // Parsing is the checked inverse: it answers the absolute instant
   // (offsets already subtracted) plus the millisecond fraction.
   let parsed = match time.parseRfc3339(stamp) {
-    Result.Ok((secs, ms)) => secs == noon && ms == 250,
-    Result.Err(_) => false,
+    Ok((secs, ms)) => secs == noon && ms == 250,
+    Err(_) => false,
   };
   println("parsed back: instant matches, 250 ms: ${parsed}");
 

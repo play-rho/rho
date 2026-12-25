@@ -27,8 +27,8 @@ fn main() {
   // Compile once; the match's value is the program. A refused pattern is
   // a rejected run, never a silent zero.
   let lineRe = match regex.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
+    Ok(r) => r,
+    Err(e) => {
       println("the line pattern itself was refused: ${e.msg}");
       return;
     },
@@ -88,8 +88,8 @@ fn main() {
   // parsed line.
   let whole = lines.join("\n");
   let pairRe = match regex.compile("(\\w+)=(\\w+)") {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
+    Ok(r) => r,
+    Err(e) => {
       println("the pair pattern was refused: ${e.msg}");
       return;
     },
@@ -99,19 +99,19 @@ fn main() {
   // The refusal wall, on display: group references that replay input
   // cannot exist in a linear-time engine.
   match regex.compile("user=\\1") {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("a backreference compiled?!");
       return;
     },
-    Result.Err(e) => println("a backreference is refused: ${e.msg}"),
+    Err(e) => println("a backreference is refused: ${e.msg}"),
   }
 
   // The pathological shape for a backtracking engine, compiled and
   // answered in the same pass everything else takes: the linear-time
   // law on display.
   let evil = match regex.compile("(a+)+$") {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
+    Ok(r) => r,
+    Err(e) => {
       println("the evil pattern was refused: ${e.msg}");
       return;
     },

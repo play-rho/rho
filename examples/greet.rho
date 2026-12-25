@@ -22,11 +22,11 @@ fn main() {
     name = all[1];
   } else {
     match env.env("GREETING_NAME") {
-      Option.Some(v) => {
+      Some(v) => {
         name = v;
         fromEnv = true;
       },
-      Option.None => {
+      None => {
         name = "world";
       },
     }

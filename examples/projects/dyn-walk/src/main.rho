@@ -40,12 +40,12 @@ pub fn grossTotal(catalog: dynamic) -> i32 {
   for shelf in catalog.get("shelves") {
     for item in shelf.get("items") {
       let price = match item.get("price") as? i32 {
-        Result.Ok(v) => v,
-        Result.Err(_) => return -1,
+        Ok(v) => v,
+        Err(_) => return -1,
       };
       let qty = match item.get("qty") as? i32 {
-        Result.Ok(v) => v,
-        Result.Err(_) => return -1,
+        Ok(v) => v,
+        Err(_) => return -1,
       };
       total += price * qty;
     }
@@ -66,13 +66,13 @@ pub fn grossTotal() -> i32 {
 pub fn netTotal(catalog: dynamic) -> i32 {
   let gross = grossTotal(catalog);
   let discount = match catalog.get("discount") as? f64 {
-    Result.Ok(v) => v,
-    Result.Err(_) => return -1,
+    Ok(v) => v,
+    Err(_) => return -1,
   };
   let rounded = catalog.get("pricing").call("round", gross as f64 * discount);
   match rounded as? i32 {
-    Result.Ok(v) => v,
-    Result.Err(_) => -1,
+    Ok(v) => v,
+    Err(_) => -1,
   }
 }
 
@@ -88,12 +88,12 @@ pub fn netTotal() -> i32 {
 #[cfg(target(browser))]
 pub fn storeLabel(catalog: dynamic) -> string {
   let store = match catalog.get("store") as? string {
-    Result.Ok(s) => s,
-    Result.Err(_) => return "???",
+    Ok(s) => s,
+    Err(_) => return "???",
   };
   match catalog.get("pricing").call("tag", store) as? string {
-    Result.Ok(s) => s,
-    Result.Err(_) => "???",
+    Ok(s) => s,
+    Err(_) => "???",
   }
 }
 
@@ -109,8 +109,8 @@ pub fn storeLabel() -> string {
 #[cfg(target(browser))]
 pub fn leafRefusal(catalog: dynamic) -> string {
   match catalog.get("store") as? i32 {
-    Result.Ok(_) => "no refusal",
-    Result.Err(e) => e.message,
+    Ok(_) => "no refusal",
+    Err(e) => e.message,
   }
 }
 

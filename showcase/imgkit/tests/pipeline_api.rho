@@ -23,54 +23,54 @@ import "graphics/svg";
 fn main() -> i32 {
   alphaLaws();
   match transformLaws() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("T FAIL ${msg}");
     },
   }
   match zOrderLaws() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("Z FAIL ${msg}");
     },
   }
   match gradientLaw() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("G FAIL ${msg}");
     },
   }
   match windingLaws() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("W FAIL ${msg}");
     },
   }
   match ellipseLaw() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("E FAIL ${msg}");
     },
   }
   match strokeLaw() {
-    Result.Ok(_) => {},
-    Result.Err(msg) => {
+    Ok(_) => {},
+    Err(msg) => {
       println("S FAIL ${msg}");
     },
   }
   match crossRenderLaw() {
-    Result.Ok(same) => {
+    Ok(same) => {
       println("CR ${same}");
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println("CR FAIL ${msg}");
     },
   }
   match replayLaw() {
-    Result.Ok(same) => {
+    Ok(same) => {
       println("DET ${same}");
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println("DET FAIL ${msg}");
     },
   }
@@ -182,7 +182,7 @@ fn transformLaws() -> Result[i32, string] {
     0.0,
   );
   check("T.compose", q.0 == 10.0 && q.1 == 1.0);
-  Result.Ok(0)
+  Ok(0)
 }
 
 // Render `text`, assert the painted set is exactly the rectangle
@@ -203,9 +203,9 @@ fn probeRect(text: string, x: i32, y: i32, w: i32, h: i32) -> Result[bool, strin
     dy += 1;
   }
   if !ok {
-    return Result.Ok(false);
+    return Ok(false);
   }
-  Result.Ok(
+  Ok(
     !isRed(img, x - 1, y) && !isRed(img, x + w, y) && !isRed(img, x, y - 1) &&
       !isRed(img, x, y + h),
   )
@@ -226,7 +226,7 @@ fn probeCovers(text: string, x: i32, y: i32, w: i32, h: i32) -> Result[bool, str
     }
     dy += 1;
   }
-  Result.Ok(ok)
+  Ok(ok)
 }
 
 // Parse + render one driver scene; the Err text lands in the section
@@ -238,7 +238,7 @@ fn renderOf(text: string) -> Result[image.Image, string] {
   let img = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
     "render refused: ${paint.errMsg(e)}"
   })?;
-  Result.Ok(img)
+  Ok(img)
 }
 
 fn isRed(img: image.Image, x: i32, y: i32) -> bool {
@@ -267,7 +267,7 @@ fn zOrderLaws() -> Result[i32, string] {
     "Z.blend",
     img2.pixels[at] == 127 && img2.pixels[at + 1] == 0 && img2.pixels[at + 2] == 128,
   );
-  Result.Ok(0)
+  Ok(0)
 }
 
 fn isBlue(img: image.Image, x: i32, y: i32) -> bool {
@@ -289,7 +289,7 @@ fn gradientLaw() -> Result[i32, string] {
   let r0 = gradG(img2, 0);
   let r3 = gradG(img2, 3);
   check("G.dir", r0 == 32 && r3 == 223);
-  Result.Ok(0)
+  Ok(0)
 }
 
 fn gradR(img: image.Image, x: i32) -> i32 {
@@ -318,7 +318,7 @@ fn windingLaws() -> Result[i32, string] {
   let seam = renderOf("canvas 4 4 #000000\nlayer\nrect 0.5 0.5 2 2 fill #ff0000\n")?;
   let seamOk = probeRect("canvas 4 4 #000000\nlayer\nrect 0.5 0.5 2 2 fill #ff0000\n", 0, 0, 2, 2)?;
   check("W.seam", seamOk && !isRed(seam, 2, 2) && !isRed(seam, 0, 2));
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The ellipse's four cubics rasterize to ~pi r^2 pixels; the exact count
@@ -342,7 +342,7 @@ fn ellipseLaw() -> Result[i32, string] {
   check("E.area", count > 1240 && count < 1275);
   // The center paints, a point just outside the radius does not.
   check("E.shape", isRed(img, 24, 24) && !isRed(img, 45, 24) && isRed(img, 43, 24));
-  Result.Ok(0)
+  Ok(0)
 }
 
 // The stroke band: a horizontal 3-wide butt stroke over y=10 covers
@@ -370,7 +370,7 @@ fn strokeLaw() -> Result[i32, string] {
     "S.cap",
     isRed(img2, 0, 10) && isRed(img2, 19, 9) && !isRed(img, 0, 10) && !isRed(img, 19, 9),
   );
-  Result.Ok(0)
+  Ok(0)
 }
 
 // THE CROSS-RENDER LAW: for an opaque, flat design, rendering the
@@ -424,7 +424,7 @@ fn crossRenderLaw() -> Result[bool, string] {
     }
     i += 1;
   }
-  Result.Ok(image.pixelsEqual(mine, theirs))
+  Ok(image.pixelsEqual(mine, theirs))
 }
 
 // THE DETERMINISM: the orbit scene renders and encodes twice; every byte
@@ -442,7 +442,7 @@ fn replayLaw() -> Result[bool, string] {
   })?;
   let pngA = image.encodePng(a);
   let pngB = image.encodePng(b);
-  Result.Ok(image.pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
+  Ok(image.pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
 }
 
 // THE REFUSALS: one malformed scene per line, the pinned message and
@@ -473,10 +473,10 @@ fn refusals() {
 // line and offset (the test file pins the whole line).
 fn refusal(label: string, text: string) {
   match scene.parseScene(text) {
-    Result.Err(e) => {
+    Err(e) => {
       println("${label} ${scene.errMsg(e)} @${scene.errPos(e)} L${scene.errLine(e)}");
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       println("${label} FAIL (accepted)");
     },
   }

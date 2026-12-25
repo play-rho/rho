@@ -21,13 +21,13 @@ fn main() -> i32 {
   let mut ok = 0;
   for i in 0..cases.len() {
     match parse.parse(cases[i]) {
-      Result.Ok(n) => {
+      Ok(n) => {
         let l = layout.lay(f, n, 1.0);
         let svg = render.svgOf(f, l);
         println("${i + 1} ok  box=${l.wid}x${l.asc}+${l.desc}  svg=${svg.len()}B");
         ok += 1;
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("${i + 1} REFUSED: ${parse.errMsg(e)} @${parse.errPos(e)}");
       },
     }

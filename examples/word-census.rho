@@ -64,8 +64,8 @@ fn main() {
   match iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 12
   }).first() {
-    Option.Some(w) => println("first 12+ letters: ${w}"),
-    Option.None => println("first 12+ letters: none"),
+    Some(w) => println("first 12+ letters: ${w}"),
+    None => println("first 12+ letters: none"),
   }
 
   // take bounds the survivors: the first three re-words in reading

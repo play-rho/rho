@@ -11,13 +11,13 @@ import "../render";
 
 fn emit(f: glyphs.Font, src: string) -> i32 {
   match parse.parse(src) {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       println("@@${src}");
       println(render.svgOf(f, l));
       0
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("@@${src}");
       println("ERR ${parse.errMsg(e)} @${parse.errPos(e)}");
       1

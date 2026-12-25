@@ -11,8 +11,8 @@ import "std/io";
 
 fn main() {
   let mut f = match fs.openRead("input.txt") {
-    Result.Ok(f) => f,
-    Result.Err(e) => {
+    Ok(f) => f,
+    Err(e) => {
       eprintln("wc: ${io.errMsg(e)}");
       return;
     },
@@ -24,12 +24,12 @@ fn main() {
   let mut done = false;
   while done == false {
     let line = match io.readLine(meter) {
-      Result.Ok(Option.Some(l)) => l,
-      Result.Ok(Option.None) => {
+      Ok(Some(l)) => l,
+      Ok(None) => {
         done = true;
         ""
       },
-      Result.Err(e) => {
+      Err(e) => {
         eprintln("wc: ${io.errMsg(e)}");
         f.close();
         return;

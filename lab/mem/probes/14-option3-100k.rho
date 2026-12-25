@@ -10,7 +10,7 @@ fn main() -> i32 {
   let mut keep: Array[Option[Option[Option[i32]]]] = Array.new();
   let mut i = 0;
   while i < 100000 {
-    keep.push(Option.Some(Option.Some(Option.Some(i))));
+    keep.push(Some(Some(Some(i))));
     i += 1;
   }
   let a = match keep.get(0) {

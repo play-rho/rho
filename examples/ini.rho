@@ -76,19 +76,19 @@ fn show(src: Bytes, plan: ini.IniPlan) {
     },
   }
   let fixed = match ini.parse(normalized) {
-    Result.Ok(p2) => ini.writeIni(normalized, p2) == normalized,
-    Result.Err(_) => false,
+    Ok(p2) => ini.writeIni(normalized, p2) == normalized,
+    Err(_) => false,
   };
   println("writeIni is a fixed point: ${fixed}");
 
   // Nothing traps on bad input: a bare key without its = fails with a
   // located error instead.
   match ini.parse("[oops]\nkey".intoBytes()) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("a bare key parsed?!");
       return;
     },
-    Result.Err(e) => println("rejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}"),
+    Err(e) => println("rejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}"),
   }
 
   // Three sections, six items, and the round trip held.
@@ -102,8 +102,8 @@ fn show(src: Bytes, plan: ini.IniPlan) {
 fn main() {
   let src = "; service config\nport = 8080\n\n[server]\nhost = 127.0.0.1\ntimeout = 30\n\n[cache]\nkind = lru\ncapacity = 1024\nbanner = \"hit, run\"".intoBytes();
   match ini.parse(src) {
-    Result.Ok(plan) => show(src, plan),
-    Result.Err(e) => {
+    Ok(plan) => show(src, plan),
+    Err(e) => {
       println("rejected at line ${e.line}, column ${e.col}: ${e.msg}");
       return;
     },

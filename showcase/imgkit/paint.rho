@@ -225,11 +225,11 @@ fn maskOf(box: PixelBox, poly: geom.Poly, rule: geom.FillRule) -> Result[image.I
   }
   let moved2 = geom.Poly { xy: moved, ringEnds: poly.ringEnds };
   match geom.fillRings(mask, moved2, rule, 255, 255, 255) {
-    Result.Err(e) => {
-      Result.Err(e)
+    Err(e) => {
+      Err(e)
     },
-    Result.Ok(_) => {
-      Result.Ok(mask)
+    Ok(_) => {
+      Ok(mask)
     },
   }
 }
@@ -313,7 +313,7 @@ fn paintBackground(mut canvas: image.Image, bg: color.Paint) -> Result[i32, geom
         }
         y += 1;
       }
-      Result.Ok(w * h)
+      Ok(w * h)
     },
   }
 }
@@ -328,20 +328,20 @@ pub fn render(doc: shapes.Scene, tol: f64) -> Result[image.Image, RenderErr] {
   // The up-front argument guard: a scene's canvas must be non-empty (the
   // fill's own refusal, moved before any pixel moves — THE REFUSAL LAW).
   if doc.w < 1 || doc.h < 1 {
-    return Result.Err(RenderErr.Geom(geom.GeomErr.BadArgs("render needs a non-empty canvas")));
+    return Err(RenderErr.Geom(geom.GeomErr.BadArgs("render needs a non-empty canvas")));
   }
   let canvas = image.newImage(doc.w, doc.h);
   match paintBackground(canvas, doc.bg) {
-    Result.Err(e) => {
-      Result.Err(RenderErr.Geom(e))
+    Err(e) => {
+      Err(RenderErr.Geom(e))
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       match paintLayers(canvas, doc, tol) {
-        Result.Err(e) => {
-          Result.Err(RenderErr.Geom(e))
+        Err(e) => {
+          Err(RenderErr.Geom(e))
         },
-        Result.Ok(_) => {
-          Result.Ok(canvas)
+        Ok(_) => {
+          Ok(canvas)
         },
       }
     },
@@ -356,14 +356,14 @@ fn paintLayers(canvas: image.Image, doc: shapes.Scene, tol: f64) -> Result[i32, 
     let la = image.alphaOf(layer.op);
     for s in layer.shapes {
       match paintShape(canvas, s, la, tol) {
-        Result.Err(e) => {
-          return Result.Err(e);
+        Err(e) => {
+          return Err(e);
         },
-        Result.Ok(_) => {},
+        Ok(_) => {},
       }
     }
   }
-  Result.Ok(doc.layers.len())
+  Ok(doc.layers.len())
 }
 
 // One shape onto the canvas: the device path, the mask boxes, the blend
@@ -381,20 +381,20 @@ fn paintShape(
   // The FILL arm.
   if st.filled {
     match shapes.devicePath(shape.kind, st, tol) {
-      Result.Err(e) => {
-        return Result.Err(e);
+      Err(e) => {
+        return Err(e);
       },
-      Result.Ok(flat) => {
+      Ok(flat) => {
         let bbox = geom.polyBbox(flat);
         let box = pixelBoxOf(bbox, canvas.width, canvas.height);
         if box.x0 < box.x1 && box.y0 < box.y1 {
           let ends: Array[i32] = [flat.len() / 2];
           let poly = geom.Poly { xy: flat, ringEnds: ends };
           match maskOf(box, poly, st.rule) {
-            Result.Err(e) => {
-              return Result.Err(e);
+            Err(e) => {
+              return Err(e);
             },
-            Result.Ok(mask) => {
+            Ok(mask) => {
               let fr = gradFrame(gradDeg(st.fill), bbox);
               blend(canvas, mask, box, st.fill, fr, ea);
               painted += 1;
@@ -408,10 +408,10 @@ fn paintShape(
   // exact box (miter spikes included — no slack constant).
   if st.strokeW > 0.0 {
     match shapes.devicePath(shape.kind, st, tol) {
-      Result.Err(e) => {
-        return Result.Err(e);
+      Err(e) => {
+        return Err(e);
       },
-      Result.Ok(flat) => {
+      Ok(flat) => {
         match geom.strokeOutline(
           flat,
           shapes.isClosed(shape.kind),
@@ -421,18 +421,18 @@ fn paintShape(
           st.miter,
           tol,
         ) {
-          Result.Err(e) => {
-            return Result.Err(e);
+          Err(e) => {
+            return Err(e);
           },
-          Result.Ok(outline) => {
+          Ok(outline) => {
             let bbox = geom.polyBbox(outline.xy);
             let box = pixelBoxOf(bbox, canvas.width, canvas.height);
             if box.x0 < box.x1 && box.y0 < box.y1 {
               match maskOf(box, outline, geom.FillRule.Nonzero) {
-                Result.Err(e) => {
-                  return Result.Err(e);
+                Err(e) => {
+                  return Err(e);
                 },
-                Result.Ok(mask) => {
+                Ok(mask) => {
                   blend(canvas, mask, box, color.Paint.Solid(st.stroke), gradFrame(0.0, bbox), ea);
                   painted += 1;
                 },
@@ -443,7 +443,7 @@ fn paintShape(
       },
     }
   }
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 // A paint's gradient angle (0 for a solid — the frame is unused then).

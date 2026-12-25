@@ -28,19 +28,19 @@ fn main() {
   // The answers land 3, 1, 2 — out of order. Each settle completes the
   // request its sequence names and answers that request's payload.
   match t.settle(3, hex.decode("554e").unwrapOr(Bytes.new())) {
-    Result.Ok(p) => println("id replied ${hex.encode(p, false)} while 2 requests were still out"),
-    Result.Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
+    Ok(p) => println("id replied ${hex.encode(p, false)} while 2 requests were still out"),
+    Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
   }
   match t.settle(1, hex.decode("1432").unwrapOr(Bytes.new())) {
-    Result.Ok(p) => println("temp replied ${hex.encode(p, false)}"),
-    Result.Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
+    Ok(p) => println("temp replied ${hex.encode(p, false)}"),
+    Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
   }
 
   // A reply for a request the table no longer holds — never sent, or
   // already settled, or timed out — is the UnknownSeq refusal.
   match t.settle(9, hex.decode("00").unwrapOr(Bytes.new())) {
-    Result.Ok(_) => println("a phantom request settled?!"),
-    Result.Err(e) => println("seq 9: ${protocol.errMsg(e)}"),
+    Ok(_) => println("a phantom request settled?!"),
+    Err(e) => println("seq 9: ${protocol.errMsg(e)}"),
   }
 
   // Tick past 150: the one request still out has passed its deadline,

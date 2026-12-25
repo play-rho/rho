@@ -29,24 +29,24 @@ fn readAllInput() -> Result[Bytes, string] {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
     };
     if done == false {
       match base64.decode(line) {
-        Result.Ok(chunk) => {
+        Ok(chunk) => {
           bytesio.extendFrom(out, chunk);
         },
-        Result.Err(e) => {
-          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        Err(e) => {
+          return Err("stdin is not base64 (${e.msg} at ${e.pos})");
         },
       }
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // Gray one decoded picture and print it as a PPM, with the summary line
@@ -63,10 +63,10 @@ fn emitGray(img: image.Image) -> i32 {
 fn main() {
   let mut data: Bytes = Bytes.new();
   match readAllInput() {
-    Result.Ok(d) => {
+    Ok(d) => {
       data = d;
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println(msg);
       return;
     },
@@ -81,11 +81,11 @@ fn main() {
   let isPpm = data.len() >= 2 && data[0] == 0x50 && data[1] == 0x36;
   if isPng {
     match image.decodePng(data) {
-      Result.Ok(img) => {
+      Ok(img) => {
         emitGray(img);
         return;
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("cannot read the PNG: ${image.errMsg(e)} at byte ${image.errPos(e)}");
         return;
       },
@@ -93,11 +93,11 @@ fn main() {
   }
   if isPpm {
     match image.readPpm(data) {
-      Result.Ok(img) => {
+      Ok(img) => {
         emitGray(img);
         return;
       },
-      Result.Err(e) => {
+      Err(e) => {
         println("cannot read the PPM: ${image.errMsg(e)} at byte ${image.errPos(e)}");
         return;
       },

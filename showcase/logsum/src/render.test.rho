@@ -23,8 +23,8 @@ import "summary";
 fn goldenEvents() -> Array[model.Event] {
   let lines: Array[string] = ["{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"service\":\"web\",\"msg\":\"up\",\"dur_ms\":5}", "{\"ts\":\"2026-12-19T10:31:30Z\",\"level\":\"ERROR\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.7:5231\",\"dur_ms\":42}", "{\"ts\":\"2026-12-19T10:33:00Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.9:7777\",\"dur_ms\":7}"];
   match jsonl.parseJsonl(lines) {
-    Result.Ok(evs) => evs,
-    Result.Err(_) => {
+    Ok(evs) => evs,
+    Err(_) => {
       let none: Array[model.Event] = Array.new();
       none
     },
@@ -46,7 +46,7 @@ fn healthyStats() -> analyze.Stats {
 }
 
 fn evAt(secs: i64, level: model.Level, svc: string, msg: string, dur: i64) -> model.Event {
-  model.Event { secs: secs, millis: 0, level: level, svc: svc, msg: msg, dur: Option.Some(dur) }
+  model.Event { secs: secs, millis: 0, level: level, svc: svc, msg: msg, dur: Some(dur) }
 }
 
 // The JSON line of a run, serialized exactly as the entry prints it.

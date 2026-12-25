@@ -17,7 +17,7 @@ fn main() -> i32 {
   // answers Some only while the value is in range.
   let classic = comb.binom(49, 6);
   match bigint.toI64(classic) {
-    Option.Some(exact) => exact as i32,
-    Option.None => -1,
+    Some(exact) => exact as i32,
+    None => -1,
   }
 }

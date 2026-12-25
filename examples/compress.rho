@@ -28,13 +28,13 @@ fn main() {
     inflate.zlibCompress(data).len() == best.len() + 6;
   // Round-trip: rho's own decoder gives the input back, byte for byte.
   let rt = match inflate.inflateZlib(inflate.zlibCompress(data)) {
-    Result.Ok(back) => back.len() == data.len(),
-    Result.Err(_) => false,
+    Ok(back) => back.len() == data.len(),
+    Err(_) => false,
   };
   // The gzip wrapper carries the CRC-32 the decoder verifies.
   let gz = match inflate.inflateGzip(inflate.gzipCompress(data)) {
-    Result.Ok(back) => back.len() == data.len(),
-    Result.Err(_) => false,
+    Ok(back) => back.len() == data.len(),
+    Err(_) => false,
   };
   println("round-trip=${rt} law=${lawOk} gzip=${gz}");
   // The compression ratio, one decimal: how many times smaller the best
