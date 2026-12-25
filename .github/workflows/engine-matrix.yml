@@ -96,11 +96,14 @@ jobs:
           echo "Firefox: $ff_url"
           curl -fsSL "$ff_url" -o "$RUNNER_TEMP/firefox.tar"
           mkdir -p "$RUNNER_TEMP/firefox"
+          # The tarball carries one top-level firefox/ directory, so the
+          # executable lands one level deeper than the unpack root.
           tar -xf "$RUNNER_TEMP/firefox.tar" -C "$RUNNER_TEMP/firefox"
-          echo "RHO_FIREFOX=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+          test -x "$RUNNER_TEMP/firefox/firefox/firefox"
+          echo "RHO_FIREFOX=$RUNNER_TEMP/firefox/firefox/firefox" >> "$GITHUB_ENV"
 
           case "$(uname -m)" in
-            x86_64) gecko_arch=linux-x86_64 ;;
+            x86_64) gecko_arch=linux64 ;;
             aarch64) gecko_arch=linux-aarch64 ;;
             *) echo "unsupported arch $(uname -m)"; exit 1 ;;
           esac
@@ -111,6 +114,7 @@ jobs:
             "https://github.com/mozilla/geckodriver/releases/download/$gecko_tag/geckodriver-$gecko_tag-$gecko_arch.tar.gz" \
             -o "$RUNNER_TEMP/geckodriver.tar.gz"
           tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/geckodriver"
           echo "RHO_GECKODRIVER=$RUNNER_TEMP/geckodriver" >> "$GITHUB_ENV"
 
       - name: Run the Firefox contract legs (boundary round-trips, glue round-trips, the matrix row)
