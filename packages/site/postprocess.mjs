@@ -65,7 +65,7 @@ rmSync(join(DIST, "__spa-fallback.html"), { force: true });
 /* 2. Per-page-depth asset URLs. */
 // The pages process in the site's own order, not readdir's: the search
 // index ranks by entry order, and the pages' canonical order is the one
-// the nav teaches (landing, playground, the docs hub and its sixteen pages,
+// the nav teaches (landing, playground, the docs hub and its seventeen pages,
 // the /spec alias, std, the std units' generated pages, api, bench,
 // changelog).
 const PAGE_ORDER = [
@@ -79,6 +79,7 @@ const PAGE_ORDER = [
   "docs/interop/index.html",
   "docs/publishing/index.html",
   "docs/cli/index.html",
+  "docs/perf/index.html",
   "docs/faq/index.html",
   "docs/glossary/index.html",
   "docs/migration/index.html",

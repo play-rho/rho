@@ -2,7 +2,7 @@
  * The security corpus leg: the boundary fuzz's recorded
  * adversarial corpus, run through the PRODUCTION glue in headless Chrome,
  * asserting the same refusals Node answers — the re-probe that closes
- * docs/security-review.md's risk 6 ("the browser legs were reviewed by
+ * spec/internals/security-review.md's risk 6 ("the browser legs were reviewed by
  * reading, not probed under Chrome").
  *
  * The corpus is recorded, not invented here: this script regenerates the

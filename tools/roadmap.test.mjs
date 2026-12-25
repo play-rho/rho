@@ -163,7 +163,7 @@ describe("the roadmap's anchored landed statements", () => {
 
   it("stage 11: the matrix, the security review, the editions section and the security policy exist", () => {
     mustExist("docs/engine-matrix.md");
-    mustExist("docs/security-review.md");
+    mustExist("spec/internals/security-review.md");
     mustExist("SECURITY.md");
     assert.match(read("spec/versions.md"), /^## Breaking after 0\.1\.0 — the minor slot, then editions$/m);
   });

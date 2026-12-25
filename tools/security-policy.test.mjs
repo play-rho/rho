@@ -46,7 +46,7 @@ describe("security policy: the gate", () => {
   it("states the coordinated-disclosure law", () => {
     assert.match(text, /Coordinated/, "the disclosure law's name");
     assert.match(text, /stay private until a fix/, "the publication condition");
-    assert.match(text, /docs\/security-review\.md/, "the review document the law updates");
+    assert.match(text, /spec\/internals\/security-review\.md/, "the review document the law updates");
   });
 
   it("the release checklist names SECURITY.md", () => {

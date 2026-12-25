@@ -3,7 +3,8 @@
 The rho website: a static prerendered build — the landing page (`/`), the
 playground (`/playground/`), the docs hub (`/docs/`) with the language guide
 (`/docs/guide/`), the migration guides (`/docs/migration/`), the cookbook
-(`/docs/cookbook/`), the FAQ (`/docs/faq/`), the cheat sheet
+(`/docs/cookbook/`), the performance walkthrough (`/docs/perf/`), the FAQ
+(`/docs/faq/`), the cheat sheet
 (`/docs/cheatsheet/`), the language overview (`/docs/spec/`), the style
 guide (`/docs/spec/style/`), the JavaScript interop page (`/docs/interop/`)
 and the examples gallery (`/docs/examples/`), the standard-library reference

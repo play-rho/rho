@@ -2351,12 +2351,18 @@ const DOCS_ORDER = [
     page: "cli",
     key: "nav.cli",
     prev: { key: "nav.publishing", href: "../publishing/" },
+    next: { key: "nav.perf", href: "../perf/" },
+  },
+  {
+    page: "perf",
+    key: "nav.perf",
+    prev: { key: "nav.cli", href: "../cli/" },
     next: { key: "nav.faq", href: "../faq/" },
   },
   {
     page: "faq",
     key: "nav.faq",
-    prev: { key: "nav.cli", href: "../cli/" },
+    prev: { key: "nav.perf", href: "../perf/" },
     next: { key: "nav.glossary", href: "../glossary/" },
   },
   {
@@ -2760,6 +2766,7 @@ const pages = new Map(
     "glossary",
     "publishing",
     "cli",
+    "perf",
     "spec",
     "interop",
     "examples",
@@ -2985,6 +2992,7 @@ for (const [page, sectionClass] of [
   ["glossary", "guide-stop"],
   ["publishing", "guide-stop"],
   ["cli", "guide-stop"],
+  ["perf", "guide-stop"],
   ["examples", "examples-group"],
   ["interop", "section"],
 ]) {

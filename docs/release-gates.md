@@ -105,7 +105,7 @@ page are the sources of truth.
   count is zero. Nothing can be done about it inside the repo except
   publish, which is an owner step.
 - **Security review of the boundary.** Done (2026-12) as
-  `docs/security-review.md`, scoped to the host/CLI/glue boundary: module
+  `spec/internals/security-review.md`, scoped to the host/CLI/glue boundary: module
   bytes through `instantiateRho`, the WASI shims' iovec handling, the
   generated glue's module pair, and the CLI's run path. Every probed hole
   is fixed with a pin (the ABI version walk's bounds law, the shims'

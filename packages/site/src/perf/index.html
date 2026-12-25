@@ -1,0 +1,659 @@
+<!--
+  the performance page: the <main> content only — the page chrome
+  (doctype, head, topbar, footer) is rendered by the React app in app/;
+  the build (prepare.mjs) reads this fragment, decorates its cards and
+  hands it to the page route. The English text ships with data-i18n
+  attributes so the language switch can translate it, exactly as on the
+  start page. The prose moves with the copy layer (perf-copy.ts, EN +
+  zh); the transcripts are what the commands really printed — reference
+  text, quoted verbatim, the repository's fixtures under
+  lab/perf-walkthrough/ beside them.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="perf.eyebrow">Performance</p>
+        <h1 data-i18n-html="perf.head">Why is my module <em>slow or large?</em></h1>
+        <p class="lede" data-i18n-html="perf.lede">
+          The two questions every rho programmer asks eventually, and the tools
+          that answer them — each walked against a real program, quoting what
+          the command actually printed.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../cli/" data-i18n="nav.cli">CLI</a>
+          <a class="btn" href="../faq/" data-i18n="nav.faq">FAQ</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:perf -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="tools">
+        <div>
+          <h2 data-i18n="perf.tools.title">The tools, and how this page quotes them</h2>
+          <p data-i18n-html="perf.tools.body">
+            The tools ship in the CLI — <code>rho build --report</code> measures the
+            module's bytes, <code>rho run --report</code> and <code>--mem-report</code>
+            measure what a run did to the heap, the leak check and the trap line come
+            home with every run, <code>rho bench</code> and the lab's walls ledger
+            measure seconds — and this page walks each one against a real program.
+          </p>
+          <p data-i18n-html="perf.tools.rule">
+            Nothing is claimed that was not run: every output below is one a command
+            here produced, against the fixtures committed beside it under
+            <code>lab/perf-walkthrough/</code> in the repository (the commands are
+            spelled from a checkout where <code>rho</code> means the built CLI,
+            <code>packages/cli/dist/cli.js</code>). <code>rho help &lt;command&gt;</code>
+            is the authoritative and current manual for everything shown — when this
+            page and the help disagree, the help is right.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="slow-compile">
+        <div>
+          <h2 data-i18n="perf.compile.title">Slow to compile: the step lines and the cache</h2>
+          <p data-i18n-html="perf.compile.body">
+            First split the question in two: slow to <strong>compile</strong>, or slow
+            to <strong>run</strong>? The tools differ, and the split is usually obvious
+            from the symptom (a build that hangs vs. a program that crawls).
+            <code>rho run --verbose</code> (and <code>rho build --verbose</code>) adds
+            the per-step lines to stderr, the compile among them, each with its wall
+            time. The project below is <code>lab/perf-walkthrough/bigscan</code>
+            (<code>rho.toml</code>, <code>src/main.rho</code>, <code>src/numeric.rho</code>);
+            the three runs are a cold build, a warm one and a <code>--no-cache</code> one:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/bigscan --quiet --verbose
+<span class="out">verbose: compiled the project in 70 ms</span>
+<span class="prompt">$</span> rho run lab/perf-walkthrough/bigscan --quiet --verbose
+<span class="out">verbose: served the project's compile from the cache in 0 ms</span>
+<span class="prompt">$</span> rho run lab/perf-walkthrough/bigscan --quiet --verbose --no-cache
+<span class="out">verbose: compiled the project in 85 ms</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.compile.read">
+            The gap is the shared compile cache, <code>.rho-cache/</code> beside the
+            manifest: an entry stores the compiled module plus every input the compile
+            loaded, each with its content hash, and a lookup re-hashes all of them —
+            any edit anywhere in the project's import closure misses, and a hit answers
+            bytes identical to what the same compile would have produced. So the cache
+            cannot serve a stale module: the edit you just made moved a hash, the next
+            compile is real (the 70 ms and the 85 ms lines above are both real compiles
+            — these rode a loaded machine, load average ~10 on 12 cores; the durable
+            fact is the order of magnitude between a compile and a cache hit, and the
+            quiet-machine procedure below is how to take your own numbers). When you
+            <em>suspect</em> the cache anyway — a run behaving like yesterday's source
+            for any reason — <code>--no-cache</code> is the escape hatch: compile
+            fresh, touch no entry.
+          </p>
+          <p data-i18n-html="perf.compile.phases">
+            For a slower-than-expected compile with no cache excuse, the lab's profiler
+            is the tool: <code>lab/compspeed-profile.mjs</code> times the pipeline pass
+            by pass over its corpus, and its committed readings
+            (<code>lab/results/compspeed-*.json</code>, ledger rows in
+            <code>lab/walls-ledger.json</code>) show the shape to expect — a handful of
+            passes (constant folding/propagation, emit, the inliner) carrying most of
+            the wall, with the corpus's per-file walls beside them.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="run-report">
+        <div>
+          <h2 data-i18n="perf.runreport.title">Slow to run: the run report</h2>
+          <p data-i18n-html="perf.runreport.body">
+            <code>rho run --report</code> recompiles with the run instrumentation on —
+            three counter words per function (allocations, dups, drops) — and prints
+            one line per function whose counters moved, after the run. The fixture is
+            <code>lab/perf-walkthrough/churn.rho</code>: two functions build the same
+            string, one by repeated concatenation (<code>s = s + "x"</code>, which
+            rebuilds the whole string each time) and one by append
+            (<code>s += "x"</code>), 60 calls each of 40 iterations of 22 appends:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/churn.rho --report
+<span class="out">run report for lab/perf-walkthrough/churn.rho</span>
+<span class="out">live objects at exit: 0</span>
+<span class="out">counters slowJoin 52800 52860 52860</span>
+<span class="out">counters fastJoin 52800 60 60</span>
+<span class="out">counters main 0 0 120</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.runreport.read">
+            Read the rows as the allocation story by function. An allocation is
+            attributed to the function whose code causes it — an object construction
+            or a call to an allocating runtime helper — and a callee's traffic stays
+            in the callee's row. <code>slowJoin</code> and <code>fastJoin</code>
+            constructed the same 52,800 objects (60 × 40 × 22 appends); the dups and
+            drops are where they part ways. <code>slowJoin</code>'s 52,860 dups are
+            the old string's bytes being copied into every new one — the O(n²) shape
+            a rebuild-per-append loop writes. <code>fastJoin</code> dups nothing to
+            speak of (60), and <code>main</code>'s row is quiet except for dropping
+            the 120 strings the two halves returned. The counters are
+            load-independent — they count sites, not seconds — which is what makes
+            them the first evidence to reach for on a busy machine.
+          </p>
+          <p data-i18n-html="perf.runreport.inlined">
+            One caveat the report teaches by silence: a callee the inliner folded
+            into its caller has no row of its own.
+            <code>lab/perf-walkthrough/tiny-callee.rho</code> is a one-statement
+            allocating helper called from a loop — its traffic rides <code>main</code>'s
+            line:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/tiny-callee.rho --report
+<span class="out">run report for lab/perf-walkthrough/tiny-callee.rho</span>
+<span class="out">live objects at exit: 0</span>
+<span class="out">counters main 10 0 10</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.runreport.silence">
+            That silence is itself an answer — the traffic you are hunting rides the
+            caller's row — and it is why the churn fixture's functions carry bodies
+            deliberately past the inliner's budget: so the rows stay separate.
+          </p>
+          <p data-i18n-html="perf.runreport.timed">
+            The counters tell you <em>where</em>; whether it <em>matters</em> in
+            seconds is the next question, and the honest way to ask it on any machine
+            is to let the program time its own halves.
+            <code>lab/perf-walkthrough/churn-timed.rho</code> is churn with
+            <code>std/clock</code> around each half:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/churn-timed.rho
+<span class="out">slow half: 7.174459000000013 ms, append half: 0.28145799999998644 ms</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.runreport.ratio">
+            Both halves rode the same loaded box, so the ratio (~26x here, and it
+            moves with the machine) is the evidence, not either wall. The heap the
+            two halves churned is <code>--mem-report</code>'s to summarize — the
+            allocator's totals after the run:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/churn.rho --mem-report
+<span class="out">mem report: 53340 allocations, 53340 deallocations, 0 live objects, 0 live bytes (high-water 2560), 1 page</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.runreport.heap">
+            Allocations and deallocations balance, nothing is live at exit, the
+            high-water mark says the whole loop's working set never exceeded 2,560
+            bytes — the churn was a throughput problem, not a memory problem, and the
+            report just told you which kind of fix to go looking for.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="honest-seconds">
+        <div>
+          <h2 data-i18n="perf.seconds.title">Measuring seconds honestly: the quiet gate and the walls ledger</h2>
+          <p data-i18n-html="perf.seconds.body">
+            <code>rho bench</code> measures <code>*.bench.rho</code> files
+            (<code>lab/perf-walkthrough/scan.bench.rho</code> carries the window-scan
+            kernel) through std/bench's protocol — warm-up, timed rounds, per-kernel
+            best and median. It refuses to report numbers on a machine it cannot
+            vouch for: a calibration kernel guards the clock, the one-minute load
+            average guards the machine, and a refusal prints both:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho bench lab/perf-walkthrough/scan.bench.rho
+<span class="out">gate: calibration 8.0ms vs reference 8.0ms (1.01x, healthy), load 1m 9.93 (bar &lt; 1.50)</span>
+<span class="out">error: machine not quiet (calibration 1.01x, load 9.93) — the guard's band is 2.50x (@play-rho/compiler/calibration, re-exported by wall-pins.ts) and the recipe's quiet bar is load &lt; 1.50 (notes/wall-measurement-recipe.md); no numbers were reported (take the measurement on a quiet machine, or override with --force and say so when quoting)</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.seconds.rule">
+            That refusal is the rule this page's numbers obey: a wall quoted without
+            its load is not evidence. <code>--force</code> overrides, loudly; the
+            committed records never needed it quietly.
+          </p>
+          <p data-i18n-html="perf.seconds.ledger">
+            When you want a number that outlives your machine's mood, the
+            repository's own yardstick is the walls ledger,
+            <code>lab/walls-ledger.json</code>: every <code>lab/results/</code> record
+            that carries measured timings, one row each naming the record, its
+            harness, and the exact command that re-takes it
+            (<code>retake.command</code>), plus the headline fields a re-take must
+            reproduce. The four-kernel record the perf gate judges is
+            <code>lab/results/baseline.json</code> (taken 2026-12-21 on an Apple M4
+            Pro at a 1-minute load of 74.16 — the machine block names it beside the
+            numbers); its mandel row is the shape every row shares:
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="a lab record's kernel row, shown verbatim">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">lab/results/baseline.json — the mandel row</span>
+            </figcaption>
+            <pre class="code"><code>{"name":"mandel", "rho_ms":219.01, "rust_ms":198.18, "ratio_rust":1.11,
+ "load_1m":"74.16", "cpu":"Apple M4 Pro", "date":"2026-12-21"}</code></pre>
+          </figure>
+        </div>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.seconds.baseline">
+            Mandelbrot escape counts, f64, 1600x1000 grid: rho at 219.01 ms against
+            Rust-on-V8's 198.18 — 1.11x, with the load it rode named in the record.
+            The CLI reads the same records back as regression baselines:
+            <code>rho bench --baseline &lt;record&gt;</code> accepts a lab record's
+            <code>kernels.&lt;name&gt;.rho_ms</code> beside its own <code>--json</code>
+            shape and exits 1 when a kernel regresses beyond the noise bar (the
+            record's <code>noise_bar</code>, else the recipe's 1.50x) — the record's
+            kernels must match the bench set by name, which is exactly the discipline
+            that keeps a baseline honest. The committed records are the
+            machine-checkable answer to &ldquo;how fast is rho supposed to be&rdquo;;
+            your <code>rho bench</code> runs are how you check your program against
+            <em>your</em> machine.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="traps">
+        <div>
+          <h2 data-i18n="perf.traps.title">When the run dies on the way: the trap line and the shadow stack</h2>
+          <p data-i18n-html="perf.traps.body">
+            A run that traps ends before any report prints — so the first tool for a
+            dying run is the trap itself, which every run prints with a file, line
+            and column:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/trappy.rho
+<span class="out">error: index 8 out of bounds (length 8) at lab/perf-walkthrough/trappy.rho:5:17</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.traps.debug">
+            <code>--debug</code> builds the run with the overflow traps and the shadow
+            call stack on: the failing line then comes home with the chain of calls
+            that led there, one frame per active call, innermost first, each naming
+            its caller and call site:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/trappy.rho --debug
+<span class="out">rho: rho run: mode dev (command default); no manifest ([build] defaults); debug = true (explicit option)</span>
+<span class="out">error: index 8 out of bounds (length 8) at lab/perf-walkthrough/trappy.rho:5:17</span>
+<span class="out">at readEntry (lab/perf-walkthrough/trappy.rho:31:17) ← dispatch (lab/perf-walkthrough/trappy.rho:62:14) ← main (lab/perf-walkthrough/trappy.rho:71:10)</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.traps.read">
+            The trap line names the failing read inside <code>mix</code> (line 5); the
+            stack names who called it — <code>readEntry</code> at its first
+            <code>mix</code> call, <code>dispatch</code>, <code>main</code>. Note what
+            the chain does not show: small callees the inliner folded away are not
+            frames, because they were not calls on the machine's stack — the
+            fixture's bodies are padded past the inliner's budget so the chain
+            survives for the demo. The debug build's instruments cost real bytes (see
+            the <code>rho_debug</code> section below) and change the module, so it is
+            a diagnostic build, not the release shape; <code>debug = "full"</code>
+            adds the step hook at every statement boundary — the surface
+            <code>rho-dap</code> (the debug adapter) drives for stepping and locals —
+            and the report shows its weight as its own line.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="leaks">
+        <div>
+          <h2 data-i18n="perf.leaks.title">The leak verdict</h2>
+          <p data-i18n-html="perf.leaks.body">
+            Every run's exit is checked: a <code>main</code> that returns but leaves
+            heap objects alive fails the run, exit 1, with the histogram under the
+            line — the type and the allocation site per object, and the fix note
+            naming the weak reference that breaks a cycle.
+            <code>lab/perf-walkthrough/leaky.rho</code> is two nodes pointing at each
+            other:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/leaky.rho
+<span class="out">error: 'lab/perf-walkthrough/leaky.rho' leaked — 4 live objects alive at exit (a run that leaks fails by default)</span>
+<span class="out">leak report: 4 live objects at exit</span>
+<span class="out">  2 × Node (allocated at lab/perf-walkthrough/leaky.rho:8, lab/perf-walkthrough/leaky.rho:9)</span>
+<span class="out">  2 × Option[Node] (allocated at lab/perf-walkthrough/leaky.rho:10, lab/perf-walkthrough/leaky.rho:11)</span>
+<span class="out">leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.leaks.read">
+            The counter the check reads is the module's own
+            <code>__rho_live_objects()</code> export — the same function a host (the
+            web glue, the register, the playground runner) calls to read the heap
+            after any drive; the rules live in <code>spec/abi.md</code>'s memory
+            chapter. The check also survives a trap — the alloc log lives in linear
+            memory and outlives the failing run — so <code>--leak-report</code> on a
+            run that both traps and leaks renders the histogram under the trap line:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho run lab/perf-walkthrough/trapleak.rho --leak-report
+<span class="out">error: index 5 out of bounds (length 1) at lab/perf-walkthrough/trapleak.rho:14:10</span>
+<span class="out">leak report: 5 live objects at exit</span>
+<span class="out">  2 × Node (allocated at lab/perf-walkthrough/trapleak.rho:8, lab/perf-walkthrough/trapleak.rho:9)</span>
+<span class="out">  2 × Option[Node] (allocated at lab/perf-walkthrough/trapleak.rho:10, lab/perf-walkthrough/trapleak.rho:11)</span>
+<span class="out">  1 × Array (allocated at runtime helpers)</span>
+<span class="out">leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.leaks.optout">
+            (The fifth is the fixture's own array — its allocation site is the
+            array-new helper main called, and the trap fired before its drop.) A
+            daemon that leaks by design opts out with
+            <code>[build] allow-leaks = true</code>, and the opt-out rides the
+            module's <code>rho_abi</code> record — a prebuilt module keeps its own
+            behavior.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="build-report">
+        <div>
+          <h2 data-i18n="perf.bytes.title">Why is my module large? The build report</h2>
+          <p data-i18n-html="perf.bytes.body">
+            <code>rho build --report</code> measures the emitted module after the
+            build — the whole answer to &ldquo;where did the bytes go&rdquo; in one
+            text block. The project is <code>lab/perf-walkthrough/bigscan</code>
+            again:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report
+<span class="out">wrote lab/perf-walkthrough/bigscan/target/bigscan/bigscan.wasm (10592 bytes)</span>
+<span class="out">build report for lab/perf-walkthrough/bigscan/src/main.rho -&gt; .../bigscan/target/bigscan/bigscan.wasm</span>
+<span class="out">module 10592 bytes; code section 9183 bytes in 27 bodies; data section 127 bytes</span>
+<span class="out">string pool 3 literals, 96 bytes (pruned 1 literals, 24 bytes)</span>
+<span class="out">imports 2: wasi_snapshot_preview1.fd_write, wasi_snapshot_preview1.proc_exit</span>
+<span class="out">externs kept 0, dropped 0</span>
+<span class="out">tree-shaken 5: builtins.panicHookFire, numeric.rescale, numeric.table, numeric.tableLen, numeric.windowMax</span>
+<span class="out"></span>
+<span class="out">user functions (2 bodies, 3557 bytes)</span>
+<span class="out">fn main 410 bytes; kept: main (program entry)</span>
+<span class="out">fn numeric.windowSum 3147 bytes; kept: main (program entry) -&gt; numeric.windowSum (called by main)</span>
+<span class="out">runtime helpers (24 bodies, 5611 bytes)</span>
+<span class="out">rt rho_alloc 343 bytes</span>
+<span class="out">rt rho_dup 26 bytes</span>
+<span class="out">rt rho_drop 2265 bytes</span>
+<span class="out">rt __rho_live_objects 5 bytes</span>
+<span class="out">...</span>
+<span class="out">start wrapper (1 bodies, 11 bytes)</span>
+<span class="out">rt _start 11 bytes</span>
+<span class="out"></span>
+<span class="out">units (user code only) 2</span>
+<span class="out">unit lab/perf-walkthrough/bigscan/src/main.rho: 1 bodies, 410 bytes</span>
+<span class="out">unit lab/perf-walkthrough/bigscan/src/numeric.rho: 1 bodies, 3147 bytes</span>
+<span class="out"></span>
+<span class="out">data blocks 2</span>
+<span class="out">data string pool @4096 96 bytes; roots: main</span>
+<span class="out">data source name @3904 16 bytes</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.bytes.elided">
+            (Both <code>...</code> lines hide nothing you need — the first elides the
+            build's output path prefix, the second the twenty runtime-helper lines
+            between <code>__rho_live_objects</code> and the start wrapper, each named
+            with its bytes in the full output — and the weights are the code
+            section's own entry sizes: the entries plus the one count prefix per
+            group sum to the section payload, a sum the compiler checks against a
+            plain decode of the module.) The read:
+          </p>
+        </div>
+        <ul class="guide-list">
+          <li data-i18n-html="perf.bytes.fn"><strong><code>fn</code> lines</strong> are the user functions the build kept, each with the chain of reasons tree-shaking kept it. <code>numeric.windowSum</code> is 3,147 bytes because <code>main</code> calls it; <code>main</code> is 410 because it is the entry.</li>
+          <li data-i18n-html="perf.bytes.rt"><strong><code>rt</code> lines</strong> are the runtime helpers the module actually uses, demand-included. <code>rho_drop</code> at 2,265 bytes is the drop walk — a by-product of having heap types at all, identical across most modules, and <em>not</em> something your source made big.</li>
+          <li data-i18n-html="perf.bytes.shaken"><strong><code>tree-shaken</code></strong> names what did not make it: <code>numeric.rescale</code> (no root reaches it), and <code>numeric.table</code>, <code>numeric.tableLen</code>, <code>numeric.windowMax</code> — kept-source functions that vanished because the inliner folded their small bodies into <code>main</code>, after which nothing reachable referenced the originals.</li>
+          <li data-i18n-html="perf.bytes.pool">The <strong>string pool</strong> line shows both halves of the pool's behavior: 3 literals, 96 bytes carried, and 1 literal (24 bytes) pruned because no kept code referenced it.</li>
+          <li data-i18n-html="perf.bytes.units">The <strong>units</strong> split is the multi-file answer — in this project <code>numeric.rho</code>'s one kept body IS the module's user code, <code>main.rho</code>'s the rest. If one import dominates this list, that import is your size.</li>
+          <li data-i18n-html="perf.bytes.data">The <strong>data blocks</strong> carry their roots, so a pool's bytes trace to the functions that keep it alive.</li>
+        </ul>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.bytes.tofile">
+            <code>--report=&lt;file&gt;</code> writes the same text to a file
+            (<code>-</code> and the bare flag mean stdout); the report is measurement
+            only — a reported build emits bytes identical to an unreported one,
+            checked by checksum in the byte-identity section below.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="keep-chain">
+        <div>
+          <h2 data-i18n="perf.why.title">One symbol's keep chain: --report=why:</h2>
+          <p data-i18n-html="perf.why.body">
+            The full report answers &ldquo;where are the bytes&rdquo;; the
+            <code>why:</code> form answers &ldquo;why is THIS symbol here&rdquo; —
+            one symbol, one chain, nothing else. Four questions, four answers:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:numeric.windowSum
+<span class="out">why numeric.windowSum</span>
+<span class="out">fn numeric.windowSum 3147 bytes</span>
+<span class="out">kept: main (program entry) -&gt; numeric.windowSum (called by main)</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:numeric.rescale
+<span class="out">why numeric.rescale</span>
+<span class="out">numeric.rescale was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library doors, and the rooted hook families.</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:rho_drop
+<span class="out">why rho_drop</span>
+<span class="out">fn runtime 2265 bytes</span>
+<span class="out">kept: the demand-included runtime machinery (the code section's inclusion set, no keep chain)</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=why:no/such.fn
+<span class="out">no kept item named 'no/such.fn' in this build's report — the report carries 2 kept functions, 5 tree-shaken, and 2 data blocks; spell a function's IR name (or unit/leaf form) to follow one.</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.why.read">
+            The symbol spells a kept function's IR name (the <code>unit/leaf</code>
+            form works too — <code>std/json.parse</code> resolves to the IR's
+            <code>json.parse</code>), a tree-shaken name, or a runtime helper. A data
+            block's bytes trace through the roots its <code>data</code> line names in
+            the full report: the pool's roots are the kept functions whose code
+            mentions its literals, and <code>why:</code> on one of those names prints
+            the chain that keeps — and so keeps the block alive. The refusal is the
+            map of everything the report holds, so a wrong guess still moves you
+            forward. (Each answer's build also prints its own <code>wrote ...</code>
+            line first, as every build does; elided above.)
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="tree-shaking">
+        <div>
+          <h2 data-i18n="perf.edges.title">Tree-shaking's edges</h2>
+          <p data-i18n-html="perf.edges.body">
+            The module's roots are the program entry, the <code>#[export]</code>ed
+            pub functions, the exported library surface, and the rooted hook
+            families; everything unreachable from those is dropped before emission.
+            Two edges of that rule explain most &ldquo;why is my module large&rdquo;
+            surprises.
+          </p>
+          <p data-i18n-html="perf.edges.imports">
+            <strong>An unused import costs almost nothing — a used one drags its
+            family in.</strong> The trio under <code>lab/perf-walkthrough/</code> is
+            one program in three versions: <code>no-import.rho</code> (no std
+            import), <code>unused-import.rho</code> (imports <code>std/json</code>
+            and <code>std/iter</code>, uses neither) and <code>used-import.rho</code>
+            (one <code>json.parse</code> call):
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/no-import.rho -o /tmp/ni.wasm
+<span class="out">wrote /tmp/ni.wasm (5891 bytes)</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/unused-import.rho -o /tmp/ui.wasm --report
+<span class="out">wrote /tmp/ui.wasm (7214 bytes)</span>
+<span class="out">build report for lab/perf-walkthrough/unused-import.rho -&gt; /tmp/ui.wasm</span>
+<span class="out">module 7214 bytes; code section 5919 bytes in 25 bodies; data section 142 bytes</span>
+<span class="out">string pool 3 literals, 84 bytes (pruned 35 literals, 1608 bytes)</span>
+<span class="out">tree-shaken 227: bigint.add, bigint.addOne, bigint.bitLen, bigint.compare, … (the line names all 227)</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/used-import.rho -o /tmp/wi.wasm
+<span class="out">wrote /tmp/wi.wasm (50499 bytes)</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.edges.imports.read">
+            The unused import's 227 names (json's parser and serializer, the bigint
+            engine under its number handling, text's family iter pulls) all
+            tree-shake away, and their string literals prune with them — 35
+            literals, 1,608 bytes — leaving the module 1.3 KB over the no-import
+            build. But one <em>used</em> call — <code>json.parse</code> alone — pulls
+            the decode path it needs, the helpers that path calls, and the literals
+            they name: 43 KB more. That is the trade to read when an import shows up
+            in your units split: the import itself is free; the first call into it
+            sets the price.
+          </p>
+          <p data-i18n-html="perf.edges.inlined">
+            <strong>Small helpers are not in the module — they are in their
+            callers.</strong> <code>numeric.table</code> is nine lines of source with
+            no byte in the module: the inliner folded it into <code>main</code>, the
+            emitter's reachability walk found no remaining reference, and the report
+            lists it under <code>tree-shaken</code> with a note's difference from
+            <code>numeric.rescale</code>, which nothing ever called. If a function
+            you can see in your source has no <code>fn</code> line, the
+            <code>why:</code> form on its name tells you which of the two happened.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="compare">
+        <div>
+          <h2 data-i18n="perf.compare.title">What moved between two builds: --compare</h2>
+          <p data-i18n-html="perf.compare.body">
+            Sizes are relative: the question is usually &ldquo;what did my edit
+            cost&rdquo;. Build one report before the edit, one after, and
+            <code>--compare</code> folds them into per-function deltas — changed, new
+            and gone, totals on the header line. The walkthrough's edit: three rungs
+            deleted from <code>windowSum</code>'s division ladder
+            (<code>/79</code>, <code>/83</code>, <code>/89</code>):
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=prev-report.txt
+<span class="out">wrote lab/perf-walkthrough/prev-report.txt (1757 bytes)</span>
+<span class="prompt">$</span> # ... delete the three rungs from src/numeric.rho ...
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --report=- --compare lab/perf-walkthrough/prev-report.txt
+<span class="out">compare against lab/perf-walkthrough/prev-report.txt: per-function bytes 9179 -&gt; 8840 (-339); code section 8844 bytes</span>
+<span class="out">cmp numeric.windowSum 3147 -&gt; 2808 (-339)</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.compare.read">
+            (The build also printed its full report — <code>--report=-</code> means
+            stdout — before the comparison; the two <code>compare</code> lines are
+            the tail of that output.) Only movement is listed — an unchanged module
+            says so in one line — and when both the new report and the comparison
+            name the same file, the deltas are over the file's old contents (the
+            previous report is read before the new one lands). The formats are
+            machine-stable (fixed line prefixes: <code>fn </code>, <code>rt </code>,
+            <code>cmp </code>, <code>counters </code>), so this is the seam your own
+            scripts read.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="web-glue">
+        <div>
+          <h2 data-i18n="perf.webglue.title">The web glue's inline threshold</h2>
+          <p data-i18n-html="perf.webglue.body">
+            For <code>rho build --web</code>, the size question turns practical: does
+            the module ride in the glue as base64, or get fetched beside it? The
+            threshold decides — <code>--inline-max-bytes &lt;N&gt;</code> embeds the
+            module when it fits (<code>[web] inline-max-bytes</code> spells the
+            same), default 0, never:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --web -o /tmp/webout/big.wasm --inline-max-bytes 20000
+<span class="out">wrote /tmp/webout/big.wasm (10592 bytes)</span>
+<span class="out">wrote /tmp/webout/big.js (glue, 0 exports)</span>
+<span class="out">wrote /tmp/webout/big.d.ts (glue declarations)</span>
+<span class="out">note: the glue embeds the module (10592 bytes, at or below the --inline-max-bytes threshold) — load() needs no sibling fetch</span>
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan --web -o /tmp/webout/small.wasm --inline-max-bytes 100
+<span class="out">wrote /tmp/webout/small.wasm (10592 bytes)</span>
+<span class="out">wrote /tmp/webout/small.js (glue, 0 exports)</span>
+<span class="out">wrote /tmp/webout/small.d.ts (glue declarations)</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.webglue.read">
+            At or below the threshold: one self-contained <code>.js</code>,
+            <code>load()</code> needs no sibling fetch, and the note says so. Above
+            it: the module ships as its own <code>.wasm</code> beside the glue and
+            the glue fetches it — no note, because nothing was hidden. (The base64
+            body itself costs ~4/3 the module's bytes inside the glue; the threshold
+            is where you decide that premium is worth one fewer request.) The debug
+            build's instruments change this arithmetic — a <code>--debug</code> or
+            <code>debug = "full"</code> build carries the overflow checks and the
+            shadow-stack bookkeeping in every body, and a <code>debug = "full"</code>
+            build carries the <code>rho_debug</code> section the report shows against
+            the code section:
+          </p>
+        </div>
+        <pre class="terminal"><span class="out">rho_debug section 64 bytes (1 frames, 2 locals, 4 steps) against code section 627 bytes</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.webglue.debug">
+            (from a five-line project built with <code>debug = "full"</code> in its
+            manifest, for scale) — so an instrumented module that just fits your
+            threshold may not fit once you debug it, and that line is how you check
+            before shipping.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="byte-identity">
+        <div>
+          <h2 data-i18n="perf.identity.title">Same inputs, same bytes</h2>
+          <p data-i18n-html="perf.identity.body">
+            One rule underwrites every number in this part: two builds with the same
+            inputs are byte-identical, and a measurement never moves a byte. The
+            checksum, taken over the walkthrough's own builds:
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan -o /tmp/plain.wasm
+<span class="prompt">$</span> rho build lab/perf-walkthrough/bigscan -o /tmp/rep.wasm --report=/tmp/rep.txt
+<span class="prompt">$</span> shasum -a 256 /tmp/plain.wasm /tmp/rep.wasm
+<span class="out">1f604bd9bb5ee7520077fb07b35b760c82336331504a4e034233f9d506c42f8d  /tmp/plain.wasm</span>
+<span class="out">1f604bd9bb5ee7520077fb07b35b760c82336331504a4e034233f9d506c42f8d  /tmp/rep.wasm</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.identity.read">
+            Reported or not, the module is the same bytes. The rule's fine print is
+            worth one probe: &ldquo;same inputs&rdquo; means the same source
+            <strong>bytes</strong> — the bounds checks bake their failing sites'
+            source byte offsets as immediates, so even a comment shifts every offset
+            after it and moves the module. Adding <code> // probe comment</code> to
+            one constant's line and rebuilding changed the checksum (then changing it
+            back restored it, byte for byte):
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> shasum -a 256 /tmp/d.wasm /tmp/c.wasm        # before / with the comment
+<span class="out">1f604bd9bb5ee7520077fb07b35b760c82336331504a4e034233f9d506c42f8d  /tmp/d.wasm</span>
+<span class="out">8eed4a526b085db57e1c142221aed4f42595b506a5e0de308e84f8b79ca64e81  /tmp/c.wasm</span></pre>
+        <div class="wrap-inner">
+          <p data-i18n-html="perf.identity.fine">
+            Deterministic, not frozen: identical inputs, identical bytes; moved
+            inputs, moved bytes — and that is what &ldquo;moving bytes&rdquo; means
+            here. <code>--compare</code>'s deltas describe code-section movement
+            between builds, the cache hit returns the same bytes a compile would have
+            written, <code>--opt none|size|speed</code> picks which passes run with
+            identical program results at every level — and none of the measurement
+            surface (<code>--report</code>, <code>--compare</code>,
+            <code>--mem-report</code>) participates in the output. Measure freely;
+            the artifact does not notice.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="the-compiler">
+        <div>
+          <h2 data-i18n="perf.compiler.title">When the answer is the compiler</h2>
+          <p data-i18n-html="perf.compiler.body">
+            Sometimes the walkthrough ends at a pass, not at your source: the program
+            is already the shape the tools recommend, and the remaining question is
+            what the compiler itself does about it. That answer is committed,
+            measured, and checkable — never a promise.
+          </p>
+          <ul class="guide-list">
+            <li data-i18n-html="perf.compiler.pipeline"><strong>The pass list is the spec.</strong> <code>spec/internals/pipeline.md</code> spells the pipeline in order — the inliner and its budgets, constant folding/propagation with block-local GVN, bounds-check elision, the loop passes, escape promotion, RC insertion — and <code>spec/internals/memory.md</code> holds the escape-promotion rule: a struct constructor whose every use stays in its function never allocates at all. When the run report shows a hot constructor allocating, check whether it escapes; the fix is usually a scope, not a rewrite.</li>
+            <li data-i18n-html="perf.compiler.records"><strong>The levers are measured, in records.</strong> Every optimization the compiler carries has an A/B record under <code>lab/results/</code> — <code>bounds-elision-{before,after}.json</code>, <code>unroll-*.json</code>, <code>const-use-*.json</code>, <code>chain-ride-*.json</code>, <code>escape-stack.json</code>, <code>vec-prize.json</code>, <code>bulk-copy-fill-*.json</code>, <code>static-closures-ab.json</code> and the rest — each with its harness committed beside the corpus it measured, each a row in <code>lab/walls-ledger.json</code> whose <code>retake.command</code> re-runs it. The honest verdicts are part of the same discipline: rows exist for measured NO-OPs too (<code>registry-intern-scale.json</code> — the probe found the linear intern trivial at every scale it can reach, so the code stays), and a refused rewrite is recorded with its numbers, not silently dropped.</li>
+            <li data-i18n-html="perf.compiler.gate"><strong>The gate is a ratio with a name.</strong> The release gate's perf-record check judges the committed four-kernel record against the perf rule — every kernel within 1.5x of Rust on V8 — and the runner prints each kernel's current ratio when it does. <code>docs/release-gates.md</code> spells the full list.</li>
+          </ul>
+          <p data-i18n-html="perf.compiler.close">
+            So the walkthrough's last step is the same as its first: run the tool
+            that measures the thing you are asking about, and read the record that
+            committed the answer.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="next">
+        <div>
+          <h2 data-i18n="perf.next.title">Where next</h2>
+          <p data-i18n-html="perf.next.body">
+            The <a href="../cli/">CLI reference</a> documents every flag this page
+            used, and <code>rho help &lt;command&gt;</code> is the current manual; the
+            <a href="../faq/">FAQ</a> answers the traps the reports expose. The
+            fixtures these commands ran live in the repository under
+            <code>lab/perf-walkthrough/</code>, and the committed measurement records
+            under <code>lab/results/</code> — take your own numbers with the same
+            commands and compare.
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>
