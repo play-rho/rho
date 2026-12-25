@@ -2134,6 +2134,39 @@
    "engines": "V8 heap retention and /usr/bin/time max RSS over the real compiled compiler and the real LSP server; memory metrics are load-insensitive and stand as verdicts while the audit window's walls are named and claimed nowhere (load 17 -> 155.8 over the saturation bar 120, the calibration kernel quiet at 1.0x — the darwin corner the ledger names)",
    "note": "the second memory/complexity audit's survey record: compiler peak linear (131.8/183.6/207.1 MB peak RSS over 30/240/480 generated units, ~50-110 KB per added unit), cross-compile retention plateauing (46.4 -> 48.0 MB by round 25 then flat), sourcemap lifetime opt-in and sink-clean with no caller retaining one, the playground/site loop single-slot with the worker pool terminated per run (the browser heap leg skipped, named: saturated-load attribution), the project-graph walks Map-keyed and request-shaped with no new quadratic site, the pack path zipping in-memory entries and the pack path staging exactly one copy. Its one HIGH is the worker run table's leak, cured on the same lane with its own record.",
    "reason": "the survey's numbers ride one-off probes against the lane's tree (the generated-project compile drivers, the /usr/bin/time peak reads, the heap-snapshot retainer walk) and its one rerunnable driver is the A/B, whose retake lives on the fix record's own row (lsp-workerjobs.json); the survey re-measures on the next audit lane, never by retake"
+  },
+  {
+   "record": "emitalloc.json",
+   "kind": "ab-eras",
+   "harness": "lab/emitalloc-ab.mjs",
+   "engines": "rho compiler A/B on V8 in one process (the pre-lever pass pair rides the pristine dist snapshots constprop-base.js and the emit-base tree beside the built sources; every kernel compiles whole on both sides per round, sides alternating, the calibration kernel read per round, byte identity asserted per kernel per round and across the differential corpus)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/emitalloc-ab.mjs",
+     "--rounds",
+     "5",
+     "--json",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/emitalloc.json",
+    "headlines": [
+     "kernels.big-match@20000.part2Ratio",
+     "kernels.big-match@20000.wholeRatio",
+     "kernels.loop-match@20000.wholeRatio",
+     "kernels.imgkit.wholeRatio",
+     "differential"
+    ]
+   },
+   "eras": [
+    {
+     "name": "emitalloc-base",
+     "commit": "the lever landing commit parent",
+     "note": "the base sides are build artifacts outside the tree (dist/src/constprop-base.js and dist/src/wasm/emit-base/ with its emit-base.js barrel, wiped by a clean build) — regenerate them from the pre-lever source per the harness header recipe: check the landing commit parent's packages/compiler/src/constprop.ts and packages/compiler/src/wasm/emit/plan.ts out, build, copy dist/src/constprop.js to dist/src/constprop-base.js, copy dist/src/wasm/emit to dist/src/wasm/emit-base, overwrite emit-base/plan.js with the pre-lever plan.js, write the emit-base barrel beside emit.js, restore the lever sources, rebuild"
+    }
+   ],
+   "note": "the compile kernels' two hottest allocation pools: constprop's layer resolution pinned every answer into EVERY layer the walk passed (a lowered 20000-arm match minted ~8.3M vcache entries per compile at avg 34 layers per resolution, 91% of the pass's Map writes, most never hit — a pin is a pure memo, so the pins are now bounded to the 4 nearest the query and every fold answers identically), and planFunc's per-plan containers (a reader-index Map per instruction list even where a linear scan is cheaper, plus a fresh empty array per fold-walk membership miss — the index now builds only for lists at 24+ instructions and the misses read shared frozen empties). Published session under the bar throughout (per-kernel 1-minute load max 23-31, calibration worst 1.098x): the deep-match kernels read 0.796-0.907 whole (loop-match@20000 0.796, big-match@20000 0.846, big-match@5000 0.907), imgkit 0.955, the flat-container kernels 0.98-1.02 with no regression anywhere, byte identity ALL EQUAL on every round of every kernel; a side-switching scavenge driver at a fixed 16 MiB semi-space reads big-match's constprop 49.0 -> 26.0 scavenges per compile and the whole kernel 150.7 -> 123.7 (-18% young-gen mass), tracking the wall win"
   }
  ]
 }

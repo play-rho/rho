@@ -193,6 +193,24 @@ type VNum = string | number;
  */
 const BLOCKING_TABLE_CAP = 512;
 
+/**
+ * The resolution cache's write bound: how many of the layers a walk passed
+ * through (nearest the query first) receive the answer's pin. A pin is a
+ * pure memo — it can only short-circuit a later identical lookup, never
+ * change an answer (law 3) — so any subset of pins preserves the pass's
+ * output exactly, and the bound exists for the allocator: an unbounded
+ * resolution writes one Map entry per layer walked, and a lowered
+ * 20000-arm match walks ~34 layers per resolution (~8M pin entries per
+ * compile, measured), nearly all of which no reader ever hits (the next
+ * arm's walk pins its own nearest layers and the fresh near-query layers
+ * are where the hits land). Keeping the nearest layers pins exactly where
+ * the future reads are: siblings of the querying frame and the merge jobs
+ * read through the layers closest to it, so the repeat-read O(1) law
+ * holds at the shallow end and only the never-hit deep tail entries are
+ * gone.
+ */
+const RESOLUTION_PIN_LAYERS = 4;
+
 let tokenCounter = 0;
 
 /**
@@ -849,12 +867,17 @@ function twinOf(wasm: WasmVal): WasmVal {
  *    clone read it.
  *
  * 3. `vcache`/`ccache` memoize answers resolved through the base chain,
- *    and a resolution pins its answer at EVERY layer it passed through,
- *    so a deep frame's read of a root-bound local costs O(1) after the
- *    first. A cache entry describes the BASE chain only — own
- *    `binding`/`killed`/`consts` shadow it on every read — and base
- *    chains are frozen while readers live (law 1), so entries never go
- *    stale for a live reader. Skipped merge kills pin the proof (the
+ *    and a resolution pins its answer at up to RESOLUTION_PIN_LAYERS of
+ *    the layers it passed through, nearest the query first, so a deep
+ *    frame's read of a root-bound local costs O(1) after the first among
+ *    the frames that share its nearest ancestors — where every live
+ *    repeat read lives (sibling arms and the merge jobs read through the
+ *    querying frame's own base). A cache entry describes the BASE chain
+ *    only — own `binding`/`killed`/`consts` shadow it on every read —
+ *    and base chains are frozen while readers live (law 1), so entries
+ *    never go stale for a live reader; a pin is a pure memo, so bounding
+ *    how many layers receive one changes only the walk cost of a repeat
+ *    read, never an answer. Skipped merge kills pin the proof (the
  *    parent never held the local) into the parent's cache, which is what
  *    keeps the per-arm bind classification O(1) down a long match chain.
  *
@@ -968,8 +991,8 @@ class Layer {
     return this.resolveLocal(local);
   }
 
-  /** Resolve through the base chain, pinning the answer at every layer
-   * passed (law 3). */
+  /** Resolve through the base chain, pinning the answer at the nearest
+   * layers passed (law 3, bounded by RESOLUTION_PIN_LAYERS). */
   private resolveLocal(local: number): VNum | undefined {
     const passed = scratchLayers();
     let layer = this.base;
@@ -1143,15 +1166,20 @@ function scratchLayers(): Layer[] {
 const pinScratch: Layer[] = [];
 
 function pinLocal(passed: Layer[], local: number, answer: VNum | null): VNum | undefined {
-  for (const layer of passed) {
-    (layer.vcache ?? (layer.vcache = new Map())).set(local, answer);
+  // The walk visited the layers nearest the query first, so the bound
+  // keeps the shallow pins — the ones the next sibling frame or merge job
+  // hits — and drops the deep tail (see RESOLUTION_PIN_LAYERS).
+  const bound = passed.length < RESOLUTION_PIN_LAYERS ? passed.length : RESOLUTION_PIN_LAYERS;
+  for (let i = 0; i < bound; i++) {
+    (passed[i]!.vcache ?? (passed[i]!.vcache = new Map())).set(local, answer);
   }
   return answer === null ? undefined : answer;
 }
 
 function pinConst(passed: Layer[], vnum: VNum, answer: ConstVal | null): ConstVal | undefined {
-  for (const layer of passed) {
-    (layer.ccache ?? (layer.ccache = new Map())).set(vnum, answer);
+  const bound = passed.length < RESOLUTION_PIN_LAYERS ? passed.length : RESOLUTION_PIN_LAYERS;
+  for (let i = 0; i < bound; i++) {
+    (passed[i]!.ccache ?? (passed[i]!.ccache = new Map())).set(vnum, answer);
   }
   return answer === null ? undefined : answer;
 }

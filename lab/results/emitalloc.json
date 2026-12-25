@@ -1,0 +1,164 @@
+{
+ "record": "emit-allocation levers A/B",
+ "date": "2026-12-25",
+ "base": "lane-emitalloc at master 81311f8f9 (the levers ride the same tree)",
+ "candidate": "two allocation levers in the compile kernels' hottest pools: (1) constprop's resolution cache wrote every resolved answer into EVERY layer the lookup walked, so a lowered 20000-arm match minted ~8.3M vcache Map entries per compile (91% of the pass's Map writes, most never read); the pins are now bounded to the RESOLUTION_PIN_LAYERS nearest the query. (2) planFunc built a reader-index Map per instruction list (~20k Maps for a 20000-arm body, eager, even where a linear scan is cheaper) and the fold walks allocated a fresh empty array per membership miss; the index is now built only for lists at or above READER_INDEX_MIN_LIST and the misses read shared frozen empties",
+ "mechanism": {
+  "profile_ground_truth": {
+   "method": "node --cpu-prof over the five perf-lane kernels plus per-phase GC attribution with --trace-gc at a fixed 16 MiB semi-space (scavenge count x young-gen size estimates each phase's young-gen allocation mass), and a counting Map/Set subclass installed before the compiler imports to rank the write sites (session tooling, not committed; the raw counts below are its output)",
+   "cpu_share": "GC read 10.9% self time of a five-kernel cpu profile (780 ms of 7.2 s), behind planFunc 6.8% and the constprop pinLocal/get/set chain ~11%; the emit phase and the constprop phase were the two heaviest allocators on every kernel profiled",
+   "scavenge_mass_per_phase_big_match_20000": {
+    "constprop": "~24-49 per compile (the top allocator; two drivers read 24/r at default semi sizing and 49/r at a fixed 16 MiB semi)",
+    "emit": "~13-25 per compile (second; planFunc is its in-phase container builder)",
+    "rc_rcverify_inline_devirt_coalesce": "the remaining third, spread thin"
+   },
+   "constprop_pin_writes": {
+    "big_match_20000": "9.0M Map.set calls in one classify propagation, 8.4M of them fresh-key (allocating) writes into layer vcache maps, from pinLocal via resolveLocal; 239,414 resolutions at avg 34.4 layers walked (max 103) and only 19,997 vcache hits — the pins largely never prevented the re-walk, they only wrote",
+    "many_functions_2000": "578k Map.set + 460k Set.add in the pass, still the largest single share of the kernel's Map traffic"
+   },
+   "planfunc_container_writes": {
+    "big_match_20000": "240k Map constructions in the pass pair (constprop + planFunc combined); planFunc's share is one reader-index Map per instruction list — a 20000-arm body has ~20k lists — plus a `?? []` empty-array allocation per membership miss in the ride/pair fold walks",
+    "many_functions_2000": "the emit phase read as the kernel's top allocator (28 scavenges of 118 in one phase table), with planFunc's per-function containers the named in-phase cost"
+   }
+  },
+  "law_change_1": "a pin is a pure memo: it can only short-circuit a later identical lookup, never change an answer (the pass's layer law 3 already held this for the unbounded form), so bounding how many layers receive one preserves every fold, every CSE rewrite and every emitted byte — the cache entry still describes the base chain only, and base chains stay frozen while readers live (law 1)",
+  "law_change_2": "the reader index answers exactly the first instruction reading a local in list order; the linear scan answers the same question with the same predicate, so the threshold only picks the cheaper structure per list, and the shared frozen empties are read-only stand-ins for `[]` in `.some` membership tests"
+ },
+ "change": {
+  "surface": "packages/compiler/src/constprop.ts only for lever 1: RESOLUTION_PIN_LAYERS (4) bounds pinLocal/pinConst to the nearest layers passed, nearest first; the law-3 paragraphs now state the bounded form. packages/compiler/src/wasm/emit/plan.ts only for lever 2: NO_SKIP_GET/NO_CONST_USE shared empty entries, READER_INDEX_MIN_LIST (24) with a firstReaderOf that scans short lists and indexes long ones on demand, and the pair-width sets hoisted from per-planFunc constructions to module constants",
+  "rc_ts_untouched": "the rc pass's bulk-drop walk from the prior lane is not touched; the rc phase's own allocation profile was left for a later lane"
+ },
+ "gates": {
+  "byte_identity": "the committed harness lab/emitalloc-ab.mjs compiles the differential corpus (both match shapes, deep-return scopes, many-functions, wide-struct, imgkit, heart-svg) through both pass pairs in one process and exits 1 on any byte mismatch — ALL EQUAL; the timing legs re-assert per-kernel per-round identity; every kernel's emitWasm output is unchanged on every side of every round",
+  "claimcheck": "the landing session's unfiltered tally GREEN=1034 RED=0 (every probe compiles, runs and stays leak-free through the lever dist). The session's first full run read GREEN=1030 RED=4 with all four reds the pre-existing claims-expectation drift — the std negative-surface audit commit extended the probe sources' printed rows (the regex empty-match replace pins, the toml scalar-reader driver rows) without syncing tools/claims/std-drivers.mjs and std-units.mjs; both sides of the mismatch are pristine repo files the levers never touch, the four probes re-ran green on both sides of the lever through the synced expectations (filtered sweeps GREEN=42 RED=0 SKIP=992 on the lever dist and again on the stash-bisected pre-lever dist), and the synced tree's full unfiltered run then read GREEN=1034 RED=0",
+  "suites": "pnpm build green and the full fast suite green end to end on the landing tree (pnpm test exits 0 across every package's test:fast leg and the tools tests; the browser legs keep their named skips). One earlier full run inside a heavier window lost only the cli package's leg to the documented load dead-run ('Promise resolution is still pending' across 12 spawn-heavy files, zero assertion failures among the survivors, 1-minute load 43-129 with parallel lanes on the box) and that leg re-verified directly at 1045 pass / 0 fail / 2 named browser skips; the coverage law's own audit (tools/walls-retake.test.mjs) is green with the record beside its ledger row; the wall pins skip on the named load verdicts and the A/B harness is their direct re-verification (calibration inside the 2.5x factor on every published round)",
+  "rc_balance": "verifyRcBalance passes on every compiled corpus entry, both sides"
+ },
+ "ab": {
+  "method": "lab/emitalloc-ab.mjs: both pass pairs in one process (the pre-lever snapshots constprop-base.js and the emit-base tree carrying the pre-lever plan.js beside the built sources; only propagateConstants and planFunc differ), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per kernel per round and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the part2 window (constprop through emit — the phases the levers move) and the whole-compile ratio beside it",
+  "session_load_verdict": "the published session's rounds stayed far under the bar (per-kernel 1-minute load max 23-31, against the 120 saturation bar) with the calibration inside the 2.5x factor on every round (worst 1.098x), so the ratios below are claims and the absolute walls are loaded-machine floors",
+  "published_session": {
+   "big-match@20000": {
+    "part2": "1287.75 -> 986.14 ms (0.766)",
+    "whole": "2001.73 -> 1692.6 ms (0.846)",
+    "load_max_1m": 28.3,
+    "cal_max": 1.033
+   },
+   "big-match@5000": {
+    "part2": "221.86 -> 175.64 ms (0.792)",
+    "whole": "337.61 -> 306.17 ms (0.907)",
+    "load_max_1m": 23.3,
+    "cal_max": 1.044
+   },
+   "loop-match@20000": {
+    "part2": "1346.6 -> 1036.35 ms (0.77)",
+    "whole": "2073.64 -> 1650.54 ms (0.796)",
+    "load_max_1m": 31.1,
+    "cal_max": 1.098
+   },
+   "many-functions@2000": {
+    "part2": "282.11 -> 267.38 ms (0.948)",
+    "whole": "525.09 -> 514.81 ms (0.98)",
+    "load_max_1m": 30.2,
+    "cal_max": 1.052
+   },
+   "generic-heavy@2000": {
+    "part2": "141.73 -> 138.34 ms (0.976)",
+    "whole": "292.75 -> 297.77 ms (1.017)",
+    "load_max_1m": 30.2,
+    "cal_max": 1.052
+   },
+   "wide-struct@4000": {
+    "part2": "8.3 -> 8.03 ms (0.967)",
+    "whole": "18.88 -> 18.52 ms (0.981)",
+    "load_max_1m": 30.2,
+    "cal_max": 1.046
+   },
+   "imgkit": {
+    "part2": "143.7 -> 139.33 ms (0.97)",
+    "whole": "368.29 -> 351.7 ms (0.955)",
+    "load_max_1m": 30.2,
+    "cal_max": 1.048
+   }
+  },
+  "splits_session_context": {
+   "note": "one-lever-at-a-time runs of the same harness body (session tooling, three-to-five rounds, loads 12-65, calibrations healthy) name each lever's share; they are context, not the published claim",
+   "constprop_lever_alone": "big-match@20000 whole 0.894, big-match@5000 whole 0.823, loop-match@20000 whole 0.882, many-functions 0.973, generic-heavy 1.012 — the match-chain kernels' win is the pin bound",
+   "plan_lever_alone": "loop-match@20000 whole 0.842 (its 20000 value arms ride the plan walks' membership misses hardest), many-functions part2 0.949, imgkit whole 0.96, big-match@20000 whole 0.976 — the container levers own the ride-heavy and many-function shapes; many-functions' churny whole readings across sessions (0.98-1.09) carry no claim either way"
+  },
+  "gc_attribution_check": "a side-switching driver at a fixed 16 MiB semi-space (same process shape as the A/B, three rounds per side, interleaved conditions): big-match@20000 constprop 49.0 -> 26.0 scavenges per compile, emit 25.0 -> 23.3, total 150.7 -> 123.7 (-18% young-gen mass) — the wall win tracks the allocation drop; the constprop lever's Map.set count fell 9.0M -> 1.4M with the fresh pin entries 8.4M -> ~610k (counting-subclass probes)",
+  "published_walls_ms": {
+   "big-match@20000": {
+    "part2_base_ms": 1287.75,
+    "part2_cand_ms": 986.14,
+    "part2_ratio": 0.766,
+    "whole_base_ms": 2001.73,
+    "whole_cand_ms": 1692.6,
+    "whole_ratio": 0.846,
+    "load_max_1m": 28.3,
+    "cal_max": 1.033
+   },
+   "big-match@5000": {
+    "part2_base_ms": 221.86,
+    "part2_cand_ms": 175.64,
+    "part2_ratio": 0.792,
+    "whole_base_ms": 337.61,
+    "whole_cand_ms": 306.17,
+    "whole_ratio": 0.907,
+    "load_max_1m": 23.3,
+    "cal_max": 1.044
+   },
+   "loop-match@20000": {
+    "part2_base_ms": 1346.6,
+    "part2_cand_ms": 1036.35,
+    "part2_ratio": 0.77,
+    "whole_base_ms": 2073.64,
+    "whole_cand_ms": 1650.54,
+    "whole_ratio": 0.796,
+    "load_max_1m": 31.1,
+    "cal_max": 1.098
+   },
+   "many-functions@2000": {
+    "part2_base_ms": 282.11,
+    "part2_cand_ms": 267.38,
+    "part2_ratio": 0.948,
+    "whole_base_ms": 525.09,
+    "whole_cand_ms": 514.81,
+    "whole_ratio": 0.98,
+    "load_max_1m": 30.2,
+    "cal_max": 1.052
+   },
+   "generic-heavy@2000": {
+    "part2_base_ms": 141.73,
+    "part2_cand_ms": 138.34,
+    "part2_ratio": 0.976,
+    "whole_base_ms": 292.75,
+    "whole_cand_ms": 297.77,
+    "whole_ratio": 1.017,
+    "load_max_1m": 30.2,
+    "cal_max": 1.052
+   },
+   "wide-struct@4000": {
+    "part2_base_ms": 8.3,
+    "part2_cand_ms": 8.03,
+    "part2_ratio": 0.967,
+    "whole_base_ms": 18.88,
+    "whole_cand_ms": 18.52,
+    "whole_ratio": 0.981,
+    "load_max_1m": 30.2,
+    "cal_max": 1.046
+   },
+   "imgkit": {
+    "part2_base_ms": 143.7,
+    "part2_cand_ms": 139.33,
+    "part2_ratio": 0.97,
+    "whole_base_ms": 368.29,
+    "whole_cand_ms": 351.7,
+    "whole_ratio": 0.955,
+    "load_max_1m": 30.2,
+    "cal_max": 1.048
+   }
+  },
+  "verdict": "the win concentrates exactly where the census put it: the three deep-match kernels read 0.796-0.907 whole (9-20%) with the lever window at 0.766-0.792, imgkit keeps a 4.5% whole win, and the two flat-container kernels read 0.98-1.02 (no regression anywhere); output byte-identical on every round of every kernel and across the differential corpus"
+ }
+}
