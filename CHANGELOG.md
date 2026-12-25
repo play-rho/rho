@@ -2244,6 +2244,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   byte-identical — and the pins' replications follow the cured
   spellings. Examples carry no lint-keeps.toml and none was added:
   every cure is in the source.
+- **A generic `mut self` method whose failure line interpolates a composite
+  value compiles** — the RC balance refused the shape (E0900, `unbalanced
+  RC: slot '$t1.fnTail' has unresolved ownership at function exit`), the
+  limitation std/test's `eq`/`eqShow` accommodations document: the checker
+  materializes the interpolated value's Show printer, its match-tail body
+  splices into the method as an early-return region, and every live path
+  out of the region leaves through `leaveBlock` while the dispatch's dead
+  fallback is `unreachable`, so no branch merge ever ran before the
+  continuation. The region's landing state is now the merge of its
+  `leaveBlock` exits folded with the fall-through (the balance verifier and
+  the inserter both read the continuation from that merge), so the
+  deterministic-RC law holds on the shape — every strong count taken drops
+  on every exit path, the leak counter reads zero through the real runner —
+  and the false refusal lifts. The compiler suite's rc-inline-region file
+  pins the minimized seed red before the cure and green after, the
+  two-module spelling of the documented probe, the byte-exact failure line,
+  and the fifty-iteration loop plus the bool-returning sibling ending at
+  zero live objects.
 
 - **One stale call site in the std-docs numeric suite returns to the
   printer's form** — the dogimpl migration's call-site rewrite left

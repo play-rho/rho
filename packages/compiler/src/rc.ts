@@ -227,6 +227,15 @@ interface Frame {
    * the whole stack to find the boundary frame's index.
    */
   seq: number;
+  /**
+   * A `scope` frame only: the merge of every `leaveBlock` exit's post-release
+   * slot state. The region's honest continuation is this merge folded with
+   * the fall-through state, because a body whose every path leaves through
+   * `leaveBlock` never falls through and never runs a branch merge — the
+   * shared map would otherwise carry the last walked branch's state, where
+   * slots consumed on every live landing path can still read unresolved.
+   */
+  leaveState?: Map<number, SlotState>;
 }
 
 interface WalkResult {
@@ -323,6 +332,15 @@ interface VerifyFrame {
   parent: VerifyFrame | undefined;
   /** How the parent consumes this frame's result. */
   onDone: VerifyJob | undefined;
+  /**
+   * A region body's frame only: the merge of every `leaveBlock` exit's slot
+   * state. The region's honest continuation is this merge folded with the
+   * fall-through state, because a body whose every path leaves through
+   * `leaveBlock` never falls through and never runs a branch merge — the
+   * shared map would otherwise carry the last walked branch's state, where
+   * slots consumed on every live landing path can still read unresolved.
+   */
+  leaveState?: Map<number, SlotState>;
 }
 
 /** What a parent frame does when a spawned verifier child list finishes. */
@@ -951,6 +969,24 @@ class RcInserter {
         }
       }
     }
+  }
+
+  /**
+   * Fold one `leaveBlock` exit's landing state into its region's leave-state
+   * merge (see Frame.leaveState). The first exit seeds the merge with its own
+   * map — an empty accumulator means no landing path yet, not "absent
+   * knowledge" — and every later exit merges pairwise, so a slot a branch
+   * created for its own path alone reads `maybe` at the continuation exactly
+   * as a branch merge would read it.
+   */
+  private recordLeaveState(frame: Frame, state: Map<number, SlotState>): void {
+    if (frame.leaveState === undefined) frame.leaveState = new Map();
+    const acc = frame.leaveState;
+    if (acc.size === 0) {
+      for (const [k, v] of state) acc.set(k, v);
+      return;
+    }
+    for (const [k, v] of state) acc.set(k, mergeSlotState(acc.get(k), v));
   }
 
   /**
@@ -1926,7 +1962,10 @@ class RcInserter {
           // the region held, then branch past the block. The carrier local
           // was homed outside the scope, so the value just stored into it
           // survives for the caller's continuation.
-          this.dropFramesUpTo("scope", out, state);
+          const at = this.dropFramesUpTo("scope", out, state);
+          if (at >= 0) {
+            this.recordLeaveState(this.frames[at]!, state);
+          }
           out.push(instr);
           fr.terminated = true;
           break;
@@ -2050,7 +2089,24 @@ class RcInserter {
         // the way out. Control always reaches the parent list: the Wasm branch
         // lands after the block, so the enclosing frame never terminates here.
         const scopeDrops = this.collectFrameEndDrops(child.state);
+        const leaveState = this.frames[this.frames.length - 1]!.leaveState;
         this.popFrameRecording();
+        // The landing state is the leave-state merge folded with the
+        // fall-through: a body whose every path left through `leaveBlock`
+        // never ran a branch merge, so without this fold the parent would
+        // resume from the last walked branch's map. A fall-through body keeps
+        // its merged map and folds the leaves into it; a body with no landing
+        // path (every branch returned) keeps the walked map.
+        if (leaveState !== undefined && leaveState.size > 0) {
+          if (res.terminated) {
+            parent.state.clear();
+            for (const [k, v] of leaveState) parent.state.set(k, v);
+          } else {
+            for (const [k, v] of leaveState) {
+              parent.state.set(k, mergeSlotState(v, parent.state.get(k)));
+            }
+          }
+        }
         parent.out.push({ k: "blockScope", body: [...res.instrs, ...scopeDrops] });
         return;
       }
@@ -2582,6 +2638,7 @@ export class RcVerifier {
             sawBrk: false,
             parent: fr,
             onDone: { kind: "scopeBody" },
+            leaveState: new Map(),
           });
           continue drive;
         }
@@ -2618,9 +2675,27 @@ export class RcVerifier {
           fr.sawBrk = true;
           break;
         case "continue":
-        case "leaveBlock":
           fr.terminated = true;
           break;
+
+        case "leaveBlock": {
+          // The exit lands after the enclosing region (the Wasm branch), so
+          // its state joins that region's leave-state merge — the honest
+          // continuation the region's resume folds into the parent's map.
+          for (let s = stack.length - 1; s >= 0; s--) {
+            const frame = stack[s]!;
+            if (frame.onDone?.kind !== "scopeBody") continue;
+            const acc = frame.leaveState!;
+            if (acc.size === 0) {
+              for (const [k, v] of this.state) acc.set(k, v);
+            } else {
+              for (const [k, v] of this.state) acc.set(k, mergeSlotState(acc.get(k), v));
+            }
+            break;
+          }
+          fr.terminated = true;
+          break;
+        }
 
         case "unreachable":
           fr.terminated = true;
@@ -2764,9 +2839,24 @@ export class RcVerifier {
       }
 
       case "scopeBody": {
-        // Nothing to fold: the state map is shared with the parent (both of
-        // the region's exits merged inside it) and control continues after
-        // the block even when every body path left via `leaveBlock`.
+        // The state map is shared with the parent and control continues after
+        // the block even when every body path left via `leaveBlock`. The
+        // landing state is the leave-state merge folded with the fall-through:
+        // a body whose every path left through `leaveBlock` never ran a
+        // branch merge, so without this fold the parent would resume from the
+        // last walked branch's map, where slots consumed on every live
+        // landing path can still read unresolved. A body with no landing path
+        // (every branch returned) keeps the walked map.
+        if (child.leaveState !== undefined && child.leaveState.size > 0) {
+          if (res.terminated) {
+            this.state.clear();
+            for (const [k, v] of child.leaveState) this.state.set(k, v);
+          } else {
+            for (const [k, v] of child.leaveState) {
+              this.state.set(k, mergeSlotState(v, this.state.get(k)));
+            }
+          }
+        }
         return;
       }
 
