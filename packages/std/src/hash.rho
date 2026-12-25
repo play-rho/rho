@@ -59,21 +59,13 @@
 /// THE TABLE SHAPE THIS UNIT SHIPS: both CRC lookup tables are comptime
 /// constants — the builders below are pure functions the compiler evaluates
 /// once at compile time, and the results land in static pool objects every
-/// digest call reads directly. The old shape built the table per call,
-/// justified by "rho has no module-level constants" — a law that stopped
-/// being true when the aggregate-constant family landed; the honest trade
-/// never needed it. Per call the build cost ~2,000 integer steps plus 256
-/// heap pushes: measured against the const shape on one compiler, one
-/// machine, interleaved passes — a 64-byte digest ran ~13-14x slower per
-/// call (the build was most of the call), an 8 KiB buffer ~1.08x (the scan
-/// dominates; the build is a fixed ~1.6 microseconds either way). The
-/// comptime shape keeps the old DCE property that made the per-call build
-/// defensible: the pool emits only mentioned constants, so a program that
-/// calls no CRC function carries no table bytes — the builders themselves
-/// leave with it. The price is static bytes where the tables ARE used: the
-/// 256-entry data rides the pool instead of the builder riding the code
-/// section (one table ~+0.4 KiB of wasm, both ~+1.9 KiB, measured on the
-/// size pins' programs). The comptime evaluation runs under the compiler's
+/// digest call reads directly, so a digest call pays the scan alone. The
+/// DCE property that matters holds: the pool emits only mentioned
+/// constants, so a program that calls no CRC function carries no table
+/// bytes — the builders themselves leave with it. The price is static
+/// bytes where the tables ARE used: the 256-entry data rides the pool
+/// (one table ~+0.4 KiB of wasm, both ~+1.9 KiB, measured on the size
+/// pins' programs). The comptime evaluation runs under the compiler's
 /// default budget (~2k steps per table against 4,000,000), and the suite
 /// pins the digests bit-exactly, so the fold cannot drift.
 ///

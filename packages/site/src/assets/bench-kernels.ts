@@ -201,9 +201,8 @@ const FNV_TWO_32 = 4294967296;
 function fnv(nBytes: number): bigint {
   let hi = 0xcbf29ce4 >>> 0; // FNV offset basis 0xcbf29ce484222325,
   let lo = 0x84222325 >>> 0; // split into 32-bit halves
-  // Seed 123456790 was fixed once at baseline time: it keeps the digest
-  // below 2^63 at every lab size, so the signed i64 print everywhere is the
-  // same digits.
+  // The seed is a fixed constant chosen so the digest stays below 2^63 at
+  // every lab size, so the signed i64 print everywhere is the same digits.
   let state = 123456790 | 0;
   for (let i = 0; i < nBytes; i++) {
     state = (Math.imul(state, 1664525) + 1013904223) | 0;

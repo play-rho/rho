@@ -669,9 +669,7 @@ function fieldDotNeedsSpace(object: Expr, field: string): boolean {
  * postfix suffix follows (the prefix site's own fold law), so a negative
  * literal before a `.field`/`[index]`/`as` suffix must keep its
  * parentheses: `(-26).i32x4Splat()` printed bare re-reads as
- * `-(26.i32x4Splat())` — a different program (fuzz gen seeds 1613, 2215,
- * 2416: the formatted source refused to compile or answered a different
- * value).
+ * `-(26.i32x4Splat())` — a different program.
  */
 function postfixOperandNeedsParens(expr: Expr): boolean {
   if (expr.kind === "BinaryExpr" || expr.kind === "UnaryExpr") return true;
@@ -693,9 +691,9 @@ function postfixOperandNeedsParens(expr: Expr): boolean {
  * program: under a field suffix the chain is consumed into the target
  * (`("z" as Seed).n` re-reads as a cast to the type `Seed.n`, which the
  * checker refuses), under an index suffix the bracket list is consumed as
- * type arguments (fuzz gen seed 500336: the formatted source refused to
- * compile with "unknown type 'Seed.n'", the AST-equality oracle red beside
- * it), and a qualified target before a call re-reads the tail as fields.
+ * type arguments (the re-read is a cast to a dotted type whose tail is
+ * fields, which the checker refuses by name), and a qualified target before
+ * a call re-reads the tail as fields.
  */
 function castOperandNeedsParens(expr: Expr, callChain: boolean): boolean {
   if (expr.kind !== "CastExpr") return false;

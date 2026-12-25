@@ -228,12 +228,6 @@ export interface VariantLayout {
   payloads: RhoType[];
   /** Per-slot storage layout, parallel to `payloads`. */
   slots: VariantSlotLayout[];
-  /**
-   * Legacy single-payload view: set only when `payloads.length === 1`.
-   * Kept for out-of-tree display consumers; compiler code must use
-   * `payloads` / `slots`.
-   */
-  payload?: RhoType;
 }
 
 export interface EnumDef {
@@ -1550,10 +1544,6 @@ export function layoutEnumVariants(
       payloads: types,
       slots,
     };
-    const single = types.length === 1 ? types[0] : undefined;
-    if (single !== undefined) {
-      layout.payload = single; // legacy single-payload view
-    }
     layouts.push(layout);
   }
   const size = alignTo(maxPayloadEnd, 8);

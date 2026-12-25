@@ -230,8 +230,7 @@ function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInfor
         spans.push([start, label.length]);
       };
       if (layout !== undefined) {
-        const payloads = layout.payloads ?? (layout.payload !== undefined ? [layout.payload] : []);
-        for (const payload of payloads) appendPayload(formatRhoType(payload));
+        for (const payload of layout.payloads) appendPayload(formatRhoType(payload));
       } else if (variant.payload !== undefined && variant.payload.length > 0) {
         for (const payload of variant.payload) appendPayload(formatTypeExpr(payload));
       }

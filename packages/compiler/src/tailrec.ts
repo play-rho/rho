@@ -65,7 +65,7 @@
  * and the entries are `const`/`binop`/`if`/`storeLocal`/`continue`/`call`.
  *
  * RC discipline: parameters crossing member boundaries move exactly as
- * ordinary call arguments do today — the wrapper's `call` transfers them, a
+ * ordinary call arguments do — the wrapper's `call` transfers them, a
  * re-binding store transfers them across a member boundary, and every
  * reference a store overwrites is released by rc-insert's overwrite law, so
  * the pass inserts no dup and no drop of its own; `verifyRcBalance` is the
@@ -1063,7 +1063,7 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
     for (const p of m.params) {
       if (p.wasm === "none") continue;
       // A v128 slot has no zero constant to seed it with; bail keeps the
-      // component plain (no user surface produces a v128 parameter today).
+      // component plain (no user surface produces a v128 parameter).
       if (p.wasm === "v128") return undefined;
       const slot = h.locals.length;
       const clone: IrLocal = { ...p, index: slot };
