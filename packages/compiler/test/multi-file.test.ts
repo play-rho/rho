@@ -2200,6 +2200,291 @@ describe("multi-file: directory modules", () => {
   });
 });
 
+// The merge's pattern-head rewrite must reach a qualified enum head at ANY
+// depth: the walk used to descend into variant payloads only, so a sibling
+// unit's `(Json.Null, Json.Null)` tuple pattern (or an or-alternative, an
+// at-binding's sub-pattern, a slice element) left its heads unrewritten and
+// the merged checker reported "unknown enum 'Json'". The rewrite law is
+// unchanged (own-module heads gain the module prefix, qualified ones resolve
+// through the import map); these pins hold the walk to every composite shape
+// the parser produces — tuple elements, or-alternatives, at-binding
+// sub-patterns, slice elements, variant payloads, struct fields, and the
+// `if let`/`while let` headers.
+describe("multi-file: directory modules' composite pattern heads", () => {
+  const geo = {
+    "geo/mod.rho": `pub fn entry() -> i32 { return 0; }\n`,
+    "geo/json.rho": `
+    pub enum Json { Null, Bool(bool), Int(i32), Cell(Json) }
+    pub struct Slot { inner: Json }
+    pub fn isNull(v: Json) -> i32 {
+      return match v {
+        Json.Null => 1,
+        _ => 0,
+      };
+    }
+    `,
+    // The probe unit: a sibling whose patterns carry qualified heads inside
+    // each composite shape.
+    "geo/pats.rho": `
+    pub fn tuplePat(v: (Json, Json)) -> i32 {
+      return match v {
+        (Json.Null, Json.Null) => 1,
+        (Json.Int(a), _) => a,
+        _ => 0,
+      };
+    }
+    pub fn orPat(v: Json) -> i32 {
+      return match v {
+        Json.Null | Json.Bool(_) => 1,
+        Json.Int(n) => n,
+        Json.Cell(_) => 0,
+      };
+    }
+    pub fn atPat(v: Json) -> i32 {
+      return match v {
+        n @ Json.Null => isNull(n),
+        Json.Int(_) => 2,
+        _ => 0,
+      };
+    }
+    pub fn slicePat(vs: Array[Json]) -> i32 {
+      return match vs {
+        [Json.Null, ..rest] => rest.len(),
+        [Json.Int(_), ..] => 10,
+        [Json.Bool(_), ..] => 100,
+        _ => 1000,
+      };
+    }
+    pub fn payloadPat(v: Json) -> i32 {
+      return match v {
+        Json.Cell(Json.Null) => 1,
+        Json.Cell(Json.Cell(Json.Int(n))) => n,
+        Json.Cell(_) => 0,
+        _ => 100,
+      };
+    }
+    pub fn structPat(s: Slot) -> i32 {
+      return match s {
+        Slot { inner: Json.Null } => 1,
+        Slot { inner: Json.Int(n) } => n,
+        Slot { .. } => 0,
+      };
+    }
+    pub fn ifLetPat(pair: (Json, Json)) -> i32 {
+      if let (Json.Null, Json.Int(n)) = pair {
+        return n;
+      }
+      return 0;
+    }
+    pub fn whileLetPat(vs: Array[Json]) -> i32 {
+      let mut total = 0;
+      let mut cur = vs;
+      while let Json.Int(n) = cur.pop() {
+        total += n;
+      }
+      return total;
+    }
+    `,
+  };
+
+  it("a tuple pattern's qualified enum heads rewrite and bind per element", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.tuplePat((geo.Json.Null, geo.Json.Null));
+        let b = geo.tuplePat((geo.Json.Int(4), geo.Json.Null));
+        return a * 10 + b;
+      }
+      `,
+      geo,
+    );
+    // (Null, Null) takes the all-Null arm (1); (Int(4), _) takes the second
+    // arm, whose qualified element head rewrote and whose element binding
+    // carried the payload out (4).
+    assert.equal(value, 14);
+    assert.equal(live, 0);
+  });
+
+  it("an or-alternative's qualified enum heads rewrite on each side", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.orPat(geo.Json.Bool(true));
+        let b = geo.orPat(geo.Json.Int(5));
+        let c = geo.orPat(geo.Json.Null);
+        return a * 100 + b * 10 + c;
+      }
+      `,
+      geo,
+    );
+    // Bool(true) matches the second alternative (1), Int(5) matches its own
+    // arm and binds (5), Null matches the first (1).
+    assert.equal(value, 151);
+    assert.equal(live, 0);
+  });
+
+  it("an at-binding's qualified sub-pattern rewrites and binds the whole value", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.atPat(geo.Json.Null);
+        let b = geo.atPat(geo.Json.Int(7));
+        return a * 10 + b;
+      }
+      `,
+      geo,
+    );
+    // Null matches the at-binding, so the qualified head inside the `@`
+    // rewrote AND the bound whole value flowed to the sibling's isNull (1);
+    // Int(7) falls through to the Int arm (2).
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+
+  it("a slice pattern's qualified element heads rewrite in the prefix", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let mut xs: Array[geo.Json] = Array.new();
+        xs.push(geo.Json.Null);
+        xs.push(geo.Json.Int(3));
+        let mut ys: Array[geo.Json] = Array.new();
+        ys.push(geo.Json.Int(9));
+        let mut zs: Array[geo.Json] = Array.new();
+        zs.push(geo.Json.Bool(true));
+        let a = geo.slicePat(xs);
+        let b = geo.slicePat(ys);
+        let c = geo.slicePat(zs);
+        let d = geo.slicePat(Array.new());
+        return a + b + c + d;
+      }
+      `,
+      geo,
+    );
+    // [Null, Int(3)] matches the first arm on its rewritten head with the
+    // tail bound (rest.len() = 1); [Int(9)] takes the Int arm (10);
+    // [Bool(true)] the Bool arm (100); the empty array the catch-all (1000).
+    assert.equal(value, 1111);
+    assert.equal(live, 0);
+  });
+
+  it("a variant payload's nested qualified heads rewrite at any depth", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.payloadPat(geo.Json.Cell(geo.Json.Null));
+        let b = geo.payloadPat(geo.Json.Cell(geo.Json.Cell(geo.Json.Int(8))));
+        let c = geo.payloadPat(geo.Json.Cell(geo.Json.Bool(true)));
+        let d = geo.payloadPat(geo.Json.Null);
+        return a + b + c + d;
+      }
+      `,
+      geo,
+    );
+    // Cell(Null) takes the payload arm (1); Cell(Cell(Int(8))) reaches the
+    // Int head two payloads deep and binds (8); Cell(Bool) the wildcard
+    // payload arm (0); bare Null the catch-all (100).
+    assert.equal(value, 109);
+    assert.equal(live, 0);
+  });
+
+  it("a struct pattern's head and field sub-patterns rewrite", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.structPat(geo.Slot { inner: geo.Json.Null });
+        let b = geo.structPat(geo.Slot { inner: geo.Json.Int(9) });
+        let c = geo.structPat(geo.Slot { inner: geo.Json.Bool(true) });
+        return a * 100 + b * 10 + c;
+      }
+      `,
+      geo,
+    );
+    // The sibling-written `Slot` head resolves through the merge (it gains
+    // the module prefix like a struct literal's head) and the field
+    // sub-patterns are the rewrite targets: Null takes the first arm (1),
+    // Int(9) binds through its rewritten head (9), Bool the rest arm (0).
+    assert.equal(value, 190);
+    assert.equal(live, 0);
+  });
+
+  it("an 'if let' header's qualified composite pattern rewrites", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.ifLetPat((geo.Json.Null, geo.Json.Int(6)));
+        let b = geo.ifLetPat((geo.Json.Bool(true), geo.Json.Int(6)));
+        return a * 10 + b;
+      }
+      `,
+      geo,
+    );
+    // The matching pair's heads rewrote and the element bound (6); a first
+    // element that is not Null falls out of the if let (0).
+    assert.equal(value, 60);
+    assert.equal(live, 0);
+  });
+
+  it("a 'while let' header's qualified head rewrites and the drain ends itself", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let mut xs: Array[geo.Json] = Array.new();
+        xs.push(geo.Json.Bool(true));
+        xs.push(geo.Json.Int(2));
+        xs.push(geo.Json.Int(3));
+        let mut ys: Array[geo.Json] = Array.new();
+        ys.push(geo.Json.Null);
+        ys.push(geo.Json.Int(7));
+        let a = geo.whileLetPat(xs);
+        let b = geo.whileLetPat(ys);
+        return a * 10 + b;
+      }
+      `,
+      geo,
+    );
+    // The header's `Json.Int(n)` head rewrote: the loop drains the Ints off
+    // the top (2+3 = 5) and the Bool bottom ends it; the second drain
+    // answers 7 and its Null bottom ends it. The non-matching bottoms keep
+    // `pop` off the empty array.
+    assert.equal(value, 57);
+    assert.equal(live, 0);
+  });
+
+  it("the whole composite program checks with not a single diagnostic", () => {
+    const main = `
+      import "geo";
+      fn main() -> i32 {
+        let a = geo.tuplePat((geo.Json.Null, geo.Json.Null));
+        let b = geo.orPat(geo.Json.Bool(true));
+        let c = geo.atPat(geo.Json.Null);
+        let mut xs: Array[geo.Json] = Array.new();
+        xs.push(geo.Json.Null);
+        let d = geo.slicePat(xs);
+        let e = geo.payloadPat(geo.Json.Cell(geo.Json.Cell(geo.Json.Int(8))));
+        let f = geo.structPat(geo.Slot { inner: geo.Json.Int(9) });
+        let g = geo.ifLetPat((geo.Json.Null, geo.Json.Int(6)));
+        let h = geo.whileLetPat(xs);
+        return a + b + c + d + e + f + g + h;
+      }
+    `;
+    const checked = checkProject(main, { resolve: files(geo) });
+    assert.deepEqual(
+      checked.check.diagnostics,
+      [],
+      JSON.stringify(checked.check.diagnostics, null, 2),
+    );
+  });
+});
+
 // The refusal trio of the module law, each with its pointed fix.
 describe("multi-file: sub-modules", () => {
   // A directory module whose sibling units include sub-module directories:
