@@ -160,8 +160,6 @@ function lineOf(path: string, fragment: string): number {
 function writeDepProject(dir: string): { main: string; vec: string } {
   mkdirSync(join(dir, "app", "src"), { recursive: true });
   mkdirSync(join(dir, "app", "vendor", "geom", "src"), { recursive: true });
-  mkdirSync(join(dir, "app", "node_modules", "@play-rho"), { recursive: true });
-  symlinkSync(STD_PKG_ROOT, join(dir, "app", "node_modules", "@play-rho", "std"), "dir");
   writeFileSync(
     join(dir, "app", "rho.toml"),
     '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
