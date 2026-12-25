@@ -661,11 +661,16 @@ const GARBAGE = {
     NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
-  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  // The byte kinds' pool mirrors tools/boundary-fuzz.test.mjs's own after
+  // declaration polish slice 5: a DataView and a Uint8ClampedArray ARE
+  // valid Bytes/Array[byte] crossings now (the unsigned 8-bit views and
+  // DataView at every crossing; the wrong element type stays refused), so
+  // neither rides the hostile pool any more.
+  Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
-  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
-    new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
+  "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n,
+    new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
   "Array[i32]": [...ARRAY_JUNK, "rows", 42, NaN, true, 1n,
     new Uint8Array(4), new BigInt64Array(2), new Float64Array(2), new Uint32Array(2),
@@ -744,6 +749,11 @@ function shadowedTable(t) {
 // garbage).
 const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
   new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
+// The byte-kind positions' audited pool (declaration polish's view law): a
+// DataView IS a valid byte-kind host return now — the audit removes exactly
+// the accepted view from what the fresh-poison loop may feed fetch/rows,
+// the same split the fuzz's BYTE_KIND_RESULT_GARBAGE keeps.
+const BYTE_KIND_RESULT_GARBAGE = RESULT_GARBAGE.filter((v) => !(v instanceof DataView));
 const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
 
 // The extern-handle door's garbage: every entry that is not reference-shaped
@@ -1200,8 +1210,8 @@ function buildImportBattery(calls) {
     // (1) One poisoned result position per seed, on a FRESH instance (the
     // raising call strands what it allocated — the instance is discarded).
     const poisoned = r.int(0, 2);
-    const fetch = poisoned === 0 ? r.pick(RESULT_GARBAGE) : null;
-    const rows = poisoned === 1 ? r.pick(RESULT_GARBAGE) : null;
+    const fetch = poisoned === 0 ? r.pick(BYTE_KIND_RESULT_GARBAGE) : null;
+    const rows = poisoned === 1 ? r.pick(BYTE_KIND_RESULT_GARBAGE) : null;
     const flip = poisoned === 2 ? r.pick(BOOL_GARBAGE) : null;
     const n = r.int(-1000, 1000);
     calls.push({

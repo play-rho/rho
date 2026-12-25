@@ -92,6 +92,16 @@ const examples = new Map(
 // runner (the playground's arm asserts the named refusal).
 const FS_SEAM_EXAMPLES = new Set(["87-cat.rho", "88-wc.rho", "89-grep.rho"]);
 
+// The recorded net the async examples race against (the playground's
+// rho_fetch shim and tools/examples.test.mjs's harness serve the same
+// table): a fixed url -> body map, delivered on a later turn. An
+// unrecorded url never answers — the operation loses the timeout race to
+// the clock, and the reference run's end sweeps the losing ticket with a
+// rejection so the run drains.
+const RECORDED_FETCHES = {
+  "https://rho.example/greeting": "hello from the recorded net",
+};
+
 /** Escape one literal for interpolation into a RegExp. */
 const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -501,8 +511,10 @@ describe("built website", () => {
       // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
       // their own group's three cards, as did the threads tier's two
       // (90-parallel-filter.rho, 91-ring-pipeline.rho), and the index-
-      // and-conversions example joined the types group with its own card.
-      "docs/examples/index.html": 93,
+      // and-conversions example joined the types group with its own card;
+      // the async example (93-async-timeout.rho, the recorded fetch raced
+      // against the clock) joined the stdlib group beside the externs one.
+      "docs/examples/index.html": 102,
       "docs/interop/index.html": 3,
     };
 
@@ -702,7 +714,7 @@ describe("built website", () => {
     // a std unit's per-item doc examples join, leave or re-render.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 110, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 101, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -922,12 +934,17 @@ describe("built website", () => {
     // clean above; these totals keep it from quietly asserting nothing.
     // They move when a page's card set moves, a std unit joins, a library
     // page joins or an example joins the gallery: the link set reads 686
-    // unique payloads, the ?std= arrivals 77 (2 project cards + 75 ?std=
-    // projects) and the multi-file arrivals 79 (the pages' doc
-    // fences' programs ride the same unique set beside them).
-    assert.equal(stdPayloads, 77, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 686, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 79, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // unique payloads, the ?std= arrivals 78 (2 project cards + 76 ?std=
+    // projects — std/future's door joined) and the multi-file arrivals 80
+    // (every ?std= door is one — the synthesized main.rho plus the unit's
+    // own file — and the 2 project cards ride beside them). The unique
+    // total re-measures 665 after the ten-lane batch: nine std doc
+    // fences' programs left with the docs' re-render, the lanes' link-set
+    // moves (the seams' pages among them) shifted the rest, and
+    // std/future's new Timed-shape fence adds its program back.
+    assert.equal(stdPayloads, 78, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 665, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 80, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1289,7 +1306,10 @@ describe("built website", () => {
     // section show exactly that text.
     const libSourceOf = (route) => {
       const [pkg, mod, sub] = route.split("/");
-      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, ...(sub === undefined ? [] : [mod]));
+      // The relocation made every @rho-libs package an ordinary rho source
+      // package: the modules live under the package's src/ root (the
+      // manifest's routes name them from there).
+      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, "src", ...(sub === undefined ? [] : [mod]));
       const stem = sub ?? mod;
       const flat = join(dir, `${stem}.rho`);
       if (existsSync(flat)) return readFileSync(flat, "utf8");
@@ -2176,12 +2196,10 @@ describe("built website", () => {
     // browseseam90 socket seam, is the newest, with stream and fs the io90
     // split's fd and file seams and omap the ordered map before them), and
     // the std page's cards, the api switch's counts and the unit chunks
-    // read the same generated manifest.
-    const units = [
-      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "net", "omap", "parallel", "parse", "process", "props", "random", "regex",
-      "securerandom", "simd", "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
-    ];
+    // read the same generated manifest. The list is the capability index's
+    // own STD_UNITS — the set the build generated the sections from — so a
+    // unit that joins std moves this pin instead of drifting behind it.
+    const units = [...STD_UNITS];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
       [...units, "builtins"].sort().join(","),
@@ -2408,7 +2426,8 @@ describe("built website", () => {
       const html = readFileSync(join(DIST, route, "index.html"), "utf8");
       const main = /<main[^>]*>([\s\S]*?)<\/main>/.exec(html)[1];
       const [pkg, mod, sub] = bare.split("/");
-      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, ...(sub === undefined ? [] : [mod]));
+      // The src/ root the package relocation gave every @rho-libs package.
+      const dir = join(SITE, "..", "..", "packages", "rho-libs", pkg, "src", ...(sub === undefined ? [] : [mod]));
       const stem = sub ?? mod;
       const flat = join(dir, `${stem}.rho`);
       const source = existsSync(flat) ? readFileSync(flat, "utf8") : readFileSync(join(dir, stem, "mod.rho"), "utf8");
@@ -2847,7 +2866,10 @@ describe("built website", () => {
     // (postfixOperandNeedsParens guarding the six postfix operand sites —
     // the folded negative literal's parentheses) and the extern-handles
     // boundary's checker bodies. The union measures 19.90; 20 records it.
-    assert.ok(gzipKb("core") < 20, "core grew past its budget");
+    // Re-measured after the ten-lane batch (the typedBind pattern's
+    // comptime refusals and the async delivery face among the merges):
+    // 20.63 gzip, which 21 records.
+    assert.ok(gzipKb("core") < 21, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -2878,10 +2900,12 @@ describe("built website", () => {
     assert.ok(gzipKb("examples") < 196, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
-    // the import-surface law) and the build-time links of its five cards;
-    // the ABI-law edits ride the separate spec-abi chunk. Measures 73.85;
-    // 76 records it.
-    assert.ok(gzipKb("spec") < 76, "spec grew past its budget");
+    // chapters, the const-generics chapters, the registry's E0244 row and
+    // the packed structs, views and half-float storage section beside the
+    // E0251 registry row; the chunk carries no toml bytes). Measures
+    // 75.74; the 76 budget holds it. Re-measured after the ten-lane
+    // batch: 82.23, which 83 records.
+    assert.ok(gzipKb("spec-alias") < 83, "spec-alias grew past its budget");
     // The spec pages' style chunk measures 10.11 — the chunk carries no
     // toml bytes.
     assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
@@ -2903,8 +2927,10 @@ describe("built website", () => {
     // chapters, the const-generics chapters, the registry's E0244 row and
     // the packed structs, views and half-float storage section beside the
     // E0251 registry row; the chunk carries no toml bytes). Measures
-    // 75.74; the 76 budget holds it.
-    assert.ok(gzipKb("spec-alias") < 76, "spec-alias grew past its budget");
+    // 75.74; the 76 budget held it. Re-measured after the ten-lane batch:
+    // 82.23, which 83 records — the same chunk file the overview pin
+    // above measures, both pages' bodies riding one chunk.
+    assert.ok(gzipKb("spec-alias") < 83, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2945,11 +2971,13 @@ describe("built website", () => {
     // atomics and cancellation doc sections — std/atomic's orderings and
     // width-matrix chapters, std/parallel's MPMC queue and cancellation
     // sections — ride the union): the union measures 643.24; 650 records
-    // it. The library modules'
+    // it. Re-measured after the ten-lane batch (std/future's page with
+    // its delivery-law sections and Timed fence, the splits' trees): 652.20,
+    // which 660 records. The library modules'
     // sources ship in their own per-package chunks beside these. Raise
     // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 650,
+      unitChunkTotal < 660,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2978,8 +3006,9 @@ describe("built website", () => {
       ["toml", 38],
       // regex: the pattern engine's source and docs; the cells ride
       // Slot/Cell, the highlighted source the chunk carries
-      // (measures 23.01).
-      ["regex", 24],
+      // (measures 23.01; the ten-lane batch's engine-side growth took it
+      // to 24.12, which 25 records).
+      ["regex", 25],
       // math: the integer-scalar family with its clamp/abs/round law docs
       // plus divFloor's floor-division docs, the implementations listing's
       // per-impl rows, and the exact-op family (RoundMode, the exact
@@ -3088,8 +3117,9 @@ describe("built website", () => {
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
     // version's section. The release notes' composite measures 258.6;
-    // 262 records it.
-    assert.ok(gzipKb("changelog") < 262, "changelog grew past its budget");
+    // 262 records it. The ten-lane batch's Unreleased bullets took it to
+    // 293.92; 302 records it.
+    assert.ok(gzipKb("changelog") < 302, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3112,8 +3142,11 @@ describe("built website", () => {
     // landing's cat/wc/grep trio joined the gallery (measures 73.03), and
     // the threads tier's two examples join beside them (the two sources'
     // whole bytes ride the tree's data; measures 77.17 over the union
-    // tree).
-    assert.ok(gzipKb("playground-examples") < 79, "playground-examples grew past its budget");
+    // tree). The batch's own examples join after them — the TOML,
+    // decimal-money, device-session, MIDI, packed-frames,
+    // primitive-methods, slice-walks, atomic-ledger and async-timeout
+    // cards with their whole sources (measures 96.37); 99 records it.
+    assert.ok(gzipKb("playground-examples") < 99, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -3146,17 +3179,19 @@ describe("built website", () => {
     // other recorded groups, and the extern-handles boundary's checker
     // bodies. The union measures 20.18; 21 records the union.
     assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
-    // The interop worker: one boundary call per message.
-    assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
+    // The interop worker: one boundary call per message (measures 9.20
+    // after the batch's compiler-side growth; 10 records it).
+    assert.ok(gzipKb("interop-worker") < 10, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
     // timed protocol plus the JavaScript twins it runs, its compiler
     // import tree-shaken to the host shim — the composite compiler's
     // defer walk, optional externs and float-fit checker ride it
-    // (measures 7.82); the wasm arrives
+    // (measures 7.82; the batch's compiler-side growth took it to 10.23,
+    // which 11 records); the wasm arrives
     // compiled (the page compiles through the shared compiler.js) and the
     // worker's compiler import tree-shakes down to the host shim it
     // instantiates with.
-    assert.ok(gzipKb("live-worker") < 10, "live-worker grew past its budget");
+    assert.ok(gzipKb("live-worker") < 11, "live-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle. Its budget history
     // lives in the compiler package's own suite; here it only asserts the
     // site still ships it whole and separate — exports narrowed to the
@@ -3188,7 +3223,12 @@ describe("built website", () => {
     // group in the host-binding surface, the const-prop layered-sharing
     // pass and the extern-handles boundary's checker bodies and
     // release-door lowering. The union measures 418.08; 420 records it.
-    assert.ok(gzipKb("compiler") < 420, "compiler.js grew past its budget");
+    // Re-measured after the concurrent lane batches (the negative-laws'
+    // defer refusals, the async delivery wrap, the MIDI group and the
+    // extern-handles lowering among the landed surfaces): 452.29, which
+    // 460 records — the same tight margin the pin has always kept, and
+    // the union's growth is the size-review lane's to attribute.
+    assert.ok(gzipKb("compiler") < 460, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3677,12 +3717,13 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards. 40 units ship; this leg is the pin that
-      // keeps the cards from drifting behind the shipped set.
+      // taglines on the cards. 41 units ship (std/future, the async face,
+      // joined); this leg is the pin that keeps the cards from drifting
+      // behind the shipped set.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 40, "one card per std unit");
+      assert.equal(cards.length, 41, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3696,7 +3737,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 40, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3838,10 +3879,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 40 units ship, so 41 sections render with builtins.
+      // tables. 41 units ship (std/future joined), so 42 sections render
+      // with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        41,
+        42,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3888,10 +3930,11 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 40 units
-      // (browseseam90's net joined), the same population the section-count
-      // pin above counts (builtins ships none).
-      assert.equal(sourceLinks.length, 40, "one unit-page link per unit section (builtins ships none)");
+      // One unit-page link per unit section — @play-rho/std's 41 units
+      // (browseseam90's net joined, std/future the async face after them),
+      // the same population the section-count pin above counts (builtins
+      // ships none).
+      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -4041,31 +4084,35 @@ describe("website in a real browser", () => {
         releases.map(([id]) => `#${id}`),
       );
       assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
-      // Kind headers and entries rendered from the markdown source. The
-      // changelog's Added-entries-first convention (the CHANGELOG's
-      // Added-head merges keep it, per spec/versions.md's deprecation law)
-      // heads each Unreleased section: the Unreleased sections read Added,
-      // Changed, Added, Changed, Added, Changed, with the Deprecated,
-      // Removed and Known limitations sections following.
+      // Kind headers and entries rendered from the markdown source.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
-      assert.deepEqual(kinds, [
+      // The kind sequence the page renders must be the markdown source's
+      // own: every `### ` heading under each release, in order. The
+      // changelog's Added-entries-first convention (the CHANGELOG's
+      // Added-head merges keep it, per spec/versions.md's deprecation law)
+      // heads each Unreleased block — this derivation asserts the render
+      // against the source without a hand-copied list every merge edits,
+      // and the convention itself stays a named assertion: Unreleased's
+      // first kind is Added.
+      const changelogText = readFileSync(join(SITE, "..", "..", "CHANGELOG.md"), "utf8");
+      const releaseKinds = (start, end) => {
+        const slice = changelogText.slice(start, end);
+        return [...slice.matchAll(/^### (.+)$/gm)].map((m) => m[1]);
+      };
+      const unreleasedAt = changelogText.indexOf("## [Unreleased]");
+      const releaseAt = changelogText.indexOf("## [0.1.0]");
+      const expectedKinds = [
+        ...releaseKinds(unreleasedAt, releaseAt),
+        ...releaseKinds(releaseAt, changelogText.length),
+      ];
+      assert.equal(
+        releaseKinds(unreleasedAt, releaseAt)[0],
         "Added",
-        "Changed",
-        "Added",
-        "Changed",
-        "Added",
-        "Changed",
-        "Deprecated",
-        "Fixed",
-        "Deprecated",
-        "Removed",
-        "Added",
-        "Changed",
-        "Fixed",
-        "Known limitations",
-      ]);
+        "the Unreleased section's Added-entries-first convention broke at the source",
+      );
+      assert.deepEqual(kinds, expectedKinds);
       const entries = await page.evaluate("document.querySelectorAll('.release li').length");
       assert.ok(entries >= 80, `the release entries rendered (got ${entries})`);
       // A nested entry from the markdown renders as a nested list.
@@ -4885,28 +4932,103 @@ describe("website in a real browser", () => {
           // rho_env group over the bare-name snapshot (the playground's
           // own answer — the program name, no environment), built from the
           // module's import section; declaredImports is the same scanner
-          // the embedded-sources planner walks.
+          // the embedded-sources planner walks. An example whose source
+          // declares an async extern (93-async-timeout's rho_fetch) runs
+          // the ASYNC face: the page's run path binds the recorded net
+          // over the loader's asyncHosts wrap, and compiler.run drives
+          // neither, so the reference instantiates the same way — the
+          // recorded fetch group (the same table the playground's
+          // rho_fetch shim serves), the default clock's async sleepMs,
+          // the post-main turn drain, and the losing ticket's end-of-run
+          // sweep (tools/examples.test.mjs's harness, verbatim in shape).
           const program = examples.get(run.file).program;
           const needsEnv = declaredImports(program).includes("std/env");
-          const probe = needsEnv
-            ? compiler.compileProject(program, {
-                path: run.file,
-                resolve: stdLayerResolve,
-                dependencyUnits: DEPENDENCY_UNITS,
-                lints: { stdRoots: ["std"] },
-              })
-            : undefined;
-          const env =
-            probe?.result?.ok === true && probe.result.wasm !== undefined
-              ? compiler.rhoEnvGroupFor(probe.result.wasm, compiler.emptyEnvSnapshot())
+          const needsAsync = /extern\s+"rho_fetch"/.test(program);
+          let reference;
+          if (needsAsync) {
+            const compiled = compiler.compileProject(program, {
+              path: run.file,
+              resolve: stdLayerResolve,
+              dependencyUnits: DEPENDENCY_UNITS,
+              lints: { stdRoots: ["std"] },
+            });
+            assert.equal(
+              compiled.result?.ok === true && compiled.result.wasm !== undefined,
+              true,
+              `${run.file}: the reference compile failed: ${compiled.result?.ok ? "" : (compiled.result?.error ?? "no wasm")}`,
+            );
+            const wasm = compiled.result.wasm;
+            const stdoutParts = [];
+            const viewOf = () => new DataView(instanceRef.exports.memory.buffer);
+            const readString = (ptr) => {
+              const len = viewOf().getUint32(ptr + 12, true);
+              return new TextDecoder().decode(new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, len));
+            };
+            const writeString = (text) => {
+              const bytes = new TextEncoder().encode(text);
+              const ptr = instanceRef.exports.rho_abi_alloc(bytes.length, 1);
+              viewOf().setUint32(ptr + 12, bytes.length, true);
+              new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, bytes.length).set(bytes);
+              return ptr;
+            };
+            const leftovers = [];
+            const fetchGroup = {
+              fetch: (urlPtr, _ticket, resolve) => {
+                const body = RECORDED_FETCHES[readString(urlPtr)];
+                if (body !== undefined) queueMicrotask(() => resolve(1, writeString(body)));
+                else leftovers.push(resolve);
+              },
+            };
+            let instanceRef = null;
+            const instance = await compiler.instantiateRho(
+              wasm.slice(),
+              (text) => {
+                stdoutParts.push(text);
+              },
+              undefined,
+              {
+                imports: {
+                  ...(compiler.rhoClockGroupFor(wasm) ?? {}),
+                  rho_fetch: fetchGroup,
+                },
+                asyncHosts: true,
+              },
+            );
+            instanceRef = instance;
+            const ret = instance.exports["main"]();
+            for (let turn = 0; turn < 50; turn++) {
+              await new Promise((r) => setTimeout(r, 5));
+              if (instance.exports.__rho_live_objects() === 0) break;
+            }
+            for (const leftover of leftovers) leftover(0);
+            await new Promise((r) => setTimeout(r, 5));
+            reference = {
+              ok: true,
+              stdout: stdoutParts.join(""),
+              stderr: "",
+              value: ret,
+            };
+          } else {
+            const probe = needsEnv
+              ? compiler.compileProject(program, {
+                  path: run.file,
+                  resolve: stdLayerResolve,
+                  dependencyUnits: DEPENDENCY_UNITS,
+                  lints: { stdRoots: ["std"] },
+                })
               : undefined;
-          const reference = await compiler.run(program, {
-            path: run.file,
-            resolve: stdLayerResolve,
-            dependencyUnits: DEPENDENCY_UNITS,
-            lints: { stdRoots: ["std"] },
-            ...(env !== undefined ? { imports: env } : {}),
-          });
+            const env =
+              probe?.result?.ok === true && probe.result.wasm !== undefined
+                ? compiler.rhoEnvGroupFor(probe.result.wasm, compiler.emptyEnvSnapshot())
+                : undefined;
+            reference = await compiler.run(program, {
+              path: run.file,
+              resolve: stdLayerResolve,
+              dependencyUnits: DEPENDENCY_UNITS,
+              lints: { stdRoots: ["std"] },
+              ...(env !== undefined ? { imports: env } : {}),
+            });
+          }
           assert.equal(reference.ok, true, `${run.file}: the reference run failed: ${reference.error ?? ""}`);
           assert.equal(reference.stderr, "", `${run.file}: the reference run wrote stderr: ${reference.stderr}`);
           assert.match(
@@ -8007,8 +8129,8 @@ describe("website in a real browser", () => {
       );
       assert.deepEqual(
         await page.evaluate("window.rhoPlayground.std.units()"),
-        ["json", "bigint", "text", "bytesio"],
-        "the reached units are tracked in first-reach order — depth-first over the units' own sibling imports, the order the directory composite's files spell (the std splits made json's tree)",
+        ["json", "bigint", "math", "text", "bytesio"],
+        "the reached units are tracked in first-reach order — depth-first over the units' own sibling imports, the order the directory composite's files spell (the std splits made json's tree; json/numbers imports math beside bigint)",
       );
 
       // A unit whose own imports reach siblings resolves transitively, and

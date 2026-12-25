@@ -206,6 +206,9 @@ export async function fetchStdUnit(
   const ownPkg = /^std\//.test(unit) ? undefined : (libPackageOf(unit) ?? fromPkg);
   const fileName =
     stdUnitFileName(unit) ?? (ownPkg !== undefined ? `${ownPkg}/${unit}.rho` : stdSiblingFileName(unit));
+  // The compiler's reserved `core/raw` spelling needs no fetch (the
+  // compiler's project build carries it; see planStdImports's exemption).
+  if (fileName === undefined && unit === "core/raw") return;
   if (fileName === undefined) {
     throw new StdFetchError(
       "notStd",
@@ -353,6 +356,12 @@ export function planStdImports(
     for (const imported of declaredImports(source)) walk(imported);
   };
   for (const request of requests) {
+    // The compiler's reserved `core/raw` spelling is answered inside the
+    // compiler itself (the project build's own CORE_RAW_FILES) — no unit
+    // ships it, and a program whose std units reach it (std/clock's raw
+    // vocabulary) needs nothing the page must carry. The same exemption
+    // the build-time needs-walk keeps.
+    if (request.unit === "core/raw") continue;
     const fileName = stdUnitFileName(request.unit);
     if (fileName === undefined) {
       failures.push({
