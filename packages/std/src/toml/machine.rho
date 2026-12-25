@@ -7,21 +7,29 @@
 // state-map law the document builder keeps, under a synthetic base path
 // unique to each literal.
 
-// The value machine's frame: one open array or inline table. An inline
-// frame holds the dotted key of the pair being read (empty between
-// pairs), whether the last pair ended in a comma (a trailing comma
-// refuses), and the synthetic base path its entries' states live under
-// — unique per literal, so the specification's table rules for inline
-// contents (a dotted key walks only what its own literal's dotted keys
-// created; a nested literal's table is closed) ride the same state map
-// the document builder keeps.
-struct Frame {
-  kind: i32,
-  vals: Array[TomlValue],
+// One open inline table's read state: the entries written so far, the
+// dotted key of the pair being read (empty between pairs), whether the
+// last pair ended in a comma (a trailing comma refuses), and the
+// synthetic base path its entries' states live under — unique per
+// literal, so the specification's table rules for inline contents (a
+// dotted key walks only what its own literal's dotted keys created; a
+// nested literal's table is closed) ride the same state map the
+// document builder keeps.
+struct TableState {
   ents: Array[Entry],
   keys: Array[Bytes],
   base: Array[Seg],
   afterComma: i32,
+}
+
+// The value machine's frame: one open array or one open inline table.
+// The enum's payloads carry exactly the state each shape reads — where
+// the int-tagged struct carried six fields and every site switched on
+// the tag by hand, the match names the shape and binds only what it
+// uses.
+enum Frame {
+  ArrayFrame(Array[TomlValue]),
+  TableFrame(TableState),
 }
 
 // One scanned value: the position past it, the error, the value.
@@ -52,126 +60,139 @@ fn parseValueExpr(b: Bytes, mut c: Cur, n: i32) -> ValTok {
       if frames.len() == 0 {
         return valTok(c, 0, v);
       }
-      let mut f = frames.pop();
-      if f.kind == 1 {
-        f.vals.push(v);
-        // After an element: multi-line trivia, then ',' or ']'.
-        c = skipMultiTrivia(c, b, n);
-        if c.i >= n {
-          return valTok(c, 8, v);
-        }
-        let ch = b.getUnchecked(c.i);
-        if ch == 0x2C {
-          c = step(c, b, 1);
-          hasV = false;
-          frames.push(f);
-        } else {
-          if ch == 0x5D {
-            c = step(c, b, 1);
-            v = TomlValue.Arr(f.vals);
-          } else {
-            return valTok(c, 9, v);
+      match frames.pop() {
+        Frame.ArrayFrame(vals) => {
+          // The arm's binding is immutable; push writes through the
+          // handle, so the mut binding carries the same array on.
+          let mut vals = vals;
+          vals.push(v);
+          // After an element: multi-line trivia, then ',' or ']'.
+          c = skipMultiTrivia(c, b, n);
+          if c.i >= n {
+            return valTok(c, 8, v);
           }
-        }
-      } else {
-        // The value lands at the frame's dotted key: intermediates
-        // create local tables, the final slot must be fresh.
-        let w = writeFrameEntry(f, states, v);
-        if w != 0 {
-          return valTok(c, w, v);
-        }
-        c = skipInlineTrivia(c, b, n);
-        if c.i >= n {
-          return valTok(c, 16, v);
-        }
-        let ch = b.getUnchecked(c.i);
-        if ch == 0x2C {
-          c = step(c, b, 1);
-          f.keys = Array.new[Bytes]();
-          f.afterComma = 1;
-          hasV = false;
-          frames.push(f);
-        } else {
-          if ch == 0x7D {
+          let ch = b.getUnchecked(c.i);
+          if ch == 0x2C {
             c = step(c, b, 1);
-            v = TomlValue.Table(f.ents);
+            hasV = false;
+            frames.push(Frame.ArrayFrame(vals));
           } else {
-            return valTok(c, 17, v);
+            if ch == 0x5D {
+              c = step(c, b, 1);
+              v = TomlValue.Arr(vals);
+            } else {
+              return valTok(c, 9, v);
+            }
           }
-        }
+        },
+        Frame.TableFrame(t) => {
+          // The value lands at the frame's dotted key: intermediates
+          // create local tables, the final slot must be fresh.
+          let mut st = t;
+          let w = writeFrameEntry(st, states, v);
+          if w != 0 {
+            return valTok(c, w, v);
+          }
+          c = skipInlineTrivia(c, b, n);
+          if c.i >= n {
+            return valTok(c, 16, v);
+          }
+          let ch = b.getUnchecked(c.i);
+          if ch == 0x2C {
+            c = step(c, b, 1);
+            st.keys = Array.new[Bytes]();
+            st.afterComma = 1;
+            hasV = false;
+            frames.push(Frame.TableFrame(st));
+          } else {
+            if ch == 0x7D {
+              c = step(c, b, 1);
+              v = TomlValue.Table(st.ents);
+            } else {
+              return valTok(c, 17, v);
+            }
+          }
+        },
       }
       continue;
     }
     // No value pending: the context asks for its next token.
     if frames.len() > 0 {
-      let top = frames[frames.len() - 1];
-      if top.kind == 1 {
-        // An array's element slot: multi-line trivia, ']' closes.
-        c = skipMultiTrivia(c, b, n);
-        if c.i >= n {
-          return valTok(c, 8, v);
-        }
-        if b.getUnchecked(c.i) == 0x5D {
-          let mut f = frames.pop();
-          c = step(c, b, 1);
-          v = TomlValue.Arr(f.vals);
-          hasV = true;
+      // The top frame decides — and an array close pops the frame the
+      // peek already bound: the pop drops only the enum wrapper, the
+      // `vals` binding holds the array itself.
+      match frames[frames.len() - 1] {
+        Frame.ArrayFrame(vals) => {
+          // An array's element slot: multi-line trivia, ']' closes.
+          c = skipMultiTrivia(c, b, n);
+          if c.i >= n {
+            return valTok(c, 8, v);
+          }
+          if b.getUnchecked(c.i) == 0x5D {
+            frames.pop();
+            c = step(c, b, 1);
+            v = TomlValue.Arr(vals);
+            hasV = true;
+            continue;
+          }
+          let d = dispatchToken(b, c, n, frames, true, counter, states);
+          if d.err != 0 {
+            return valTok(curOf(d.i, d.line, d.col), d.err, v);
+          }
+          c = curOf(d.i, d.line, d.col);
+          hasV = d.pushed == 0;
+          if hasV {
+            v = d.val;
+          }
           continue;
-        }
-        let d = dispatchToken(b, c, n, frames, true, counter, states);
-        if d.err != 0 {
-          return valTok(curOf(d.i, d.line, d.col), d.err, v);
-        }
-        c = curOf(d.i, d.line, d.col);
-        hasV = d.pushed == 0;
-        if hasV {
-          v = d.val;
-        }
-        continue;
+        },
+        Frame.TableFrame(t) => {
+          if t.keys.len() > 0 {
+            // An inline table's value slot for the pair just read.
+            let d = dispatchToken(b, c, n, frames, false, counter, states);
+            if d.err != 0 {
+              return valTok(curOf(d.i, d.line, d.col), d.err, v);
+            }
+            c = curOf(d.i, d.line, d.col);
+            hasV = d.pushed == 0;
+            if hasV {
+              v = d.val;
+            }
+            continue;
+          }
+          // An inline table's next pair: a dotted key, then '='. The
+          // literal's close refuses a trailing comma (arrays may; inline
+          // tables may not).
+          let mut st = t;
+          frames.pop();
+          c = skipInlineTrivia(c, b, n);
+          if c.i >= n {
+            return valTok(c, 16, v);
+          }
+          if b.getUnchecked(c.i) == 0x7D {
+            if st.afterComma != 0 {
+              return valTok(c, 40, v);
+            }
+            c = step(c, b, 1);
+            v = TomlValue.Table(st.ents);
+            hasV = true;
+            continue;
+          }
+          let k = scanKeyPath(b, c, n);
+          if k.err != 0 {
+            return valTok(curOf(k.i, k.line, k.col), 18, v);
+          }
+          let ceq = skipInlineTrivia(curOf(k.i, k.line, k.col), b, n);
+          if ceq.i >= n || b.getUnchecked(ceq.i) != 0x3D {
+            return valTok(ceq, 19, v);
+          }
+          st.keys = k.keys;
+          st.afterComma = 0;
+          frames.push(Frame.TableFrame(st));
+          c = step(ceq, b, 1);
+          continue;
+        },
       }
-      if top.keys.len() > 0 {
-        // An inline table's value slot for the pair just read.
-        let d = dispatchToken(b, c, n, frames, false, counter, states);
-        if d.err != 0 {
-          return valTok(curOf(d.i, d.line, d.col), d.err, v);
-        }
-        c = curOf(d.i, d.line, d.col);
-        hasV = d.pushed == 0;
-        if hasV {
-          v = d.val;
-        }
-        continue;
-      }
-      // An inline table's next pair: a dotted key, then '='. The
-      // literal's close refuses a trailing comma (arrays may; inline
-      // tables may not).
-      let mut f = frames.pop();
-      c = skipInlineTrivia(c, b, n);
-      if c.i >= n {
-        return valTok(c, 16, v);
-      }
-      if b.getUnchecked(c.i) == 0x7D {
-        if f.afterComma != 0 {
-          return valTok(c, 40, v);
-        }
-        c = step(c, b, 1);
-        v = TomlValue.Table(f.ents);
-        hasV = true;
-        continue;
-      }
-      let k = scanKeyPath(b, c, n);
-      if k.err != 0 {
-        return valTok(curOf(k.i, k.line, k.col), 18, v);
-      }
-      let ceq = skipInlineTrivia(curOf(k.i, k.line, k.col), b, n);
-      if ceq.i >= n || b.getUnchecked(ceq.i) != 0x3D {
-        return valTok(ceq, 19, v);
-      }
-      f.keys = k.keys;
-      f.afterComma = 0;
-      frames.push(f);
-      c = step(ceq, b, 1);
-      continue;
     }
     // The expression's first value.
     let d = dispatchToken(b, c, n, frames, false, counter, states);
@@ -229,16 +250,7 @@ fn dispatchToken(
   }
   let ch = b.getUnchecked(c.i);
   if ch == 0x5B {
-    frames.push(
-      Frame {
-        kind: 1,
-        vals: Array.new(),
-        ents: Array.new(),
-        keys: Array.new(),
-        base: Array.new(),
-        afterComma: 0,
-      },
-    );
+    frames.push(Frame.ArrayFrame(Array.new()));
     return dispOk(step(c, b, 1), TomlValue.Null, 1);
   }
   if ch == 0x7B {
@@ -255,14 +267,9 @@ fn dispatchToken(
     }
     base.push(Seg { key: keyBytes, idx: 0 - 1 });
     frames.push(
-      Frame {
-        kind: 2,
-        vals: Array.new(),
-        ents: Array.new(),
-        keys: Array.new(),
-        base: base,
-        afterComma: 0,
-      },
+      Frame.TableFrame(
+        TableState { ents: Array.new(), keys: Array.new(), base: base, afterComma: 0 },
+      ),
     );
     return dispOk(step(c, b, 1), TomlValue.Null, 1);
   }
@@ -378,33 +385,33 @@ fn scanNumberOrDatetime(b: Bytes, mut c: Cur, n: i32) -> NumTok {
 // walkable, a nested literal's table (state 4) is closed — and lands in
 // the frame's local entries, intermediates creating tables, the final
 // slot refusing a duplicate. The error codes ride the caller's.
-fn writeFrameEntry(mut f: Frame, mut states: Map[string, i32], v: TomlValue) -> i32 {
-  let n = f.keys.len();
-  let mut path: Array[Seg] = pathCopy(f.base);
-  let mut ents = f.ents;
+fn writeFrameEntry(mut st: TableState, mut states: Map[string, i32], v: TomlValue) -> i32 {
+  let n = st.keys.len();
+  let mut path: Array[Seg] = pathCopy(st.base);
+  let mut ents = st.ents;
   let mut i = 0;
   while i < n - 1 {
-    let seg = Seg { key: f.keys[i], idx: 0 - 1 };
+    let seg = Seg { key: st.keys[i], idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
-    let st = states.getOr(sk, 0);
-    if st == 0 {
-      if entrySlot(ents, f.keys[i]) < 0 {
-        insertEntry(ents, f.keys[i], TomlValue.Table(Array.new()));
+    let cur = states.getOr(sk, 0);
+    if cur == 0 {
+      if entrySlot(ents, st.keys[i]) < 0 {
+        insertEntry(ents, st.keys[i], TomlValue.Table(Array.new()));
       }
       states.set(sk, 3);
     } else {
-      if st != 3 {
-        if st == 4 {
+      if cur != 3 {
+        if cur == 4 {
           return 33;
         }
         return 20;
       }
-      if entrySlot(ents, f.keys[i]) < 0 {
+      if entrySlot(ents, st.keys[i]) < 0 {
         return 20;
       }
     }
-    let slot = entrySlot(ents, f.keys[i]);
+    let slot = entrySlot(ents, st.keys[i]);
     match ents[slot].val {
       TomlValue.Table(inner) => {
         ents = inner;
@@ -413,16 +420,16 @@ fn writeFrameEntry(mut f: Frame, mut states: Map[string, i32], v: TomlValue) -> 
     }
     i += 1;
   }
-  let seg = Seg { key: f.keys[n - 1], idx: 0 - 1 };
+  let seg = Seg { key: st.keys[n - 1], idx: 0 - 1 };
   path.push(seg);
   let sk = stateKey(path);
   if states.getOr(sk, 0) != 0 {
     return 25;
   }
-  if entrySlot(ents, f.keys[n - 1]) >= 0 {
+  if entrySlot(ents, st.keys[n - 1]) >= 0 {
     return 25;
   }
-  insertEntry(ents, f.keys[n - 1], v);
+  insertEntry(ents, st.keys[n - 1], v);
   let isTable = match v {
     TomlValue.Table(_) => true,
     _ => false,
