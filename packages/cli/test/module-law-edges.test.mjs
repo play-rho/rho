@@ -22,6 +22,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,19 @@ function makeProject(dir, main, lib) {
 /** The one .wasm file a warm cache directory holds (a single compiled unit). */
 function cacheWasm(project) {
   return join(project, ".rho-cache", readdirSync(join(project, ".rho-cache")).find((f) => f.endsWith(".wasm")));
+}
+
+/**
+ * Swap the entry's wasm bytes and re-attest them in its record: the record
+ * is the bytes' authority, so a swap the record carries is a hit.
+ */
+function attestEntry(project, bytes) {
+  const cache = join(project, ".rho-cache");
+  const jsonPath = join(cache, readdirSync(cache).find((f) => f.endsWith(".json")));
+  writeFileSync(cacheWasm(project), bytes);
+  const entry = JSON.parse(readFileSync(jsonPath, "utf8"));
+  entry.wasmSha = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(jsonPath, JSON.stringify(entry));
 }
 
 describe("module law edges: the CLI host's resolution", { skip: loadSkip }, () => {
@@ -160,9 +174,12 @@ describe("module law edges: the CLI host's resolution", { skip: loadSkip }, () =
       const stored = readFileSync(entry);
       const sentinel = Buffer.from(stored);
       sentinel[64] = (sentinel[64] + 1) % 256;
-      writeFileSync(entry, sentinel);
       // The warm run serves the cache: the artifact beside the manifest
       // carries the sentinel (the mutated module cannot itself execute).
+      // The record is the bytes' authority, so the swap attests itself in
+      // the record; a swap the record does not carry is the integrity law's
+      // miss, pinned in run-cache.test.mjs.
+      attestEntry(project, sentinel);
       const warm = rhoIn(project, "run");
       assert.deepEqual(
         readFileSync(join(project, "target", "app", "app.wasm")),
@@ -170,7 +187,7 @@ describe("module law edges: the CLI host's resolution", { skip: loadSkip }, () =
         "the warm run answered from the cache recorded through the symlink",
       );
       // The entry restored, the run is the program again.
-      writeFileSync(entry, stored);
+      attestEntry(project, stored);
       const restored = rhoIn(project, "run");
       assert.equal(restored.status, 0, restored.stderr);
       assert.equal(restored.stdout, "42\n");

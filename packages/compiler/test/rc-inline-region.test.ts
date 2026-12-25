@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, compileProject, instantiateRho } from "../src/index.js";
+import { check, compile, compileProject, instantiateRho, insertRc, inlineFunctions, lowerCheckedForTest, type IrInstr } from "../src/index.js";
 
 /**
  * The RC discipline over an inlined early-return region (`blockScope` +
@@ -241,5 +241,234 @@ describe("rc: the inlined region's landing state", () => {
     `);
     assert.equal(value, 0);
     assert.equal(live, 0);
+  });
+});
+
+/**
+ * The stamp law's control-flow shapes. `dropFramesUpTo` resolves its boundary
+ * frame by the kind's top stamp (`frameTops`), never by an array index — the
+ * walk's pop and push cycles run the two counts apart — so a `break` that
+ * runs AFTER scope regions have completed inside the loop, a `break` nested
+ * in interleaved loop frames of both kinds, and a `leaveBlock` fired while a
+ * dozen region frames are live must each land on the right frame. The IR
+ * shape assertions hold the machinery in place (the inliner's budget changes
+ * could otherwise silently shrink the shape to something the stamp law never
+ * exercises); the runner holds the balance law on every exit path.
+ */
+
+/** The deepest `blockScope` nesting in a function's tree. */
+function regionDepth(instrs: IrInstr[]): number {
+  let best = 0;
+  const walk = (list: IrInstr[], depth: number): void => {
+    for (const instr of list) {
+      if (instr.k === "blockScope") {
+        best = Math.max(best, depth + 1);
+        walk(instr.body, depth + 1);
+      } else if (instr.k === "if") {
+        walk(instr.then, depth);
+        walk(instr.else, depth);
+      } else if (instr.k === "while") {
+        walk(instr.body, depth);
+        walk(instr.condInstrs ?? [], depth);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body, depth);
+        walk(instr.fallback ?? [], depth);
+      }
+    }
+  };
+  walk(instrs, 0);
+  return best;
+}
+
+/** Whether the function's tree carries the given instruction kinds. */
+function carriesKinds(instrs: IrInstr[], kinds: ReadonlySet<string>): boolean {
+  const found = new Set<string>();
+  const walk = (list: IrInstr[]): void => {
+    for (const instr of list) {
+      if (kinds.has(instr.k)) found.add(instr.k);
+      if (instr.k === "blockScope") walk(instr.body);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.body);
+        walk(instr.condInstrs ?? []);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body);
+        walk(instr.fallback ?? []);
+      }
+    }
+  };
+  walk(instrs);
+  return [...kinds].every((k) => found.has(k));
+}
+
+/** Lower, inline, and RC-insert one checked module — the same pass order the
+ * full compile runs, driven here so a test can assert the IR's shape. */
+function insertRcAfterInline(source: string): ReturnType<typeof insertRc> {
+  const checked = check(source);
+  assert.equal(checked.ok, true, `check failed: ${JSON.stringify(checked.diagnostics, null, 2)}`);
+  const lowered = lowerCheckedForTest(checked);
+  inlineFunctions(lowered);
+  return insertRc(lowered);
+}
+
+describe("rc: the stamp law's control-flow shapes", () => {
+  it("a loop whose body closes a scope region, then breaks, drops by the loop stamp", async () => {
+    // The churn before the breaking loop pushes and pops scope and loop
+    // frames, so `frameSeq` counts well past the frame stack's length by the
+    // time the `break` runs: a boundary read as an array subscript lands
+    // outside the stack (or on the wrong frame), and the drops either miss
+    // the region's slots or release the array the break must survive.
+    const source = `
+      fn probe(x: i32) -> i32 {
+        if x > 10 { return 10; }
+        x
+      }
+
+      fn main() -> i32 {
+        let mut seen = Array.new[i32]();
+        let warm = probe(1);
+        if warm != 1 { return 3; }
+        let mut w = 0;
+        while w < 2 {
+          let t = probe(w);
+          seen.push(t);
+          w += 1;
+        }
+        let mut i = 0;
+        while i < 20 {
+          let clamped = probe(i);
+          if clamped == 10 {
+            seen.push(clamped);
+            break;
+          }
+          i += 1;
+        }
+        if seen.len() != 3 { return 1; }
+        if seen[0] != 0 || seen[1] != 1 || seen[2] != 10 { return 2; }
+        0
+      }
+    `;
+    const ir = insertRcAfterInline(source);
+    const main = ir.funcs.find((fn) => fn.name === "main");
+    assert.ok(main !== undefined);
+    assert.ok(
+      carriesKinds(main.body, new Set(["blockScope", "leaveBlock", "brk"])),
+      "the shape splices an early-return region into the loop whose body then breaks",
+    );
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0);
+    assert.equal(live, 0, "the break's drop walk released the region's slots and nothing else");
+  });
+
+  it("a break inside if-in-while with loop and scope frames interleaved resolves both kinds' stamps", async () => {
+    // The inner `break` runs with the inner region already completed (its
+    // scope frame popped) and the inner loop frame the live boundary; the
+    // outer `break` runs with the inner loop frame popped too. Two kinds'
+    // stamps interleave through the same walk, and the array the breaks must
+    // survive is homed in the function frame above both loops.
+    const source = `
+      fn probe(x: i32) -> i32 {
+        if x > 3 { return 3; }
+        x
+      }
+
+      fn main() -> i32 {
+        let mut hits = Array.new[i32]();
+        let mut i = 0;
+        while i < 4 {
+          let outer = probe(i);
+          let mut j = 0;
+          while j < 4 {
+            let inner = probe(j + i);
+            if inner == 3 {
+              hits.push(inner);
+              break;
+            }
+            j += 1;
+          }
+          if outer == 3 {
+            hits.push(outer);
+            break;
+          }
+          i += 1;
+        }
+        // Four pushes from the inner loops (one per i) plus the fifth at
+        // i=3, where the inner loop fires first and the outer break pushes
+        // behind it — both exit kinds inside one iteration.
+        if hits.len() != 5 { return 1; }
+        if hits[0] != 3 || hits[4] != 3 { return 2; }
+        0
+      }
+    `;
+    const ir = insertRcAfterInline(source);
+    const main = ir.funcs.find((fn) => fn.name === "main");
+    assert.ok(main !== undefined);
+    assert.ok(
+      carriesKinds(main.body, new Set(["blockScope", "leaveBlock", "brk"])),
+      "both breaks ride spliced regions: one per loop",
+    );
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
+
+  it("a leaveBlock fires while a dozen regions are live, and every stamp resolves", async () => {
+    // A chain of small early-returning callees spliced into a caller with
+    // enough of its own code that the inliner's growth budget nests the
+    // whole chain (the default budgets stop a bare caller at depth four).
+    // The deep call walks in, and the innermost early return fires its
+    // `leaveBlock` while eleven outer region frames are live; the cascade
+    // unwinds one stamp at a time. Every region's slots drop on the deep
+    // exit, and nothing the continuation reads is released early.
+    const depth = 12;
+    let chain = "";
+    for (let n = depth; n >= 2; n--) {
+      chain += `
+        fn f${n}(x: i32) -> i32 {
+          if x > ${n} { return ${100 + n}; }
+          x
+        }
+      `;
+    }
+    for (let n = 2; n < depth; n++) {
+      chain = chain.replace(
+        `  fn f${n}(x: i32) -> i32 {
+          if x > ${n} { return ${100 + n}; }
+          x
+        }`,
+        `  fn f${n}(x: i32) -> i32 {
+          let y = f${n + 1}(x);
+          if y != x { return y; }
+          y
+        }`,
+      );
+    }
+    let pad = "";
+    for (let i = 0; i < 80; i++) pad += `    let p${i} = ${i} + 1;\n`;
+    const source = `
+      ${chain}
+      fn f1(x: i32) -> i32 {
+        let y = f2(x);
+        if y != x { return y; }
+        y
+      }
+
+      fn main() -> i32 {
+${pad}
+        let a = f1(1);
+        let b = f1(200);
+        if a == 1 && b == ${100 + depth} && p0 == 1 && p79 == 80 { 0 } else { 1 }
+      }
+    `;
+    // The IR shape assertion: the chain nested past ten regions inside main.
+    const ir = insertRcAfterInline(source);
+    const main = ir.funcs.find((fn) => fn.name === "main");
+    assert.ok(main !== undefined);
+    assert.ok(regionDepth(main.body) >= 10, `the chain must nest past ten regions, found ${regionDepth(main.body)}`);
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0, "the deep call walked in, the innermost early return cascaded out, both answers read");
+    assert.equal(live, 0, "every nested region's slots released on the deep exits");
   });
 });

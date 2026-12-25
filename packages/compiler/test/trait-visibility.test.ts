@@ -230,4 +230,72 @@ describe("trait visibility: the refused spellings", () => {
     assert.equal(hit.code, "E0100");
     assert.deepEqual(hit.data, { fix: "remove-pub-modifier", scope: "trait-body" });
   });
+
+  it("a doc comment between the modifier and fn leaves the span on 'pub' and parses on", () => {
+    // The comment rides between the consumed modifier and the member it
+    // documents: the refusal still spans exactly the `pub` token, the member
+    // parses (comments are trivia), and nothing cascades behind it.
+    const source = "trait Greet {\n  pub /// the trait's voice\n  fn hi(self) -> i32;\n}\nfn main() -> i32 { 0 }\n";
+    const result = check(source);
+    assert.equal(result.ok, false, "expected the refusal");
+    assert.equal(result.diagnostics.length, 1, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics[0]!;
+    assert.equal(hit.message.startsWith("a trait method takes no 'pub'"), true, hit.message);
+    assert.equal(hit.code, "E0100");
+    assert.deepEqual(hit.data, { fix: "remove-pub-modifier", scope: "trait-body" });
+    const at = source.indexOf("pub");
+    assert.deepEqual([hit.start, hit.end], [at, at + 3], "the span covers 'pub', not the comment or the member");
+  });
+
+  it("two pub methods in one trait answer one diagnostic each, and the body parses on", () => {
+    const source = `
+      trait Greet {
+        pub fn hi(self) -> i32;
+        pub fn bye(self) -> i32;
+        fn last(self) -> i32;
+      }
+      struct Cat {
+        w: i32,
+      }
+      impl Greet for Cat {
+        fn hi(self) -> i32 { self.w }
+        fn bye(self) -> i32 { 0 }
+        fn last(self) -> i32 { 0 }
+      }
+      fn main() -> i32 { 0 }
+    `;
+    const result = check(source);
+    assert.equal(result.ok, false);
+    assert.equal(result.diagnostics.length, 2, JSON.stringify(result.diagnostics));
+    const hits = result.diagnostics.filter((d) => d.message.startsWith("a trait method takes no 'pub'"));
+    assert.equal(hits.length, 2, JSON.stringify(result.diagnostics));
+    for (const hit of hits) {
+      assert.equal(hit.code, "E0100");
+      assert.deepEqual(hit.data, { fix: "remove-pub-modifier", scope: "trait-body" });
+      assert.equal(source.slice(hit.start, hit.end), "pub", "each span covers its own modifier");
+    }
+    // The spans name the two distinct modifiers, in order.
+    const first = source.indexOf("pub fn hi");
+    const second = source.indexOf("pub fn bye");
+    assert.deepEqual(hits.map((h) => h.start), [first, second]);
+  });
+
+  it("pub on a trait-impl method for a generic trait refuses with the impl-side message", () => {
+    expectTraitImplPubRefusal(
+      `
+      trait Render {
+        fn render(self) -> string;
+      }
+      struct Pair[A, B] {
+        a: A,
+        b: B,
+      }
+      impl Render for Pair[A, B] {
+        pub fn render(self) -> string { "p" }
+      }
+      fn main() -> i32 { 0 }
+    `,
+      "generic trait impl method",
+    );
+  });
 });

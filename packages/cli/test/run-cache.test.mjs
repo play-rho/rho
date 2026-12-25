@@ -27,7 +27,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,6 +89,21 @@ function cacheEntries(dir) {
 }
 
 /**
+ * Swap an entry's wasm bytes and re-attest them in its record: the record is
+ * the bytes' authority, so a swap the record carries is a hit the run
+ * serves, and one it does not carry is the integrity law's miss.
+ */
+function attestEntry(project, bytes) {
+  const cache = join(project, ".rho-cache");
+  const jsonPath = join(cache, readdirSync(cache).find((f) => f.endsWith(".json")));
+  const wasmPath = join(cache, readdirSync(cache).find((f) => f.endsWith(".wasm")));
+  writeFileSync(wasmPath, bytes);
+  const entry = JSON.parse(readFileSync(jsonPath, "utf8"));
+  entry.wasmSha = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(jsonPath, JSON.stringify(entry));
+}
+
+/**
  * The cache directory's regular files ending with `suffix` (directories
  * named like files — the unlink-error pin plants one — do not count).
  */
@@ -142,14 +158,16 @@ describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
       const stored = readFileSync(entry);
       const sentinel = Buffer.from(stored);
       sentinel[64] = (sentinel[64] + 1) % 256;
-      writeFileSync(entry, sentinel);
       // The warm run answers from the cache: the artifact it writes beside
       // the manifest carries the sentinel, though the mutated module cannot
-      // itself execute.
+      // itself execute. The record is the bytes' authority, so the swap
+      // attests itself in the record — a swap the record does NOT attest is
+      // a corrupt entry, the integrity law's own pin above.
+      attestEntry(project, sentinel);
       const warm = rhoIn(project, "run");
       assert.deepEqual(readFileSync(join(project, "target", "app", "app.wasm")), sentinel);
       // The entry restored, the run is the program again.
-      writeFileSync(entry, stored);
+      attestEntry(project, stored);
       const restored = rhoIn(project, "run");
       assert.equal(restored.status, 0, restored.stderr);
       assert.equal(restored.stdout, "42\n");
@@ -499,11 +517,12 @@ describe("rho run rides the cache in file mode", { skip: loadSkip }, () => {
       assert.equal(cold.stdout, "one\n");
       const other = rhoIn(two, "run", "solo.rho");
       assert.equal(other.status, 0, other.stderr);
-      const swaped = cacheWasm(one);
-      writeFileSync(swaped, readFileSync(cacheWasm(two)));
+      // The other program's bytes, attested in one's record: the record is
+      // the bytes' authority, and the hit executes what it serves.
+      attestEntry(one, readFileSync(cacheWasm(two)));
       const warm = rhoIn(one, "run", "solo.rho");
       assert.equal(warm.status, 0, warm.stderr);
-      assert.equal(warm.stdout, "two\n", "the hit executed the swapped-in cache bytes");
+      assert.equal(warm.stdout, "two\n", "the hit executed the swapped-in cache bytes its record attests");
     });
   });
 
@@ -1050,5 +1069,249 @@ describe("the compiler build identity rides the key", { skip: loadSkip }, () => 
         utimesSync(touched, new Date(before.atimeMs), new Date(before.mtimeMs));
       }
     });
+  });
+});
+
+describe("the entry bytes' integrity law", { skip: loadSkip }, () => {
+  it("a truncated wasm entry is a miss: the run recompiles, answers the program, and heals the record's bytes", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run", "--verbose");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.match(cold.stderr, /verbose: compiled the project in \d+ ms/);
+      // The entry's bytes cut in half — the shape a full disk, an
+      // interrupted copy or a crash-recovered filesystem leaves. The served
+      // bytes would fail the run's instantiation with an engine stack trace;
+      // the law makes the entry a miss instead.
+      const entry = cacheWasm(project);
+      const stored = readFileSync(entry);
+      writeFileSync(entry, stored.subarray(0, stored.length >> 1));
+      const truncated = rhoIn(project, "run", "--verbose");
+      assert.equal(truncated.status, 0, truncated.stderr);
+      assert.equal(truncated.stdout, "42\n", "the truncated entry missed and the compile answered");
+      assert.match(truncated.stderr, /verbose: compiled the project in \d+ ms/, "the truncation is a miss, named as such");
+      assert.ok(!/served the project/.test(truncated.stderr), "the truncated entry was never served");
+      // The miss's write healed the pair: the record's bytes hash matches
+      // the file, and a warm run serves it again.
+      assert.deepEqual(readFileSync(entry), stored, "the write rewrote the full bytes");
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("a same-size corrupt wasm entry is a miss: the record hashes the bytes, not their length", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      const entry = cacheWasm(project);
+      const stored = readFileSync(entry);
+      const flipped = Buffer.from(stored);
+      flipped[64] = (flipped[64] + 1) % 256;
+      writeFileSync(entry, flipped);
+      const corrupt = rhoIn(project, "run", "--verbose");
+      assert.equal(corrupt.status, 0, corrupt.stderr);
+      assert.equal(corrupt.stdout, "42\n", "the flipped-byte entry missed and the compile answered");
+      assert.match(corrupt.stderr, /verbose: compiled the project in \d+ ms/, "the corruption is a miss at equal size");
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+
+  it("a truncated or shapeless record is a miss: the parse fails, the run recompiles, and the record is rewritten whole", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run");
+      assert.equal(cold.status, 0, cold.stderr);
+      const cache = join(project, ".rho-cache");
+      const recordPath = join(cache, readdirSync(cache).find((f) => f.endsWith(".json")));
+      // Half a record is not JSON: the parse refusal is the miss.
+      const stored = readFileSync(recordPath);
+      writeFileSync(recordPath, stored.subarray(0, 24));
+      const truncated = rhoIn(project, "run", "--verbose");
+      assert.equal(truncated.status, 0, truncated.stderr);
+      assert.equal(truncated.stdout, "42\n");
+      assert.match(truncated.stderr, /verbose: compiled the project in \d+ ms/);
+      // A record that parses but spells another key is a miss the same way —
+      // the key check refuses before any unit is read.
+      const entry = JSON.parse(stored.toString("utf8"));
+      entry.key = "0".repeat(64);
+      writeFileSync(recordPath, JSON.stringify(entry));
+      const renamed = rhoIn(project, "run", "--verbose");
+      assert.equal(renamed.status, 0, renamed.stderr);
+      assert.equal(renamed.stdout, "42\n");
+      assert.match(renamed.stderr, /verbose: compiled the project in \d+ ms/);
+      // Both misses wrote whole records back: the on-disk record parses and
+      // names the entry the wasm file answers.
+      const healed = JSON.parse(readFileSync(recordPath, "utf8"));
+      assert.equal(typeof healed.wasmSha, "string", "the healed record carries the bytes' hash");
+      assert.equal(healed.key, readdirSync(cache).find((f) => f.endsWith(".wasm"))?.replace(/\.wasm$/, ""));
+      const warm = rhoIn(project, "run", "--verbose");
+      assert.equal(warm.status, 0, warm.stderr);
+      assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+});
+
+describe("concurrent writers of one project", { skip: loadSkip }, () => {
+  it("two simultaneous cold runs both answer, one coherent entry lands, and a third run serves it", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      // Two cold builds racing on the same key: each write lands through a
+      // temp file renamed into place, so neither run can read a torn entry
+      // and the directory ends with one coherent pair.
+      const { spawn } = await import("node:child_process");
+      const runs = ["first", "second"].map(() => {
+        const child = spawn(process.execPath, [CLI, "run"], { cwd: project });
+        let out = "";
+        child.stdout.on("data", (chunk) => {
+          out += chunk;
+        });
+        // Read through the closure: the captured string at map-return time
+        // is always the empty prefix, so the assertion must ask the live
+        // binding, not the snapshot.
+        return { child, output: () => out };
+      });
+      const statuses = await Promise.all(
+        runs.map(
+          ({ child }) =>
+            new Promise((resolve) => {
+              // `close`, not `exit`: the exit event can beat the stdio
+              // streams' last buffered chunks, and the assertion below
+              // reads the stdout this handler collects.
+              child.on("close", (code) => resolve(code));
+            }),
+        ),
+      );
+      for (const [index, status] of statuses.entries()) {
+        assert.equal(status, 0, `run ${index} exited ${status}`);
+        assert.equal(runs[index].output(), "42\n", `run ${index} answered the program`);
+      }
+      assert.equal(cacheWasmCount(project), 1, "one entry pair stands after the race");
+      const entries = cacheEntries(project);
+      assert.equal(entries.length, 1, "one record stands after the race");
+      // The surviving pair is coherent: a third run serves it.
+      const third = rhoIn(project, "run", "--verbose");
+      assert.equal(third.status, 0, third.stderr);
+      assert.equal(third.stdout, "42\n");
+      assert.match(third.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+});
+
+describe("the compiler build identity's fail-closed law", { skip: loadSkip }, () => {
+  it("an unattestable compiler build serves no entry and records nothing: the lookup misses, the write skips", async () => {
+    // One inert file in the compiler's emitted tree, made unreadable: the
+    // identity's walk reads every .js file under dist/src, so the read
+    // failure leaves the build unattested — the fail-closed law disables
+    // both cache directions (an entry keyed under a guessed identity would
+    // be the false-green the identity exists to close). Nothing imports the
+    // probe, so the compile itself still runs. The sandwich runs all three
+    // phases in one scratch: the attested prime, the unattestable window
+    // (a poisoned entry the lookup must refuse and the write must leave
+    // alone), and the attested tail that serves the entry again.
+    const probe = join(COMPILER_DIST_SRC, "zz-unreadable-probe.js");
+    try {
+      await inScratch(async (dir) => {
+        const project = makeProject(dir, MAIN, LIB);
+        // The attested prime records its entry.
+        const prime = rhoIn(project, "run");
+        assert.equal(prime.status, 0, prime.stderr);
+        assert.ok(existsSync(join(project, ".rho-cache")), "the attested build recorded its entry");
+        const entry = cacheWasm(project);
+        const stored = readFileSync(entry);
+        // The unattestable window: poison the recorded bytes first — a
+        // served entry would execute broken bytes, so the correct outcome
+        // is the run's own output, never the poison.
+        const sentinel = Buffer.from(stored);
+        sentinel[64] = (sentinel[64] + 1) % 256;
+        writeFileSync(entry, sentinel);
+        writeFileSync(probe, "// the identity walk will fail to read this\n");
+        chmodSync(probe, 0o000);
+        const blocked = rhoIn(project, "run", "--verbose");
+        assert.equal(blocked.status, 0, blocked.stderr);
+        assert.equal(blocked.stdout, "42\n", "the unattestable lookup did not serve the poisoned bytes");
+        assert.match(blocked.stderr, /verbose: compiled the project in \d+ ms/, "the unattestable lookup misses");
+        assert.deepEqual(readFileSync(entry), sentinel, "the write skipped: the poisoned bytes stand untouched");
+        assert.equal(cacheWasmCount(project), 1, "no second entry appeared");
+        const blockedAgain = rhoIn(project, "run");
+        assert.equal(blockedAgain.status, 0, blockedAgain.stderr);
+        assert.deepEqual(readFileSync(entry), sentinel, "still no write after the second blocked run");
+        // The probe leaves, the build attests again, the bytes are theirs
+        // to restore, and the entry answers — the refusal was the
+        // identity's, not the entry's.
+        chmodSync(probe, 0o644);
+        rmSync(probe, { force: true });
+        writeFileSync(entry, stored);
+        const restored = rhoIn(project, "run", "--verbose");
+        assert.equal(restored.status, 0, restored.stderr);
+        assert.equal(restored.stdout, "42\n");
+        assert.match(restored.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+        assert.equal(cacheWasmCount(project), 1, "the restored window wrote nothing");
+      });
+    } finally {
+      // Whatever the assertions answered, the tree returns to a readable
+      // state before the probe file leaves.
+      try {
+        chmodSync(probe, 0o644);
+      } catch {
+        // Already gone or never landed.
+      }
+      rmSync(probe, { force: true });
+    }
+    assert.ok(!existsSync(probe), "the probe left the compiler tree");
+  });
+
+  it("a symlinked file in the dist tree neither breaks the attestation nor moves the identity", async () => {
+    // The identity's walk reads dirent TYPES: real files ending .js, real
+    // directories only. A symlinked entry is skipped — the walk does not
+    // follow it into the hash, so a symlink (whatever it points at) neither
+    // crashes the attestation nor orphans the warm entries. The residual is
+    // named at the site: the tsc-emitted tree carries no symlinks, so the
+    // bytes the compile loads stay attested in practice.
+    const probe = join(COMPILER_DIST_SRC, "zz-symlink-probe.js");
+    symlinkSync(join(COMPILER_DIST_SRC, "..", "package.json"), probe);
+    try {
+      await inScratch(async (dir) => {
+        const project = makeProject(dir, MAIN, LIB);
+        const cold = rhoIn(project, "run", "--verbose");
+        assert.equal(cold.status, 0, cold.stderr);
+        assert.match(cold.stderr, /verbose: compiled the project in \d+ ms/);
+        const warm = rhoIn(project, "run", "--verbose");
+        assert.equal(warm.status, 0, warm.stderr);
+        assert.equal(warm.stdout, "42\n");
+        assert.match(
+          warm.stderr,
+          /verbose: served the project's compile from the cache in \d+ ms/,
+          "the symlinked entry moved nothing: the unchanged tree serves its own record",
+        );
+        assert.equal(cacheWasmCount(project), 1, "no second entry appeared");
+      });
+    } finally {
+      rmSync(probe, { force: true });
+    }
+    assert.ok(!existsSync(probe), "the probe left the compiler tree");
+  });
+
+  it("the process holds its first identity: a dist tree that changes mid-process keys the writes it already read", async () => {
+    // One process computes the identity on its first cache open and holds
+    // it: the key it looked up under and the key it writes under are the
+    // same answer, whatever lands in the dist tree between them. The next
+    // process — the one that sees the change — is the lookup that misses.
+    const cache = await import("../dist/cache.js");
+    const first = cache.compilerBuildIdentity();
+    assert.match(first, /^[0-9a-f]{64}$/, "the real build attests to a sha256");
+    const probe = join(COMPILER_DIST_SRC, "zz-held-probe.js");
+    try {
+      writeFileSync(probe, "// the identity this process already held must not see me\n");
+      const second = cache.compilerBuildIdentity();
+      assert.equal(second, first, "the held identity answered the second open");
+    } finally {
+      rmSync(probe, { force: true });
+    }
+    const third = cache.compilerBuildIdentity();
+    assert.equal(third, first, "the hold outlives the probe's removal too");
   });
 });

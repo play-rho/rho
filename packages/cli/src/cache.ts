@@ -37,14 +37,17 @@
  * compile itself — and nothing more.
  *
  * Nothing here is authoritative: the directory is disposable build
- * state (gitignore it), a truncated or corrupt entry is a miss, and a
- * write lands through a temp file renamed into place so two concurrent
- * builds of one project cannot tear an entry. The directory is bounded:
- * every write prunes it (once per process per directory) back under the
- * entry and byte budgets the prune law states at its site — the key
- * hashes the root source's content, so every edit mints a new key and
- * orphans the old pair, and without the prune a watch session accrues
- * dead entries without end.
+ * state (gitignore it), a truncated or corrupt entry is a miss — the
+ * record's own parse and key check refuse a corrupt record, and the
+ * record's hash over the wasm bytes (`wasmSha`) refuses truncated or
+ * edited bytes, which would otherwise be served blind and fail the run's
+ * instantiation under an engine stack trace — and a write lands through a
+ * temp file renamed into place so two concurrent builds of one project
+ * cannot tear an entry. The directory is bounded: every write prunes it
+ * (once per process per directory) back under the entry and byte budgets
+ * the prune law states at its site — the key hashes the root source's
+ * content, so every edit mints a new key and orphans the old pair, and
+ * without the prune a watch session accrues dead entries without end.
  */
 
 import { createHash } from "node:crypto";
@@ -81,6 +84,11 @@ export const rhoCacheStats = { compiles: 0, hits: 0, misses: 0 };
 /** SHA-256 over UTF-8 text, hex. */
 function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/** SHA-256 over raw bytes, hex. */
+function sha256Bytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /**
@@ -152,6 +160,16 @@ interface CacheEntry {
   key: string;
   toolchain: string;
   units: CacheUnit[];
+  /**
+   * The wasm file's content hash at write time. The record's units carry
+   * their own shas, and the bytes are the entry's whole answer — a copy cut
+   * short by a full disk, an interrupted rsync or a crash-recovered
+   * filesystem would otherwise be served blind and fail the run's
+   * instantiation with an engine stack trace instead of missing (the
+   * truncation the header law names). A record without it is a record this
+   * law does not trust: a miss.
+   */
+  wasmSha?: string;
   /**
    * True when the entry carries a source map: the build asked for one
    * (`build.sourcemap` rides the key), and the map's JSON sits beside the
@@ -391,6 +409,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     {
       key,
       toolchain: VERSION,
+      wasmSha: sha256Bytes(project.wasm),
       units: project.modules.map((module) =>
         // The compiler's own runtime modules (core.builtins and the
         // core/raw intrinsic module) answer synthetic display paths — no
@@ -578,12 +597,15 @@ export function compilerBuildIdentity(): string | undefined {
  * (the `std` boolean left with the builtin-std injection it keyed). v8
  * rides the compiler build identity joining the key: every pre-identity
  * entry invalidates once, and with it every cache a compiler rebuild could
- * have answered green.
+ * have answered green. v9 rides the record's wasm integrity field
+ * (`wasmSha`) joining the served bytes' law: a pre-cure entry's record
+ * spells no bytes hash, so every entry the previous key generation wrote
+ * invalidates once.
  */
 function cacheKey(options: Omit<RhoCachedCompileOptions, "compile">): string {
   return sha256(
     stableStringify({
-      v: 8,
+      v: 9,
       compiler: compilerBuildIdentity(),
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
@@ -773,6 +795,10 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
   const wasmFile = path.join(dir, `${key}.wasm`);
   const wasmBytes = readOrNull(wasmFile);
   if (wasmBytes === null || wasmBytes.length === 0) return null;
+  // The bytes' own integrity: the record names what the write hashed, and a
+  // hit serves only the same bytes. A truncated or edited module misses —
+  // the entry is a miss, never a failed instantiation downstream.
+  if (typeof entry.wasmSha !== "string" || sha256Bytes(wasmBytes) !== entry.wasmSha) return null;
   let sourceMap: string | undefined;
   if (entry.map === true) {
     const mapBytes = readOrNull(path.join(dir, `${key}.map`));

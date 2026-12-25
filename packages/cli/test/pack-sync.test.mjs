@@ -416,6 +416,87 @@ describe("rho sync — the generated install projection", () => {
       const staged = readFileSync(join(project, "target", "pack", "package.json"));
       assert.equal(Buffer.compare(materialized, staged), 0, "the two artifacts are one projection");
     }));
+
+  it("the drift matrix reads every projection-owned field: each one moved alone is drift", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      writeProject(project);
+      assert.equal(rhoIn(project, "sync").status, 0);
+      // One owned field per move, the copy's own bytes edited by hand each
+      // time — the check must catch the field wherever the projection owns
+      // it, and the authored extras beside it never mask the move.
+      const moves = [
+        [(doc) => { doc.name = "renamed"; }, "identity's name"],
+        [(doc) => { doc.version = "0.3.0"; }, "identity's version"],
+        [(doc) => { doc.description = "hand-edited"; }, "identity's description"],
+        [(doc) => { doc.license = "Apache-2.0"; }, "identity's license"],
+        [(doc) => { doc.files = doc.files.filter((f) => f !== "vendor/geom"); }, "the ship-set's vendored target"],
+        [(doc) => { doc.dependencies.words = "^5.0.0"; }, "the author's range"],
+        [(doc) => { doc.dependencies.geom = "file:elsewhere"; }, "the path dependency's published spelling"],
+      ];
+      for (const [move, label] of moves) {
+        const doc = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+        move(doc);
+        writeFileSync(join(project, "package.json"), JSON.stringify(doc, null, 2) + "\n");
+        const check = rhoIn(project, "sync", "--check");
+        assert.equal(check.status, 1, `${label} must be drift when it moves alone`);
+        assert.match(check.stderr, /has drifted from rho\.toml's publication projection/);
+        // --force restores the projection from rho.toml before the next move.
+        assert.equal(rhoIn(project, "sync", "--force").status, 0, `the rewrite healed ${label}`);
+      }
+      assert.equal(rhoIn(project, "sync", "--check").status, 0, "the restored copy is in sync");
+    }));
+
+  it("a workspace range the substitution cannot satisfy is drift: the substituted answer must equal the author's range", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      // The package publishes at 0.2.0; the author's range is ^4.0.0 — no
+      // bare-operator workspace link substitutes to it.
+      writeProject(project);
+      assert.equal(rhoIn(project, "sync").status, 0);
+      const materialized = (range) => {
+        const doc = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+        doc.dependencies.words = range;
+        writeFileSync(join(project, "package.json"), JSON.stringify(doc, null, 2) + "\n");
+        return rhoIn(project, "sync", "--check");
+      };
+      const drift = materialized("workspace:^");
+      assert.equal(drift.status, 1, "workspace:^ publishes ^0.2.0, not the authored ^4.0.0");
+      assert.match(drift.stderr, /has drifted/);
+      assert.equal(materialized("workspace:*").status, 1, "workspace:* publishes 0.2.0, not ^4.0.0");
+      assert.equal(materialized("workspace:^4.0.0").status, 0, "the spelled link keeps the author's text and is in sync");
+    }));
+
+  it("a rho.toml with no identity materializes the derived one; no [package] table refuses", () =>
+    inScratch((dir) => {
+      // The identity defaults are the manifest's law: the directory's name
+      // and 0.1.0 — the projection spells them, the copy carries them, the
+      // check holds the pair equal like any authored identity.
+      const derived = join(dir, "derived");
+      mkdirSync(join(derived, "src"), { recursive: true });
+      put(derived, "rho.toml", ["[package]", "", "[dependencies]", 'words = { package = "words", version = "^4.0.0" }', "", ""].join("\n"));
+      put(derived, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const firstCheck = rhoIn(derived, "sync", "--check");
+      assert.equal(firstCheck.status, 1);
+      assert.match(firstCheck.stderr, /no package\.json beside/);
+      assert.equal(rhoIn(derived, "sync").status, 0);
+      const doc = JSON.parse(readFileSync(join(derived, "package.json"), "utf8"));
+      assert.equal(doc.name, "derived", "the directory's name is the derived identity");
+      assert.equal(doc.version, "0.1.0");
+      assert.equal(doc.description, "rho package derived");
+      assert.equal(doc.license, "UNLICENSED", "no invented legal grant");
+      assert.equal(rhoIn(derived, "sync", "--check").status, 0);
+      // And a manifest with dependencies but no [package] table at all
+      // refuses where the manifest loads, before any projection exists.
+      const bare = join(dir, "bare");
+      mkdirSync(join(bare, "src"), { recursive: true });
+      put(bare, "rho.toml", ['[dependencies]', 'words = { package = "words", version = "^4.0.0" }', "", ""].join("\n"));
+      put(bare, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const refused = rhoIn(bare, "sync", "--check");
+      assert.equal(refused.status, 1);
+      assert.equal(refused.stderr, "error: rho.toml: missing '[package]' table\n");
+      assert.equal(existsSync(join(bare, "package.json")), false, "nothing materialized for a refused manifest");
+    }));
 });
 
 /**
