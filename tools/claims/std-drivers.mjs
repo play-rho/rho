@@ -249,9 +249,12 @@ const REGEX_OUT = [
   "repFirstNone=abc",
   "repRun=true repLit=axby",
   // The empty-match replace law: findAll's one-character advance bounds
-  // every replace spelling — an always-empty pattern splices once per
-  // position, a greedy star keeps its middle match between the framing
-  // empties, and the empty text answers its one splice.
+  // every replace spelling, so an always-empty pattern splices once per
+  // position with the text's own characters riding between, a greedy star
+  // keeps its middle match between the framing empties, replaceFirst
+  // answers one splice before the untouched tail, the empty text answers
+  // its one splice, and a 1000-character haystack under the always-empty
+  // pattern returns identical — termination, never a loop.
   "repEmptyAll=-a-b-",
   "repEmptyKeep=-a--",
   "repEmptyFirst=-ab",
