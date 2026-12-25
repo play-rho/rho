@@ -66,6 +66,21 @@ const SKIP_FILES = new Set([
   // The style guide's citation rule names the banned shapes' examples
   // ("item 137", "### 146") because it is the law defining them.
   join(REPO, "spec", "style.md"),
+  // The internal decision records — records whose subject is the working
+  // list itself, so they cite its vocabulary as evidence: the
+  // release-readiness ledger (the owner's checklist, the todo.md
+  // register's release-side twin: `git show lane-<name>:…` pointers,
+  // pending-lane statuses), the item-139 acceptance ledger (the merger's
+  // per-clause audit record) and the two design notes whose decisions are
+  // made against named working-list items (the did-you-mean survey's
+  // entry, the typed-vectors and kernels decisions). The working list is
+  // outside the scan by construction for the same reason; these records
+  // join it here until item 146's register work revoices the rows they
+  // keep.
+  join(REPO, "docs", "RELEASE-READINESS.md"),
+  join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
+  join(REPO, "lab", "notes", "suggest-quadratic.md"),
+  join(REPO, "lab", "notes", "typed-vectors.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a

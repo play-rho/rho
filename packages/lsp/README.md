@@ -15,14 +15,15 @@ This installs the `rho-lsp` executable. Point the
 at it (setting `rho.lsp.path`), or drive it yourself over JSON-RPC on stdio.
 
 Before the packages are on a registry, a checkout consumes them as tarballs:
-name this tarball and its two dependencies (the cli and the compiler it
-depends on) in one global install — npm resolves the `^0.1.0` ranges against
-the sibling tarballs named in the same command:
+name this tarball and its three dependencies (the cli, the compiler and the
+shared resolver it depends on) in one global install — npm resolves the
+`^0.1.0` ranges against the sibling tarballs named in the same command:
 
 ```sh
 npm install -g /tmp/rho-packs/play-rho-lsp-<version>.tgz \
                /tmp/rho-packs/play-rho-cli-<version>.tgz \
-               /tmp/rho-packs/play-rho-compiler-<version>.tgz
+               /tmp/rho-packs/play-rho-compiler-<version>.tgz \
+               /tmp/rho-packs/play-rho-resolver-<version>.tgz
 ```
 
 The packs and the whole six-tarball recipe live in the root README's
@@ -91,9 +92,9 @@ the seam the playground's debugger panel shares.
 ## Library use
 
 The server entry (`@play-rho/lsp`) speaks JSON-RPC over stdio; its runtime
-dependencies are `@play-rho/compiler` and `@play-rho/cli` (the std
-dependency the CLI's `@play-rho/cli/std` module resolves for a project —
-the same resolution order `rho` applies). The pure analysis behind
+dependencies are `@play-rho/compiler`, `@play-rho/cli` and
+`@play-rho/resolver` (the shared manifest grammar the server's project walk
+reads — the same resolution order `rho` applies). The pure analysis behind
 hover, completion, document symbols, references, rename and diagnostics is
 imported from `@play-rho/lsp/analysis`: it is free of Node APIs and takes the
 compiler as a parameter, so an embedder (the playground, an editor extension)

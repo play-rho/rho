@@ -39,9 +39,9 @@
  * Run with `node --expose-gc`.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, isAbsolute, resolve as pathResolve, sep } from "node:path";
+import { join, dirname, resolve, isAbsolute, resolve as pathResolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import ts from "typescript";
@@ -77,12 +77,10 @@ process.on("exit", () => {
 const { FunctionReuseCache: CacheOld } = await import(OLD_INCREMENTAL);
 const { FunctionReuseCache: CacheNew } = await import(join(COMPILER_DIST, "incremental.js"));
 const { compileProject } = await import(join(COMPILER_DIST, "index.js"));
-const { resolvedStdDependency, withBuiltinStd, withBuiltinPackages, dependencyUnitsFor } = await import(
-  join(ROOT_DIR, "packages/cli/dist/std.js")
-);
+const { loadManifest, loadDependencyScopes } = await import(join(ROOT_DIR, "packages/cli/dist/manifest.js"));
 // The CLI's full disk resolver: the one that enumerates a directory module's
 // siblings (the plugins and the CLI's own commands compile with it).
-const { rhoDiskResolver } = await import(join(ROOT_DIR, "packages/cli/dist/embed.js"));
+const { dependencyUnitsFor, rhoDiskResolver } = await import(join(ROOT_DIR, "packages/cli/dist/embed.js"));
 const diskResolve = rhoDiskResolver();
 
 // ---------------------------------------------------------------------------
@@ -141,16 +139,32 @@ function mainSource(tag, dropFrom) {
 write("main.rho", mainSource("v1", 32));
 for (let i = 0; i < 4; i++) write(`unit${i}.rho`, unitSource(i, "v1"));
 
+// The declared std: a vendored path dependency carrying the checkout's own
+// @play-rho/std sources (rho.toml + src), the shape a project that vendors
+// its dependency tree spells — the manifest walk routes `std/...` imports
+// under the vendored package's source root.
+mkdirSync(join(projectDir, "vendor", "std"), { recursive: true });
+copyFileSync(join(ROOT_DIR, "packages/std/rho.toml"), join(projectDir, "vendor/std/rho.toml"));
+cpSync(join(ROOT_DIR, "packages/std/src"), join(projectDir, "vendor/std/src"), { recursive: true });
+write("rho.toml", [
+  "[package]",
+  'name = "memreuse"',
+  'version = "0.1.0"',
+  "",
+  "[dependencies]",
+  'std = "vendor/std"',
+  "",
+].join("\n"));
+
 // The watch session: build 1 cold; the edit deletes the last unit's four
 // heaviest functions and edits a body; build 2; a further entry edit;
 // build 3. The deleted functions' recorded entries are what pruning drops.
 function runSession(cache) {
   // The watch loop's compile wiring, verbatim in law: the disk resolver, the
-  // builtin std riding the root scope, the dependency units, the cache.
-  const dir = projectDir.split(sep).join("/");
-  const scopes = withBuiltinPackages(
-    withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir, true)?.root ?? null),
-  );
+  // manifest walk's scopes (the declared std dependency routed under its
+  // vendored source root), the dependency units, the cache.
+  const manifest = loadManifest(join(projectDir, "rho.toml"));
+  const scopes = loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({ dir, dependencies }));
   const compile = (source) => {
     const result = compileProject(source, {
       path: join(projectDir, "main.rho"),

@@ -485,6 +485,135 @@ describe("LSP path dependencies", () => {
 // Missing-import suggestions through dependency roots
 // ---------------------------------------------------------------------------
 
+/**
+ * A project with `[dependencies] mydep = "vendor/mydep"` on disk and the
+ * dependency's rho.toml spelling its own source root as `mod` — the units
+ * live under vendor/mydep/mod/, not the default src.
+ */
+function customRootDepProject(): { dir: string; unitPath: string; close: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "rho-lsp-srcroot-"));
+  put(
+    dir,
+    "rho.toml",
+    ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'mydep = "vendor/mydep"'].join("\n"),
+  );
+  put(dir, "vendor/mydep/rho.toml", '[package]\nname = "mydep"\nversion = "0.1.0"\nsource = "mod"\n');
+  const unitPath = put(dir, "vendor/mydep/mod/unit.rho", "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n");
+  return { dir, unitPath, close: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+describe("configured source roots in the analysis walk", () => {
+  it("a dependency's configured source root routes its imports: diagnostics clean, definition lands under it", () => {
+    const project = customRootDepProject();
+    try {
+      const main = [
+        'import "mydep/unit";',
+        "",
+        "fn main() -> i32 {",
+        "  println(unit.triple(3));",
+        "  0",
+        "}",
+      ].join("\n");
+      const mainPath = put(project.dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+
+      const resp = h.request("textDocument/definition", {
+        textDocument: { uri: mainUri },
+        position: positionOf(main, 'import "mydep/unit";'),
+      });
+      const target = resp.result as { uri: string } | null;
+      assert.ok(target !== null && typeof target === "object");
+      assert.equal(target.uri, pathToFileURL(project.unitPath).href);
+    } finally {
+      project.close();
+    }
+  });
+
+  it("the root project's configured source root answers its own files' imports", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-rootsrc-"));
+    try {
+      put(dir, "rho.toml", '[package]\nname = "app"\nversion = "0.1.0"\nsource = "lib"\n');
+      const utilPath = put(dir, "lib/util.rho", "pub fn twice(n: i32) -> i32 {\n  n * 2\n}\n");
+      const main = [
+        'import "util";',
+        "",
+        "fn main() -> i32 {",
+        "  println(util.twice(21));",
+        "  0",
+        "}",
+      ].join("\n");
+      const mainPath = put(dir, "lib/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+
+      const resp = h.request("textDocument/definition", {
+        textDocument: { uri: mainUri },
+        position: positionOf(main, 'import "util";'),
+      });
+      const target = resp.result as { uri: string } | null;
+      assert.ok(target !== null && typeof target === "object");
+      assert.equal(target.uri, pathToFileURL(utilPath).href);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a dependency whose units sit outside the src default resolves as the build refuses: the import stays unresolved", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-nosrc-"));
+    try {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'mydep = "vendor/mydep"'].join("\n"),
+      );
+      // The dependency declares rho.toml but its units sit at the package
+      // root with no `source` spelled and no src/: the build routes under
+      // vendor/mydep/src (absent) and refuses the import — the analysis
+      // answers the same refusal, never the package root.
+      put(dir, "vendor/mydep/rho.toml", '[package]\nname = "mydep"\nversion = "0.1.0"\n');
+      const main = [
+        'import "mydep/unit";',
+        "",
+        "fn main() -> i32 {",
+        "  println(unit.triple(3));",
+        "  0",
+        "}",
+      ].join("\n");
+      const mainPath = put(dir, "src/main.rho", `${main}\n`);
+      put(dir, "vendor/mydep/unit.rho", "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n");
+      const mainUri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.ok(
+        published.diagnostics.some((d) => /cannot resolve import 'mydep\/unit'/.test(d.message)),
+        JSON.stringify(published.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("missing-import suggestions through dependency roots", () => {
   const DOT_SOURCE = [
     "pub struct Vec2 { x: i32, y: i32 }",

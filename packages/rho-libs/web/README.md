@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-web = { npm = "@rho-libs/web" }
+web = { package = "@rho-libs/web", version = "^0.1.0" }
 ```
 
 resolves import "web/<module>"; under node_modules/@rho-libs/web/

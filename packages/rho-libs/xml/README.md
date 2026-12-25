@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-xml = { npm = "@rho-libs/xml" }
+xml = { package = "@rho-libs/xml", version = "^0.1.0" }
 ```
 
 resolves import "xml/<module>"; under node_modules/@rho-libs/xml/

@@ -1,30 +1,30 @@
 {
-  "date": "2026-12-24",
+  "date": "2026-12-25",
   "old_ref": "1e03f14fb",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro",
     "os": "Darwin arm64",
     "cores": 12,
-    "load_1m_start": 91.2,
-    "load_1m_end": 91.2
+    "load_1m_start": 67.4,
+    "load_1m_end": 67.4
   },
   "method": "The watch session's function-reuse retention: what one FunctionReuseCache holds after a three-build editing session (entry importing std/json plus four local units, forty functions; the middle build deletes four functions and edits two bodies — the deleted functions' recorded entries are what pruning answers). Before, the cache pinned the previous build's graph twice: `last`, the finished session, whose constructor properties retained the build's full CheckResult and ResolutionIndex plus the fingerprint memo and the per-build closure maps; and the recorded entries, never pruned for renamed or deleted functions or for files that had left the build. The cuts: finishBuild folds the session's results into the cache and releases the session's inputs (the next build reads none of them; only the stats and the name trace survive, which are what the debug trace and the tests read), and prunes the recorded entries to the finished build's own function set and files. Reuse itself is untouched: the same session interface, the same fingerprints, the same replay path. Legs: the pre-cut incremental.ts (git show of the pinned ref, transpiled beside the built dist — the lsp-parsecache-ab pattern) whose cache instances the built compileProject drives through the unchanged session interface, against the built incremental.js; both legs in one process over the same on-disk fixture, the leg order alternated across four measured rounds (after an unmeasured warm-up session apiece) and the medians taken. The retained bytes are gc'd heap deltas: heap with the cache alive minus heap after the cache drops. The old leg's retention is decomposed (the session pin alone, then the recorded entries together with the dirty-law state — the hashes, the dependency graph and the digest ride the same clear step), so the record names where the mass sat.",
   "fixture": "tmp project: main.rho importing std/json + four units (40 fns total), three builds with a deleting edit between",
-  "retained_old_bytes": 19123740,
-  "retained_new_bytes": 7234624,
-  "retained_delta_pct": -62.17,
+  "retained_old_bytes": 18127324,
+  "retained_new_bytes": 6589716,
+  "retained_delta_pct": -63.65,
   "old_decomposition_bytes": {
-    "last_session": 13351636,
-    "recorded_entries": 6035732,
+    "last_session": 12503564,
+    "recorded_entries": 5832616,
     "hashes_deps_digest": -936
   },
   "new_decomposition_bytes": {
-    "last_session": 1006628,
-    "recorded_entries": 5893928,
+    "last_session": 655500,
+    "recorded_entries": 5882560,
     "hashes_deps_digest": -936
   },
   "entry_count_old": 363,
   "entry_count_new": 359,
-  "verdict": "a three-build watch session's reuse cache retains 18.24 MiB before the cuts and 6.90 MiB after (-62.17%): the old mass sat 12.73 MiB in the finished session's pinned CheckResult + ResolutionIndex + memo and 5.76 MiB in the recorded units plus the dirty-law state (the deleted functions' bodies included); the cuts release the session's inputs at finishBuild (only the stats-and-names shell survives) and prune the entries to the finished build's function set and files (363 -> 359 entries), leaving the recorded units and the hashes, dependency graph and digest the next build's dirty law reads. Reuse is untouched: the same session interface drives both legs byte-identically through the same compileProject."
+  "verdict": "a three-build watch session's reuse cache retains 17.29 MiB before the cuts and 6.28 MiB after (-63.65%): the old mass sat 11.92 MiB in the finished session's pinned CheckResult + ResolutionIndex + memo and 5.56 MiB in the recorded units plus the dirty-law state (the deleted functions' bodies included); the cuts release the session's inputs at finishBuild (only the stats-and-names shell survives) and prune the entries to the finished build's function set and files (363 -> 359 entries), leaving the recorded units and the hashes, dependency graph and digest the next build's dirty law reads. Reuse is untouched: the same session interface drives both legs byte-identically through the same compileProject."
 }

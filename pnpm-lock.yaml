@@ -112,6 +112,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+      '@play-rho/resolver':
+        specifier: workspace:^
+        version: link:../resolver
 
   packages/playground:
     dependencies:
