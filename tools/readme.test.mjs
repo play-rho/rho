@@ -75,11 +75,12 @@ async function run(code, host) {
     undefined,
     host,
   );
+  const returned = instance.exports.main ? instance.exports.main() : undefined;
   return {
     value: instance.exports.main
-      ? instance.exports.main() === undefined
+      ? returned === undefined
         ? "()" // the unit shape: main returns nothing, the run exits 0
-        : String(instance.exports.main())
+        : String(returned)
       : undefined,
     liveObjects: instance.exports.__rho_live_objects(),
     stdout: stdout.text,
@@ -105,7 +106,7 @@ const BLOCK_RESULTS = [
   {
     name: "divide, ? and format specs",
     marker: 'return Err("division by zero");',
-    value: "0",
+    value: "()",
     stdout: "84 / 2 = 42\npi is about 3.14\n",
   },
   {

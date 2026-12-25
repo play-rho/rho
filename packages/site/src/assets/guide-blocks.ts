@@ -591,7 +591,6 @@ fn main() -> i32 {
             card: {
               shape: "inline",
               name: "cat-one-question.rho",
-              expect: 0,
               needs: ["std/fs", "std/io"],
               fsInput: "hello from the file seam",
               printed: "hello from the file seam\n",
@@ -624,7 +623,6 @@ fn main() -> i32 {
             card: {
               shape: "inline",
               name: "json-app-errors.rho",
-              expect: 0,
               needs: ["std/json"],
               printed: "sum 13\nbad json: unexpected character\n",
               source: `// The JSON example: plain application errors. One bridge — the point

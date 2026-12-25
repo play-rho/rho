@@ -106,7 +106,7 @@ fn main() {
 }
 ```
 
-The run prints `84 / 2 = 42` and `pi is about 3.14`, and `main` answers `0`.
+The run prints `84 / 2 = 42` and `pi is about 3.14`.
 
 The error type is the program's own choice, in two tiers. A reusable
 library's public API answers a nameable, matchable error type — a `pub`
