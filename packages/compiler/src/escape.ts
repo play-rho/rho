@@ -160,10 +160,10 @@
  * the inliner's splice gate enforces on its own growth) caps the promotion's
  * frame expansion: each promoted candidate appends its field slots and, for
  * an enum allocation, the tag/seed temps beside them, and a caller whose
- * inlined frames carry thousands of construction sites was pushed past the
- * engines' function-local limit by exactly this growth (the 2026-12-23 gate
- * bug: 43,213 locals after the inline pair, 72,021 after the promotion — a
- * module no real engine accepts). The admission below refuses candidates in
+ * inlined frames carry thousands of construction sites can be pushed past
+ * the engines' function-local limit by exactly this growth — tens of
+ * thousands of locals, a module no real engine accepts. The admission below
+ * refuses candidates in
  * qualification order once the projected count reaches the ceiling; a
  * refused candidate stays heap, the byte-identical shape every other
  * refusal here leaves, so a program over the ceiling compiles and computes

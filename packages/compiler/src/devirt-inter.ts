@@ -267,9 +267,9 @@ const UNKNOWN_KEY = "?";
  * read exactly once, so a fact whose reader is gone can be dropped: a dead
  * local's entry is pure map weight, and on deeply nested match chains the
  * accumulated guard constants would otherwise ride every later branch copy
- * (a quadratic the big-match scaling pin caught: the map at depth k held
- * ~4k entries and every `if` merge copied, compared and serialized all of
- * them). Soundness: a fact is consulted only through a read of its local —
+ * (a quadratic: the map at depth k held ~4k entries and every `if` merge
+ * copied, compared and serialized all of them). Soundness: a fact is
+ * consulted only through a read of its local —
  * an argument's `provable`, a dispatch's callee, a load's base, a copy's
  * source — and the consume runs after that read, so the kill is invisible
  * to every decision the walk makes.

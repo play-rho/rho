@@ -47,9 +47,8 @@
  *   the same argument X's own bound gives. Aliased receivers fire under it
  *   (same-index windows with loads before stores keep aliased receivers'
  *   values equal; the conjunct carries the bounds), and so do two-parameter
- *   bodies the old alias refusal turned away. A build-proven receiver never
- *   gains the prelude, so every shape that fired before the widening keeps
- *   its exact rewrite.
+ *   bodies. A build-proven receiver never
+ *   gains the prelude, so the build-law shapes keep their exact rewrite.
  * - Every access site's index is EXACTLY the counter — no offsets, no second
  *   induction — and every get precedes every set (the map shape; a body that
  *   reads a slot it already wrote this iteration refuses). The body writes
