@@ -762,36 +762,6 @@ any hand edit; all examples compile, run, leak-check and format clean,
 their pinned tests pass, and no stale example path remains in docs,
 translations, tools or lab references.
 
-### 144. Consolidate demos and retire their historical narrative
-
-**Why.** `demo/` mixes command-line tools, std law drivers, interop
-fixtures and an Electron app with overlapping roles; several duplicate
-what std tests, examples or examples/projects already pin. Its README
-still ends in a historical note about the original hand-rolled parsers
-and names pre-migration paths (`std/json.rho` and friends), so the
-directory's purpose is unclear and its prose records history instead of
-telling a reader what each demo is for.
-
-**Change.** Inventory every file under `demo/` and give each one a
-disposition: keep as a runnable demo, move to `examples/projects/` as a
-multi-file user-facing example, move its verification role under
-`tests/` or a std driver suite, or delete with its duplicate and stale
-fixtures. Keep under `demo/` only integrations that need a real host or
-runtime harness and do not fit the examples tree. Update every path and
-manifest touched by the 139 package layout; rewrite `demo/README.md` as
-a present-tense index with one purpose, one run command and one pin per
-entry, with no historical note. Keep or add a pinned test for every
-remaining demo and remove generated caches and build outputs from the
-tracked tree.
-
-**Acceptance.** `demo/README.md` lists every remaining directory with
-its role and the test that proves it, and no longer contains historical
-narration or a stale path; every retained demo has a green pinned run;
-every moved example appears in the example catalog and its project or
-example tests; no duplicated engine or orphan fixture remains; `git grep`
-for old demo paths in docs, manifests, tests and scripts is empty; the
-full fast suite stays green.
-
 ### 146. Public documentation rewrite and terminology cleanup
 
 **Why.** User-facing prose currently borrows the repository's internal
