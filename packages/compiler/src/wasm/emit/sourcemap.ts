@@ -29,6 +29,52 @@ export interface WasmMapSourceFile {
 }
 
 /**
+ * The display-path spelling of `path` relative to `base` — the source map's
+ * `"paths"` spelling (`sourcemapSourcesRoot` is the package root): lexical
+ * string work on forward-slash display paths, no host IO. A path under the
+ * base drops the prefix (`src/main.rho`); one outside it climbs with `..`
+ * segments (an installed dependency's source stays relative, never
+ * machine-shaped); one sharing no segment with the base — a foreign root the
+ * lexical walk cannot cross — stays as given, the honest spelling the map
+ * has.
+ */
+export function displayPathRelativeTo(base: string, path: string): string {
+  const norm = (p: string): string => {
+    const slashed = p.split("\\").join("/");
+    return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
+  };
+  const from = norm(base);
+  const to = norm(path);
+  // An empty base (the root file named bare, `app.rho` against its own
+  // directory) leaves the spelling as the caller wrote it — already
+  // relative to the base it defines.
+  if (from === "") return to;
+  if (to === from) {
+    const cut = to.lastIndexOf("/");
+    return cut === -1 ? to : to.slice(cut + 1);
+  }
+  if (to.startsWith(`${from}/`)) return to.slice(from.length + 1);
+  const fromParts = from.split("/");
+  const toParts = to.split("/");
+  let shared = 0;
+  while (shared < fromParts.length && shared < toParts.length && fromParts[shared] === toParts[shared]) shared++;
+  if (shared === 0) return to;
+  const climbs = new Array<string>(fromParts.length - shared).fill("..");
+  return `${climbs.join("/")}/${toParts.slice(shared).join("/")}`;
+}
+
+/**
+ * The lexical dirname of a forward-slash display path: everything before the
+ * last `/` ("" when the path names a bare file). The `"paths"` spelling's
+ * default base — the root file's own directory.
+ */
+export function displayDirnameOf(path: string): string {
+  const slashed = path.split("\\").join("/");
+  const cut = slashed.lastIndexOf("/");
+  return cut === -1 ? "" : slashed.slice(0, cut);
+}
+
+/**
  * Resolve a composite source offset to its file's INDEX in `files` (the last
  * file whose base is at or under the offset) and the file-local position.
  * Returns undefined past every file's end, which a well-formed compile never
@@ -114,8 +160,11 @@ function vlq(value: number): string {
  * - The original side names the site's source file, line and column,
  *   resolved from the composite coordinates the lowering stamps against
  *   `files`.
- * - `sourcesContent` embeds every source's text by default: the Sources
- *   panel shows the `.rho` file without a fetch.
+ * - `sourcesContent` embeds every source's text by default (`sourcesMode`
+ *   `"embed"`, the default): the Sources panel shows the `.rho` file
+ *   without a fetch. The `"paths"` spelling — the publishable one — omits
+ *   the `sourcesContent` FIELD entirely: the map locates the code against
+ *   the files the package ships, and no source text rides the artifact.
  *
  * Deterministic: `sources` follows the files' composite order (root first),
  * duplicate sites at one offset keep the FIRST mapping, and the JSON is one
@@ -125,6 +174,7 @@ function vlq(value: number): string {
 export function buildWasmSourceMap(
   sites: readonly WasmMapSite[],
   files: readonly WasmMapSourceFile[],
+  sourcesMode: "embed" | "paths" = "embed",
 ): string {
   // Resolve every site to its file first; sites whose offset names no file
   // (nothing in a real compile) drop. The survivors group by file, in file
@@ -143,7 +193,10 @@ export function buildWasmSourceMap(
       index = sources.length;
       sourceIndexOf.set(file.path, index);
       sources.push(file.path);
-      sourcesContent.push(file.source);
+      // The paths spelling ships no source text: the array stays empty and
+      // the JSON omits the field (the texts still ride the line tables the
+      // line/col resolution reads).
+      if (sourcesMode !== "paths") sourcesContent.push(file.source);
     }
     const at = lineColOf(lineStarts[owner.fileIndex]!, file.source.length, owner.local);
     resolved.push({ at: site.at, fileIndex: index, line: at.line, column: at.column });
@@ -173,13 +226,22 @@ export function buildWasmSourceMap(
     mappings += vlq(entry.column - srcCol);
     srcCol = entry.column;
   }
-  return JSON.stringify({
-    version: 3,
-    sources,
-    sourcesContent,
-    names: [],
-    mappings,
-  });
+  return JSON.stringify(
+    sourcesMode === "paths"
+      ? {
+          version: 3,
+          sources,
+          names: [],
+          mappings,
+        }
+      : {
+          version: 3,
+          sources,
+          sourcesContent,
+          names: [],
+          mappings,
+        },
+  );
 }
 
 /**

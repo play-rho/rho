@@ -300,6 +300,11 @@ function loadHook(
       // before the compiler can report a bare unresolved import.
       resolve: resolverWithStdCure(projectOptions?.scopes, disk),
       ...projectOptions,
+      // The `"paths"` map spelling's base: the package root, the same law
+      // the CLI's build applies.
+      ...(projectOptions?.build?.sourcemapSources === "paths" && hostContext.manifestPath !== null
+        ? { sourcemapSourcesRoot: path.dirname(hostContext.manifestPath) }
+        : {}),
     });
     if (!project.result.ok || project.result.wasm === undefined) {
       throw new RhoModuleError(rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules));

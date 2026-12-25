@@ -149,6 +149,17 @@ export interface ProjectOptions {
    */
   modulePath?: string;
   /**
+   * The base the source map's `"paths"` spelling (`build.sourcemapSources`)
+   * makes `sources` relative to — the package root as a display path
+   * (forward slashes). A file under it maps to its path relative to the
+   * base (`src/main.rho`); one outside it (an installed dependency's
+   * source) maps to its lexical relative spelling (`../..` climbs included)
+   * so no absolute or machine-shaped path ever rides a published map.
+   * Absent: the root file's own directory is the base. Read only when the
+   * build spells `sourcemapSources: "paths"`.
+   */
+  sourcemapSourcesRoot?: string;
+  /**
    * Resolve one import candidate to a module, or null when nothing answers.
    * `path` is the candidate FILE path the candidate law built — always a
    * file path: `x.rho` (the file module) or `x/mod.rho` (a directory

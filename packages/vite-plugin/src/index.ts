@@ -1055,6 +1055,12 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             watched.push(path.resolve(path.dirname(importingFile), imported));
           },
           ...context.projectOptions,
+          // The `"paths"` map spelling's base: the package root (the
+          // manifest's directory), the same law the CLI's build applies, so
+          // the emitted `<module>.wasm.map` names package-relative sources.
+          ...(buildOptions?.sourcemapSources === "paths" && context.manifestPath !== null
+            ? { sourcemapSourcesRoot: path.dirname(context.manifestPath) }
+            : {}),
           // The manifest's/mode's build with the host's sourcemap spelling
           // layered last — the same options the cache key hashed, so a hit
           // answers the map beside the bytes.

@@ -432,6 +432,13 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 // its dependency root like any other.
                 resolve: resolverWithStdCure(context.projectOptions.scopes, disk),
                 ...context.projectOptions,
+                // The `"paths"` map spelling's base: the package root (the
+                // manifest's directory), the same law the CLI's build
+                // applies, so the emitted `<module>.wasm.map` names
+                // package-relative sources.
+                ...(buildOptions?.sourcemapSources === "paths" && context.manifestPath !== null
+                  ? { sourcemapSourcesRoot: path.dirname(context.manifestPath) }
+                  : {}),
               });
               if (!project.result.ok || project.result.wasm === undefined) {
                 failure = { diagnostics: project.result.diagnostics, modules: project.modules };

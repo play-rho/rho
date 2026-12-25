@@ -254,6 +254,274 @@ describe("rho pack — the publication projection", () => {
     }));
 });
 
+/**
+ * The mixed package: a rho project that authors its JS surface in
+ * package.json (the exports JS consumers resolve through, the TS host, the
+ * generated facade's dist entries) and receives the rho-owned identity and
+ * dependency entries from the same projection. The merge direction is the
+ * law: the authored JS-surface fields survive verbatim, the rho-owned
+ * identity fields and the dependency table come from rho.toml, and the
+ * files lists join — the authored entries first, the projection's entries
+ * appended. The staged tree carries both surfaces: the source tree (rho
+ * sources and the authored TS host together), the generated facade's
+ * dist entries the authored files list names, and the vendored target.
+ */
+describe("rho pack — the mixed package's authored JS surface", () => {
+  /** A mixed project: rho sources, an authored TS host beside them, a dist facade, an authored package.json. */
+  function writeMixedProject(dir, packageExtra = {}, dependencies = ['geom = "vendor/geom"']) {
+    const project = join(dir, "app");
+    put(
+      project,
+      "rho.toml",
+      [
+        "[package]",
+        'name = "app"',
+        'version = "0.2.0"',
+        'description = "an ordinary rho package"',
+        'license = "MIT"',
+        "",
+        "[dependencies]",
+        ...dependencies,
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(project, "src/lib.rho", 'import "geom/vec";\n\npub fn answer() -> i32 { return vec.three(); }\n');
+    put(project, "src/host.ts", 'export function greet(who: string): string { return `hi ${who}`; }\n');
+    put(project, "vendor/geom/rho.toml", '[package]\nname = "geom"\nversion = "1.0.0"\nsource = "."\n');
+    put(project, "vendor/geom/vec.rho", "pub fn three() -> i32 { return 3; }\n");
+    // The generated facade's shape, as `rho build --lib --out dist` leaves
+    // it (the byte content is the facade tests' own subject; the pack law
+    // stages the tree the authored files list names).
+    put(project, "dist/app.wasm", "fake wasm\n");
+    put(project, "dist/app.js", "fake facade\n");
+    put(project, "dist/app.d.ts", "fake declarations\n");
+    put(
+      project,
+      "package.json",
+      JSON.stringify(
+        {
+          // The identity rows are the author's stale convenience copy: the
+          // projection's are the law, and the merged document carries
+          // rho.toml's words.
+          name: "app",
+          version: "0.1.0",
+          description: "the authored copy's words",
+          type: "module",
+          exports: {
+            ".": { types: "./dist/app.d.ts", default: "./dist/app.js" },
+            "./package.json": "./package.json",
+          },
+          types: "./dist/app.d.ts",
+          files: ["dist", "src"],
+          scripts: { prepublishOnly: "rho build --lib --out dist" },
+          // The JS surface's own runtime dependency, authored in the
+          // package.json the way a mixed package's JS side is.
+          dependencies: { "tiny-facade-dep": "^1.0.0" },
+          ...packageExtra,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    return project;
+  }
+
+  it("merges the authored JS surface with the projection: authored fields survive, rho-owned fields come from rho.toml", () =>
+    inScratch((dir) => {
+      const project = writeMixedProject(dir, { keywords: ["rho", "webassembly"] });
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      assert.match(pack.stdout, /the authored JS surface merged with the projection of rho\.toml/);
+      const doc = JSON.parse(readFileSync(join(project, "target", "pack", "package.json"), "utf8"));
+      // The authored JS surface, verbatim.
+      assert.deepEqual(doc.exports, {
+        ".": { types: "./dist/app.d.ts", default: "./dist/app.js" },
+        "./package.json": "./package.json",
+      });
+      assert.equal(doc.types, "./dist/app.d.ts");
+      assert.equal(doc.type, "module");
+      assert.deepEqual(doc.scripts, { prepublishOnly: "rho build --lib --out dist" });
+      assert.deepEqual(doc.keywords, ["rho", "webassembly"]);
+      // The rho-owned identity: rho.toml's words replace the authored
+      // copy's stale rows.
+      assert.equal(doc.name, "app");
+      assert.equal(doc.version, "0.2.0");
+      assert.equal(doc.description, "an ordinary rho package");
+      assert.equal(doc.license, "MIT");
+      // The dependencies table: the authored JS dependency preserved, the
+      // projected rho dependency added.
+      assert.deepEqual(doc.dependencies, { "tiny-facade-dep": "^1.0.0", geom: "file:vendor/geom" });
+      // The files list: the authored entries first, the projection's
+      // entries appended when the authored list does not name them.
+      assert.deepEqual(doc.files, ["dist", "src", "rho.toml", "vendor/geom"]);
+    }));
+
+  it("stages both surfaces: the source tree with the TS host, the dist facade, the vendored target", () =>
+    inScratch((dir) => {
+      const project = writeMixedProject(dir);
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const staging = join(project, "target", "pack");
+      assert.deepEqual(readdirSync(staging).sort(), ["dist", "package.json", "rho.toml", "src", "vendor"]);
+      // The authored TS host rides the source tree (the languages share the
+      // root; rho loads only the .rho files, and the authored files list
+      // names the tree the package ships).
+      assert.equal(readFileSync(join(staging, "src", "host.ts"), "utf8").includes("greet"), true);
+      assert.equal(readFileSync(join(staging, "src", "lib.rho"), "utf8").includes("answer"), true);
+      // The generated facade's entries, at the paths the authored files
+      // list names.
+      assert.equal(readFileSync(join(staging, "dist", "app.js"), "utf8"), "fake facade\n");
+      assert.equal(readFileSync(join(staging, "dist", "app.d.ts"), "utf8"), "fake declarations\n");
+      assert.equal(readFileSync(join(staging, "vendor", "geom", "vec.rho"), "utf8").includes("three"), true);
+    }));
+
+  it("refuses a dependency both surfaces spell with different ranges", () =>
+    inScratch((dir) => {
+      const project = writeMixedProject(dir, {}, ['geom = "vendor/geom"']);
+      put(
+        project,
+        "package.json",
+        JSON.stringify(
+          {
+            name: "app",
+            version: "0.1.0",
+            exports: { ".": "./dist/app.js" },
+            files: ["dist"],
+            dependencies: { geom: "^9.9.9" },
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      assert.equal(
+        pack.stderr,
+        "error: cannot publish: the authored package.json and rho.toml disagree on the dependency 'geom' ('^9.9.9' and 'file:vendor/geom') — one package has one identity; give both surfaces the same range, or drop the duplicate from package.json\n",
+      );
+    }));
+
+  it("a package.json spelling no JS surface stays unread: the pure package's pack, note included", () =>
+    inScratch((dir) => {
+      const project = writeMixedProject(dir);
+      // The materialized cache's shape (or a stale copy): no exports, no
+      // main, no types, no bin — nothing a consumer resolves through.
+      put(project, "package.json", JSON.stringify({ name: "stale", version: "9.9.9" }, null, 2) + "\n");
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      assert.match(pack.stdout, /the npm publication projection of rho\.toml/, "the pure spelling");
+      assert.match(pack.stdout, /was not read/, "the stale copy's note");
+      const doc = JSON.parse(readFileSync(join(project, "target", "pack", "package.json"), "utf8"));
+      assert.deepEqual(doc.files, ["rho.toml", "src", "vendor/geom"], "the plain projection's file list");
+      assert.equal(doc.exports, undefined, "no authored surface crossed");
+      assert.deepEqual(readdirSync(join(project, "target", "pack")).sort(), ["package.json", "rho.toml", "src", "vendor"], "the dist tree stayed behind");
+    }));
+
+  it("a source root at the package root stages the authored surface entries beside them", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      mkdirSync(project, { recursive: true });
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.3.0"', 'source = "."', "", ""].join("\n"));
+      put(project, "lib.rho", "pub fn one() -> i32 { 1 }\n");
+      put(project, "dist/facade.js", "fake facade\n");
+      put(
+        project,
+        "package.json",
+        JSON.stringify({ name: "app", version: "0.1.0", exports: { ".": "./dist/facade.js" }, files: ["dist", "!**/secret"] }, null, 2) + "\n",
+      );
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const doc = JSON.parse(readFileSync(join(project, "target", "pack", "package.json"), "utf8"));
+      // The authored negation rides the merged document (npm's own
+      // reading); the staged tree carries the authored entry beside the
+      // root's own source entries.
+      assert.deepEqual(doc.files, ["dist", "!**/secret", "rho.toml", "lib.rho"]);
+      assert.equal(existsSync(join(project, "target", "pack", "lib.rho")), true);
+      assert.equal(existsSync(join(project, "target", "pack", "dist", "facade.js")), true);
+    }));
+});
+
+/**
+ * The paths-mode privacy gate: a package whose `[build]` spells
+ * `sourcemap-sources = "paths"` publishes maps that name package-relative
+ * sources and carry no embedded text. `rho pack` holds every staged
+ * `.wasm.map` to that law — a stale map from an embedded build (the
+ * `sourcesContent` field, an absolute source path) refuses the pack naming
+ * the file and the cure, and a map built under the key passes.
+ */
+describe("rho pack — the paths-mode map privacy gate", () => {
+  /** A project with [build] sourcemap-sources = "paths" and a staged dist tree. */
+  function writePathsProject(dir, mapDoc) {
+    const project = join(dir, "app");
+    put(
+      project,
+      "rho.toml",
+      ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", 'sourcemap-sources = "paths"', "", ""].join("\n"),
+    );
+    put(project, "src/main.rho", "fn main() -> i32 { 0 }\n");
+    put(project, "dist/app.wasm", "fake wasm\n");
+    put(project, "dist/app.wasm.map", typeof mapDoc === "string" ? mapDoc : JSON.stringify(mapDoc));
+    put(
+      project,
+      "package.json",
+      JSON.stringify({ name: "app", version: "0.1.0", exports: { ".": "./dist/app.js" }, files: ["dist"] }, null, 2) + "\n",
+    );
+    put(project, "dist/app.js", "fake facade\n");
+    return project;
+  }
+
+  it("a stale embedded map refuses the pack, naming the file and the cure", () =>
+    inScratch((dir) => {
+      const project = writePathsProject(dir, {
+        version: 3,
+        sources: ["src/main.rho"],
+        sourcesContent: ["fn main() -> i32 { 0 }\n"],
+        names: [],
+        mappings: "",
+      });
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      assert.match(
+        pack.stderr,
+        /error: cannot publish: .*dist[/\\]app\.wasm\.map embeds the sources \('sourcesContent'\) — \[build\] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map with the key set and pack again/,
+      );
+    }));
+
+  it("an absolute source path refuses the pack under the same gate", () =>
+    inScratch((dir) => {
+      const project = writePathsProject(dir, {
+        version: 3,
+        sources: ["src/main.rho", "/leftover/machine/path.rho"],
+        names: [],
+        mappings: "",
+      });
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      assert.match(
+        pack.stderr,
+        /error: cannot publish: .*dist[/\\]app\.wasm\.map names an absolute source path \('\/leftover\/machine\/path\.rho'\)/,
+      );
+    }));
+
+  it("a paths-mode map passes the gate and rides the staging", () =>
+    inScratch((dir) => {
+      const project = writePathsProject(dir, {
+        version: 3,
+        sources: ["src/main.rho"],
+        names: [],
+        mappings: "",
+      });
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      assert.equal(
+        readFileSync(join(project, "target", "pack", "dist", "app.wasm.map"), "utf8").includes("sourcesContent"),
+        false,
+        "the shipped map carries no source text",
+      );
+    }));
+});
+
 describe("rho sync — the generated install projection", () => {
   it("a refused source root materializes nothing: no package.json for a broken projection", () =>
     inScratch((dir) => {

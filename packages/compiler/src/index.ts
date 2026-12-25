@@ -33,6 +33,7 @@ import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
+import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { injectCanonicalThunks } from "./canonical.js";
@@ -543,6 +544,12 @@ function compileChecked(
     devirtInterOpt?: boolean;
     path?: string;
     modulePath?: string;
+    /**
+     * The base the source map's `"paths"` spelling (`build.sourcemapSources`)
+     * makes `sources` relative to; absent, the root path's own directory.
+     * See ProjectOptions.sourcemapSourcesRoot.
+     */
+    sourcemapSourcesRoot?: string;
     build?: EmitOptions;
     /** The optimization level (see ProjectOptions.opt); the default is "speed". */
     opt?: "none" | "size" | "speed";
@@ -837,9 +844,20 @@ function compileChecked(
   // ask for a map.
   let sourceMap: string | undefined;
   if (build?.sourcemap !== undefined) {
+    // The `"paths"` spelling's source names: the files' display paths made
+    // relative to the caller's package root (`sourcemapSourcesRoot`, the
+    // root file's own directory by default), so a published map names
+    // `src/main.rho` and never an absolute or machine-shaped path. The
+    // mapping data is untouched — the map's original sides resolve through
+    // the composite bases and the source texts, both unchanged.
+    let mapFiles = opts?.sourceFiles;
+    if (build.sourcemapSources === "paths" && mapFiles !== undefined) {
+      const base = opts?.sourcemapSourcesRoot ?? displayDirnameOf(opts?.path ?? "");
+      mapFiles = mapFiles.map((file) => ({ ...file, path: displayPathRelativeTo(base, file.path) }));
+    }
     build = {
       ...build,
-      ...(opts?.sourceFiles !== undefined ? { sourceFiles: opts.sourceFiles } : {}),
+      ...(mapFiles !== undefined ? { sourceFiles: mapFiles } : {}),
       onSourceMap: (map) => {
         sourceMap = map;
       },

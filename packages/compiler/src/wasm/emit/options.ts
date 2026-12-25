@@ -633,6 +633,20 @@ export interface EmitOptions {
    */
   sourcemap?: "external" | "embedded";
   /**
+   * What the map's `sources` carry (`build.sourcemap-sources`): `"embed"`
+   * (the default) writes each source's display path as the caller knows it
+   * and embeds its full text in `sourcesContent` — the Sources panel shows
+   * the `.rho` file without a fetch. `"paths"` is the publishable spelling:
+   * the `sources` entries are the paths relative to the caller's
+   * `sourcemapSourcesRoot` (the package root, so a shipped map names
+   * `src/main.rho`, never an absolute or machine-shaped path) and the JSON
+   * OMITS `sourcesContent` entirely — the map locates the code against
+   * files the package already ships. Code generation and the mappings are
+   * byte-identical between the two; only the JSON's `sources` spelling and
+   * the content field differ. Absent: `"embed"`.
+   */
+  sourcemapSources?: "embed" | "paths";
+  /**
    * The `sourceMappingURL` custom section's URL for the `"external"`
    * spelling — what the section's payload spells, resolved by the debugger
    * against the wasm's own URL. The caller names it (`out.wasm.map` beside

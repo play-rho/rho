@@ -15,7 +15,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
@@ -196,5 +196,114 @@ describe("rho build --sourcemap", () => {
       assert.equal(rawCaught.name, "RhoError", "the plain build names the same carrier");
       assert.match(rawCaught.message, /index 3 out of bounds/, "the kind words ride even without a table");
       assert.equal(rawCaught.at, undefined, "no table, no location");
+    }));
+});
+
+/**
+ * The manifest keys: `[build] sourcemap` asks for the map the same way the
+ * flag does (a selected profile layers over it, the flag wins last), and
+ * `[build] sourcemap-sources` decides what the map's `sources` carry —
+ * `"embed"` (the default) the display paths with every source's text, and
+ * `"paths"` the publishable spelling: the sources package-relative to the
+ * manifest's directory and no `sourcesContent` field at all, so a shipped
+ * map never carries an absolute path or the source bodies. A map spelling
+ * the mode must ride the same keys on a rebuild from the cache.
+ */
+describe("rho build — [build] sourcemap and sourcemap-sources", () => {
+  /** A two-file project whose manifest spells the given [build] rows. */
+  function writeProject(dir, buildRows) {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(
+      join(dir, "rho.toml"),
+      ['[package]', 'name = "mapped"', 'version = "0.1.0"', "", "[build]", ...buildRows, "", ""].join("\n"),
+    );
+    writeFileSync(join(dir, "src", "main.rho"), 'import "util";\n\npub fn go() -> i32 {\n  return util.twice(21);\n}\n');
+    writeFileSync(join(dir, "src", "util.rho"), "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
+  }
+
+  it("the [build] sourcemap key asks for the map exactly as the flag does", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"']);
+      const build = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /wrote out\.wasm\.map/, "the map's own wrote line");
+      const parsed = JSON.parse(readFileSync(join(dir, "out.wasm.map"), "utf8"));
+      assert.equal(parsed.version, 3);
+      // The embed spelling is the default sources mode: the root file at
+      // its display path, the imported unit at its full display path, the
+      // texts embedded.
+      assert.deepEqual(parsed.sources.slice(0, 1), ["src/main.rho"]);
+      assert.ok(isAbsolute(parsed.sources[1]), "the imported unit's display path, the embed spelling");
+      assert.ok(parsed.sourcesContent[0].includes("util.twice"), "sourcesContent embedded");
+      // The flag overrides the key: the embedded spelling wins last.
+      const overridden = rhoIn(dir, "build", "-o", "emb.wasm", "--sourcemap=embedded");
+      assert.equal(overridden.status, 0, overridden.stderr);
+      assert.throws(() => readFileSync(join(dir, "emb.wasm.map")), "the embedded spelling writes no side file");
+    }));
+
+  it("sourcemap-sources = \"paths\" publishes package-relative sources and no sourcesContent", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "paths"']);
+      const build = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(build.status, 0, build.stderr);
+      const parsed = JSON.parse(readFileSync(join(dir, "out.wasm.map"), "utf8"));
+      // Every source is the path relative to the package root — the shape
+      // a shipped map names, never an absolute or machine-shaped one.
+      assert.deepEqual(parsed.sources, ["src/main.rho", "src/util.rho"]);
+      assert.ok(!("sourcesContent" in parsed), "the publishable spelling omits the field entirely");
+      // The mappings still resolve: the original sides name real lines.
+      assert.match(parsed.mappings, /^[A-Za-z0-9+/]+$/, "the mappings string rides");
+    }));
+
+  it("the sources mode rides the cache: a rebuilt paths map is the same document", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "paths"']);
+      const first = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(first.status, 0, first.stderr);
+      const map1 = readFileSync(join(dir, "out.wasm.map"), "utf8");
+      const second = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(second.status, 0, second.stderr);
+      assert.equal(readFileSync(join(dir, "out.wasm.map"), "utf8"), map1, "the cached map is the same document");
+    }));
+
+  it("a single-file build under a manifest spells the paths relative to the package root", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "paths"']);
+      const build = rhoIn(dir, "build", "src/main.rho", "-o", "out.wasm");
+      assert.equal(build.status, 0, build.stderr);
+      const parsed = JSON.parse(readFileSync(join(dir, "out.wasm.map"), "utf8"));
+      assert.deepEqual(parsed.sources, ["src/main.rho", "src/util.rho"]);
+      assert.ok(!("sourcesContent" in parsed));
+    }));
+
+  it("the manifest-key map refuses the offline wasm-opt pass by the same wall", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"', 'wasm-opt = true']);
+      const refused = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(refused.status, 2);
+      assert.match(refused.stderr, /wasm-opt pass rewrites the code section/);
+      assert.throws(() => readFileSync(join(dir, "out.wasm")), "nothing was written");
+    }));
+
+  it("a profile layers the sources mode over [build]; a bad spelling refuses at the manifest", () =>
+    inScratch(async (dir) => {
+      writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "embed"', "", "[profiles.ship]", 'sourcemap-sources = "paths"']);
+      const profiled = rhoIn(dir, "build", "--profile", "ship", "-o", "out.wasm");
+      assert.equal(profiled.status, 0, profiled.stderr);
+      const parsed = JSON.parse(readFileSync(join(dir, "out.wasm.map"), "utf8"));
+      assert.deepEqual(parsed.sources, ["src/main.rho", "src/util.rho"]);
+      assert.ok(!("sourcesContent" in parsed), "the profile's spelling wins over [build]");
+
+      writeFileSync(
+        join(dir, "rho.toml"),
+        ['[package]', 'name = "mapped"', 'version = "0.1.0"', "", "[build]", 'sourcemap-sources = "relative"', "", ""].join("\n"),
+      );
+      const bad = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(bad.status, 1);
+      assert.equal(
+        bad.stderr,
+        'error: rho.toml: \'sourcemap-sources\' must be "embed" or "paths", found string\n',
+        "the two-state key refuses by name at the manifest",
+      );
     }));
 });
