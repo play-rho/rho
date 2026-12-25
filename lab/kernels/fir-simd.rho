@@ -62,7 +62,7 @@ fn fir_simd_checksum(n_samples: i32) -> i64 {
     let mut acc = zero.f32x4Splat();
     let mut k2 = 0;
     while k2 < taps {
-      acc = acc.f32x4Add(cs.get(k2).f32x4Splat().f32x4Mul(xs.loadF32x4(idx - k2)));
+      acc = acc.f32x4Add(cs.get(k2).f32x4Splat().f32x4Mul(xs.loadF32x4(idx - k2).bits()));
       k2 += 1;
     }
     // The checksum takes the four lanes in ascending order — the outputs'

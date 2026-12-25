@@ -25,7 +25,13 @@ export type PrimName =
   | "bf16"
   | "string"
   | "unit"
-  | "v128";
+  | "v128"
+  | "f32x4"
+  | "i32x4"
+  | "f64x2"
+  | "i64x2"
+  | "i16x8"
+  | "i8x16";
 
 export interface FieldLayout {
   name: string;
@@ -510,15 +516,38 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
 }
 
 /**
- * Whether this is the 128-bit SIMD vector primitive `V128`. It is a pure
- * value type like f64 — never heap-allocated, never reference-counted — and
- * the checker refuses every construct that would place one in memory or at
- * the JS boundary (see the V128 refusal list in the checker and the spec's
- * Type System section). The surface spelling is `V128` (PascalCase like
- * `Bytes`); this internal name is the wasm width.
+ * Whether this is the 128-bit SIMD vector primitive `V128` — the raw
+ * mnemonic surface's assembler value. It is a pure value type like f64 —
+ * never heap-allocated, never reference-counted — and the checker refuses
+ * every construct that would place one in memory or at the JS boundary (see
+ * the V128 refusal list in the checker and the spec's Type System section).
+ * The surface spelling is `V128` (PascalCase like `Bytes`); this internal
+ * name is the wasm width.
  */
 export function isV128(type: RhoType): boolean {
   return type.kind === "prim" && type.name === "v128";
+}
+
+/**
+ * The lane family of a SIMD vector VALUE: the six lane-typed primitives
+ * (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`), the typed surface
+ * whose type carries the family. Undefined for everything else — `V128`
+ * itself included (the raw value carries no lane type by design).
+ */
+export function simdFamilyOf(type: RhoType): SimdLanes | undefined {
+  return type.kind === "prim" && isSimdLanesName(type.name) ? type.name : undefined;
+}
+
+/**
+ * Whether this is a SIMD vector value of either surface: the raw `V128` or
+ * one of the six lane-typed family primitives. Both are pure value types
+ * like f64 — never heap-allocated, never reference-counted — and the
+ * placement law (the E0214 family) refuses both identically: locals,
+ * parameters, returns and the operand stack between them are their whole
+ * world.
+ */
+export function isVecValue(type: RhoType): boolean {
+  return isV128(type) || simdFamilyOf(type) !== undefined;
 }
 
 /**
@@ -696,7 +725,7 @@ export function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boole
   for (const variant of variants) {
     let words = 0;
     for (const payload of variant.payloads ?? []) {
-      if (isV128(payload)) return false;
+      if (isVecValue(payload)) return false;
       if (isHeap(payload)) return false;
       words += flatPayloadMembers(payload).length;
       if (words > 2) return false;
@@ -786,11 +815,32 @@ export function isPackedView(type: RhoType): boolean {
 /**
  * The lane family of a SIMD operation: four f32 lanes, four i32 lanes, two
  * f64 lanes, two i64 lanes, eight i16 lanes or sixteen i8 lanes. A `V128`
- * carries no lane-type information of its own (exactly like wasm), so every
- * operation names its family explicitly — `a.f32x4Add(b)` versus
- * `a.i32x4Add(b)` — instead of leaving `add` ambiguous.
+ * carries no lane-type information of its own (exactly like wasm), so the
+ * raw mnemonic surface names every operation's family explicitly —
+ * `a.f32x4Add(b)` versus `a.i32x4Add(b)`. The six family names are ALSO the
+ * internal names of the six lane-typed primitives (`F32x4`, `I32x4`, ...),
+ * the typed surface that carries the family in the type: `simdFamilyOf`
+ * answers a family value's lanes, and `a.add(b)` on an `F32x4` needs no
+ * prefix because the receiver's type already said it.
  */
 export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
+
+/** The six lane families, in their canonical order. */
+export const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
+
+/** Whether this prim name is one of the six lane families' internal names. */
+export function isSimdLanesName(name: string): name is SimdLanes {
+  return name === "f32x4" || name === "i32x4" || name === "f64x2" || name === "i64x2" || name === "i16x8" || name === "i8x16";
+}
+
+/**
+ * The surface (source) spelling of a lane family: the internal name is the
+ * lowercase lanes string ("f32x4"), the source spelling capitalizes it
+ * ("F32x4") — PascalCase like `Bytes`, per the vector primitives' own law.
+ */
+export function simdSurfaceName(lanes: SimdLanes): string {
+  return lanes.charAt(0).toUpperCase() + lanes.slice(1);
+}
 
 /** The lane count of a SIMD family: the extract/replace immediate's bound. */
 export function simdLaneCount(lanes: SimdLanes): number {
@@ -924,9 +974,9 @@ export function wideningTarget(from: RhoType, to: RhoType): PrimType | undefined
   }
 }
 
-/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit, V128 and the 16-bit float storage types). */
+/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit, the SIMD vectors and the 16-bit float storage types). */
 export function isFormattable(type: RhoType): boolean {
-  if (type.kind === "prim" && (type.name === "v128" || type.name === "f16" || type.name === "bf16")) {
+  if (type.kind === "prim" && (isVecValue(type) || type.name === "f16" || type.name === "bf16")) {
     return false; // print/interp refused loudly
   }
   return type.kind === "prim" && type.name !== "unit";
@@ -988,9 +1038,9 @@ export function displayTypeName(name: string): string {
 export function typeName(type: RhoType): string {
   switch (type.kind) {
     case "prim":
-      // The SIMD primitive's surface spelling is PascalCase, like `Bytes`
+      // The SIMD primitives' surface spellings are PascalCase, like `Bytes`
       // (diagnostics and mangled names print this).
-      return type.name === "v128" ? "V128" : type.name;
+      return type.name === "v128" ? "V128" : isSimdLanesName(type.name) ? simdSurfaceName(type.name) : type.name;
     case "struct":
       return displayTypeName(type.def.name);
     case "enum":
@@ -1650,14 +1700,26 @@ export class TypeContext {
       ["string", "i32", true],
       ["unit", "none", false],
       ["v128", "v128", false],
+      // The six lane-typed vector primitives (F32x4, I32x4, F64x2, I64x2,
+      // I16x8, I8x16) — the typed SIMD surface. Each is the same prim-v128
+      // value as `V128` (one wasm v128 local, pure, never on the heap) with
+      // the lane family in the TYPE, so mixing families is the ordinary type
+      // error and the operators/methods read the family off the receiver.
+      ["f32x4", "v128", false],
+      ["i32x4", "v128", false],
+      ["f64x2", "v128", false],
+      ["i64x2", "v128", false],
+      ["i16x8", "v128", false],
+      ["i8x16", "v128", false],
     ];
     for (const [name, wasm, heap] of primDefs) {
       const t: PrimType = { kind: "prim", name, wasm, heap };
       this.prims.set(name, t);
-      // V128 is registered under its PascalCase surface spelling only: the
-      // lowercase internal name is not a type the language accepts, so a
-      // stray `v128` in source is a loud unknown-type error, not an alias.
-      this.named.set(name === "v128" ? "V128" : name, t);
+      // The SIMD primitives register under their PascalCase surface
+      // spellings only: the lowercase internal names are not types the
+      // language accepts, so a stray `v128`/`f32x4` in source is a loud
+      // unknown-type error, not an alias.
+      this.named.set(isSimdLanesName(name) ? simdSurfaceName(name) : name === "v128" ? "V128" : name, t);
     }
     this.named.set("Bytes", { kind: "bytes" });
   }
@@ -1670,7 +1732,9 @@ export class TypeContext {
 
   /** Surface spellings of all primitive types (for declaration-time name validation). */
   primNames(): Set<string> {
-    return new Set([...this.prims.keys()].map((name) => (name === "v128" ? "V128" : name)));
+    return new Set(
+      [...this.prims.keys()].map((name) => (isSimdLanesName(name) ? simdSurfaceName(name) : name === "v128" ? "V128" : name)),
+    );
   }
 
   get i32(): PrimType {
@@ -1726,6 +1790,28 @@ export class TypeContext {
   /** The 128-bit SIMD vector primitive (`V128` at the surface). */
   get v128(): PrimType {
     return this.prim("v128");
+  }
+  /** One lane-typed vector primitive by its family (`F32x4`, `I32x4`, ...). */
+  simd(lanes: SimdLanes): PrimType {
+    return this.prim(lanes);
+  }
+  get f32x4(): PrimType {
+    return this.prim("f32x4");
+  }
+  get i32x4(): PrimType {
+    return this.prim("i32x4");
+  }
+  get f64x2(): PrimType {
+    return this.prim("f64x2");
+  }
+  get i64x2(): PrimType {
+    return this.prim("i64x2");
+  }
+  get i16x8(): PrimType {
+    return this.prim("i16x8");
+  }
+  get i8x16(): PrimType {
+    return this.prim("i8x16");
   }
 
   getOrCreateOption(inner: RhoType): EnumType {

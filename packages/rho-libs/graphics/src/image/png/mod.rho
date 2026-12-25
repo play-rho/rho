@@ -427,13 +427,13 @@ fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
   let high = simd.i32x4Splat(0x80808080u32 as i32);
   let mut x = 0;
   while x + 16 <= len {
-    let a = cur.loadI32x4Unchecked(x);
-    let b = prev.loadI32x4Unchecked(x);
+    let a = cur.loadI32x4Unchecked(x).bits();
+    let b = prev.loadI32x4Unchecked(x).bits();
     let z = simd.i32x4Xor(
       simd.i32x4Add(simd.i32x4And(a, low), simd.i32x4And(b, low)),
       simd.i32x4And(simd.i32x4Xor(a, b), high),
     );
-    cur.storeI32x4Unchecked(x, z);
+    cur.storeI32x4Unchecked(x, z.asI32x4());
     x += 16;
   }
   while x < len {

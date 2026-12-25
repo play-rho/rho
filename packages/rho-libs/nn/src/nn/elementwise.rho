@@ -201,7 +201,8 @@ fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Add(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Add(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -245,7 +246,8 @@ fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Sub(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Sub(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -290,7 +292,8 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Mul(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Mul(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -331,7 +334,10 @@ fn scaleImpl(m: Matrix, k: f32) -> Matrix {
   let kv = simd.f32x4Splat(k);
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, simd.f32x4Mul(m.data.loadF32x4Unchecked(i), kv));
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Mul(m.data.loadF32x4Unchecked(i).bits(), kv).asF32x4(),
+    );
     i += 4;
   }
   while i < n {

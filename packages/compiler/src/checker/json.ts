@@ -23,7 +23,7 @@ import {
   RhoType,
   StructType,
   typeName,
-  typesEqual, EnumDef } from "../types.js";
+  typesEqual, EnumDef, isVecValue } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { tailNameIs } from "./records.js";
@@ -190,7 +190,7 @@ return class extends Base {
    * impl of any trait — makes the member convertible without synthesis.
    */
   canJson(type: RhoType, visiting: Set<string>): boolean {
-    if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
+    if (type.kind === "prim") return type.name !== "unit" && !isVecValue(type);
     if (type.kind === "bytes") return true;
     if (type.kind === "array") return this.canJson(type.elem, visiting);
     if (
@@ -234,7 +234,7 @@ return class extends Base {
    * receiver to hang a method on.
    */
   canFromJson(type: RhoType, visiting: Set<string>): boolean {
-    if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
+    if (type.kind === "prim") return type.name !== "unit" && !isVecValue(type);
     if (type.kind === "bytes") return true;
     if (type.kind === "array") return this.canFromJson(type.elem, visiting);
     if (
@@ -279,7 +279,7 @@ return class extends Base {
   jsonBlocker(type: RhoType, visiting: Set<string>): string | undefined {
     if (type.kind === "prim") {
       if (type.name === "unit") return "a 'unit' member has no tree form";
-      if (type.name === "v128") return "a 'V128' member has no tree form";
+      if (isVecValue(type)) return `a '${typeName(type)}' member has no tree form`;
       return undefined;
     }
     if (type.kind === "bytes") return undefined;

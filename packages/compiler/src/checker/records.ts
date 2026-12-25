@@ -238,6 +238,7 @@ export interface BuiltinCallInfo {
   | "int_bits"
   | "int_cmp"
   | "simd"
+  | "simd_bridge"
   | "simd_load"
   | "simd_store"
   // The threads tier's atomic primitives (std/atomic's vocabulary; the
@@ -356,6 +357,13 @@ export interface BuiltinCallInfo {
   floatOp?: FloatMathOp | FloatClassOp;
   /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
   simdOp?: SimdOp;
+  /**
+   * For the bitcast bridges (`v.asF32x4()`, `v.bits()`): the target family,
+   * or undefined when the bridge lands on the raw `V128`. No instruction
+   * exists — the bridge is pure typing, the same bits under the other
+   * surface's name; the lowering moves the value's local.
+   */
+  simdBridge?: SimdLanes;
   /** For simd / simd_load / simd_store: the lane family (f32x4, i32x4, f64x2, i64x2, i16x8 or i8x16). */
   simdLanes?: SimdLanes;
   /**

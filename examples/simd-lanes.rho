@@ -24,13 +24,13 @@ fn main() {
   let n = xs.len();
   let mut p = 0;
   while p < n {
-    xs.storeF32x4(p, xs.loadF32x4(p).f32x4Mul(scale));
+    xs.storeF32x4(p, xs.loadF32x4(p).bits().f32x4Mul(scale).asF32x4());
     p += 4;
   }
 
   // One lane read proves the walk covered both windows: the window
   // starting at element 4 has 8.0 * 2.0 in its lane 3.
-  let last = xs.loadF32x4(4).f32x4ExtractLane(3);
+  let last = xs.loadF32x4(4).bits().f32x4ExtractLane(3);
 
   // A scalar fold over the four-lane result pins the values:
   // 2 + 4 + ... + 16 = 72.

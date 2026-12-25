@@ -416,7 +416,7 @@ export const instance = [
   // V128 locals through a FIR-shaped loop: splat, per-lane arithmetic,
   // extract, and a window load/store over a locally built array — the whole
   // loop must end leak-free (a V128 never allocates) with the exact sum.
-  ["simd/v128-loop-leak-free", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 32 {\n    xs.push(2.0);\n    i = i + 1;\n  }\n  let n = xs.len();\n  let mut acc = 0.0f32;\n  let mut p = 0;\n  while p < n - 4 {\n    let s = xs.loadF32x4(p);\n    acc = acc + s.f32x4Add(s).f32x4ExtractLane(1);\n    p = p + 1;\n  }\n  let mut q = 0;\n  while q < n - 4 {\n    let s2 = xs.loadF32x4(q);\n    xs.storeF32x4(q, s2.f32x4Mul(s2));\n    q = q + 4;\n  }\n  let k = (7).i32x4Splat().i32x4ReplaceLane(1, 9);\n  let kk = k.i32x4Add(k);\n  let laneSum = kk.i32x4ExtractLane(0) + kk.i32x4ExtractLane(1) + kk.i32x4ExtractLane(3);\n  let accI = acc as i32;\n  let head = xs.get(0) as i32;\n  return accI * 1000 + head * 10 + laneSum;\n}\n', "", 112086],
+  ["simd/v128-loop-leak-free", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 32 {\n    xs.push(2.0);\n    i = i + 1;\n  }\n  let n = xs.len();\n  let mut acc = 0.0f32;\n  let mut p = 0;\n  while p < n - 4 {\n    let s = xs.loadF32x4(p).bits();\n    acc = acc + s.f32x4Add(s).f32x4ExtractLane(1);\n    p = p + 1;\n  }\n  let mut q = 0;\n  while q < n - 4 {\n    let s2 = xs.loadF32x4(q).bits();\n    xs.storeF32x4(q, s2.f32x4Mul(s2).asF32x4());\n    q = q + 4;\n  }\n  let k = (7).i32x4Splat().i32x4ReplaceLane(1, 9);\n  let kk = k.i32x4Add(k);\n  let laneSum = kk.i32x4ExtractLane(0) + kk.i32x4ExtractLane(1) + kk.i32x4ExtractLane(3);\n  let accI = acc as i32;\n  let head = xs.get(0) as i32;\n  return accI * 1000 + head * 10 + laneSum;\n}\n', "", 112086],
   ["simd/extern-v128-reject", 'extern "env" fn take(v: V128) -> unit;\nfn main() -> i32 {\n  return 0;\n}\n', "DIAG", { message: "takes a V128 parameter" }],
   // Every heap placement refuses with its own pointed message: a struct
   // field here (the vector never lives behind a pointer).
@@ -426,7 +426,7 @@ export const instance = [
   ["simd/window-trap-record", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push(1.0);\n    i = i + 1;\n  }\n  let v = xs.loadF32x4(5);\n  return 0;\n}\n', "TRAP-OOB", [5, 8]],
   // The STORE side of the same law (2026 coverage audit): a checked store
   // past the window end records the identical OOB shape its load twin would.
-  ["simd/store-window-trap-record", 'fn main() -> i32 {\n  let mut is: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    is.push(0);\n    i = i + 1;\n  }\n  is.storeI32x4(6, (9).i32x4Splat());\n  return 0;\n}\n', "TRAP-OOB", [6, 8]],
+  ["simd/store-window-trap-record", 'fn main() -> i32 {\n  let mut is: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    is.push(0);\n    i = i + 1;\n  }\n  is.storeI32x4(6, (9).i32x4Splat().asI32x4());\n  return 0;\n}\n', "TRAP-OOB", [6, 8]],
   // A NEGATIVE window index cannot slip past `idx + width <= len`: the
   // check compares unsigned, so the record carries the signed -2 against
   // the length, exactly like element access.
@@ -436,14 +436,14 @@ export const instance = [
   // spellings included. 1.5f32 = 0x3FC00000 (little-endian word 1069547520,
   // /1024 = 1044480); 16909060 = 0x01020304. The compose is
   // 1044480 + 16909060 + 1*2 + 16909060 = 34862602.
-  ["simd/bytes-unaligned-window", 'fn main() -> i32 {\n  let mut bs = Bytes.new();\n  let mut i = 0;\n  while i < 32 {\n    bs.push(0);\n    i = i + 1;\n  }\n  bs.storeF32x4(5, (1.5f32).f32x4Splat());\n  bs.storeI32x4(9, (16909060).i32x4Splat());\n  let w5 = bs.get(5) + bs.get(6) as i32 * 256 + bs.get(7) as i32 * 65536 + bs.get(8) as i32 * 16777216;\n  let w9 = bs.get(9) + bs.get(10) as i32 * 256 + bs.get(11) as i32 * 65536 + bs.get(12) as i32 * 16777216;\n  let back = bs.loadF32x4(5).f32x4ExtractLane(0);\n  let iback = bs.loadI32x4Unchecked(9).i32x4ExtractLane(3);\n  w5 / 1024 + w9 + back as i32 * 2 + iback\n}\n', "", 34862602],
+  ["simd/bytes-unaligned-window", 'fn main() -> i32 {\n  let mut bs = Bytes.new();\n  let mut i = 0;\n  while i < 32 {\n    bs.push(0);\n    i = i + 1;\n  }\n  bs.storeF32x4(5, (1.5f32).f32x4Splat().asF32x4());\n  bs.storeI32x4(9, (16909060).i32x4Splat().asI32x4());\n  let w5 = bs.get(5) + bs.get(6) as i32 * 256 + bs.get(7) as i32 * 65536 + bs.get(8) as i32 * 16777216;\n  let w9 = bs.get(9) + bs.get(10) as i32 * 256 + bs.get(11) as i32 * 65536 + bs.get(12) as i32 * 16777216;\n  let back = bs.loadF32x4(5).bits().f32x4ExtractLane(0);\n  let iback = bs.loadI32x4Unchecked(9).bits().i32x4ExtractLane(3);\n  w5 / 1024 + w9 + back as i32 * 2 + iback\n}\n', "", 34862602],
   // A length NOT a multiple of 4: the fitting tail window (index 2 on len 6)
   // answers identically through both spellings, and both stores land — the
   // Unchecked spelling is the same access minus the check, not a different
   // access. Lane values: window at 2 = [3,4,5,6] (lane 1 = 4, twice -> 8);
   // the unchecked store of 8s at 0 then the checked store of 7s at 2 leave
   // get(1)=8, get(4)=7 -> 8*100 + 15 = 815.
-  ["simd/unchecked-tail-parity", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let checked = xs.loadF32x4(2);\n  let unchecked = xs.loadF32x4Unchecked(2);\n  xs.storeF32x4Unchecked(0, (8.0f32).f32x4Splat());\n  xs.storeF32x4(2, (7.0f32).f32x4Splat());\n  let c = checked.f32x4ExtractLane(1) + unchecked.f32x4ExtractLane(1);\n  let written = xs.get(1) + xs.get(4);\n  (c as i32) * 100 + written as i32\n}\n', "", 815],
+  ["simd/unchecked-tail-parity", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let checked = xs.loadF32x4(2).bits();\n  let unchecked = xs.loadF32x4Unchecked(2).bits();\n  xs.storeF32x4Unchecked(0, (8.0f32).f32x4Splat().asF32x4());\n  xs.storeF32x4(2, (7.0f32).f32x4Splat().asF32x4());\n  let c = checked.f32x4ExtractLane(1) + unchecked.f32x4ExtractLane(1);\n  let written = xs.get(1) + xs.get(4);\n  (c as i32) * 100 + written as i32\n}\n', "", 815],
   // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
   // distinct from the extern wording E0202 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],

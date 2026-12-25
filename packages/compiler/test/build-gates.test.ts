@@ -9,10 +9,14 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
  * `[profiles.<name>] features = []` row, the `[build] features = []` key, or
  * a host's `build: { features: [] }`). The retired `simd = false` spelling
  * has no say: the manifest refuses the key and the API's type no longer
- * carries it. Four surfaces to gate, one law: the V128
- * arithmetic methods, the splats, and the window loads/stores over Array
- * and Bytes. The default (the SIMD tier available) compiles every one of
- * them, and the gate must not disturb any other build option's behavior.
+ * carries it. One law over every SIMD surface: the V128 arithmetic methods,
+ * the splats, the window loads/stores over Array and Bytes, and the typed
+ * lane-typed families whole — the associated splats, the family methods,
+ * the builtin operators (binary, compound and unary), the conversions, the
+ * bitcast bridges and the family-typed windows — each refusing BY NAME
+ * through the same E0213. The default (the SIMD tier available) compiles
+ * every one of them, and the gate must not disturb any other build option's
+ * behavior.
  */
 
 /** The four SIMD surfaces, each a one-call main. */
@@ -31,7 +35,7 @@ const SURFACES: { name: string; source: string }[] = [
   },
   {
     name: "a Bytes window store",
-    source: `fn main() -> i32 { let mut b = Bytes.new(); b.storeI32x4(0, 1i32.i32x4Splat()); 0 }`,
+    source: `fn main() -> i32 { let mut b = Bytes.new(); b.storeI32x4(0, 1i32.i32x4Splat().asI32x4()); 0 }`,
   },
 ];
 
@@ -95,6 +99,128 @@ describe("build gates: the SIMD tier off", () => {
     const result = compile(`fn main() -> i32 { 0 }`, { build: { features: [], initialPages: 3 } });
     assert.equal(result.ok, true);
     assert.ok(result.wasm, "wasm emitted");
+  });
+
+  // The typed SIMD surface (the lane-typed families — the design
+  // lab/notes/typed-vectors.md records) answers to the same gate: every
+  // producer and consumer of a family value — the associated splats, the
+  // family methods, the builtin operators (the binary forms, their compound
+  // `op=` forms and the unary neg), the conversions, the bitcast bridges
+  // and the family-typed windows — refuses by name through E0213 in a
+  // features=[] build. No surface silently emulates on an off build.
+  // The sources take the family values as PARAMETERS (the type surface is
+  // not gated — the producers are), so the E0213 each pin reads names THAT
+  // surface, not a gated producer feeding it.
+  const TYPED_SURFACES: { name: string; source: string; message: RegExp }[] = [
+    {
+      name: "an associated splat",
+      source: `fn main() -> i32 { let v = F32x4.splat(1.0); 0 }`,
+      message: /SIMD method 'F32x4\.splat' is disabled by this build/,
+    },
+    {
+      name: "a family method",
+      source: `fn probe(v: F32x4, w: F32x4) -> i32 { let r = v.add(w); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'add' is disabled by this build/,
+    },
+    {
+      name: "a lane extract",
+      source: `fn probe(v: F32x4) -> i32 { return v.lane(0) as i32; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'lane' is disabled by this build/,
+    },
+    {
+      name: "a lane replace",
+      source: `fn probe(v: F32x4, x: f32) -> i32 { let r = v.withLane(1, x); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'withLane' is disabled by this build/,
+    },
+    {
+      name: "a binary operator",
+      source: `fn probe(v: F32x4, w: F32x4) -> i32 { let r = v * w; return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD operator '\*' on 'F32x4' is disabled by this build/,
+    },
+    {
+      name: "a shift operator",
+      source: `fn probe(v: I32x4) -> i32 { let r = v << 1; return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD operator '<<' on 'I32x4' is disabled by this build/,
+    },
+    {
+      name: "a compound operator",
+      source: `fn probe(mut v: F32x4, w: F32x4) -> i32 { v += w; return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD operator '\+' on 'F32x4' is disabled by this build/,
+    },
+    {
+      name: "a unary neg",
+      source: `fn probe(v: F32x4) -> i32 { let r = -v; return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD operator '-' on 'F32x4' is disabled by this build/,
+    },
+    {
+      name: "a conversion",
+      source: `fn probe(fv: F32x4) -> i32 { let r = I32x4.truncSatF32x4S(fv); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'I32x4\.truncSatF32x4S' is disabled by this build/,
+    },
+    {
+      name: "a narrow conversion's two sources",
+      source: `fn probe(lo: I32x4, hi: I32x4) -> i32 { let r = I16x8.narrowI32x4S(lo, hi); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'I16x8\.narrowI32x4S' is disabled by this build/,
+    },
+    {
+      name: "a bitcast bridge to a family",
+      source: `fn probe(raw: V128) -> i32 { let r = raw.asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'asF32x4' is disabled by this build/,
+    },
+    {
+      name: "the bitcast bridge back",
+      source: `fn probe(v: F32x4) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build/,
+    },
+    {
+      name: "a typed Array window load",
+      source: `fn probe(a: Array[f32]) -> i32 { let r = a.loadF32x4(0); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'loadF32x4' is disabled by this build/,
+    },
+    {
+      name: "a typed Bytes window store",
+      source: `fn probe(mut b: Bytes, v: I8x16) -> i32 { b.storeI8x16(0, v); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'storeI8x16' is disabled by this build/,
+    },
+    {
+      name: "an extended load",
+      source: `fn probe(b: Bytes) -> i32 { let r = b.load8x8S(0); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'load8x8S' is disabled by this build/,
+    },
+    {
+      name: "a shuffle",
+      source: `fn probe(v: I8x16, w: I8x16) -> i32 { let r = v.shuffle(w, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'shuffle' is disabled by this build/,
+    },
+    {
+      name: "a select",
+      source: `fn probe(v: F32x4, w: F32x4) -> i32 { let r = v.select(w, v); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'select' is disabled by this build/,
+    },
+  ];
+
+  describe("the typed SIMD surface answers to the same gate", () => {
+    for (const surface of TYPED_SURFACES) {
+      it(`rejects ${surface.name} by name through E0213 (features without simd)`, () => {
+        const off = compile(surface.source, { build: { features: [] } });
+        assert.equal(off.ok, false, "the gated build must fail");
+        const diag = off.diagnostics.find((d) => d.code === "E0213");
+        assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+        assert.match(diag.message, surface.message);
+        assert.match(diag.message, /'features' list omits 'simd' rejects every SIMD builtin call/);
+      });
+
+      it(`compiles ${surface.name} with the default and with simd spelled explicitly`, () => {
+        for (const options of [undefined, { build: { features: ["simd"] } }]) {
+          const on = compile(surface.source, options);
+          assert.equal(
+            on.ok,
+            true,
+            `compile failed under ${options === undefined ? "the default" : "features: [\"simd\"]"}: ${on.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`,
+          );
+        }
+      });
+    }
   });
 
   it("an unknown feature name is refused with the known set named", () => {

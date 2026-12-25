@@ -167,12 +167,15 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
         let mut kx = 0;
         while kx < k {
           let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
-          acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+          acc = simd.f32x4Add(
+            acc,
+            simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx).bits()),
+          );
           kx += 1;
         }
         ky += 1;
       }
-      out.data.storeF32x4Unchecked(oBase + x, acc);
+      out.data.storeF32x4Unchecked(oBase + x, acc.asF32x4());
       x += 4;
     }
     while x < w {
@@ -278,12 +281,15 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
           let mut kx = 0;
           while kx < k {
             let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
-            acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+            acc = simd.f32x4Add(
+              acc,
+              simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx).bits()),
+            );
             kx += 1;
           }
           ky += 1;
         }
-        out.data.storeF32x4Unchecked(oBase + x, acc);
+        out.data.storeF32x4Unchecked(oBase + x, acc.asF32x4());
         x += 4;
       }
     }

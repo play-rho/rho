@@ -1959,6 +1959,15 @@ export interface Checker {
     regionType: RhoType,
   ): RhoType;
   isObservingReadCall(recvType: RhoType, methodName: string): boolean;
+  isObservingReadMethod(family: "array" | "bytes" | "slice", methodName: string): boolean;
+  isSimdMethodOfType(recvType: RhoType, methodName: string): boolean;
+  checkSimdFamilyMethodCall(
+    expr: CallExpr,
+    methodName: string,
+    recvType: RhoType,
+    lanes: import("../types.js").SimdLanes,
+    shape: { op: string; kind: "bin" | "un" | "shift" | "extract" | "replace" | "select" | "shuffle"; ext?: "s" | "u" },
+  ): RhoType;
   checkMethodCallExpr(
     expr: CallExpr,
     callee: FieldExpr,

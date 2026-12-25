@@ -429,12 +429,12 @@ describe("instruction coverage: the emit shapes", () => {
         let mut n = 0;
         while n < 16 { xs.push(0.0); n += 1; }
         let k = 1.5f32.f32x4Splat();
-        xs.storeF32x4(0, k);
-        xs.storeF32x4(4, k);
+        xs.storeF32x4(0, k.asF32x4());
+        xs.storeF32x4(4, k.asF32x4());
         let mut i = 8;
         while i < 16 { xs[i] = 2.0; i += 1; }
-        let a = xs.loadF32x4(0);
-        let b = xs.loadF32x4(4);
+        let a = xs.loadF32x4(0).bits();
+        let b = xs.loadF32x4(4).bits();
         let w = a.f32x4Add(b);
         let acc = w.f32x4ExtractLane(0) + w.f32x4ExtractLane(1)
           + w.f32x4ExtractLane(2) + w.f32x4ExtractLane(3);
@@ -496,11 +496,11 @@ describe("instruction coverage: the SIMD families", () => {
         let mut a: Array[f64] = Array.new(8, 0.0);
         a.set(0, 1.5); a.set(1, 2.5); a.set(2, 2.0); a.set(3, 4.5);
         a.set(4, 10.0); a.set(5, 20.0); a.set(6, 30.0); a.set(7, 40.0);
-        let x = a.loadF64x2(0);
-        let y = a.loadF64x2(4);
+        let x = a.loadF64x2(0).bits();
+        let y = a.loadF64x2(4).bits();
         let s = x.f64x2Add(y);
         let m = s.f64x2Mul(a.get(2).f64x2Splat());
-        a.storeF64x2(0, m);
+        a.storeF64x2(0, m.asF64x2());
         ((a.get(0) + m.f64x2ExtractLane(1)) * 10.0) as i32
       }
     `;
@@ -523,10 +523,10 @@ describe("instruction coverage: the SIMD families", () => {
         while k < 8 { bs.push(200); bs.push(0); k += 1; }
         let mut gs: Array[i32] = Array.new(1, 0);
         gs.set(0, 16384);
-        let x = bs.loadI16x8(0);
+        let x = bs.loadI16x8(0).bits();
         let half = x.i16x8Q15MulrSatS(gs.get(0).i16x8Splat());
         let loud = half.i16x8AddSatS(half);
-        bs.storeI16x8(0, loud);
+        bs.storeI16x8(0, loud.asI16x8());
         bs.get(0) + loud.i16x8ExtractLaneS(3)
       }
     `;
@@ -573,9 +573,9 @@ describe("instruction coverage: the SIMD families", () => {
         a.set(0, 268435455i64);
         a.set(1, 2i64);
         let one = (a.get(1) - 1i64).i64x2Splat();
-        let w = a.loadI64x2(0).i64x2Add(one);
+        let w = a.loadI64x2(0).bits().i64x2Add(one);
         let sh = w.i64x2Shl(2);
-        a.storeI64x2(0, sh);
+        a.storeI64x2(0, sh.asI64x2());
         ((a.get(0) + sh.i64x2ExtractLane(1)) / 4) as i32
       }
     `;
@@ -621,12 +621,12 @@ describe("instruction coverage: the SIMD families", () => {
         bs.set(0, 1); bs.set(1, 2); bs.set(4, 5); bs.set(5, 6);
         bs.set(6, 9); bs.set(7, 10); bs.set(8, 3); bs.set(9, 4);
         bs.set(10, 11); bs.set(11, 12); bs.set(12, 7); bs.set(13, 8);
-        let a = bs.load8x8S(0);
-        let b = bs.load8x8U(8);
-        let c = bs.load16x4S(0);
-        let d = bs.load32x2U(8);
-        let e = bs.load16x4U(4);
-        let f = bs.load32x2S(0);
+        let a = bs.load8x8S(0).bits();
+        let b = bs.load8x8U(8).bits();
+        let c = bs.load16x4S(0).bits();
+        let d = bs.load32x2U(8).bits();
+        let e = bs.load16x4U(4).bits();
+        let f = bs.load32x2S(0).bits();
         a.i16x8ExtractLaneS(0) + a.i16x8ExtractLaneS(2)
           + b.i16x8ExtractLaneU(0) + b.i16x8ExtractLaneU(2)
           + c.i32x4ExtractLane(0) + c.i32x4ExtractLane(1)

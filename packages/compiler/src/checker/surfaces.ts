@@ -330,7 +330,7 @@ export function simdScalarTypeOf(lanes: SimdLanes): "i32" | "i64" | "f32" | "f64
  * i32 receiver, `f64x2Splat()` on f64, `i64x2Splat()` on i64, and the narrow
  * splats `i16x8Splat()`/`i8x16Splat()` on i32 (the lane takes the scalar's
  * low 16 / 8 bits — the same law the wasm splat instruction follows) — the
- * scalar-to-vector constructors of the surface.
+ * scalar-to-vector constructors of the raw surface.
  */
 export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLanes; recv: "f32" | "f64" | "i32" | "i64" }> = new Map([
   ["f32x4Splat", { op: "f32x4Splat", lanes: "f32x4", recv: "f32" }],
@@ -340,6 +340,248 @@ export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLa
   ["i16x8Splat", { op: "i16x8Splat", lanes: "i16x8", recv: "i32" }],
   ["i8x16Splat", { op: "i8x16Splat", lanes: "i8x16", recv: "i32" }],
 ]);
+
+// ---------------------------------------------------------------------------
+// The typed surface: per-family method tables over the lane-typed primitives
+// (F32x4, I32x4, F64x2, I64x2, I16x8, I8x16). The raw `V128` table above keys
+// by the family-prefixed name because a V128 carries no lane type; a family
+// value carries the family in its TYPE, so the methods lose the prefix
+// (`a.add(b)`, `a.lt(b)`, `a.lane(0)`) and the checker takes op and lanes
+// from the receiver. The lowering records the same `simdOp`/`simdLanes` pair
+// the raw spelling records, so every instruction below the checker is
+// byte-identical.
+// ---------------------------------------------------------------------------
+
+/** How one method on a lane-typed vector value lowers (the family rides the receiver's type). */
+export interface SimdFamilyMethod {
+  op: SimdOp;
+  /**
+   * The same shapes the raw table spells: "bin" `(F, F) -> F`, "un" `(F) ->
+   * F`, "shift" `(F, i32) -> F`, the lane-immediate "extract"/"replace", the
+   * per-family ternary "select" (`a.select(b, mask)` — all three one
+   * family), and i8x16's "shuffle".
+   */
+  kind: "bin" | "un" | "shift" | "extract" | "replace" | "select" | "shuffle";
+  /** extract_lane signedness: "s" reads two's complement, "u" zero-extends (i8x16/i16x8 only). */
+  ext?: "s" | "u";
+}
+
+/**
+ * The method-name law of the typed surface, derived from the raw table so
+ * the two can never disagree about what one family lowers to: the family
+ * prefix strips off (`f32x4Add` -> `add`), the lane-immediate shapes take
+ * their fixed names (`lane`/`laneS`/`laneU` for the extracts — the signed
+ * suffix keeps the two read laws of the narrow families apart — and
+ * `withLane` for replace), and the raw `v128BitSelect` ternary becomes the
+ * per-family `select` (`a.select(b, mask)` — all three operands one family,
+ * the cross-family mask hole the raw `(V128, V128, V128)` cannot name).
+ */
+const SIMD_FAMILY_METHOD_NAME = (op: SimdOp, lanes: SimdLanes, kind: SimdFamilyMethod["kind"], ext?: "s" | "u"): string => {
+  if (kind === "extract") return ext === "s" ? "laneS" : ext === "u" ? "laneU" : "lane";
+  if (kind === "replace") return "withLane";
+  const bare = op.slice(lanes.length);
+  return bare.charAt(0).toLowerCase() + bare.slice(1);
+};
+
+/**
+ * Whether an op moves values BETWEEN families (the conversions, the
+ * extends, the narrows and the dot product): its name mentions another
+ * family's lanes token beside its own result family. These are not
+ * same-family methods — the typed surface spells them as ASSOCIATED
+ * functions on the result family (the direction rides the name, the source
+ * family is the argument's type), the conversions slice's re-keying.
+ */
+export function isCrossFamilySimdOp(op: SimdOp, lanes: SimdLanes): boolean {
+  const rest = op.slice(lanes.length);
+  const tokens: [string, SimdLanes][] = [
+    ["F32x4", "f32x4"],
+    ["I32x4", "i32x4"],
+    ["F64x2", "f64x2"],
+    ["I64x2", "i64x2"],
+    ["I16x8", "i16x8"],
+    ["I8x16", "i8x16"],
+  ];
+  return tokens.some(([token, family]) => family !== lanes && rest.includes(token));
+}
+
+/** The six family method tables, keyed by family then by the bare method name. */
+export const SIMD_FAMILY_METHODS: ReadonlyMap<SimdLanes, ReadonlyMap<string, SimdFamilyMethod>> = new Map(
+  (["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"] as SimdLanes[]).map((lanes) => {
+    const table = new Map<string, SimdFamilyMethod>();
+    for (const [name, shape] of SIMD_V128_METHODS) {
+      if (shape.lanes !== lanes || shape.kind === "select") continue;
+      if (isCrossFamilySimdOp(shape.op, lanes)) continue;
+      const methodName = SIMD_FAMILY_METHOD_NAME(shape.op, lanes, shape.kind, shape.ext);
+      table.set(methodName, shape.ext !== undefined ? { op: shape.op, kind: shape.kind, ext: shape.ext } : { op: shape.op, kind: shape.kind });
+    }
+    // The lane-blind ternary joins every family as `select`: the raw
+    // spelling is one V128 method, the typed spelling pins all three
+    // operands to the receiver's own family.
+    table.set("select", { op: "v128BitSelect", kind: "select" });
+    return [lanes, table as ReadonlyMap<string, SimdFamilyMethod>];
+  }),
+);
+
+/**
+ * The typed surface's splat: the ASSOCIATED constructor
+ * (`F32x4.splat(x)`, `I16x8.splat(x: i32)` — the type name is the whole
+ * family list the raw spelling repeated in every method name). The narrow
+ * splats keep the i32 argument and the low-bits law, exactly like the raw
+ * spellings. A constant argument keeps the raw surface's `v128.const` fold:
+ * the lowering records the same splat op either way.
+ */
+export const SIMD_FAMILY_SPLATS: ReadonlyMap<SimdLanes, { op: SimdOp; recv: "f32" | "f64" | "i32" | "i64" }> = new Map([
+  ["f32x4", { op: "f32x4Splat", recv: "f32" }],
+  ["i32x4", { op: "i32x4Splat", recv: "i32" }],
+  ["f64x2", { op: "f64x2Splat", recv: "f64" }],
+  ["i64x2", { op: "i64x2Splat", recv: "i64" }],
+  ["i16x8", { op: "i16x8Splat", recv: "i32" }],
+  ["i8x16", { op: "i8x16Splat", recv: "i32" }],
+]);
+
+/**
+ * The raw V128's bitcast-bridge methods: `v.asF32x4()` and its five twins,
+ * re-typing the raw value as a family value with no instruction. The
+ * composition law of the mid-migration arms (`bits()` on a family value
+ * answers the raw V128 back).
+ */
+export const BRIDGE_FAMILY_METHODS: ReadonlyMap<string, SimdLanes> = new Map([
+  ["asF32x4", "f32x4"],
+  ["asI32x4", "i32x4"],
+  ["asF64x2", "f64x2"],
+  ["asI64x2", "i64x2"],
+  ["asI16x8", "i16x8"],
+  ["asI8x16", "i8x16"],
+]);
+
+/** Whether `head` names one of the six lane-typed primitives (the associated-function heads: `F32x4.splat(x)`). */
+export function isSimdFamilyHead(head: string): boolean {
+  return (
+    head === "F32x4" || head === "I32x4" || head === "F64x2" || head === "I64x2" || head === "I16x8" || head === "I8x16"
+  );
+}
+
+/**
+ * The typed surface's builtin OPERATORS per family, keyed family then
+ * operator: `a * b + c` over `F32x4` lowers to the same 0xFD instructions
+ * the method spelling emits — the scalar primitives' own arrangement (the
+ * operator-trait-impl rejection keeps them builtin). The float families
+ * carry `+ - * /` (the per-lane IEEE laws); the wide integer families
+ * (i32x4, i64x2) carry `+ - *`, the lane-blind `& | ^` (the
+ * v128.and/or/xor instructions the 32-bit families' names spell) and
+ * `<< >>` (the count in an i32 operand, wrapping modulo the lane width —
+ * the scalar shifts' own law; `>>` is the signed shift, `shrU` the method
+ * for the logical one). The narrow families shift and add without the bit
+ * ops (the wasm set spells no i16x8/i8x16 and/or/xor) and i8x16 has no
+ * lane multiply either; nothing carries `%` or an integer `/` (extract,
+ * divide as scalars, re-pack), and the integer families have no unary
+ * minus (spell `I32x4.splat(0).sub(v)`). The compare MASKS stay methods (`a.lt(b)`
+ * answering the family's lane mask) — rho's `==` answers `bool`, and the
+ * mask is not one; the operators here produce the family's own type.
+ */
+const familyOperators = (entries: [string, SimdOp][]): ReadonlyMap<string, SimdOp> => new Map(entries);
+
+export const SIMD_FAMILY_OPERATORS: ReadonlyMap<SimdLanes, ReadonlyMap<string, SimdOp>> = new Map<
+  SimdLanes,
+  ReadonlyMap<string, SimdOp>
+>([
+  ["f32x4", familyOperators([["+", "f32x4Add"], ["-", "f32x4Sub"], ["*", "f32x4Mul"], ["/", "f32x4Div"]])],
+  ["f64x2", familyOperators([["+", "f64x2Add"], ["-", "f64x2Sub"], ["*", "f64x2Mul"], ["/", "f64x2Div"]])],
+  [
+    "i32x4",
+    familyOperators([
+      ["+", "i32x4Add"], ["-", "i32x4Sub"], ["*", "i32x4Mul"],
+      ["&", "i32x4And"], ["|", "i32x4Or"], ["^", "i32x4Xor"],
+      ["<<", "i32x4Shl"], [">>", "i32x4ShrS"],
+    ]),
+  ],
+  [
+    "i64x2",
+    familyOperators([
+      ["+", "i64x2Add"], ["-", "i64x2Sub"], ["*", "i64x2Mul"],
+      ["&", "i64x2And"], ["|", "i64x2Or"], ["^", "i64x2Xor"],
+      ["<<", "i64x2Shl"], [">>", "i64x2ShrS"],
+    ]),
+  ],
+  [
+    "i16x8",
+    familyOperators([
+      ["+", "i16x8Add"], ["-", "i16x8Sub"], ["*", "i16x8Mul"],
+      ["<<", "i16x8Shl"], [">>", "i16x8ShrS"],
+    ]),
+  ],
+  [
+    "i8x16",
+    familyOperators([
+      ["+", "i8x16Add"], ["-", "i8x16Sub"],
+      ["<<", "i8x16Shl"], [">>", "i8x16ShrS"],
+    ]),
+  ],
+]);
+
+/** The family whose surface type name `head` spells (undefined otherwise). */
+export function simdFamilyHeadOf(head: string): SimdLanes | undefined {
+  switch (head) {
+    case "F32x4":
+      return "f32x4";
+    case "I32x4":
+      return "i32x4";
+    case "F64x2":
+      return "f64x2";
+    case "I64x2":
+      return "i64x2";
+    case "I16x8":
+      return "i16x8";
+    case "I8x16":
+      return "i8x16";
+    default:
+      return undefined;
+  }
+}
+
+/** How one associated conversion lowers: one source ("un") or two ("bin" — the narrows and the dot pair two same-family sources). */
+export interface SimdFamilyConversion {
+  op: SimdOp;
+  kind: "un" | "bin";
+  /** The source family every argument must carry (the wrong-family argument is the ordinary type error). */
+  source: SimdLanes;
+}
+
+/**
+ * The typed surface's conversion set, keyed by RESULT family then the
+ * family-named associated function — the direction rides the name because
+ * wasm's ops are directional (`F32x4.convertI32x4S(iv)`,
+ * `I32x4.truncSatF32x4S(fv)`, `F64x2.promoteLowF32x4(fv)`,
+ * `I16x8.extendLowI8x16S(bv)`, the narrows and the dot taking two sources:
+ * `I16x8.narrowI32x4S(low, high)` — the result's low half narrows `low`'s
+ * lanes, the high half `high`'s, the raw spelling's own law). Derived from
+ * the raw table's cross-family ops so the two surfaces stay one set. No
+ * `as` casts — the V128 cast refusal's reasoning extends to the families:
+ * lanes move through these named conversions.
+ */
+export const SIMD_FAMILY_CONVERSIONS: ReadonlyMap<SimdLanes, ReadonlyMap<string, SimdFamilyConversion>> = new Map(
+  (function () {
+    const tables = new Map<SimdLanes, Map<string, SimdFamilyConversion>>();
+    for (const [, shape] of SIMD_V128_METHODS) {
+      if (shape.kind !== "un" && shape.kind !== "bin") continue;
+      if (!isCrossFamilySimdOp(shape.op, shape.lanes)) continue;
+      // The source family: the other family token the op's name mentions.
+      const rest = shape.op.slice(shape.lanes.length);
+      const source = (["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"] as SimdLanes[]).find(
+        (f) => f !== shape.lanes && rest.includes(f.charAt(0).toUpperCase() + f.slice(1)),
+      );
+      if (source === undefined) continue;
+      const bare = rest.charAt(0).toLowerCase() + rest.slice(1);
+      let table = tables.get(shape.lanes);
+      if (table === undefined) {
+        table = new Map();
+        tables.set(shape.lanes, table);
+      }
+      table.set(bare, { op: shape.op, kind: shape.kind, source });
+    }
+    return [...tables.entries()] as [SimdLanes, ReadonlyMap<string, SimdFamilyConversion>][];
+  })(),
+);
 
 /**
  * The element type an array (or element-view) window method answers: the

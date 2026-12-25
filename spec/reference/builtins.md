@@ -829,6 +829,30 @@ Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length
 
 Unit primitive type `()` carrying no runtime value.
 
+### `F32x4`
+
+Lane-typed SIMD vector primitive: four f32 lanes in one 16-byte value. A pure value type (never on the heap, never across the host boundary). Constructors: `F32x4.splat(x)` and the collection windows (`a.loadF32x4(i)`); operations are the values' own methods (`v.add(w)`, `v.lane(0)`, `v.lt(w)`) and the builtin operators (`+ - * /`, unary `-`).
+
+### `I32x4`
+
+Lane-typed SIMD vector primitive: four i32 lanes in one 16-byte value. A pure value type. Constructors: `I32x4.splat(x)` and the collection windows; per-lane wrapping arithmetic, the bit operators (`& | ^ << >>`), the min/max and compare-mask methods.
+
+### `F64x2`
+
+Lane-typed SIMD vector primitive: two f64 lanes in one 16-byte value. A pure value type. Constructors: `F64x2.splat(x)` and the collection windows; the per-lane IEEE methods and the `+ - * /` operators, lane indices in `0..1`.
+
+### `I64x2`
+
+Lane-typed SIMD vector primitive: two i64 lanes in one 16-byte value. A pure value type. Constructors: `I64x2.splat(x)` and the collection windows; per-lane wrapping arithmetic, the bit operators, lane indices in `0..1`.
+
+### `I16x8`
+
+Lane-typed SIMD vector primitive: eight i16 lanes in one 16-byte value. A pure value type. Constructors: `I16x8.splat(x)` (the lane takes the scalar's low 16 bits), the Array[f16]/Array[bf16] half-storage windows and the Bytes windows; saturating arithmetic, `laneS`/`laneU` signed/zero-extended lane reads.
+
+### `I8x16`
+
+Lane-typed SIMD vector primitive: sixteen i8 lanes in one 16-byte value. A pure value type. Constructors: `I8x16.splat(x)` (the lane takes the scalar's low 8 bits) and the Bytes windows; saturating arithmetic, `shuffle`'s sixteen compile-time lane literals, `laneS`/`laneU` lane reads.
+
 ### `Option`
 
 Optional value representing either `Some(T)` or `None`.
