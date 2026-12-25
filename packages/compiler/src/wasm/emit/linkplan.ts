@@ -115,11 +115,19 @@ export function buildLinkPlan(input: LinkPlanInput): LinkPlan {
     return idx - importedFuncs;
   };
   // The whole-table conservative edge: every internal function a table slot
-  // names — the targets an indirect call can reach.
+  // names — the targets an indirect call can reach. The seen set walks
+  // beside the list: the list keeps its push order (the record's bytes ride
+  // it), the set answers the dedup the old `includes` scan answered — that
+  // scan made the table walk O(slots^2) and each indirect call
+  // O(table x callees) on a library build.
   const tableInternals: number[] = [];
+  const tableInternalSeen = new Set<number>();
   for (const name of table) {
     const idx = internalIndex(name);
-    if (idx !== undefined && !tableInternals.includes(idx)) tableInternals.push(idx);
+    if (idx !== undefined && !tableInternalSeen.has(idx)) {
+      tableInternalSeen.add(idx);
+      tableInternals.push(idx);
+    }
   }
 
   // One row per internal function, in the code section's order. The direct
@@ -128,23 +136,35 @@ export function buildLinkPlan(input: LinkPlanInput): LinkPlan {
   // instruction), which covers the runtime helpers' bodies no IR walk
   // spells; the kept user functions' rows then union the IR walk's edges —
   // the closure and vtable table slots (an indirect call can reach any
-  // table entry) and the segment references the emitter recorded.
+  // table entry) and the segment references the emitter recorded. Each
+  // accumulating list carries its seen set (the dedup is O(1) per edge;
+  // the arrays' push order — and so the record's bytes — are unchanged).
   const funcs: { callees: number[]; segments: number[] }[] = input.bodies.map((body) => {
     const callees: number[] = [];
+    const calleeSeen = new Set<number>();
     for (const target of scanBodyCalls(body)) {
-      if (target >= importedFuncs && !callees.includes(target)) callees.push(target);
+      if (target >= importedFuncs && !calleeSeen.has(target)) {
+        calleeSeen.add(target);
+        callees.push(target);
+      }
     }
     return { callees, segments: [] };
   });
-  const userEdges = new Map<number, { callees: number[]; segments: number[] }>();
+  const userEdges = new Map<number, { callees: number[]; calleeSeen: Set<number>; segments: number[]; segmentSeen: Set<number> }>();
   for (const fn of keptFuncs) {
     const at = internalIndex(fn.name);
     if (at === undefined || at >= funcs.length) continue;
-    const callees = userEdges.get(at)?.callees ?? [];
-    const segRefs = userEdges.get(at)?.segments ?? [];
+    const acc = userEdges.get(at);
+    const callees = acc?.callees ?? [];
+    const calleeSeen = acc?.calleeSeen ?? new Set<number>();
+    const segRefs = acc?.segments ?? [];
+    const segmentSeen = acc?.segmentSeen ?? new Set<number>();
     const addCallee = (name: string): void => {
       const idx = internalIndex(name);
-      if (idx !== undefined && !callees.includes(idx)) callees.push(idx);
+      if (idx !== undefined && !calleeSeen.has(idx)) {
+        calleeSeen.add(idx);
+        callees.push(idx);
+      }
     };
     walkBody(fn.body, (instr) => {
       if (instr.k === "call") {
@@ -162,7 +182,10 @@ export function buildLinkPlan(input: LinkPlanInput): LinkPlan {
       } else if (instr.k === "callIndirect") {
         // An indirect call can reach any table entry: the whole-table edge.
         for (const idx of tableInternals) {
-          if (!callees.includes(idx)) callees.push(idx);
+          if (!calleeSeen.has(idx)) {
+            calleeSeen.add(idx);
+            callees.push(idx);
+          }
         }
       }
     });
@@ -170,13 +193,22 @@ export function buildLinkPlan(input: LinkPlanInput): LinkPlan {
     // function's code bakes (the string-literal pool, the constant pool's
     // runs, the static-closures pool) — see FuncEmitter.segRefs.
     for (const seg of fn.segRefs ?? []) {
-      if (!segRefs.includes(seg)) segRefs.push(seg);
+      if (!segmentSeen.has(seg)) {
+        segmentSeen.add(seg);
+        segRefs.push(seg);
+      }
     }
-    userEdges.set(at, { callees, segments: segRefs });
+    userEdges.set(at, { callees, calleeSeen, segments: segRefs, segmentSeen });
   }
   for (const [at, edges] of userEdges) {
     const row = funcs[at]!;
-    for (const c of edges.callees) if (!row.callees.includes(c)) row.callees.push(c);
+    const rowSeen = new Set(row.callees);
+    for (const c of edges.callees) {
+      if (!rowSeen.has(c)) {
+        rowSeen.add(c);
+        row.callees.push(c);
+      }
+    }
     row.segments = edges.segments;
   }
   for (const row of funcs) {
