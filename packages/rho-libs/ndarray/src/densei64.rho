@@ -30,6 +30,20 @@
 /// then elementwise `==`, exact — every equal-shape pair of equal cells is
 /// equal — and the display renders each cell in decimal.
 ///
+/// THE ELEMENTWISE SURFACE. The arithmetic (`add`/`sub`/`mul`/`div` and
+/// their scalar operand forms), `map`/`zipMap` and the six comparisons
+/// are the readable conveniences: each answers a NEW array, one
+/// documented allocation per answer, and every two-operand form gates the
+/// shapes first — same rank, same every dimension, `NdErr.SizeMismatch`
+/// naming the cell counts, never a trap. The `*Into` forms and
+/// `scaleInPlace` write into the caller's own array and allocate nothing;
+/// `out` may be the same array as any input (each cell is read before it
+/// is written). Division truncates toward zero: a zero divisor answers
+/// `Err(NdErr.DivZero(cell))` naming the first zero divisor's flat cell
+/// before any write — the language's own raw `/` would trap there; the
+/// `MIN / -1` corner keeps the language's own trap. No kernels ride this
+/// width: every walk is this module's own ordinary loop.
+///
 /// # Example
 ///
 /// ```rho
@@ -77,6 +91,13 @@ pub enum NdErr {
   /// side (the data's at construction, the array's own at reshape).
   /// Nothing was read or written.
   SizeMismatch(i32, i32),
+  /// An integer divisor is zero: the payload is the first zero divisor's
+  /// cell, numbered in the flat row-major order, or `-1` for a scalar
+  /// divisor (a scalar names no cell). The divisor pass ran before any
+  /// write, so every array keeps its cells and can clamp and retry.
+  /// The float widths never answer it — their division is the IEEE law,
+  /// a zero divisor an infinity or a NaN, never a refusal.
+  DivZero(i32),
 }
 
 /// The failure's short text — display only; match the variants.
@@ -86,6 +107,7 @@ pub fn errMsg(e: NdErr) -> string {
     NdErr.BadShape(_, _) => "bad shape",
     NdErr.OutOfBounds(_, _, _) => "index out of shape",
     NdErr.SizeMismatch(_, _) => "size mismatch",
+    NdErr.DivZero(_) => "division by zero",
   }
 }
 
@@ -397,6 +419,932 @@ fn flatOf(shape: Array[i32], idx: Array[i32]) -> Result[i32, NdErr] {
     flat = flat * size + i;
   }
   Ok(flat)
+}
+
+// ------------------------------------------------ elementwise arithmetic --
+//
+// The slice-b surface: cellwise `+ - * /` with their scalar operand forms,
+// `map`/`zipMap`, the six comparisons answering masks, and the
+// no-temporary `*Into`/`scaleInPlace` forms. The dividing line every
+// function states in its own doc: the convenience forms answer a NEW
+// array (readable, one documented allocation per answer); the Into forms
+// write into the caller's output and allocate nothing (the IR-level pin
+// in the package's test wiring holds this). The kernels package ships no
+// i64 width, so every walk here is this module's own ordinary counting
+// loop — the same flat row-major order the delegated widths spell, cell i
+// computed from cell i alone.
+
+/// The elementwise shape gate: same rank, same every dimension. Equal
+/// cell counts alone never pass — `[2, 3]` and `[3, 2]` both hold six
+/// cells and refuse.
+fn sameShape(x: Array[i32], y: Array[i32]) -> bool {
+  if x.len() != y.len() {
+    return false;
+  }
+  let mut same = true;
+  for d in 0..x.len() {
+    if x[d] != y[d] {
+      same = false;
+    }
+  }
+  same
+}
+
+/// The divisor pre-pass the integer division law runs before any write:
+/// `Some(index)` naming the FIRST zero divisor's flat cell, `None` when
+/// every divisor is non-zero — so a refusal lands before a single output
+/// cell is written.
+fn firstZeroDivisor(xs: Array[i64]) -> Option[i32] {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if xs[i] == 0 {
+      return Some(i);
+    }
+    i += 1;
+  }
+  None
+}
+
+/// The elementwise add core: `out[i] = a[i] + b[i]`, the language's own
+/// i64 law, every cell read before its write. Private; shared by `add`
+/// and `addInto`.
+fn addCore(mut out: Array[i64], a: Array[i64], b: Array[i64]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] + b[i];
+    i += 1;
+  }
+}
+
+/// The elementwise subtract core: `out[i] = a[i] - b[i]`, the language's
+/// own i64 law. Private; shared by `sub` and `subInto`.
+fn subCore(mut out: Array[i64], a: Array[i64], b: Array[i64]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] - b[i];
+    i += 1;
+  }
+}
+
+/// The elementwise multiply core: `out[i] = a[i] * b[i]`, the language's
+/// own i64 law. Private; shared by `mul` and `mulInto`.
+fn mulCore(mut out: Array[i64], a: Array[i64], b: Array[i64]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+/// The elementwise divide core: `out[i] = a[i] / b[i]`, i64 division
+/// truncating toward zero, the language's own law. Private; shared by
+/// `div` and `divInto` — whose divisor pre-pass has refused every zero
+/// divisor before this loop runs.
+fn divCore(mut out: Array[i64], a: Array[i64], b: Array[i64]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] / b[i];
+    i += 1;
+  }
+}
+
+/// The scalar add core: `out[i] = a[i] + s`. Private; shared by
+/// `addScalar` and `addScalarInto`.
+fn addScalarCore(mut out: Array[i64], src: Array[i64], s: i64) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] + s;
+    i += 1;
+  }
+}
+
+/// The scalar subtract core: `out[i] = a[i] - s`. Private; shared by
+/// `subScalar` and `subScalarInto`.
+fn subScalarCore(mut out: Array[i64], src: Array[i64], s: i64) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] - s;
+    i += 1;
+  }
+}
+
+/// The scalar multiply core: `out[i] = a[i] * s`. Private; shared by
+/// `mulScalar`, `mulScalarInto` and `scaleInPlace`.
+fn mulScalarCore(mut out: Array[i64], src: Array[i64], s: i64) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] * s;
+    i += 1;
+  }
+}
+
+/// The scalar divide core: `out[i] = a[i] / s`, truncating toward zero.
+/// Private; shared by `divScalar` and `divScalarInto` — whose zero check
+/// has refused the zero divisor before this loop runs.
+fn divScalarCore(mut out: Array[i64], src: Array[i64], s: i64) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] / s;
+    i += 1;
+  }
+}
+
+/// `a + b` cellwise, row-major — the readable convenience. The answer is
+/// a NEW array (one documented allocation: its cells, its shape's copy,
+/// the array itself); the no-temporary spelling is `addInto`. The
+/// addition is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s — same rank, same
+///   every dimension (equal cell counts alone refuse)
+///
+/// # Returns
+///
+/// - `Ok(the sum)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn add(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  addCore(cells, a.data, b.data);
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a - b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `subInto`. The subtraction is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the difference)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn sub(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  subCore(cells, a.data, b.data);
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a * b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `mulInto`. The multiplication is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the product)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn mul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  mulCore(cells, a.data, b.data);
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a / b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `divInto`. Division truncates toward zero and follows the kernels'
+/// integer-division law: the divisor pass runs FIRST, a zero divisor
+/// anywhere in `b` answers `Err(NdErr.DivZero)` naming that flat cell,
+/// before any output cell exists — the language's own raw `/` traps on a
+/// zero divisor, this surface refuses instead. The language's other
+/// division corner, `MIN / -1`, keeps the language's own trap.
+///
+/// # Params
+///
+/// - a: the dividend operand, read only
+/// - b: the divisor operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the quotient)`, `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree, or `Err(NdErr.DivZero(cell))` naming the
+///   first zero divisor's flat cell — nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn div(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  match firstZeroDivisor(b.data) {
+    Some(cell) => return Err(NdErr.DivZero(cell)),
+    None => {},
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  divCore(cells, a.data, b.data);
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a + s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law). There is no shape to refuse, so the answer
+/// carries no Err; the no-temporary spelling is `addScalarInto`. The
+/// addition is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] + s`
+///
+/// # Panics
+///
+/// - never
+pub fn addScalar(a: NdArray, s: i64) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  addScalarCore(cells, a.data, s);
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a - s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law); the no-temporary spelling is
+/// `subScalarInto`. The subtraction is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] - s`
+///
+/// # Panics
+///
+/// - never
+pub fn subScalar(a: NdArray, s: i64) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  subScalarCore(cells, a.data, s);
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a * s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law); the no-temporary spellings are
+/// `mulScalarInto` and, onto the array itself, `scaleInPlace`. The
+/// multiplication is the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the scale factor of every cell
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] * s`
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalar(a: NdArray, s: i64) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  mulScalarCore(cells, a.data, s);
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a / s` in every cell — the scalar convenience. Division truncates
+/// toward zero and follows the kernels' integer-division law: `s == 0`
+/// answers `Err(NdErr.DivZero(-1))` — the scalar names no cell — before
+/// any output cell exists; the language's own raw `/` traps there, this
+/// surface refuses instead, and the `MIN / -1` corner keeps the
+/// language's own trap. The no-temporary spelling is `divScalarInto`.
+///
+/// # Params
+///
+/// - a: the dividend operand, read only
+/// - s: the divisor of every cell
+///
+/// # Returns
+///
+/// - `Ok(the quotient)`, or `Err(NdErr.DivZero(-1))` when `s` is zero —
+///   nothing computed on the error
+///
+/// # Panics
+///
+/// - never
+pub fn divScalar(a: NdArray, s: i64) -> Result[NdArray, NdErr] {
+  if s == 0 {
+    return Err(NdErr.DivZero(-1));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  divScalarCore(cells, a.data, s);
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `f` over every cell, row-major — the readable convenience answering a
+/// NEW array (the `add` allocation law). The walk is per cell — an
+/// ordinary counting loop over the flat cells, cell i of the answer
+/// `f(a[i])` alone.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - f: the per-cell function
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `f(a[i])`
+///
+/// # Panics
+///
+/// - never
+pub fn map(a: NdArray, f: (i64) -> i64) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    cells[i] = f(a.data[i]);
+    i += 1;
+  }
+  NdArray { data: cells, shape: shape }
+}
+
+/// `f` over every aligned cell pair, row-major — the readable convenience
+/// answering a NEW array (the `add` allocation law). Cell i of the answer
+/// is `f(a[i], b[i])` alone.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+/// - f: the per-pair function
+///
+/// # Returns
+///
+/// - `Ok(the mapped array)`, or `Err(NdErr.SizeMismatch(a.len(),
+///   b.len()))` when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn zipMap(a: NdArray, b: NdArray, f: (i64, i64) -> i64) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    cells[i] = f(a.data[i], b.data[i]);
+    i += 1;
+  }
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+// ------------------------------------------------------------- masks --
+
+// The six per-pair mask classifiers: the comparison's own cell, `1` when
+// it holds and `0` when it does not, under the language's own exact
+// integer comparison law.
+
+fn maskEqCell(x: i64, y: i64) -> i64 {
+  if x == y {
+    1
+  } else {
+    0
+  }
+}
+
+fn maskNeCell(x: i64, y: i64) -> i64 {
+  if x != y {
+    1
+  } else {
+    0
+  }
+}
+
+fn maskLtCell(x: i64, y: i64) -> i64 {
+  if x < y {
+    1
+  } else {
+    0
+  }
+}
+
+fn maskLeCell(x: i64, y: i64) -> i64 {
+  if x <= y {
+    1
+  } else {
+    0
+  }
+}
+
+fn maskGtCell(x: i64, y: i64) -> i64 {
+  if x > y {
+    1
+  } else {
+    0
+  }
+}
+
+fn maskGeCell(x: i64, y: i64) -> i64 {
+  if x >= y {
+    1
+  } else {
+    0
+  }
+}
+
+/// The mask builder behind the six comparisons: a NEW array of the
+/// operands' shape whose cells are exactly `keep(x, y)` — `1` where the
+/// comparison holds, `0` where it does not. An ordinary counting loop
+/// over the flat cells.
+fn maskOf(a: NdArray, b: NdArray, keep: (i64, i64) -> i64) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[i64] = Array.new(a.data.len(), 0);
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    cells[i] = keep(a.data[i], b.data[i]);
+    i += 1;
+  }
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// The equality mask: a NEW array of `a`'s shape, cell i exactly `1`
+/// where `a[i] == b[i]` and `0` where it does not — exact integer
+/// equality. A mask composes with the arithmetic (`mul` by it zeroes the
+/// masked cells). The allocating convenience; the comparisons allocate
+/// (the `add` law).
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn eqMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskEqCell)
+}
+
+/// The inequality mask: cells exactly `1` where `a[i] != b[i]`, exact
+/// integers. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn neMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskNeCell)
+}
+
+/// The less-than mask: cells exactly `1` where `a[i] < b[i]`, signed
+/// integer order. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn ltMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskLtCell)
+}
+
+/// The less-or-equal mask: cells exactly `1` where `a[i] <= b[i]`, signed
+/// integer order. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn leMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskLeCell)
+}
+
+/// The greater-than mask: cells exactly `1` where `a[i] > b[i]`, signed
+/// integer order. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gtMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskGtCell)
+}
+
+/// The greater-or-equal mask: cells exactly `1` where `a[i] >= b[i]`,
+/// signed integer order. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn geMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskGeCell)
+}
+
+// ------------------------------------------------- the no-temporary forms --
+//
+// Every form here writes into `out` — the caller's own array — and
+// allocates NOTHING (the only enumerations are the language's own Ok/Err
+// answer boxes, the Result layout every checked function carries; the IR
+// pin in the package's test wiring holds the zero-real-allocation law).
+// `out` may be the same array as any input: every core reads only
+// same-index cells and writes each cell after its reads, so the in-place
+// spellings are defined and exact. Every refusal is checked before the
+// first write, so a refused call leaves every cell of `out` — and of
+// every input — untouched.
+
+/// `out := a + b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The shape gate: `out`, `a` and `b` need the same
+/// shape (equal cell counts alone refuse).
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when `a`
+///   and `b` disagree, `Err(NdErr.SizeMismatch(a.len(), out.len()))` when
+///   `out`'s shape disagrees with theirs — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn addInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  addCore(out.data, a.data, b.data);
+  Ok(())
+}
+
+/// `out := a - b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addInto` shape refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn subInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  subCore(out.data, a.data, b.data);
+  Ok(())
+}
+
+/// `out := a * b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addInto` shape refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn mulInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  mulCore(out.data, a.data, b.data);
+  Ok(())
+}
+
+/// `out := a / b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. Division truncates toward zero and follows the
+/// kernels' integer-division law: the divisor pass runs FIRST, a zero
+/// divisor anywhere in `b` answers `Err(NdErr.DivZero)` naming that flat
+/// cell before any write — `out` keeps its values and can clamp and
+/// retry; the language's own raw `/` traps on a zero divisor, this
+/// surface refuses instead, and the `MIN / -1` corner keeps the
+/// language's own trap. The `addInto` shape gate.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the dividend operand, read only
+/// - b: the divisor operand
+///
+/// # Returns
+///
+/// - `Ok(())`, the `addInto` shape refusals, or
+///   `Err(NdErr.DivZero(cell))` naming the first zero divisor's flat
+///   cell — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn divInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  match firstZeroDivisor(b.data) {
+    Some(cell) => return Err(NdErr.DivZero(cell)),
+    None => {},
+  }
+  divCore(out.data, a.data, b.data);
+  Ok(())
+}
+
+/// The fused multiply-add core: `out[i] = a[i] * b[i] + c[i]`, one
+/// multiply then one add per cell in the flat order, every cell read
+/// before its write — the shape that keeps `out` free to be any of the
+/// three inputs (in-place `mulAddInto(c, a, b, c)` is the `c = a*b + c`
+/// idiom, exact). Private; the arithmetic is the language's own i64 law.
+fn mulAddCore(mut out: Array[i64], a: Array[i64], b: Array[i64], c: Array[i64]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] * b[i] + c[i];
+    i += 1;
+  }
+}
+
+/// `out := a * b + c` cellwise, row-major, into the caller's own array —
+/// the fused form the elementwise expression would spend two temporaries
+/// on, allocating nothing. One multiply then one add per cell, left to
+/// right in the flat order; `out` may be the same array as any input (the
+/// core reads each cell before it writes it). The arithmetic is the
+/// language's own i64 law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the multiply's left operand, read only
+/// - b: the multiply's right operand
+/// - c: the add's right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when `a`
+///   and `b` disagree, `Err(NdErr.SizeMismatch(a.len(), c.len()))` when
+///   `c`'s shape disagrees with theirs, `Err(NdErr.SizeMismatch(a.len(),
+///   out.len()))` when `out`'s shape does — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn mulAddInto(mut out: NdArray, a: NdArray, b: NdArray, c: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(a.shape, c.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), c.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  mulAddCore(out.data, a.data, b.data, c.data);
+  Ok(())
+}
+
+/// Every cell of `a` takes `a[i] * s` — in place, allocating nothing,
+/// refusing nothing (there is no shape to check and no divisor to
+/// refuse). The steady-state scale the hot loops call; `mulScalar` is the
+/// convenience that answers a new array instead. The multiplication is
+/// the language's own i64 law.
+///
+/// # Params
+///
+/// - a: the array scaled in place, written whole
+/// - s: the scale factor of every cell
+///
+/// # Panics
+///
+/// - never
+pub fn scaleInPlace(mut a: NdArray, s: i64) -> unit {
+  mulScalarCore(a.data, a.data, s);
+}
+
+/// `out := a + s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The out gate only (a scalar carries no shape):
+/// `out` and `a` need the same shape.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), out.len()))` when the
+///   shapes disagree — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn addScalarInto(mut out: NdArray, a: NdArray, s: i64) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  addScalarCore(out.data, a.data, s);
+  Ok(())
+}
+
+/// `out := a - s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addScalarInto` shape refusal — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn subScalarInto(mut out: NdArray, a: NdArray, s: i64) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  subScalarCore(out.data, a.data, s);
+  Ok(())
+}
+
+/// `out := a * s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the scale factor of every cell
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addScalarInto` shape refusal — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalarInto(mut out: NdArray, a: NdArray, s: i64) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  mulScalarCore(out.data, a.data, s);
+  Ok(())
+}
+
+/// `out := a / s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. Division truncates toward zero and follows the
+/// kernels' integer-division law: `s == 0` answers
+/// `Err(NdErr.DivZero(-1))` — the scalar names no cell — before any
+/// write, `out` keeps its values; the language's own raw `/` traps there,
+/// this surface refuses instead, and the `MIN / -1` corner keeps the
+/// language's own trap. The `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the dividend operand, read only
+/// - s: the divisor of every cell
+///
+/// # Returns
+///
+/// - `Ok(())`, the `addScalarInto` shape refusal, or
+///   `Err(NdErr.DivZero(-1))` when `s` is zero — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn divScalarInto(mut out: NdArray, a: NdArray, s: i64) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  if s == 0 {
+    return Err(NdErr.DivZero(-1));
+  }
+  divScalarCore(out.data, a.data, s);
+  Ok(())
 }
 
 /// A fresh copy of `src`, cell 0 through cell n-1 — kernels' widened
