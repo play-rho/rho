@@ -248,11 +248,88 @@ function pathDependencyIdentity(manifestDir: string, dep: ParsedDependency): str
   return packageTableField(root, "name") ?? dep.route;
 }
 
-/** The `rho sync` drift law: how an on-disk materialization compares to the projection. */
+/**
+ * The `rho sync` drift law: how an on-disk materialization compares to the
+ * projection. Two surfaces, one authority. The projection owns the fields it
+ * generates — the identity (name, version, description, license), the files
+ * list and the dependencies table — and the drift check reads only those. A
+ * materialization carrying authored npm-surface fields on top (scripts,
+ * engines, keywords, repository, exports, and any field the projection does
+ * not own) is NOT drift: those fields belong to the workspace and npm
+ * surface a hand maintains, outside rho's contract. Inside the owned fields
+ * the materialization must still carry rho's answers:
+ * - identity equal, field for field;
+ * - the projected ship-set present in `files` — entries the npm surface adds
+ *   on top of it (a build-cache negation, say) ride above the contract;
+ * - a dependencies table equal to the projection's, under the workspace
+ *   protocol's own spelling: a `workspace:` range names its published form
+ *   (the bare operators substitute the package's own version — which the
+ *   identity check already holds equal — and a spelled range keeps its
+ *   text), the substitution npm's publish performs.
+ */
 export type SyncState = "synced" | "missing" | "drift";
 
-/** Compare the projection's bytes against an on-disk materialization (null when absent). */
+/** Compare the projection's document against an on-disk materialization (null when absent). */
 export function syncState(projectedJson: string, onDisk: string | null): SyncState {
   if (onDisk === null) return "missing";
-  return onDisk === projectedJson ? "synced" : "drift";
+  if (onDisk === projectedJson) return "synced";
+  const projected = parseDoc(projectedJson);
+  const materialized = parseDoc(onDisk);
+  // rho writes JSON; a copy that does not parse is not a materialization
+  // rho's projection can own — drift by the only reading available.
+  if (projected === null || materialized === null) return "drift";
+  for (const field of ["name", "version", "description", "license"] as const) {
+    if (materialized[field] !== projected[field]) return "drift";
+  }
+  const projectedFiles = projected["files"];
+  const listedFiles = materialized["files"];
+  if (Array.isArray(projectedFiles)) {
+    if (!Array.isArray(listedFiles)) return "drift";
+    for (const entry of projectedFiles) {
+      if (!listedFiles.includes(entry)) return "drift";
+    }
+  } else if (listedFiles !== undefined) {
+    return "drift";
+  }
+  const projectedDeps = depsTable(projected["dependencies"]);
+  const listedDeps = depsTable(materialized["dependencies"]);
+  if (projectedDeps === null || listedDeps === null) return "drift";
+  const version = typeof projected["version"] === "string" ? projected["version"] : "";
+  const names = new Set([...Object.keys(projectedDeps), ...Object.keys(listedDeps)]);
+  for (const name of names) {
+    if (publishedRange(listedDeps[name], version) !== projectedDeps[name]) return "drift";
+  }
+  return "synced";
+}
+
+/** Parse a projection-shaped document; null when it is not a JSON object. */
+function parseDoc(text: string): Record<string, unknown> | null {
+  try {
+    const doc = JSON.parse(text) as unknown;
+    if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return null;
+    return doc as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** The dependencies field as a table; null when the field is present but not a table. */
+function depsTable(value: unknown): Record<string, unknown> | null {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/**
+ * The published form of an on-disk dependency range: a `workspace:` range is
+ * the workspace surface's spelling of the range npm's publish substitutes —
+ * the bare operators ride the package's own version, a spelled range keeps
+ * its text — and any other range is the author's, verbatim.
+ */
+function publishedRange(range: unknown, version: string): unknown {
+  if (typeof range !== "string" || !range.startsWith("workspace:")) return range;
+  const rest = range.slice("workspace:".length);
+  if (rest === "^" || rest === "~") return `${rest}${version}`;
+  if (rest === "*") return version;
+  return rest;
 }

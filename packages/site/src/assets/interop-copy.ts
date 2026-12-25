@@ -133,7 +133,7 @@ export const INTEROP_COPY: Copy = {
     "node.eyebrow": "Node, no bundler",
     "node.title": "Run the source from Node",
     "node.lede":
-      "A Node project imports a <code>.rho</code> file directly: <code>@play-rho/register</code> hooks Node's module loader, compiles the file at import time, and answers the same generated glue the builds above serve — one function per <code>pub fn</code> plus <code>main</code>, <code>liveObjects</code> and <code>setWrite</code>, the whole module object as the default export. A <code>rho.toml</code> above the file shapes the compile (build options, dependencies, the <code>[web]</code> glue configuration); without one the file compiles with the builtin <code>std</code> dependency, exactly as <code>rho run</code> does.",
+      "A Node project imports a <code>.rho</code> file directly: <code>@play-rho/register</code> hooks Node's module loader, compiles the file at import time, and answers the same generated glue the builds above serve — one function per <code>pub fn</code> plus <code>main</code>, <code>liveObjects</code> and <code>setWrite</code>, the whole module object as the default export. A <code>rho.toml</code> above the file shapes the compile (build options, dependencies, the <code>[web]</code> glue configuration); without one the file compiles alone — a manifest-less single file resolves no dependency, exactly as <code>rho run</code> resolves none.",
     "node.card.app.name": "app.mjs — the import is the whole setup",
     "node.app.caption":
       "The same file runs through the vite plugin's build and this import unchanged — one boundary, two hosts. <code>setWrite</code> points the program's output anywhere, <code>liveObjects</code> is the leak counter, and a multi-file project, its <code>rho.toml</code> dependencies and first-class std imports all resolve exactly as the CLI resolves them.",
@@ -267,7 +267,7 @@ export const INTEROP_COPY: Copy = {
     "node.eyebrow": "Node，无需打包器",
     "node.title": "直接从 Node 运行源码",
     "node.lede":
-      "Node 项目可以直接导入 <code>.rho</code> 文件：<code>@play-rho/register</code> 挂入 Node 的模块加载器，在导入时完成编译，返回的正是上文各构建所生成的胶水代码 —— 每个 <code>pub fn</code> 一个函数，外加 <code>main</code>、<code>liveObjects</code> 和 <code>setWrite</code>，整个模块对象作为默认导出。源码上方的 <code>rho.toml</code> 决定编译方式（构建选项、依赖关系、<code>[web]</code> 胶水配置）；没有清单时，文件按单文件程序编译，与 <code>rho run</code> 一样携带内建 <code>std</code> 依赖。",
+      "Node 项目可以直接导入 <code>.rho</code> 文件：<code>@play-rho/register</code> 挂入 Node 的模块加载器，在导入时完成编译，返回的正是上文各构建所生成的胶水代码 —— 每个 <code>pub fn</code> 一个函数，外加 <code>main</code>、<code>liveObjects</code> 和 <code>setWrite</code>，整个模块对象作为默认导出。源码上方的 <code>rho.toml</code> 决定编译方式（构建选项、依赖关系、<code>[web]</code> 胶水配置）；没有清单时，文件按单文件程序编译，不解析任何依赖，与 <code>rho run</code> 的单文件规则一致。",
     "node.card.app.name": "app.mjs —— 导入即全部配置",
     "node.app.caption":
       "同一个文件既可经 vite 插件构建，也可走这里的导入 —— 一套边界，两种宿主。<code>setWrite</code> 可将程序输出指向任何位置，<code>liveObjects</code> 是泄漏计数器；多文件项目、其 <code>rho.toml</code> 依赖与一等 std 导入，全部按 CLI 的解析规则解析。",

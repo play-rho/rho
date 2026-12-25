@@ -659,6 +659,52 @@ describe("the publication projection", () => {
     const projected = "{}\n";
     assert.equal(syncState(projected, null), "missing");
     assert.equal(syncState(projected, "{}\n"), "synced");
-    assert.equal(syncState(projected, "{}"), "drift");
+    assert.equal(syncState(projected, "{}"), "synced", "whitespace is not rho's answer: an equal document is in sync");
+    assert.equal(syncState(projected, '{"scripts":{"test":"rho test"}}\n'), "synced", "authored npm-surface fields ride above the contract");
+    assert.equal(syncState(projected, '{"name":"other"}\n'), "drift", "identity is rho-owned");
+    assert.equal(syncState(projected, '{"files":[]}\n'), "drift", "a files list the projection does not state is drift");
   });
+
+  it("the sync law reads the projection-owned fields and nothing else", () =>
+    inScratch((dir) => {
+      put(dir, "README.md", "# app\n");
+      put(dir, "LICENSE", "MIT\n");
+      const projection = publicationProjection({
+        name: "app",
+        version: "0.2.0",
+        description: "an ordinary rho package",
+        license: "MIT",
+        source: "src",
+        manifestDir: dir,
+        dependencies: [{ key: "words", route: "words", kind: "registry", spelling: "package", packageName: "words", version: "^4.0.0" }],
+      });
+      const authoredExtras = {
+        name: "app",
+        version: "0.2.0",
+        description: "an ordinary rho package",
+        license: "MIT",
+        keywords: ["rho"],
+        engines: { node: ">=24" },
+        repository: { type: "git", url: "git+https://example.invalid/app.git" },
+        exports: { "./*": "./*" },
+        scripts: { prepublishOnly: "pnpm test" },
+        files: ["rho.toml", "src", "README.md", "LICENSE", "!**/.rho-cache"],
+        dependencies: { words: "workspace:^4.0.0" },
+      };
+      assert.equal(
+        syncState(projection.json, JSON.stringify(authoredExtras, null, 2) + "\n"),
+        "synced",
+        "the authored workspace fields and the negation entry ride above the contract; the workspace range spells the author's range",
+      );
+      const drift = (patch) =>
+        syncState(projection.json, JSON.stringify({ ...authoredExtras, ...patch }, null, 2) + "\n");
+      assert.equal(drift({ version: "0.3.0" }), "drift", "identity");
+      assert.equal(drift({ description: "hand-edited" }), "drift", "description");
+      assert.equal(drift({ license: "Apache-2.0" }), "drift", "license");
+      assert.equal(drift({ files: ["rho.toml", "src"] }), "drift", "the projected ship-set must stay listed");
+      assert.equal(drift({ dependencies: { words: "^5.0.0" } }), "drift", "the author's range");
+      assert.equal(drift({ dependencies: { words: "^4.0.0", extra: "^1.0.0" } }), "drift", "a dependency rho.toml does not declare");
+      assert.equal(drift({ dependencies: {} }), "drift", "a dropped dependency");
+      assert.equal(syncState(projection.json, "not json"), "drift", "an unparseable copy");
+    }));
 });

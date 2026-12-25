@@ -128,7 +128,7 @@ The law:
 - **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
   root does not get `math.`. Each file imports what it uses, and a qualified reference
   to a module the file does not import is a diagnostic — the pointed kind when the
-  name matches a unit the host enumerated (the toolchain's std, a project
+  name matches a unit a declared dependency ships (the declared std, a project
   dependency): `unknown name 'text' — std/text exists but is not imported; add
   'import "std/text";'` is the whole message, the fix as the primary text. A
   name nothing offers keeps the plain unknown wording, so a typo earns no false
@@ -372,7 +372,15 @@ insists on a manifest on disk, `rho sync` materializes the same projection as a
 generated cache beside `rho.toml` — overwritten from `rho.toml` on request,
 `rho sync --check` reporting drift — and packing ignores any materialized copy and
 regenerates from `rho.toml`, so the projection is never a second place to author or
-resolve dependencies: bump `rho.toml`, regenerate.
+resolve dependencies: bump `rho.toml`, regenerate. The drift check is the law's
+two-surface reading: it compares only the fields the projection owns — the
+identity (name, version, description, license), `files` and `dependencies` — so a
+materialization carrying authored npm-surface fields on top of the projection's
+answers (scripts, engines, keywords, repository, exports, any field the projection
+does not own) is not drift; those fields are the workspace and npm surface's own.
+The owned fields are the whole contract: an identity, a projected file entry or a
+dependency range that stops answering `rho.toml` is drift, and the strict mode
+(`rho sync --check` in the release gate) refuses it.
 
 The resolution law is the walk Node itself uses: the nearest
 `node_modules/<name>` walking up from the declaring project's directory answers, so a
@@ -406,7 +414,8 @@ identically in a manifest project and a manifest-less single file, and it is the
 door to the raw implementation vocabulary — the address, allocator, trap and seam
 operations (`spec/internals/primitives.md`, the primitives chapter). Nothing else
 about a name, a route, a directory or a filename grants compiler behavior: the std
-route is a host registration of an ordinary dependency, and every other capability
+route is an ordinary declared dependency, answered by the manifest's table and the
+installed tree alone, and every other capability
 (the atomics' threads tier, the memory statistics, the SIMD tiers) gates on the
 build's declared features alone.
 

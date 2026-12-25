@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The debugger debugs the manifest project** — the `rho-dap` adapter's
   compile is now the project hook: the launched file compiles as the root
   of its `rho.toml` project through the shared resolver's walk (source
-  roots, transitive dependency tables, realpaths, the builtin std), the
+  roots, transitive dependency tables, realpaths, the declared std), the
   same resolution the build uses, and an explicitly launched file keeps
   the root (a `rho test`-style launch debugs that file's `main`). The
   compiled set's sources — the root AND every dependency that ships rho
@@ -203,7 +203,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   beside `rho.toml` — the cache a local package manager or workspace
   tool insists on — with `--check` reporting drift, and it never
   overwrites a `package.json` rho did not generate (an authored JS
-  surface); rho never reads the materialized copy as authority.
+  surface); rho never reads the materialized copy as authority. The
+  drift check is the law's two-surface reading: it compares only the
+  fields the projection owns — the identity (name, version,
+  description, license), `files` and `dependencies` — so a
+  materialization carrying authored npm-surface fields on top (scripts,
+  engines, keywords, repository, exports, any field the projection does
+  not own) is not drift; those fields are the workspace's own. The
+  owned fields are the whole contract, and the release gate's
+  `sync-check` gate runs `rho sync --check` over every tracked rho
+  source package (`@play-rho/std` and the eleven `@rho-libs/*`) as the
+  strict mode.
 
 - **The builtin std dependency is gone: the standard library is an
   ordinary package, declared in rho.toml and installed with npm** — no
@@ -7992,8 +8002,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ways: references to `text.toUpper` from the main file reach the
   declaration in the std source and the project's other importers, and
   references from an opened std unit's declaration reach the session's
-  importers. Rename never edits the toolchain's own std: a declaration in a
-  host-registered dependency root (the builtin std) declines the rename box
+  importers. Rename never edits the toolchain's own std: a declaration in
+  installed material (the declared std dependency under `node_modules`)
+  declines the rename box
   and refuses with the escape hatch named, while a vendored std
   (`[dependencies] std = …`) is the project's own file and renames like any
   other — and both rename proofs re-check the renamed project with the real

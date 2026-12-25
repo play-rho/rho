@@ -109,6 +109,13 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+
+      # The std library's own lint gate: the W0208 module-example law rides
+      # the explicit profile flag, never a directory or package name — a
+      # plain `rho lint packages/std` runs the general lints and no W0208,
+      # which packages/std's own suite pins beside this step.
+      - run: node packages/cli/dist/cli.js lint --std-profile packages/std/src
+
       - run: node tools/claimcheck.mjs
 
   publish:

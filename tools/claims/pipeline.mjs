@@ -13,11 +13,12 @@
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
 export const pipeline = [
-  // ---- std: the first-class builtin dependency ----
-  // The program imports the toolchain's std the way user programs do —
-  // `import "std/json";`, extension-less, through the builtin dependency the
-  // host registers — and the parsed document's sum pins the route: the
-  // module really came from the std directory, compiled and run leak-free.
+  // ---- std: the declared dependency ----
+  // The program imports the declared std the way user programs do —
+  // `import "std/json";`, extension-less, through the dependency the
+  // probe's scope table declares — and the parsed document's sum pins the
+  // route: the module really came from the std source root, compiled and
+  // run leak-free.
   ["std/import-json", "STDDEP", "", 176],
 
   // ---- the json tree ↔ types law: the synthesized ToJson/FromJson impls ----

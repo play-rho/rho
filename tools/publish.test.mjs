@@ -31,7 +31,8 @@ const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 
 /**
  * The isolated-prefix install's program: one import, `std/json`, through the
- * builtin dependency the installed CLI registers — 3 + 14 + 159 as the sum.
+ * dependency the program's rho.toml declares and the prefix's install
+ * carries — 3 + 14 + 159 as the sum.
  */
 const STD_SMOKE_PROGRAM = `import "std/json";
 

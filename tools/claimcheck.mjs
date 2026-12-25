@@ -568,9 +568,10 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
-  // STDDEP probe: the first-class std import. The host — this probe, exactly
-  // like the CLI — registers the builtin `std` dependency whose root is the
-  // toolchain's std directory, so `import "std/json";` routes there; the
+  // STDDEP probe: the first-class std import. The probe's scope table
+  // declares the `std` dependency over the std package's source root — the
+  // explicit table any host compiles with, the same declaration the CLI
+  // reads from rho.toml — so `import "std/json";` routes there; the
   // resolver answers the dependency route's rooted candidates and the routed
   // unit's own relative sibling imports, nothing else. "STDDEP <source>"
   // generalizes the same route to an inline probe program. The host also

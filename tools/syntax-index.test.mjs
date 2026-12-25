@@ -148,7 +148,9 @@ function listIndexFiles() {
  * The disk resolver the CLI compiles with: an import path as written,
  * resolved against the importing file's directory; null when unread. The
  * module fixtures under tests/syntax/modules/ answer this way, and the
- * builtin `std` dependency answers `import "std/…";` for every file.
+ * declared `std` dependency — the scope table below names the std package's
+ * source root, the same declaration a rho.toml carries — answers
+ * `import "std/…";` for every file.
  * A directory-entry probe — the candidate whose FILE NAME is `mod.rho`,
  * exact — answers the whole directory module (the entry plus its sibling
  * units, sorted, `*.test.rho` drivers excluded): the string answer would
