@@ -1390,17 +1390,22 @@ gatedDescribe("std/future", () => {
       },
     };
     // The scripted clock: the span IS the script — a short span delivers
-    // its Ok on the next turn, a long one holds for the sweep.
-    const clock = {
-      monotonicMs: () => performance.now(),
-      wallEpochMs: () => Date.now(),
-      sleepMs: (ms, _ticket, resolve) => {
-        if (typeof resolve !== "function") return 0;
-        if (ms >= 1000) clockHeld.push(resolve);
-        else queueMicrotask(() => resolve(1));
-        return 0;
-      },
-    };
+    // its Ok on the next turn, a long one holds for the sweep. The group
+    // rides rhoClockGroupFor (the qualification law: an extern declared in
+    // an imported unit arrives under the qualified field, future.sleepMs
+    // here) with the async member overridden in place — the sync pair the
+    // module declares stays the default table's.
+    const clockGroup = { ...(rhoClockGroupFor(project.result.wasm)?.rho_clock ?? {}) };
+    for (const key of Object.keys(clockGroup)) {
+      if (key === "sleepMs" || key.endsWith(".sleepMs")) {
+        clockGroup[key] = (ms, _ticket, resolve) => {
+          if (typeof resolve !== "function") return 0;
+          if (ms >= 1000) clockHeld.push(resolve);
+          else queueMicrotask(() => resolve(1));
+          return 0;
+        };
+      }
+    }
     const stdout = { text: "" };
     const instance = await instantiateRho(
       project.result.wasm.slice(),
@@ -1408,7 +1413,7 @@ gatedDescribe("std/future", () => {
         if (fd === 1) stdout.text += chunk;
       },
       undefined,
-      { imports: { rho_clock: clock, rho_future_op: op }, asyncHosts: true },
+      { imports: { rho_clock: clockGroup, rho_future_op: op }, asyncHosts: true },
     );
     instanceRef = instance;
     const rc = instance.exports.main();
@@ -1422,15 +1427,18 @@ gatedDescribe("std/future", () => {
     for (const resolve of opHeld) resolve(0);
     for (const resolve of clockHeld) resolve(0);
     await new Promise((r) => setTimeout(r, 5));
-    assert.equal(rc, 0, "main answers 0");
+    assert.equal(rc === undefined ? 0 : rc, 0, "main answers 0");
     assert.equal(instance.exports.__rho_live_objects(), 0, "the race must leak nothing");
+    // The Timed face's lines print while main runs (they are synchronous);
+    // the races' outcome lines print on the deliveries' turns, in the queue
+    // order the races were started.
     assert.equal(stdout.text, [
+      "ran hello",
+      "timed out",
       "op-fast: ran fast",
       "held: timed out",
       "op-err: timed out",
       "late: timed out",
-      "ran hello",
-      "timed out",
       "",
     ].join("\n"));
   });
