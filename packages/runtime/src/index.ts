@@ -72,6 +72,7 @@ export {
   readSharedMemoryImport,
   spawnRhoWorkerPool,
   rhoPoolWorkerBody,
+  POOL_WORKER_SOURCE,
   type RhoPoolTask,
   type RhoWorkerVerdict,
   type RhoWorkerPoolOptions,
