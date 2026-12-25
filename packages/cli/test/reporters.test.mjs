@@ -15,12 +15,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIAGNOSTIC_CODES, VERSION, errorsUrl } from "@play-rho/compiler";
 import { loadGateSkip } from "../../../tools/load-gate.mjs";
+import { STD_PKG } from "../../../tools/package-catalog.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixtures/reporters", import.meta.url));
@@ -37,10 +38,16 @@ function rhoIn(dir, ...args) {
   return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
 }
 
-/** Copy the committed fixture into a fresh scratch directory. */
+/** Copy the committed fixture into a fresh scratch directory and lay the
+ * declared std dependency's install down beside it: the node_modules
+ * symlink to this repo's own checkout, the layout a workspace install
+ * leaves — the route the fixture's rho.toml declares resolves through
+ * it exactly as the build resolves a real install. */
 function fixtureCopy(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   cpSync(FIXTURE, dir, { recursive: true });
+  mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
+  symlinkSync(STD_PKG, join(dir, "node_modules", "@play-rho", "std"), "dir");
   return dir;
 }
 
