@@ -48,111 +48,43 @@ impl Json {
     let mut ok = true;
     while ok && work.len() > 0 {
       let p = work.pop();
-      match p.x {
-        Json.Null => {
-          match p.y {
-            Json.Null => {},
-            _ => {
-              ok = false;
-            },
+      // One tuple match over both sides. The guarded arms assert EQUALITY
+      // (the numerics spell the round-trip law: the mixed pair is one
+      // or-pattern whose alternatives bind the Float payload `x` and the
+      // Int payload `n`, so `x == n as f64` is the one comparison both
+      // directions read), and a guard that fails — an unequal pair, a
+      // length mismatch — falls through to the catch-all, which is where
+      // the shape mismatches land too. Guards never count toward
+      // exhaustiveness, so the catch-all is the match's load-bearing arm.
+      // The variants are bare: a nested pattern's variant name resolves
+      // against the tuple element's own type, so the arms carry no
+      // qualification noise.
+      match (p.x, p.y) {
+        (Null, Null) => {},
+        (Bool(x), Bool(y)) if x == y => {},
+        (Int(n), Int(m)) if n == m => {},
+        (Float(x), Float(y)) if x == y => {},
+        (Str(sa), Str(sb)) if sa == sb => {},
+        (Int(n), Float(x)) | (Float(x), Int(n)) if x == n as f64 => {},
+        (Arr(items), Arr(other)) if items.len() == other.len() => {
+          for i in 0..items.len() {
+            work.push(EqTask { x: items[i], y: other[i] });
           }
         },
-        Json.Bool(x) => {
-          match p.y {
-            Json.Bool(y) => {
-              if x != y {
-                ok = false;
-              }
-            },
-            _ => {
+        (Obj(members), Obj(other)) if members.len() == other.len() => {
+          // Both member lists are sorted by key bytes: positional.
+          for i in 0..members.len() {
+            let m = members[i];
+            let o = other[i];
+            if m.key != o.key {
               ok = false;
-            },
+            } else {
+              work.push(EqTask { x: m.val, y: o.val });
+            }
           }
         },
-        Json.Int(n) => {
-          match p.y {
-            Json.Int(m) => {
-              if n != m {
-                ok = false;
-              }
-            },
-            Json.Float(x) => {
-              if !(x == n as f64) {
-                ok = false;
-              }
-            },
-            _ => {
-              ok = false;
-            },
-          }
-        },
-        Json.Float(x) => {
-          match p.y {
-            Json.Float(y) => {
-              if !(x == y) {
-                ok = false;
-              }
-            },
-            Json.Int(n) => {
-              if !(x == n as f64) {
-                ok = false;
-              }
-            },
-            _ => {
-              ok = false;
-            },
-          }
-        },
-        Json.Str(sa) => {
-          match p.y {
-            Json.Str(sb) => {
-              if sa != sb {
-                ok = false;
-              }
-            },
-            _ => {
-              ok = false;
-            },
-          }
-        },
-        Json.Arr(items) => {
-          match p.y {
-            Json.Arr(other) => {
-              if items.len() != other.len() {
-                ok = false;
-              } else {
-                for i in 0..items.len() {
-                  work.push(EqTask { x: items[i], y: other[i] });
-                }
-              }
-            },
-            _ => {
-              ok = false;
-            },
-          }
-        },
-        Json.Obj(members) => {
-          match p.y {
-            Json.Obj(other) => {
-              if members.len() != other.len() {
-                ok = false;
-              } else {
-                // Both member lists are sorted by key bytes: positional.
-                for i in 0..members.len() {
-                  let m = members[i];
-                  let o = other[i];
-                  if m.key != o.key {
-                    ok = false;
-                  } else {
-                    work.push(EqTask { x: m.val, y: o.val });
-                  }
-                }
-              }
-            },
-            _ => {
-              ok = false;
-            },
-          }
+        (_, _) => {
+          ok = false;
         },
       }
     }
