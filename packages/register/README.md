@@ -59,13 +59,13 @@ declares it, and an undeclared `std/…` import refuses naming the rho.toml
 entry and the install step (`npm install @play-rho/std`).
 
 Options (`rhoRegister({...})`, all optional; unknown keys are refused by
-name): `externs` (the externs host module specifier), `config` (a pinned
+name): `externs` (the externs host module specifier), `config` (an explicit
 `rho.toml` path, or `null` for no manifest walk), `mode` (`"dev"` /
 `"release"` / `"auto"`), `debug` (`true` / `"full"` / `false` — an explicit
 debug request beats every manifest layer; `"full"` warns: it is a
 debugger's request, never a mode's), `features` (the wasm
-feature tiers, over the manifest's `[build] features`) and `strict` (the
-warning law's errors).
+feature tiers, over the manifest's `[build] features`) and `strict`
+(warnings become errors).
 
 ## Refusals
 

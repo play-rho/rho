@@ -77,7 +77,7 @@ Options (all optional; unknown keys are refused by name):
 - `config` — the path of the `rho.toml` every `.rho` compile in this
   build runs with, instead of the CLI's walk-up from each source (a
   relative path resolves against the working directory; `null` removes the
-  walk entirely). The pinned manifest supplies the mode-resolved `[build]`
+  walk entirely). That manifest supplies the mode-resolved `[build]`
   emit options, the `[dependencies]` scope graph and the `[web]` glue
   configuration. A webpack build whose sources sit outside the project
   directory (a storybook, a test rig) spells it once here. (The old
