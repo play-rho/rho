@@ -125,13 +125,10 @@ describe("rho projects", () => {
       assert.equal(
         main,
         [
-          '// `println` is builtin, and "${expr}" interpolates any value with Show.',
-          '// A unit import (`import "std/fmt";`) routes through the manifest\'s',
-          "// [dependencies] table — the standard library is the @play-rho/std",
-          "// package, declared there and installed with npm like any other. Its",
-          "// items are used qualified (fmt.str, fmt.f64, the width/precision",
-          "// Spec). A relative import stays yours: it resolves against this",
-          "// file's directory.",
+          '// `println` writes a line; "${expr}" interpolates any value with Show.',
+          "// The [dependencies] table in rho.toml names the packages an import",
+          "// resolves through — the standard library (@play-rho/std) is no",
+          "// exception.",
           "",
           // The unit main — a status main is the test suite's verdict, not
           // a hello-world's.
