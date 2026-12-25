@@ -58,13 +58,15 @@ import { PUBLIC } from "./public-packages.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
-/** The hand-written user docs under docs/ (the generated indexes stay out). */
+/** The hand-written user docs under docs/ (the generated indexes stay out).
+ *  The glossary is not here: the site's glossary page is the one canonical
+ *  glossary, and it rides the site scope below (glossary-copy.ts plus the
+ *  glossary fragment). */
 const DOCS_FILES = [
   "docs/libraries.md",
   "docs/hosts.md",
   "docs/ecosystem.md",
   "docs/capabilities.md",
-  "docs/glossary.md",
 ];
 
 /**
@@ -83,6 +85,7 @@ const SITE_LAYERS = [
   "packages/site/src/assets/faq-copy.ts",
   "packages/site/src/assets/migration-copy.ts",
   "packages/site/src/assets/interop-copy.ts",
+  "packages/site/src/assets/glossary-copy.ts",
   "packages/site/src/assets/start-copy.ts",
   "packages/site/src/assets/errors-copy.ts",
   "packages/site/src/assets/modules-copy.ts",
@@ -98,6 +101,7 @@ const SITE_FRAGMENTS = [
   "packages/site/src/modules/index.html",
   "packages/site/src/publishing/index.html",
   "packages/site/src/cli/index.html",
+  "packages/site/src/glossary/index.html",
 ];
 
 /** The CLI's shipped help text and the scaffolds' emitted text. */

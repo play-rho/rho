@@ -12,8 +12,9 @@
         <p class="eyebrow" data-i18n="glossary.eyebrow">Glossary</p>
         <h1 data-i18n-html="glossary.head">The words <em>rho uses its own way</em></h1>
         <p class="lede" data-i18n-html="glossary.lede">
-          Seven words carry rho's specific meanings. Each is defined here once; the
-          rest of the docs use the same word the same way, and link here on first use.
+          Ten words carry rho's specific meanings — and one of them, dynamic, carries
+          two senses. Each is defined here once; the rest of the docs use the same
+          word the same way, and link here on first use.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="../start/" data-i18n="nav.start">Get started</a>
@@ -47,14 +48,58 @@
         <div>
           <h2 data-i18n="glossary.boundary.title">Boundary</h2>
           <p data-i18n-html="glossary.boundary.body">
-            The crossing point between a rho module and its host. Values that cross
-            are converted by one value table — numbers, strings, bytes, callbacks,
-            handles — and every crossing is validated by name before anything moves,
-            so a wrong argument is refused with the parameter's name instead of
-            trapping inside the module. The generated glue (<code>&lt;name&gt;.js</code>
+            The crossing point between a rho module and its host. The declared side
+            of the crossing is the module's <code>rho_abi</code> section — the
+            exported and imported signatures — and values that cross are converted
+            by one value table — numbers, strings, bytes, callbacks, handles —
+            every crossing validated by name before anything moves, so a wrong
+            argument is refused with the parameter's name instead of trapping
+            inside the module. The generated glue (<code>&lt;name&gt;.js</code>
             and <code>&lt;name&gt;.d.ts</code>) is the boundary's concrete shape;
             <code>liveObjects()</code>, the module's exit-time leak counter, is how a
             crossing proves it left nothing behind.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="module">
+        <div>
+          <h2 data-i18n="glossary.module.title">Module</h2>
+          <p data-i18n-html="glossary.module.body">
+            One compiled unit of rho code: a source file compiled to a
+            <code>.wasm</code> binary with its own imports, exports and
+            <code>rho_abi</code> section. A project's <code>rho.toml</code> manifest
+            says how the project's modules are reached by name —
+            <code>import "geometry/vector"</code> resolves through the manifest's
+            declared source roots.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="extern">
+        <div>
+          <h2 data-i18n="glossary.extern.title">Extern</h2>
+          <p data-i18n-html="glossary.extern.body">
+            An import a module declares from a host namespace:
+            <code>extern "ns" fn draw(c: canvas);</code> says the module needs the
+            host to supply <code>draw</code> under the <code>ns</code> namespace.
+            The host binds each extern at instantiation; a binding the host cannot
+            supply refuses the module with a named error.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="glue">
+        <div>
+          <h2 data-i18n="glossary.glue.title">Glue</h2>
+          <p data-i18n-html="glossary.glue.body">
+            The generated JS/TS module that loads a compiled <code>.wasm</code>
+            beside itself and implements the boundary on the host side: the load
+            gates, the value conversions, the handle classes and the error classes.
+            It is what <code>import mod from "./app.rho"</code> (vite, esbuild,
+            webpack) or the standalone package hands a JS/TS caller. The glue is
+            generated output — a project edits its rho sources and its
+            <code>rho.toml</code>, never the glue.
           </p>
         </div>
       </section>
@@ -68,7 +113,9 @@
             constructing it hands the host a reference the class holds, the type's
             <code>pub</code> methods are the members, and <code>dispose()</code> (or a
             TypeScript <code>using</code> block, via <code>[Symbol.dispose]</code>)
-            releases it once. Using a handle after dispose is refused by name.
+            releases it once. The module's reference counting keeps the object alive
+            until that release — a handle never dangles. Using a handle after dispose
+            is refused by name.
           </p>
         </div>
       </section>
@@ -96,6 +143,9 @@
             not a copy: reads and writes go straight to the live elements, so growth
             through another alias is visible, and the view cannot outlive the owner's
             scope. Out-of-range access traps with a located record, never clamps.
+            On the host side of the boundary the same idea returns as the generated
+            glue's typed-array views over linear memory — a borrow of the module's
+            memory, not a copy of it.
           </p>
         </div>
       </section>
@@ -111,6 +161,22 @@
             fixed and known, a generic with a bound keeps every call statically
             dispatched — reach for <code>dyn</code> when the values only arrive
             together at run time.
+          </p>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="dynamic-value">
+        <div>
+          <h2 data-i18n="glossary.dynamicvalue.title">dynamic (a JavaScript value)</h2>
+          <p data-i18n-html="glossary.dynamicvalue.body">
+            The other dynamic: rho's type for a JavaScript value carried across the
+            boundary without a declared shape. A <code>dynamic</code> parameter or
+            result crosses held opaque — no struct, no signature, no type
+            information on the wire. The module reaches into the value through the
+            runtime's bridge (get, set, index, call, iterate) and converts a leaf
+            with <code>as T</code> or, falling back, <code>as? T</code> (a
+            <code>Result[T, JsError]</code>). Anything the bridge cannot spell
+            refuses with a named error instead of guessing.
           </p>
         </div>
       </section>

@@ -487,8 +487,10 @@ top of `tools/prose-audit.mjs`; a match survives only when none of its
 word's patterns fires on the line, and a new domain sense is added
 there — with its sentence in this list — rather than argued in review.
 
-The glossary (`docs/glossary.md`) is the one definition of every term
-a newcomer meets — host, boundary, module, extern, glue, handle,
-receiver, view, dynamic, package projection — and the rest of rho's
-own vocabulary. User documentation uses the plain replacement wherever
-one exists and links the glossary for the terms it must keep.
+The glossary — the site's glossary page (`packages/site/src/glossary/`,
+published at the site's `/docs/glossary/`, its copy layer in
+`packages/site/src/assets/glossary-copy.ts`) — is the one definition of
+every term a newcomer meets — host, boundary, module, extern, glue,
+handle, receiver, view, dynamic, package projection — and the rest of
+rho's own vocabulary. User documentation uses the plain replacement
+wherever one exists and links the glossary for the terms it must keep.

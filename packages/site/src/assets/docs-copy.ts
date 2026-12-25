@@ -36,7 +36,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.faq":
       "The traps written down — each answered with a runnable card that pins the behavior.",
     "docs.card.glossary":
-      "The words rho uses its own way — host, boundary, handle, receiver, view, dynamic, package projection — each defined once.",
+      "The words rho uses its own way — host, boundary, module, extern, glue, handle, receiver, view, dynamic, package projection — each defined once.",
     "docs.group.more": "Also in the docs",
     "docs.card.migration":
       "From TypeScript, Rust or AssemblyScript: concept tables, the traps, one ported example each.",
@@ -80,7 +80,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.faq":
       "把陷阱一一写明——每条都用一张钉住行为的可运行卡片作答。",
     "docs.card.glossary":
-      "rho 自成一义的词——host、boundary、handle、receiver、view、dynamic、package projection——各定义一次。",
+      "rho 自成一义的词——host、boundary、module、extern、glue、handle、receiver、view、dynamic、package projection——各定义一次。",
     "docs.group.more": "文档里还有",
     "docs.card.migration":
       "从 TypeScript、Rust 或 AssemblyScript 而来：概念对照表、双向的陷阱、每个来源一个移植示例。",
