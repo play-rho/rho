@@ -1,6 +1,6 @@
 // FuncEmitter's instruction dispatcher (emitInstr) as a mixin fragment over funcemitter.ts's core; the SIMD narrowing helpers ride it as module-level functions.
 
-import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, loadOp, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc, storeOp } from "./ops.js";
+import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, emitMemLoad, emitMemStore, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResults, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
 import { FN_CLOSURE_REGISTER, FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
@@ -362,19 +362,18 @@ return class extends Base {
             for (let k = 0; k < srcMembers.length; k++) {
               const src = this.wIdx(field.src);
               if (src === undefined) continue;
-              const st = storeOp(srcMembers[k]!.wasm);
+              const m = srcMembers[k]!;
               w.byte(OP_LOCAL_GET).u32(dst);
               w.byte(OP_LOCAL_GET).u32(src + k);
-              w.byte(st.op).u32(st.align).u32(field.offset + srcMembers[k]!.offset);
+              emitMemStore(w, m.wasm, field.offset + m.offset);
             }
             continue;
           }
           const src = this.wIdx(field.src);
           if (src === undefined) continue;
-          const st = storeOp(field.wasm);
           w.byte(OP_LOCAL_GET).u32(dst);
           w.byte(OP_LOCAL_GET).u32(src);
-          w.byte(st.op).u32(st.align).u32(field.offset);
+          emitMemStore(w, field.wasm, field.offset);
           this.zeroIfHeap(field.src);
         }
         return;
@@ -405,17 +404,16 @@ return class extends Base {
           const srcMembers = this.groupMembers(payload.src);
           if (srcMembers !== undefined) {
             for (let k = 0; k < srcMembers.length; k++) {
-              const st = storeOp(srcMembers[k]!.wasm);
+              const m = srcMembers[k]!;
               w.byte(OP_LOCAL_GET).u32(dst);
               w.byte(OP_LOCAL_GET).u32(src + k);
-              w.byte(st.op).u32(st.align).u32(payload.offset + srcMembers[k]!.offset);
+              emitMemStore(w, m.wasm, payload.offset + m.offset);
             }
             continue;
           }
-          const st = storeOp(payload.wasm);
           w.byte(OP_LOCAL_GET).u32(dst);
           w.byte(OP_LOCAL_GET).u32(src);
-          w.byte(st.op).u32(st.align).u32(payload.offset);
+          emitMemStore(w, payload.wasm, payload.offset);
           this.zeroIfHeap(payload.src);
         }
         return;
@@ -1277,9 +1275,8 @@ return class extends Base {
           }
           return;
         }
-        const ld = loadOp(instr.wasm);
         w.byte(OP_LOCAL_GET).u32(loc);
-        w.byte(ld.op).u32(ld.align).u32(instr.offset);
+        emitMemLoad(w, instr.wasm, instr.offset);
         this.endDst(instr, dst);
         return;
       }
@@ -1354,10 +1351,9 @@ return class extends Base {
           }
           return;
         }
-        const st = storeOp(instr.wasm);
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_LOCAL_GET).u32(src);
-        w.byte(st.op).u32(st.align).u32(instr.offset);
+        emitMemStore(w, instr.wasm, instr.offset);
         this.zeroIfHeap(instr.src);
         return;
       }
@@ -1734,13 +1730,12 @@ return class extends Base {
         for (const capture of instr.captures) {
           const src = this.wIdx(capture.src);
           if (src === undefined) continue;
-          const st = storeOp(capture.wasm);
           w.byte(OP_LOCAL_GET).u32(dst);
           // A group capture's member entry adds its member index to the
           // source's base slot — the consecutive-slot law the group copy
           // shapes (loadLocal/storeLocal) already speak.
           w.byte(OP_LOCAL_GET).u32(src + (capture.member ?? 0));
-          w.byte(st.op).u32(st.align).u32(capture.offset);
+          emitMemStore(w, capture.wasm, capture.offset);
           this.zeroIfHeap(capture.src);
         }
         return;
@@ -1765,10 +1760,9 @@ return class extends Base {
         // Payload pointer at +16: a strong reference, consumed here.
         const src = this.wIdx(instr.payload);
         if (src !== undefined) {
-          const st = storeOp(instr.payloadWasm);
           w.byte(OP_LOCAL_GET).u32(dst);
           w.byte(OP_LOCAL_GET).u32(src);
-          w.byte(st.op).u32(st.align).u32(instr.payloadOffset);
+          emitMemStore(w, instr.payloadWasm, instr.payloadOffset);
           this.zeroIfHeap(instr.payload);
         }
         return;

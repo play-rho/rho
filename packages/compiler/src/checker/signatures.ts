@@ -107,6 +107,9 @@ function boundaryMemberClause(member: RhoType): string {
   if (member.kind === "fn") {
     return "a closure or fn value is a heap object the host ABI cannot pass — keep the member inside the module's own (non-exported) types, or spell the operation as an export the host calls";
   }
+  if (member.kind === "prim" && isVecValue(member)) {
+    return "the JavaScript/WebAssembly API cannot pass 128-bit vectors, so a SIMD vector never crosses the host boundary — carry the lanes as scalar members instead, or keep the member inside the module";
+  }
   if (member.kind === "handle" && member.def.dynamic === true) {
     return "the builtin dynamic is an opaque JavaScript value the host table names — the wire trio reads composites by shape records, and a table row is not a shape a descriptor can spell, so the dynamic crosses at a signature's own position only; take the dynamic as the parameter or result itself, or carry the fields you need as ordinary boundary types";
   }
@@ -367,8 +370,15 @@ export function exportClosureWalk(
       return false;
     }
     // Leaf kinds: the boundary set's own crossings pass; everything else
-    // refuses with its kind's clause.
-    if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
+    // refuses with its kind's clause. A SIMD vector member never crosses
+    // (no 128-bit wire) — the clause names the scalar-members cure.
+    if (type.kind === "prim") {
+      if (isVecValue(type)) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      return false; // the scalars and string cross
+    }
     if (type.kind === "bytes") return false;
     // A handle is a leaf crossing     // A handle is a leaf crossing at any depth: the wire is the
     // module-side object's pointer, the edge is self-contained, and the
