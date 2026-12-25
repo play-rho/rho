@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-csv = { npm = "@rho-libs/csv" }
+csv = { package = "@rho-libs/csv", version = "^0.1.0" }
 ```
 
 resolves import "csv/<module>"; under node_modules/@rho-libs/csv/

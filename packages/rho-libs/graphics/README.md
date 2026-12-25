@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-graphics = { npm = "@rho-libs/graphics" }
+graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
 ```
 
 resolves import "graphics/<module>"; under node_modules/@rho-libs/graphics/

@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-crypto = { npm = "@rho-libs/crypto" }
+crypto = { package = "@rho-libs/crypto", version = "^0.1.0" }
 ```
 
 resolves import "crypto/<module>"; under node_modules/@rho-libs/crypto/

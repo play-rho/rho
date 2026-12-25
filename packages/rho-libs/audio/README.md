@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-audio = { npm = "@rho-libs/audio" }
+audio = { package = "@rho-libs/audio", version = "^0.1.0" }
 ```
 
 resolves import "audio/<module>"; under node_modules/@rho-libs/audio/
