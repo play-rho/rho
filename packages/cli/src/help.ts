@@ -637,6 +637,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     notes: [
       "Writes the same projection 'rho pack' stages as package.json beside rho.toml — the generated cache a local package manager or workspace tool insists on.",
       "The file is generated, never authored: edit rho.toml and rerun 'rho sync'; rho never reads it to decide identity, routes or dependencies.",
+      "The drift check reads the fields the projection owns — identity (name, version, description, license), files, dependencies. Authored npm-surface fields (scripts, engines, keywords, repository, exports and anything else the projection does not own) are the workspace's own; carrying them is not drift.",
       "A package.json rho did not generate is an authored JS surface — 'rho sync' refuses to overwrite it without --force.",
       "Strict CI runs 'rho sync --check': drift or a missing copy fails with the rerun cure.",
     ],

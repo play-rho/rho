@@ -463,7 +463,8 @@ console.log(`main() → ${ran.exit}`);
             <code>main</code>, <code>liveObjects</code> and <code>setWrite</code>, the whole module
             object as the default export. A <code>rho.toml</code> above the file shapes the compile
             (build options, dependencies, the <code>[web]</code> glue configuration); without one the
-            file compiles with the builtin <code>std</code> dependency, exactly as <code>rho run</code> does.
+            file compiles alone — a manifest-less single file resolves no dependency, exactly as
+            <code>rho run</code> resolves none.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> npm install @play-rho/register

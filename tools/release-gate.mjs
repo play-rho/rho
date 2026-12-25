@@ -88,6 +88,13 @@ const GATES = [
     record: false,
   },
   {
+    id: "sync-check",
+    title: "every tracked rho source package answers `rho sync --check` green: the materialized package.json carries rho.toml's projection on the rho-owned fields",
+    cmd: "node tools/sync-check.mjs",
+    slow: false,
+    record: false,
+  },
+  {
     id: "security-policy",
     title: "SECURITY.md states the private reporting channel, supported versions, response window and disclosure law; the checklist names it",
     cmd: "node --test tools/security-policy.test.mjs",

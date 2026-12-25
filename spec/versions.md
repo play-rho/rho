@@ -90,8 +90,9 @@ frozen rules live in `spec/abi.md` chapter 1.
 
 ## The standard library's packages
 
-The library ships as packages: `@play-rho/std` — the default, implicit set
-every program resolves without a manifest entry — and the `@rho-libs/*` scope,
+The library ships as packages: `@play-rho/std` — an ordinary rho source
+package a program declares in its `rho.toml` and installs with npm; nothing
+resolves it implicitly — and the `@rho-libs/*` scope,
 installed only when a program needs it (`collections`, `binary`, `crypto`,
 `decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn`). Every package
 releases at the toolchain's version; a module's version is its package's

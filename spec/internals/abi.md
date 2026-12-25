@@ -18,10 +18,11 @@ WASI calls the import section names understands the whole module.
 
 ### From project to module
 
-Inside a project — the manifest, the root file, the imported files and the path
+Inside a project — the manifest, the root file, the imported files and the
 dependencies (`spec/reference/modules.md`) — the compiler flattens every reachable file into one module.
-The toolchain's std rides the same law: `import "std/json";` routes into the
-std directory the host ships (the modules section's builtin dependency), and its units flatten
+The declared std dependency rides the same law: `import "std/json";` routes into
+the installed `@play-rho/std` package's source root like any declared dependency's,
+and its units flatten
 in like any other import — nothing std-specific survives into the module.
 `pub` marks an item as its module's surface — visible to importers, listed by
 `rho doc` — in every file, on a function, a struct, an enum, a trait or a

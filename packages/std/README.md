@@ -1,9 +1,10 @@
 # @play-rho/std
 
-The rho standard library as an npm package: the `.rho` sources, shipped
-under the package's source root (`src/`, the root the authored `rho.toml`
-declares) — the same unit set the repository's `std/` tree holds. Every
-unit is one extension-less import away in any rho program:
+The rho standard library as an ordinary npm package: the `.rho` sources,
+shipped under the package's source root (`src/`, the root the authored
+`rho.toml` declares) — the canonical copy, the only one the repository
+carries. Every unit is one extension-less import away in any rho program
+that declares this package:
 
 ```rho
 import "std/json";
@@ -17,9 +18,11 @@ declares it.
 
 The units beyond this set — the ordered containers, the byte-level kit,
 graphics, audio and the rest — live in their own packages under the
-`@rho-libs` scope, installed only when a program needs them. This package
-is the default, implicit set every rho program resolves without a manifest
-entry.
+`@rho-libs` scope, installed only when a program needs them. Nothing is
+implicit: a program resolves this package's units only after its
+`rho.toml` declares the dependency and npm installs it — this package
+holds no compiler privilege, and a replacement std is one manifest entry
+away.
 
 ## Install and use
 
@@ -38,12 +41,14 @@ std = { package = "@play-rho/std", version = "^0.1.0" }
 `rho` resolves the declared dependency through your project's
 `node_modules`, reads this package's own `rho.toml` for its source root,
 and compiles `import "std/<unit>";` against `src/` — so installing this
-package at a specific version is how a project pins its std. A program
-without a manifest resolves `import "std/<unit>";` against the copy the
-installed toolchain bundles (the default set).
+package at a specific version is how a project pins its std. A
+manifest-less single file resolves no dependency at all: an undeclared
+`std/…` import refuses naming both steps (add the dependency to
+`rho.toml`, install it).
 
-Installing is npm's job; the compiler never fetches. Drop the dependency
-to go back to the bundled std.
+Installing is npm's job; the compiler never fetches, and no host injects
+anything. Drop the dependency and its imports refuse — there is no
+bundled fallback.
 
 ## Packaging
 

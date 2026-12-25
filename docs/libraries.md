@@ -119,11 +119,12 @@ automatically from the `@play-rho/runtime` package — or takes
 serves every library built this way; a core's major/minor pair must meet
 each module's requirement, and the refusal names both sides.
 
-The shape rides the artifact set: the `rho` field in the generated
-`package.json` names the module and the version pair, and
-`dist/<name>.abi.json` carries the memory and boundary law a host reads
-without parsing the wasm. Publish both — they are the machine-readable
-contract tooling resolves.
+The shape rides the artifact set: `dist/<name>.abi.json` carries the memory
+and boundary law a host reads without parsing the wasm, and the generated
+`package.json` is the publish manifest — the `exports` map aiming at the
+glue and its declarations, no toolchain marker in it (the wasm's own
+`rho_abi` section is the one ABI record). Publish both — they are the
+machine-readable contract tooling resolves.
 
 ## Versioning
 

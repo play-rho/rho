@@ -2640,7 +2640,16 @@ geom = "vendor/geom"             # a local path</code></pre>
             same projection as a generated cache beside <code>rho.toml</code> — overwritten from
             <code>rho.toml</code> on request, <code>rho sync --check</code> reporting drift — and
             packing ignores any materialized copy and regenerates from <code>rho.toml</code>: the
-            projection is never a second place to author or resolve dependencies.
+            projection is never a second place to author or resolve dependencies. The drift check
+            is the law's two-surface reading: it compares only the fields the projection owns —
+            the identity (name, version, description, license), <code>files</code> and
+            <code>dependencies</code> — so a materialization carrying authored npm-surface fields
+            on top of the projection's answers (scripts, engines, keywords, repository, exports,
+            any field the projection does not own) is not drift; those fields are the workspace
+            and npm surface's own. The owned fields are the whole contract: an identity, a
+            projected file entry or a dependency range that stops answering
+            <code>rho.toml</code> is drift, and the strict mode (<code>rho sync --check</code> in
+            the release gate) refuses it.
           </p>
           <p>
             Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
@@ -3747,10 +3756,11 @@ fn main() -&gt; i32 {
 
           <h3 id="modules-from-project">From project to module</h3>
           <p>
-            Inside a project — the manifest, the root file, the imported files and the path
+            Inside a project — the manifest, the root file, the imported files and the
             dependencies — the compiler flattens every reachable file into one module. The
-            toolchain's std rides the same law: <code>import "std/json";</code> routes into the
-            std directory the host ships, and its units flatten in like any other import —
+            declared std dependency rides the same law: <code>import "std/json";</code> routes
+            into the installed <code>@play-rho/std</code> package's source root like any declared
+            dependency's, and its units flatten in like any other import —
             nothing std-specific survives into the module.
           </p>
           <p>
@@ -4050,8 +4060,8 @@ fn main() -&gt; i32 {
             with the WASI shims embedded exactly when the module's import section names them —
             glue, shim, or raw <code>WebAssembly.instantiate</code> are all the same contract. A
             vite app takes the packaged form of the same story:
-            <code>@play-rho/vite-plugin</code> compiles each <code>.rho</code> import with the
-            builtin std dependency registered.
+            <code>@play-rho/vite-plugin</code> compiles each <code>.rho</code> import through the
+            project's declared dependencies, exactly as the CLI resolves them.
           </p>
 
           <h3 id="modules-native">The native recipe</h3>

@@ -505,14 +505,18 @@ module from its `rho doc` output.
 
 ## Written in rho
 
-`std/` is the standard library the toolchain ships as the builtin
-dependency — verified rho units covering JSON and TOML, regular
-expressions, text and Unicode, the number and byte kits (bigint, math,
-hex, base64), the system services (`fs`, `net`, `process`, `clock`,
-`env`), property-based testing, benchmarking and more; the
+`std/` is the standard library — verified rho units covering JSON and TOML,
+regular expressions, text and Unicode, the number and byte kits (bigint,
+math, hex, base64), the system services (`fs`, `net`, `process`, `clock`,
+`env`), property-based testing, benchmarking and more. It is an ordinary
+npm package like any other: `@play-rho/std` (`packages/std`) ships the
+units as plain `.rho` sources, a program declares the dependency in its
+`rho.toml` (`std = { package = "@play-rho/std", version = "^0.1.0" }`) and
+installs it with npm, and nothing injects it — an undeclared `std/…` import
+is refused with the declaration-and-install cure, so a custom std is one
+manifest entry away. The
 [site's std reference](https://play-rho.github.io/rho/std/) documents every
-unit from its `rho doc` output, and `packages/std` is the npm-packageable
-copy that pins a project's std version. The extension libraries — CSV and
+unit from its `rho doc` output. The extension libraries — CSV and
 INI, XML, DEFLATE and the byte-level kit, crypto, fixed-point decimals,
 PNG images and 2D geometry, TrueType fonts, TeX typesetting, PDF writing,
 audio and DSP, neural networks, the web bindings — are the `@rho-libs/*`

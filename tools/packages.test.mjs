@@ -8,11 +8,11 @@
  *
  * 1. @play-rho/std's source root resolves a unit's bare sibling imports
  *    (`import "text";` beside src/json.rho) — the packaged spelling of
- *    every module directory the package carries — and the CLI's shipped
- *    copies carry the same trees the catalog pins (the copy script's
- *    freshness);
+ *    every module directory the package carries — and the CLI ships no
+ *    library payload at all (one canonical copy, the packages' own);
  * 2. a manifest project that depends on nothing but std compiles and runs
- *    arrays, a map, clock and log — the default, implicit set;
+ *    arrays, a map, clock and log — the declared dependency's units, and
+ *    nothing a program did not declare;
  * 3. @rho-libs/graphics' dependency metadata names std and binary alone —
  *    the install footprint the acceptance pins.
  *

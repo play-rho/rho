@@ -130,13 +130,14 @@ export function computeKernelByName(name) {
   return kernel;
 }
 
-/** The toolchain's std directory, the builtin dependency's root. */
+/** The std package's source root — the root the repo's harnesses declare the `std` dependency over. */
 export const STD_ROOT = fileURLToPath(new URL("../packages/std/src", import.meta.url));
 
 /**
- * The compileProject options that route imports through the builtin `std`
- * dependency — the route every host registers (the CLI's own): `std/json`
- * resolves into the toolchain's std directory, the routed unit's own
+ * The compileProject options that declare the `std` dependency over the std
+ * package's source root — the explicit scope table a repo-side harness
+ * compiles with (the CLI itself reads the same declaration from rho.toml):
+ * `std/json` resolves into the declared root, the routed unit's own
  * relative imports ride its directory. `compiler.compileProject(source,
  * stdCompileOptions()).result` is the CompileResult.
  */

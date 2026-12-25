@@ -7,10 +7,15 @@
  * projection as the generated cache a local package manager needs; --check
  * reports drift — a materialized copy edited by hand is drift, not
  * authority — and one projection makes two artifacts: the materialized copy
- * and the staging projection are byte-identical. An authored package.json
- * refuses without --force. A path dependency that climbs out of the package
- * refuses at the pack flow, and the staged projection installs from its
- * tarball: a vendored target ships inside the package and resolves in an
+ * and the staging projection are byte-identical. The drift check reads the
+ * projection-owned fields only — identity (name, version, description,
+ * license), files, dependencies — so authored npm-surface fields (scripts,
+ * engines, keywords, repository, exports and anything else the projection
+ * does not own) riding on top of a matching projection are not drift: they
+ * are the workspace's own. A package.json whose owned fields disagree with
+ * rho.toml refuses without --force. A path dependency that climbs out of the
+ * package refuses at the pack flow, and the staged projection installs from
+ * its tarball: a vendored target ships inside the package and resolves in an
  * isolated consumer. One package, one identity: several routes mapping to
  * one package agree on their ranges or the projection refuses. A source
  * root that is not a directory under the package refuses where the
@@ -311,21 +316,59 @@ describe("rho sync — the generated install projection", () => {
       assert.equal(rhoIn(project, "sync", "--check").status, 0);
     }));
 
+  it("authored npm-surface fields ride above the contract: extras on a matching projection are not drift", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      writeProject(project);
+      assert.equal(rhoIn(project, "sync").status, 0);
+      // The workspace's own fields, hand-maintained beside the projection:
+      // scripts, engines, keywords, repository, exports — anything the
+      // projection does not own — belong to npm and the workspace, not to
+      // rho's authority. A copy carrying them on top of the owned fields is
+      // in sync, and the check stays clean and silent on stderr.
+      const doc = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+      doc.keywords = ["rho", "webassembly"];
+      doc.engines = { node: ">=24" };
+      doc.repository = { type: "git", url: "git+https://github.com/play-rho/rho.git", directory: "app" };
+      doc.exports = { "./*": "./*" };
+      doc.scripts = { prepublishOnly: "pnpm test" };
+      doc.type = "module";
+      doc.files.push("!**/.rho-cache");
+      doc.dependencies.words = "workspace:^4.0.0";
+      writeFileSync(join(project, "package.json"), JSON.stringify(doc, null, 2) + "\n");
+      const check = rhoIn(project, "sync", "--check");
+      assert.equal(check.status, 0, check.stderr);
+      assert.equal(check.stderr, "", "a clean check is silent on stderr");
+      assert.match(check.stdout, /in sync with rho\.toml/);
+      // The write path agrees: an in-sync copy is left standing, authored
+      // fields and all.
+      const again = rhoIn(project, "sync");
+      assert.equal(again.status, 0, again.stderr);
+      assert.match(again.stdout, /already in sync/);
+      assert.deepEqual(JSON.parse(readFileSync(join(project, "package.json"), "utf8")).keywords, ["rho", "webassembly"]);
+    }));
+
   it("a package.json rho did not generate is an authored surface, refused without --force", () =>
     inScratch((dir) => {
       const project = join(dir, "app");
       writeProject(project);
+      // An authored JS surface: its own name and version, nothing the
+      // projection owns answers rho.toml — refusal without --force.
       put(
         project,
         "package.json",
-        JSON.stringify({ name: "app", version: "0.2.0", scripts: { test: "rho test" }, type: "module" }, null, 2) + "\n",
+        JSON.stringify(
+          { name: "app-js", version: "1.0.0", description: "the JavaScript surface", scripts: { test: "node --test" }, type: "module" },
+          null,
+          2,
+        ) + "\n",
       );
       const sync = rhoIn(project, "sync");
       assert.equal(sync.status, 1);
       assert.match(sync.stderr, /a package\.json rho did not generate is an authored JS surface/);
       // The authored file stands untouched.
       const authored = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
-      assert.deepEqual(authored.scripts, { test: "rho test" });
+      assert.deepEqual(authored.scripts, { test: "node --test" });
     }));
 
   it("a materialized copy edited by hand is drift: --check names it, --force rewrites it from rho.toml", () =>

@@ -71,8 +71,9 @@ that neither prints nor reads instantiates with an empty import object and runs
 on plain `wasmtime run`. Every checked runtime failure fills a trap record that
 names its rho source location, and builds are byte-reproducible.
 
-The standard library is the default, implicit unit set every program resolves
-without a manifest entry — serialization (JSON, TOML, Base64, hex), text
+The standard library is an ordinary package a program declares in its
+`rho.toml` and installs with npm — nothing resolves it implicitly — covering
+serialization (JSON, TOML, Base64, hex), text
 and case mapping with exact float parsing, formatting with the `Show`
 trait, mathematics with stated ulp bounds, bit streams and byte I/O, hashing and
 checksums, deterministic and host randomness, time and a host clock, arrays,

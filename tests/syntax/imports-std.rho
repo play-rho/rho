@@ -1,4 +1,4 @@
-// title: the std dependency — an import the host registers without a manifest
+// title: the std dependency — an ordinary rho.toml dependency, declared and installed
 
 import "std/test";
 import "std/text";

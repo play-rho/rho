@@ -2,9 +2,10 @@
  * The std-unit mapping, shared by the docs pages' cards (docs-cards.ts) and
  * the playground (playground.ts). The cards fetch a unit's source over HTTP
  * (fetchStdUnit, ensureStdImports); the playground resolves its std imports
- * against the toolchain's embedded sources through planStdImports — no
+ * against the site's embedded std sources through planStdImports — no
  * fetch, and no unit ever becomes a project tab. The set is @play-rho/std's
- * own — the packages law's default, implicit set: the @rho-libs units live
+ * own — the declared std dependency's units, the site's catalog preloading
+ * the one official package: the @rho-libs units live
  * in their own packages and the playground serves none of them, so an
  * import spelling `<package>/<module>` reaches the compiler unresolved and
  * the cannot-resolve diagnostic names the manifest law it needs.
@@ -160,7 +161,7 @@ function registerUnit(files: Map<string, string>, fileName: string, source: stri
   // compiler's `<pkg>/<module>` candidate probes `<pkg>/<module>.rho` at
   // the project root, and the module's own bare siblings join its package
   // directory onto the same key. A std unit keeps the `std/` prefix (the
-  // builtin dependency's candidate spells it).
+  // declared dependency's candidate spells it).
   const canonical = fileName.includes("/") ? fileName : `std/${fileName}`;
   if (!files.has(canonical)) files.set(canonical, source);
 }
