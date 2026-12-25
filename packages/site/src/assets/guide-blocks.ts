@@ -991,8 +991,8 @@ fn main() {
           { kind: "p", key: "guide.io.body" },
           {
             kind: "list",
-            lead: "guide.io.doors.lead",
-            items: ["guide.io.door.terminal", "guide.io.door.form", "guide.io.door.pipe"],
+            lead: "guide.io.inputs.lead",
+            items: ["guide.io.input.terminal", "guide.io.input.form", "guide.io.input.pipe"],
           },
           { kind: "note", key: "guide.io.note" },
         ],
@@ -1009,8 +1009,8 @@ fn main() {
               printed: "What is your name?\nHello, Ada!\n",
               source: `// The lesson asks, then waits: \`readLine()\` suspends the run where the
 // engine can (the WebAssembly JSPI pair), and is answered from the
-// pre-filled form where it cannot. Both doors feed the program the
-// same bytes — the program cannot tell them apart.
+// pre-filled form where it cannot. Both input paths feed the program
+// the same bytes — the program cannot tell them apart.
 fn main() {
   println("What is your name?");
   let name = match readLine() {

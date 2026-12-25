@@ -114,12 +114,15 @@ const CLI_SCAFFOLD = "packages/cli/src/manifest.ts";
  * Context allowlists: a match is a finding only when no allowlist rule
  * of its word fires on the line. The rules name the domain senses the
  * register keeps — the mathematical law, the audio phase, the sound
- * wave, the SIMD lane, the pinned dependency, the landing page.
+ * wave, the SIMD lane, the pinned dependency, the landing page, and the
+ * ABI artifact's own key names (the abi.json `link.doors` array and the
+ * `link doors:` label `rho abi` prints beside it — a wire-format name a
+ * user reads verbatim, quoted the way any artifact key is).
  */
 const CONTEXT_ALLOW = {
   law: [/law of (nature|physics|motion|gravity)/i, /mathematical/i, /scientific/i, /physical law/i, /kirchhoff|ohm/i],
   seat: [],
-  door: [/doorway/i],
+  door: [/doorway/i, /\blink doors?\b/i, /\babi\.json\b/i, /\brho_abi\b/i],
   cure: [/chiropract|curfew/i],
   pinned: [/pinned (dependency|version|memory|package)/i, /pin(ned)? the (dependency|version)/i, /pinned memory/i],
   landed: [/landing page/i],
@@ -135,13 +138,18 @@ const CONTEXT_ALLOW = {
   wave: [/\bwav\b/i, /waveform/i, /audio/i, /sound/i, /water/i, /shock wave/i, /\bWAVE\b/],
 };
 
-/** The banned internal senses: word -> the rule name it reports under. */
+/** The banned internal senses: word -> the rule name it reports under.
+ *  The plural forms report under the same rule as their singular — the
+ *  internal sense does not care about a final s. */
 const BANNED_WORDS = {
   law: "metaphor",
+  laws: "metaphor",
   seat: "metaphor",
+  seats: "metaphor",
   door: "metaphor",
   doors: "metaphor",
   cure: "metaphor",
+  cures: "metaphor",
   pinned: "metaphor",
   landed: "metaphor",
   lane: "stage",
@@ -192,24 +200,21 @@ const STALE_MAIN_ALLOW = [
  * Emptying this one array flips the audit to the full scope. A page
  * leaves the list in the same change that cures it — the test fails on
  * a pending entry the full run no longer flags, so the list cannot
- * quietly outlive the findings it names. The documentation IA's ten
- * destinations (the start/errors/modules/publishing/cli copy layers and
- * fragments) and the README landed conforming and ride the full scope
- * already; what remains here is the older pages' registered vocabulary.
+ * quietly outlive the findings it names. Every site page, the docs
+ * files, the CLI's help text and the scaffolds ride the full scope
+ * conforming already; what remains here is the two package READMEs the
+ * package-README documentation lane owns — registered the day they were
+ * found, so the wired check stays honest until that pass cures them.
  */
 export const PENDING_CURES = [
-  "packages/site/src/assets/guide-copy.ts",
-  "packages/site/src/assets/guide-blocks.ts",
-  "packages/site/src/assets/cookbook-copy.ts",
-  "packages/site/src/assets/faq-copy.ts",
-  "packages/site/src/assets/migration-copy.ts",
-  "packages/site/src/assets/interop-copy.ts",
-  "packages/cli/src/help.ts",
-  // The performance page's fragment: the prose passes the register, the
-  // quoted console output carries the CLI's own internal vocabulary
-  // ("library doors") — reference text, verbatim, until a cure finds a
-  // wording that quotes it honestly without the internal sense.
-  "packages/site/src/perf/index.html",
+  // @rho-libs/kernels' README carries the internal vocabulary ("the
+  // design law", "pinned by", a stale `main() -> i32 { ... 0 }` fence)
+  // and a SIMD-lane line the stage check reads as the development-stage
+  // sense; the kernels lane's own documentation pass owns the rewrite.
+  "packages/rho-libs/kernels/README.md",
+  // @rho-libs/csv's README opens on "the record-shape laws" — the
+  // metaphor's plural; the same package-README lane owns the cure.
+  "packages/rho-libs/csv/README.md",
 ];
 
 /** Every path the audit's contract names, in walk order. */
