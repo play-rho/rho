@@ -39,8 +39,8 @@ fn castLaw() -> i32 {
   if 300.9 as byte == 255 {
     score += 80; // float -> byte clamps to 0..255
   }
-  if 5i32 as i64 == 5 {
-    score += 160; // widening keeps the value
+  if 5i32 == 5i64 {
+    score += 160; // widening is implicit: i32 meets i64, the value kept
   }
   score
 }

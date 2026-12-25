@@ -487,7 +487,7 @@ fn bumpGainEx97(mut buf: Bytes, at: i32, gain: u16) -> i32 {
   let mut f = FrameEx97.view(buf, at);
   f.gain = gain;
   let alias = f;
-  alias.gain as i32
+  alias.gain
 }
 
 // The example's exact printed lines and main's answer, built the same way.
@@ -516,7 +516,7 @@ fn packedFramesEx97() -> (i32, string) {
 fn sectorSumEx99(win: Slice[byte]) -> i32 {
   let mut sum = 0;
   for b in win {
-    sum += b as i32;
+    sum += b;
   }
   sum
 }
@@ -588,7 +588,7 @@ fn sliceWalksEx99() -> (i32, string) {
     if sums.get(k) > limit {
       let mut p = k * sector;
       while p < (k + 1) * sector {
-        check += buf[p] as i32 - quiet;
+        check += buf[p] - quiet;
         p += 1;
       }
     }
@@ -600,7 +600,7 @@ fn sliceWalksEx99() -> (i32, string) {
     let grown = buf[0..buf.len()];
     let mut p = n - 4;
     while p < grown.len() {
-      tailSum += grown[p] as i32;
+      tailSum += grown[p];
       p += 1;
     }
   }

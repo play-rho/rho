@@ -32,10 +32,7 @@ fn parseSetting(raw: string) -> Result[i32, SettingErr] {
   let mut n = 0;
   let mut j = 0;
   while j < raw.len() {
-    let c = match raw.charAt(j) {
-      Some(ch) => ch,
-      None => '0',
-    };
+    let c = raw.charAt(j).unwrapOr('0');
     n = n * 10 + (c as i32 - '0' as i32);
     j += 1;
   }

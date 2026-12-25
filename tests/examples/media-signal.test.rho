@@ -251,7 +251,7 @@ fn midiScaleEx96() -> (i32, string) {
       out += "\nwrite(read(file)) is the file: ${midi.write(back).unwrapOr(Bytes.new()) == bytes}";
     },
   }
-  (bytes.len() as i32, out)
+  (bytes.len(), out)
 }
 
 fn main() -> i32 {

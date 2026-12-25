@@ -72,7 +72,7 @@ fn castLawEx12() -> i32 {
   if 300.9 as byte == 255 {
     score += 80;
   }
-  if 5i32 as i64 == 5 {
+  if 5i32 == 5i64 {
     score += 160;
   }
   score
@@ -357,7 +357,7 @@ fn bitAuditEx98(seed: i32) -> i64 {
   let mut round = 0;
   while round < 8 {
     word = (word.rotl(3) ^ 0x5A17C0DE) & 0x7FFFFFFF;
-    acc = acc * 31 + (word.popcount() * 8 + word.clz()) as i64;
+    acc = acc * 31 + (word.popcount() * 8 + word.clz());
     round += 1;
   }
   acc

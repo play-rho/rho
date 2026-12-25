@@ -68,8 +68,7 @@ fn main() -> i32 {
   // surfaces exact.
   let mut s = protocol.stream();
   let cuts: Array[i32] = [0, 4, 9];
-  let mut c = 0;
-  while c < cuts.len() {
+  for c in 0..cuts.len() {
     let from = cuts[c];
     let to = if c + 1 < cuts.len() {
       cuts[c + 1]
@@ -79,7 +78,6 @@ fn main() -> i32 {
     for p in s.feed(io.slice(noisy, from, to - from)) {
       println("payload ${hex.encode(p, false)} came out exact");
     }
-    c += 1;
   }
   println("frames ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}");
 

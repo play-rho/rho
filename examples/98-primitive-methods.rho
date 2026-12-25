@@ -17,7 +17,7 @@ fn bitAudit(seed: i32) -> i64 {
   let mut round = 0;
   while round < 8 {
     word = (word.rotl(3) ^ 0x5A17C0DE) & 0x7FFFFFFF;
-    acc = acc * 31 + (word.popcount() * 8 + word.clz()) as i64;
+    acc = acc * 31 + (word.popcount() * 8 + word.clz());
     round += 1;
   }
   acc

@@ -117,6 +117,8 @@ fn main() -> i32 {
   run()
 }
 
+/// The pool's worker arm: claim the next ticket until none is left, post
+/// it under the spin lock, log it once, and count the done counter up.
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
   let db = atomic.regionBase();

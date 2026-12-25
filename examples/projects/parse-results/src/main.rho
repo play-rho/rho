@@ -9,11 +9,16 @@
 // the range check, each business failure its own variant. The host story
 // lives in host/driver.mjs; src/main.test.rho holds the same three arms
 // in rho.
+/// The parser's business failures, each its own variant: a non-digit
+/// input carries the whole raw string, an out-of-range value carries the
+/// number.
 pub enum SettingErr {
   NotANumber(string),
   OutOfRange(i32),
 }
 
+/// The parser the `[web.results]` table exposes: digits first, then the
+/// range check, each business failure its own variant.
 pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
   if raw.len() == 0 {
     return Err(SettingErr.NotANumber(raw));
@@ -32,10 +37,7 @@ pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
   let mut n = 0;
   let mut j = 0;
   while j < raw.len() {
-    let c = match raw.charAt(j) {
-      Some(ch) => ch,
-      None => '0',
-    };
+    let c = raw.charAt(j).unwrapOr('0');
     n = n * 10 + (c as i32 - '0' as i32);
     j += 1;
   }

@@ -220,8 +220,7 @@ fn deviceSessionEx95() -> (i32, string) {
   }
   let mut s = protocol.stream();
   let cuts: Array[i32] = [0, 4, 9];
-  let mut c = 0;
-  while c < cuts.len() {
+  for c in 0..cuts.len() {
     let from = cuts[c];
     let to = if c + 1 < cuts.len() {
       cuts[c + 1]
@@ -231,7 +230,6 @@ fn deviceSessionEx95() -> (i32, string) {
     for p in s.feed(io.slice(noisy, from, to - from)) {
       out += "\npayload ${hex.encode(p, false)} came out exact";
     }
-    c += 1;
   }
   out += "\nframes ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}";
   (t.settled() as i32 * 10 + s.frames() as i32, out)

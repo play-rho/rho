@@ -112,13 +112,16 @@ fn run() -> i32 {
   let mut i = 0;
   while i < ITEMS {
     state = state * 1664525 + 1013904223;
-    total += stage2(state) as i64;
+    total += stage2(state);
     i += 1;
   }
   println("pipeline=ok items=${ITEMS} cap=${CAP} empty=0 total=${total}");
   0
 }
 
+/// The pool's worker arm: worker 0 pushes each staged reading's mix into
+/// the ring, and any other id leaves at once — the pipeline is one
+/// producer, one consumer.
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
   // The ring's law is one producer, one consumer, and the pipeline has
