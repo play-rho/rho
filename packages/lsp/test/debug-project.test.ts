@@ -1,10 +1,10 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compile, DYNAMIC_POOL_BASE, generateAbiJson } from "@play-rho/compiler";
-import { resolvedStdDependency } from "@play-rho/cli/std";
+import { STD_PKG_ROOT, STD_UNITS_ROOT } from "./std-fixture.js";
 import {
   DapServer,
   type DapEvent,
@@ -159,8 +159,13 @@ function writeDepProject(dir: string): { main: string; vec: string } {
   mkdirSync(join(dir, "app", "vendor", "geom", "src"), { recursive: true });
   writeFileSync(
     join(dir, "app", "rho.toml"),
-    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\n',
+    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\nstd = { package = "@play-rho/std", version = "^0.1.0" }\n',
   );
+  // The std install: the workspace-symlink shape the LSP's manifest walk
+  // realpaths into the canonical checkout.
+  const stdScope = join(dir, "app", "node_modules", "@play-rho");
+  mkdirSync(stdScope, { recursive: true });
+  symlinkSync(STD_PKG_ROOT, join(stdScope, "std"), "dir");
   writeFileSync(
     join(dir, "app", "src", "main.rho"),
     [
@@ -564,10 +569,10 @@ describe("the project-aware DAP session: the three-tier law", () => {
         breakpoints: [{ line: lineOf(vec, "acc += x;") }],
       });
       assert.equal((vecBps.body as { breakpoints: { verified: boolean }[] }).breakpoints[0]!.verified, true);
-      // ...and one inside the installed std, whose rho source ships with
-      // the toolchain: the same table, the canonical disk path.
-      const stdRoot = resolvedStdDependency(join(dirname(testFile), ".."))!.root;
-      const stdTest = realpathSync(join(stdRoot, "test.rho"));
+      // ...and one inside the declared std dependency, whose rho source
+      // ships with the repo checkout the install symlinks: the same table,
+      // the canonical disk path.
+      const stdTest = realpathSync(join(STD_UNITS_ROOT, "test.rho"));
       // eqI32's body statement (the signature's next line) — the check the
       // test's own suite call runs through.
       const stdLine = lineOf(stdTest, "pub fn eqI32") + 1;
