@@ -153,10 +153,10 @@ describe("wasm engine parity (engine boundary pins)", () => {
   it("pinned boundary: wasmtime refuses the status relay outside [0..126) while the in-process engine exits with the value", { skip }, async () => {
     // The spec promises main's low byte (0..255) as the process status;
     // wasmtime 40 refuses proc_exit codes outside [0..126). The full sweep
-    // classifies such programs as `status-refused` (19 corpus programs hit
-    // this today); this pin holds the boundary's exact shape so a wasmtime
-    // that widens the window — or a rho that changes the relay — flips it
-    // into a visible decision, never a silent drift.
+    // classifies such programs as `status-refused`; this pin holds the
+    // boundary's exact shape so a wasmtime that widens the window — or a
+    // rho that changes the relay — flips it into a visible decision,
+    // never a silent drift.
     const entry = inlineProgram("pin/status-200", "fn main() -> i32 {\n  200\n}\n");
     const wasm = entry.compile().wasm;
     assert.equal(engineClass(wasm), "eligible", "a plain status-returning main is engine-eligible");
