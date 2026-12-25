@@ -261,7 +261,7 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "Path of the .rho program to debug; it compiles with the instrumented build (debug = \"full\") for the session."
+                "description": "Path of the .rho program to debug; it compiles as the root of its rho.toml project (the manifest's dependency graph, the same resolution the build uses) with the instrumented build (debug = \"full\"). A binary dependency stays opaque: the rho call site stops and steps over its doors while the dependency never stops as rho (a door that carries a heap value runs the program to completion instead, stated at launch). A compiled .wasm path launches source-less: the session runs it to completion."
               },
               "stopOnEntry": {
                 "type": "boolean",

@@ -7,8 +7,8 @@
  */
 
 import { parentPort, workerData } from "node:worker_threads";
-import { instantiateRho, RhoExit, TRACE_STACK_COUNT } from "@play-rho/compiler";
-import type { ArmedBreakpoint, ResumeMode } from "./session.js";
+import { compile, instantiateRho, RhoExit, readTraceStack, registerLinkTypes, TRACE_STACK_COUNT } from "@play-rho/compiler";
+import type { ArmedBreakpoint, DebugLinkChain, DebugStackFrame, ResumeMode } from "./session.js";
 
 interface Cells {
   cmd: number;
@@ -34,6 +34,7 @@ let stopOnEntry = false;
 let firstStep = true;
 let memory: WebAssembly.Memory | undefined;
 let depthCache = -1;
+let instance: WebAssembly.Instance | undefined;
 
 const arm = (pairs: ArmedBreakpoint[]): void => {
   armed = new Set(pairs.map((p) => `${p.frame}:${p.stmt}`));
@@ -142,7 +143,13 @@ const step = (frame: number, stmt: number): void => {
     (mode === "stepOver" && depth <= stopDepth) ||
     (mode === "stepOut" && depth < stopDepth);
   if (!wantsStop) return;
-  post({ type: "stopped", frame, stmt });
+  // The shadow call stack at the park (innermost first): the stackTrace's
+  // caller frames, read while the run is still alive.
+  const stack: DebugStackFrame[] | undefined =
+    instance !== undefined
+      ? readTraceStack(instance).map((f) => ({ name: f.name, offset: f.offset }))
+      : undefined;
+  post({ type: "stopped", frame, stmt, ...(stack !== undefined && stack.length > 0 ? { stack } : {}) });
   const resume = serviceChannel();
   mode = resume.resume;
 };
@@ -158,24 +165,69 @@ const reportExit = (exit: number, error?: string): void => {
   post({ type: "exited", exit, ...(error !== undefined ? { error } : {}) });
 };
 
-parentPort?.on("message", (msg: { type: string; wasm?: Uint8Array; breakpoints?: ArmedBreakpoint[]; stopOnEntry?: boolean; input?: Uint8Array }) => {
+/** The load chain a linked launch instantiates against (the CLI's law,
+ * spelled in-memory): a fresh core provider — every module-independent
+ * fixed helper, the runtime globals, the shared memory — the shared heap
+ * aimed above every module's static pool, the type registration over every
+ * dependency's bytes, then the app's `rho.core` and `rho.link.<dep>`
+ * imports bound. The chain serves both linked shapes: the degraded one
+ * (heap-carrying doors — the app is a dynamic-core module importing
+ * `rho.core` and the shared memory) and the debuggable one (scalar-only
+ * doors — the app keeps the instruments and its own memory, and binds only
+ * its `rho.link.<dep>` doors from here). */
+const chainImports = async (chain: DebugLinkChain, write: (text: string) => void, read: () => Uint8Array | null): Promise<WebAssembly.Imports> => {
+  const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", {
+    build: { coreProvider: true, library: true },
+  });
+  if (!provider.ok || provider.wasm === undefined) {
+    throw new Error("the linked launch's core provider build failed");
+  }
+  const coreInstance = await instantiateRho(provider.wasm, write, read, {});
+  const core = coreInstance.exports;
+  if (typeof core.__rho_core_version !== "function" || !(core.g_heap_ptr instanceof WebAssembly.Global)) {
+    throw new Error("the core provider build does not carry the core instance's surface (identity export, globals, memory)");
+  }
+  const memory = core.memory ?? (core.mem as WebAssembly.Memory | undefined);
+  if (memory instanceof WebAssembly.Memory) {
+    if (memory.buffer.byteLength < chain.heapTop) {
+      memory.grow(Math.ceil(chain.heapTop / 65536) - memory.buffer.byteLength / 65536);
+    }
+  }
+  const depImports: WebAssembly.Imports = {};
+  const depBytes: Uint8Array[] = [];
+  for (const dep of chain.deps) {
+    const depInstance = await instantiateRho(dep.wasm, write, read, {
+      imports: { "rho.core": core },
+    });
+    depBytes.push(dep.wasm);
+    depImports[dep.key] = depInstance.exports;
+  }
+  registerLinkTypes(core, depBytes);
+  (core.g_heap_ptr as WebAssembly.Global).value = chain.heapTop;
+  return { "rho.core": core, ...depImports };
+};
+
+parentPort?.on("message", (msg: { type: string; wasm?: Uint8Array; breakpoints?: ArmedBreakpoint[]; stopOnEntry?: boolean; input?: Uint8Array; chain?: DebugLinkChain }) => {
   if (msg.type !== "start" || msg.wasm === undefined) return;
   arm(msg.breakpoints ?? []);
   stopOnEntry = msg.stopOnEntry === true;
   stdin = msg.input;
   const run = async (): Promise<void> => {
-    let instance: WebAssembly.Instance;
     try {
-      instance = await instantiateRho(msg.wasm!, (text) => {
+      const write = (text: string): void => {
         stdoutChunks.push(text);
         post({ type: "output", text });
-      }, () => {
+      };
+      const read = (): Uint8Array | null => {
         if (stdin === undefined || stdinFed) return null;
         stdinFed = true;
         return stdin;
-      }, {
-        imports: { rho_debug: { step } },
-      });
+      };
+      const imports: Record<string, unknown> = { rho_debug: { step } };
+      if (msg.chain !== undefined) {
+        Object.assign(imports, await chainImports(msg.chain, write, read));
+      }
+      instance = await instantiateRho(msg.wasm!, write, read, { imports: imports as WebAssembly.Imports });
     } catch (err) {
       reportExit(1, err instanceof Error ? err.message : String(err));
       return;

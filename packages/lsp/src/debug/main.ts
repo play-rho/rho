@@ -9,49 +9,39 @@
  *   { "type": "rho", "request": "launch", "name": "...", "program": "app.rho" }
  *
  * or, transport-side, `{ "source": "...", "path": "..." }` when the client
- * carries the text itself (the playground's shape).
+ * carries the text itself (the playground's shape). A `.wasm` program
+ * launches the compiled artifact source-less: the session states the
+ * degradation and runs the module to completion.
+ *
+ * The compile is project-aware: the launched file compiles as the root of
+ * its manifest project through the shared resolver (the dependency graph
+ * `rho run` builds with), with the instrumented build and the compiled
+ * set's sources reported for the session's canonical-file mapping.
  */
 
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { compile, type Diagnostic } from "@play-rho/compiler";
 import { DebugSession } from "./session.js";
-import { offsetToPosition } from "./section.js";
+import { compileDebugProject } from "./project.js";
 import { WorkerRunner } from "./runner.js";
 import { DapServer, type DapRequest } from "./dap.js";
-
-/**
- * The compile diagnostics, rendered one per line the way the CLI prints
- * them: `error[E0200]: message` with the 1-based position when known. The
- * session's launch reports the compile's story through this text (the
- * session itself is compiler-free; the Node adapter owns the rendering).
- */
-function formatDiagnostics(diagnostics: Diagnostic[], source: string): string {
-  return diagnostics
-    .map((d) => {
-      const pos = offsetToPosition(source, d.start);
-      const file = d.file !== undefined ? `${d.file}:` : "";
-      const severity = d.severity === "warning" ? "warning" : "error";
-      const code = d.code !== undefined ? `[${d.code}] ` : "";
-      return `${file}${pos.line}:${pos.column}: ${severity}: ${code}${d.message}`;
-    })
-    .join("\n");
-}
 
 /** The framed message reader: Content-Length headers, then the JSON body. */
 function serve(input: NodeJS.ReadableStream, output: NodeJS.WritableStream, onDone: () => void): void {
   const server = new DapServer(new DebugSession(() => new WorkerRunner(), {
-    // The Node compile: the single-source instrumented build a launched
-    // program needs, with the diagnostics rendered for the transport. The
-    // playground binds its own project compile (or adopts its wasm).
-    compile: (source, path) => {
-      const compiled = compile(source, {
-        ...(path !== undefined ? { path } : {}),
-        build: { debug: "full" },
-      });
-      return compiled.ok && compiled.wasm !== undefined
-        ? { ok: true, wasm: compiled.wasm }
-        : { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
+    // The Node compile: the manifest project's instrumented build a launched
+    // program needs, with the diagnostics rendered per file and the compiled
+    // set's sources reported for the session's table. The playground binds
+    // its own project compile (or adopts its wasm).
+    compile: (source, path) => compileDebugProject(source, path),
+    // The client's breakpoint paths and the table's canonical paths reduce
+    // to one spelling through the filesystem's own answer.
+    canonicalize: (path) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return path;
+      }
     },
   }), (msg) => {
     const body = Buffer.from(JSON.stringify(msg), "utf8");
@@ -59,6 +49,7 @@ function serve(input: NodeJS.ReadableStream, output: NodeJS.WritableStream, onDo
     output.write(body);
   }, {
     readFile: async (path) => readFileSync(path, "utf8"),
+    readArtifact: async (path) => new Uint8Array(readFileSync(path)),
   });
   let buffer = Buffer.alloc(0);
   let pending: { headers: Map<string, string>; needed: number } | undefined;

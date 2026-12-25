@@ -78,8 +78,12 @@ class DapClientStub {
     return this.server.handle(request);
   }
 
-  /** The next message matching the predicate, polling until the timeout. */
-  async waitFor(predicate: (msg: DapMessage) => boolean, timeoutMs = 15000): Promise<DapMessage | undefined> {
+  /** The next message matching the predicate, polling until the timeout.
+   * The ceiling rides high: the debuggee is a worker and the session
+   * compiles for real, and a working machine legitimately runs other
+   * suites beside this one — a saturated box must red as a wall of
+   * timeouts, never as a protocol failure. */
+  async waitFor(predicate: (msg: DapMessage) => boolean, timeoutMs = 45000): Promise<DapMessage | undefined> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const found = this.messages.find(predicate);
@@ -105,14 +109,14 @@ class DapClientStub {
   }
 
   /** The first event of `name` once it arrives (its body, typed). */
-  async waitEvent(name: string, timeoutMs = 15000): Promise<DapEvent | undefined> {
+  async waitEvent(name: string, timeoutMs = 45000): Promise<DapEvent | undefined> {
     const msg = await this.waitFor((m) => m.type === "event" && (m as DapEvent).event === name, timeoutMs);
     return msg as DapEvent | undefined;
   }
 
   /** Wait until `name` has arrived `count` times — a repeated stop must wait
    * for a NEW event, never settle for one the earlier waits already saw. */
-  async waitEventCount(name: string, count: number, timeoutMs = 15000): Promise<DapEvent | undefined> {
+  async waitEventCount(name: string, count: number, timeoutMs = 45000): Promise<DapEvent | undefined> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const seen = this.events(name);

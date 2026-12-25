@@ -23,7 +23,7 @@
 
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
-import type { ArmedBreakpoint, DebuggeeRunner, ResumeMode } from "./session.js";
+import type { ArmedBreakpoint, DebugLinkChain, DebugStackFrame, DebuggeeRunner, ResumeMode } from "./session.js";
 
 /** The payload region's offset in the SAB, and its byte capacity. */
 const PAYLOAD_OFFSET = 16;
@@ -34,7 +34,7 @@ export class WorkerRunner implements DebuggeeRunner {
   private readonly cells: Int32Array;
   private worker: Worker | undefined;
   private seq = 0;
-  private stopCb: ((ev: { frame: number; stmt: number }) => void) | undefined;
+  private stopCb: ((ev: { frame: number; stmt: number; stack?: DebugStackFrame[] }) => void) | undefined;
   private exitCb: ((ev: { exit: number; error?: string }) => void) | undefined;
   private outputCb: ((text: string) => void) | undefined;
   private lastExit: { exit: number; error?: string } | undefined;
@@ -45,7 +45,7 @@ export class WorkerRunner implements DebuggeeRunner {
     this.cells = new Int32Array(this.sab);
   }
 
-  start(opts: { wasm: Uint8Array; breakpoints: ArmedBreakpoint[]; stopOnEntry: boolean; input?: Uint8Array }): void {
+  start(opts: { wasm: Uint8Array; breakpoints: ArmedBreakpoint[]; stopOnEntry: boolean; input?: Uint8Array; chain?: DebugLinkChain }): void {
     // The worker file sits beside this module after the build.
     const workerUrl = new URL("./debugWorker.js", import.meta.url);
     this.worker = new Worker(fileURLToPath(workerUrl), {
@@ -53,7 +53,11 @@ export class WorkerRunner implements DebuggeeRunner {
     });
     this.worker.on("message", (msg: { type: string; [k: string]: unknown }) => {
       if (msg.type === "stopped") {
-        this.stopCb?.({ frame: msg.frame as number, stmt: msg.stmt as number });
+        this.stopCb?.({
+          frame: msg.frame as number,
+          stmt: msg.stmt as number,
+          ...(msg.stack !== undefined ? { stack: msg.stack as DebugStackFrame[] } : {}),
+        });
       } else if (msg.type === "output") {
         this.output.push(msg.text as string);
         this.outputCb?.(msg.text as string);
@@ -70,12 +74,15 @@ export class WorkerRunner implements DebuggeeRunner {
     });
     // The initial breakpoint set rides the start message; the worker arms
     // it before running main. `input`, when given, is the program's whole
-    // stdin — the worker serves it as one chunk, then end of input.
+    // stdin — the worker serves it as one chunk, then end of input. A
+    // linked launch's chain rides too: the worker builds the core instance,
+    // instantiates every dependency against it, then the app.
     this.worker.postMessage({
       type: "start",
       wasm: opts.wasm,
       breakpoints: opts.breakpoints,
       stopOnEntry: opts.stopOnEntry,
+      ...(opts.chain !== undefined ? { chain: opts.chain } : {}),
       ...(opts.input !== undefined ? { input: opts.input } : {}),
     });
   }
@@ -144,7 +151,7 @@ export class WorkerRunner implements DebuggeeRunner {
     return Atomics.load(this.cells, 6) !== 1;
   }
 
-  onStopped(cb: (ev: { frame: number; stmt: number }) => void): void {
+  onStopped(cb: (ev: { frame: number; stmt: number; stack?: DebugStackFrame[] }) => void): void {
     this.stopCb = cb;
   }
 
