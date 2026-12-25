@@ -726,16 +726,44 @@ module.exports = grammar({
         ),
       ),
 
-    // `let x = e;`, `let x: T = e;`, the destructuring spellings, and the
-    // deferred-init shape `let x: T;` whose write comes later.
+    // `let x = e;`, `let x: T = e;`, the destructuring spellings, the
+    // deferred-init shape `let x: T;` whose write comes later, and the
+    // early-exit binding `let PATTERN = e else { ... };` — the refutable
+    // pattern spelling beside `if let` and `while let`. The two arms keep
+    // `let_statement` as the node name the highlight queries read; the
+    // checker owns which patterns are refutable, the grammar delimits the
+    // token run.
     let_statement: ($) =>
-      seq(
-        "let",
-        optional("mut"),
-        field("pattern", choice($.identifier, $.tuple_pattern)),
-        optional(seq(":", field("type", $._type_expression))),
-        optional(seq("=", field("value", $._expression))),
-        ";",
+      choice(
+        // The plain binding wins the bare-name reading (`let identifier =`):
+        // a let-else never starts with a bare binding name (the compiler
+        // refuses the irrefutable pattern), so the plain arm takes the
+        // precedence and the pattern arm picks up at the refutable heads.
+        prec(
+          1,
+          seq(
+            "let",
+            optional("mut"),
+            // The wildcard rides the plain arm: with the let-else arm live
+            // at the same state, the lexer's keyword extraction would else
+            // hand `let _` the `_` literal and the binding reading would
+            // never parse.
+            field("pattern", choice($.identifier, $.tuple_pattern, $.wildcard_pattern)),
+            optional(seq(":", field("type", $._type_expression))),
+            optional(seq("=", field("value", $._expression))),
+            ";",
+          ),
+        ),
+        seq(
+          "let",
+          optional("mut"),
+          field("let_else_pattern", $._pattern),
+          "=",
+          field("value", $._expression),
+          "else",
+          field("else_block", $.block),
+          ";",
+        ),
       ),
 
     // The optional loop label: `name: while/loop/for ...` — an identifier
@@ -869,16 +897,23 @@ module.exports = grammar({
     _chained_expression: ($) =>
       choice($._simple_expression, $.unary_expression, $.binary_expression),
 
+    // Right-associative: a dangling `else` shifts into the innermost
+    // pending `if` (the greedy reading the compiler's expression grammar
+    // makes, and the else-if chain's own law) — the resolution the
+    // `let ... else` statement's own `else` clause needs after an
+    // if-expression value.
     if_expression: ($) =>
-      seq(
-        "if",
-        optional(seq("let", field("pattern", $._pattern), "=")),
-        field("condition", $._expression),
-        field("consequence", $.block),
-        optional(
-          seq(
-            "else",
-            field("alternative", choice($.if_expression, $.block)),
+      prec.right(
+        seq(
+          "if",
+          optional(seq("let", field("pattern", $._pattern), "=")),
+          field("condition", $._expression),
+          field("consequence", $.block),
+          optional(
+            seq(
+              "else",
+              field("alternative", choice($.if_expression, $.block)),
+            ),
           ),
         ),
       ),

@@ -188,9 +188,8 @@ fn rowEvent(
   let mut svc = "-";
   match cols.svc {
     Option.Some(f) => {
-      let s = match cellText(src, plan, r, f) {
-        Option.Some(s) => s,
-        Option.None => return cellErr(line, r + 1, "service", "cell is not valid UTF-8"),
+      let Option.Some(s) = cellText(src, plan, r, f) else {
+        return cellErr(line, r + 1, "service", "cell is not valid UTF-8");
       };
       if s != "" {
         svc = s;
@@ -204,9 +203,8 @@ fn rowEvent(
   let mut durOpt: Option[i64] = Option.None;
   match cols.dur {
     Option.Some(f) => {
-      let s = match cellText(src, plan, r, f) {
-        Option.Some(s) => s,
-        Option.None => return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8"),
+      let Option.Some(s) = cellText(src, plan, r, f) else {
+        return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8");
       };
       if s != "" {
         match parse.parseI64(s) {

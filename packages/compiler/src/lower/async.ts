@@ -1738,6 +1738,10 @@ return class extends Base {
           break;
         case "LetStmt":
           countIn((node as LetStmt).init);
+          // The early-exit binding: its else block is part of the statement.
+          if ((node as LetStmt).elseBlock !== undefined) {
+            countIn((node as LetStmt).elseBlock!);
+          }
           break;
         case "AssignStmt":
           countIn((node as import("../ast.js").AssignStmt).value);

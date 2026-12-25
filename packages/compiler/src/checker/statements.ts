@@ -55,7 +55,7 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
-import { blockDiverges, containsReturn } from "./diverges.js";
+import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
 import { bindingMovedMessage } from "./overload-types.js";
 import { LoopBreakRecord, moduleOfName } from "./records.js";
 
@@ -223,6 +223,9 @@ return class extends Base {
   }
 
   checkLetStmt(stmt: LetStmt): RhoType {
+    if (stmt.pattern !== undefined) {
+      return this.checkLetElseStmt(stmt);
+    }
     if (stmt.destructure !== undefined) {
       return this.checkDestructuringLet(stmt, stmt.destructure);
     }
@@ -286,6 +289,144 @@ return class extends Base {
   /** The current scope's own binding for `name`, ignoring outer scopes. */
   lookupLocalInCurrentScope(name: string): LocalVar | undefined {
     return this.scope[this.scope.length - 1]!.get(name);
+  }
+
+  /**
+   * `let PATTERN = EXPR else { BLOCK };` — the early-exit binding. The
+   * pattern must be REFUTABLE (the same law `if let` and `while let` keep:
+   * an irrefutable one makes the else dead, and the plain `let` is the honest
+   * spelling), the expression evaluates once, and on a match the pattern's
+   * bindings enter the ENCLOSING block — declared into the current scope,
+   * with the statement's own mutability (`let mut Some(x) = ...` declares a
+   * writable `x`, the destructuring-let law) and available to every
+   * following statement exactly like an ordinary `let`'s. On a miss the else
+   * block runs with the bindings absent from scope — it is checked BEFORE
+   * the declaration, so a use of a binding name inside it is the ordinary
+   * undefined-variable report — and it must always leave: a `return`, a
+   * `break`/`continue`, an `unreachable` trap, or another provably
+   * never-returning shape. Normal completion of the block is refused: the
+   * statement after a let-else runs only on the match path, so a fall-out
+   * else would silently bind nothing.
+   *
+   * The lowerer replays the dispatch through the ordinary match machinery
+   * (the same `patternInfo` entries a match arm's tests read), so the sugar
+   * adds no new move, drop or RC shape.
+   */
+  checkLetElseStmt(stmt: LetStmt): RhoType {
+    const pattern = stmt.pattern!;
+    // No annotation, no deferred form: the parser refuses both spellings,
+    // and the initializer is the scrutinee the pattern matches against.
+    const scrutineeType = this.checkExpr(stmt.init, undefined);
+    let sawPatternError = false;
+    if (scrutineeType.kind === "error") {
+      // The scrutinee already failed; resolve the pattern loosely so the
+      // rest of the block still checks.
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else if (!isMatchableScrutinee(scrutineeType)) {
+      this.error(
+        `'let ... else' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
+        stmt.init.span,
+        "E0204",
+      );
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else {
+      const before = this.diagnostics.length;
+      const resolved = this.resolvePattern(pattern, scrutineeType, false);
+      this.patternInfo.set(pattern, resolved);
+      // A pattern error already reported leaves the irrefutability check
+      // unrun — one refusal per pattern, the same law the match arms keep.
+      if (this.diagnostics.length > before) {
+        sawPatternError = true;
+      } else if (patternIsIrrefutable(resolved, scrutineeType)) {
+        this.error(
+          `'let ... else' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' block can never run; bind with 'let' instead`,
+          pattern.span,
+          "E0204",
+        );
+        sawPatternError = true;
+      }
+    }
+
+    // The else block: checked in the enclosing scope (the pattern's bindings
+    // do not exist here — that is the form's point), with the pre-statement
+    // flow: whatever it assigns dies with it, because it always leaves. No
+    // expected type: the block's value is never observed (it must leave), so
+    // a value tail is nobody's error — the divergence law below is the one
+    // word on the block's completion.
+    const flowBefore = new Set(this.assignedFlow);
+    const savedLoose = this.loosePatternBindings;
+    this.checkBlock(stmt.elseBlock!, undefined, "'let ... else' block");
+    this.loosePatternBindings = savedLoose;
+    if (!this.blockAlwaysLeaves(stmt.elseBlock!)) {
+      this.error(
+        "the 'else' block of a 'let ... else' must always leave: end it with a 'return', a 'break' or 'continue', or an 'unreachable' trap — falling out of the block would run on with no bindings bound",
+        stmt.elseBlock!.span,
+        "E0204",
+      );
+    }
+    this.assignedFlow = flowBefore;
+
+    // The bindings enter the enclosing block: declared into the CURRENT
+    // scope, with the statement's mutability, exactly an ordinary `let`'s
+    // seat. A pattern the checker failed to resolve declares nothing; the
+    // written names get the dropped-bindings context for the rest of the
+    // enclosing block, so every use of one is attributed to the earlier
+    // error (the same honesty rules the destructuring let keeps).
+    const resolved = this.patternInfo.get(pattern)!;
+    const rawNames = new Set<string>();
+    this.rawPatternNames(pattern, rawNames);
+    if (sawPatternError && resolved.kind === "wildcard" && rawNames.size > 0) {
+      const reason =
+        scrutineeType.kind === "error"
+          ? "the 'let ... else' scrutinee failed to check"
+          : "this pattern failed to resolve";
+      this.loosePatternBindings = {
+        names: rawNames,
+        reason,
+        binding: "the pattern",
+        span: pattern.span,
+      };
+      return this.ctx.unit;
+    }
+    if (!sawPatternError) {
+      this.declarePatternBindings(resolved, pattern.span, stmt.isMut);
+    } else if (!(resolved.kind === "wildcard")) {
+      // A reported pattern (irrefutable or mis-shaped) still declares what
+      // resolved, so the block's uses read as bindings rather than bare
+      // undefined walls — the same recovery the if-let's branches keep.
+      this.declarePatternBindings(resolved, pattern.span, stmt.isMut);
+    }
+    return this.ctx.unit;
+  }
+
+  /**
+   * Whether a `let ... else` block provably leaves on every path: a control
+   * transfer statement, an expression statement or tail that statically
+   * diverges (a branch pair that both diverge, a break-less `loop`, a match
+   * whose every arm diverges), or an `unreachable` trap call — the builtin
+   * the checker records with its never-returning kind while it checked the
+   * block. A call to a user function that always returns is NOT the proof:
+   * the analysis is local, so the block's writer spells the exit.
+   */
+  blockAlwaysLeaves(block: BlockExpr): boolean {
+    for (const s of block.stmts) {
+      if (
+        s.kind === "ReturnStmt" ||
+        s.kind === "BreakStmt" ||
+        s.kind === "ContinueStmt"
+      ) {
+        return true;
+      }
+      if (s.kind === "ExprStmt" && this.exprAlwaysLeaves(s.expr)) return true;
+    }
+    return block.tail !== undefined && this.exprAlwaysLeaves(block.tail);
+  }
+
+  exprAlwaysLeaves(expr: Expr): boolean {
+    if (exprDiverges(expr)) return true;
+    return expr.kind === "CallExpr" && this.builtinCalls.get(expr)?.kind === "unreachable";
   }
 
   /**

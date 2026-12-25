@@ -125,6 +125,8 @@ export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boole
     switch (stmt.kind) {
       case "LetStmt":
         visitExpr(stmt.init);
+        // The early-exit binding: its else block is part of the statement.
+        if (stmt.elseBlock !== undefined) walkBlock(stmt.elseBlock);
         break;
       case "AssignStmt":
         visitExpr(stmt.value);
@@ -720,6 +722,17 @@ return class extends Base {
             }
             break;
           }
+          // The early-exit binding: an await anywhere in it (the matched
+          // expression or the else block) would split the state machine
+          // across the dispatch funnel the sugar lowers to.
+          if (stmt.pattern !== undefined && subtreeHasAwait(stmt, legal)) {
+            refuseForm(
+              stmt.span,
+              "'let ... else'",
+              "bind the awaited value to a plain 'let' first and unwrap it after ('let o = await f(); let Some(x) = o else ...;')",
+            );
+            break;
+          }
           if (this.boxedLocals.has(stmt)) {
             refuseForm(
               stmt.nameSpan,
@@ -741,6 +754,11 @@ return class extends Base {
             }
           }
           walkExpr(stmt.init, inMatchArm, inLoopExpr);
+          // The early-exit binding: its else block is real code the walk
+          // must see (nested illegal forms, the loop-expression law).
+          if (stmt.elseBlock !== undefined) {
+            walkBlock(stmt.elseBlock, inMatchArm, inLoopExpr);
+          }
           break;
         }
         case "AssignStmt":

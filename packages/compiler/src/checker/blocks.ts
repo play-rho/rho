@@ -74,6 +74,7 @@ return class extends Base {
       if (stmt.kind === "LetStmt") {
         if (
           stmt.destructure === undefined &&
+          stmt.pattern === undefined &&
           (deferWrittenNames.has(stmt.name) || deferCalleeNames.has(stmt.name))
         ) {
           shadowRefusal(stmt.name, stmt.nameSpan);
@@ -87,6 +88,17 @@ return class extends Base {
             }
           };
           collect(stmt.destructure);
+          for (const name of names) {
+            if (deferWrittenNames.has(name) || deferCalleeNames.has(name)) {
+              shadowRefusal(name, stmt.nameSpan);
+            }
+          }
+        }
+        // The early-exit binding: the pattern's names shadow the same way —
+        // a defer above may not be re-bound by the unwrap.
+        if (stmt.pattern !== undefined) {
+          const names = new Set<string>();
+          this.rawPatternNames(stmt.pattern, names);
           for (const name of names) {
             if (deferWrittenNames.has(name) || deferCalleeNames.has(name)) {
               shadowRefusal(name, stmt.nameSpan);

@@ -325,10 +325,7 @@ fn main() -> i32 {
       return 1;
     },
   }
-  let mut pool2 = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
-    Result.Err(_) => return 1,
-    Result.Ok(p) => p,
-  };
+  let mut Result.Ok(pool2) = webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) else { return 1; };
   match pool2.release(fb) {
     Result.Err(e) => {
       println("wrongpool ${webcodecs.errMsg(e)}");
@@ -694,10 +691,7 @@ fn main() -> i32 {
       println("run chunks ${run.len()} k0 ${run[0].key} ts ${run[0].timestampUs()} ${run[1].timestampUs()} ${run[2].timestampUs()}");
     },
   }
-  let penc2 = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
-    Result.Err(_) => return 1,
-    Result.Ok(e) => e,
-  };
+  let Result.Ok(penc2) = webcodecs.newEncoder("/replay/avc-baseline", 64, 48) else { return 1; };
   let noFrames: Array[webcodecs.VideoFrame] = Array.new();
   match penc2.run(noFrames, ident, 3i32) {
     Result.Err(e) => println("runempty ${webcodecs.errMsg(e)}"),
@@ -706,10 +700,7 @@ fn main() -> i32 {
       return 1;
     },
   }
-  let mut penc3 = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
-    Result.Err(_) => return 1,
-    Result.Ok(e) => e,
-  };
+  let mut Result.Ok(penc3) = webcodecs.newEncoder("/replay/avc-baseline", 64, 48) else { return 1; };
   let mut pipe = webcodecs.newPipeline(penc3, 3);
   let s0 = match pipe.step(pf, ident) {
     Result.Err(_) => {

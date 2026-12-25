@@ -42,6 +42,7 @@ import {
   IrLocal,
   TRAP_KIND_INDEX_OOB,
 } from "../ir.js";
+import type { PatternInfo } from "../checker/records.js";
 import {
   FieldLayout,
   FIX_INDEX_SWITCH_MAX,
@@ -85,6 +86,10 @@ return class extends Base {
   lowerStmt(stmt: Stmt): void {
     switch (stmt.kind) {
       case "LetStmt":
+        if (stmt.pattern !== undefined) {
+          this.lowerLetElse(stmt);
+          break;
+        }
         this.lowerLet(stmt);
         break;
       case "AssignStmt":
@@ -342,6 +347,98 @@ return class extends Base {
    * reference and the tuple itself (still owned by this scope) releases its
    * references at scope end — the same discipline a struct field read uses.
    */
+  /**
+   * `let PATTERN = EXPR else { BLOCK };` — the early-exit binding. The
+   * expression evaluates once into the match local, the pattern's test tree
+   * runs against it exactly as a match arm's does, and the funnel is an
+   * `if` whose else branch lowers the always-leaving block the checker
+   * proved: any failed test clears the arm flag, so the else block lowers
+   * ONCE (never per failed leaf), and control continues after the funnel
+   * only on the match path.
+   *
+   * The bindings ride the OR-PATTERN's shared-local law: one slot per bound
+   * name hoisted BEFORE the test tree (declared valueless, like a deferred
+   * `let`), the binds storing into those slots on a match (`bindingTargets`)
+   * instead of declaring arm-scope locals. That seat is what keeps the RC
+   * balances exact on both paths: the else block's exit drops see valueless
+   * slots (no-ops), the match path's stores move the dup'd payloads in, and
+   * the uses after the statement read slots the merge holds as `maybe` —
+   * dropped null-safely at the enclosing block's end, exactly an ordinary
+   * `let`'s discipline. The test tree runs WITHOUT a scope of its own, so
+   * the hoisted names resolve in the enclosing block for every following
+   * statement.
+   */
+  lowerLetElse(stmt: LetStmt): void {
+    const pattern = stmt.pattern!;
+    const scrutType = this.typeOf(stmt.init);
+    const scrutTemp = this.evalToTemp(stmt.init, "letElseScrut");
+    if (scrutTemp === undefined) {
+      // Ill-typed expression (compile already failed): keep the block's
+      // shape so the rest of the enclosing block lowers, then fall through
+      // with no bindings — the funnel's else-lowering itself.
+      this.lowerLetElseBlock(stmt.elseBlock!);
+      return;
+    }
+    const matchLocal = this.newTemp(scrutType, "matchTmp");
+    this.emit({ k: "declareLocal", local: matchLocal.index, init: scrutTemp.index });
+
+    const info = this.check.patternInfo.get(pattern);
+    if (info === undefined || info.kind === "wildcard") {
+      // A pattern the checker failed to resolve: run the else block (its
+      // transfers still leave correctly) and continue with no bindings —
+      // the compile has already failed; the wasm stays valid.
+      this.lowerStmtBlock(stmt.elseBlock!);
+      return;
+    }
+
+    // One shared slot per bound name, hoisted before the dispatch (the
+    // or-pattern's hoist — collectOrBindings walks every nested bind).
+    const targets = new Map<string, IrLocal>();
+    const binds: Extract<PatternInfo, { kind: "bind" }>[] = [];
+    this.collectOrBindings(info, binds);
+    for (const bind of binds) {
+      const local = this.makeLocal(bind.type, bind.name, false, false);
+      this.emit({ k: "declareLocal", local: local.index });
+      targets.set(bind.name, local);
+      this.declareInScope(bind.name, local);
+    }
+
+    // The arm flag and the constants it clears from. Scalars — no RC
+    // interaction; the same shape the match chain's arms keep.
+    const ok = this.newTemp(BOOL_TYPE, "armOk");
+    const okTrue = this.newTemp(BOOL_TYPE, "armOkYes");
+    const okFalse = this.newTemp(BOOL_TYPE, "armOkNo");
+    this.emit({ k: "const", dst: okTrue.index, wasm: "i32", value: 1 });
+    this.emit({ k: "declareLocal", local: ok.index, init: okTrue.index });
+    this.emit({ k: "const", dst: okFalse.index, wasm: "i32", value: 0 });
+    const clearOk = (): void => {
+      this.emit({ k: "storeLocal", dst: ok.index, src: okFalse.index, wasm: "i32" });
+    };
+
+    // No pushScope here: the hoisted binds already resolve in the enclosing
+    // block's scope. onMatch is empty — the statement is the fall-through.
+    this.emitPatternTests(info, { local: matchLocal, type: scrutType }, () => {}, clearOk, targets);
+
+    const elseList: IrInstr[] = [];
+    this.intoList(elseList, () => this.lowerLetElseBlock(stmt.elseBlock!));
+    this.emit({ k: "if", cond: ok.index, then: [], else: elseList });
+  }
+
+  /**
+   * The `let ... else` block's lowering: a nested block with its own scope
+   * and defer frame — the same shape an if branch lowers with, never the
+   * innermost loop's body frame (a let-else inside a loop body must not
+   * steal the break/continue replay target).
+   */
+  lowerLetElseBlock(block: BlockExpr): void {
+    this.pushScope();
+    this.lowerStmtList(block.stmts, block.tail, (t, after) => {
+      this.evalExpr(t, undefined);
+      after();
+    });
+    this.popScope();
+  }
+
   lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void {
     if (tupleType.kind !== "struct") {
       // Ill-typed initializer (compile already failed): evaluate for effect.

@@ -197,6 +197,11 @@ return class extends Base {
         }
         case "LetStmt":
           visitExpr(stmt.init);
+          // A `let ... else` block is real code: a labeled jump inside it
+          // escapes this region the same way any statement's would.
+          if (stmt.elseBlock !== undefined) {
+            this.scanBlockInto(stmt.elseBlock, visitStmt, visitExpr);
+          }
           break;
         case "AssignStmt":
           if (stmt.target.kind !== "VarTarget") visitExpr(stmt.target.object);

@@ -2778,6 +2778,85 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// LETELSE: the early-exit binding compiles and runs end to end through the
+// match machinery. Option and Result misses leave through return; a custom
+// generic enum unwraps beside them; a loop's miss path breaks out with the
+// RC balances exact on both paths (heap payloads move and drop once per
+// execution); and the fall-out else is refused at compile time.
+{
+  const name = "letelse/e2e-both-paths-and-loops";
+  const src = [
+    "enum Gate[T] {",
+    "  Open(T),",
+    "  Shut,",
+    "}",
+    "",
+    "fn opt(o: Option[i32]) -> i32 {",
+    "  let Some(v) = o else { return -1; };",
+    "  v * 2",
+    "}",
+    "",
+    "fn res(r: Result[i32, string]) -> i32 {",
+    "  let Result.Ok(n) = r else { return -2; };",
+    "  n + 1",
+    "}",
+    "",
+    "fn gate(g: Gate[string]) -> i32 {",
+    "  let Gate.Open(t) = g else { return -3; };",
+    "  t.len() as i32",
+    "}",
+    "",
+    "fn trap(o: Option[i32]) -> i32 {",
+    "  let Some(v) = o else { unreachable(\"no input reaches a Some here\") };",
+    "  v",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let miss = opt(None) + res(Result.Err(\"x\")) + gate(Gate.Shut);",
+    "  let hit = opt(Some(21)) + res(Result.Ok(5)) + gate(Gate.Open(\"held\"));",
+    "  let mut walked = 0;",
+    "  let mut rounds = 0;",
+    "  while rounds < 5 {",
+    "    let Some(c) = \"ab\".charAt(rounds) else { break; };",
+    "    walked += c as i32;",
+    "    rounds += 1;",
+    "  }",
+    "  miss + hit + walked + rounds + trap(Some(7))",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-letelse.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // miss = -6; hit = 42 + 6 + 4 = 52; walked = 'a'+'b' = 195; rounds = 2;
+    // trap answers 7. -6 + 52 + 195 + 2 + 7 = 250.
+    if (instance.exports.main() !== 250) {
+      why.push("main()=" + instance.exports.main() + ", want 250");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length === 0) {
+    // The law's negative side: a fall-out else is a compile error.
+    const bad = compile(
+      "fn f(o: Option[i32]) -> i32 {\n  let Some(v) = o else {\n    0\n  };\n  v\n}\n",
+      { path: "probe-letelse-fallout.rho" },
+    );
+    if (bad.ok || !bad.diagnostics.some((d) => d.message.includes("must always leave"))) {
+      why.push("fall-through else compiled without the always-leaves refusal");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> let-else unwraps Option/Result/custom enums on both paths, loop-safe, leak-free (250; fall-through refused)");
+  }
+}
+
 // RESULT-MAIN OK: the Ok payload relays as the scalar main result the same
 // way a plain main's would — the value a quiet host prints, the status
 // _start hands proc_exit — and the Result object itself drops with the

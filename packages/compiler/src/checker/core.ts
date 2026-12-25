@@ -2033,7 +2033,7 @@ export interface Checker {
   checkArmLoosely(arm: MatchArm, expected: RhoType | undefined, reason: string): void;
   rawPatternNames(pattern: Pattern, into: Set<string>): void;
   rawDestructureNames(pat: DestructurePattern, into: Set<string>): void;
-  declarePatternBindings(info: PatternInfo, span: Span): void;
+  declarePatternBindings(info: PatternInfo, span: Span, mutable?: boolean): void;
   resolvePattern(pattern: Pattern, expected: RhoType, nested: boolean): PatternInfo;
   resolveOrPattern(pattern: OrPat, expected: RhoType, nested: boolean): PatternInfo;
   resolveAtPattern(pattern: AtPat, expected: RhoType, nested: boolean): PatternInfo;

@@ -2120,6 +2120,23 @@ function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<strin
 function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): void {
   switch (stmt.kind) {
     case "LetStmt": {
+      // The early-exit binding rewrites like a `while let` header: the
+      // matched expression runs before any binding exists (outer shadows),
+      // the else block runs without the bindings (its own inner set), and
+      // the pattern's names rewrite and shadow for the rest of the block.
+      if (stmt.pattern !== undefined) {
+        rewritePattern(stmt.pattern, ctx);
+        const boundSpans = new Map<string, Span>();
+        patternBindSpans(stmt.pattern, boundSpans);
+        // The matched expression runs before any binding exists (outer
+        // shadows), and the else block runs without the bindings (its own
+        // inner set) — both rewrite BEFORE the names shadow.
+        rewriteExpr(stmt.init, ctx, shadowed);
+        if (stmt.elseBlock !== undefined) rewriteBlock(stmt.elseBlock, ctx, new Set(shadowed));
+        noteShadowBindings(ctx, [...boundSpans]);
+        for (const name of boundSpans.keys()) shadowed.add(name);
+        return;
+      }
       // The initializer runs before the binding exists, so `let f = f(...)`
       // inside a module calls the module-level `f`.
       rewriteExpr(stmt.init, ctx, shadowed);

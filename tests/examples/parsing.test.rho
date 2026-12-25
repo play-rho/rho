@@ -165,27 +165,15 @@ fn iniLinesEx58() -> (i32, string) {
     s += 1;
   }
   let mut out = "sections: ${names}";
-  match string.fromBytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) {
-    Some(t) => {
-      out += "\nserver.timeout = ${t}";
-    },
-    None => return (-1, out),
-  }
+  let Some(t) = string.fromBytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) else { return (-1, out); };
+  out += "\nserver.timeout = ${t}";
   // The JSON document ends with its own newline (the example rides it with
   // a plain `print`), so the normalized line adds no separator of its own.
-  match string.fromBytes(ini.writeJson(src, plan)) {
-    Some(t) => {
-      out += "\njson: ${t}";
-    },
-    None => return (-1, out),
-  }
+  let Some(t) = string.fromBytes(ini.writeJson(src, plan)) else { return (-1, out); };
+  out += "\njson: ${t}";
   let normalized = ini.writeIni(src, plan);
-  match string.fromBytes(normalized) {
-    Some(t) => {
-      out += "normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}";
-    },
-    None => return (-1, out),
-  }
+  let Some(t) = string.fromBytes(normalized) else { return (-1, out); };
+  out += "normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}";
   let fixed = match ini.parse(normalized) {
     Result.Ok(p2) => ini.writeIni(normalized, p2) == normalized,
     Result.Err(_) => false,

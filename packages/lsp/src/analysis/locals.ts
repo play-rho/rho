@@ -556,6 +556,21 @@ function collectLocalsInBlock(
         collectLocalsInExpr(stmt.init, offset, analysis, locals);
         return;
       }
+      // The early-exit binding: the else block runs without the pattern's
+      // bindings; the pattern's own span is where they are declared; from
+      // the statement's end they are locals of this block like any let's.
+      if (stmt.pattern !== undefined) {
+        if (stmt.elseBlock !== undefined && spanContainsInclusive(stmt.elseBlock.span, offset)) {
+          collectLocalsInBlock(stmt.elseBlock, offset, analysis, locals);
+          return;
+        }
+        if (spanContainsInclusive(stmt.pattern.span, offset)) {
+          collectPatternBindings(stmt.pattern, analysis, locals);
+          return;
+        }
+        collectPatternBindings(stmt.pattern, analysis, locals);
+        continue;
+      }
       if (stmt.destructure !== undefined) {
         // `let (a, b) = t;`: each name binds its own tuple field type once
         // the pattern is past (mid-pattern has no bindings visible yet).
@@ -1225,6 +1240,18 @@ function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
       if (stmt.type !== undefined) {
         const inType = findContextInTypeExpr(stmt.type, offset);
         if (inType !== undefined) return inType;
+      }
+      // The early-exit binding: its pattern is a context of its own (hover
+      // and rename on a binding inside it), before the matched expression;
+      // the else block is the remaining position.
+      if (stmt.pattern !== undefined) {
+        if (spanContainsInclusive(stmt.pattern.span, offset)) {
+          return findContextInPattern(stmt.pattern, offset);
+        }
+        return (
+          findContextInExpr(stmt.init, offset) ??
+          (stmt.elseBlock !== undefined ? findContextInBlock(stmt.elseBlock, offset) : undefined)
+        );
       }
       return findContextInExpr(stmt.init, offset);
     case "AssignStmt":
