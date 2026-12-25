@@ -144,7 +144,7 @@ fn main() -> i32 {
   println("bench name kept: ${nameKept}");
   let statsOrdered = r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs;
   println("bench stats ordered: ${statsOrdered}");
-  let nsop = bench.nsPerOpMin(r) >= 0.0 && bench.nsPerOpMedian(r) >= bench.nsPerOpMin(r);
+  let nsop = r.nsPerOpMin() >= 0.0 && r.nsPerOpMedian() >= r.nsPerOpMin();
   println("bench nsop ordered: ${nsop}");
   let clamped = bench.benchBatches("clamped", 0, 0, fn() -> unit {});
   println("bench clamp one: ${clamped.batches} ${clamped.iters}");
@@ -156,8 +156,8 @@ fn main() -> i32 {
     medianMs: 1.5,
     totalMs: 7.0,
   };
-  println("bench nsop exact: ${bench.nsPerOpMin(pinned)} ${bench.nsPerOpMedian(pinned)}");
-  println(bench.summarize(pinned));
+  println("bench nsop exact: ${pinned.nsPerOpMin()} ${pinned.nsPerOpMedian()}");
+  println(pinned.summarize());
 
   // ------------------------------------ the duration's saturation law --
   // NaN and both infinities saturate the way the f64-to-i64 cast does:

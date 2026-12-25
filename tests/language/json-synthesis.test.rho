@@ -49,7 +49,7 @@ impl json.ToJson for Overridden {
 
 impl json.FromJson for Overridden {
   fn fromJson(v: json.Json) -> Result[Overridden, json.JErr] {
-    match json.asText(v) {
+    match v.asText() {
       Option.Some(t) => {
         if t == "custom" {
           Result.Ok(Overridden { n: 99 })
@@ -66,7 +66,7 @@ impl json.FromJson for Overridden {
 // for, spelled once.
 fn roundTrips[T: json.FromJson + json.ToJson](first: string) -> Result[string, string] {
   let back: T = json.parseAs[T](first.intoBytes()).mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
-  Result.Ok(json.serializeText(back.toJson()))
+  Result.Ok(back.toJson().serializeText())
 }
 
 fn decodeErr[T: json.FromJson](text: string) -> string {
@@ -88,7 +88,7 @@ fn main() -> i32 {
     raw: "bytes!".intoBytes(),
     active: true,
   };
-  let sensorJson = json.serializeText(sensor.toJson());
+  let sensorJson = sensor.toJson().serializeText();
   s.eqStr(
     "a struct writes its fields as keys in key order",
     "{\"active\":true,\"label\":\"attic\",\"ratio\":2.5,\"raw\":\"bytes!\",\"reading\":42}",
@@ -101,7 +101,7 @@ fn main() -> i32 {
   );
 
   let chain = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };
-  let chainJson = json.serializeText(chain.toJson());
+  let chainJson = chain.toJson().serializeText();
   s.eqStr(
     "Option is nullable and a recursive chain terminates",
     "{\"next\":{\"next\":null,\"val\":2},\"val\":1}",
@@ -116,9 +116,9 @@ fn main() -> i32 {
   s.eqStr(
     "a payload-less variant is the string of its name",
     "\"Boot\"",
-    json.serializeText(Event.Boot.toJson()),
+    Event.Boot.toJson().serializeText(),
   );
-  let moveJson = json.serializeText(Event.Move(3, 4).toJson());
+  let moveJson = Event.Move(3, 4).toJson().serializeText();
   s.eqStr(
     "a payload variant is a tag plus its values",
     "{\"tag\":\"Move\",\"values\":[3,4]}",
@@ -141,23 +141,23 @@ fn main() -> i32 {
   s.eqStr(
     "dyn ToJson dispatches the synthesized impl",
     "{\"tag\":\"Key\",\"values\":[\"esc\"]}",
-    json.serializeText(boxed.toJson()),
+    boxed.toJson().serializeText(),
   );
 
-  s.eqStr("None writes null", "null", json.serializeText(Option.None.toJson()));
-  s.eqStr("Some writes the payload's own form", "7", json.serializeText(Option.Some(7).toJson()));
-  s.eqStr("Ok writes the ok member", "{\"ok\":1}", json.serializeText(Result.Ok(1).toJson()));
+  s.eqStr("None writes null", "null", Option.None.toJson().serializeText());
+  s.eqStr("Some writes the payload's own form", "7", Option.Some(7).toJson().serializeText());
+  s.eqStr("Ok writes the ok member", "{\"ok\":1}", Result.Ok(1).toJson().serializeText());
   s.eqStr(
     "Err writes the err member",
     "{\"err\":\"bad\"}",
-    json.serializeText(Result.Err("bad").toJson()),
+    Result.Err("bad").toJson().serializeText(),
   );
-  s.eqStr("a tuple writes an array", "[1,\"two\"]", json.serializeText((1, "two").toJson()));
-  s.eqStr("an array writes an array", "[2,3]", json.serializeText([2, 3].toJson()));
+  s.eqStr("a tuple writes an array", "[1,\"two\"]", (1, "two").toJson().serializeText());
+  s.eqStr("an array writes an array", "[2,3]", [2, 3].toJson().serializeText());
 
   // The user impl wins in both directions (the synthesized forms never run).
   let overridden = Overridden { n: 1 };
-  s.eqStr("a user toJson wins", "\"custom\"", json.serializeText(overridden.toJson()));
+  s.eqStr("a user toJson wins", "\"custom\"", overridden.toJson().serializeText());
   let overriddenBack: Overridden = json.parseAs[Overridden]("\"custom\"".intoBytes()).mapErr(fn(e) => e.msg).unwrapOr(
     Overridden { n: 0 - 1 },
   );
@@ -188,9 +188,7 @@ fn main() -> i32 {
   s.eqStr(
     "a member the type does not name is ignored",
     "{\"active\":true,\"label\":\"a\",\"ratio\":1,\"raw\":\"\",\"reading\":9}",
-    json.serializeText(
-      json.parseAs[Sensor]("{\"label\":\"a\",\"reading\":9,\"ratio\":1,\"raw\":\"\",\"active\":true,\"extra\":0}".intoBytes()).unwrapOr(sensor).toJson(
-      ),
+    json.parseAs[Sensor]("{\"label\":\"a\",\"reading\":9,\"ratio\":1,\"raw\":\"\",\"active\":true,\"extra\":0}".intoBytes()).unwrapOr(sensor).toJson().serializeText(
     ),
   );
   s.eqStr(

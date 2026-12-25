@@ -23,7 +23,7 @@ import "std/text";
 // back through string.fromBytes, which cannot fail on the
 // serializer's output.
 fn jsonEscapeStr(s: string) -> string {
-  match string.fromBytes(json.serialize(json.Json.Str(s.intoBytes()))) {
+  match string.fromBytes(json.Json.Str(s.intoBytes()).serialize()) {
     Option.Some(full) => full.substring(1, full.chars().len() - 1),
     Option.None => "",
   }
@@ -145,7 +145,7 @@ fn main() -> i32 {
   let mut escOk = false;
   if let Result.Ok(v) = r {
     let want: json.Json = json.Json.Str(nasty.intoBytes());
-    escOk = json.equal(v, want);
+    escOk = v.equal(want);
   }
   let fLine = "escape round-trip: ${escOk}";
   s.eqStr("F escape round-trip", "escape round-trip: true", fLine);
@@ -163,7 +163,7 @@ fn main() -> i32 {
   let rt = json.parse(l1.intoBytes());
   let mut rtOk = false;
   if let Result.Ok(v) = rt {
-    let back = json.serialize(v);
+    let back = v.serialize();
     rtOk = json.bytesEqual(back, l1.intoBytes());
   }
   let gLine = "jsonl: ${l1}\njsonl reparses and round-trips: ${rtOk}\n";

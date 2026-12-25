@@ -141,11 +141,11 @@ const nestedSource = `import "std/json";
 extern "env" fn fetch() -> string;
 
 fn memberText(v: json.Json, key: string) -> string {
-  let found = json.get(v, key);
+  let found = v.get( key);
   let mut text = "";
   match found {
     Some(x) => {
-      let s = json.asText(x);
+      let s = x.asText();
       match s {
         Some(t) => { text = t; }
         None => {}
@@ -157,11 +157,11 @@ fn memberText(v: json.Json, key: string) -> string {
 }
 
 fn itemText(v: json.Json, i: i32) -> string {
-  let arr = json.at(v, i);
+  let arr = v.at( i);
   let mut text = "";
   match arr {
     Some(x) => {
-      let s = json.asText(x);
+      let s = x.asText();
       match s {
         Some(t) => { text = t; }
         None => {}
@@ -178,11 +178,11 @@ pub fn run() -> string {
     Ok(v) => v,
     Err(_) => json.Json.Null,
   };
-  let data = match json.get(doc, "data") {
+  let data = match doc.get( "data") {
     Some(d) => d,
     None => json.Json.Null,
   };
-  let items = match json.get(data, "items") {
+  let items = match data.get( "items") {
     Some(i) => i,
     None => json.Json.Null,
   };

@@ -16,7 +16,7 @@ fn main() -> i32 {
   let src = "app = \"Greenhouse\"\n\n[device]\nname = \"esp32-c6\"\nfirmware = 7\n\n[schedule.water]\noffset_ms = 0x1F40\nratio = 0.75\nwindow = 2026-12-24T06:30:00Z\n\n[[zones]]\nname = \"north\"\nvalves = [1, 3, 5]\n\n[[zones]]\nname = \"south\"\nvalves = [2, 4]\n".intoBytes();
   let doc = match toml.parse(src) {
     Result.Err(e) => {
-      println("the sample config itself refused: ${toml.errMsg(e)}");
+      println("the sample config itself refused: ${e.errMsg()}");
       return -1;
     },
     Result.Ok(d) => d,
@@ -26,14 +26,11 @@ fn main() -> i32 {
   // name, a two-step dotted path into the water schedule, the hex
   // literal as the integer it spells, and the datetime as its exact
   // written bytes.
-  let app = toml.asText(toml.getOr(doc, "app", toml.TomlValue.Null)).unwrapOr("?");
-  let offset = toml.asInt(
-    toml.getPath(doc, "schedule.water.offset_ms").unwrapOr(toml.TomlValue.Null),
-  );
-  let ratio = toml.asFloat(toml.getPath(doc, "schedule.water.ratio").unwrapOr(toml.TomlValue.Null));
+  let app = doc.getOr("app", toml.TomlValue.Null).asText().unwrapOr("?");
+  let offset = doc.getPath("schedule.water.offset_ms").unwrapOr(toml.TomlValue.Null).asInt();
+  let ratio = doc.getPath("schedule.water.ratio").unwrapOr(toml.TomlValue.Null).asFloat();
   let mut window = "?";
-  if let Option.Some(b) = toml.asDatetime(
-    toml.getPath(doc, "schedule.water.window").unwrapOr(toml.TomlValue.Null),
+  if let Option.Some(b) = doc.getPath("schedule.water.window").unwrapOr(toml.TomlValue.Null).asDatetime(
   ) {
     if let Option.Some(s) = string.fromBytes(b) {
       window = s;
@@ -48,16 +45,16 @@ fn main() -> i32 {
   let mut names = "";
   let mut valveSum: i64 = 0;
   let mut zoneCount = 0;
-  if let Option.Some(zones) = toml.asArray(toml.getOr(doc, "zones", toml.TomlValue.Null)) {
+  if let Option.Some(zones) = doc.getOr("zones", toml.TomlValue.Null).asArray() {
     zoneCount = zones.len();
     for z in 0..zones.len() {
       if z > 0 {
         names += ", ";
       }
-      names += toml.asText(toml.getOr(zones[z], "name", toml.TomlValue.Null)).unwrapOr("?");
-      if let Option.Some(vs) = toml.asArray(toml.getOr(zones[z], "valves", toml.TomlValue.Null)) {
+      names += zones[z].getOr("name", toml.TomlValue.Null).asText().unwrapOr("?");
+      if let Option.Some(vs) = zones[z].getOr("valves", toml.TomlValue.Null).asArray() {
         for v in 0..vs.len() {
-          valveSum += toml.asInt(vs[v]).unwrapOr(0i64);
+          valveSum += vs[v].asInt().unwrapOr(0i64);
         }
       }
     }
@@ -69,16 +66,16 @@ fn main() -> i32 {
   // element). Formatting the tree and parsing that back answers an
   // equal tree, and formatting the rewrite is the rewrite — the fixed
   // point the canonical style promises.
-  let canon = toml.formatDoc(doc);
+  let canon = doc.formatDoc();
   let again = match toml.parse(canon.intoBytes()) {
     Result.Err(e) => {
-      println("the rewrite refused: ${toml.errMsg(e)}");
+      println("the rewrite refused: ${e.errMsg()}");
       return -1;
     },
     Result.Ok(d) => d,
   };
-  println("rewrite parses equal: ${toml.equal(doc, again)} (${canon.len()} chars)");
-  println("formatting the rewrite is the rewrite: ${toml.formatDoc(again) == canon}");
+  println("rewrite parses equal: ${doc.equal( again)} (${canon.len()} chars)");
+  println("formatting the rewrite is the rewrite: ${again.formatDoc() == canon}");
 
   // The refusal a typo earns, positioned: an unterminated basic string
   // on the sample's very first line.
@@ -87,7 +84,7 @@ fn main() -> i32 {
       println("a broken document parsed?!");
       return -1;
     },
-    Result.Err(e) => println("broken doc: ${toml.errMsg(e)} at ${toml.errLine(e)}:${toml.errCol(e)}"),
+    Result.Err(e) => println("broken doc: ${e.errMsg()} at ${e.errLine()}:${e.errCol()}"),
   }
 
   zoneCount * 10 + valveSum as i32

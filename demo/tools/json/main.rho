@@ -30,11 +30,11 @@ fn runDemo() -> i32 {
       v = x;
     },
     Result.Err(e) => {
-      println("parse failed: ${json.errMsg(e)} at ${json.errPos(e)}");
+      println("parse failed: ${e.errMsg()} at ${e.errPos()}");
       return 1;
     },
   }
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   print("canonical: ");
   // The serializer's bytes are valid UTF-8 by construction, so fromBytes
   // cannot fail here — the unwrap is `if let`, no empty `None` arm.
@@ -53,7 +53,7 @@ fn runDemo() -> i32 {
       return 1;
     },
   }
-  if json.equal(v, v2) && json.bytesEqual(json.serialize(v2), canon) {
+  if v.equal(v2) && json.bytesEqual(v2.serialize(), canon) {
     println("roundtrip: ok");
   } else {
     println("roundtrip: FAILED");
@@ -79,7 +79,7 @@ fn runDemo() -> i32 {
     },
   }
   let mut dv2: json.Json = json.Json.Null;
-  let d2 = json.parse(json.serialize(dv));
+  let d2 = json.parse(dv.serialize());
   match d2 {
     Result.Ok(x) => {
       dv2 = x;
@@ -89,7 +89,7 @@ fn runDemo() -> i32 {
       return 1;
     },
   }
-  if json.depth(dv) == 600 && json.equal(dv, dv2) {
+  if dv.depth() == 600 && dv.equal(dv2) {
     println("depth 600: ok");
   } else {
     println("depth: FAILED");
@@ -100,7 +100,7 @@ fn runDemo() -> i32 {
   let badRes = json.parse(bad);
   match badRes {
     Result.Err(e) => {
-      println("error demo at byte ${json.errPos(e)}: ${json.errMsg(e)}");
+      println("error demo at byte ${e.errPos()}: ${e.errMsg()}");
     },
     Result.Ok(_) => {
       println("error demo: FAILED (parsed incomplete input)");

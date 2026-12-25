@@ -33,7 +33,7 @@ fn smallOnly(x: i32) -> bool {
 // A hand-written generator is the same two closures the built-ins use:
 // draw from the seeded stream (1000..2023 only), shrink toward a floor.
 fn bigOnly(state: random.Xo, size: i32) -> (random.Xo, i32) {
-  let p = random.nextXo(state);
+  let p = state.nextXo();
   (p.0, 1000 + (p.1 & 1023) as i32)
 }
 

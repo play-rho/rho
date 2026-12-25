@@ -1148,7 +1148,7 @@ fn main() -> i32 {
   let mut found = false;
   let mut i = 0;
   while i < 40 && !found {
-    let p = random.nextXo(st);
+    let p = st.nextXo();
     st = p.0;
     let v = p.1 as i32;
     if v < 0 {
@@ -1727,8 +1727,8 @@ fn main() -> i32 {
   if r.minMs > r.medianMs { return 4; }
   if r.totalMs < r.medianMs { return 5; }
   // nsPerOp: the documented scaling, recomputed bit-exactly.
-  if bench.nsPerOpMin(r) != r.minMs * 1000000.0 / 20.0 { return 6; }
-  if bench.nsPerOpMedian(r) != r.medianMs * 1000000.0 / 20.0 { return 7; }
+  if r.nsPerOpMin() != r.minMs * 1000000.0 / 20.0 { return 6; }
+  if r.nsPerOpMedian() != r.medianMs * 1000000.0 / 20.0 { return 7; }
   // benchBatches spells the batch count: 3 x 7 = 21 calls.
   let mut calls2 = 0;
   let body2 = fn() -> unit { calls2 += 1; };
@@ -1741,7 +1741,7 @@ fn main() -> i32 {
   if calls3 != 1 || r3.batches != 1 || r3.iters != 1 { return 9; }
   // summarize renders one plain line naming the counts (the spans are
   // the machine's; the prefix is not).
-  let line = bench.summarize(r);
+  let line = r.summarize();
   let pre = "probe: batches=5 iters=20 min=";
   let cs = line.chars();
   let pcs = pre.chars();

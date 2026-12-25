@@ -26,14 +26,14 @@ fn rx(p: string) -> regex.Regex {
 
 // Every match of `re` in `s` as [start..end:text|start..end:text].
 fn showMatches(re: regex.Regex, s: string) -> string {
-  let ms = regex.findAll(re, s);
+  let ms = re.findAll(s);
   let mut out = "[";
   for i in 0..ms.len() {
     if i > 0 {
       out += "|";
     }
     let m = ms[i];
-    out += "${m.start}..${m.end}:${regex.group(m, 0).unwrapOr("?")}";
+    out += "${m.start}..${m.end}:${m.group( 0).unwrapOr("?")}";
   }
   out += "]";
   out
@@ -184,16 +184,16 @@ fn main() -> i32 {
   );
   // ---------------------------------------------- groups and captures --
   let g = rx("(\\w+)=(\\w+)");
-  match regex.find(g, "a=1 b=2") {
+  match g.find("a=1 b=2") {
     Option.Some(m) => {
-      let out = "g0=${regex.group(m, 0).unwrapOr("?")} g1=${regex.group(m, 1).unwrapOr("?")} g2=${regex.group(m, 2).unwrapOr("?")} count=${regex.groupCount(m)}";
+      let out = "g0=${m.group( 0).unwrapOr("?")} g1=${m.group( 1).unwrapOr("?")} g2=${m.group( 2).unwrapOr("?")} count=${m.groupCount()}";
       println(out);
     },
     Option.None => {
       println("g none");
     },
   }
-  match regex.find(g, "x") {
+  match g.find("x") {
     Option.Some(_) => {
       println("g2 matched?!");
     },
@@ -201,26 +201,26 @@ fn main() -> i32 {
       println("g2 none");
     },
   }
-  match regex.find(g, "a=1") {
+  match g.find("a=1") {
     Option.Some(m) => {
-      println("grange1=${regex.group(m, 3).isNone()} neg=${regex.group(m, -1).isNone()}");
+      println("grange1=${m.group( 3).isNone()} neg=${m.group( -1).isNone()}");
     },
     Option.None => {
       println("grange none");
     },
   }
-  match regex.find(rx("((a)b)"), "ab") {
+  match rx("((a)b)").find("ab") {
     Option.Some(m) => {
-      let out = "nested1=${regex.group(m, 1).unwrapOr("?")} nested2=${regex.group(m, 2).unwrapOr("?")} count=${regex.groupCount(m)}";
+      let out = "nested1=${m.group( 1).unwrapOr("?")} nested2=${m.group( 2).unwrapOr("?")} count=${m.groupCount()}";
       println(out);
     },
     Option.None => {
       println("nested none");
     },
   }
-  match regex.find(rx("(a)(b)?"), "a") {
+  match rx("(a)(b)?").find("a") {
     Option.Some(m) => {
-      let out = "unset=${regex.group(m, 2).isNone()} set=${regex.group(m, 1).unwrapOr("?")}";
+      let out = "unset=${m.group( 2).isNone()} set=${m.group( 1).unwrapOr("?")}";
       println(out);
     },
     Option.None => {
@@ -228,9 +228,9 @@ fn main() -> i32 {
     },
   }
   // repeat captures: the last iteration's text wins
-  match regex.find(rx("(a|b)+"), "abab") {
+  match rx("(a|b)+").find("abab") {
     Option.Some(m) => {
-      let out = "repcap=${regex.group(m, 1).unwrapOr("?")}";
+      let out = "repcap=${m.group( 1).unwrapOr("?")}";
       println(out);
     },
     Option.None => {
@@ -239,35 +239,35 @@ fn main() -> i32 {
   }
   // ------------------------------------------------------ split laws --
   let comma = rx(",");
-  println("split1=${joinParts(regex.split(comma, "a,b"))}");
-  println("split2=${joinParts(regex.split(comma, ",a,"))}");
-  println("split3=${joinParts(regex.split(comma, "abc"))}");
-  println("split4=${joinParts(regex.split(comma, ""))}");
-  println("split5=${joinParts(regex.split(rx("x*"), "ab"))}");
-  println("split6=${joinParts(regex.split(rx("\\d"), "a1b22c"))}");
-  println("split7=${joinParts(regex.split(rx("b"), "abcba"))}");
+  println("split1=${joinParts(comma.split( "a,b"))}");
+  println("split2=${joinParts(comma.split( ",a,"))}");
+  println("split3=${joinParts(comma.split( "abc"))}");
+  println("split4=${joinParts(comma.split( ""))}");
+  println("split5=${joinParts(rx("x*").split( "ab"))}");
+  println("split6=${joinParts(rx("\\d").split( "a1b22c"))}");
+  println("split7=${joinParts(rx("b").split( "abcba"))}");
   // --------------------------------------------------- replace laws --
   let kv = rx("(\\w+)=(\\w+)");
-  println("repAll=${regex.replaceAll(kv, "a=1 b=2", "$2=$1").unwrapOr("?")}");
-  println("repFirst=${regex.replaceFirst(kv, "a=1 b=2", "<$0>").unwrapOr("?")}");
-  println("repNone=${regex.replaceAll(kv, "no pairs", "x").unwrapOr("?")}");
-  println("repDollar=${regex.replaceAll(kv, "a=1", "$$0").unwrapOr("?")}");
-  println("repUnset=${regex.replaceAll(rx("(a)|(b)"), "b", "<$1>").unwrapOr("?")}");
-  println("repRef=${regex.replaceAll(kv, "a=1", "$5").isErr()}");
-  println("repDangling=${regex.replaceAll(kv, "a=1", "x$").isErr()}");
-  println("repNonDigit=${regex.replaceAll(kv, "a=1", "$x").isErr()}");
+  println("repAll=${kv.replaceAll( "a=1 b=2",  "$2=$1").unwrapOr("?")}");
+  println("repFirst=${kv.replaceFirst( "a=1 b=2",  "<$0>").unwrapOr("?")}");
+  println("repNone=${kv.replaceAll( "no pairs",  "x").unwrapOr("?")}");
+  println("repDollar=${kv.replaceAll( "a=1",  "$$0").unwrapOr("?")}");
+  println("repUnset=${rx("(a)|(b)").replaceAll( "b",  "<$1>").unwrapOr("?")}");
+  println("repRef=${kv.replaceAll( "a=1",  "$5").isErr()}");
+  println("repDangling=${kv.replaceAll( "a=1",  "x$").isErr()}");
+  println("repNonDigit=${kv.replaceAll( "a=1",  "$x").isErr()}");
   // ------------------------------------------------- isMatch + empty --
   println(
-    "is1=${regex.isMatch(rx("b"), "abc")} is2=${regex.isMatch(rx("z"), "abc")} is3=${regex.isMatch(rx(""), "abc")}",
+    "is1=${rx("b").isMatch( "abc")} is2=${rx("z").isMatch( "abc")} is3=${rx("").isMatch( "abc")}",
   );
   println(
-    "anch1=${regex.isMatch(rx("^abc"), "abc")} anch2=${regex.isMatch(rx("^bc"), "abc")} anch3=${regex.isMatch(rx("abc$"), "abc")}",
+    "anch1=${rx("^abc").isMatch( "abc")} anch2=${rx("^bc").isMatch( "abc")} anch3=${rx("abc$").isMatch( "abc")}",
   );
   // the control escapes, order-sensitive: \f \v \a in the pattern must
   // meet form feed, vertical tab, bell in that order; \0 is the NUL.
   let ctl = rx("\\f\\v\\a");
   println(
-    "ctl=${regex.isMatch(ctl, "x\u{c}\u{b}\u{7}y")} ctlswap=${regex.isMatch(ctl, "x\u{b}\u{c}\u{7}y")} nul=${regex.isMatch(rx("a\\0b"), "a\u{0}b")} nulmiss=${regex.isMatch(rx("a\\0b"), "a1b")}",
+    "ctl=${ctl.isMatch( "x\u{c}\u{b}\u{7}y")} ctlswap=${ctl.isMatch( "x\u{b}\u{c}\u{7}y")} nul=${rx("a\\0b").isMatch( "a\u{0}b")} nulmiss=${rx("a\\0b").isMatch( "a1b")}",
   );
   println("emptyfind=${showMatches(rx(""), "")}");
   println("nomatch=${showMatches(rx("q"), "abc")}");
@@ -343,7 +343,7 @@ fn main() -> i32 {
     ok100 += ")";
     e2 += 1;
   }
-  println("ok100=${regex.isMatch(rx(ok100), "a")} ok100five=${regex.isMatch(rx(ok100), "aaaaa")}");
+  println("ok100=${rx(ok100).isMatch( "a")} ok100five=${rx(ok100).isMatch( "aaaaa")}");
   // a wide literal pattern over the cap
   let mut wide = "";
   let mut w = 0;
@@ -375,28 +375,26 @@ fn main() -> i32 {
   println(
     "uni class=${showMatches(rx("[^a-z]+"), "abcπdef")} lit=${showMatches(rx("日本"), "x日本語y")}",
   );
-  match regex.find(rx("(é+)x"), "aéééxb") {
+  match rx("(é+)x").find("aéééxb") {
     Option.Some(m) => {
-      println(
-        "uni grp=${regex.group(m, 1).unwrapOr("?")} whole=${regex.group(m, 0).unwrapOr("?")}",
-      );
+      println("uni grp=${m.group( 1).unwrapOr("?")} whole=${m.group( 0).unwrapOr("?")}");
     },
     Option.None => {
       println("uni grp none");
     },
   }
-  println("uni split=${joinParts(regex.split(rx("、"), "朝、昼、夜"))}");
+  println("uni split=${joinParts(rx("、").split( "朝、昼、夜"))}");
   // --------------------------------------- split and expand edge laws --
   // An empty-matching pattern on the empty haystack: the one empty
   // match splits the empty text into its two empty pieces.
-  println("splitEE=${joinParts(regex.split(rx("x*"), ""))}");
+  println("splitEE=${joinParts(rx("x*").split( ""))}");
   // replaceFirst with no match returns the text unchanged (the twin of
   // repNone's replaceAll law).
-  println("repFirstNone=${regex.replaceFirst(rx("q"), "abc", "z").unwrapOr("?")}");
+  println("repFirstNone=${rx("q").replaceFirst( "abc",  "z").unwrapOr("?")}");
   // The $ reference reads a MAXIMAL digit run: $12 against two groups
   // is the unknown group 12 (refused), not group 1 and a literal 2.
   println(
-    "repRun=${regex.replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex.replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
+    "repRun=${rx("(a)(b)").replaceAll( "ab",  "$12").isErr()} repLit=${rx("(a)(b)").replaceAll( "ab",  "$1x$2y").unwrapOr("?")}",
   );
   // ------------------------------------- the empty-match replace law --
   // findAll's advance (one character past an empty match) is what bounds
@@ -409,17 +407,17 @@ fn main() -> i32 {
   // 1000-character text under an always-empty pattern comes back after
   // 1001 advancing matches (identical to the input when the replacement
   // is empty) — never a loop.
-  println("repEmptyAll=${regex.replaceAll(rx("x*"), "ab", "-").unwrapOr("?")}");
-  println("repEmptyKeep=${regex.replaceAll(rx("b*"), "ab", "-").unwrapOr("?")}");
-  println("repEmptyFirst=${regex.replaceFirst(rx("x*"), "ab", "-").unwrapOr("?")}");
-  println("repEmptyText=${regex.replaceAll(rx("x*"), "", "-").unwrapOr("?")}");
+  println("repEmptyAll=${rx("x*").replaceAll( "ab",  "-").unwrapOr("?")}");
+  println("repEmptyKeep=${rx("b*").replaceAll( "ab",  "-").unwrapOr("?")}");
+  println("repEmptyFirst=${rx("x*").replaceFirst( "ab",  "-").unwrapOr("?")}");
+  println("repEmptyText=${rx("x*").replaceAll( "",  "-").unwrapOr("?")}");
   let mut loopHay = "";
   let mut li = 0;
   while li < 1000 {
     loopHay += "a";
     li += 1;
   }
-  println("repEmptyLoop=${regex.replaceAll(rx(""), loopHay, "").unwrapOr("?") == loopHay}");
+  println("repEmptyLoop=${rx("").replaceAll( loopHay,  "").unwrapOr("?") == loopHay}");
 
   // --------------------------------------------- the scratch-reuse pin --
   // One Scratch per Regex (carried from compile, vm.rho): twenty public
@@ -442,7 +440,7 @@ fn main() -> i32 {
   let mut mi = 0;
   let mut hits = 0;
   while mi < 20 {
-    if regex.isMatch(reuse, "  key=val  ") {
+    if reuse.isMatch("  key=val  ") {
       hits += 1;
     }
     mi += 1;
@@ -453,8 +451,8 @@ fn main() -> i32 {
   let mut fi = 0;
   let mut groups = 0;
   while fi < 20 {
-    if let Option.Some(m) = regex.find(reuse, "  key=val  ") {
-      groups += regex.groupCount(m);
+    if let Option.Some(m) = reuse.find("  key=val  ") {
+      groups += m.groupCount();
     }
     fi += 1;
   }
@@ -464,7 +462,7 @@ fn main() -> i32 {
   let mut ai = 0;
   let mut pieces = 0;
   while ai < 20 {
-    let ms = regex.findAll(reuse, "a=1 b=2 c=3");
+    let ms = reuse.findAll("a=1 b=2 c=3");
     pieces += ms.len();
     ai += 1;
   }
@@ -474,7 +472,7 @@ fn main() -> i32 {
   let mut ri = 0;
   let mut same = 0;
   while ri < 20 {
-    match regex.replaceFirst(reuse, "no match here", "<$0>") {
+    match reuse.replaceFirst("no match here", "<$0>") {
       Result.Ok(s) => {
         if s == "no match here" {
           same += 1;
@@ -499,8 +497,8 @@ fn main() -> i32 {
   let mut ci = 0;
   while ci < 200 {
     let doc = "id=${ci} n=${199 - ci} tail=x";
-    if let Option.Some(m) = regex.find(cross, doc) {
-      if regex.group(m, 1).unwrapOr("?") == "${199 - ci}" {
+    if let Option.Some(m) = cross.find(doc) {
+      if m.group(1).unwrapOr("?") == "${199 - ci}" {
         crossSum += ci;
       }
     }

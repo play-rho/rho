@@ -29,7 +29,7 @@ fn main() -> i32 {
   let mut cur = x;
   let mut k = 0;
   while k < 8 {
-    let p = random.nextXo(cur);
+    let p = cur.nextXo();
     println(p.1);
     cur = p.0;
     k += 1;
@@ -37,16 +37,16 @@ fn main() -> i32 {
 
   // State replay: a saved copy of the state continues identically.
   let saved = cur;
-  let p9 = random.nextXo(cur);
+  let p9 = cur.nextXo();
   println(p9.1);
-  let p10 = random.nextXo(saved);
+  let p10 = saved.nextXo();
   println(p10.1);
 
   // nextF64: ten exact [0, 1) doubles from the same seed.
   let mut fcur = random.xoshiro256new(1234567890123456789i64);
   let mut j = 0;
   while j < 10 {
-    let p = random.nextF64(fcur);
+    let p = fcur.nextF64();
     println(p.1);
     fcur = p.0;
     j += 1;
@@ -55,22 +55,22 @@ fn main() -> i32 {
   // The all-zero state is absorbed, never locks (all-zero law): two steps
   // from the same zeroed value give the same non-zero output.
   let zero = random.Xo { s0: 0, s1: 0, s2: 0, s3: 0 };
-  let zp = random.nextXo(zero);
+  let zp = zero.nextXo();
   println(hash.u64Hex(zp.1));
-  let zp2 = random.nextXo(zero);
+  let zp2 = zero.nextXo();
   println(hash.u64Hex(zp2.1));
 
   // nextIntIn range laws: inverted range returns lo unchanged; a
   // single-value range is constant; a negative range works; a range at
   // the very bottom of i64 works (span 10).
   let x2 = random.xoshiro256new(7i64);
-  let inv = random.nextIntIn(x2, 7i64, 3i64);
+  let inv = x2.nextIntIn(7i64, 3i64);
   println(inv.1);
-  let single = random.nextIntIn(x2, 4i64, 4i64);
+  let single = x2.nextIntIn(4i64, 4i64);
   println(single.1);
-  let neg = random.nextIntIn(x2, -3i64, -1i64);
+  let neg = x2.nextIntIn(-3i64, -1i64);
   println(neg.1);
-  let wide = random.nextIntIn(x2, 0i64 - 9223372036854775807i64 - 1i64, -9223372036854775799i64);
+  let wide = x2.nextIntIn(0i64 - 9223372036854775807i64 - 1i64, -9223372036854775799i64);
   println(wide.1);
 
   // Frequency tally over [0, 5], 2000 draws from a fixed seed: the JS
@@ -85,7 +85,7 @@ fn main() -> i32 {
   let mut cur2 = x2;
   let mut d = 0;
   while d < 2000 {
-    let p = random.nextIntIn(cur2, 0i64, 5i64);
+    let p = cur2.nextIntIn(0i64, 5i64);
     cur2 = p.0;
     tally[p.1 as i32] += 1;
     d += 1;
@@ -110,9 +110,9 @@ fn main() -> i32 {
   wc = wc + -7046029254386353131i64;
   println(hash.u64Hex(random.splitmix64(wc)));
   let x3 = random.xoshiro256new(11i64);
-  let top = random.nextIntIn(x3, 9223372036854775798i64, 9223372036854775807i64);
+  let top = x3.nextIntIn(9223372036854775798i64, 9223372036854775807i64);
   println(top.1);
-  let topSingle = random.nextIntIn(top.0, 9223372036854775807i64, 9223372036854775807i64);
+  let topSingle = top.0.nextIntIn(9223372036854775807i64, 9223372036854775807i64);
   println(topSingle.1);
   0
 }

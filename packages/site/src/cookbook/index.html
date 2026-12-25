@@ -93,22 +93,22 @@ fn main() -> i32 {
   let tree = match parsed {
     Result.Ok(v) => v,
     Result.Err(e) => {
-      eprintln("bad json: ${json.errMsg(e)} at ${json.errPos(e)}");
+      eprintln("bad json: ${e.errMsg()} at ${e.errPos()}");
       return 1;
     },
   };
 
   // A named field reads through get -> Option; a missing key is not an error.
   let sku = match tree.get("sku") {
-    Some(v) => json.asText(v).unwrapOr("?"),
+    Some(v) => v.asText().unwrapOr("?"),
     None => "?",
   };
   let lots = tree.getOr("lots", json.Json.Null);
-  println("sku ${sku}, lots ${json.arrLen(lots)}, sum ${sumInts(tree)}");
+  println("sku ${sku}, lots ${lots.arrLen()}, sum ${sumInts(tree)}");
 
   // Canonical serialization: serialize(parse(text)) is a fixed point.
-  println(json.serializeText(tree));
-  sumInts(tree) as i32 + json.depth(tree)
+  println(tree.serializeText());
+  sumInts(tree) as i32 + tree.depth()
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
@@ -171,7 +171,7 @@ fn main() -> i32 {
 
   // The synthesized writer sends the structs back: same field names, the
   // round trip a fixed point (canonical serialization sorts keys).
-  let text = json.serializeText(lines.toJson());
+  let text = lines.toJson().serializeText();
   println(text);
   let back = json.parseAs[Array[Line]](text.intoBytes()).unwrapOr(Array.new());
   if back.len() == lines.len() && total(back[0]) == 8500 && total(back[1]) == 9900 {
@@ -233,10 +233,10 @@ fn main() -> i32 {
   let text = string.fromBytes(out).unwrapOr("");
   let back = json.parse(text.intoBytes()).unwrapOr(json.Json.Null);
   let rows = back.getOr("rows", json.Json.Null);
-  if json.arrLen(rows) == records - 1 {
-    println("${records} records -> header + ${json.arrLen(rows)} rows");
+  if rows.arrLen() == records - 1 {
+    println("${records} records -> header + ${rows.arrLen()} rows");
   }
-  json.arrLen(rows) * 10 + csv.fieldCount(plan, 0)
+  rows.arrLen() * 10 + csv.fieldCount(plan, 0)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

@@ -58,7 +58,7 @@ fn main() -> i32 {
       let st = analyze.analyze(events);
       print(report.render(st));
       println(summary.sentinel());
-      if let Option.Some(t) = string.fromBytes(json.serialize(summary.toJson(st))) {
+      if let Option.Some(t) = string.fromBytes(summary.toJson(st).serialize()) {
         println(t);
       }
       if st.healthy {

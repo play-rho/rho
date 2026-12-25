@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the RC inserter's region-boundary lookup answers the frame itself** —
+  `dropFramesUpTo` returns the boundary `loop`/`scope` frame, and the
+  `leaveBlock` exit folds the region's landing state into exactly that
+  frame object; the walker still indexed the frames array by the frame's
+  push-order stamp, which is not an index — after one inlined early-return
+  region closed and a second opened, the second region's boundary stamp
+  pointed past the array and the inserter crashed with an internal
+  TypeError before any balance law could run (the mathpaper showcase
+  driver, two sequential `?`-crossings in one caller). A second
+  sequential-region scenario joins the rc-inline-region pins red-before /
+  green-after through the real pipeline, with the balance check and the
+  zero-live-object law beside it.
 - **The debugger debugs the manifest project** — the `rho-dap` adapter's
   compile is now the project hook: the launched file compiles as the root
   of its `rho.toml` project through the shared resolver's walk (source
@@ -2148,6 +2160,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the source-roots and authoring-grammar suites pin both sides.
 
 ### Changed
+
+- **the std's remaining free-function surfaces read as impl methods** —
+  the dogfood law the ordered map and the bitset established (the
+  wrapper-free spelling is the only spelling for a type's own
+  operations) reaches the rest of the library's method-shaped surfaces,
+  the free functions that take the type's own instance as their first
+  parameter moving into inherent impl blocks beside their types: json's
+  `Json` (the getters and shape tests, `get`/`getOr`/`atOr` and the
+  other key reads, `equal`/`depth`, `serialize`/`serializeText`, and
+  `JErr`'s `errMsg`/`errPos`), toml's `TomlValue` (the accessors and
+  key lookups, `getPath`, `equal`, `format`/`formatDoc`, `toTree`, and
+  the generic `decode[T]` through the method's own type-argument list,
+  plus `ParseErr`'s `errMsg`/`errLine`/`errCol`), regex's `Regex`
+  (`isMatch`/`find`/`findAll`/`split`/`replaceFirst`/`replaceAll`) and
+  `Match` (`group`/`groupCount`), random's `Xo` (the seven draws plus
+  `shuffle`, whose element type rides the method's own `[T]` list — the
+  old "a method cannot carry its own type parameter" note is void since
+  the generic-method landing), bench's `BenchResult`
+  (`nsPerOpMin`/`nsPerOpMedian`/`summarize`), log's `Level`
+  (`levelRank`/`levelName` become `rank()`/`name()` — the receiver
+  qualifies, the type prefix leaves), the utf8 feed (`push`/`finish`),
+  and std/test's two generic checks: `eq`/`eqShow` are `impl Suite`
+  methods now, the documented free-function accommodation (the failure
+  line's interpolated composite could not ride a `mut self` argument)
+  reading the law's own shape since the RC cure, the two rebinding
+  driver sites becoming plain statement calls. Each unit's module
+  header states the census: what became methods, and what stays free
+  and why — the constructors (`json.obj`/`member`, `toml.parse`/
+  `parseAs`/`encode`/`fromTree`, `regex.compile`, `random.new`/
+  `restore`/`xoshiro256new`/`splitmix64`, `bench.bench`/`benchBatches`,
+  `log.levelOf`/`levelParse`, `text.utf8FeedNew`, `test.suite`/
+  `ulpDiff64`/`approxF64`) take no instance of the type they build, the
+  byte helpers' receiver is the builtin `Bytes` a unit stores but does
+  not own, and the regex Pike VM's internal walkers stay private/free
+  exactly as they were. Every caller migrates — the std drivers and
+  doc fences, the examples and their pins, the demo and showcase trees,
+  the rho-libs, the claims probes and the LSP exemplars — with the
+  printed lines byte-identical everywhere (the output-identity law),
+  and the toml claims table learns the five accessor pins the std test
+  gained so the registry copy and the driver answer together.
 
 - **the LSP's worker universe lives across its jobs and every analysis
   state is cut to the query surface** — the worker dispatch re-cloned

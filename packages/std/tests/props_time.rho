@@ -18,7 +18,7 @@ fn genStampDays() -> props.Gen[i64] {
 }
 
 fn stampDraw(state: random.Xo, size: i32) -> (random.Xo, i64) {
-  let p = random.nextIntIn(state, -1000000000i64, 1000000000i64);
+  let p = state.nextIntIn(-1000000000i64, 1000000000i64);
   (p.0, p.1)
 }
 
@@ -33,7 +33,7 @@ fn stampShrink(v: i64) -> Array[i64] {
 
 // Milliseconds 0..999.
 fn millisDraw(state: random.Xo, size: i32) -> (random.Xo, i32) {
-  let p = random.nextIntIn(state, 0i64, 999i64);
+  let p = state.nextIntIn(0i64, 999i64);
   (p.0, p.1 as i32)
 }
 

@@ -429,7 +429,7 @@ describe("capabilities: the empty-import-object instantiation law", () => {
   const DRIVERS = [
     ["arrays", `import "std/arrays";\nfn main() -> i32 {\n  let xs = arrays.repeat(7, 4);\n  let mut sum = 0;\n  for v in xs { sum += v; }\n  println("\${sum}");\n  0\n}`],
     ["hex", `import "std/hex";\nfn main() -> i32 {\n  println("\${hex.encodeStr("rust", true)}");\n  0\n}`],
-    ["json", `import "std/json";\nfn main() -> i32 {\n  match json.parse("[1, 2, 3]".intoBytes()) {\n    Result.Ok(v) => println("ok \${json.arrLen(v)}"),\n    Result.Err(e) => println("err \${json.errMsg(e)}"),\n  }\n  0\n}`],
+    ["json", `import "std/json";\nfn main() -> i32 {\n  match json.parse("[1, 2, 3]".intoBytes()) {\n    Result.Ok(v) => println("ok \${v.arrLen()}"),\n    Result.Err(e) => println("err \${e.errMsg()}"),\n  }\n  0\n}`],
     ["math", `import "std/math";\nfn main() -> i32 {\n  println("\${math.abs(-4)} \${math.sqrt(4.0)}");\n  0\n}`],
     ["geom", `import "graphics/geom";\nfn main() -> i32 {\n  let m = geom.matTranslate(3.0, 4.0);\n  println("\${m.e} \${m.f}");\n  0\n}`],
     ["simd", `import "std/simd";\nfn main() -> i32 { 0 }`],

@@ -5,9 +5,9 @@
 //
 // The Utf8Feed state machine (module header has the full law): the feed
 // holds the bytes of one not-yet-complete sequence plus the two offsets the
-// error positions need. State threads through the push functions as an
-// ordinary value, random.rho style: take the feed in, return the advanced
-// feed alongside the result. `pend` is mutated in place (push/pop on the
+// error positions need. State threads through the push methods as an
+// ordinary value, random.rho style: read the feed through the receiver,
+// return the advanced feed alongside the result. `pend` is mutated in place (push/pop on the
 // shared array) exactly the way Heap's backing array is; `start` and `pos`
 // are rebuilt into the new feed value, because rho struct fields are
 // immutable.
@@ -124,105 +124,116 @@ fn utf8PendClear(mut pend: Array[i32]) {
   }
 }
 
-// Feed `b` to the state machine (module header has the push law: complete
-// code points land in `cps`; the first violation stops the push with an
-// error at the offending sequence's first byte, the offending byte counts
-// as consumed, and the bytes of this push after it are not fed). Pushing an
-// empty `b` is legal and re-runs nothing.
-/// Feed `b` to the state machine: complete code points land in `cps`; the
-/// first violation stops the push with an error at the offending
-/// sequence's first byte (that byte counts as consumed, later bytes of
-/// this push are not fed). An empty `b` is legal and re-runs nothing.
-pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
-  let mut cps: Array[i32] = Array.new();
-  let mut pos = feed.pos;
-  let mut start = feed.start;
-  let mut pend = feed.pend;
-  let n = b.len();
-  let mut i = 0;
-  while i < n {
-    let x = b[i];
-    if pend.len() == 0 {
-      // A sequence may start here: ASCII completes on the spot, a valid
-      // lead byte opens a pending sequence, everything else is the error.
-      if x < 0x80 {
-        cps.push(x);
-        pos += 1;
-        i += 1;
+// THE CENSUS. The feed's own operations are the Utf8Feed methods:
+// `push` feeds bytes and `finish` ends the stream, both reading the
+// pending state through `self` and answering the Utf8Fed to keep using
+// (the state-threading shape the module header states). The free
+// function is the shape no feed carries: `utf8FeedNew` is the
+// constructor (the unit's namespace is flat, so the constructor keeps
+// its qualification spelling).
+
+/// The feed's own operations: `push` feeds bytes and `finish` ends the
+/// stream, both reading the pending state through the receiver and
+/// answering the Utf8Fed to keep using — the state-threading shape the
+/// module header states. The free function is the shape no feed
+/// carries: `utf8FeedNew` is the constructor (the unit's namespace is
+/// flat, so the constructor keeps its qualification spelling).
+impl Utf8Feed {
+  /// Feed `b` to the state machine: complete code points land in `cps`; the
+  /// first violation stops the push with an error at the offending
+  /// sequence's first byte (that byte counts as consumed, later bytes of
+  /// this push are not fed). An empty `b` is legal and re-runs nothing.
+  pub fn push(self, b: Bytes) -> Utf8Fed {
+    let mut cps: Array[i32] = Array.new();
+    let mut pos = self.pos;
+    let mut start = self.start;
+    let mut pend = self.pend;
+    let n = b.len();
+    let mut i = 0;
+    while i < n {
+      let x = b[i];
+      if pend.len() == 0 {
+        // A sequence may start here: ASCII completes on the spot, a valid
+        // lead byte opens a pending sequence, everything else is the error.
+        if x < 0x80 {
+          cps.push(x);
+          pos += 1;
+          i += 1;
+        } else {
+          if utf8SeqLen(x) == 0 {
+            // Nothing valid can start here. A continuation byte with no
+            // sequence to continue is its own tag; every other unleadable
+            // byte (C0, C1, F5..FF) is an invalid lead.
+            let msg = if x >= 0x80 && x <= 0xBF {
+              "bare continuation"
+            } else {
+              "invalid lead byte"
+            };
+            pos += 1;
+            utf8PendClear(pend);
+            return Utf8Fed {
+              feed: Utf8Feed { pend, start, pos },
+              cps: cps,
+              err: Option.Some(Utf8Err { msg, pos: pos - 1 }),
+            };
+          }
+          start = pos;
+          pend.push(x);
+          pos += 1;
+          i += 1;
+        }
       } else {
-        if utf8SeqLen(x) == 0 {
-          // Nothing valid can start here. A continuation byte with no
-          // sequence to continue is its own tag; every other unleadable
-          // byte (C0, C1, F5..FF) is an invalid lead.
+        // A sequence is pending: the byte must continue it.
+        let lead = pend[0];
+        let at = pend.len();
+        let lo = utf8ContLo(lead, at);
+        let hi = utf8ContHi(lead, at);
+        if x >= lo && x <= hi {
+          pend.push(x);
+          pos += 1;
+          i += 1;
+          if pend.len() == utf8SeqLen(lead) {
+            cps.push(utf8Assemble(pend));
+            utf8PendClear(pend);
+          }
+        } else {
+          // Violation. A continuation byte outside the special bound names
+          // the encoding law it broke; every other byte (ASCII content, a new
+          // lead, an invalid lead) merely interrupts the sequence, which is
+          // truncation.
           let msg = if x >= 0x80 && x <= 0xBF {
-            "bare continuation"
+            utf8BoundTag(lead)
           } else {
-            "invalid lead byte"
+            "truncated sequence"
           };
           pos += 1;
           utf8PendClear(pend);
           return Utf8Fed {
             feed: Utf8Feed { pend, start, pos },
             cps: cps,
-            err: Option.Some(Utf8Err { msg, pos: pos - 1 }),
+            err: Option.Some(Utf8Err { msg, pos: start }),
           };
         }
-        start = pos;
-        pend.push(x);
-        pos += 1;
-        i += 1;
+      }
+    }
+    let none: Option[Utf8Err] = Option.None;
+    Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
+  }
+
+  /// End of stream: Ok (no error, no code points) when nothing is pending, the
+  /// "truncated sequence" error at the pending sequence's first byte
+  /// otherwise. The feed is not changed — finishing twice gives the same
+  /// answer, and a feed that never received anything finishes clean.
+  pub fn finish(self) -> Utf8Fed {
+    let cps: Array[i32] = Array.new();
+    if self.pend.len() > 0 {
+      Utf8Fed {
+        feed: self,
+        cps: cps,
+        err: Option.Some(Utf8Err { msg: "truncated sequence", pos: self.start }),
       }
     } else {
-      // A sequence is pending: the byte must continue it.
-      let lead = pend[0];
-      let at = pend.len();
-      let lo = utf8ContLo(lead, at);
-      let hi = utf8ContHi(lead, at);
-      if x >= lo && x <= hi {
-        pend.push(x);
-        pos += 1;
-        i += 1;
-        if pend.len() == utf8SeqLen(lead) {
-          cps.push(utf8Assemble(pend));
-          utf8PendClear(pend);
-        }
-      } else {
-        // Violation. A continuation byte outside the special bound names
-        // the encoding law it broke; every other byte (ASCII content, a new
-        // lead, an invalid lead) merely interrupts the sequence, which is
-        // truncation.
-        let msg = if x >= 0x80 && x <= 0xBF {
-          utf8BoundTag(lead)
-        } else {
-          "truncated sequence"
-        };
-        pos += 1;
-        utf8PendClear(pend);
-        return Utf8Fed {
-          feed: Utf8Feed { pend, start, pos },
-          cps: cps,
-          err: Option.Some(Utf8Err { msg, pos: start }),
-        };
-      }
+      Utf8Fed { feed: self, cps: cps, err: Option.None }
     }
-  }
-  let none: Option[Utf8Err] = Option.None;
-  Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
-}
-
-/// End of stream: Ok (no error, no code points) when nothing is pending, the
-/// "truncated sequence" error at the pending sequence's first byte
-/// otherwise. The feed is not changed — finishing twice gives the same
-/// answer, and a feed that never received anything finishes clean.
-pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
-  let cps: Array[i32] = Array.new();
-  if feed.pend.len() > 0 {
-    Utf8Fed {
-      feed: feed,
-      cps: cps,
-      err: Option.Some(Utf8Err { msg: "truncated sequence", pos: feed.start }),
-    }
-  } else {
-    Utf8Fed { feed: feed, cps: cps, err: Option.None }
   }
 }

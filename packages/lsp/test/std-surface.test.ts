@@ -353,7 +353,8 @@ describe("the std-tier import fixes", () => {
       const source = [
         "fn main() -> i32 {",
         "  let v = json.parse(Bytes.new());",
-        "  let d = json.depth(json.Json.Null);",
+        "  let n = json.Json.Null;",
+        "  let d = n.depth();",
         "  d",
         "}",
         "",
@@ -471,7 +472,7 @@ describe("the std-tier import fixes", () => {
     declareStdDependency(dir);
     try {
       const mainPath = join(dir, "main.rho");
-      const source = ['import "json";', "", "fn main() -> i32 {", "  json.depth(json.Json.Null)", "}", ""].join("\n");
+      const source = ['import "json";', "", "fn main() -> i32 {", "  let n = json.Json.Null;", "  n.depth()", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 

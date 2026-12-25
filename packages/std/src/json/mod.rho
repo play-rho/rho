@@ -124,7 +124,7 @@
 ///   // integral float needs no decimal point to round-trip.
 ///   let doc: json.Json = json.parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
-///   println(text(json.serialize(doc)));
+///   println(text(doc.serialize()));
 ///   Result.Ok(0)
 /// }
 /// ```
@@ -157,6 +157,22 @@ pub struct Member {
 pub struct JErr {
   msg: string,
   pos: i32,
+}
+
+/// The JErr surface: the reason and the offset read through the error
+/// value (the field spellings answered as calls, the method law this
+/// unit's value surfaces follow).
+impl JErr {
+  /// The failure's short reason.
+  pub fn errMsg(self) -> string {
+    self.msg
+  }
+
+  /// The BYTE offset into the source where the parse failed, alongside
+  /// errMsg's tag.
+  pub fn errPos(self) -> i32 {
+    self.pos
+  }
 }
 
 // ----------------------------------------------------------- the traits --
@@ -199,176 +215,6 @@ struct Parsed {
 /// heap wrapper per parse. Every token-level helper below answers a `value
 /// struct` cursor (plain i32/i64 words riding wasm locals, no heap, no RC),
 /// so a token costs allocations only when it becomes tree.
-pub fn errMsg(e: JErr) -> string {
-  e.msg
-}
-
-/// The BYTE offset into the source where the parse failed, alongside
-/// errMsg's tag.
-pub fn errPos(e: JErr) -> i32 {
-  e.pos
-}
-
-// ------------------------------------------------------------ access --
-//
-// Value access without pattern matching at the call site. Every getter is
-// total: a question the value cannot answer gets `None` (or 0 for the
-// count forms), never a trap. Objects are key-sorted, so `memberAt`
-// yields members in key order and `findMember` binary-searches the keys
-// (O(log n) compares); parsing collapsed duplicate keys to one member
-// (last value, first position), so the slot it lands on is the only one.
-
-/// Element count of `Json.Arr`, 0 for every other shape.
-pub fn arrLen(v: Json) -> i32 {
-  match v {
-    Json.Arr(items) => items.len(),
-    _ => 0,
-  }
-}
-
-/// Member count of `Json.Obj`, 0 for every other shape.
-pub fn memberCount(v: Json) -> i32 {
-  match v {
-    Json.Obj(members) => members.len(),
-    _ => 0,
-  }
-}
-
-/// The element of `Json.Arr` at `i`, None when v is not an array or i is
-/// out of range.
-pub fn at(v: Json, i: i32) -> Option[Json] {
-  match v {
-    Json.Arr(items) => {
-      if i >= 0 && i < items.len() {
-        Option.Some(items[i])
-      } else {
-        Option.None
-      }
-    },
-    _ => Option.None,
-  }
-}
-
-/// The member of `Json.Obj` at position `i` (key order), None when v is
-/// not an object or i is out of range.
-pub fn memberAt(v: Json, i: i32) -> Option[Member] {
-  match v {
-    Json.Obj(members) => {
-      if i >= 0 && i < members.len() {
-        Option.Some(members[i])
-      } else {
-        Option.None
-      }
-    },
-    _ => Option.None,
-  }
-}
-
-// The first slot of the key-sorted `members` whose key does not order
-// before `key` — the slot an equal key already occupies, or the slot `key`
-// would insert at (binary search, O(log n) compares).
-fn keySlot(mut members: Array[Member], key: Bytes) -> i32 {
-  let mut lo = 0;
-  let mut hi = members.len();
-  while lo < hi {
-    let mid = lo + (hi - lo) / 2;
-    if members[mid].key < key {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  lo
-}
-
-/// The value stored under `key` in `Json.Obj`, None when v is not an
-/// object or the key is absent. Duplicate keys cannot be observed: parsing
-/// collapsed them to one member. The lookup is a binary search over the
-/// member array's key order — guaranteed for a parsed tree and for
-/// anything `obj` built; a hand-built literal whose members are not in
-/// key order is outside the guarantee (the module header has the split).
-pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
-  match v {
-    Json.Obj(members) => {
-      let idx = keySlot(members, key);
-      if idx < members.len() && members[idx].key == key {
-        return Option.Some(members[idx].val);
-      }
-      Option.None
-    },
-    _ => Option.None,
-  }
-}
-
-/// The value under `key`, spelled as a `string` — findMember's everyday
-/// twin. THE WHY: the tree stores keys as raw UTF-8 `Bytes` while callers
-/// hold literals as `string`, so every lookup site paid the same
-/// `.intoBytes()` tax on a literal the compiler already holds;
-/// `get(doc, "name")` carries that conversion once, here, and the Bytes
-/// spelling stays for callers whose keys arrive as bytes. Same answer,
-/// same None law: v not an object or key absent is None, and duplicate
-/// keys cannot be observed.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/json";
-///
-/// fn main() -> Result[i32, string] {
-///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
-///     .mapErr(fn(e) => e.msg)?;
-///   if let Option.Some(v) = json.get(doc, "zone") {
-///     if let Option.Some(s) = json.asText(v) {
-///       println(s);
-///     }
-///   }
-///   match json.get(doc, "absent") {
-///     Option.Some(_) => println("some"),
-///     Option.None => println("none"),
-///   }
-///   Result.Ok(0)
-/// }
-/// ```
-///
-/// Prints `attic`, then `none`.
-pub fn get(v: Json, key: string) -> Option[Json] {
-  findMember(v, key.intoBytes())
-}
-
-/// The value under `key`, or `fallback` when the read misses — `get`'s
-/// ...Or twin, the builtin Map's `getOr` law carried over the tree. THE
-/// WHY: the walks kept spelling the same shape per lookup — take the
-/// value or stand in a `Json.Null` whose every shape question answers
-/// None, so the rest of the walk stays total without a match per site
-/// (the doc walks and their pins carried that helper by hand). Present
-/// exactly when `get` answers Some (same lookup, same duplicate-keys
-/// law); the fallback is an ordinary argument — always evaluated, on a
-/// hit discarded — rho has no lazy arguments, and the doc says so.
-/// `getOr(doc, "absent", json.Json.Null)` is the spelling that makes a
-/// path read a value, never a None dance.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/json";
-///
-/// fn main() -> Result[i32, string] {
-///   let doc: json.Json = json.parse("{\"n\":3}".intoBytes())
-///     .mapErr(fn(e) => e.msg)?;
-///   // The fallback read: present and absent keys answer values either
-///   // way, and Null's shape questions answer None — no trap, no match.
-///   println("${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}");
-///   println("${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}");
-///   println(json.asText(json.getOr(doc, "absent", json.Json.Str("dflt".intoBytes()))).unwrapOr("?"));
-///   Result.Ok(0)
-/// }
-/// ```
-///
-/// Prints `3`, then `-1` (the miss read the fallback Null), then `dflt`
-/// (a miss whose fallback is a usable Str).
-pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
-  findMember(v, key.intoBytes()).unwrapOr(fallback)
-}
 
 /// The element of `Json.Arr` at `i`, or `fallback` when the read misses
 /// — `at`'s ...Or twin, the same law `getOr` states over objects: one
@@ -387,19 +233,15 @@ pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
 ///     .mapErr(fn(e) => e.msg)?;
 ///   // The positional read: inside and outside the array answer values
 ///   // either way.
-///   println("${json.asInt(json.atOr(doc, 1, json.Json.Null)).unwrapOr(0 - 1)}");
-///   println("${json.asInt(json.atOr(doc, 9, json.Json.Null)).unwrapOr(0 - 1)}");
-///   println("${json.asInt(json.atOr(doc, 0, json.Json.Null)).isNone()}");
+///   println("${doc.atOr(1, json.Json.Null).asInt().unwrapOr(0 - 1)}");
+///   println("${doc.atOr(9, json.Json.Null).asInt().unwrapOr(0 - 1)}");
+///   println("${doc.atOr(0, json.Json.Null).asInt().isNone()}");
 ///   Result.Ok(0)
 /// }
 /// ```
 ///
 /// Prints `22`, then `-1` (the out-of-range read took the fallback Null),
 /// then `true` (21.5 is a Float, so asInt answers None).
-pub fn atOr(v: Json, i: i32, fallback: Json) -> Json {
-  at(v, i).unwrapOr(fallback)
-}
-
 /// One object member built from a string key — the builder twin of `get`.
 /// THE WHY: a `Member` literal made every construction site spell
 /// `intoBytes()` on the key for the same compiler-held literal;
@@ -436,9 +278,9 @@ pub fn member(key: string, val: Json) -> Member {
 ///     json.member("alpha", json.Json.Int(2)),
 ///     json.member("mid", json.Json.Int(3)),
 ///   ]);
-///   println(json.serializeText(v));
-///   if let Option.Some(x) = json.get(v, "alpha") {
-///     println(json.asInt(x).unwrapOr(0 - 1));
+///   println(v.serializeText());
+///   if let Option.Some(x) = v.get("alpha") {
+///     println(x.asInt().unwrapOr(0 - 1));
 ///   }
 ///   0
 /// }
@@ -476,111 +318,4 @@ fn sortMembers(members: Array[Member]) -> Array[Member] {
     i += 1;
   }
   out
-}
-
-/// Is v the Null variant? (String interpolation cannot embed an enum,
-/// so the driver tests ask this instead of printing the value.)
-pub fn isNull(v: Json) -> bool {
-  match v {
-    Json.Null => true,
-    _ => false,
-  }
-}
-
-/// The payload of `Json.Bool`, None for every other variant.
-pub fn asBool(v: Json) -> Option[bool] {
-  match v {
-    Json.Bool(x) => Option.Some(x),
-    _ => Option.None,
-  }
-}
-
-/// The payload of `Json.Int`, None for every other variant.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/json";
-///
-/// fn main() -> Result[i32, string] {
-///   let doc: json.Json = json.parse("[22, 21.5]".intoBytes())
-///     .mapErr(fn(e) => e.msg)?;
-///   let mut exact = false;
-///   let mut nearest = false;
-///   if let Option.Some(v) = json.at(doc, 0) {
-///     exact = json.asInt(v).isSome();
-///   }
-///   if let Option.Some(v) = json.at(doc, 1) {
-///     nearest = json.asInt(v).isSome();
-///   }
-///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
-///   // answers Some. 21.5 is the nearest f64; asInt answers None.
-///   println("exact: ${exact}, nearest: ${nearest}");
-///   Result.Ok(0)
-/// }
-/// ```
-///
-/// Prints `exact: true, nearest: false`.
-pub fn asInt(v: Json) -> Option[i64] {
-  match v {
-    Json.Int(n) => Option.Some(n),
-    _ => Option.None,
-  }
-}
-
-/// The payload of `Json.Float`, None for every other variant.
-pub fn asFloat(v: Json) -> Option[f64] {
-  match v {
-    Json.Float(x) => Option.Some(x),
-    _ => Option.None,
-  }
-}
-
-/// The bytes of `Json.Str`, None for every other variant.
-pub fn asStr(v: Json) -> Option[Bytes] {
-  match v {
-    Json.Str(s) => Option.Some(s),
-    _ => Option.None,
-  }
-}
-
-/// The TEXT of `Json.Str` as a rho string — asStr and the builtin UTF-8
-/// decode of bytes to string answered in one call. THE WHY: the tree
-/// stores strings as raw bytes (the serialization law), so carrying a
-/// value back into string-shaped code cost two Option unwraps at every
-/// site; asText folds them. The None law stays honest and single: not a
-/// Str, or bytes that are not valid UTF-8, both answer None. (The parser
-/// only ever stores well-formed UTF-8, so the second arm is the guard
-/// around hand-built trees, not a live parse path.)
-///
-/// # Example
-///
-/// ```rho
-/// import "std/json";
-///
-/// fn main() -> Result[i32, string] {
-///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
-///     .mapErr(fn(e) => e.msg)?;
-///   // The string member reads back in one call. An Int member and a
-///   // missing key both answer None through the same andThen chain
-///   // (not a Str / absent) — the one None law, two ways.
-///   if let Option.Some(v) = json.get(doc, "zone") {
-///     println(json.asText(v).unwrapOr("?"));
-///   }
-///   let n = json.get(doc, "n").andThen(json.asText);
-///   let absent = json.get(doc, "nope").andThen(json.asText);
-///   println("${n.isNone()} ${absent.isNone()}");
-///   Result.Ok(0)
-/// }
-/// ```
-///
-/// Prints `attic`, then `true true` — the one None law, two ways.
-pub fn asText(v: Json) -> Option[string] {
-  match asStr(v) {
-    Option.Some(b) => match string.fromBytes(b) {
-      Option.Some(s) => Option.Some(s),
-      Option.None => Option.None,
-    },
-    Option.None => Option.None,
-  }
 }

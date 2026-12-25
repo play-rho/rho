@@ -3,8 +3,8 @@
 /// THE SHAPE. A `Suite` accumulates checks in place: build one with
 /// `suite`, bind it `let mut`, and call the checks as methods — each
 /// records into the receiver and moves on (`mut self`; the mutation is
-/// the one append plus the counter bump, exactly what utf8FeedPush's
-/// rebuild does for the feed).
+/// the one append plus the counter bump, exactly what the utf8 feed's
+/// `push` rebuild does for the feed).
 ///
 ///   let mut s = test.suite();
 ///   s.eqI32("add small", 4, add(2, 2));
@@ -23,10 +23,10 @@
 /// advance through the same storage.
 ///
 /// THE SURFACE. The checks are the Suite methods (`s.eqI32(...)`,
-/// `s.approx(...)`), and the receiver spelling reaches the two generic
-/// checks the same way: `s.eq("label", want, got)` and
-/// `s.eqShow("label", want, got)` ride the module functions whose first
-/// parameter takes the suite. The other free functions are the shapes no
+/// `s.approx(...)`), every one of them: the two generic checks ride the
+/// receiver too (`s.eq("label", want, got)`, `s.eqShow("label", want,
+/// got)` — `mut self` methods, the record lands in the suite the call
+/// names, no rebinding). The other free functions are the shapes no
 /// receiver carries: `suite` is the constructor, and
 /// `approxF64`/`ulpDiff64` answer the f64 laws for a caller that holds
 /// no suite.
@@ -272,6 +272,60 @@ impl Suite {
       Option.None => self.record("${label}: want ${want}, got ${got}"),
     }
   }
+
+  /// Equality through the Show trait: the two values compare by their
+  /// rendered text, so a failure message shows both sides the way they
+  /// print. The equality is of the renders themselves (two distinct values
+  /// that print identically count as equal here), which is the honest
+  /// generic law over every Show-carrying type; the generic `eq[T]` beside
+  /// it compares the values themselves under the language's `==`. Records
+  /// through `mut self` like every check — the failure line interpolates
+  /// the values themselves, and the interpolated composite text rides the
+  /// receiver's argument slot exactly as the primitive checks' lines ride
+  /// theirs.
+  pub fn eqShow[T: Show](mut self, label: string, want: T, got: T) {
+    self.decide(want.show() == got.show(), "${label}: want ${want}, got ${got}");
+  }
+
+  /// `got` equals `want` under the language's `==` for `T`: the builtin
+  /// structural equality compares by value (the primitives, string, Bytes,
+  /// tuples and arrays), and a type with a user `impl Eq` uses the impl's
+  /// own law — structs, tuples and enums check without needing `Show`. The
+  /// failure line renders both sides through Show. `f64` keeps IEEE `==`
+  /// here (no NaN clause): double comparisons that can meet a NaN stay on
+  /// eqF64 or approx. A type with no `==` at all is refused at the call
+  /// site by the compiler's operator rule, naming the impl to write.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/test";
+  ///
+  /// struct P {
+  ///   x: i32,
+  ///   y: i32,
+  /// }
+  ///
+  /// impl Eq for P {
+  ///   fn eq(self, other: P) -> bool {
+  ///     self.x == other.x && self.y == other.y
+  ///   }
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   let mut s = test.suite();
+  ///   s.eq("pair", (1, "one"), (1, "one"));
+  ///   s.eq("point ok", P { x: 1, y: 2 }, P { x: 1, y: 2 });
+  ///   s.eq("point bad", P { x: 1, y: 2 }, P { x: 3, y: 4 });
+  ///   println(s.report());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints the one failure line `point bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }`.
+  pub fn eq[T](mut self, label: string, want: T, got: T) {
+    self.decide(want == got, "${label}: want ${want}, got ${got}");
+  }
 }
 
 /// An empty suite: nothing checked, nothing failed. Bind it `let mut` — the
@@ -279,69 +333,6 @@ impl Suite {
 pub fn suite() -> Suite {
   let fails: Array[string] = Array.new();
   Suite { fails: fails, checks: 0 }
-}
-
-/// Equality through the Show trait: the two values compare by their
-/// rendered text, so a failure message shows both sides the way they print.
-/// The equality is of the renders themselves (two distinct values that print
-/// identically count as equal here), which is the honest generic law over
-/// every Show-carrying type; the generic `eq[T]` beside it compares the
-/// values themselves under the language's `==`. The check stays a module
-/// function because its failure line interpolates the values themselves, and
-/// the interpolated composite text cannot ride a `mut self` call's argument
-/// yet (the RC balance refuses the inlined printer's temporary there), while
-/// this form records in place through the receiver ride: the suite advances.
-pub fn eqShow[T: Show](s: Suite, label: string, want: T, got: T) -> Suite {
-  let mut live = s;
-  live.decide(want.show() == got.show(), "${label}: want ${want}, got ${got}");
-  live
-}
-
-/// `got` equals `want` under the language's `==` for `T`: the builtin
-/// structural equality compares by value (the primitives, string, Bytes,
-/// tuples and arrays), and a type with a user `impl Eq` uses the impl's
-/// own law — structs, tuples and enums check without needing `Show`. The
-/// failure line renders both sides through Show. `f64` keeps IEEE `==`
-/// here (no NaN clause): double comparisons that can meet a NaN stay on
-/// eqF64 or approx. A type with no `==` at all is refused at the call
-/// site by the compiler's operator rule, naming the impl to write. The
-/// check stays a module function because its failure line interpolates the
-/// values themselves, and the interpolated composite text cannot ride a
-/// `mut self` call's argument yet (the RC balance refuses the inlined
-/// printer's temporary there), while this form records in place through
-/// the receiver ride: the suite advances.
-///
-/// # Example
-///
-/// ```rho
-/// import "std/test";
-///
-/// struct P {
-///   x: i32,
-///   y: i32,
-/// }
-///
-/// impl Eq for P {
-///   fn eq(self, other: P) -> bool {
-///     self.x == other.x && self.y == other.y
-///   }
-/// }
-///
-/// fn main() -> i32 {
-///   let mut s = test.suite();
-///   s.eq("pair", (1, "one"), (1, "one"));
-///   s.eq("point ok", P { x: 1, y: 2 }, P { x: 1, y: 2 });
-///   s.eq("point bad", P { x: 1, y: 2 }, P { x: 3, y: 4 });
-///   println(s.report());
-///   0
-/// }
-/// ```
-///
-/// Prints the one failure line `point bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }`.
-pub fn eq[T](s: Suite, label: string, want: T, got: T) -> Suite {
-  let mut live = s;
-  live.decide(want == got, "${label}: want ${want}, got ${got}");
-  live
 }
 
 // The IEEE equality law of the module header: `==` (which already unites

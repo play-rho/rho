@@ -79,13 +79,13 @@ fn main() -> i32 {
   // wherever they happen to fall.
   let wire = s.intoBytes();
   let mut feed = text.utf8FeedNew();
-  let p1 = text.utf8FeedPush(feed, take(wire, 0, 4));
+  let p1 = feed.push(take(wire, 0, 4));
   feed = p1.feed;
-  let p2 = text.utf8FeedPush(feed, take(wire, 4, wire.len() - 4));
+  let p2 = feed.push(take(wire, 4, wire.len() - 4));
   feed = p2.feed;
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();
-  let done = text.utf8FeedFinish(feed);
+  let done = feed.finish();
   let clean = done.err.isNone();
   println("split feed: ${got1} + ${got2} code points, clean finish");
 
@@ -95,7 +95,7 @@ fn main() -> i32 {
   // nothing bogus ever enters `cps`.
   let mut lone = Bytes.new();
   lone.push(0xC0);
-  let refused = text.utf8FeedPush(text.utf8FeedNew(), lone);
+  let refused = text.utf8FeedNew().push(lone);
   let mut badLine = "none";
   if let Some(e) = refused.err {
     badLine = "${e.msg} at ${e.pos}";

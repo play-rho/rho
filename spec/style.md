@@ -138,7 +138,7 @@ through `rho build --web`.
   reports through it: the failure line reads
   `error: Font(Truncated("…")) at example.rho:29:9` — the variant's name
   and its payloads, one line, the position of the failure after it. A
-  unit may still offer `errMsg(e)` for the caller who wants only the
+  unit may still offer `e.errMsg()` for the caller who wants only the
   reason string; matching stays on the variants.
 
 ## Idioms

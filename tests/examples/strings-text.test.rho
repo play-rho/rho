@@ -196,18 +196,18 @@ fn encodingsLinesEx70() -> string {
   let mut out = "${chars} chars, ${bytes} utf-8 bytes, ${units16} utf-16 units";
   let wire = s.intoBytes();
   let mut feed = text.utf8FeedNew();
-  let p1 = text.utf8FeedPush(feed, takeEx70(wire, 0, 4));
+  let p1 = feed.push(takeEx70(wire, 0, 4));
   feed = p1.feed;
-  let p2 = text.utf8FeedPush(feed, takeEx70(wire, 4, wire.len() - 4));
+  let p2 = feed.push(takeEx70(wire, 4, wire.len() - 4));
   feed = p2.feed;
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();
-  let done = text.utf8FeedFinish(feed);
+  let done = feed.finish();
   let clean = done.err.isNone();
   out += "\nsplit feed: ${got1} + ${got2} code points, clean finish";
   let mut lone = Bytes.new();
   lone.push(0xC0);
-  let refused = text.utf8FeedPush(text.utf8FeedNew(), lone);
+  let refused = text.utf8FeedNew().push(lone);
   let mut badLine = "none";
   if let Some(e) = refused.err {
     badLine = "${e.msg} at ${e.pos}";

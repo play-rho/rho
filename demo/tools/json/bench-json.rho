@@ -126,7 +126,7 @@ fn main() -> i32 {
     match r {
       Result.Ok(v) => {
         // Root array at depth 4 over 500 objects of depth 3.
-        if json.depth(v) != 4 {
+        if v.depth() != 4 {
           return -2;
         }
         checksum += 4;

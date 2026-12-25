@@ -1011,7 +1011,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     ["fmt", "fmt.i32(7, fmt.spec()).len()", 700, 1000],
     ["base64", "base64.encodeStr(\"\").len()", 800, 1000],
     ["hex", "hex.encodeStr(\"\", false).len()", 600, 1000],
-    ["random", "let p = random.nextIntIn(random.xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["random", "let p = random.xoshiro256new(7).nextIntIn(0,  100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
     ["bigint", "bigint.fromI64(5).len()", 400, 1000],
     // std/omap (the unit @rho-libs/collections gave std): measured 0
     // unused at the move — the sibling sort edge retains nothing, where

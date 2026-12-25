@@ -45,7 +45,7 @@ fn main() -> i32 {
   let mut hits = 0;
   i = 0;
   while i < 200 {
-    if regex.find(re, docs[i]).isSome() {
+    if re.find(docs[i]).isSome() {
       hits += 1;
     }
     i += 1;
@@ -57,8 +57,8 @@ fn main() -> i32 {
   let mut chk = 0;
   i = 0;
   while i < 200 {
-    if let Option.Some(m) = regex.find(re, docs[i]) {
-      if regex.group(m, 1).unwrapOr("?") == "id" && regex.group(m, 2).unwrapOr("?") == second[i] {
+    if let Option.Some(m) = re.find(docs[i]) {
+      if m.group(1).unwrapOr("?") == "id" && m.group(2).unwrapOr("?") == second[i] {
         chk += i;
       }
     }
@@ -72,7 +72,7 @@ fn main() -> i32 {
   let mut im = 0;
   i = 0;
   while i < 20 {
-    if regex.isMatch(re, docs[i]) {
+    if re.isMatch(docs[i]) {
       im += 1;
     }
     i += 1;
@@ -86,7 +86,7 @@ fn main() -> i32 {
   let mut matches = 0;
   i = 0;
   while i < 10 {
-    matches += regex.findAll(re, hay).len();
+    matches += re.findAll(hay).len();
     i += 1;
   }
   let a1 = memory.allocations();
@@ -98,7 +98,7 @@ fn main() -> i32 {
   let mut same = 0;
   i = 0;
   while i < 20 {
-    match regex.replaceFirst(re, "no pairs here", "<$0>") {
+    match re.replaceFirst("no pairs here", "<$0>") {
       Result.Ok(s) => {
         if s == "no pairs here" {
           same += 1;

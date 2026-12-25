@@ -54,7 +54,7 @@ function writeBenchFile(dir, name, file) {
       `  let r = bench.bench("${name}", 10, fn() -> unit {`,
       "    let x = 1 + 1;",
       "  });",
-      "  println(bench.summarize(r));",
+      "  println(r.summarize());",
       "  0",
       "}",
       "",

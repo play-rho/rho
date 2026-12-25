@@ -115,23 +115,23 @@ fn main() -> i32 {
       sum += e.pos as i64;
     },
     Result.Ok(v) => {
-      let rootN = json.memberCount(v);
+      let rootN = v.memberCount();
       let mut oi = 0;
       while oi < rootN {
-        let m = json.memberAt(v, oi).unwrapOr(json.member("x", json.Json.Null));
-        let mc = json.memberCount(m.val);
+        let m = v.memberAt(oi).unwrapOr(json.member("x", json.Json.Null));
+        let mc = m.val.memberCount();
         sum += mc as i64;
         let mut prev = Bytes.new();
         let mut mi = 0;
         while mi < mc {
-          let mm = json.memberAt(m.val, mi).unwrapOr(json.member("x", json.Json.Null));
+          let mm = m.val.memberAt(mi).unwrapOr(json.member("x", json.Json.Null));
           if json.bytesCompare(prev, mm.key) >= 0 {
             bad = 1;
           }
           for c in mm.key {
             sum += c as i64;
           }
-          match json.asInt(mm.val) {
+          match mm.val.asInt() {
             Option.Some(n) => { sum += n; }
             Option.None => { bad = 1; }
           }

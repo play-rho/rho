@@ -138,7 +138,7 @@ $ echo $?
   produced, rebuilds one byte image for the byte-wise scanner with each
   line's `intoBytes()`, and takes per-line `chars()` snapshots for
   slicing lexemes back out. Token lines are
-  printed through `json.serialize` — the escape law IS the std
+  printed through the value's own `serialize` — the escape law IS the std
   serializer's, lexeme bytes included — and the tests hold the output
   to that law by reparsing it with real JSON parsers.
 - **`str_char_at(i)` walks the string from byte 0 on every call** (and

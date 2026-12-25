@@ -84,7 +84,7 @@ fn roundtripOk(doc: Bytes) -> bool {
       return false;
     },
   }
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   let r2 = json.parse(canon);
   let mut v2: json.Json = json.Json.Null;
   match r2 {
@@ -95,7 +95,7 @@ fn roundtripOk(doc: Bytes) -> bool {
       return false;
     },
   }
-  json.equal(v, v2) && json.bytesEqual(json.serialize(v2), canon)
+  v.equal(v2) && json.bytesEqual(v2.serialize(), canon)
 }
 
 // parse and hand the value to `check`; false when parsing failed.
@@ -184,7 +184,7 @@ fn check1(v: json.Json) -> bool {
   w(want, ',');
   w5(want, 'f', 'a', 'l', 's', 'e');
   w(want, ']');
-  json.bytesEqual(json.serialize(v), want)
+  json.bytesEqual(v.serialize(), want)
 }
 
 fn fixture2() -> Bytes {
@@ -358,10 +358,10 @@ fn check5(v: json.Json) -> bool {
         ok = false;
       }
       // 1e2 serializes as "100", reparses as Int: equality is numeric.
-      if !json.equal(items[0], json.Json.Int(100)) {
+      if !items[0].equal(json.Json.Int(100)) {
         ok = false;
       }
-      if !json.equal(items[2], json.Json.Int(100)) {
+      if !items[2].equal(json.Json.Int(100)) {
         ok = false;
       }
       if !isFloat(items[3], 0.0015) {
@@ -479,7 +479,7 @@ fn check7(v: json.Json) -> bool {
   }
   // Canonical form re-escapes the two quote-worthy bytes and \/ shrinks
   // to a plain slash (minimal escaping law).
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   let wantCanon = Bytes.new();
   w(wantCanon, '"');
   w(wantCanon, 'a');
@@ -700,7 +700,7 @@ fn fixture11() -> Bytes {
 
 fn check11(v: json.Json) -> bool {
   // Canonical order puts "a" before "b"; verify against the exact text.
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   let want = Bytes.new();
   w(want, '{');
   w(want, '"');
@@ -834,7 +834,7 @@ fn deepMixed(half: i32) -> Bytes {
 fn expectError(doc: Bytes, wantPos: i32) -> bool {
   let r = json.parse(doc);
   match r {
-    Result.Err(e) => json.errPos(e) == wantPos,
+    Result.Err(e) => e.errPos() == wantPos,
     Result.Ok(_) => false,
   }
 }
@@ -867,7 +867,7 @@ fn canonicalLine(mut s: test.Suite, label: string, want: string, doc: Bytes, gro
       },
       Result.Err(_) => {},
     }
-    line = "canonical ${asciiText(json.serialize(v))}";
+    line = "canonical ${asciiText(v.serialize())}";
   }
   s.eqStr(label, want, line);
   println(line);
@@ -1001,7 +1001,7 @@ fn main() -> i32 {
 
 fn check13(v: json.Json) -> bool {
   // {"a":1,"b":2,"a":3} -> first position, last value, sorted: {"a":3,"b":2}
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   let want = Bytes.new();
   w(want, '{');
   w3(want, '"', 'a', '"');
@@ -1016,7 +1016,7 @@ fn check13(v: json.Json) -> bool {
 }
 
 fn check14(v: json.Json) -> bool {
-  let canon = json.serialize(v);
+  let canon = v.serialize();
   let want = Bytes.new();
   w(want, '{');
   w(want, '"');
@@ -1041,12 +1041,12 @@ fn check14(v: json.Json) -> bool {
 }
 
 fn check15(v: json.Json) -> bool {
-  json.depth(v) == 600
+  v.depth() == 600
 }
 
 fn check16(v: json.Json) -> bool {
   // 250 x ("[" + "{\"k\":") then 7: 500 containers plus the leaf.
-  json.depth(v) == 501
+  v.depth() == 501
 }
 
 fn check17(v: json.Json) -> bool {
@@ -1208,7 +1208,7 @@ fn fixedPointOk() -> bool {
       return false;
     },
   }
-  let once = json.serialize(v);
+  let once = v.serialize();
   let r2 = json.parse(once);
   let mut v2: json.Json = json.Json.Null;
   match r2 {
@@ -1219,7 +1219,7 @@ fn fixedPointOk() -> bool {
       return false;
     },
   }
-  json.bytesEqual(json.serialize(v2), once)
+  json.bytesEqual(v2.serialize(), once)
 }
 
 // Every malformed input reports a diagnostic at the exact byte offset.

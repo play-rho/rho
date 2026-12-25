@@ -82,11 +82,9 @@ fn main() -> i32 {
 
   // eqShow: composites render through Show on both sides — equal renders
   // leave no trace but the counter (the failing side pins the message below).
-  // The generic pair stays module functions: their failure lines interpolate
-  // the values themselves, and the interpolated composite text cannot ride a
-  // `mut self` call's argument yet, while this form records in place through
-  // the receiver ride (the rebound value is the same suite object).
-  s = test.eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  // The generic pair is Suite methods like every check: `mut self`, the
+  // record lands in the receiver, no rebinding.
+  s.eqShow("show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
   println("show ok-so-far failed=${s.failed()} checked=${s.checked()}");
 
   // The f64 equality law: zeros unite, NaNs pass together, infinities
@@ -98,7 +96,7 @@ fn main() -> i32 {
 
   // The failure messages, one per check kind, character-for-character.
   let mut f = test.suite();
-  f = test.eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+  f.eqShow("show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
   f.eqI32("i32 bad", 5, 4);
   f.eqI64("i64 bad", -9223372036854775807i64 - 1, 1i64);
   f.isTrue("cond bad", 2 < 1);

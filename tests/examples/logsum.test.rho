@@ -60,7 +60,7 @@ fn eventsOf(lines: Array[string], isJsonl: bool) -> Array[model.Event] {
 }
 
 fn jsonLine(st: analyze.Stats) -> string {
-  match string.fromBytes(json.serialize(summary.toJson(st))) {
+  match string.fromBytes(summary.toJson(st).serialize()) {
     Option.Some(t) => t,
     Option.None => "unreachable",
   }

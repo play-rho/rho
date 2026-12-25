@@ -249,7 +249,7 @@ describe("the host's mode decides debug", () => {
           '  let r = bench.bench("fib", 10, fn() -> unit {',
           "    let x = 1;",
           "  });",
-          "  println(bench.summarize(r));",
+          "  println(r.summarize());",
           "  0",
           "}",
           "",

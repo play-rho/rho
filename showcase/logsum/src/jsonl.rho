@@ -74,7 +74,7 @@ fn eventOf(line: string, no: i32) -> Result[model.Event, LineErr] {
 fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // ts: required; a string rides the model's timestamp law, an integer
   // is epoch seconds, anything else refuses.
-  let tsv = json.get(v, "ts");
+  let tsv = v.get("ts");
   let ts: (i64, i32) = match tsv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => match string.fromBytes(b) {
       Option.Some(s) => match model.tsParse(s) {
@@ -88,7 +88,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   };
 
   // level: required; the ladder, case-insensitive.
-  let lv = json.get(v, "level");
+  let lv = v.get("level");
   let lvlText: Option[string] = match lv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => string.fromBytes(b),
     _ => Option.None,
@@ -102,7 +102,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   };
 
   // msg: required.
-  let mv = json.get(v, "msg");
+  let mv = v.get("msg");
   let msg: Option[string] = match mv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => string.fromBytes(b),
     _ => Option.None,
@@ -113,7 +113,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   };
 
   // service: optional; "-" when the input named none.
-  let sv = json.get(v, "service");
+  let sv = v.get("service");
   let svc = match sv.unwrapOr(json.Json.Null) {
     json.Json.Str(b) => match string.fromBytes(b) {
       Option.Some(s) => s,
@@ -126,7 +126,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // dur_ms: optional; an integer, strictly (a float refuses — a
   // duration that arrives as 12.5 is a producer bug, not a rounding
   // opportunity).
-  let dv = json.get(v, "dur_ms");
+  let dv = v.get("dur_ms");
   let mut dur: Option[i64] = Option.None;
   match dv.unwrapOr(json.Json.Null) {
     json.Json.Null => {},

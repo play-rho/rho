@@ -65,7 +65,7 @@ import "std/json";
 fn main() -> i32 {
   let up = text.toUpper("rho");
   let doc = json.Json.Int(7);
-  println("\${up} \${json.depth(doc)}");
+  println("\${up} \${doc.depth()}");
   0
 }`;
 

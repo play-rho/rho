@@ -81,8 +81,9 @@
 /// trim family's six-character rule above (\v and \f are ordinary bytes
 /// to those grammars).
 ///
-/// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
-/// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
+/// Incremental decoding — `utf8FeedNew` builds the feed that the `push`
+/// and `finish` methods drive, a byte-at-a-time RFC 3629 state machine
+/// for input that arrives in pieces (a
 /// socket, a file chunk, a serial line), shaped like random.rho's state
 /// threading — the feed is an ordinary value, every push takes it in and
 /// returns the advanced feed alongside its result. The push law: bytes are
@@ -95,7 +96,7 @@
 /// abandoned), so a caller that wants to resynchronize keeps feeding from the
 /// next byte; bytes of the SAME push after the violation are not fed.
 /// Reaching the end of the stream with bytes still pending is the one error
-/// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
+/// `finish` reports ("truncated sequence" at the pending sequence's
 /// first byte); finish on a clean feed succeeds and never changes state.
 /// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
 /// sequence and decodes to U+FEFF wherever it appears — first or middle —

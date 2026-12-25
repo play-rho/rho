@@ -6,8 +6,8 @@ fn main() -> Result[i32, string] {
   let parsed: Result[json.Json, string] = json.parse(body).mapErr(fn(e) => "${e.msg} at ${e.pos}");
   let doc = parsed?;
   let mut a: i64 = 0;
-  if let Option.Some(v) = json.get(doc, "a") {
-    if let Option.Some(n) = json.asInt(v) {
+  if let Option.Some(v) = doc.get("a") {
+    if let Option.Some(n) = v.asInt() {
       a = n;
     }
   }

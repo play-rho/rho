@@ -302,7 +302,7 @@ fn exJsonCanonical() -> string {
   let doc = "{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes();
   match json.parse(doc) {
     Result.Ok(v) => {
-      out += showBytes(json.serialize(v)) + "\n";
+      out += showBytes(v.serialize()) + "\n";
     },
     Result.Err(e) => {
       out += "err: ${e.msg}\n";
@@ -313,7 +313,7 @@ fn exJsonCanonical() -> string {
 
 fn exJsonEqual() -> string {
   let mut out = "";
-  let same = json.equal(json.Json.Int(3), json.Json.Float(3.0));
+  let same = json.Json.Int(3).equal(json.Json.Float(3.0));
   out += "${same}\n";
   out
 }
@@ -323,12 +323,12 @@ fn exJsonGet() -> string {
   let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
   match json.parse(doc) {
     Result.Ok(v) => {
-      if let Option.Some(zone) = json.get(v, "zone") {
-        if let Option.Some(s) = json.asText(zone) {
+      if let Option.Some(zone) = v.get("zone") {
+        if let Option.Some(s) = zone.asText() {
           out += "${s}\n";
         }
       }
-      match json.get(v, "absent") {
+      match v.get("absent") {
         Option.Some(_) => {
           out += "some\n";
         },
@@ -351,9 +351,9 @@ fn exJsonGetOr() -> string {
   let parsed = json.parse("{\"n\":3}".intoBytes());
   match parsed {
     Result.Ok(doc) => {
-      out += "${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}\n";
-      out += "${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}\n";
-      out += "${json.asText(json.getOr(doc, "absent", json.Json.Str("dflt".intoBytes()))).unwrapOr("?")}\n";
+      out += "${doc.getOr( "n",  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
+      out += "${doc.getOr( "absent",  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
+      out += "${doc.getOr( "absent",  json.Json.Str("dflt".intoBytes())).asText().unwrapOr("?")}\n";
     },
     Result.Err(e) => {
       out += "err: ${e.msg}\n";
@@ -367,9 +367,9 @@ fn exJsonAtOr() -> string {
   let parsed = json.parse("[21.5,22]".intoBytes());
   match parsed {
     Result.Ok(arr) => {
-      out += "${json.asInt(json.atOr(arr, 1, json.Json.Null)).unwrapOr(0 - 1)}\n";
-      out += "${json.asInt(json.atOr(arr, 9, json.Json.Null)).unwrapOr(0 - 1)}\n";
-      out += "${json.asInt(json.atOr(arr, 0, json.Json.Null)).isNone()}\n";
+      out += "${arr.atOr( 1,  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
+      out += "${arr.atOr( 9,  json.Json.Null).asInt().unwrapOr(0 - 1)}\n";
+      out += "${arr.atOr( 0,  json.Json.Null).asInt().isNone()}\n";
     },
     Result.Err(e) => {
       out += "err: ${e.msg}\n";
@@ -385,11 +385,11 @@ fn exJsonAsInt() -> string {
     Result.Ok(v) => {
       let mut exact = false;
       let mut nearest = false;
-      if let Option.Some(first) = json.at(v, 0) {
-        exact = json.asInt(first).isSome();
+      if let Option.Some(first) = v.at(0) {
+        exact = first.asInt().isSome();
       }
-      if let Option.Some(second) = json.at(v, 1) {
-        nearest = json.asInt(second).isSome();
+      if let Option.Some(second) = v.at(1) {
+        nearest = second.asInt().isSome();
       }
       out += "exact: ${exact}, nearest: ${nearest}\n";
     },
@@ -405,11 +405,11 @@ fn exJsonAndThen() -> string {
   let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
   match json.parse(doc) {
     Result.Ok(v) => {
-      if let Option.Some(zone) = json.get(v, "zone") {
-        out += json.asText(zone).unwrapOr("?") + "\n";
+      if let Option.Some(zone) = v.get("zone") {
+        out += zone.asText().unwrapOr("?") + "\n";
       }
-      let n = json.get(v, "n").andThen(json.asText);
-      let absent = json.get(v, "nope").andThen(json.asText);
+      let n = v.get("n").andThen(fn(v) => v.asText());
+      let absent = v.get("nope").andThen(fn(v) => v.asText());
       out += "${n.isNone()} ${absent.isNone()}\n";
     },
     Result.Err(e) => {
@@ -424,7 +424,7 @@ fn exJsonSerializeText() -> string {
   let doc = "{\"n\":2.0,\"tag\":\"attic\"}".intoBytes();
   match json.parse(doc) {
     Result.Ok(v) => {
-      out += json.serializeText(v) + "\n";
+      out += v.serializeText() + "\n";
     },
     Result.Err(e) => {
       out += "err: ${e.msg}\n";
@@ -442,9 +442,9 @@ fn exJsonObj() -> string {
       json.member("mid", json.Json.Int(3)),
     ],
   );
-  out += json.serializeText(v) + "\n";
-  if let Option.Some(x) = json.get(v, "alpha") {
-    out += "${json.asInt(x).unwrapOr(0 - 1)}\n";
+  out += v.serializeText() + "\n";
+  if let Option.Some(x) = v.get("alpha") {
+    out += "${x.asInt().unwrapOr(0 - 1)}\n";
   }
   out
 }
@@ -833,9 +833,9 @@ fn exTomlManifest() -> string {
   let doc: toml.TomlValue = toml.parse("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n".intoBytes()).unwrapOr(
     toml.TomlValue.Null,
   );
-  let name = toml.getPath(doc, "package.name").andThen(toml.asText).unwrapOr("?");
+  let name = doc.getPath("package.name").andThen(fn(v) => v.asText()).unwrapOr("?");
   out += name + "\n";
-  out += toml.formatDoc(doc) + "\n";
+  out += doc.formatDoc() + "\n";
   out
 }
 
@@ -844,8 +844,8 @@ fn exTomlGetPath() -> string {
   let doc: toml.TomlValue = toml.parse("[dependencies]\n\"@rho-libs/ini\" = { npm = \"^0.1.0\" }\n".intoBytes()).unwrapOr(
     toml.TomlValue.Null,
   );
-  let spec = toml.getPath(doc, "dependencies.\"@rho-libs/ini\"");
-  let miss = toml.getPath(doc, "dependencies.ini");
+  let spec = doc.getPath("dependencies.\"@rho-libs/ini\"");
+  let miss = doc.getPath("dependencies.ini");
   out += "${spec.isSome()}\n";
   out += "${miss.isNone()}\n";
   out
@@ -859,8 +859,8 @@ fn exTomlParseAs() -> string {
   let mut out = "";
   let text = "[deps]\nleft = { npm = \"^1.0\" }\n".intoBytes();
   let doc: toml.TomlValue = toml.parse(text).unwrapOr(toml.TomlValue.Null);
-  if let Option.Some(t) = toml.getPath(doc, "deps.left") {
-    match toml.decode[TomlDep](t) {
+  if let Option.Some(t) = doc.getPath("deps.left") {
+    match t.decode[TomlDep]() {
       Result.Ok(d) => {
         out += d.npm + "\n";
       },

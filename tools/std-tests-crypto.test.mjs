@@ -941,7 +941,7 @@ gatedDescribe("std/random", () => {
     let n = 0;
     for (const [lo, hi] of ranges) {
       for (let d = 0; d < 3; d++) {
-        src += `  let p${n} = random.nextIntIn(cur, ${lo}, ${hi});\n  println(p${n}.1);\n  cur = p${n}.0;\n`;
+        src += `  let p${n} = cur.nextIntIn(${lo},  ${hi});\n  println(p${n}.1);\n  cur = p${n}.0;\n`;
         const p = nextIntInRef(cur, lo, hi);
         cur = p[0];
         expected.push(p[1].toString());
