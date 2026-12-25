@@ -4076,14 +4076,11 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 2, "Unreleased plus the published releases");
+      assert.equal(releases.length, 1, "one version to name: the whole changelog is 0.1.0's content");
       assert.deepEqual(
         releases,
-        [
-          ["unreleased", "Unreleased", ""],
-          ["v0.1.0-2026-12-11", "0.1.0", "2026-12-11"],
-        ],
-        "the releases render with their versions and dates",
+        [["v0.1.0-Unreleased", "0.1.0", "Unreleased"]],
+        "the release renders with its version and its Unreleased date",
       );
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.changelog-toc a')].map((a) => [a.getAttribute('href'), a.textContent])",
@@ -4092,34 +4089,28 @@ describe("website in a real browser", () => {
         toc.map(([href]) => href),
         releases.map(([id]) => `#${id}`),
       );
-      assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
+      assert.equal(toc[0][1], "0.1.0 · Unreleased", "the TOC chip names the version and date");
       // Kind headers and entries rendered from the markdown source.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       // The kind sequence the page renders must be the markdown source's
-      // own: every `### ` heading under each release, in order. The
-      // changelog's Added-entries-first convention (the CHANGELOG's
-      // Added-head merges keep it, per spec/versions.md's deprecation law)
-      // heads each Unreleased block — this derivation asserts the render
-      // against the source without a hand-copied list every merge edits,
-      // and the convention itself stays a named assertion: Unreleased's
-      // first kind is Added.
+      // own: every `### ` heading under the release, in order. The
+      // changelog is one curated release — Highlights first, then the
+      // thematic sections — and the derivation asserts the render against
+      // the source without a hand-copied list. The leading shape stays a
+      // named assertion: the release opens with its Highlights.
       const changelogText = readFileSync(join(SITE, "..", "..", "CHANGELOG.md"), "utf8");
       const releaseKinds = (start, end) => {
         const slice = changelogText.slice(start, end);
         return [...slice.matchAll(/^### (.+)$/gm)].map((m) => m[1]);
       };
-      const unreleasedAt = changelogText.indexOf("## [Unreleased]");
       const releaseAt = changelogText.indexOf("## [0.1.0]");
-      const expectedKinds = [
-        ...releaseKinds(unreleasedAt, releaseAt),
-        ...releaseKinds(releaseAt, changelogText.length),
-      ];
+      const expectedKinds = releaseKinds(releaseAt, changelogText.length);
       assert.equal(
-        releaseKinds(unreleasedAt, releaseAt)[0],
-        "Added",
-        "the Unreleased section's Added-entries-first convention broke at the source",
+        expectedKinds[0],
+        "Highlights",
+        "the 0.1.0 entry opens with its Highlights at the source",
       );
       assert.deepEqual(kinds, expectedKinds);
       const entries = await page.evaluate("document.querySelectorAll('.release li').length");
@@ -4140,8 +4131,8 @@ describe("website in a real browser", () => {
         "the changelog lede does not read Chinese",
       );
       assert.equal(
-        await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
-        "Added",
+        await page.evaluate("document.querySelector('[id=\"v0.1.0-Unreleased\"] .release-kind').textContent"),
+        "Highlights",
         "the release body does not stay English under the Chinese chrome",
       );
       assert.match(
@@ -4152,25 +4143,22 @@ describe("website in a real browser", () => {
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
-      // The entries the lead pins displaced keep their coverage as region checks.
-      assert.match(enRegion, /every std unit speaks the doc system/, "the doc-system entry is present");
-      assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
-      assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is present");
-      assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
-      assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is present");
-      assert.match(enRegion, /the leak report and the struct-reference-cycle lint/, "the cycle-lint entry is present");
-      // Same rendered-text spelling as the zh pin above: the ticks render
-      // into <code> and do not reach textContent.
-      assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is present");
-      assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is present");
-      assert.match(enRegion, /column dance is gone/, "the fmt-spec idiom entry is present");
-      assert.match(enRegion, /decided by\s+measurement and pinned/, "the i64-boundary entry is present");
-      assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are present");
-      assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is present");
-      assert.match(enRegion, /std\/case/, "the std/case entry is present");
-      assert.match(enRegion, /The playground's media view/, "the media-view entry is present");
-      assert.match(enRegion, /vector capability/, "the SIMD entry is present");
-      assert.match(enRegion, /bits\.rho/, "the nine-coverage entry is present");
+      // Region checks over the curated entry's own content: the sections a
+      // reader picks the release by must all be present. Code spans render
+      // into <code> whose text does reach textContent — only the tick
+      // characters do not.
+      assert.match(enRegion, /The language core/, "the language-core highlight is present");
+      assert.match(enRegion, /leaks fail the run by default/, "the honest-failure highlight is present");
+      assert.match(enRegion, /Component Model/, "the every-host highlight is present");
+      assert.match(enRegion, /rho externs from/, "the library-toolchain highlight is present");
+      assert.match(enRegion, /byte-identical archive/, "the package-model highlight is present");
+      assert.match(enRegion, /linear-time engine/, "the regex entry is present");
+      assert.match(enRegion, /recorded-transcript host/, "the web-bindings entry is present");
+      assert.match(enRegion, /skip\(label, reason\)/, "the std/test skip entry is present");
+      assert.match(enRegion, /Debug Adapter Protocol/, "the debugger entry is present");
+      assert.match(enRegion, /within 1\.28x of hand-written Rust/, "the fir-kernel entry is present");
+      assert.match(enRegion, /hello world is ~2\.2 KB/, "the small-modules entry is present");
+      assert.match(enRegion, /353 lines, down from 1,379/, "the README entry is present");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
