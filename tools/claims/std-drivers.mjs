@@ -248,6 +248,15 @@ const REGEX_OUT = [
   "splitEE=2=[,]",
   "repFirstNone=abc",
   "repRun=true repLit=axby",
+  // The empty-match replace rows the unit battery prints (the one-character
+  // advance bounds every spelling: splice-per-position, the greedy star's
+  // middle match, the empty text's one splice, and the termination law at
+  // a 1000-character haystack).
+  "repEmptyAll=-a-b-",
+  "repEmptyKeep=-a--",
+  "repEmptyFirst=-ab",
+  "repEmptyText=-",
+  "repEmptyLoop=true",
   // The scratch-reuse pin: the same rows the battery appends, asserted
   // here because the probes re-run the whole driver.
   "reuse snapshot=1",

@@ -122,6 +122,14 @@ const TOML_OUT = [
   "m16=some",
   "m17=1979-05-27T07:32:00Z",
   "m18=none",
+  // The unit's scalar-reader drivers (asBool/asFloat shape-strict over the
+  // wrong variants, asArray's element list, findEntry's hit/miss/non-table
+  // scan) — the same rows the unit battery prints.
+  "m19=some none none",
+  "m20=false 2.5 none",
+  "m21=2 1 none none",
+  "m22=none none",
+  "m23=some none none",
   "q1=true",
   "q2=true",
   "q3=false",
