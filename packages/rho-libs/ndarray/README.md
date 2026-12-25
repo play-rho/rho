@@ -4,8 +4,9 @@ The dense row-major ndarray for rho: shape-checked numeric arrays over flat
 `Array[f64]` / `Array[f32]` / `Array[i32]` / `Array[i64]` storage —
 construction with a checked shape, bounds-checked `get`/`set`, contiguous
 `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display.
-Layered on `@rho-libs/kernels`: the copies ride its widened `copyInto`. Pure
-rho; no host, no unsafe surface, no vector types in any signature.
+Layered on `@rho-libs/kernels`: the f64/f32/i32 copies ride its widened
+`copyInto` (the i64 copy is an ordinary loop — kernels ships no i64 width).
+Pure rho; no host, no unsafe surface, no vector types in any signature.
 
 ## The design law
 

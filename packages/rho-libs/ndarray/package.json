@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/ndarray",
   "version": "0.1.0",
-  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display over f64, f32, i32 and i64 — layered on the kernels package's widened copies.",
+  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display over f64, f32, i32 and i64 — layered on the kernels package, its f64/f32/i32 copies riding the widened copyInto.",
   "license": "MIT",
   "files": [
     "rho.toml",
