@@ -5,7 +5,7 @@ import "std/math";
 
 // ------------------------------------------------------------- losses --
 
-// The loss surface (the census): every loss asks its prediction (or logits) matrix first.
+/// The loss surface (the census): every loss asks its prediction (or logits) matrix first.
 impl Matrix {
   /// The mean squared error loss AND its gradient in one call: the loss is
   /// exactly `mse(self, target)` over all rows*cols elements, the gradient

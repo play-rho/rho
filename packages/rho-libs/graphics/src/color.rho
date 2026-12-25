@@ -188,10 +188,10 @@ pub struct Color {
   b: i32,
 }
 
-// The color's own questions (the surface census in the module header):
-// the hex spelling, the HSL reading, the fixed-point blend, the WCAG
-// contrast, the terminal palettes, the alpha face and the color-space
-// bridges.
+/// The color's own questions:
+/// the hex spelling, the HSL reading, the fixed-point blend, the WCAG
+/// contrast, the terminal palettes, the alpha face and the color-space
+/// bridges.
 impl Color {
   /// The canonical spelling: `#RRGGBB`, lower case, six digits — the form
   /// `fromHex` parses back to the same color.
@@ -558,7 +558,7 @@ pub fn fromHexRgba(s: string) -> Result[Rgba, ColorErr] {
 /// 0..359, `s` and `l` on the unit's 0..255 byte scale (module header's
 /// THE HSL has both directions' integer laws). The reading is
 /// `Color.toHsl`, the color an HSL reading spells is the free `fromHsl`
-/// below (the census: the reading asks the color, the builder needs no
+/// below ( the reading asks the color, the builder needs no
 /// color to ask).
 pub struct Hsl {
   h: i32,
@@ -979,8 +979,8 @@ pub struct Rgba {
   a: i32,
 }
 
-// The pixel's own questions (the census): the alpha-preserving spelling,
-// the flatten, the source-over compose.
+/// The pixel's own questions: the alpha-preserving spelling,
+/// the flatten, the source-over compose.
 impl Rgba {
   /// The alpha-preserving twin: `#RRGGBBAA`, lower case — the form
   /// `fromHexRgba` parses back to the same pixel.
@@ -1033,8 +1033,8 @@ pub value struct LinearRgb {
   b: f64,
 }
 
-// The linear triple's own questions (the census): the perceptual reading
-// and the byte color the reading spells back.
+/// The linear triple's own questions: the perceptual reading
+/// and the byte color the reading spells back.
 impl LinearRgb {
   /// The OKLab reading of a linear-light triple: the M1 lms matrix (the
   /// published constants), the cube-root nonlinearity on each of the three
@@ -1085,8 +1085,8 @@ pub value struct OkLab {
   b: f64,
 }
 
-// The lab reading's own questions (the census): the linear triple it
-// spells and the byte color that rounds to.
+/// The lab reading's own questions: the linear triple it
+/// spells and the byte color that rounds to.
 impl OkLab {
   /// The linear-light triple an OKLab reading spells: the inverse
   /// matrices and the cube, the exact mirror of `LinearRgb.toOkLab`'s

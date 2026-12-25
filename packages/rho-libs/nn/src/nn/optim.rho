@@ -27,7 +27,7 @@ fn betaPow(beta: f32, t: i32) -> f64 {
   r
 }
 
-// The optimizer surface (the census): every step asks its parameter matrix first.
+/// The optimizer surface (the census): every step asks its parameter matrix first.
 impl Matrix {
   /// One plain gradient-descent step: self - lr * grad, the f32 scale
   /// applied before the subtraction, into a fresh matrix. Shapes must agree

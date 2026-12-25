@@ -372,8 +372,8 @@ pub struct Layout {
   strideV: i32,
 }
 
-// The layout's own question (the census): the buffer size its strides
-// spell.
+/// The layout's own question: the buffer size its strides
+/// spell.
 impl Layout {
   /// The bytes a buffer must carry to back the layout's construction: every row
   /// but the last stride apart, the last row may pack, every plane

@@ -19,7 +19,7 @@ fn sameShape(a: Matrix, b: Matrix) -> bool {
   a.rows == b.rows && a.cols == b.cols
 }
 
-// The elementwise surface (the census): the binary asks and answers through the left operand, the unary and the scale through the matrix itself. argmax/sum/mean/mse stay free — their receivers are plain f32 arrays.
+/// The elementwise surface (the census): the binary asks and answers through the left operand, the unary and the scale through the matrix itself. argmax/sum/mean/mse stay free — their receivers are plain f32 arrays.
 impl Matrix {
   /// Elementwise self + b into self fresh matrix. Shapes must agree exactly.
   ///

@@ -17,7 +17,7 @@ pub struct Mask {
   cov: Bytes,
 }
 
-// The mask's own questions (the census): the read, the write and the union compose. maskClear stays free — it builds a mask; maskFromAlpha stays free beside it — its receiver is the sibling unit's Rgba.
+/// The mask's own questions: the read, the write and the union compose. maskClear stays free — it builds a mask; maskFromAlpha stays free beside it — its receiver is the sibling unit's Rgba.
 impl Mask {
   /// The coverage byte at (x, y) as 0..255. A coordinate outside the mask
   /// answers 0 — the empty coverage — never a trap (coverage outside the

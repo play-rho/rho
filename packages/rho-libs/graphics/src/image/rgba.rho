@@ -17,7 +17,7 @@ pub struct Rgba {
   pixels: Bytes,
 }
 
-// The surface's own questions (the census): the pixel comparison, the canvas bridge, the two composites, the erase, the mask paint and the two premultiplied forms. rgbaNew stays free — it builds a surface; rgbaFromImage stays free beside it — its receiver is the Image the sibling unit owns (the audio.fromWav law: a conversion FROM a foreign type builds here).
+/// The surface's own questions: the pixel comparison, the canvas bridge, the two composites, the erase, the mask paint and the two premultiplied forms. rgbaNew stays free — it builds a surface; rgbaFromImage stays free beside it — its receiver is the Image the sibling unit owns (the audio.fromWav law: a conversion FROM a foreign type builds here).
 impl Rgba {
   /// Byte-for-byte equality of two RGBA surfaces: same dimensions and same
   /// pixel bytes (the law every round-trip test wants, `pixelsEqual`'s
@@ -361,7 +361,7 @@ fn pdFactors(op: BlendOp, sa: i32, da: i32) -> (i32, i32) {
   }
 }
 
-// The operator's own compose (the census): the op asks which of its compositions these two surfaces run.
+/// The operator's own compose: the op asks which of its compositions these two surfaces run.
 impl BlendOp {
   /// THE PORTER-DUFF FAMILY, pixel by pixel over the premultiplied form:
   /// both surfaces premultiply first, every pixel composes through its

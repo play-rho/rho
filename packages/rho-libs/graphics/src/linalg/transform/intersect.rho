@@ -11,7 +11,7 @@ pub value struct Aabb[T] {
   max: Vec3[T],
 }
 
-// The box's own tests (the census in the module header): the covering box, the containment and the ray hit.
+/// The box's own tests: the covering box, the containment and the ray hit.
 impl Aabb[T] {
   /// The covering box of two boxes — componentwise min of the mins, max of
   /// the maxes, exact for the caller's values.
@@ -89,7 +89,7 @@ pub value struct Ray[T] {
   dir: Vec3[T],
 }
 
-// The ray's own hits (the census): the box and the sphere.
+/// The ray's own hits: the box and the sphere.
 impl Ray[T] {
   /// The ray-box hit — the slab test: per axis, the interval of t the ray
   /// spends between the box's planes, tightened across the three axes; a
@@ -261,7 +261,7 @@ pub value struct Sphere[T] {
   radius: T,
 }
 
-// The sphere's own containment (the census).
+/// The sphere's own containment.
 impl Sphere[T] {
   /// Whether the sphere contains the point — the surface inclusive
   /// (`distance <= radius`, squared: no sqrt on the test).

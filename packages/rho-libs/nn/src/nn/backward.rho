@@ -11,7 +11,7 @@ import "std/simd";
 
 // ----------------------------------------------------------- backward --
 
-// The backward surface (the census): every gradient walk asks its input matrix first.
+/// The backward surface (the census): every gradient walk asks its input matrix first.
 impl Matrix {
   /// The dense layer's backward pass: from the upstream gradient dL/dY
   /// (shape n x out, what dense's output feeds) answer the parameter

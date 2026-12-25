@@ -138,7 +138,7 @@ pub struct Y4m {
   offsets: Array[i32],
 }
 
-// The stream's own reads (the census).
+/// The stream's own reads.
 impl Y4m {
   /// The number of frames the stream carries (0 for a header-only stream).
   pub fn frameCount(self) -> i32 {
@@ -229,7 +229,7 @@ pub struct Y4mSpec {
   progressive: bool,
 }
 
-// The writer rides the spec that names the stream's facts (the census).
+/// The writer rides the spec that names the stream's facts.
 impl Y4mSpec {
   /// Write one canonical y4m stream (THE WRITER law in the module header):
   /// the header line from `self`'s facts, then one bare "FRAME" line and

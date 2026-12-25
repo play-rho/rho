@@ -270,7 +270,7 @@ struct TexFont {
   cd: Array[i64],
 }
 
-// One codepoint's box is the font's own question (the census).
+/// One codepoint's box is the font's own question.
 impl TexFont {
   /// One codepoint's box at the run's font: (width, height, depth) in
   /// scaled points — the same numbers the node run carries. Unmapped
@@ -449,7 +449,7 @@ struct Typeset {
   emergency: i64,
 }
 
-// x
+/// x
 impl Typeset {
   /// The paragraph's horizontal list as the flat node run (THE MODEL):
   /// the parindent box, the kerned words with their hyphenation
@@ -1075,7 +1075,7 @@ struct Breaks {
   total: i64,
 }
 
-// The break answer's own question (the census).
+/// The break answer's own question.
 impl Breaks {
   /// The number of overfull lines a break chose (an honest document has 0).
   pub fn overfullCount(self) -> i32 {

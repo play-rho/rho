@@ -78,7 +78,7 @@ pub struct WavData {
   samples: Array[i32],
 }
 
-// The data's own question (the census). read and write stay free — they parse and build.
+/// The data's own question. read and write stay free — they parse and build.
 impl WavData {
   /// Frames are sample groups: frames(d) = samples.len() / channels.
   pub fn frameCount(self) -> i32 {
