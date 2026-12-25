@@ -52,7 +52,7 @@ Payload follows the header. Per-type laws:
 | Struct | `align8(12 + fields)` — fields natural-aligned (i64/f64 8, else 4) from +12 | | `types.ts:701-731` |
 | Enum | `align8(12 + payload)` with the variant tag packed at +8's high half (wide payloads keep +16) | | `types.ts:760-806` |
 | Closure | `align8(16 + captures)` — funcref table slot@+12, captures from +16 | | `types.ts:814-838`, `emit.ts:256` |
-| value struct | **no heap object at all** — fields ride consecutive wasm locals; refused as collection elements, enum payloads, closure captures, returns | | `types.ts:322-330`, `examples/65-value-structs.rho` |
+| value struct | **no heap object at all** — fields ride consecutive wasm locals; refused as collection elements, enum payloads, closure captures, returns | | `types.ts:322-330`, `examples/value-structs.rho` |
 
 Allocator: 32 size-class free lists (fine band 8-byte steps 16..56, 16-byte
 steps 64..128, then 160/192/224; powers of two 256 B..32 MiB above; >= 32 MiB
@@ -133,10 +133,10 @@ confirms zero churn retention (+0 pages, leak-free).
 
 | Example | Module B | Peak pages | Peak MiB | Live | Ret | Wall ms |
 |---|---:|---:|---:|---:|---:|---:|
-| 25-word-frequency | 10741 | 1 | 0.06 | 0 | 1 | 0.4 |
-| 40-image-pipeline | 84607 | 7 | 0.44 | 0 | 384 | 7.3 |
-| 48-compress | 62285 | 7 | 0.44 | 0 | 460 | 7.4 |
-| 68-bigint | 17527 | 1 | 0.06 | 0 | 1 | 0.6 |
+| word-frequency | 10741 | 1 | 0.06 | 0 | 1 | 0.4 |
+| image-pipeline | 84607 | 7 | 0.44 | 0 | 384 | 7.3 |
+| compress | 62285 | 7 | 0.44 | 0 | 460 | 7.4 |
+| bigint | 17527 | 1 | 0.06 | 0 | 1 | 0.6 |
 
 The headline for real programs: **they are small**. All four end
 leak-free, all start at 1 page, and the largest heap peak is 7 pages (0.44
@@ -184,7 +184,7 @@ beneficiaries — refused by the speculative-lever law.
 A fresh full run of the harness reproduces both saved re-measurement records
 (`results/round2-run-1.json`, `round2-run-2.json`) on the memory columns —
 `initialPages`, `peakPages`, `live` — of all 25 programs. Only module bytes
-move: all probes ±3 B of ABI drift, and 25-word-frequency 10,404 -> 10,693 B
+move: all probes ±3 B of ABI drift, and word-frequency 10,404 -> 10,693 B
 because the program adopted `std/iter`'s lazy view (a real program change,
 not drift). The records' `ret` and `expect` columns speak for the harness of
 their day: a probe's verdict now lives in its own code — main() answers 0
@@ -222,10 +222,10 @@ its slack is the documented wall/pages trade.)
 | 15-result1-100k | 74 | 74 | 24 | 16 | tag packing: -33% per object, **+0 pages** (staircase) |
 | 16-str-append-64k | 13 | 7 | — | — | cap rounding: **-46% pages** |
 | 00-12, 17 | — | — | — | — | byte-identical pages; modules moved <= +-61 B (ABI/builtin drift) |
-| 25-word-frequency | 1 | 1 | — | — | module 10741 -> 10404 B (-3.1%) |
-| 40-image-pipeline | 7 | 7 | — | — | module 84607 -> 82623 B (-2.3%) |
-| 48-compress | 7 | 7 | — | — | module 62285 -> 60366 B (-3.1%) |
-| 68-bigint | 1 | 1 | — | — | module 17527 -> 17021 B (-2.9%) |
+| word-frequency | 1 | 1 | — | — | module 10741 -> 10404 B (-3.1%) |
+| image-pipeline | 7 | 7 | — | — | module 84607 -> 82623 B (-2.3%) |
+| compress | 7 | 7 | — | — | module 62285 -> 60366 B (-3.1%) |
+| bigint | 1 | 1 | — | — | module 17527 -> 17021 B (-2.9%) |
 
 Read as a whole: the audit's first-pass recommendations paid exactly what the
 audit predicted where the population is big enough to cross a page step
@@ -323,7 +323,7 @@ can erase or reverse the page win — see the risk below.
 - *Soundness*: stride-aware push/pop/grow/copy/bulkfill; the drop walk
   recycles the buffer at `cap * stride`; NO RC changes (scalar-member
   value structs are heap-free by law — the eligibility refusal list in
-  `examples/65-value-structs.rho` stays).
+  `examples/value-structs.rho` stays).
 - *Gate*: the workload champion exists and is measured (19: 99p /
   predicted ~65p are the numbers the landing re-measures). Do not
   land if the re-measured 19 shows less than -25% pages.
@@ -412,7 +412,7 @@ earlier refusals were correct. (Also refused by arithmetic, same verdict:
 the 8-alignment and the 16-byte minimum class eat most of a header shrink —
 struct1 and struct3 do not move classes at all, struct8 48 -> 40 — while
 weak counts need their word, the tag word is the disposal walk's
-discriminator, and a packed header couples all three; `examples/05-weak.rho`
+discriminator, and a packed header couples all three; `examples/weak.rho`
 exercises the weak counts.) The levers worth taking remain the ones ranked
 above: unboxed struct-array elements (champion 19 at 99p) and the
 nullable-pointer `Option` design note (basis 20).

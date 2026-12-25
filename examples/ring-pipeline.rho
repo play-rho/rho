@@ -1,0 +1,147 @@
+// title: Ring pipeline — a bounded queue between the threads
+
+// The threads tier's producer/consumer shape as a real job: a pipeline
+// with backpressure, built on std/parallel's bounded SPSC ring. Main
+// stages 64 raw readings into the shared region, worker 0 mixes each one
+// and pushes the result into an 8-slot ring, and main drains the ring and
+// reduces the results — the two threads run overlapped, the producer
+// parked while the ring holds its 8 items and the consumer parked while
+// it is empty (the futex handoff both directions, the generation-counter
+// parking law carrying each park). The file is the tier's dual-arm shape:
+// under a default build the threads arm drops and main runs the same
+// stages serially; declare the tier (`[build].features = ["threads"]` in
+// a rho.toml beside the file) and `rho run --workers N` answers the same
+// bytes — tools/examples.test.mjs holds the serial, the one-worker and
+// the four-worker runs byte for byte.
+//
+// The ring's law is one producer, one consumer, and the pipeline names
+// them: worker 0 pushes, main pops. Whatever pool the run brought, the
+// pipeline is the same two parties — a worker id past 0 finds the gate
+// closed and exits, so the run's bytes never depend on the pool's width.
+// The parties split across the API's own seam: the worker calls the free
+// functions (the worker law — no constructing), main carries the
+// `SpscRing` handle (`ringAt`, whose methods fold to the same free
+// functions). Main writes the ring's layout with `ringInit` before the
+// gate opens; a party that starts before the program's main runs would
+// park on the still-fresh capacity cell until that store-and-notify
+// lands — the pool spawns first, and the layout law is ready for it.
+//
+// The drain pins the ring's FIFO law in code: the i-th pop must answer
+// the i-th stage's value, computed again serially on the spot — a lost,
+// doubled or reordered item breaks the count and the run refuses itself.
+// The reduction is the exact i64 total of the drained results, and the
+// drained ring reads back empty (`len()` is 0) — the line the run prints
+// is the workload's own, neither the scheduler's nor the pool's.
+import "std/atomic";
+import "std/parallel";
+
+const ITEMS: i32 = 64;
+
+const CAP: i32 = 8;
+
+// The pipeline's region layout, from parallel.dataBase(): the gate flag,
+// the ring (16 header bytes + CAP slots), then the readings' tape.
+const GATE: i32 = 0;
+
+const RING: i32 = 8;
+
+const TAPE: i32 = RING + 16 + CAP * 4;
+
+// The second stage: one mixing step over each raw reading — pure, exact,
+// and allocation-free, so the worker body may call it (the worker law).
+fn stage2(v: i32) -> i32 {
+  v * 1103515245 + 12345
+}
+
+fn main() {
+  run();
+}
+
+#[cfg(threads)]
+fn run() -> i32 {
+  let db = parallel.dataBase();
+  let ring = db + RING;
+  let tape = db + TAPE;
+  let queue = parallel.ringAt(ring);
+  // The layout first: the parties may start before main does, and a
+  // push or pop that lands early parks on the capacity cell until this
+  // store-and-notify makes the ring ready.
+  parallel.ringInit(ring, CAP);
+  // Stage the readings into the region, then open the gate: the staged
+  // tape lands before the gate's store, and the store before the wake.
+  let mut state = 20260101;
+  let mut i = 0;
+  while i < ITEMS {
+    state = state * 1664525 + 1013904223;
+    atomic.storeI32(tape + i * 4, state);
+    i += 1;
+  }
+  atomic.storeI32(db + GATE, 1);
+  atomic.notifyI32(db + GATE, 64);
+  // The drain: exactly ITEMS pops, the i-th held against the same stage
+  // computed again serially (the ring's FIFO law, checked in code), the
+  // exact total reduced as the results come off the queue.
+  let mut total: i64 = 0;
+  let mut bad = 0;
+  let mut replay = 20260101;
+  let mut got = 0;
+  while got < ITEMS {
+    let v = queue.pop();
+    replay = replay * 1664525 + 1013904223;
+    if v != stage2(replay) {
+      bad += 1;
+    }
+    total += v as i64;
+    got += 1;
+  }
+  let drained = queue.len();
+  println("pipeline=ok items=${ITEMS} cap=${CAP} empty=${drained} total=${total}");
+  if bad != 0 || drained != 0 {
+    return 1;
+  }
+  0
+}
+
+#[cfg(not(threads))]
+fn run() -> i32 {
+  // The serial pipeline: the same stages, one thread — stage one
+  // produces the readings, stage two mixes each, the reduction totals
+  // the results, and the drained queue is empty.
+  let mut total: i64 = 0;
+  let mut state = 20260101;
+  let mut i = 0;
+  while i < ITEMS {
+    state = state * 1664525 + 1013904223;
+    total += stage2(state);
+    i += 1;
+  }
+  println("pipeline=ok items=${ITEMS} cap=${CAP} empty=0 total=${total}");
+  0
+}
+
+/// The pool's worker arm: worker 0 pushes each staged reading's mix into
+/// the ring, and any other id leaves at once — the pipeline is one
+/// producer, one consumer.
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  // The ring's law is one producer, one consumer, and the pipeline has
+  // named them: worker 0 pushes, main pops. A bigger pool's extra
+  // workers exit here, and the run's bytes stay the pool's own.
+  if workerId != 0 {
+    return 0;
+  }
+  let db = parallel.dataBase();
+  // The gate: the tape is staged before main stores the flag, so this
+  // poll either answers at once or parks until the wake — never a spin.
+  while atomic.loadI32(db + GATE) == 0 {
+    atomic.pollI32(db + GATE, 0);
+  }
+  // The producer: one result per reading, in order, each parked out
+  // until the drain frees a slot — the ring is bounded at CAP.
+  let mut i = 0;
+  while i < ITEMS {
+    parallel.ringPush(db + RING, stage2(atomic.loadI32(db + TAPE + i * 4)));
+    i += 1;
+  }
+  0
+}

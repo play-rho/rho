@@ -1,0 +1,37 @@
+// title: Async — the recorded fetch raced against the clock
+//
+// An async extern's call returns at once and delivers a Result to the
+// completion closure on the host's turn — never re-entrantly inside a rho
+// frame. That delivery law is what makes a timeout a LIBRARY function:
+// std/future's `withTimeout` takes the operation in its completion-form
+// spelling, races it against the clock's async member, and the first
+// delivery decides. Here the recorded host answers the greeting page (the
+// operation wins the race and the answer reaches the consumer) and holds
+// the missing page (the clock's span wins instead). The losing delivery's
+// turn is a no-op — the decided flag — so a late answer costs nothing and
+// the run leaks nothing.
+import "std/future";
+
+extern "rho_fetch" async fn fetch(url: string) -> string;
+
+fn main() {
+  // The recorded page: the operation's delivery wins the race.
+  future.withTimeout[string](10.0, fn(done: (Result[string, JsError]) -> unit) -> unit {
+    fetch("https://rho.example/greeting", done)
+  }, fn(t: future.Timed[string]) -> unit {
+    match t {
+      future.Timed.Ran(v) => println("got ${v}"),
+      future.Timed.TimedOut => println("timed out"),
+    }
+  });
+
+  // No page by that name is recorded: the clock's span wins the race.
+  future.withTimeout[string](10.0, fn(done: (Result[string, JsError]) -> unit) -> unit {
+    fetch("https://rho.example/missing", done)
+  }, fn(t: future.Timed[string]) -> unit {
+    match t {
+      future.Timed.Ran(v) => println("got ${v}"),
+      future.Timed.TimedOut => println("timed out"),
+    }
+  });
+}

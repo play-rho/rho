@@ -111,9 +111,9 @@ fn main() -> i32 {
 }
 `;
 
-// json@8MiB: lab/kernels/json.rho through std/json with the size literal
+// json@8MiB: lab/kernels/json-walk.rho through std/json with the size literal
 // dialed up (the same three-line shape tools/lab.test.mjs rewrites).
-const JSON_SOURCE = readFileSync(join(LAB, "kernels", "json.rho"), "utf8").replace(
+const JSON_SOURCE = readFileSync(join(LAB, "kernels", "json-walk.rho"), "utf8").replace(
   "1048576",
   "8388608",
 );
@@ -203,7 +203,7 @@ const KERNELS = [
 // The static leg adds the two committed std-heavy examples (compile only —
 // their mains read no stdin at the IR-count stage we care about).
 const EXAMPLES_DIR = join(REPO, "examples");
-for (const name of ["40-image-pipeline.rho", "48-compress.rho"]) {
+for (const name of ["image-pipeline.rho", "compress.rho"]) {
   const source = readFileSync(join(EXAMPLES_DIR, name), "utf8");
   KERNELS.push({
     name: name.replace(/\.rho$/, ""),

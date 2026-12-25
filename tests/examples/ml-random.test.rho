@@ -14,7 +14,7 @@ import "std/random";
 import "std/test";
 import "std/text";
 
-// --- 37-seeded-darts.rho: the Monte Carlo table a seed replays forever ---
+// --- seeded-darts.rho: the Monte Carlo table a seed replays forever ---
 
 fn runEx37(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
   let mut state = seedState;
@@ -57,6 +57,7 @@ fn seededDartsEx37() -> (i32, string) {
   }
   let (_, replayed) = runEx37(random.xoshiro256new(seed), 100);
   out += "\nreplay : the seed replays, ${replayed} of 100 again";
+  out += "\nthe estimate after the last batch: ${last}";
   if replayed != first {
     (-1, out)
   } else {
@@ -64,7 +65,7 @@ fn seededDartsEx37() -> (i32, string) {
   }
 }
 
-// --- 43-mlp-xor.rho: the fixed-weight gate through nn/nn's forward pass ---
+// --- mlp-xor.rho: the fixed-weight gate through nn/nn's forward pass ---
 
 // The example's exact printed lines and main's Ok value, built the same way.
 fn mlpXorEx43() -> (i32, string) {
@@ -104,7 +105,7 @@ fn mlpXorEx43() -> (i32, string) {
   (correct, lines)
 }
 
-// --- 45-nn-train.rho: Adam drives a seeded MLP through 800 epochs ---
+// --- nn-train.rho: Adam drives a seeded MLP through 800 epochs ---
 
 fn badEx45() -> nn.Matrix {
   nn.Matrix { rows: 1, cols: 1, data: [0.0] }
@@ -200,10 +201,11 @@ fn nnTrainEx45() -> (i32, string) {
     }
     out += "\ninput ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})";
   }
+  out += "\ncorrect: ${correct} of 4";
   (correct, out)
 }
 
-// --- 59-props.rho: seeded draws, shrinking to the failing case ---
+// --- property-testing.rho: seeded draws, shrinking to the failing case ---
 
 fn keyEx59(o: Option[i32]) -> (bool, i32) {
   match o {
@@ -253,6 +255,7 @@ fn propsEx59() -> (i32, string) {
   out += "\nevery draw is big: pass=${bad.pass} at draw ${bad.attempts}";
   out += "\nfirst failure: ${bad.failure.unwrapOr(0)}, shrunk to: ${bad.shrunk.unwrapOr(0)}";
   out += "\nthe shrunk case still fails: ${!smallOnlyEx59(bad.shrunk.unwrapOr(0))}";
+  out += "\nlaws: green holds ${ok.pass}, red fails ${!bad.pass}, shrink lands on 100 ${bad.shrunk.unwrapOr(0) == 100}";
   if ok.pass && !bad.pass && bad.shrunk.unwrapOr(0) == 100 {
     (1, out)
   } else {
@@ -260,7 +263,7 @@ fn propsEx59() -> (i32, string) {
   }
 }
 
-// --- 71-random-shapes.rho: one seed, every shape a simulation asks for ---
+// --- random-shapes.rho: one seed, every shape a simulation asks for ---
 
 // The example's exact printed lines and main's answer, built the same way.
 fn randomShapesEx71() -> (i32, string) {
@@ -309,24 +312,24 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (dartsValue, dartsLines) = seededDartsEx37();
-  s.eqI32("37-seeded-darts: last batch minus the first (78456 - 77)", 78379, dartsValue);
-  s.eqStr("37-seeded-darts: printed lines", "seed   : 1\ndarts     in-crop  pi\n100            77  3.0800\n1000          784  3.1360\n10000        7869  3.1476\n100000      78456  3.1382\nreplay : the seed replays, 77 of 100 again", dartsLines);
+  s.eqI32("seeded-darts: last batch minus the first (78456 - 77)", 78379, dartsValue);
+  s.eqStr("seeded-darts: printed lines", "seed   : 1\ndarts     in-crop  pi\n100            77  3.0800\n1000          784  3.1360\n10000        7869  3.1476\n100000      78456  3.1382\nreplay : the seed replays, 77 of 100 again\nthe estimate after the last batch: 78456", dartsLines);
 
   let (xorValue, xorLines) = mlpXorEx43();
-  s.eqI32("43-mlp-xor: all four predictions land", 4, xorValue);
-  s.eqStr("43-mlp-xor: printed lines", "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)", xorLines);
+  s.eqI32("mlp-xor: all four predictions land", 4, xorValue);
+  s.eqStr("mlp-xor: printed lines", "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)", xorLines);
 
   let (trainValue, trainLines) = nnTrainEx45();
-  s.eqI32("45-nn-train: all four predictions land after 800 epochs", 4, trainValue);
-  s.eqStr("45-nn-train: printed lines", "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)", trainLines);
+  s.eqI32("nn-train: all four predictions land after 800 epochs", 4, trainValue);
+  s.eqStr("nn-train: printed lines", "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)\ncorrect: 4 of 4", trainLines);
 
   let (propsValue, propsLines) = propsEx59();
-  s.eqI32("59-props: green law, red law, shrunk to the floor 100", 1, propsValue);
-  s.eqStr("59-props: printed lines", "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true", propsLines);
+  s.eqI32("property-testing: green law, red law, shrunk to the floor 100", 1, propsValue);
+  s.eqStr("property-testing: printed lines", "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true\nlaws: green holds true, red fails true, shrink lands on 100 true", propsLines);
 
   let (shapesValue, shapesLines) = randomShapesEx71();
-  s.eqI32("71-random-shapes: two heads in ten Bernoulli trials", 2, shapesValue);
-  s.eqStr("71-random-shapes: printed lines", "uniforms x1000: 286 98 119\ngauss pair x1000: -337 -272\nexponential x1000: 189 422\nbernoulli p=0.3, 10 trials: 2 heads\ndeck shuffled: 1 4 3 6 2 1 9 5\nreplay: the saved copy redraws its value: true", shapesLines);
+  s.eqI32("random-shapes: two heads in ten Bernoulli trials", 2, shapesValue);
+  s.eqStr("random-shapes: printed lines", "uniforms x1000: 286 98 119\ngauss pair x1000: -337 -272\nexponential x1000: 189 422\nbernoulli p=0.3, 10 trials: 2 heads\ndeck shuffled: 1 4 3 6 2 1 9 5\nreplay: the saved copy redraws its value: true", shapesLines);
 
   println(s.report());
   s.exitCode()

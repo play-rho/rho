@@ -1,0 +1,74 @@
+// title: Packed structs — layout as a promise, zero-copy views over bytes
+
+// A `#[repr(packed)]` struct is a value type whose layout is the
+// compiler's promise, not the platform's default: fields in declaration
+// order, byte-packed with no padding, little-endian — the wire format's
+// own law. Three compile-time constants read the layout (sizeOf,
+// alignOf, offsetOf, each folding to one i32), and
+// `Frame.view(bytes, at)` is the zero-copy view: a two-word value whose
+// FIELD ACCESS reads and writes the packed fields at their compile-time
+// offsets, bounds-checked once at creation. Nothing copies for a view —
+// the bytes are the record, and a write through the view is a write
+// through them. The move law is the slices law: one binding yields one
+// root view, so each call below hands the buffer to a helper whose
+// parameter is the view's own owner. The f16/bf16 storage scalars share
+// the two-byte member law: exact to widen, nearest-even to narrow,
+// bits to move bits.
+import "std/hex";
+
+#[repr(packed)]
+struct Frame {
+  tag: byte,
+  gain: u16,
+  stamp: u32,
+}
+
+// One frame's line, read straight out of the caller's live bytes: the
+// view holds no reference of its own, the packed loads ride the
+// compile-time offsets, and the unaligned u16/u32 assemble byte-exact.
+fn frameLine(mut buf: Bytes, at: i32) -> i32 {
+  let f = Frame.view(buf, at);
+  println("frame ${f.tag}: gain ${f.gain}, stamp ${f.stamp}");
+  f.gain
+}
+
+// One write through a view: the store lands in the bytes, and a copy
+// of the view — two words, freely copied — reads the same window.
+fn bumpGain(mut buf: Bytes, at: i32, gain: u16) -> i32 {
+  let mut f = Frame.view(buf, at);
+  f.gain = gain;
+  let alias = f;
+  alias.gain
+}
+
+fn main() {
+  // The layout: three fields, seven bytes, alignment 1 — the stamp one
+  // byte past where word alignment would have put it.
+  println(
+    "Frame is ${sizeOf(Frame)} bytes, align ${alignOf(Frame)}, stamp at ${offsetOf(Frame, "stamp")}",
+  );
+
+  // Two frames arrive as fourteen raw bytes — the sensor's frame
+  // format IS this byte stream, headers and all.
+  let buf = hex.decode("01200040e20100026400201e0000").unwrapOr(Bytes.new());
+  let first = frameLine(buf, 0);
+  let second = frameLine(buf, sizeOf(Frame));
+
+  // The write half: the new gain stores little-endian at the view's
+  // packed offset, and a fresh view reads it straight back.
+  let wrote = bumpGain(buf, sizeOf(Frame), 200);
+  println("write answered ${wrote}, buffer now ${hex.encode(buf, false)}");
+  let reread = frameLine(buf, sizeOf(Frame));
+  println("the caller's byte 8 is the new gain's low byte: ${buf.get(8)}");
+
+  // The half-precision storage scalars ride the same two-byte member
+  // law: toF32 widens exactly, fromF32 rounds to nearest-even, and
+  // toBits moves the pattern as the i32 word it is.
+  let gain16 = f16.fromF32(1.5);
+  println("1.5 stores as pattern ${gain16.toBits()}, widens back: ${gain16.toF32() == 1.5}");
+  println("0.5 stores as pattern ${f16.fromF32(0.5).toBits()}");
+
+  // The two gains the views read — 32 as the frame arrived, 200 after
+  // the write: the packed face's whole story.
+  println("frame gain packed ${first}, after the write ${reread}");
+}

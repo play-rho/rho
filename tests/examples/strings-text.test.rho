@@ -9,7 +9,7 @@ import "std/hex";
 import "std/test";
 import "std/text";
 
-// --- 11-printing.rho: print, println, interpolation, composite Show ---
+// --- printing.rho: print, println, interpolation, composite Show ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn printingLinesEx11() -> string {
@@ -29,7 +29,7 @@ fn printingEx11() -> i32 {
   "rho".len() * 3
 }
 
-// --- 20-strings.rho: bytes vs characters, charAt by position ---
+// --- strings.rho: bytes vs characters, charAt by position ---
 
 fn stringsEx20() -> i32 {
   let s = "héllo 😀";
@@ -54,7 +54,7 @@ fn stringsEx20() -> i32 {
   (bytes - chars) * 100 + seen + wide * 10 + atOne + atEnd
 }
 
-// --- 49-case-map.rho: the two case layers over one sentence ---
+// --- case-map.rho: the two case layers over one sentence ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn caseMapLinesEx49() -> string {
@@ -66,6 +66,8 @@ fn caseMapLinesEx49() -> string {
   out += "\nlower: ${low}";
   out += "\ntext.toUpper: ${s.toUpper()}";
   out += "\nlower(upper(s)) == case.lower(s): ${low == s.lower()} fixed=${fixed}";
+  // The example's closing count: the characters the round trip changed.
+  out += "\n13 characters changed case";
   out
 }
 
@@ -83,7 +85,7 @@ fn caseMapEx49() -> i32 {
   changed
 }
 
-// --- 57-hex.rho: encode bytes, decode strictly ---
+// --- hex-codec.rho: encode bytes, decode strictly ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn hexLinesEx57() -> string {
@@ -121,6 +123,7 @@ fn hexLinesEx57() -> string {
       out += "\nrejected \"726\": ${e.msg} at ${e.pos}";
     },
   }
+  out += "\n'r' decodes to 10, 3 bytes back";
   out
 }
 
@@ -138,7 +141,7 @@ fn hexEx57() -> i32 {
   0x72 + back.len() * 5 + hex.digitVal(aCode)
 }
 
-// --- 70-text-encodings.rho: UTF-8 streaming, UTF-16 pairs, Latin-1 ---
+// --- text-encodings.rho: UTF-8 streaming, UTF-16 pairs, Latin-1 ---
 
 fn hex4Ex70(v: i32) -> string {
   let mut out = "";
@@ -231,6 +234,7 @@ fn encodingsLinesEx70() -> string {
     rejectLine = "at char ${e.pos}: ${e.msg}";
   }
   out += "\nthe full line rejects ${rejectLine}";
+  out += "\nastral pairs: 128512";
   out
 }
 
@@ -245,7 +249,7 @@ fn encodingsEx70() -> i32 {
   astral
 }
 
-// --- 81-format-specs.rho: alignment, plus, zero fill, grouping, radix ---
+// --- format-specs.rho: alignment, plus, zero fill, grouping, radix ---
 // --- prefix, exponent types and a dynamic width or precision          ---
 
 // The example's exact printed lines, built the same way its main builds them.
@@ -296,22 +300,22 @@ fn formatSpecsEx81() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("11-printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
-  s.eqStr("11-printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
+  s.eqI32("printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
+  s.eqStr("printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
 
-  s.eqI32("20-strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
+  s.eqI32("strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
 
-  s.eqI32("49-case-map: 13 characters changed by upper", 13, caseMapEx49());
-  s.eqStr("49-case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true", caseMapLinesEx49());
+  s.eqI32("case-map: 13 characters changed by upper", 13, caseMapEx49());
+  s.eqStr("case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true\n13 characters changed case", caseMapLinesEx49());
 
-  s.eqI32("57-hex: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
-  s.eqStr("57-hex: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3", hexLinesEx57());
+  s.eqI32("hex-codec: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
+  s.eqStr("hex-codec: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3\n'r' decodes to 10, 3 bytes back", hexLinesEx57());
 
-  s.eqI32("70-text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
-  s.eqStr("70-text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF", encodingsLinesEx70());
+  s.eqI32("text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
+  s.eqStr("text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF\nastral pairs: 128512", encodingsLinesEx70());
 
-  s.eqI32("81-format-specs: every spec compares equal", 0, formatSpecsEx81());
-  s.eqStr("81-format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
+  s.eqI32("format-specs: every spec compares equal", 0, formatSpecsEx81());
+  s.eqStr("format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
 
   println(s.report());
   s.exitCode()

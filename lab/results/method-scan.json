@@ -75,7 +75,7 @@
       "identical": true
     },
     {
-      "name": "examples/67-arc-dial",
+      "name": "examples/arc-dial",
       "bytes": 178000,
       "sha": "be575959e06819e7",
       "diagnosticsA": 0,
@@ -83,7 +83,7 @@
       "identical": true
     },
     {
-      "name": "examples/69-json",
+      "name": "examples/json-walk",
       "bytes": 79314,
       "sha": "0a1431c13be3a732",
       "diagnosticsA": 0,
@@ -91,7 +91,7 @@
       "identical": true
     },
     {
-      "name": "examples/25-word-frequency",
+      "name": "examples/word-frequency",
       "bytes": 15130,
       "sha": "ee9baf9da3589271",
       "diagnosticsA": 0,
@@ -99,7 +99,7 @@
       "identical": true
     },
     {
-      "name": "examples/45-nn-train",
+      "name": "examples/nn-train",
       "bytes": 78261,
       "sha": "b9bbc3433f3613df",
       "diagnosticsA": 0,

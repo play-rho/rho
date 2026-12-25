@@ -27,20 +27,20 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const SAMPLE = [
-  "01-fibonacci", // the recursion the inliner and the unrollers never touch
-  "02-structs-and-traits", // method calls the devirtualizer folds
-  "03-result", // enums, match, the `?` operator
-  "04-collections", // heap containers, the RC discipline's main diet
-  "06-loops", // counting loops: the unrolls' and unswitch's food
-  "07-numbers", // float arithmetic beside the math unit
-  "08-for-and-patterns", // range loops, pattern shapes
-  "09-closures", // closure objects, the inliner's argument transfers
-  "10-generics", // monomorphic instances, per-instance inlining
-  "12-casts-and-bytes", // the casts, the byte container
-  "19-tail-recursion", // the tail-call rewrite's own food
-  "22-tuples-and-operators", // operator overloads, tuple shapes
-  "26-bounds-and-unchecked", // the bounds elision's proof shapes
-  "43-mlp-xor", // the numeric kernels: loops over float math
+  "fibonacci", // the recursion the inliner and the unrollers never touch
+  "structs-and-traits", // method calls the devirtualizer folds
+  "result", // enums, match, the `?` operator
+  "collections", // heap containers, the RC discipline's main diet
+  "loops", // counting loops: the unrolls' and unswitch's food
+  "numbers", // float arithmetic beside the math unit
+  "for-and-patterns", // range loops, pattern shapes
+  "closures", // closure objects, the inliner's argument transfers
+  "generics", // monomorphic instances, per-instance inlining
+  "casts-and-bytes", // the casts, the byte container
+  "tail-recursion", // the tail-call rewrite's own food
+  "tuples-and-operators", // operator overloads, tuple shapes
+  "bounds-and-unchecked", // the bounds elision's proof shapes
+  "mlp-xor", // the numeric kernels: loops over float math
 ];
 
 /** One corpus program compiled at a level: source text, stdout, exit, bytes. */

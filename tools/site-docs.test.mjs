@@ -268,20 +268,25 @@ async function runSnippet(source, needs, externs) {
     audio === undefined
       ? externs
       : { ...(audio?.imports ?? {}), ...(externs ?? {}) };
+  const stdout = { text: "" };
   const instance = await instantiateRho(
     compiled.wasm.slice(),
-    undefined,
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
     undefined,
     imports === undefined ? undefined : { imports },
   );
   audio?.attach(instance);
   const value = instance.exports.main
-    ? String(instance.exports.main())
+    ? instance.exports.main() === undefined
+      ? undefined // the unit shape: main answers nothing, the run exits 0
+      : String(instance.exports.main())
     : undefined;
   const live = instance.exports.__rho_live_objects
     ? instance.exports.__rho_live_objects()
     : undefined;
-  return { value, live };
+  return { value, live, stdout: stdout.text };
 }
 
 /**
@@ -406,14 +411,24 @@ describe("site docs: the pages only show code that is real", () => {
           externsName === undefined
             ? undefined
             : await moduleSnippetOf(path, cards, externsName);
-        const { value, live } = await runSnippet(card.code, needs, externs);
+        const { value, live, stdout } = await runSnippet(card.code, needs, externs);
         assert.equal(live, 0, `${name} left heap objects alive`);
         if (expect !== undefined) {
-          assert.equal(
-            value,
-            expect,
-            `${name} returns '${value}', the page documents '${expect}'`,
-          );
+          // A unit-main card documents its printed output (the exact
+          // stdout); a status main documents the value it returns.
+          if (value === undefined) {
+            assert.equal(
+              stdout,
+              expect,
+              `${name} printed '${stdout}', the page documents '${expect}'`,
+            );
+          } else {
+            assert.equal(
+              value,
+              expect,
+              `${name} returns '${value}', the page documents '${expect}'`,
+            );
+          }
         }
       });
     }
@@ -456,9 +471,17 @@ describe("site docs: the pages only show code that is real", () => {
                 .map((d) => `${d.severity}: ${d.message}`)
                 .join("\n")}`,
         );
-        const instance = await instantiateRho(project.result.wasm.slice());
+        const stdout = { text: "" };
+        const instance = await instantiateRho(
+          project.result.wasm.slice(),
+          (chunk, fd) => {
+            if (fd === 1) stdout.text += chunk;
+          },
+        );
         const value = instance.exports.main
-          ? String(instance.exports.main())
+          ? instance.exports.main() === undefined
+            ? undefined // the unit shape: main answers nothing
+            : String(instance.exports.main())
           : undefined;
         assert.equal(
           instance.exports.__rho_live_objects(),
@@ -466,11 +489,21 @@ describe("site docs: the pages only show code that is real", () => {
           `${name} left heap objects alive`,
         );
         if (expect !== undefined) {
-          assert.equal(
-            value,
-            expect,
-            `${name} returns '${value}', the page documents '${expect}'`,
-          );
+          // A unit-main project card documents its printed output; a
+          // status main documents the value it returns.
+          if (value === undefined) {
+            assert.equal(
+              stdout.text,
+              expect,
+              `${name} printed '${stdout.text}', the page documents '${expect}'`,
+            );
+          } else {
+            assert.equal(
+              value,
+              expect,
+              `${name} returns '${value}', the page documents '${expect}'`,
+            );
+          }
         }
       });
     }
@@ -480,9 +513,13 @@ describe("site docs: the pages only show code that is real", () => {
     for (const [path, page] of pages) {
       for (const card of cardsOf(page)) {
         if (!/data-badge/.test(card.head)) continue;
+        // The badge states the documented result: a single-line output as
+        // `→ <line>`, a multi-line one as `prints <N> lines`, a status main
+        // as `exit <N>`, the stderr lesson as `writes stderr` — the digest
+        // the build derived from the card's `data-expect` contract.
         assert.match(
           card.body,
-          /<span class="card-expect">→ .+?<\/span>/,
+          /<span class="card-expect">(→ .+?|prints \d+ lines?|exit \d+|writes stderr)<\/span>/,
           `${path}: a badge card documents no result`,
         );
       }

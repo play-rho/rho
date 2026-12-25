@@ -1,0 +1,34 @@
+// title: Structs and traits
+
+struct Order {
+  id: i32,
+  cents: i32,
+}
+
+// A trait declares a capability; the impl provides it for one type.
+// Method calls resolve at compile time: this `total` is a direct call.
+trait Payable {
+  fn total(self) -> i32;
+}
+
+impl Payable for Order {
+  fn total(self) -> i32 {
+    // Add 5% tax using integer math.
+    self.cents * 105 / 100
+  }
+}
+
+// A parameter typed `dyn Payable` takes any value that implements the
+// trait: the implicit upcast boxes the value behind a vtable, and the
+// call dispatches to the impl of the value inside.
+fn charge(p: dyn Payable) -> i32 {
+  p.total()
+}
+
+fn main() {
+  let order = Order { id: 7, cents: 2000 };
+  // The same method called both ways: a static call on the struct, and
+  // a dispatched call through the trait object. Both answer 2100.
+  println("order total: ${order.total()}");
+  println("charged through dyn Payable: ${charge(order)}");
+}

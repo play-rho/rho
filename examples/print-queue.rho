@@ -1,0 +1,89 @@
+// title: The print queue — pqueue and deque together
+
+// A one-worker job runner: requests arrive in a deque (the arrival line,
+// served in arrival order), get filed into the priority queue, and the
+// drain runs them highest priority first. The heap does not promise
+// anything about ties, so the ordering closure encodes the tie-breaker
+// itself: equal priorities come out in arrival order.
+import "collections/deque";
+import "collections/pqueue";
+import "std/text";
+
+struct Job {
+  seq: i32,
+  prio: i32,
+  name: string,
+}
+
+// Strictly-before for the heap: bigger priority first; on equal priority
+// the earlier arrival (smaller seq) first.
+fn before(a: Job, b: Job) -> bool {
+  if a.prio != b.prio {
+    return a.prio > b.prio;
+  }
+  a.seq < b.seq
+}
+
+fn label(name: string) -> string {
+  name.padEnd(8, ' ')
+}
+
+// File every arrival into the heap, logging each as it lands. A deque and
+// a heap are shared objects: the pops through `cur` and the pushes through
+// `h` land in the one queue the caller holds — nothing travels back. The
+// while-let drain ends by itself: the pop answers the job or ends the loop.
+fn fileAll(line: deque.Deque[Job], q: pqueue.Heap[Job]) {
+  let mut cur = line;
+  let mut h = q;
+  while let Some(j) = cur.popFront() {
+    h.push(j);
+    println("queued : ${label(j.name)}prio ${j.prio}");
+  }
+}
+
+fn main() {
+  // Five requests arrive, in arrival order.
+  let mut line = deque.new(Job { seq: 0, prio: 0, name: "" });
+  let arrivals: Array[Job] = [
+    Job { seq: 0, prio: 3, name: "backup" },
+    Job { seq: 1, prio: 7, name: "render" },
+    Job { seq: 2, prio: 3, name: "index" },
+    Job { seq: 3, prio: 9, name: "payroll" },
+    Job { seq: 4, prio: 5, name: "report" },
+  ];
+  for j in arrivals {
+    line.pushBack(j);
+  }
+
+  let mut q = pqueue.new(before);
+  fileAll(line, q);
+
+  // Two requests arrive late. "archive" joins the back of the line —
+  // and then "hotfix" walks in and cuts to the front. The deque serves
+  // the front, so hotfix is filed first; the heap still decides the run
+  // order by priority, not arrival.
+  let lateTail = Job { seq: 5, prio: 2, name: "archive" };
+  let lateHead = Job { seq: 6, prio: 8, name: "hotfix" };
+  line.pushBack(lateTail);
+  line.pushFront(lateHead);
+  if let Some(head) = line.front() {
+    if let Some(tail) = line.back() {
+      println("late   : ${head.name} cuts ahead of ${tail.name}");
+    }
+  }
+
+  fileAll(line, q);
+
+  // The drain: pop until the heap is empty, log the run order. The
+  // while-let drain ends by itself — the pop answers the job and advances
+  // the heap in the same call.
+  let total = q.len();
+  let mut done = 0;
+  let mut prioSum = 0;
+  while let Some(j) = q.pop() {
+    done += 1;
+    prioSum += j.prio;
+    println("run ${done} of ${total} : ${label(j.name)}prio ${j.prio}");
+  }
+  println("priority total: ${prioSum}");
+}

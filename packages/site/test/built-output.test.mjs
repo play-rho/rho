@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { STD_ROOT, stdUnits, unitComposite } from "../../../tools/package-catalog.mjs";
 import { listExamples } from "../../../tools/examples.mjs";
+import { EXAMPLE_CATALOG } from "../../../examples/catalog.ts";
 
 /**
  * The built site's own laws, held against `dist/` in Node — the checks the
@@ -442,10 +443,14 @@ describe("the changelog page renders the whole CHANGELOG.md", { skip: SKIP }, ()
 describe("the playground's generated payload ships the real sources", { skip: SKIP }, () => {
   const payload = JSON.parse(readFileSync(join(GENERATED, "playground-examples.json"), "utf8"));
 
-  it("the example dropdown payload is the showcase, byte for byte, in the showcase's order", () => {
-    const showcase = listExamples(join(REPO, "examples"));
-    assert.equal(payload.examples.length, showcase.length, "the payload's example count drifted from the showcase's");
-    for (const [at, example] of showcase.entries()) {
+  it("the example dropdown payload is the showcase, byte for byte, in the catalog's curated order", () => {
+    const showcase = new Map(listExamples(join(REPO, "examples")).map((e) => [e.file, e]));
+    assert.equal(payload.examples.length, showcase.size, "the payload's example count drifted from the showcase's");
+    // The order is the catalog's — the same list the gallery presents.
+    const order = EXAMPLE_CATALOG.map((entry) => entry.file);
+    assert.deepEqual(payload.examples.map((entry) => entry.file), order, "the payload's example order is not the catalog's curated order");
+    for (const [at, file] of order.entries()) {
+      const example = showcase.get(file);
       const entry = payload.examples[at];
       assert.equal(entry.file, example.file, `the payload's example ${at} is '${entry.file}', the showcase's is '${example.file}'`);
       assert.equal(entry.program, example.program, `${example.file}: the payload's program is not the file's own bytes`);

@@ -1,0 +1,40 @@
+// title: Collection literals
+
+fn main() {
+  // An array literal builds an Array[T]; the element type comes from
+  // the annotation — or from the first element when none is written.
+  let stops: Array[i32] = [3, 1, 4];
+  let scaled = [10, 20];
+
+  // A map literal is {key: value}; entries insert in written order,
+  // exactly what m.set(k, v) calls do. A repeated key is last-wins.
+  let names: Map[i32, string] = { 1: "one", 2: "two", 3: "three" };
+  let best: Map[string, i32] = { "k": 1, "k": 9 };
+
+  // A set literal dedups like repeated s.add(v) calls. The
+  // one-element spelling keeps its trailing comma: { x, }.
+  let seen: Set[i32] = { 1, 2, 2, 3, 3, 3 };
+  let unit: Set[string] = { "solo", };
+
+  // The empty braces are the empty MAP; the empty set is Set.new().
+  let empty: Map[string, i32] = {};
+
+  let mut total = 0;
+  for s in stops {
+    total += s;
+  }
+  total += scaled[0] + scaled[1];
+  total += names.len() * 10;
+  // A single-Option unwrap is `if let`: the pattern binds on a match, and
+  // the else — or no else at all — plays the catch-all arm.
+  if let Some(w) = names.get(3) {
+    total += w.len();
+  }
+  if let Some(v) = best.get("k") {
+    total += v;
+  }
+  total += seen.len();
+  total += unit.len();
+  total += empty.len();
+  println("literal census: ${total}");
+}

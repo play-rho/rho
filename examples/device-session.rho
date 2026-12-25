@@ -1,0 +1,84 @@
+// title: A device session — replies matched, timeouts named, streams mended
+
+// A device protocol is a byte law plus a conversation law. binary/protocol
+// carries the conversation: a request table that matches replies to their
+// requests BY SEQUENCE NUMBER, wherever in the arrival order they land,
+// and times the missing ones out BY NAME when the caller's tick passes
+// their deadline — the clock is an argument, never a wall read, so the
+// whole conversation is deterministic. The reassembler then faces the
+// transport: frames chopped into arbitrary chunks, one byte corrupted in
+// flight. It scans for the delimiter, verifies each candidate's CRC, and
+// the damaged frame is dropped as a counted resynchronization while the
+// frame after it surfaces exact — nothing is ever emitted unverified.
+import "binary/codec";
+import "binary/protocol";
+import "std/bytesio";
+import "std/hex";
+import "std/io";
+import "std/iter";
+
+fn main() {
+  // Three requests leave in sequence, each with its deadline named by
+  // the caller's own tick (now 100, ttl 50 — due at 150).
+  let mut t = protocol.table();
+  let _ = t.send(1, "read-temp", 100, 50);
+  let _ = t.send(2, "read-mv", 100, 50);
+  let _ = t.send(3, "read-id", 100, 50);
+
+  // The answers land 3, 1, 2 — out of order. Each settle completes the
+  // request its sequence names and answers that request's payload.
+  match t.settle(3, hex.decode("554e").unwrapOr(Bytes.new())) {
+    Result.Ok(p) => println("id replied ${hex.encode(p, false)} while 2 requests were still out"),
+    Result.Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
+  }
+  match t.settle(1, hex.decode("1432").unwrapOr(Bytes.new())) {
+    Result.Ok(p) => println("temp replied ${hex.encode(p, false)}"),
+    Result.Err(e) => println("settle refused: ${protocol.errMsg(e)}"),
+  }
+
+  // A reply for a request the table no longer holds — never sent, or
+  // already settled, or timed out — is the UnknownSeq refusal.
+  match t.settle(9, hex.decode("00").unwrapOr(Bytes.new())) {
+    Result.Ok(_) => println("a phantom request settled?!"),
+    Result.Err(e) => println("seq 9: ${protocol.errMsg(e)}"),
+  }
+
+  // Tick past 150: the one request still out has passed its deadline,
+  // and tick answers the expired BY NAME, in send order.
+  let expired = t.tick(151);
+  println("expired at tick 151: ${iter.lazy(expired).join(", ")}");
+  println("pending ${t.pending()} settled ${t.settled()} timed out ${t.timedOut()}");
+
+  // The wire: two frames (payload, CRC-32, COBS stuffing, delimiter).
+  // In flight the transport chops them anywhere and flips one byte of
+  // the first frame's codeword.
+  let frameA = codec.frameCrc32(hex.decode("1432").unwrapOr(Bytes.new()));
+  let frameB = codec.frameCrc32(hex.decode("0c40").unwrapOr(Bytes.new()));
+  let mut wire = Bytes.new();
+  bytesio.extendFrom(wire, frameA);
+  bytesio.extendFrom(wire, frameB);
+  let mut noisy = Bytes.new();
+  for i, b in wire {
+    noisy.push(if i == 2 { b ^ 0xFF } else { b });
+  }
+
+  // The reader joins mid-frame and feeds what arrives, chunks as they
+  // came. The damaged candidate fails its check and is dropped through
+  // its delimiter — one counted resync — and the frame behind it
+  // surfaces exact.
+  let mut s = protocol.stream();
+  let cuts: Array[i32] = [0, 4, 9];
+  for c in 0..cuts.len() {
+    let from = cuts[c];
+    let to = if c + 1 < cuts.len() {
+      cuts[c + 1]
+    } else {
+      noisy.len()
+    };
+    for p in s.feed(io.slice(noisy, from, to - from)) {
+      println("payload ${hex.encode(p, false)} came out exact");
+    }
+  }
+  println("frames ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}");
+  println("requests settled: ${t.settled()}");
+}

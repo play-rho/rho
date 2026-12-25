@@ -90,7 +90,7 @@ const examples = new Map(
 // the file system, the playground binds no fs shim, and their gallery cards
 // run against the cards' own seeded in-memory root — the one fs-capable
 // runner (the playground's arm asserts the named refusal).
-const FS_SEAM_EXAMPLES = new Set(["87-cat.rho", "88-wc.rho", "89-grep.rho"]);
+const FS_SEAM_EXAMPLES = new Set(["cat.rho", "wc.rho", "grep.rho"]);
 
 // The recorded net the async examples race against (the playground's
 // rho_fetch shim and tools/examples.test.mjs's harness serve the same
@@ -508,11 +508,11 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the file
-      // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
+      // seam's three tools (cat.rho, wc.rho, grep.rho) joined with
       // their own group's three cards, as did the threads tier's two
-      // (90-parallel-filter.rho, 91-ring-pipeline.rho), and the index-
+      // (parallel-filter.rho, ring-pipeline.rho), and the index-
       // and-conversions example joined the types group with its own card;
-      // the async example (93-async-timeout.rho, the recorded fetch raced
+      // the async example (async-timeout.rho, the recorded fetch raced
       // against the clock) joined the stdlib group beside the externs one.
       "docs/examples/index.html": 102,
       "docs/interop/index.html": 3,
@@ -729,7 +729,7 @@ describe("built website", () => {
       readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"),
     ).live;
     const expectedCards = benchLive.kernels.flatMap((kernel) =>
-      kernel.simd ? [`${kernel.name}.rho`, `${kernel.name}-simd.rho`] : [`${kernel.name}.rho`],
+      kernel.simd ? [`${kernel.name}.rho`, `${kernel.name}-simd-lanes.rho`] : [`${kernel.name}.rho`],
     );
     const bench = readFileSync(join(DIST, "bench/index.html"), "utf8");
     const kernelCards = [...bench.matchAll(/<figure class="code-card">[\s\S]*?<\/figure>/g)].map((m) => m[0]);
@@ -1527,9 +1527,9 @@ describe("built website", () => {
       assert.ok(entry !== undefined, `no search entry for the example ${file}`);
       assert.equal(entry.t.trim(), plainCode(heading).trim(), `the ${file} entry's title drifted`);
     }
-    // The playground example 01-fibonacci is also in the dropdown payload:
+    // The playground example fibonacci is also in the dropdown payload:
     // pin one known title so the mapping cannot silently reindex.
-    assert.equal(byUrl.get("docs/examples/#ex-01-fibonacci")?.t, "Fibonacci");
+    assert.equal(byUrl.get("docs/examples/#ex-fibonacci")?.t, "Fibonacci");
   });
 
   it("every page ships a unique title and a description", () => {
@@ -3327,8 +3327,8 @@ describe("the live bench: rho vs JavaScript, in your browser", () => {
     }
     assert.equal(
       byName.get("fir").simdSources.default,
-      readFileSync(join(LAB, "kernels", "fir-simd.rho"), "utf8"),
-      "fir's embedded SIMD source is not the lab's fir-simd.rho, byte for byte",
+      readFileSync(join(LAB, "kernels", "fir-simd-lanes.rho"), "utf8"),
+      "fir's embedded SIMD source is not the lab's fir-simd-lanes.rho, byte for byte",
     );
     assert.equal(
       byName.get("fir").simdSources.small,
@@ -3535,11 +3535,16 @@ describe("website in a real browser", () => {
       assert.equal(report.cards.length, 46, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
-        const want = badgeExpect(card.expect);
-        assert.ok(
-          card.output.includes(`main() → ${want}`),
-          `${card.name}: expected main() → ${want}, got ${card.output}`,
-        );
+        // The documented result is the card's exact stdout (data-expect):
+        // the printed strip must carry it, newline for newline. A
+        // status-returning suite card prints its tally and exits with its
+        // own status — the printed check still holds.
+        if (card.expect !== "") {
+          assert.ok(
+            card.output.includes(card.expect.replace(/\n$/, "")),
+            `${card.name}: expected the run to print ${JSON.stringify(card.expect)}, got ${card.output}`,
+          );
+        }
       }
       // The interactive lesson ran through one of its two stdin doors and
       // greeted the walk's sample line; which door opened follows the
@@ -3604,7 +3609,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("examples page: every example runs and returns the value its badge documents", { skip }, async () => {
+  it("examples page: every example runs and prints the output its badge documents", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/docs/examples/?selftest=1` });
     try {
       const report = await page.selftest(120000);
@@ -3615,22 +3620,26 @@ describe("website in a real browser", () => {
           examples.has(card.name),
           `the gallery shows '${card.name}', which is not in examples/`,
         );
+        // The badge digest is never empty: an exit-status main names the
+        // status, the stderr lesson names the stream, and every printing
+        // main names its lines.
         assert.notEqual(badgeExpect(card.expect), "", `${card.name}: the card documents no result`);
       }
-      // The run's value node must equal the value the page documents: each
-      // card states its result in the `data-expect` attribute (the badge the
-      // build rendered from it), and the browser run of the example must
-      // return exactly that.
+      // The run's printed node must equal the output the page documents:
+      // each card carries its recorded stdout in `data-expect` (the badge
+      // the build rendered the digest from), and the browser run of the
+      // example must print exactly that.
       const runs = await page.evaluate(
         "[...document.querySelectorAll('[data-example]')].map((card) => [card.dataset.example, card.dataset.expect ?? null, card.querySelector('.run-output .value')?.textContent ?? null, card.querySelector('.run-output .printed')?.textContent ?? null, card.dataset.fsInput ?? null])",
       );
       assert.equal(runs.length, report.cards.length, "every gallery card's strip rendered");
-      for (const [file, expect, value] of runs) {
-        assert.ok(expect !== null && expect !== "", `${file}: the card states no data-expect`);
+      for (const [file, expect, , printed] of runs) {
+        assert.ok(expect !== null, `${file}: the card states no data-expect`);
+        const want = expect === "" ? "" : expect.endsWith("\n") ? expect : `${expect}\n`;
         assert.equal(
-          value,
-          `main() → ${expect}`,
-          `${file}: the run returned '${value}', the card documents '${expect}'`,
+          printed ?? "",
+          want,
+          `${file}: the run printed '${printed}', the card documents '${expect}'`,
         );
       }
       // The file seam's cards are the fs-capable runner's charges: each
@@ -3668,7 +3677,7 @@ describe("website in a real browser", () => {
         "[...document.querySelectorAll('[data-example-title]')].map((node) => [node.dataset.exampleTitle, node.textContent])",
       );
       assert.ok(
-        zhTitles.some(([file, text]) => file === "01-fibonacci.rho" && text === "斐波那契"),
+        zhTitles.some(([file, text]) => file === "fibonacci.rho" && text === "斐波那契"),
         "the Chinese titles replace the English ones",
       );
       // Every title the switch lands on must differ from the file's English
@@ -4161,7 +4170,7 @@ describe("website in a real browser", () => {
       assert.match(enRegion, /std\/case/, "the std/case entry is present");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is present");
       assert.match(enRegion, /vector capability/, "the SIMD entry is present");
-      assert.match(enRegion, /54-bits\.rho/, "the nine-coverage entry is present");
+      assert.match(enRegion, /bits\.rho/, "the nine-coverage entry is present");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -4510,13 +4519,13 @@ describe("website in a real browser", () => {
       await openSearch(cmdK);
       await page.type(".search-input", "fibonacci");
       await page.waitFor(
-        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'docs/examples/#ex-01-fibonacci')",
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'docs/examples/#ex-fibonacci')",
         30000,
       );
       await page.evaluate(
-        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'docs/examples/#ex-01-fibonacci'); row.click(); return true; })()",
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'docs/examples/#ex-fibonacci'); row.click(); return true; })()",
       );
-      await page.waitFor("location.pathname.endsWith('/docs/examples/') && location.hash === '#ex-01-fibonacci'");
+      await page.waitFor("location.pathname.endsWith('/docs/examples/') && location.hash === '#ex-fibonacci'");
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
 
       // Escape closes the dialog without navigating.
@@ -4889,7 +4898,7 @@ describe("website in a real browser", () => {
         // The media example's stdout IS the picture: the panel shows the
         // canvas figure plus the trailing summary line, never the raw
         // raster, so the plain startsWith expectation does not apply.
-        const mediaExample = run.file === "46-picture-ppm.rho";
+        const mediaExample = run.file === "picture-ppm.rho";
         if (mediaExample) {
           assert.equal(run.media, "image", `${run.file}: the picture must render as media`);
           assert.match(run.output, /PPM 8×8/, `${run.file}: ${run.output}`);
@@ -4907,7 +4916,7 @@ describe("website in a real browser", () => {
         // yields in Node through the real pipeline — the printed bytes
         // (stdout in print order), then the value line, then the run's own
         // cost line (module size · compile time · run time · live objects).
-        const stderrExample = run.file === "24-stderr.rho";
+        const stderrExample = run.file === "stderr.rho";
         if (stderrExample) {
           assert.match(
             run.output,
@@ -4933,7 +4942,7 @@ describe("website in a real browser", () => {
           // own answer — the program name, no environment), built from the
           // module's import section; declaredImports is the same scanner
           // the embedded-sources planner walks. An example whose source
-          // declares an async extern (93-async-timeout's rho_fetch) runs
+          // declares an async extern (async-timeout's rho_fetch) runs
           // the ASYNC face: the page's run path binds the recorded net
           // over the loader's asyncHosts wrap, and compiler.run drives
           // neither, so the reference instantiates the same way — the
@@ -6234,7 +6243,7 @@ describe("website in a real browser", () => {
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       // The gallery opens the picture example the way a row click does.
-      await page.evaluate("window.rhoPlayground.examples.open('50-image-from-stdin.rho')");
+      await page.evaluate("window.rhoPlayground.examples.open('image-from-stdin.rho')");
       await page.waitFor(
         "document.querySelector('#output .printed')?.textContent.includes('no file loaded') === true",
       );
@@ -6289,7 +6298,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.evaluate("window.rhoPlayground.examples.open('51-audio-from-stdin.rho')");
+      await page.evaluate("window.rhoPlayground.examples.open('audio-from-stdin.rho')");
       await page.waitFor("document.querySelector('#output .printed') !== null");
       const fixture = readFileSync(join(mediaFixtures, "tiny.wav")).toString("base64");
       await page.evaluate(

@@ -5,7 +5,7 @@
 
 /** One showcased rho program, as bundled from `examples/`. */
 interface BundledExample {
-  /** File name inside `examples/`, e.g. `01-fibonacci.rho`. */
+  /** File name inside `examples/`, e.g. `fibonacci.rho`. */
   file: string;
   /**
    * Display name from the `// title:` header. Present only for an example

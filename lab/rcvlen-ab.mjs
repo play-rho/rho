@@ -141,8 +141,8 @@ const walls = KERNELS.map((path) => {
 
 const WORKLOADS = [
   join(REPO, "lab", "rcvlen-kernel.rho"),
-  join(REPO, "examples", "40-image-pipeline.rho"),
-  join(REPO, "examples", "44-audio-chain.rho"),
+  join(REPO, "examples", "image-pipeline.rho"),
+  join(REPO, "examples", "audio-chain.rho"),
 ].filter((path) => existsSync(path));
 
 async function instantiateCapture(wasmBytes) {

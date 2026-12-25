@@ -100,10 +100,10 @@ const POPULATIONS = {
 
 // The real-workload examples the audit measures.
 const WORKLOADS = [
-  "examples/25-word-frequency.rho",
-  "examples/40-image-pipeline.rho",
-  "examples/48-compress.rho",
-  "examples/68-bigint.rho",
+  "examples/word-frequency.rho",
+  "examples/image-pipeline.rho",
+  "examples/compress.rho",
+  "examples/big-integer.rho",
 ];
 
 function resolveImport(path, importingFile) {

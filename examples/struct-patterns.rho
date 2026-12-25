@@ -1,0 +1,33 @@
+// title: Struct patterns
+
+struct Reading {
+  sensor: string,
+  celsius: i32,
+  ok: bool,
+}
+
+// A struct pattern lists fields by name, in any order. A `..` rest
+// absorbs the fields it does not name; a pattern without `..` must list
+// every field exactly once.
+fn classify(r: Reading) -> i32 {
+  match r {
+    Reading { ok: false, .. } => 0,
+    Reading { celsius: c, .. } if c >= 40 => 3,
+    Reading { sensor: s, celsius: c, ok: true } if s == "core" => 2,
+    Reading { .. } => 1,
+  }
+}
+
+fn main() {
+  let mut feed: Array[Reading] = Array.new();
+  feed.push(Reading { sensor: "core", celsius: 55, ok: true });
+  feed.push(Reading { sensor: "wing", celsius: 21, ok: true });
+  feed.push(Reading { sensor: "core", celsius: 19, ok: false });
+  feed.push(Reading { sensor: "bay", celsius: 41, ok: true });
+
+  let mut score = 0;
+  for r in feed {
+    score += classify(r);
+  }
+  println("classified feed score: ${score}");
+}

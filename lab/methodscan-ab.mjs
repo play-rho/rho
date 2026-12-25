@@ -254,7 +254,7 @@ function diffCorpus() {
       { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")), path: join(ROOT, "examples", "unit_driver.rho") },
     );
   }
-  for (const ex of ["67-arc-dial", "69-json", "25-word-frequency", "45-nn-train"]) {
+  for (const ex of ["arc-dial", "json", "word-frequency", "nn-train"]) {
     addFile(`examples/${ex}`, join(ROOT, "examples", `${ex}.rho`), { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")) });
   }
   return items;

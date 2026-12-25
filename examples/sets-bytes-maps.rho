@@ -1,0 +1,52 @@
+// title: Sets, bytes and map snapshots
+
+fn main() {
+  // A Set dedupes: "wasm" is stored once.
+  let seen: Set[string] = { "wasm", "rho", "wasm" };
+  let unique = seen.len();
+
+  // Visiting order is hash-table order, so only order-independent
+  // folds like this sum are meaningful.
+  let mut tag = 0;
+  for s in seen {
+    tag += s.len();
+  }
+
+  // Bytes is a growable byte buffer; `for` walks it byte by byte.
+  let mut header: Bytes = Bytes.new();
+  header.push(0x72);
+  header.push(0x68);
+  header.push(0x6F);
+  let mut bytes = 0;
+  for b in header {
+    bytes += b;
+  }
+
+  // `remove` reports whether the key was present; `keys()` is a
+  // snapshot array, taken when the call runs.
+  let mut stock: Map[string, i32] = { "bolt": 5, "nut": 9 };
+  let had = stock.remove("bolt");
+  let missed = stock.remove("bolt");
+  let keys = stock.keys();
+  let mut count = 0;
+  for k in keys {
+    // The single-arm unwrap of a lookup is `if let`: no empty `None => {}`
+    // arm to carry.
+    if let Some(v) = stock.get(k) {
+      count += v;
+    }
+  }
+
+  // `+` concatenates strings.
+  let label = "rho" + "+" + "wasm";
+
+  // The removed key contributes nothing; "nut" is what remains.
+  let inStock = if had && !missed {
+    count
+  } else {
+    0
+  };
+
+  println("unique words ${unique}, tag ${tag}, bytes ${bytes}");
+  println("in stock: ${inStock}, keys ${keys.len()}, label ${label}");
+}

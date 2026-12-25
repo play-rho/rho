@@ -154,7 +154,7 @@
       "wall": 262.78287499999897
     },
     {
-      "name": "examples/66-regex-log",
+      "name": "examples/regex-log",
       "phases": {
         "check": 21.884083999999348,
         "lex(root)": 0.04949999999917054,
@@ -180,7 +180,7 @@
       "wall": 255.05720799999472
     },
     {
-      "name": "examples/67-arc-dial",
+      "name": "examples/arc-dial",
       "phases": {
         "check": 39.60329199999978,
         "lex(root)": 0.11316599999918253,
@@ -206,7 +206,7 @@
       "wall": 242.8105000000014
     },
     {
-      "name": "examples/64-heart-svg",
+      "name": "examples/heart-svg",
       "phases": {
         "check": 41.69841699999961,
         "lex(root)": 0.06104099999902246,
@@ -232,7 +232,7 @@
       "wall": 225.5104599999995
     },
     {
-      "name": "examples/45-nn-train",
+      "name": "examples/nn-train",
       "phases": {
         "check": 18.708209000000352,
         "lex(root)": 0.07970899999963876,
@@ -284,7 +284,7 @@
       "wall": 166.2687079999987
     },
     {
-      "name": "examples/69-json",
+      "name": "examples/json-walk",
       "phases": {
         "check": 35.02787499999977,
         "lex(root)": 0.05191700000068522,
@@ -414,7 +414,7 @@
       "wall": 62.33341600000131
     },
     {
-      "name": "examples/63-video-write",
+      "name": "examples/video-write",
       "phases": {
         "check": 10.47583300000042,
         "lex(root)": 0.05587500000001455,
@@ -466,7 +466,7 @@
       "wall": 59.7850419999977
     },
     {
-      "name": "examples/70-text-encodings",
+      "name": "examples/text-encodings",
       "phases": {
         "check": 3.4123749999998836,
         "lex(root)": 0.053916999999273685,
@@ -518,7 +518,7 @@
       "wall": 19.78899900000397
     },
     {
-      "name": "examples/73-bytesio-format",
+      "name": "examples/bytesio-format",
       "phases": {
         "check": 1.7287500000002183,
         "lex(root)": 0.04349999999976717,
@@ -570,7 +570,7 @@
       "wall": 14.56717000000208
     },
     {
-      "name": "examples/25-word-frequency",
+      "name": "examples/word-frequency",
       "phases": {
         "check": 2.0578329999989364,
         "lex(root)": 0.031459000001632376,
@@ -596,7 +596,7 @@
       "wall": 5.48299899999256
     },
     {
-      "name": "examples/74-fixed-arrays",
+      "name": "examples/fixed-arrays",
       "phases": {
         "check": 0.38604099999975006,
         "lex(root)": 0.03650000000016007,
@@ -635,16 +635,16 @@
     "std/text": "2976b0f0fd0488cc",
     "std/tex": "759dda4673911b6e",
     "std/nn": "5310ae05d5426536",
-    "examples/67-arc-dial": "39be9a2883045e35",
-    "examples/73-bytesio-format": "5834fd14268a89e0",
-    "examples/70-text-encodings": "4a4e20bde9eb7c27",
-    "examples/64-heart-svg": "74123eec5c7c3126",
-    "examples/74-fixed-arrays": "19f0204195c2dc12",
-    "examples/45-nn-train": "ec36c5006368d191",
-    "examples/63-video-write": "37c82873161cf699",
-    "examples/66-regex-log": "2eb97919e145c198",
-    "examples/69-json": "a982c2f46e3e5acf",
-    "examples/25-word-frequency": "222cf6ace64c4d2a",
+    "examples/arc-dial": "39be9a2883045e35",
+    "examples/bytesio-format": "5834fd14268a89e0",
+    "examples/text-encodings": "4a4e20bde9eb7c27",
+    "examples/heart-svg": "74123eec5c7c3126",
+    "examples/fixed-arrays": "19f0204195c2dc12",
+    "examples/nn-train": "ec36c5006368d191",
+    "examples/video-write": "37c82873161cf699",
+    "examples/regex-log": "2eb97919e145c198",
+    "examples/json-walk": "a982c2f46e3e5acf",
+    "examples/word-frequency": "222cf6ace64c4d2a",
     "gen/match-20000": "2f7227db683edacd"
   }
 }

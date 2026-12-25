@@ -168,7 +168,7 @@ exist.
 `record.std_gain` in the JSON carries the grep-verified facts:
 
 - The ONLY V128 consumer in std is `packages/std/simd.rho` itself (its
-  wrappers, all `#[cfg(simd)]`). Outside std: `examples/53-simd.rho` and
+  wrappers, all `#[cfg(simd)]`). Outside std: `examples/simd-lanes.rho` and
   three test programs.
 - The cfg(simd)/cfg(not(simd)) PAIRS the capabilities page names —
   graphics/image's `copyRow16`/`addPrevRow16` and nn's kernels — are

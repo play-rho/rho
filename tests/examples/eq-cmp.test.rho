@@ -6,7 +6,7 @@
 
 import "std/test";
 
-// --- 87-eq-cmp.rho: the structural walks, member-wise and lexicographic ---
+// --- eq-cmp.rho: the structural walks, member-wise and lexicographic ---
 
 struct PointEx87 {
   x: i32,
@@ -36,7 +36,7 @@ fn eqCmpEx87() -> i32 {
   return hits;
 }
 
-// --- 87-eq-cmp.rho: the map key law and == agree ---
+// --- eq-cmp.rho: the map key law and == agree ---
 
 fn keyAgreementEx87() -> i32 {
   let mut areas: Map[ShapeEx87, i32] = Map.new();
@@ -49,7 +49,7 @@ fn keyAgreementEx87() -> i32 {
   return hits + areas.get(probe).unwrapOr(0);
 }
 
-// --- 87-eq-cmp.rho: the exact printed lines ---
+// --- eq-cmp.rho: the exact printed lines ---
 
 fn printedLinesEx87() -> string {
   let a = PointEx87 { x: 1, y: 2 };
@@ -74,7 +74,8 @@ fn printedLinesEx87() -> string {
   out += "${cir1 < cir2}\n";
   out += "${dot == dot}\n";
   out += "${areas.get(probe)}\n";
-  out += "${probe == cir5()}";
+  out += "${probe == cir5()}\n";
+  out += "the probed circle's area: ${areas.get(probe).unwrapOr(0)}";
   out
 }
 
@@ -85,13 +86,13 @@ fn cir5() -> ShapeEx87 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("87-eq-cmp: seven structural answers", 7, eqCmpEx87());
+  s.eqI32("eq-cmp: seven structural answers", 7, eqCmpEx87());
 
-  s.eqI32("87-eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx87());
+  s.eqI32("eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx87());
 
   s.eqStr(
-    "87-eq-cmp: printed lines",
-    "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue",
+    "eq-cmp: printed lines",
+    "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue\nthe probed circle's area: 75",
     printedLinesEx87(),
   );
 

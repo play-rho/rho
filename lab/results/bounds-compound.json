@@ -10,62 +10,62 @@
   "delta": 82,
   "topUnits": [
    {
-    "name": "examples/34-pendulum-table.rho",
+    "name": "examples/pendulum-table.rho",
     "off": 7,
     "on": 10
    },
    {
-    "name": "examples/35-print-queue.rho",
+    "name": "examples/print-queue.rho",
     "off": 3,
     "on": 6
    },
    {
-    "name": "examples/37-seeded-darts.rho",
+    "name": "examples/seeded-darts.rho",
     "off": 7,
     "on": 10
    },
    {
-    "name": "examples/38-leaderboard.rho",
+    "name": "examples/leaderboard.rho",
     "off": 9,
     "on": 12
    },
    {
-    "name": "examples/39-csv-to-json.rho",
+    "name": "examples/csv-to-json.rho",
     "off": 63,
     "on": 66
    },
    {
-    "name": "examples/43-mlp-xor.rho",
+    "name": "examples/mlp-xor.rho",
     "off": 41,
     "on": 44
    },
    {
-    "name": "examples/45-nn-train.rho",
+    "name": "examples/nn-train.rho",
     "off": 41,
     "on": 44
    },
    {
-    "name": "examples/49-case-map.rho",
+    "name": "examples/case-map.rho",
     "off": 4,
     "on": 7
    },
    {
-    "name": "examples/55-bitset.rho",
+    "name": "examples/bitset.rho",
     "off": 17,
     "on": 20
    },
    {
-    "name": "examples/58-ini.rho",
+    "name": "examples/ini.rho",
     "off": 5,
     "on": 8
    },
    {
-    "name": "examples/59-props.rho",
+    "name": "examples/property-testing.rho",
     "off": 3,
     "on": 6
    },
    {
-    "name": "examples/66-regex-log.rho",
+    "name": "examples/regex-log.rho",
     "off": 10,
     "on": 13
    }

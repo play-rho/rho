@@ -14,7 +14,7 @@ export const EXAMPLES_COPY: Copy = {
     "examples.eyebrow": "The examples",
     "examples.head": "The examples, <em>all runnable</em>",
     "examples.lede":
-      "Every file in the repository's examples/ directory, on one page. The badge on each card is what its main() must return — the test suite checks it, and so does this browser when you press Run.",
+      "Every file in the repository's examples/ directory, on one page, in the catalog's curated order. The badge on each card is what its run writes — the exact output the test suite pins, and the output this browser checks when you press Run.",
 
     "examples.group.basics": "First steps",
     "examples.group.basics.lede":
@@ -72,7 +72,7 @@ export const EXAMPLES_COPY: Copy = {
     "examples.eyebrow": "示例",
     "examples.head": "全部示例，<em>个个能跑</em>",
     "examples.lede":
-      "仓库 examples/ 目录里的每个文件都收在这一页。每张卡片上的徽标就是它的 main() 必须返回的值——测试套件检查它，你按下 Run 之后这个浏览器也检查它。",
+      "仓库 examples/ 目录里的每个文件都按目录的策展次序收在这一页。每张卡片上的徽标就是它的运行会写出的输出——测试套件钉住的正是这些字节，你按下 Run 之后这个浏览器检查的也是它。",
 
     "examples.group.basics": "第一步",
     "examples.group.basics.lede":

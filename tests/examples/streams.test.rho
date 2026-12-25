@@ -13,7 +13,7 @@ import "std/io";
 import "std/iter";
 import "std/test";
 
-// --- 48-compress.rho: one corpus through DEFLATE, both ways ---
+// --- compress.rho: one corpus through DEFLATE, both ways ---
 
 // The example's exact printed lines and main's answer, built the same way.
 fn compressEx48() -> (i32, string) {
@@ -39,10 +39,11 @@ fn compressEx48() -> (i32, string) {
   out += "\nround-trip=${rt} law=${lawOk} gzip=${gz}";
   let ratio = data.len() * 10 / best.len();
   out += "\nratio=${ratio / 10}.${ratio % 10}x smaller";
+  out += "\nbest stream: ${best.len()} bytes";
   (best.len(), out)
 }
 
-// --- 73-bytesio-format.rho: the append-only writer and the checked cursor ---
+// --- bytesio-format.rho: the append-only writer and the checked cursor ---
 
 fn hex2Ex73(v: i32) -> string {
   let hi = v >> 4 & 0xF;
@@ -178,7 +179,7 @@ fn structChurnK(n: i32) -> i32 {
   acc + current.weight
 }
 
-// --- 95-device-session.rho: replies matched, timeouts named, streams mended ---
+// --- device-session.rho: replies matched, timeouts named, streams mended ---
 
 // The example's exact printed lines and main's answer, built the same way.
 fn deviceSessionEx95() -> (i32, string) {
@@ -230,6 +231,7 @@ fn deviceSessionEx95() -> (i32, string) {
     }
   }
   out += "\nframes ${s.frames()} resyncs ${s.resyncs()} buffered ${s.buffered()}";
+  out += "\nrequests settled: ${t.settled()}";
   (t.settled() as i32 * 10 + s.frames() as i32, out)
 }
 
@@ -237,20 +239,20 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (cValue, cLines) = compressEx48();
-  s.eqI32("48-compress: the dynamic block is 460 bytes", 460, cValue);
-  s.eqStr("48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
+  s.eqI32("compress: the dynamic block is 460 bytes", 460, cValue);
+  s.eqStr("compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller\nbest stream: 460 bytes", cLines);
 
   let (bValue, bLines) = bytesioFormatEx73();
-  s.eqI32("73-bytesio-format: the container is 25 bytes", 25, bValue);
-  s.eqStr("73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
+  s.eqI32("bytesio-format: the container is 25 bytes", 25, bValue);
+  s.eqStr("bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
 
   s.eqI32("bench fib30.rho: fib(30)", 832040, fibK(30));
   s.eqI64("bench sum-loop.rho: sumLoop(1_000_000)", 500000500000i64, sumLoopK(1_000_000i64));
   s.eqI32("bench struct-churn.rho: structChurn(50_000)", 1250125000, structChurnK(50_000));
 
   let (sessValue, sessLines) = deviceSessionEx95();
-  s.eqI32("95-device-session: settled 2 x10 + the one frame", 21, sessValue);
-  s.eqStr("95-device-session: printed lines", "id replied 554e while 2 requests were still out\ntemp replied 1432\nseq 9: unknown sequence\nexpired at tick 151: read-mv\npending 0 settled 2 timed out 1\npayload 0c40 came out exact\nframes 1 resyncs 1 buffered 0", sessLines);
+  s.eqI32("device-session: settled 2 x10 + the one frame", 21, sessValue);
+  s.eqStr("device-session: printed lines", "id replied 554e while 2 requests were still out\ntemp replied 1432\nseq 9: unknown sequence\nexpired at tick 151: read-mv\npending 0 settled 2 timed out 1\npayload 0c40 came out exact\nframes 1 resyncs 1 buffered 0\nrequests settled: 2", sessLines);
   println(s.report());
   s.exitCode()
 }

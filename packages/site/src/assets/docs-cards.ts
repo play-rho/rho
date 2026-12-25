@@ -2,7 +2,7 @@
  * The docs pages' engine: every runnable code card.
  *
  * A card is a `<figure class="code-card">` in one of four shapes:
- * - `data-example="01-fibonacci.rho"` — a real file from `examples/`, whose
+ * - `data-example="fibonacci.rho"` — a real file from `examples/`, whose
  *   highlighted source the build placed in the card (and which the build
  *   refuses to show unless the file exists);
  * - `data-inline` — the card's own code text, highlighted in place by the
@@ -543,8 +543,10 @@ interface CardReport {
 /**
  * `?selftest` runs every card in document order and leaves a report on the
  * `<html>` element. The site tests read it in a real browser; visitors never
- * see it. `expect` is the card's documented result (the `→ N` badge), so the
- * test can compare without re-deriving it.
+ * see it. `expect` is the card's documented result — the exact stdout the
+ * `data-expect` attribute carries (an example card's recorded run; a
+ * hand-authored card's stated output) — so the test can compare the run's
+ * printed bytes without re-deriving them.
  */
 async function selftestCards(): Promise<void> {
   const cards: CardReport[] = [];
@@ -557,7 +559,7 @@ async function selftestCards(): Promise<void> {
     const output = card.querySelector<HTMLElement>(".run-output");
     cards.push({
       name: card.dataset["example"] ?? card.dataset["name"] ?? "",
-      expect: card.querySelector<HTMLElement>(".card-expect")?.textContent ?? "",
+      expect: card.dataset["expect"] ?? "",
       state: output?.dataset["state"] ?? "",
       output: output?.textContent ?? "",
     });

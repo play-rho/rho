@@ -189,7 +189,7 @@ counted as not compiled). Distribution: median 307 B, p90 1616 B, p99
 7032 B, max 82626 B. Above 16 KB sit 25 functions; above 64 KB, exactly
 2. The tail is std/tests mains — geom_api 82.6 KB, iter_api 82.3 KB,
 text_api 56.9 KB — plus one example main at 24.6 KB
-(`examples/49-case-map.rho`, the same 24.6 KB that `case_api` compiles
+(`examples/case-map.rho`, the same 24.6 KB that `case_api` compiles
 to). Every shipped std unit's largest function stays below the test
 mains' tail; the lab kernels' hot functions sit well under it too.
 

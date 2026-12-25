@@ -10,7 +10,7 @@
 import "std/test";
 import "std/text";
 
-// --- 88-cleanup.rho: the example's own walk, replicated ---
+// --- defer-cleanup.rho: the example's own walk, replicated ---
 
 struct AccountEx88 {
   name: string,
@@ -74,24 +74,26 @@ fn cleanupEx88() -> i64 {
 }
 
 fn cleanupLinesEx88() -> string {
+  // The trail the audit replays, newest first — main's summary line joins it.
   let mut audit = AuditEx88 { lines: Array.new[string]() };
   let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
   let _ = transferEx88(alice, 30, audit);
   let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
   let _ = transferEx88(carol, 50, audit);
   let _ = wrapEx88(audit);
-  text.join(audit.lines, "\n")
+  text.join(audit.lines, "\n") +
+    "\nmoved 120, declined -1, handed out -1 — every reservation restored"
 }
 
 fn main() -> i32 {
   let mut s = test.suite();
 
   s.eqI64(
-    "88-cleanup: main() (answers 120, -1, -1; both reservations rolled back)",
+    "defer-cleanup: main() (answers 120, -1, -1; both reservations rolled back)",
     11989,
     cleanupEx88(),
   );
-  s.eqStr("88-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out", cleanupLinesEx88());
+  s.eqStr("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
 
   println(s.report());
   s.exitCode()

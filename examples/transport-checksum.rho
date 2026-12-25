@@ -1,0 +1,58 @@
+// title: Transport checksum — base64 and CRC-32 together
+
+// A payload crossing a text-only channel: the bytes travel base64-encoded
+// beside a CRC-32 of the raw bytes, and the receive side decodes strictly,
+// re-hashes, and compares. The tampered wire at the end is why the digest
+// travels at all: a flipped character is still legal base64.
+import "std/base64";
+import "std/hash";
+
+fn main() {
+  let payload = "hello, playground!";
+  let bytes = payload.intoBytes();
+  let tag = hash.u32Hex(hash.crc32Bytes(bytes));
+
+  // The send side: the wire text and the digest that guards it.
+  let wire = base64.encode(bytes);
+  println("payload : ${payload}");
+  println("encoded : ${wire}");
+  println("crc32   : ${tag}");
+
+  // The receive side: decode strictly, then re-hash and compare.
+  match base64.decode(wire) {
+    Result.Ok(back) => {
+      if back == bytes && hash.u32Hex(hash.crc32Bytes(back)) == tag {
+        println("decoded : ${back.len()} bytes, checksum matches");
+      } else {
+        println("decoded : bytes differ from the payload");
+        return;
+      }
+    },
+    Result.Err(e) => {
+      println("decoded : rejected (${e.msg} at ${e.pos})");
+      return;
+    },
+  }
+
+  // A tampered wire: one data character replaced. The text still decodes
+  // — and the checksum still says no.
+  let mut cs = wire.chars();
+  cs[5] = 'X';
+  let mut tampered = "";
+  for c in cs {
+    tampered += "${c}";
+  }
+  match base64.decode(tampered) {
+    Result.Ok(back) => {
+      if hash.u32Hex(hash.crc32Bytes(back)) == tag {
+        println("tampered : checksum matches?!");
+        return;
+      }
+      println("tampered : checksum mismatch - rejected");
+    },
+    Result.Err(e) => {
+      println("tampered : rejected (${e.msg} at ${e.pos})");
+    },
+  }
+  println("payload: ${bytes.len()} bytes");
+}

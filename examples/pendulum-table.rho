@@ -1,0 +1,38 @@
+// title: A pendulum notebook — math and fmt together
+
+// A lab notebook page: for a set of pendulum lengths, the small-angle
+// period T = 2π · sqrt(L / g), and how many whole beats fit in a day.
+// std/math does the trigonometry, std/fmt sets every column below.
+import "std/fmt";
+import "std/math";
+
+fn period(lenM: f64) -> f64 {
+  let pi = math.pi();
+  let g = 9.80665;
+  2.0 * pi * math.sqrt(lenM / g)
+}
+
+fn main() {
+  // Columns: length left-aligned, the period to three decimals, and a
+  // width-only spec for the labels (a positive precision would truncate
+  // the header itself). Each column is one immutable binding: the struct
+  // update starts from `fmt.spec()`'s defaults and overrides the knobs
+  // it names, so nothing stays mutable after the row is built.
+  let lenCol = fmt.Spec { width: 9, prec: 2, left: true, ..fmt.spec() };
+  let tCol = fmt.Spec { width: 8, prec: 3, ..fmt.spec() };
+  let head = fmt.Spec { width: 9, left: true, ..fmt.spec() };
+  let numCol = fmt.Spec { width: 8, ..fmt.spec() };
+
+  println("${fmt.str("L (m)", head)}${fmt.str("T (s)", numCol)} beats/day");
+  let lengths: Array[f64] = [0.25, 0.5, 1.0, 2.0, 4.0];
+  let mut oneMeter = 0;
+  for lenM in lengths {
+    let t = period(lenM);
+    let beats = (86400.0 / t) as i32;
+    if lenM == 1.0 {
+      oneMeter = beats;
+    }
+    println("${fmt.f64(lenM, lenCol)}${fmt.f64(t, tCol)} ${fmt.i32(beats, numCol)}");
+  }
+  println("one meter: ${oneMeter} beats/day");
+}

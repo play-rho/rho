@@ -1,0 +1,64 @@
+// title: Image pipeline — PNG encode, decode, resize, gray
+
+// A small pipeline over graphics/image: build a gradient-plus-checker picture,
+// encode it as a PNG (the stored-block encoder), decode those bytes back
+// and prove the pixels survived, then run the classic two steps of an
+// analysis front end — a bilinear downscale and a BT.601 gray conversion —
+// and checksum the result the way a test fixture would pin it.
+import "graphics/image";
+import "std/hash";
+
+fn main() {
+  // The source: a horizontal gradient with a 4x4 checker overlay, so both
+  // the smooth and the sharp-edge case ride through the pipeline.
+  let mut img = image.newImage(32, 16);
+  let mut y = 0;
+  while y < 16 {
+    let mut x = 0;
+    while x < 32 {
+      let at = (y * 32 + x) * 3;
+      let checker = if (x / 4 + y / 4) % 2 == 0 {
+        0
+      } else {
+        60
+      };
+      img.pixels[at] = x * 8 + checker;
+      img.pixels[at + 1] = y * 16 + checker;
+      img.pixels[at + 2] = 128 + checker;
+      x += 1;
+    }
+    y += 1;
+  }
+  println("source  : ${img.width}x${img.height}, ${img.pixels.len()} bytes");
+
+  // Encode to PNG, decode those bytes back, and demand every pixel back.
+  let png = image.encodePng(img);
+  match image.decodePng(png) {
+    Result.Ok(back) => {
+      if !image.pixelsEqual(img, back) {
+        println("png     : ${png.len()} bytes, pixels differ!");
+        return;
+      }
+      println("png     : ${png.len()} bytes, decode matches");
+    },
+    Result.Err(e) => {
+      println("png     : rejected (${image.errMsg(e)} at ${image.errPos(e)})");
+      return;
+    },
+  }
+
+  // Downscale to half size, then to BT.601 gray; the checksum is the CRC-32
+  // of the gray bytes, the same tag a fixture would pin.
+  match image.resizeBilinear(img, 16, 8) {
+    Result.Ok(small) => {
+      let gray = image.toGray(small);
+      let tag = hash.u32Hex(hash.crc32Bytes(gray.pixels));
+      println("resized : ${gray.width}x${gray.height}, gray crc32 = ${tag}");
+      return;
+    },
+    Result.Err(e) => {
+      println("resized : rejected (${image.errMsg(e)} at ${image.errPos(e)})");
+      return;
+    },
+  }
+}

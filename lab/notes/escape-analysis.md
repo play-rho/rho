@@ -83,8 +83,8 @@ Measured final-IR traffic (whole module, dup/drop counts without → with;
 | 18-particles-struct-100k | 10 → 0 | 13 → 3 |
 | struct-churn | 4 → 0 | 8 → 4 |
 | 21-fieldpath-view-rows-100k | 7 → 0 | 8 → 1 |
-| 40-image-pipeline | 1057 → 486 | 1805 → 1234 |
-| 48-compress | 557 → 389 | 944 → 776 |
+| image-pipeline | 1057 → 486 | 1805 → 1234 |
+| compress | 557 → 389 | 944 → 776 |
 | json | 514 → 452 | 1087 → 1025 |
 | 17-churn-mixed-200k | 2 → 2 | 4 → 4 |
 

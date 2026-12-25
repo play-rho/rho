@@ -234,7 +234,7 @@ describe("rholex programs", () => {
     if (wasmtime.error || wasmtime.status !== 0) {
       return; // skipped: no wasmtime on PATH
     }
-    const sample = readFileSync(join(rootDir, "examples", "01-fibonacci.rho"));
+    const sample = readFileSync(join(rootDir, "examples", "fibonacci.rho"));
     const run = spawnSync(
       "node",
       [cliPath, "run", join("examples", "projects", "rholex"), "--wasmtime"],

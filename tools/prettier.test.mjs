@@ -52,7 +52,7 @@ function rhoFiles(tree) {
 
 describe("the repository's .prettierrc runs the plugin on examples/", () => {
   it("resolves the repo config for an examples file to the plugin", async () => {
-    const file = join(ROOT, "examples", "01-fibonacci.rho");
+    const file = join(ROOT, "examples", "fibonacci.rho");
     const config = await prettier.resolveConfig(file, { cwd: ROOT });
     assert.ok(config !== null, "the repo must carry a prettier config");
     assert.deepEqual(config.plugins, [PLUGIN_NAME]);
@@ -120,7 +120,7 @@ describe("the VS Code extension's formatter and the plugin agree", () => {
   }
 
   it("a canonical document needs no edit from either side", async () => {
-    const file = join(ROOT, "examples", "01-fibonacci.rho");
+    const file = join(ROOT, "examples", "fibonacci.rho");
     const source = readFileSync(file, "utf8");
     const edits = formatThroughExtension("canonical", source);
     assert.deepEqual(edits, [], "the extension's formatter must not touch a formatted file");

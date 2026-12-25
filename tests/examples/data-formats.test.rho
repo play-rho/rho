@@ -10,7 +10,7 @@ import "std/parse";
 import "std/test";
 import "std/toml";
 
-// --- 39-csv-to-json.rho: a CSV table becomes a canonical JSON array ---
+// --- csv-to-json.rho: a CSV table becomes a canonical JSON array ---
 // (each row is a Record whose tree the compiler-written ToJson/FromJson
 // impls carry; the example's pipeline is a decode/serialize round trip)
 
@@ -85,7 +85,7 @@ fn csvToJsonEx39() -> (i32, string) {
   (text.len(), out)
 }
 
-// --- 69-json.rho: parse a document, walk it typed, compare structurally ---
+// --- json-walk.rho: parse a document, walk it typed, compare structurally ---
 
 fn textEx69(b: Bytes) -> string {
   if let Some(s) = string.fromBytes(b) {
@@ -157,7 +157,7 @@ fn jsonWalkEx69() -> (i32, string) {
   (doc.depth(), out)
 }
 
-// --- 82-typed-args.rho: zero-sample constructors and pinned type lists ---
+// --- typed-args.rho: zero-sample constructors and pinned type lists ---
 
 struct StackEx82[T] {
   items: Array[T],
@@ -217,10 +217,11 @@ fn typedArgsEx82() -> (i32, string) {
   }
   let mut out = "[${words.items.get(0)}, ${words.items.get(1)}]";
   out += "\n${note} depth=${depth}";
+  out += "\npacked's u: ${u}, typed numbers: ${nums.items.len()}";
   (nums.items.len() * 16 + u as i32, out)
 }
 
-// --- 93-toml-config.rho: a TOML config parsed, read and canonically rewritten ---
+// --- toml-config.rho: a TOML config parsed, read and canonically rewritten ---
 
 // The example's exact printed lines and main's answer, built the same way.
 fn tomlConfigEx93() -> (i32, string) {
@@ -271,6 +272,7 @@ fn tomlConfigEx93() -> (i32, string) {
       out += "\nbroken doc: ${e.errMsg()} at ${e.errLine()}:${e.errCol()}";
     },
   }
+  out += "\nzones ${zoneCount}, valves ${valveSum}";
   (zoneCount * 10 + valveSum as i32, out)
 }
 
@@ -278,20 +280,24 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (csvValue, csvLines) = csvToJsonEx39();
-  s.eqI32("39-csv-to-json: the JSON document is 150 bytes", 150, csvValue);
-  s.eqStr("39-csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical", csvLines);
+  s.eqI32("csv-to-json: the JSON document is 150 bytes", 150, csvValue);
+  s.eqStr("csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical", csvLines);
 
   let (jValue, jLines) = jsonWalkEx69();
-  s.eqI32("69-json: the object nests three levels deep", 3, jValue);
-  s.eqStr("69-json: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
+  s.eqI32("json-walk: the object nests three levels deep", 3, jValue);
+  s.eqStr("json-walk: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
 
   let (taValue, taLines) = typedArgsEx82();
-  s.eqI32("82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
-  s.eqStr("82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
+  s.eqI32("typed-args: two stack items x16 + the pinned u 12", 44, taValue);
+  s.eqStr(
+    "typed-args: printed lines",
+    "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2",
+    taLines,
+  );
 
   let (tomlValue, tomlLines) = tomlConfigEx93();
-  s.eqI32("93-toml-config: two zones x10 + 15 valves", 35, tomlValue);
-  s.eqStr("93-toml-config: printed lines", "app Greenhouse, offset_ms 8000, ratio 0.75, window 2026-12-24T06:30:00Z\nzones north, south hold 15 valves in all\nrewrite parses equal: true (232 chars)\nformatting the rewrite is the rewrite: true\nbroken doc: unterminated string at 1:18", tomlLines);
+  s.eqI32("toml-config: two zones x10 + 15 valves", 35, tomlValue);
+  s.eqStr("toml-config: printed lines", "app Greenhouse, offset_ms 8000, ratio 0.75, window 2026-12-24T06:30:00Z\nzones north, south hold 15 valves in all\nrewrite parses equal: true (232 chars)\nformatting the rewrite is the rewrite: true\nbroken doc: unterminated string at 1:18\nzones 2, valves 15", tomlLines);
   println(s.report());
   s.exitCode()
 }

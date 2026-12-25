@@ -43,7 +43,7 @@
     "delta": "the refused map drops exactly 306 (248 dup-invariant + 42 multi-dup-source + 16 poisoned-outer) and served rises by exactly 306 — the multi-source and poisoned-outer pairs follow the inner loops that now claim their sites (post-order claiming annotates a site once an inner loop resolves it; outer scans skip annotated sites). UNEXPLAINED = 0 on both sides. funcs/loops identical.",
     "dupInvariantRows": [
       {
-        "unit": "examples/33-transport-checksum.rho",
+        "unit": "examples/transport-checksum.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -52,7 +52,7 @@
         ]
       },
       {
-        "unit": "examples/34-pendulum-table.rho",
+        "unit": "examples/pendulum-table.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -61,7 +61,7 @@
         ]
       },
       {
-        "unit": "examples/35-print-queue.rho",
+        "unit": "examples/print-queue.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -70,7 +70,7 @@
         ]
       },
       {
-        "unit": "examples/37-seeded-darts.rho",
+        "unit": "examples/seeded-darts.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -79,7 +79,7 @@
         ]
       },
       {
-        "unit": "examples/38-leaderboard.rho",
+        "unit": "examples/leaderboard.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -88,7 +88,7 @@
         ]
       },
       {
-        "unit": "examples/39-csv-to-json.rho",
+        "unit": "examples/csv-to-json.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -97,7 +97,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -106,7 +106,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "image.histogramGray",
         "recv": 72,
         "src": 1,
@@ -116,7 +116,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "image.histogramRgb",
         "recv": 54,
         "src": 1,
@@ -130,7 +130,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -140,7 +140,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -150,7 +150,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -160,7 +160,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -170,7 +170,7 @@
         ]
       },
       {
-        "unit": "examples/40-image-pipeline.rho",
+        "unit": "examples/image-pipeline.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -180,7 +180,7 @@
         ]
       },
       {
-        "unit": "examples/43-mlp-xor.rho",
+        "unit": "examples/mlp-xor.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -189,7 +189,7 @@
         ]
       },
       {
-        "unit": "examples/44-audio-chain.rho",
+        "unit": "examples/audio-chain.rho",
         "fn": "audio.echo",
         "recv": 92,
         "src": 42,
@@ -200,7 +200,7 @@
         ]
       },
       {
-        "unit": "examples/45-nn-train.rho",
+        "unit": "examples/nn-train.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -209,7 +209,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "image.histogramGray",
         "recv": 72,
         "src": 1,
@@ -219,7 +219,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "image.histogramRgb",
         "recv": 54,
         "src": 1,
@@ -233,7 +233,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -242,7 +242,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -252,7 +252,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -262,7 +262,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -272,7 +272,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -282,7 +282,7 @@
         ]
       },
       {
-        "unit": "examples/46-picture-ppm.rho",
+        "unit": "examples/picture-ppm.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -292,7 +292,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -302,7 +302,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -312,7 +312,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -322,7 +322,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -332,7 +332,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -342,7 +342,7 @@
         ]
       },
       {
-        "unit": "examples/48-compress.rho",
+        "unit": "examples/compress.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -351,7 +351,7 @@
         ]
       },
       {
-        "unit": "examples/49-case-map.rho",
+        "unit": "examples/case-map.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -360,7 +360,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -369,7 +369,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "image.histogramGray",
         "recv": 72,
         "src": 1,
@@ -379,7 +379,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "image.histogramRgb",
         "recv": 54,
         "src": 1,
@@ -393,7 +393,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -403,7 +403,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -413,7 +413,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -423,7 +423,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -433,7 +433,7 @@
         ]
       },
       {
-        "unit": "examples/50-image-from-stdin.rho",
+        "unit": "examples/image-from-stdin.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -443,7 +443,7 @@
         ]
       },
       {
-        "unit": "examples/51-audio-from-stdin.rho",
+        "unit": "examples/audio-from-stdin.rho",
         "fn": "audio.echo",
         "recv": 92,
         "src": 42,
@@ -454,7 +454,7 @@
         ]
       },
       {
-        "unit": "examples/51-audio-from-stdin.rho",
+        "unit": "examples/audio-from-stdin.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -463,7 +463,7 @@
         ]
       },
       {
-        "unit": "examples/55-bitset.rho",
+        "unit": "examples/bitset.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -472,7 +472,7 @@
         ]
       },
       {
-        "unit": "examples/57-hex.rho",
+        "unit": "examples/hex-codec.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -481,7 +481,7 @@
         ]
       },
       {
-        "unit": "examples/58-ini.rho",
+        "unit": "examples/ini.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -490,7 +490,7 @@
         ]
       },
       {
-        "unit": "examples/59-props.rho",
+        "unit": "examples/property-testing.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -499,7 +499,7 @@
         ]
       },
       {
-        "unit": "examples/63-video-write.rho",
+        "unit": "examples/video-write.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -508,7 +508,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "geom.fillRingsCov",
         "recv": 186,
         "src": 35,
@@ -520,7 +520,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "image.histogramGray",
         "recv": 72,
         "src": 1,
@@ -530,7 +530,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "image.histogramRgb",
         "recv": 54,
         "src": 1,
@@ -544,7 +544,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -553,7 +553,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -563,7 +563,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -573,7 +573,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -583,7 +583,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -593,7 +593,7 @@
         ]
       },
       {
-        "unit": "examples/64-heart-svg.rho",
+        "unit": "examples/heart-svg.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -603,7 +603,7 @@
         ]
       },
       {
-        "unit": "examples/66-regex-log.rho",
+        "unit": "examples/regex-log.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -612,7 +612,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "geom.fillRingsCov",
         "recv": 186,
         "src": 35,
@@ -624,7 +624,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "image.histogramGray",
         "recv": 72,
         "src": 1,
@@ -634,7 +634,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "image.histogramRgb",
         "recv": 54,
         "src": 1,
@@ -648,7 +648,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -657,7 +657,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "inflate.buildHuff",
         "recv": 23,
         "src": 6,
@@ -667,7 +667,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "inflate.buildHuff",
         "recv": 164,
         "src": 94,
@@ -677,7 +677,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "inflate.canonCodes",
         "recv": 40,
         "src": 15,
@@ -687,7 +687,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "inflate.canonCodes",
         "recv": 104,
         "src": 49,
@@ -697,7 +697,7 @@
         ]
       },
       {
-        "unit": "examples/67-arc-dial.rho",
+        "unit": "examples/arc-dial.rho",
         "fn": "inflate.dynamicFrom",
         "recv": 180,
         "src": 162,
@@ -707,7 +707,7 @@
         ]
       },
       {
-        "unit": "examples/69-json.rho",
+        "unit": "examples/json-walk.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -716,7 +716,7 @@
         ]
       },
       {
-        "unit": "examples/70-text-encodings.rho",
+        "unit": "examples/text-encodings.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -725,7 +725,7 @@
         ]
       },
       {
-        "unit": "examples/71-random-shapes.rho",
+        "unit": "examples/random-shapes.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -734,7 +734,7 @@
         ]
       },
       {
-        "unit": "examples/72-sort-once.rho",
+        "unit": "examples/sort-once.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -743,7 +743,7 @@
         ]
       },
       {
-        "unit": "examples/83-word-census.rho",
+        "unit": "examples/word-census.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -752,7 +752,7 @@
         ]
       },
       {
-        "unit": "examples/84-load-report.rho",
+        "unit": "examples/load-report.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -761,7 +761,7 @@
         ]
       },
       {
-        "unit": "examples/85-route-ledger.rho",
+        "unit": "examples/route-ledger.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -770,7 +770,7 @@
         ]
       },
       {
-        "unit": "lab/kernels/json.rho",
+        "unit": "lab/kernels/json-walk.rho",
         "fn": "text.editDistance",
         "recv": 127,
         "src": 57,
@@ -1375,7 +1375,7 @@
         "outputBytes": 270
       },
       {
-        "workload": "40-image-pipeline.rho",
+        "workload": "image-pipeline.rho",
         "baseMs": 0.6509589999986929,
         "postMs": 0.7054579999967245,
         "ratio": 1.0837210945668485,
@@ -1384,7 +1384,7 @@
         "outputBytes": 1545
       },
       {
-        "workload": "44-audio-chain.rho",
+        "workload": "audio-chain.rho",
         "baseMs": 0.4497080000001006,
         "postMs": 0.4604579999941052,
         "ratio": 1.0239044001752298,

@@ -208,7 +208,7 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   });
 
   it("the recorded net answers an async fetch example's shape through the page run path", async () => {
-    // The same program shape examples/93-async-timeout.rho runs: the
+    // The same program shape examples/async-timeout.rho runs: the
     // recorded group serves the greeting page, the delivery lands after
     // main's frame returned, and the run reports zero live objects.
     const wasm = stdProjectWasm(

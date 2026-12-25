@@ -2054,9 +2054,9 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
       // whole seed); wc and grep judge by the Node twin (the exact bytes on
       // the command line are examples.test.mjs's pins).
       const tools = [
-        ["cat", "87-cat.rho"],
-        ["wc", "88-wc.rho"],
-        ["grep", "89-grep.rho"],
+        ["cat", "cat.rho"],
+        ["wc", "wc.rho"],
+        ["grep", "grep.rho"],
       ];
       for (const [label, file] of tools) {
         const source = readFileSync(
