@@ -162,11 +162,6 @@
 ///
 /// Prints `refused: no such device at 0` under the built-in group's empty
 /// default — and under any host whose port set lacks the path.
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (the
-/// replay engine; `--serial-transcripts <dir>` names its recordings),
-/// `--extern rho_serial=<shim>` replaces it wholesale, and a host without
-/// the group refuses the module at instantiation, naming the import.
 
 // The port's open and close: open answers the handle, or the negative OS
 // condition the request earned (the group applies the request law, the

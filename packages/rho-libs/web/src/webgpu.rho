@@ -7,23 +7,14 @@
 /// replays, and without one every create answers "no such adapter"), a real
 /// WebGPU embedder binds the platform behind the same group, and
 /// `--extern rho_webgpu=<module.mjs>` replaces the group wholesale. The
-/// twenty-seven spell the command-buffer shape's four families:
-/// - `webgpuCreateHost(name)` / `webgpuCloseHost(dev)` / `webgpuErrPosHost(dev)`
-///   / `webgpuIsLiveHost(dev)` / `webgpuAdapterFieldHost` /
-///   `webgpuAdapterLimitHost` / `webgpuAdapterHasFeatureHost` (seven) — the
-///   session's lifetime, the positioned error's call counter, the liveness
-///   read, and the recorded adapter's facts (its identity strings, its
-///   limits, its feature set).
-/// - `webgpuCreateBufferHost` .. `webgpuCreateComputePipelineHost` (six) —
-///   the resources: buffers and textures created with stated sizes and
-///   usages (and destroyed by the ownership law, never the stream), the
-///   WGSL module, the compute pipeline bound to it.
-/// - `webgpuQueueWriteBufferHost` .. `webgpuQueueSubmitHost` (eleven) — the
-///   stream: the queue write, the command encoder and its copies (both
-///   directions, the stated layout law), the compute pass (begin, the
-///   pipeline, the dispatch, the end), the finish and the submit.
-/// - `webgpuMapBufferHost` / `webgpuGetMappedRangeHost` / `webgpuUnmapHost`
-///   (three) — the mapped-range reads, state beside the stream.
+/// twenty-seven spell the command-buffer shape's four families — the
+/// session's lifetime, the positioned error's call counter, the liveness
+/// read and the recorded adapter's facts (seven functions); the resources
+/// — buffers and textures created with stated sizes and usages, the WGSL
+/// module, the compute pipeline (six); the queue stream — the write, the
+/// command encoder and its copies (both directions, the stated layout
+/// law), the compute pass, the finish and the submit (eleven); and the
+/// mapped-range reads (three). Each function's own doc below names it.
 ///
 /// THE ADAPTER AND THE DEVICE. WebGPU's own shape is `requestAdapter()`
 /// then `adapter.requestDevice()`; the recorded farm carries the pair as
@@ -125,10 +116,9 @@
 /// against the recorded adapter's own limit.
 ///
 /// THE COMPOSITION. The bytes cross as the module's own words:
-/// `u32Bytes`/`f32Bytes` encode one little-endian word per element (the
-/// exact bytes a fixture records for the same array), `u32At`/`f32At`
-/// decode the mapped read back per element, `stageRows` builds the
-/// upload's padded block, and the texel readers decode the stated-stride
+/// `u32Bytes`/`f32Bytes` and `u32At`/`f32At` encode and decode one
+/// little-endian word per element, `stageRows` builds the upload's
+/// padded block, and the texel readers decode the stated-stride
 /// download.
 ///
 /// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` bind the group on
@@ -279,11 +269,6 @@
 ///
 /// Prints `refused: no such adapter at 0` under the built-in group's empty
 /// default — and under any host whose recorded farm lacks the name.
-///
-/// HOSTS: `rho run` and `rho test` provide the group by default (the
-/// replay engine; `--webgpu-transcripts <dir>` names its recordings),
-/// `--extern rho_webgpu=<shim>` replaces it wholesale, and a host without
-/// the group refuses the module at instantiation, naming the import.
 
 // The device session's create and close: create answers the handle, or
 // the negative condition the request earned (the group applies the name's
