@@ -13,6 +13,18 @@ fn main() -> i32 {
   );
   s.eqStr("the sugar rides ordinary resolution, generics included", "ababab", "ab".repeat(3));
 
+  // The receiver-first spelling over the text family, pinned beside the
+  // ext-methods corpus: an empty prefix, a prefix equal to the string, a
+  // prefix ending exactly on a multibyte boundary, and a longer near-miss.
+  s.eqBool("an empty prefix prefixes everything", true, "".startsWith(""));
+  s.eqBool("the whole string is its own prefix", true, "héllo 😀".startsWith("héllo 😀"));
+  s.eqBool("a prefix ending on a multibyte boundary answers", true, "héllo 😀".startsWith("héllo"));
+  s.eqBool("a longer near-miss answers false", false, "héllo 😀".startsWith("héllo 😀!"));
+  s.eqBool("endsWith rides the receiver", true, "héllo 😀".endsWith("😀"));
+  s.eqStr("substring rides the receiver", " 😀", "héllo 😀".substring(5, 7));
+  s.eqStr("stripPrefix rides the receiver", " 😀", "héllo 😀".stripPrefix("héllo").unwrapOr(""));
+  s.eqStr("stripSuffix rides the receiver", "héllo ", "héllo 😀".stripSuffix("😀").unwrapOr(""));
+
   println(s.report());
   s.exitCode()
 }

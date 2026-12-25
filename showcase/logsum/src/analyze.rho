@@ -375,7 +375,7 @@ fn patternRows(counts: Map[string, i32], samples: Map[string, string]) -> Array[
           norm: k,
           count: c,
           sample: samples.get(k).unwrapOr(""),
-          fp: text.substring(fp, 0, 8),
+          fp: fp.substring(0, 8),
         },
       );
     }

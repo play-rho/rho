@@ -180,6 +180,18 @@ gatedDescribe("std/text", () => {
       "none",
       "[hello]",
       "[file]",
+      // The receiver-first spelling pinned: the same answers spelled
+      // s.startsWith(p) / s.endsWith(x) / s.stripPrefix(p) /
+      // s.stripSuffix(x) / s.substring(a, b) — the imported-unit sugar's
+      // ride (empty prefix, prefix-equals-string, the multibyte boundary,
+      // a longer near-miss).
+      "111011",
+      "111",
+      "[ 😀]",
+      "[héllo 😀]",
+      "[héllo ]",
+      "[héllo 😀]",
+      "[éllo ]",
       // splitWhitespace: runs of the six ASCII whitespace characters are
       // ONE separator, edges produce nothing, U+00A0 is data.
       "[a,b]",

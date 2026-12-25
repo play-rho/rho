@@ -407,7 +407,7 @@ fn censusEx83() -> (i32, string) {
     },
   }
   let re = iter.lazy(tokens).filter(fn(w: string) -> bool {
-    text.startsWith(w, "re")
+    w.startsWith("re")
   }).take(3).join(" ");
   out += "\nre words: ${re}";
   (rare, out)
@@ -444,14 +444,14 @@ fn main() -> i32 {
     "word-census: take bounds the filter's survivors",
     "the theory",
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
-      text.startsWith(w, "th")
+      w.startsWith("th")
     }).take(2).join(" "),
   );
   s.eqI32(
     "word-census: count answers without a collect",
     3,
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
-      text.startsWith(w, "th")
+      w.startsWith("th")
     }).count(),
   );
 

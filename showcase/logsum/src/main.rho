@@ -46,7 +46,7 @@ fn main() -> i32 {
   // The detection: JSONL when the first line opens an object, CSV
   // otherwise (an empty input has nothing to detect and no events to
   // read — straight to the empty report below).
-  let isJsonl = lines.len() > 0 && text.startsWith(text.trimStart(lines[0]), "{");
+  let isJsonl = lines.len() > 0 && text.trimStart(lines[0]).startsWith("{");
 
   let parsed: Result[Array[model.Event], RenderErr] = parseEvents(lines, isJsonl);
   match parsed {

@@ -315,7 +315,7 @@ fn main() -> i32 {
               let mut lines = 0;
               let mut i = 0;
               while i < content.len() {
-                if text.substring(content, i, i + 1) == "\n" {
+                if content.substring(i, i + 1) == "\n" {
                   lines += 1;
                 }
                 i += 1;
@@ -390,7 +390,7 @@ fn main() -> i32 {
                 nl += 1;
               }
               let xrefAt = digitsUntil(cs, sx + 10, nl);
-              if text.substring(text2, xrefAt, xrefAt + 5) != "xref\n" {
+              if text2.substring(xrefAt, xrefAt + 5) != "xref\n" {
                 println("law xref-at=${xrefAt} bad");
                 return 29;
               }
@@ -408,7 +408,7 @@ fn main() -> i32 {
               while law && o < n {
                 let off = digitsAt(cs, entryBase + 20 * (o - 1), 10);
                 let head = "${o} 0 obj\n";
-                if text.substring(text2, off, off + head.charsCount()) != head {
+                if text2.substring(off, off + head.charsCount()) != head {
                   law = false;
                 }
                 o += 1;
@@ -430,7 +430,7 @@ fn main() -> i32 {
                   let len = digitsUntil(cs, dStart, dEnd);
                   let bodyAt = dEnd + " >>\nstream\n".charsCount();
                   law = law && len == 0;
-                  law = law && text.substring(text2, bodyAt, bodyAt + 11) == "\nendstream\n";
+                  law = law && text2.substring(bodyAt, bodyAt + 11) == "\nendstream\n";
                 },
               }
               println("law=${law} objects=${n - 1}");
