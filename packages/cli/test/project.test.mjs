@@ -442,13 +442,12 @@ describe("rho projects", () => {
       ];
       for (const [text, pattern] of cases) {
         writeFileSync(manifestPath, text);
-        for (const command of ["run", "test", "package"]) {
+        for (const command of ["run", "test", "package", "build", "pack"]) {
           const result = rhoIn(project, command);
           assert.equal(result.status, 1, `${command} should fail on: ${text}`);
           assert.match(result.stderr, pattern, `${command} on: ${text}`);
         }
       }
-
       // The [host] table's value law: the spelled target is exact, the key
       // set is known, the value is a string.
       const hostCases = [
@@ -471,6 +470,18 @@ describe("rho projects", () => {
         assert.equal(result.status, 1, command);
         assert.match(result.stderr, /entry 'src\/gone\.rho' does not exist/, command);
       }
+    }));
+
+  it("a manifest saved with a UTF-8 BOM builds: the mark is encoding, not content", () =>
+    inScratch((dir) => {
+      assert.equal(rhoIn(dir, "init", "bommed").status, 0);
+      const project = join(dir, "bommed");
+      const manifestPath = join(project, "rho.toml");
+      writeFileSync(manifestPath, "\uFEFF" + readFileSync(manifestPath, "utf8"));
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "hello, world\n");
+      assert.equal(rhoIn(project, "pack").status, 0);
     }));
 
   it("[host].target selects the cfg target arms and records the built policy", async () =>
