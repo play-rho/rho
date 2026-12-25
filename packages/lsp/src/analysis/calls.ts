@@ -12,7 +12,7 @@ import {
   type LspPosition,
   type LspRange,
 } from "./doc.js";
-import { findEnclosingFnWalk, findExternDecl, findFnDecl, findTraitDecl } from "./locals.js";
+import { findExternDecl, findFnDecl, findTraitDecl } from "./locals.js";
 import { findEnclosingFn, visibleLocalAt } from "./visibility-index.js";
 import {
   collectProjectReferences,
@@ -184,9 +184,11 @@ export interface CallHierarchyCallGroup {
  * the forward half of the incoming-calls answer, collected through the same
  * project reference walk rename uses (identity by declaration span, so a
  * same-named local never joins). Each use site is folded into its enclosing
- * fn via the merged AST; sites outside any fn (there are none in a checked
- * program) drop. The server adds the reverse half: the files that import the
- * declaring unit, whose call sites never appear in the forward closure.
+ * fn through the sorted interval index (the walk is the no-index fallback;
+ * per use site it would rescan every item); sites outside any fn (there are
+ * none in a checked program) drop. The server adds the reverse half: the
+ * files that import the declaring unit, whose call sites never appear in the
+ * forward closure.
  */
 export function incomingCallGroups(
   tokenize: AnalysisCompiler["tokenize"],
@@ -197,7 +199,7 @@ export function incomingCallGroups(
   const groups = new Map<string, CallHierarchyCallGroup>();
   for (const use of uses) {
     const base = moduleBaseOf(doc, use.moduleIndex);
-    const fn = findEnclosingFnWalk(doc.module, use.span.start + base);
+    const fn = findEnclosingFn(doc.module, use.span.start + base);
     if (fn === undefined) continue;
     const key = `${use.moduleIndex}:${fn.nameSpan.start}`;
     let group = groups.get(key);
