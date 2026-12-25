@@ -117,7 +117,7 @@ const GATES = [
   },
   {
     id: "pack",
-    title: "the twenty-four public packages pack and audit clean, and rho pack stages every rho source package's publication; a tarball install serves the shipped std",
+    title: "the twenty-five public packages pack and audit clean, and rho pack stages every rho source package's publication; a tarball install serves the shipped std",
     cmd: "node --test tools/publish.test.mjs",
     slow: true,
     record: false,

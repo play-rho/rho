@@ -1,0 +1,490 @@
+/// dense — the dense row-major ndarray over `Array[f64]`, written in rho
+/// on the kernels package's copies.
+///
+/// AN ARRAY IS ITS SHAPE PLUS ITS CELLS. An `NdArray` owns one flat
+/// `Array[f64]` and one shape, row-major: the last dimension steps by one
+/// cell and dimension `d` steps by the product of the dimensions after it
+/// — the one layout kernels' gemm spells, so `toArray`'s copy feeds
+/// `gemm.matmul` directly. The shape is fixed at construction;
+/// `reshape`/`flatten` answer new arrays (documented copies), so two
+/// ndarrays never share cells and a `set` is invisible to every other
+/// holder.
+///
+/// THE SHAPE LAW. A shape is rank at least 1 with every dimension at
+/// least 1, and its running cell count must stay within i32 — refused as
+/// `NdErr`, matched by variant and payload: `RankMismatch` when a shape
+/// or an index list carries the wrong length, `BadShape` naming the
+/// position and value of the dimension that breaks the law,
+/// `SizeMismatch` when a shape's cell count and a data length disagree,
+/// `OutOfBounds` naming the first dimension an index overshot. Every
+/// refuser checks everything before it writes, so a refused `set` leaves
+/// every cell untouched, and nothing a caller can pass traps.
+///
+/// THE ORDERS. Row-major is THE order, fixed by this source: `get`/`set`
+/// walk no data (direct flat indexing through the law above);
+/// `reshape`/`flatten`/`toArray`/`clone` copy cell 0, cell 1, … through
+/// kernels' `copyInto` — the compiler-vectorized copy — so their cost is
+/// one documented pass; `show` renders nested brackets outermost-first.
+/// The float laws are the language's own IEEE semantics: `==` is the
+/// shape gate then elementwise `==`, so an array holding a NaN is unequal
+/// to itself, and the display renders each cell through the language's
+/// number law.
+///
+/// # Example
+///
+/// ```rho
+/// import "ndarray/dense";
+///
+/// fn main() -> i32 {
+///   let mut a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+///     Ok(x) => x,
+///     Err(_) => return 1,
+///   };
+///   println("${a}");
+///   match a.set([1, 2], 9.0) {
+///     Ok(_) => println("${a.get([1, 2]).unwrapOr(0.0)} ${a.len()}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6` — cell
+/// (1, 2), the last of six, set through its row-major index.
+
+import "kernels/vector";
+
+// ------------------------------------------------------------ errors --
+
+/// One refused shape: the numbers the caller needs to recover, matched by
+/// the variant. No function in this package traps on user input.
+pub enum NdErr {
+  /// A shape list or an index list carries the wrong length:
+  /// `(want, got)` — `want` is the length the operation pinned (the
+  /// array's rank for an index list, 1 for a shape list, which is never
+  /// empty), `got` the list's own. Nothing was read or written.
+  RankMismatch(i32, i32),
+  /// A shape's dimension breaks the law: `(dim, value)` — `dim` the
+  /// position, `value` the offending dimension (zero, negative, or one
+  /// whose running cell count leaves i32's range). Nothing was read or
+  /// written.
+  BadShape(i32, i32),
+  /// An index overshoots its dimension: `(dim, index, size)` — `dim` the
+  /// position of the FIRST offending dimension, `index` the index
+  /// presented there, `size` that dimension's size. `set` checked every
+  /// dimension before its write, so the array keeps its cells.
+  OutOfBounds(i32, i32, i32),
+  /// A shape's cell count and a data length disagree: `(want, got)` —
+  /// `want` the cells the shape names, `got` the length on the other
+  /// side (the data's at construction, the array's own at reshape).
+  /// Nothing was read or written.
+  SizeMismatch(i32, i32),
+}
+
+/// The failure's short text — display only; match the variants.
+pub fn errMsg(e: NdErr) -> string {
+  match e {
+    NdErr.RankMismatch(_, _) => "rank mismatch",
+    NdErr.BadShape(_, _) => "bad shape",
+    NdErr.OutOfBounds(_, _, _) => "index out of shape",
+    NdErr.SizeMismatch(_, _) => "size mismatch",
+  }
+}
+
+// ------------------------------------------------------------- array --
+
+/// A dense row-major array of f64 cells: one owned flat array, one shape,
+/// no view, no sharing — every copy in this package is a documented one.
+pub struct NdArray {
+  data: Array[f64],
+  shape: Array[i32],
+}
+
+/// Build from `data`, shaped to `shape` in row-major order — cell 0 of
+/// `data` is `[0, 0, …]`, the last index varying fastest. The array owns
+/// its own copy of the cells; the caller's `data` stays untouched.
+///
+/// # Params
+///
+/// - data: the cells, row-major; its length must equal the shape's cell
+///   count
+/// - shape: the dimensions, outermost first; rank at least 1, every
+///   dimension at least 1
+///
+/// # Returns
+///
+/// - `Ok(the array)`, or `Err(NdErr.RankMismatch(1, 0))` for an empty
+///   shape, `Err(NdErr.BadShape(dim, value))` naming the first illegal
+///   dimension, `Err(NdErr.SizeMismatch(want, got))` when the shape's
+///   cell count and `data.len()` disagree
+///
+/// # Panics
+///
+/// - never
+pub fn from(data: Array[f64], shape: Array[i32]) -> Result[NdArray, NdErr] {
+  match validate(shape) {
+    Ok(cells) => {
+      if data.len() != cells {
+        return Err(NdErr.SizeMismatch(cells, data.len()));
+      }
+      Ok(NdArray { data: copied(data), shape: shape.clone() })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// A fresh array of `shape` with every cell `0.0`.
+///
+/// # Params
+///
+/// - shape: the dimensions, outermost first; rank at least 1, every
+///   dimension at least 1
+///
+/// # Returns
+///
+/// - `Ok(the array)`, or the `from` shape refusals (`RankMismatch`,
+///   `BadShape`)
+///
+/// # Panics
+///
+/// - never
+pub fn zeros(shape: Array[i32]) -> Result[NdArray, NdErr] {
+  match validate(shape) {
+    Ok(cells) => Ok(NdArray { data: Array.new(cells, 0.0), shape: shape.clone() }),
+    Err(e) => Err(e),
+  }
+}
+
+/// A fresh array of `shape` with every cell `v`.
+///
+/// # Params
+///
+/// - shape: the dimensions, outermost first; rank at least 1, every
+///   dimension at least 1
+/// - v: the value every cell holds
+///
+/// # Returns
+///
+/// - `Ok(the array)`, or the `from` shape refusals (`RankMismatch`,
+///   `BadShape`)
+///
+/// # Panics
+///
+/// - never
+pub fn filled(shape: Array[i32], v: f64) -> Result[NdArray, NdErr] {
+  match validate(shape) {
+    Ok(cells) => Ok(NdArray { data: Array.new(cells, v), shape: shape.clone() }),
+    Err(e) => Err(e),
+  }
+}
+
+/// The shape gate every constructor and reshape shares: rank at least 1,
+/// every dimension at least 1, the running cell count within i32.
+/// Answers the cell count, or the refusal naming the first offender.
+fn validate(shape: Array[i32]) -> Result[i32, NdErr] {
+  let rank = shape.len();
+  if rank == 0 {
+    return Err(NdErr.RankMismatch(1, 0));
+  }
+  let mut cells = 1;
+  for d in 0..rank {
+    let dim = shape[d];
+    if dim < 1 {
+      return Err(NdErr.BadShape(d, dim));
+    }
+    match cells.checked_mul(dim) {
+      Some(next) => {
+        cells = next;
+      },
+      None => return Err(NdErr.BadShape(d, dim)),
+    }
+  }
+  Ok(cells)
+}
+
+/// The ndarray surface: reads borrow, `set` records through `mut self`
+/// in place, and every copy-taking operation says so in its own doc.
+impl NdArray {
+  /// The dimensions, outermost first — a fresh array (the shape is the
+  /// array's own, so the copy is the safe answer), free to mutate.
+  ///
+  /// # Returns
+  ///
+  /// - a new `Array[i32]` of `rank` dimensions
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn shape(self) -> Array[i32] {
+    self.shape.clone()
+  }
+
+  /// The number of dimensions, at least 1.
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn rank(self) -> i32 {
+    self.shape.len()
+  }
+
+  /// The total cell count — the product of the dimensions.
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn len(self) -> i32 {
+    self.data.len()
+  }
+
+  /// One dimension's size: `Some(size)` for a position within
+  /// `0..rank`, `None` outside — the one-dimension read without the
+  /// `shape` copy.
+  ///
+  /// # Params
+  ///
+  /// - d: the dimension position, outermost first
+  ///
+  /// # Returns
+  ///
+  /// - `Some(size)` when `0 <= d < rank`, `None` otherwise
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn dim(self, d: i32) -> Option[i32] {
+    if d >= 0 && d < self.shape.len() {
+      Some(self.shape[d])
+    } else {
+      None
+    }
+  }
+
+  /// Read the cell at `idx`, row-major — direct indexing, no copy.
+  ///
+  /// # Params
+  ///
+  /// - idx: one index per dimension, outermost first
+  ///
+  /// # Returns
+  ///
+  /// - `Ok(cell)`, or `Err(NdErr.RankMismatch(rank, idx.len()))` when the
+  ///   index list's length is not the rank, `Err(NdErr.OutOfBounds(dim,
+  ///   index, size))` naming the first dimension whose index overshoots
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn get(self, idx: Array[i32]) -> Result[f64, NdErr] {
+    match flatOf(self.shape, idx) {
+      Ok(flat) => Ok(self.data[flat]),
+      Err(e) => Err(e),
+    }
+  }
+
+  /// Write `v` into the cell at `idx`, row-major — direct indexing, no
+  /// copy. Every dimension is checked before the write, so a refused
+  /// call leaves every cell untouched.
+  ///
+  /// # Params
+  ///
+  /// - idx: one index per dimension, outermost first
+  /// - v: the value the cell takes
+  ///
+  /// # Returns
+  ///
+  /// - `Ok(())` after the write, or the `get` refusals (`RankMismatch`,
+  ///   `OutOfBounds`)
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn set(mut self, idx: Array[i32], v: f64) -> Result[unit, NdErr] {
+    match flatOf(self.shape, idx) {
+      Ok(flat) => {
+        self.data[flat] = v;
+        Ok(())
+      },
+      Err(e) => Err(e),
+    }
+  }
+
+  /// The same cells under a new shape, row-major — cell 0 stays cell 0,
+  /// the last index varying fastest on both sides. The answer is a NEW
+  /// array holding its own copy of the cells (one documented pass over
+  /// `len` cells); the receiver keeps its shape and its cells.
+  ///
+  /// # Params
+  ///
+  /// - shape: the new dimensions; rank at least 1, every dimension at
+  ///   least 1, cell count equal to the receiver's
+  ///
+  /// # Returns
+  ///
+  /// - `Ok(the reshaped copy)`, or `Err(NdErr.RankMismatch(1, 0))` for an
+  ///   empty shape, `Err(NdErr.BadShape(dim, value))` naming the first
+  ///   illegal dimension, `Err(NdErr.SizeMismatch(want, got))` when the
+  ///   new shape's cell count is not the array's own
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn reshape(self, shape: Array[i32]) -> Result[NdArray, NdErr] {
+    match validate(shape) {
+      Ok(cells) => {
+        if cells != self.data.len() {
+          return Err(NdErr.SizeMismatch(cells, self.data.len()));
+        }
+        Ok(NdArray { data: copied(self.data), shape: shape.clone() })
+      },
+      Err(e) => Err(e),
+    }
+  }
+
+  /// The cells as a rank-1 array of `len` cells, row-major — `reshape`
+  /// to one dimension. The answer is a NEW array holding its own copy of
+  /// the cells (one documented pass); the receiver keeps its shape.
+  ///
+  /// # Returns
+  ///
+  /// - a rank-1 `NdArray` of `len` cells
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn flatten(self) -> NdArray {
+    let single: Array[i32] = [self.data.len()];
+    match self.reshape(single) {
+      Ok(a) => a,
+      Err(_) => {
+        // Unreachable: one dimension of len cells passes every gate.
+        self
+      },
+    }
+  }
+
+  /// The cells as a plain flat array, row-major — cell 0, cell 1, … The
+  /// answer is a fresh `Array[f64]` (a documented copy: writes to it
+  /// never reach the array), the exact layout kernels' gemm reads.
+  ///
+  /// # Returns
+  ///
+  /// - a new `Array[f64]` of exactly `len` cells
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn toArray(self) -> Array[f64] {
+    copied(self.data)
+  }
+}
+
+/// The flat index of `idx` within `shape`, row-major, every dimension
+/// checked before any answer: the index list's length against the rank,
+/// then each dimension against its size, first offender named. The
+/// Horner walk keeps every intermediate within the cell count, so the
+/// arithmetic cannot overflow once the checks pass.
+fn flatOf(shape: Array[i32], idx: Array[i32]) -> Result[i32, NdErr] {
+  let rank = shape.len();
+  if idx.len() != rank {
+    return Err(NdErr.RankMismatch(rank, idx.len()));
+  }
+  let mut flat = 0;
+  for d in 0..rank {
+    let size = shape[d];
+    let i = idx[d];
+    if i < 0 || i >= size {
+      return Err(NdErr.OutOfBounds(d, i, size));
+    }
+    flat = flat * size + i;
+  }
+  Ok(flat)
+}
+
+/// A fresh copy of `src`, cell 0 through cell n-1 — kernels' widened
+/// copy with the presize-refusal folded away (the caller sizes the
+/// answer to `src` exactly, so the refusal cannot fire).
+fn copied(src: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(src.len(), 0.0);
+  vector.copyInto(out, src).unwrapOr(());
+  out
+}
+
+/// The deep copy: a new `NdArray` owning a fresh copy of the cells and a
+/// fresh copy of the shape — a write to one never reaches the other.
+impl Clone for NdArray {
+  fn clone(self) -> NdArray {
+    NdArray { data: copied(self.data), shape: self.shape.clone() }
+  }
+}
+
+/// Value equality: same rank, same every dimension, then elementwise
+/// `==` in row-major order — the language's own float law, so an array
+/// holding a NaN is unequal to every array, itself included. Shape
+/// mismatch answers false without touching a cell.
+impl Eq for NdArray {
+  fn eq(self, other: NdArray) -> bool {
+    if self.shape.len() != other.shape.len() {
+      return false;
+    }
+    let rank = self.shape.len();
+    let mut same = true;
+    for d in 0..rank {
+      if self.shape[d] != other.shape[d] {
+        same = false;
+      }
+    }
+    if !same {
+      return false;
+    }
+    let n = self.data.len();
+    let mut eq = true;
+    for i in 0..n {
+      if !(self.data[i] == other.data[i]) {
+        eq = false;
+      }
+    }
+    eq
+  }
+}
+
+/// The nested row-major display — one bracket per dimension,
+/// outermost-first: `[1.0, 2.0]` at rank 1, `[[1.0, 2.0], [3.0, 4.0]]`
+/// at rank 2, each cell through the language's own number law.
+/// Deterministic and fixed by this source; display only (match on
+/// `get`, not on text).
+impl Show for NdArray {
+  fn show(self) -> string {
+    showFrom(self.data, self.shape, 0, 0)
+  }
+}
+
+/// The cells of one dimension as text: a leaf renders its run of cells
+/// flat, an inner dimension renders its `shape[dim]` children separated
+/// by the row-major stride — the recursion depth is the rank.
+fn showFrom(data: Array[f64], shape: Array[i32], dim: i32, flat: i32) -> string {
+  let mut out = "[";
+  if dim == shape.len() - 1 {
+    let n = shape[dim];
+    for j in 0..n {
+      if j > 0 {
+        out += ", ";
+      }
+      out += "${data[flat + j]}";
+    }
+  } else {
+    let mut stride = 1;
+    for k in dim + 1..shape.len() {
+      stride *= shape[k];
+    }
+    let n = shape[dim];
+    for j in 0..n {
+      if j > 0 {
+        out += ", ";
+      }
+      out += showFrom(data, shape, dim + 1, flat + j * stride);
+    }
+  }
+  out += "]";
+  out
+}

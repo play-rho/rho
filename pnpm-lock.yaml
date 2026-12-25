@@ -243,6 +243,15 @@ importers:
         specifier: workspace:^
         version: link:../../std
 
+  packages/rho-libs/ndarray:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
+
   packages/rho-libs/nn:
     dependencies:
       '@play-rho/std':

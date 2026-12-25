@@ -134,7 +134,7 @@ describe("release workflow: the lists match the package catalogs", () => {
     }
   });
 
-  it("the workflow header's checklist names the same twenty-four packages", () => {
+  it("the workflow header's checklist names the same twenty-five packages", () => {
     const header = workflowText().slice(0, workflowText().indexOf("name: Release"));
     for (const pkg of PUBLIC) {
       assert.ok(
@@ -142,6 +142,6 @@ describe("release workflow: the lists match the package catalogs", () => {
         `the checklist header must name ${npmName(pkg)}`,
       );
     }
-    assert.match(header, /twenty-four/, "the header states the twenty-four-package publish");
+    assert.match(header, /twenty-five/, "the header states the twenty-five-package publish");
   });
 });

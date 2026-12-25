@@ -2,20 +2,21 @@
  * The library install leg: every @rho-libs/* tarball installs into an
  * isolated consumer and runs. The publish gate packs and file-audits the
  * source packages; this is the leg that proves the install end serves the
- * imports — the acceptance law is "@play-rho/std and all 12 libraries
+ * imports — the acceptance law is "@play-rho/std and all 13 libraries
  * install from tarballs in isolated consumers", and std's own leg rides the
  * publish gate's CLI test (its smoke program imports std/json), so the
- * twelve libraries get theirs here.
+ * thirteen libraries get theirs here.
  *
  * The mechanics are the publish gate's isolated-prefix install: the
  * toolchain tarballs (compiler, runtime, resolver, cli) plus every source
- * package (std and the twelve libraries) pack into a scratch dir and install
+ * package (std and the thirteen libraries) pack into a scratch dir and install
  * into a fresh prefix with npm — no repo, no checkout, no NODE_PATH. Each
  * library then gets a tiny consumer project whose rho.toml declares exactly
  * that library's route (`[dependencies] collections = { package =
  * "@rho-libs/collections", version = "^0.1.0" }`), whose program imports one
  * module from it and computes a known value. The library's own dependencies
- * (std everywhere, binary under graphics) are transitive: they resolve
+ * (std everywhere, binary under graphics, kernels under ndarray) are
+ * transitive: they resolve
  * through the declaring package's own manifest and the install's flat
  * node_modules, never through the consumer's table — the transitive shape
  * the acceptance names (graphics exercising std + binary through one
@@ -222,6 +223,33 @@ const PROGRAMS = {
       "",
     ].join("\n"),
     stdout: "16\n",
+  },
+  // ndarray: a 2x3 from six cells, reshaped to 3x2 — cell (2, 0) is the
+  // flat 5th cell, 5 (row-major: flat = 2 * 2 + 0 = 4). The declared route
+  // is ndarray alone; the kernels dependency resolves through its own
+  // manifest (the transitive leg).
+  ndarray: {
+    module: "ndarray/dense",
+    program: [
+      'import "ndarray/dense";',
+      "",
+      "fn main() {",
+      "  match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {",
+      "    Ok(a) => {",
+      "      match a.reshape([3, 2]) {",
+      "        Ok(b) => match b.get([2, 0]) {",
+      '          Ok(v) => println("${v as i32}"),',
+      '          Err(_) => println("get refused"),',
+      "        },",
+      '        Err(_) => println("reshape refused"),',
+      "      }",
+      "    },",
+      '    Err(_) => println("from refused"),',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+    stdout: "5\n",
   },
   // web: the settings factory carries the baud through.
   web: {

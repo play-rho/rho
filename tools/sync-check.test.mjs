@@ -18,9 +18,15 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { loadGateSkip } from "./load-gate.mjs";
+import { LIBRARIES } from "./package-catalog.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const GATE = fileURLToPath(new URL("./sync-check.mjs", import.meta.url));
+
+// The tracked set is the catalog's: @play-rho/std plus every @rho-libs
+// package, so the tally the gate prints moves with the catalog and the pin
+// reads the count from the same table instead of restating a literal.
+const SOURCE_PACKAGES = 1 + LIBRARIES.length;
 
 describe("the sync-check release gate over the tracked rho source packages", { skip: loadGateSkip() }, () => {
   it("answers GREEN: every tracked package's materialized copy carries rho.toml's projection", () => {
@@ -32,7 +38,10 @@ describe("the sync-check release gate over the tracked rho source packages", { s
       `sync-check went RED (exit ${run.status}):\n${run.stdout}\n${run.stderr}`,
     );
     // The tally line names the whole set: one package count, no drift list.
-    assert.match(run.stdout, /sync-check: GREEN — 12 rho source packages in sync with their rho\.toml projections/);
+    assert.match(
+      run.stdout,
+      new RegExp(`sync-check: GREEN — ${SOURCE_PACKAGES} rho source packages in sync with their rho\\.toml projections`),
+    );
     assert.match(run.stdout, /packages\/std — in sync/);
     assert.ok(!run.stdout.includes("drift"), JSON.stringify(run.stdout));
   });
