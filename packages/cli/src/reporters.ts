@@ -53,6 +53,14 @@ export interface TestOutcome {
   /** The run's own stdout, shown under a failure: the suite's report lines. */
   stdout?: string;
   /**
+   * The suite's skip lines on a green run (std/test's `label: skipped
+   * (reason)` report lines, recognized in the suite's own stdout — the one
+   * channel a wasm suite has), shown indented under the passing verdict:
+   * a skip is a named line, never a silent one. A run with no skips
+   * carries none.
+   */
+  skips?: string[];
+  /**
    * The leak report the exit check rendered for the run, shown under a
    * failure: one line per leaked type with its allocation sites, the fix
    * note last. Present when the run left heap objects alive and the build
@@ -228,6 +236,7 @@ function testOutcomeJson(outcome: TestOutcome): Record<string, unknown> {
   }
   if (outcome.diagnostic !== undefined) row.diagnostic = outcome.diagnostic;
   if (outcome.stdout !== undefined) row.stdout = outcome.stdout;
+  if (outcome.skips !== undefined) row.skips = outcome.skips;
   if (outcome.leakReport !== undefined) row.leakReport = outcome.leakReport;
   if (outcome.coverage !== undefined) row.coverage = outcome.coverage;
   return row;

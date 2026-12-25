@@ -31,6 +31,19 @@
 /// `approxF64`/`ulpDiff64` answer the f64 laws for a caller that holds
 /// no suite.
 ///
+/// THE SKIP LAW. A check the host cannot run — a recorded device it does
+/// not carry, a fixture set it did not bind — is skipped, never failed:
+/// `s.skip(label, reason)` records the named line `label: skipped
+/// (reason)` into the report and moves on. The exit status stays 0 (a
+/// skip is not a failure), `checked` does not count it (nothing ran, so
+/// nothing passed or failed), and the line names both the pin and the
+/// reason it could not run — a skip is a named line, never a silent one.
+/// The law exists for the environment-dependent pin: the suite probes its
+/// device once (the same open the pin itself makes) and a host without
+/// the device records the skip where an unguarded check would record a
+/// red — the run stays green, and a host that DOES carry the device runs
+/// the same code past the probe and pins the same values as always.
+///
 /// GENERIC EQUALITY. `eq[T]` is the one check for every type whose `==`
 /// the language defines: the builtin structural equality compares by
 /// value (the primitives, string, Bytes, tuples and arrays), and a type
@@ -90,6 +103,8 @@
 ///   approxF64:      "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
 ///                   count always appears when both values are non-NaN (it is
 ///                   computable then), never otherwise.
+///   skip:           "label: skipped (reason)" — the named line the skip law
+///                   records (never a failure; see THE SKIP LAW above).
 /// Values print in rho's ordinary shortest forms ("nan", "inf", "-0" and all),
 /// so every message is a deterministic function of its arguments.
 ///
@@ -118,17 +133,19 @@
 /// }
 /// ```
 
-/// The accumulating suite: one line per failure so far and the number of
-/// checks run. Build one with suite, bind it `let mut`, and record through
-/// the check methods.
+/// The accumulating suite: one line per failure so far, the named lines of
+/// the checks it skipped, and the number of checks run. Build one with
+/// suite, bind it `let mut`, and record through the check methods.
 pub struct Suite {
   fails: Array[string],
   checks: i32,
+  skips: Array[string],
 }
 
 /// The Suite surface: the read verdicts borrow the suite, the checks
 /// record through `mut self` (each one call appends at most one failure
-/// line and bumps the counter once), and the private record/accept/
+/// line and bumps the counter once), `skip` records its named line
+/// without touching the counter, and the private record/accept/
 /// decide trio is the shared tail every check rides.
 impl Suite {
   /// Has any check failed so far?
@@ -141,8 +158,9 @@ impl Suite {
     self.checks
   }
 
-  /// Every failure line, joined with newlines; the empty string when nothing
-  /// failed (so `if s.report() != ""` and `s.failed()` answer together).
+  /// Every failure line, then every skip line (the failures lead — the
+  /// report is about what broke first), joined with newlines; the empty
+  /// string when nothing failed and nothing was skipped.
   pub fn report(self) -> string {
     let mut out = "";
     let n = self.fails.len();
@@ -154,10 +172,21 @@ impl Suite {
       out += self.fails[i];
       i += 1;
     }
+    let m = self.skips.len();
+    let mut j = 0;
+    while j < m {
+      if out != "" {
+        out += "\n";
+      }
+      out += self.skips[j];
+      j += 1;
+    }
     out
   }
 
-  /// The exit status for main: 0 when every check passed, 1 when any failed.
+  /// The exit status for main: 0 when every check passed, 1 when any
+  /// failed. A skip is not a failure — a suite whose every device-bound
+  /// check skipped still exits 0 (the skip law).
   pub fn exitCode(self) -> i32 {
     if self.fails.len() > 0 {
       1
@@ -176,6 +205,39 @@ impl Suite {
   // Bump the counter with no failure recorded.
   fn accept(mut self) {
     self.checks += 1;
+  }
+
+  /// Record a named skip: the check called `label` did not run on this
+  /// host, and `reason` is why — the OS condition a device probe named,
+  /// the fixture set the host did not bind. The line
+  /// `label: skipped (reason)` joins the report; the exit status stays 0
+  /// and `checked` does not count the call (nothing ran, so nothing
+  /// passed or failed). A skip is a named line, never a silent one — the
+  /// module header's skip law. Record it where an unguarded check would
+  /// have run: the probe refuses, the suite names the pin, the run stays
+  /// green, and a host that carries the device runs the check instead and
+  /// pins the same value as always.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/test";
+  ///
+  /// fn main() -> i32 {
+  ///   // The device the host does not carry: the pin names itself and
+  ///   // its reason in the report, and the exit status stays 0.
+  ///   let mut s = test.suite();
+  ///   s.skip("sensor roundtrip", "no such device");
+  ///   println(s.report());
+  ///   println("failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `sensor roundtrip: skipped (no such device)`, then
+  /// `failed=false checked=0 exit=0`.
+  pub fn skip(mut self, label: string, reason: string) {
+    self.skips.push("${label}: skipped (${reason})");
   }
 
   // The shared check tail: keep the suite silent when `ok`, record the
@@ -328,11 +390,12 @@ impl Suite {
   }
 }
 
-/// An empty suite: nothing checked, nothing failed. Bind it `let mut` — the
-/// checks record through the receiver.
+/// An empty suite: nothing checked, nothing failed, nothing skipped. Bind
+/// it `let mut` — the checks record through the receiver.
 pub fn suite() -> Suite {
   let fails: Array[string] = Array.new();
-  Suite { fails: fails, checks: 0 }
+  let skips: Array[string] = Array.new();
+  Suite { fails: fails, checks: 0, skips: skips }
 }
 
 // The IEEE equality law of the module header: `==` (which already unites
