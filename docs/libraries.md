@@ -37,7 +37,7 @@ entry = "src/sample.rho"
 
 ## The library module
 
-`pub` is the export law: `rho build --lib` roots the wasm's exports on the
+`pub` is the export rule: `rho build --lib` roots the wasm's exports on the
 entry module's `pub fn`s alone, and everything without `pub` stays private
 (unused private code is tree-shaken out of the build). The scaffold's
 module is the smallest honest surface — one number export, one string
@@ -92,7 +92,7 @@ fn main() -> i32 {
 }
 ```
 
-Every parameter and result crosses the boundary by the value table's law —
+Every parameter and result crosses the boundary by the value table's rule —
 `i32` as a JS number, `i64` as a `bigint`, `string` as a JS string, a
 `pub struct` used by an export as a plain object — and the generated
 `dist/<name>.d.ts` spells the whole surface, so `tsc --strict` is the
@@ -120,7 +120,7 @@ serves every library built this way; a core's major/minor pair must meet
 each module's requirement, and the refusal names both sides.
 
 The shape rides the artifact set: `dist/<name>.abi.json` carries the memory
-and boundary law a host reads without parsing the wasm, and the generated
+and boundary contract a host reads without parsing the wasm, and the generated
 `package.json` is the publish manifest — the `exports` map aiming at the
 glue and its declarations, no toolchain marker in it (the wasm's own
 `rho_abi` section is the one ABI record). Publish both — they are the
@@ -163,9 +163,8 @@ sample = "vendor/sample"
 ```rho
 import "sample/sample";
 
-fn main() -> i32 {
+fn main() {
   println(sample.greet("rho"));
-  0
 }
 ```
 
