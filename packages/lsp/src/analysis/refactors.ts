@@ -17,7 +17,6 @@ import {
 } from "./doc.js";
 import {
   findConstDecl,
-  findEnclosingFnWalk,
   findEnumDecl,
   findExternDecl,
   findFnDecl,
@@ -258,7 +257,7 @@ export function extractVariableAction(doc: AnalysisDoc, range: LspRange): Extrac
       : "the selection spans no single expression — extract variable takes one expression, extract function takes whole statements";
   }
 
-  const fn = findEnclosingFnWalk(doc.module, expr.span.start);
+  const fn = findEnclosingFn(doc.module, expr.span.start);
   if (fn === undefined) {
     return "the expression sits outside any function — extract variable works inside a fn body";
   }
@@ -285,7 +284,7 @@ export function extractVariableAction(doc: AnalysisDoc, range: LspRange): Extrac
     anchorOffset = tail;
   }
   const anchorLine = lineStartOf(doc.text, anchorOffset);
-  if (findEnclosingFnWalk(doc.module, anchorLine) !== fn) {
+  if (findEnclosingFn(doc.module, anchorLine) !== fn) {
     return "the expression sits where no statement line hosts a new binding — extract an expression whose statement starts its own line";
   }
   const resolveOffset = anchorLine;
