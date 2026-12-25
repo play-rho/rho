@@ -237,7 +237,7 @@ main.rho:1:28: error[E0007]: character literal may only contain a single charact
 
 ### E0008 — report-truncated
 
-`E0008` · all phases · report limit
+`E0008` · lexer · report limit
 
 truncation note appended when a phase stops reporting at 100 diagnostics (phase-wide, not a family)
 

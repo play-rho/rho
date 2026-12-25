@@ -715,10 +715,10 @@ interface LoaderState {
    */
   linkDepGenericItems: Map<string, string[]>;
   /**
-   * The build's enabled feature set (the `[build].features` list, the
-   * deprecated `simd` alias folded; the default surface when the build
-   * spells neither). The selection law reads it: `#[cfg]` attributes select
-   * against it, `#![requires]` module contracts check against it.
+   * The build's enabled feature set (the `[build].features` list spelled
+   * exactly; the default surface when the build spells none). The selection
+   * law reads it: `#[cfg]` attributes select against it, `#![requires]`
+   * module contracts check against it.
    */
   features: readonly string[];
   /**
@@ -2972,9 +2972,8 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   const { module, rootModule } = mergeModules(state);
 
   // The build's feature gates ride the check stage: a build whose `features`
-  // list omits "simd" (the deprecated `simd = false` spelling maps onto that
-  // law) rejects every SIMD builtin call at its site, so a build that turns
-  // the surface off is enforced where the calls are written.
+  // list omits "simd" rejects every SIMD builtin call at its site, so a build
+  // that turns the surface off is enforced where the calls are written.
   // The unit hints ride with them: the checker's forgotten-import diagnostic
   // ("std/text exists but is not imported") reads the table built below.
   const moduleHints = unitImportHints(options.dependencyUnits);
