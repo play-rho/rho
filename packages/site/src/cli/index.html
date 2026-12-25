@@ -1,0 +1,70 @@
+<!--
+  the CLI reference page: the <main> content only — the page chrome
+  (doctype, head, topbar, footer) is rendered by the React app in app/;
+  the build (prepare.mjs) reads this fragment, generates one section per
+  command at the @cli-commands marker from @play-rho/cli's help tables
+  (the same source `rho help <command>` renders), decorates its cards and
+  hands it to the page route. Command names, flags and help prose stay as
+  the CLI spells them — reference text, like the generated std and api
+  pages; the chrome and the intro copy translate.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="cli.eyebrow">CLI reference</p>
+        <h1 data-i18n-html="cli.head">Every command, <em>its flags and its exits</em></h1>
+        <p class="lede" data-i18n-html="cli.lede">
+          One section per command, generated from the help tables — the same source
+          <code>rho help &lt;command&gt;</code> prints. <code>rho --help</code> lists
+          the commands; this page is that list, expanded. The section per command
+          carries its usage line, its options, at least one worked example and its
+          exit statuses.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../start/" data-i18n="nav.start">Get started</a>
+          <a class="btn" href="../modules/" data-i18n="nav.modules">Modules</a>
+          <a class="btn" href="../errors/" data-i18n="nav.errors">Errors</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:cli -->
+      </nav>
+      <div class="docs-body">
+
+      <section class="guide-stop" id="using">
+        <div>
+          <h2 data-i18n="cli.intro.title">How the commands read a project</h2>
+          <p data-i18n-html="cli.intro.body">
+            Project-aware by default: with a <code>rho.toml</code> at or above the
+            working directory, the commands read it — the entry, the dependencies, the
+            <code>[build]</code> keys and any selected <code>[profiles.&lt;name&gt;]</code>
+            table. Command-line flags win last. The <a href="../modules/">modules</a>
+            page explains the manifest; the <a href="../errors/">errors</a> page
+            explains the reports the commands print.
+          </p>
+        </div>
+      </section>
+
+      <!-- @cli-commands -->
+
+      <section class="guide-stop" id="also">
+        <div>
+          <h2 data-i18n="cli.also.title">Also on the command line</h2>
+          <p data-i18n-html="cli.also.body">
+            Beside the commands: <code>rho --explain &lt;CODE&gt;</code> prints one
+            diagnostic code's registry entry (the <a href="../errors/">errors</a> page
+            carries the whole index), <code>rho --version</code> prints the version,
+            and every command takes <code>--verbose</code> (per-step lines) or
+            <code>--quiet</code> / <code>-q</code> (drop the progress chatter;
+            diagnostics always print).
+          </p>
+        </div>
+      </section>
+
+      </div>
+    </div>
+  </main>

@@ -31,6 +31,12 @@ import { BENCH_COPY } from "../packages/site/src/assets/bench-copy.ts";
 import { PG_COPY } from "../packages/site/src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../packages/site/src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../packages/site/src/assets/guide-copy.ts";
+import { START_COPY } from "../packages/site/src/assets/start-copy.ts";
+import { ERRORS_COPY } from "../packages/site/src/assets/errors-copy.ts";
+import { MODULES_COPY } from "../packages/site/src/assets/modules-copy.ts";
+import { PUBLISHING_COPY } from "../packages/site/src/assets/publishing-copy.ts";
+import { CLI_COPY } from "../packages/site/src/assets/cli-copy.ts";
+import { GLOSSARY_COPY } from "../packages/site/src/assets/glossary-copy.ts";
 import { MIGRATION_COPY } from "../packages/site/src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../packages/site/src/assets/cookbook-copy.ts";
 import { FAQ_COPY } from "../packages/site/src/assets/faq-copy.ts";
@@ -316,7 +322,13 @@ async function moduleSnippetOf(pagePath, cards, name) {
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
+  { path: "docs/start/index.html", layers: [SHARED_COPY, START_COPY] },
   { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/errors/index.html", layers: [SHARED_COPY, ERRORS_COPY] },
+  { path: "docs/modules/index.html", layers: [SHARED_COPY, MODULES_COPY] },
+  { path: "docs/publishing/index.html", layers: [SHARED_COPY, PUBLISHING_COPY] },
+  { path: "docs/cli/index.html", layers: [SHARED_COPY, CLI_COPY] },
+  { path: "docs/glossary/index.html", layers: [SHARED_COPY, GLOSSARY_COPY] },
   { path: "docs/migration/index.html", layers: [SHARED_COPY, MIGRATION_COPY] },
   { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
   { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },

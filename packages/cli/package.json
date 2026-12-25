@@ -28,6 +28,10 @@
       "types": "./dist/glue.d.ts",
       "import": "./dist/glue.js"
     },
+    "./help": {
+      "types": "./dist/help.d.ts",
+      "import": "./dist/help.js"
+    },
     "./manifest": {
       "types": "./dist/manifest.d.ts",
       "import": "./dist/manifest.js"

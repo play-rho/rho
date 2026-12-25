@@ -68,6 +68,7 @@ import {
   docInlineHtml,
   resolveDocRefHref,
 } from "./src/assets/doc-links.ts";
+import { commandManual, commandNames } from "@play-rho/cli/help";
 import { generateGlue } from "@play-rho/cli/glue";
 import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
 import {
@@ -104,6 +105,7 @@ import { STD_COPY } from "./src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
 import { LIBS_COPY } from "./src/assets/libs-copy.ts";
 import { SHARED_COPY } from "./src/assets/i18n.ts";
+import { CLI_COPY } from "./src/assets/cli-copy.ts";
 import { LANDING_COPY } from "./src/assets/landing-copy.ts";
 import { PG_COPY } from "./src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "./src/assets/interop-copy.ts";
@@ -2310,33 +2312,75 @@ async function buildVitePluginProbe() {
  */
 const DOCS_ORDER = [
   {
+    page: "start",
+    key: "nav.start",
+    prev: undefined,
+    next: { key: "nav.guide", href: "../guide/" },
+  },
+  {
     page: "guide",
     key: "nav.guide",
-    prev: undefined,
+    prev: { key: "nav.start", href: "../start/" },
+    next: { key: "nav.errors", href: "../errors/" },
+  },
+  {
+    page: "errors",
+    key: "nav.errors",
+    prev: { key: "nav.guide", href: "../guide/" },
+    next: { key: "nav.modules", href: "../modules/" },
+  },
+  {
+    page: "modules",
+    key: "nav.modules",
+    prev: { key: "nav.errors", href: "../errors/" },
+    next: { key: "nav.interop", href: "../interop/" },
+  },
+  {
+    page: "interop",
+    key: "nav.interop",
+    prev: { key: "nav.modules", href: "../modules/" },
+    next: { key: "nav.publishing", href: "../publishing/" },
+  },
+  {
+    page: "publishing",
+    key: "nav.publishing",
+    prev: { key: "nav.interop", href: "../interop/" },
+    next: { key: "nav.cli", href: "../cli/" },
+  },
+  {
+    page: "cli",
+    key: "nav.cli",
+    prev: { key: "nav.publishing", href: "../publishing/" },
+    next: { key: "nav.faq", href: "../faq/" },
+  },
+  {
+    page: "faq",
+    key: "nav.faq",
+    prev: { key: "nav.cli", href: "../cli/" },
+    next: { key: "nav.glossary", href: "../glossary/" },
+  },
+  {
+    page: "glossary",
+    key: "nav.glossary",
+    prev: { key: "nav.faq", href: "../faq/" },
     next: { key: "nav.migration", href: "../migration/" },
   },
   {
     page: "migration",
     key: "nav.migration",
-    prev: { key: "nav.guide", href: "../guide/" },
+    prev: { key: "nav.glossary", href: "../glossary/" },
     next: { key: "nav.cookbook", href: "../cookbook/" },
   },
   {
     page: "cookbook",
     key: "nav.cookbook",
     prev: { key: "nav.migration", href: "../migration/" },
-    next: { key: "nav.faq", href: "../faq/" },
-  },
-  {
-    page: "faq",
-    key: "nav.faq",
-    prev: { key: "nav.cookbook", href: "../cookbook/" },
     next: { key: "nav.cheatsheet", href: "../cheatsheet/" },
   },
   {
     page: "cheatsheet",
     key: "nav.cheatsheet",
-    prev: { key: "nav.faq", href: "../faq/" },
+    prev: { key: "nav.cookbook", href: "../cookbook/" },
     next: { key: "nav.spec", href: "../spec/" },
   },
   {
@@ -2361,18 +2405,12 @@ const DOCS_ORDER = [
     // sibling: its spec crumb and pager cell climb one level to
     // /docs/spec/, its section neighbors two.
     prev: { key: "nav.style", href: "../" },
-    next: { key: "nav.interop", href: "../../interop/" },
-  },
-  {
-    page: "interop",
-    key: "nav.interop",
-    prev: { key: "nav.abi", href: "../spec/abi/" },
-    next: { key: "nav.examples", href: "../examples/" },
+    next: { key: "nav.examples", href: "../../examples/" },
   },
   {
     page: "examples",
     key: "nav.examples",
-    prev: { key: "nav.interop", href: "../interop/" },
+    prev: { key: "nav.abi", href: "../spec/abi/" },
     next: undefined,
   },
 ];
@@ -2599,6 +2637,109 @@ function cheatMethodTables() {
 }
 
 /* ------------------------------------------------------------------ */
+/* The errors page's generated code index                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The errors page's diagnostic index: one row per code in the compiler's
+ * registry (@play-rho/compiler's DIAGNOSTIC_CODES — the same table
+ * tools/gen-errors-page.mjs renders docs/errors.md from), each row's
+ * anchor pointing at the generated page the checker, the LSP and
+ * `rho --explain` cite. A code the registry gains renders here by
+ * construction; the table cannot drift from the compiler.
+ */
+function errorIndexRows() {
+  return compiler.DIAGNOSTIC_CODES.map(
+    (row) =>
+      `              <tr><td><a href="https://github.com/play-rho/rho/blob/master/docs/errors.md#${row.code}" rel="noopener noreferrer"><code>${esc(row.code)}</code></a></td><td>${esc(row.name)}</td><td>${esc(row.summary)}</td></tr>`,
+  ).join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* The CLI reference's generated command sections                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The CLI page's command sections, generated from @play-rho/cli's help
+ * tables — the same COMMAND_MANUALS source `rho help <command>` renders,
+ * so the page cannot drift from the command line. One section per
+ * command: the keyed heading (the copy layer carries one `cli.cmd.<name>`
+ * key per command, in both languages — a command the tables gain without
+ * a key fails the build here), the summary, the usage line, the options
+ * table, the manual's notes and worked examples, and the exit-status
+ * line. The flags and prose stay as the CLI spells them (reference text,
+ * like the generated std and api pages); the row headers translate.
+ */
+function cliCommandSections() {
+  const parts = [];
+  for (const name of commandNames()) {
+    const manual = commandManual(name);
+    if (manual === undefined) {
+      throw new Error(`the help tables carry no manual for '${name}'`);
+    }
+    const headingKey = `cli.cmd.${name}`;
+    const heading = CLI_COPY.en[headingKey];
+    if (heading === undefined) {
+      throw new Error(
+        `the CLI page's copy layer carries no '${headingKey}' — add one to src/assets/cli-copy.ts (both languages) for the new command`,
+      );
+    }
+    const options = manual.options
+      .map(
+        (option) =>
+          `                <tr><td><code>${esc(option.flag)}</code></td><td>${esc(option.text)}</td></tr>`,
+      )
+      .join("\n");
+    const notes =
+      manual.notes.length === 0
+        ? ""
+        : `          <ul class="cli-notes">\n${manual.notes.map((note) => `            <li>${esc(note)}</li>`).join("\n")}\n          </ul>\n`;
+    const exampleLines = manual.examples
+      .map((example) =>
+        example.comment !== undefined
+          ? `${esc(example.line)}\n# ${esc(example.comment)}`
+          : esc(example.line),
+      )
+      .join("\n");
+    parts.push(
+      `      <section class="guide-stop" id="${esc(name)}">\n` +
+        `        <div>\n` +
+        `          <h2 data-i18n="${headingKey}">${esc(heading)}</h2>\n` +
+        `          <p class="muted">${esc(manual.summary)}</p>\n` +
+        `          <div class="guide-cards">\n` +
+        `            <figure class="code-card" data-static="the command's usage line">\n` +
+        `              <figcaption class="code-card-bar">\n` +
+        `                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
+        `                <span class="name">rho ${esc(name)}</span>\n` +
+        `              </figcaption>\n` +
+        `              <pre class="code"><code>rho ${esc(manual.usage)}</code></pre>\n` +
+        `            </figure>\n` +
+        `          </div>\n` +
+        `          <table class="cheat-table">\n` +
+        `            <thead>\n` +
+        `              <tr><th data-i18n="cli.th.flag">${esc(CLI_COPY.en["cli.th.flag"])}</th><th data-i18n="cli.th.text">${esc(CLI_COPY.en["cli.th.text"])}</th></tr>\n` +
+        `            </thead>\n` +
+        `            <tbody>\n${options}\n            </tbody>\n` +
+        `          </table>\n` +
+        notes +
+        `          <div class="guide-cards">\n` +
+        `            <figure class="code-card" data-static="worked examples from the command's manual">\n` +
+        `              <figcaption class="code-card-bar">\n` +
+        `                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
+        `                <span class="name" data-i18n="cli.examples.name">${esc(CLI_COPY.en["cli.examples.name"])}</span>\n` +
+        `              </figcaption>\n` +
+        `              <pre class="code"><code>${exampleLines}</code></pre>\n` +
+        `            </figure>\n` +
+        `          </div>\n` +
+        `          <p class="muted">Exit status: ${esc(manual.exit)}</p>\n` +
+        `        </div>\n` +
+        `      </section>`,
+    );
+  }
+  return parts.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
 /* The page pipeline                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -2608,11 +2749,17 @@ const pages = new Map(
     "index",
     "playground",
     "docs",
+    "start",
     "guide",
+    "errors",
+    "modules",
     "migration",
     "cookbook",
     "faq",
     "cheatsheet",
+    "glossary",
+    "publishing",
+    "cli",
     "spec",
     "interop",
     "examples",
@@ -2640,6 +2787,32 @@ const inlineSources = new Map();
     );
   }
   pages.set("cheatsheet", { ...data, body });
+}
+/* The errors page's generated code index, expanded before decoration. */
+{
+  const data = pages.get("errors");
+  const body = data.body.replace("<!-- @errors-index -->", () =>
+    errorIndexRows(),
+  );
+  if (body.includes("<!-- @errors-index")) {
+    throw new Error(
+      "the errors page still carries an unexpanded @errors-index marker",
+    );
+  }
+  pages.set("errors", { ...data, body });
+}
+/* The CLI page's generated command sections, expanded before decoration. */
+{
+  const data = pages.get("cli");
+  const body = data.body.replace("<!-- @cli-commands -->", () =>
+    cliCommandSections(),
+  );
+  if (body.includes("<!-- @cli-commands")) {
+    throw new Error(
+      "the cli page still carries an unexpanded @cli-commands marker",
+    );
+  }
+  pages.set("cli", { ...data, body });
 }
 /* The guide page's sections, rendered from the typed block model
    (src/assets/guide-blocks.ts — h, p, list, code, table, note, rho, quiz)
@@ -2757,11 +2930,17 @@ function exampleCards(group) {
 // section, the way the std pages' pgBase is.)
 const DOCS_PAGES = new Set([
   "docs",
+  "start",
   "guide",
+  "errors",
+  "modules",
   "migration",
   "cookbook",
   "faq",
   "cheatsheet",
+  "glossary",
+  "publishing",
+  "cli",
   "spec",
   "interop",
   "examples",
@@ -2795,11 +2974,17 @@ for (const [page, data] of pages) {
 // own crumb below.
 const DOCS_CRUMBS_ROOT = { key: "nav.group.docs", href: "../" };
 for (const [page, sectionClass] of [
+  ["start", "guide-stop"],
   ["guide", "guide-stop"],
+  ["errors", "guide-stop"],
+  ["modules", "guide-stop"],
   ["migration", "guide-stop"],
   ["cookbook", "guide-stop"],
   ["faq", "guide-stop"],
   ["cheatsheet", "guide-stop"],
+  ["glossary", "guide-stop"],
+  ["publishing", "guide-stop"],
+  ["cli", "guide-stop"],
   ["examples", "examples-group"],
   ["interop", "section"],
 ]) {

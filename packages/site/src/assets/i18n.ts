@@ -48,17 +48,23 @@ export const SHARED_COPY: Copy = {
     // Changelog and Repo as the top bar's direct links.
     "nav.group.docs": "Docs",
     "nav.group.lib": "Lib",
+    // The docs group's reading path, in the order the hub's cards, the
+    // nav and the pager all agree on: start, guide, errors, modules,
+    // interop, publishing, cli, faq — then the supplementary pages
+    // (glossary, migration, cookbook, cheatsheet, spec, style, abi,
+    // examples).
+    "nav.start": "Get started",
     "nav.guide": "Guide",
-    // The cookbook and the FAQ follow the guide in the docs group
-    // (the section's reading order is the nav's order).
-    "nav.cookbook": "Cookbook",
+    "nav.errors": "Errors",
+    "nav.modules": "Modules",
+    "nav.interop": "Interop",
+    "nav.publishing": "Publishing",
+    "nav.cli": "CLI",
     "nav.faq": "FAQ",
-    // The migration guides and the cheat sheet complete the
-    // docs section (guide, migration, cookbook, faq, cheatsheet, spec,
-    // style, interop, examples — the section's reading order).
+    "nav.glossary": "Glossary",
+    "nav.cookbook": "Cookbook",
     "nav.migration": "Migrating",
     "nav.cheatsheet": "Cheat sheet",
-    "nav.interop": "Interop",
     "nav.examples": "Examples",
     "nav.style": "Style",
     // The ABI spec page follows style in the docs panel.
@@ -150,12 +156,21 @@ export const SHARED_COPY: Copy = {
     "nav.sections": "页面导航",
     "nav.group.docs": "文档",
     "nav.group.lib": "参考库",
+    // 与英文一致的阅读路径：上手、语言指南、错误、模块、互通、发布、
+    // CLI、常见问题，随后是补充页面（术语表、迁移、菜谱、速查、规范、
+    // 风格、ABI、示例）。
+    "nav.start": "快速上手",
     "nav.guide": "语言指南",
-    "nav.cookbook": "实战菜谱",
+    "nav.errors": "错误",
+    "nav.modules": "模块",
+    "nav.interop": "互通",
+    "nav.publishing": "发布",
+    "nav.cli": "CLI",
     "nav.faq": "常见问题",
+    "nav.glossary": "术语表",
+    "nav.cookbook": "实战菜谱",
     "nav.migration": "迁移指南",
     "nav.cheatsheet": "速查表",
-    "nav.interop": "互通",
     "nav.examples": "示例",
     "nav.style": "风格指南",
     "nav.abi": "ABI 规范",

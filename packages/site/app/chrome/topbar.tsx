@@ -37,15 +37,21 @@ export type PageId =
   | "landing"
   | "playground"
   | "docs"
+  | "docs-start"
   | "docs-guide"
+  | "docs-errors"
+  | "docs-modules"
+  | "docs-interop"
+  | "docs-publishing"
+  | "docs-cli"
+  | "docs-faq"
+  | "docs-glossary"
   | "docs-migration"
   | "docs-cookbook"
-  | "docs-faq"
   | "docs-cheatsheet"
   | "docs-spec"
   | "docs-spec-style"
   | "docs-spec-abi"
-  | "docs-interop"
   | "docs-examples"
   | "std"
   | "std-unit"
@@ -97,15 +103,21 @@ const NAV_ITEMS: NavItem[] = [
     id: "docs",
     labelKey: "nav.group.docs",
     entries: [
+      { key: "nav.start", path: "docs/start/" },
       { key: "nav.guide", path: "docs/guide/" },
+      { key: "nav.errors", path: "docs/errors/" },
+      { key: "nav.modules", path: "docs/modules/" },
+      { key: "nav.interop", path: "docs/interop/" },
+      { key: "nav.publishing", path: "docs/publishing/" },
+      { key: "nav.cli", path: "docs/cli/" },
+      { key: "nav.faq", path: "docs/faq/" },
+      { key: "nav.glossary", path: "docs/glossary/" },
       { key: "nav.migration", path: "docs/migration/" },
       { key: "nav.cookbook", path: "docs/cookbook/" },
-      { key: "nav.faq", path: "docs/faq/" },
       { key: "nav.cheatsheet", path: "docs/cheatsheet/" },
       { key: "nav.spec", path: "docs/spec/" },
       { key: "nav.style", path: "docs/spec/style/" },
       { key: "nav.abi", path: "docs/spec/abi/" },
-      { key: "nav.interop", path: "docs/interop/" },
       { key: "nav.examples", path: "docs/examples/" },
     ],
   },
@@ -139,15 +151,21 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   landing: undefined,
   playground: undefined,
   docs: undefined,
+  "docs-start": "nav.start",
   "docs-guide": "nav.guide",
+  "docs-errors": "nav.errors",
+  "docs-modules": "nav.modules",
+  "docs-interop": "nav.interop",
+  "docs-publishing": "nav.publishing",
+  "docs-cli": "nav.cli",
+  "docs-faq": "nav.faq",
+  "docs-glossary": "nav.glossary",
   "docs-migration": "nav.migration",
   "docs-cookbook": "nav.cookbook",
-  "docs-faq": "nav.faq",
   "docs-cheatsheet": "nav.cheatsheet",
   "docs-spec": "nav.spec",
   "docs-spec-style": "nav.style",
   "docs-spec-abi": "nav.abi",
-  "docs-interop": "nav.interop",
   "docs-examples": "nav.examples",
   std: "nav.std",
   "std-unit": "nav.std",
