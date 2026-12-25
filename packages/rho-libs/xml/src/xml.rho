@@ -427,12 +427,11 @@ impl Tokenizer {
       }
       // A duplicate name keeps the first occurrence and recovers once.
       let mut dup = false;
-      let mut i = 0;
-      while i < attrs.len() {
-        if attrs[i].name == aname {
+      for a in attrs {
+        if a.name == aname {
           dup = true;
+          break;
         }
-        i += 1;
       }
       if dup {
         self.recover("duplicate attribute", at);

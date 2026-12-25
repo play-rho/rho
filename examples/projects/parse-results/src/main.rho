@@ -49,7 +49,7 @@ pub fn parseSetting(raw: string) -> Result[i32, SettingErr] {
 
 // The rho-side story: one input per arm, printed the way a caller reads
 // them on the JavaScript side.
-fn main() -> i32 {
+fn main() {
   let inputs: Array[string] = ["8080", "8a", "99999"];
   let mut i = 0;
   while i < inputs.len() {
@@ -62,5 +62,4 @@ fn main() -> i32 {
     }
     i += 1;
   }
-  0
 }

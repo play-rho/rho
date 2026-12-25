@@ -180,11 +180,8 @@ pub fn analyze(events: Array[model.Event]) -> Stats {
     services.set(ev.svc, SvcStat { total: st.total + 1, errors: st.errors + add });
 
     // The durations and the per-minute histogram.
-    match ev.dur {
-      Some(ms) => {
-        durs.push(ms);
-      },
-      None => {},
+    if let Some(ms) = ev.dur {
+      durs.push(ms);
     }
     let bucket = ev.secs - floorMod(ev.secs, 60);
     minutes.set(bucket, minutes.get(bucket).unwrapOr(0) + 1);
@@ -198,15 +195,12 @@ pub fn analyze(events: Array[model.Event]) -> Stats {
 
     // The code table: only ERROR and FATAL messages are scanned.
     if levelRank(ev.level) >= levelRank(model.Level.Error) {
-      match codeRe {
-        Some(re) => {
-          for m in re.findAll(ev.msg) {
-            if let Some(code) = m.group(0) {
-              codes.set(code, codes.get(code).unwrapOr(0) + 1);
-            }
+      if let Some(re) = codeRe {
+        for m in re.findAll(ev.msg) {
+          if let Some(code) = m.group(0) {
+            codes.set(code, codes.get(code).unwrapOr(0) + 1);
           }
-        },
-        None => {},
+        }
       }
     }
   }

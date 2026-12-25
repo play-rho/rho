@@ -165,11 +165,10 @@ fn replicaGross(shelves: Array[Shelf]) -> i32 {
   total
 }
 
-fn main() -> i32 {
+fn main() {
   let gross = replicaGross(replicaCatalog());
   let net = (gross as f64 * 0.9).nearest() as i32;
   println("gross: ${gross}");
   println("net: ${net}");
   println("label: harbor-goods");
-  0
 }

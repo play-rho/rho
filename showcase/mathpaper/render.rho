@@ -61,13 +61,10 @@ pub fn svgOf(font: glyphs.Font, l: layout.Laid) -> string {
     match it {
       layout.LItem.G(g) => {
         out += "<g>";
-        match font.g.get(g.key) {
-          Some(glyph) => {
-            for st in glyph.strokes {
-              out += pathOf(st, g, top, u);
-            }
-          },
-          None => {},
+        if let Some(glyph) = font.g.get(g.key) {
+          for st in glyph.strokes {
+            out += pathOf(st, g, top, u);
+          }
         }
         out += "</g>";
       },
