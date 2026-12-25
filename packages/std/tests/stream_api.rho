@@ -1,0 +1,88 @@
+// std/stream test driver: the fd 0/1/2 seam's own laws through the REAL
+// compiler — the 12-byte scratch shape, the raw fdRead/fdWrite pair's
+// count-or-negated-errno answers (a closed descriptor and the len-trimmed
+// write), the buffered stdin reader's stage law (a host refusal mapped
+// through ofErrno leaves the cursor untouched, one 4096-byte fill serves
+// every later take, end of input answers 0 and again, io.readLine composes
+// to None at the clean end), and the stdout/stderr sinks' counts and
+// deliveries. The host is a scripted fd shim (tools/std-tests-io.test.mjs):
+// fd 0's first read refuses EBADF, then serves a fixed 6-byte script and
+// stays at end; every other descriptor is closed. JS pins the stdout
+// bytes — the driver's printed laws and the direct fd 1 writes interleave
+// in call order — and the stderr bytes the sink delivered.
+import "std/hex";
+import "std/io";
+import "std/stream";
+
+fn main() -> i32 {
+  // The scratch block's shape law: the iovec's two words and the count cell.
+  let scratch = stream.newScratch();
+  println("scratch=${scratch.len()}");
+
+  // The raw seam over a descriptor the host has not opened: the count is
+  // the NEGATED errno, and ofErrno maps it back.
+  let buf4 = io.buffer(4);
+  let n = stream.fdRead(9, buf4, scratch);
+  println("raw read9=${n} err=${io.errMsg(io.ofErrno(0 - n))}");
+  let n2 = stream.fdWrite(9, "hi".intoBytes(), 2, scratch);
+  println("raw write9=${n2} err=${io.errMsg(io.ofErrno(0 - n2))}");
+
+  // The buffered reader's first host call refuses: the mapped error, and
+  // the cursor is untouched (the next read proceeds from the top).
+  let mut r = stream.stdin();
+  match r.read(io.buffer(4)) {
+    Ok(m) => println("first ok ${m}"),
+    Err(e) => println("first err=${io.errMsg(e)}"),
+  }
+
+  // One 6-byte fill serves every later take; the request of 4 reads four
+  // stage bytes without another host call, then the rest, then end.
+  let mut t1 = io.buffer(4);
+  match r.read(t1) {
+    Ok(m) => println("take=${m} ${hex.encode(io.slice(t1, 0, m), false)}"),
+    Err(e) => println("take err=${io.errMsg(e)}"),
+  }
+  match r.read(t1) {
+    Ok(m) => println("take=${m} ${hex.encode(io.slice(t1, 0, m), false)}"),
+    Err(e) => println("take err=${io.errMsg(e)}"),
+  }
+  match r.read(t1) {
+    Ok(0) => println("take=0 end"),
+    Ok(m) => println("take=${m} ${hex.encode(io.slice(t1, 0, m), false)}"),
+    Err(e) => println("take err=${io.errMsg(e)}"),
+  }
+  match r.read(t1) {
+    Ok(0) => println("take=0 again"),
+    Ok(m) => println("take=${m} ${hex.encode(io.slice(t1, 0, m), false)}"),
+    Err(e) => println("take err=${io.errMsg(e)}"),
+  }
+
+  // The composition law: the generic readLine over the exhausted reader
+  // answers the clean end.
+  match io.readLine(r) {
+    Ok(None) => println("line end=none"),
+    Ok(Some(line)) => println("line got=${line}"),
+    Err(e) => println("line err=${io.errMsg(e)}"),
+  }
+
+  // The stdout sink through the generic writeAll: the Ok count, the bytes
+  // delivered to fd 1 ahead of the verdict line.
+  match io.writeAll(stream.stdout(), "through\n".intoBytes()) {
+    Ok(_) => println("stdout writeAll ok"),
+    Err(e) => println("stdout err=${io.errMsg(e)}"),
+  }
+
+  // The stderr sink: the count and the delivery (the JS side pins the fd 2
+  // bytes — this line is what lands there).
+  let mut es = stream.stderr();
+  match es.write("on-stderr\n".intoBytes()) {
+    Ok(m) => println("stderr count=${m}"),
+    Err(e) => println("stderr err=${io.errMsg(e)}"),
+  }
+
+  // The raw write's len law: the iovec carries the FIRST `len` bytes of
+  // the buffer, the count is what the host took.
+  let m3 = stream.fdWrite(1, "abcd\nXY".intoBytes(), 5, scratch);
+  println("raw write1=${m3}");
+  0
+}

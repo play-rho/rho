@@ -869,6 +869,92 @@ fn main() -> i32 {
   });
 });
 
+// -------------------------------------------------------------- stream --
+//
+// std/stream: the fd 0/1/2 seam's own driver (stream_api.rho) — the raw
+// fdRead/fdWrite pair's count-or-negated-errno answers (the closed
+// descriptor and the len-trimmed write), the buffered stdin reader's stage
+// law (the mapped refusal leaves the cursor untouched, one fill serves the
+// later takes, end of input answers 0 and again, io.readLine composes to
+// None at the clean end), and the stdout/stderr sinks' counts and
+// deliveries. The host is a scripted preview1 shim: fd 0's FIRST read
+// refuses EBADF (the mapping law's evidence), then serves a fixed 6-byte
+// script and stays at end; every other descriptor is closed. The printed
+// laws and the direct fd 1 writes interleave in call order; the fd 2
+// bytes are pinned too.
+gatedDescribe("std/stream", () => {
+  it("runs the raw seam, the buffered reader and the sinks under a scripted fd host, leak-free", async () => {
+    const source = readFileSync(join(testsDir, "stream_api.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(testsDir, "stream_api.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    // The scripted descriptor: one refusal, then the byte script, then a
+    // permanent end. The shapes are preview1's own — an iovec table and a
+    // count cell — the exact convention std/stream's raw seam spells.
+    const script = {
+      calls: 0,
+      bytes: new TextEncoder().encode("hi\nyo\n"),
+      served: 0,
+      memory: undefined,
+    };
+    const fdRead = (fd, iovs, iovsLen, nread) => {
+      if (fd !== 0 || script.memory === undefined) return 8;
+      const view = new DataView(script.memory.buffer);
+      if (script.calls++ === 0) return 8;
+      let total = 0;
+      for (let i = 0; i < iovsLen; i++) {
+        const ptr = view.getUint32(iovs + i * 8, true);
+        const len = view.getUint32(iovs + i * 8 + 4, true);
+        const take = Math.min(len, script.bytes.length - script.served);
+        for (let b = 0; b < take; b++) view.setUint8(ptr + b, script.bytes[script.served++]);
+        total += take;
+        if (take < len) break;
+      }
+      view.setUint32(nread, total, true);
+      return 0;
+    };
+    const stdout = { text: "" };
+    const stderr = { text: "" };
+    const instance = await instantiateRho(
+      project.result.wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+        if (fd === 2) stderr.text += chunk;
+      },
+      undefined,
+      { imports: { wasi_snapshot_preview1: { fd_read: fdRead } } },
+    );
+    script.memory = instance.exports.memory;
+    assert.equal(instance.exports.main(), 0, "the driver must answer 0");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the stream driver must leak nothing");
+    // take 1 is "hi\ny" (the fill served from the stage), take 2 the rest
+    // ("o\n"), then end twice; the writeAll and the raw fd 1 write deliver
+    // their bytes exactly where the call order puts them.
+    assert.equal(stdout.text, [
+      "scratch=12",
+      "raw read9=-8 err=bad file descriptor",
+      "raw write9=-8 err=bad file descriptor",
+      "first err=bad file descriptor",
+      "take=4 68690a79",
+      "take=2 6f0a",
+      "take=0 end",
+      "take=0 again",
+      "line end=none",
+      "through",
+      "stdout writeAll ok",
+      "stderr count=10",
+      "abcd",
+      "raw write1=5",
+      "",
+    ].join("\n"));
+    assert.equal(stderr.text, "on-stderr\n");
+  });
+});
+
 // -------------------------------------------------------------------- fs --
 //
 // std/fs: the file seam over the CLI's own preview1 shim (wasiByteImports
