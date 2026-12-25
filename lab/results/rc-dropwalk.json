@@ -1,51 +1,250 @@
 {
-  "record": "rc bulk drop-walk A/B",
-  "date": "2026-12-25",
-  "base": "lane-perflever at master a14f509ec (the lever rides the same tree)",
-  "candidate": "the rc insertion pass's bulk drop walks scan the whole ownership-frame stack per exit; frames that never homed a slot can contribute no drop, so the walks read a slot-bearing-frame list instead",
-  "mechanism": {
-    "shape": "lowered match arms nest one control frame per arm, and the compiler stack-overflow fix (the explicit frame stack) made every `return` inside arm N scan N+1 frames in `dropAllFrames` — O(arms^2) over the function's whole return set, the frame-stack cost the recursive form used to pay in call depth",
-    "ground_truth_instrumented": {
-      "method": "a counter-instrumented dist copy of the pass counted every `dropAllFrames` call and frame visit on the pre-cure build; the counting copy is session tooling (not committed), the numbers below are its output",
-      "big_match_20000": { "calls": 20003, "frameVisits": 200050003, "slotsSeen": 0, "dropsEmitted": 0 },
-      "loop_match_20000": { "calls": 1, "frameVisits": 1, "slotsSeen": 2, "dropsEmitted": 0 },
-      "many_functions_2000": { "calls": 2001, "frameVisits": 2001, "slotsSeen": 0, "dropsEmitted": 0 },
-      "imgkit": { "calls": 13, "frameVisits": 20, "slotsSeen": 76, "dropsEmitted": 0 },
-      "cured_big_match_20000": { "calls": 20003, "frameVisits": 0, "slotsSeen": 0, "dropsEmitted": 0 },
-      "cured_imgkit": { "calls": 13, "frameVisits": 16, "slotsSeen": 76, "dropsEmitted": 0 }
-    },
-    "profile_share": "before the cure the walk was 9.4% self time of the whole big-match(20000) compile kernel (2,850 ms of a 30.2 s cpu-profile over three compiles, --cpu-prof), the single hottest line inside rc's 10.9% pass share; the constprop pinLocal/get chain residue (10.1% of the same kernel) was surveyed and left: the per-layer vcache pinning already caps the walk depth (measured 8.2M pin writes, avg 34 layers per walk — linear, not quadratic), so no >5% lever lives there"
+ "record": "rc bulk drop-walk A/B",
+ "date": "2026-12-25",
+ "base": "lane-perflever at master a14f509ec (the lever rides the same tree)",
+ "candidate": "the rc insertion pass's bulk drop walks scan the whole ownership-frame stack per exit; frames that never homed a slot can contribute no drop, so the walks read a slot-bearing-frame list instead",
+ "mechanism": {
+  "shape": "lowered match arms nest one control frame per arm, and the compiler stack-overflow fix (the explicit frame stack) made every `return` inside arm N scan N+1 frames in `dropAllFrames` — O(arms^2) over the function's whole return set, the frame-stack cost the recursive form used to pay in call depth",
+  "ground_truth_instrumented": {
+   "method": "a counter-instrumented dist copy of the pass counted every `dropAllFrames` call and frame visit on the pre-cure build; the counting copy is session tooling (not committed), the numbers below are its output",
+   "big_match_20000": {
+    "calls": 20003,
+    "frameVisits": 200050003,
+    "slotsSeen": 0,
+    "dropsEmitted": 0
+   },
+   "loop_match_20000": {
+    "calls": 1,
+    "frameVisits": 1,
+    "slotsSeen": 2,
+    "dropsEmitted": 0
+   },
+   "many_functions_2000": {
+    "calls": 2001,
+    "frameVisits": 2001,
+    "slotsSeen": 0,
+    "dropsEmitted": 0
+   },
+   "imgkit": {
+    "calls": 13,
+    "frameVisits": 20,
+    "slotsSeen": 76,
+    "dropsEmitted": 0
+   },
+   "cured_big_match_20000": {
+    "calls": 20003,
+    "frameVisits": 0,
+    "slotsSeen": 0,
+    "dropsEmitted": 0
+   },
+   "cured_imgkit": {
+    "calls": 13,
+    "frameVisits": 16,
+    "slotsSeen": 76,
+    "dropsEmitted": 0
+   }
   },
-  "change": {
-    "surface": "packages/compiler/src/rc.ts only: Frame gains a push-order stamp (`seq`); the inserter keeps `framesWithSlots` (a frame enters with its first home, leaves with its pop) and per-kind stamps (`frameTops`) for the loop/scope boundaries; `pushFrame`/`resetFrames` centralize the pushes and the body/pad restarts; `dropAllFrames` and `dropFramesUpTo` iterate the slot-bearing list — `dropFramesUpTo`'s boundary is the kind's top stamp, so its per-exit full-stack boundary scan is gone too",
-    "order_law": "the list's order IS the stack's: a frame homes only while it is the top frame, so its first-home entry lands after every live frame below it and before every frame pushed above it; the reversed list therefore emits the same innermost-first, reverse-init drop sequence the full-stack scan produced, and the same `state.set` order — the byte identity below is the check",
-    "boundary_law": "`dropFramesUpTo` returns the boundary frame's stamp now (callers never read the return except the absence -1, both unchanged)"
+  "profile_share": "before the cure the walk was 9.4% self time of the whole big-match(20000) compile kernel (2,850 ms of a 30.2 s cpu-profile over three compiles, --cpu-prof), the single hottest line inside rc's 10.9% pass share; the constprop pinLocal/get chain residue (10.1% of the same kernel) was surveyed and left: the per-layer vcache pinning already caps the walk depth (measured 8.2M pin writes, avg 34 layers per walk — linear, not quadratic), so no >5% lever lives there"
+ },
+ "change": {
+  "surface": "packages/compiler/src/rc.ts only: Frame gains a push-order stamp (`seq`); the inserter keeps `framesWithSlots` (a frame enters with its first home, leaves with its pop) and per-kind stamps (`frameTops`) for the loop/scope boundaries; `pushFrame`/`resetFrames` centralize the pushes and the body/pad restarts; `dropAllFrames` and `dropFramesUpTo` iterate the slot-bearing list — `dropFramesUpTo`'s boundary is the kind's top stamp, so its per-exit full-stack boundary scan is gone too",
+  "order_law": "the list's order IS the stack's: a frame homes only while it is the top frame, so its first-home entry lands after every live frame below it and before every frame pushed above it; the reversed list therefore emits the same innermost-first, reverse-init drop sequence the full-stack scan produced, and the same `state.set` order — the byte identity below is the check",
+  "boundary_law": "`dropFramesUpTo` returns the boundary frame's stamp now (callers never read the return except the absence -1, both unchanged)"
+ },
+ "gates": {
+  "byte_identity": "the committed harness lab/rc-dropwalk-ab.mjs compiles the differential corpus (both match shapes, deep-return scopes, many-functions, wide-struct, imgkit, heart-svg) through both passes in one process and exits 1 on any byte mismatch — ALL EQUAL; the timing legs re-assert per-kernel per-round identity",
+  "claimcheck": "GREEN=1034 RED=0 (every probe compiles, runs and stays leak-free through the cured pass)",
+  "suites": "the fast suite's failure set is identical on both sides of the change (base and lever each: 1 pre-existing red — tests/std-docs/numeric.test.rho is not formatter-clean, a formatter/file drift that reproduces on the pristine base by stash-bisect, no compilation involved — plus 37 named load-gate skips); the compiler package's own suite reads 5,976 tests / 5,961 pass / 0 fail with the wall pins skipping on the named saturation verdict (1-minute load 178-186 over the 120 bar, calibration healthy 1.00x)",
+  "rc_balance": "verifyRcBalance passes on every compiled corpus entry, both sides"
+ },
+ "ab": {
+  "method": "lab/rc-dropwalk-ab.mjs: both passes in one process (the pre-cure dist file rc-base.js beside the cured rc.js, only insertRc differs), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per kernel per round and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the part2 window (insertRc through emit — the phases the cure moves) and the whole-compile ratio beside it",
+  "session_load_verdict": "the landing session's machine ran other lanes throughout: an early session rode true saturation (1-minute load 156-186, over the 120 bar) and its tables are context only, never claims; the published session's rounds stayed under the bar (per-kernel load max 59-112) with the calibration inside the 2.5x factor on every round (worst 1.263x), so the ratios below are claims and the absolute walls are loaded-machine floors; the churn is named per round in the harness's --json (round walls swing up to 2x on the base side — the big-match lever's worst round 2371 ms still sits at the base's best round 2247 ms)",
+  "published_session": {
+   "big-match@20000": {
+    "part2": "1149.02 -> 749.07 ms (0.652)",
+    "whole": "2247.17 -> 1941.65 ms (0.864)",
+    "load_max_1m": 111.7,
+    "cal_max": 1.263
+   },
+   "big-match@5000": {
+    "part2": "140.36 -> 130.10 ms (0.927)",
+    "whole": "352.36 -> 359.04 ms (1.019)",
+    "load_max_1m": 92.2,
+    "cal_max": 1.034
+   },
+   "loop-match@20000": {
+    "part2": "654.47 -> 678.94 ms (1.037)",
+    "whole": "1671.43 -> 1739.38 ms (1.041)",
+    "load_max_1m": 78.9,
+    "cal_max": 1.031
+   },
+   "many-functions@2000": {
+    "part2": "250.49 -> 250.17 ms (0.999)",
+    "whole": "534.75 -> 520.78 ms (0.974)",
+    "load_max_1m": 59.1,
+    "cal_max": 1.052
+   },
+   "generic-heavy@2000": {
+    "part2": "236.33 -> 276.66 ms (1.171)",
+    "whole": "525.52 -> 593.98 ms (1.130)",
+    "load_max_1m": 62.3,
+    "cal_max": 1.099
+   },
+   "wide-struct@4000": {
+    "part2": "17.63 -> 14.11 ms (0.800)",
+    "whole": "30.64 -> 33.13 ms (1.081)",
+    "load_max_1m": 62.3,
+    "cal_max": 1.112
+   },
+   "imgkit": {
+    "part2": "296.82 -> 309.90 ms (1.044)",
+    "whole": "666.67 -> 654.11 ms (0.981)",
+    "load_max_1m": 81.1,
+    "cal_max": 1.105
+   }
   },
-  "gates": {
-    "byte_identity": "the committed harness lab/rc-dropwalk-ab.mjs compiles the differential corpus (both match shapes, deep-return scopes, many-functions, wide-struct, imgkit, heart-svg) through both passes in one process and exits 1 on any byte mismatch — ALL EQUAL; the timing legs re-assert per-kernel per-round identity",
-    "claimcheck": "GREEN=1034 RED=0 (every probe compiles, runs and stays leak-free through the cured pass)",
-    "suites": "the fast suite's failure set is identical on both sides of the change (base and lever each: 1 pre-existing red — tests/std-docs/numeric.test.rho is not formatter-clean, a formatter/file drift that reproduces on the pristine base by stash-bisect, no compilation involved — plus 37 named load-gate skips); the compiler package's own suite reads 5,976 tests / 5,961 pass / 0 fail with the wall pins skipping on the named saturation verdict (1-minute load 178-186 over the 120 bar, calibration healthy 1.00x)",
-    "rc_balance": "verifyRcBalance passes on every compiled corpus entry, both sides"
+  "confirmation_session": {
+   "note": "the three churny flat kernels re-taken with 8 rounds in a calmer stretch (load max 65-98, calibration worst 1.118x) — the published session's generic-heavy 1.13/1.17 was burst alignment, not the change",
+   "loop-match@20000": {
+    "part2": "830.55 -> 850.59 ms (1.024)",
+    "whole": "1922.71 -> 1946.50 ms (1.012)",
+    "load_max_1m": 97.6,
+    "cal_max": 1.118
+   },
+   "generic-heavy@2000": {
+    "part2": "118.39 -> 117.07 ms (0.989)",
+    "whole": "256.67 -> 263.85 ms (1.028)",
+    "load_max_1m": 72.9,
+    "cal_max": 0.999
+   },
+   "wide-struct@4000": {
+    "part2": "6.98 -> 7.11 ms (1.019)",
+    "whole": "17.59 -> 17.38 ms (0.988)",
+    "load_max_1m": 68.5,
+    "cal_max": 1.041
+   },
+   "imgkit": {
+    "part2": "122.78 -> 123.29 ms (1.004)",
+    "whole": "317.95 -> 317.71 ms (0.999)",
+    "load_max_1m": 64.7,
+    "cal_max": 1.031
+   }
   },
-  "ab": {
-    "method": "lab/rc-dropwalk-ab.mjs: both passes in one process (the pre-cure dist file rc-base.js beside the cured rc.js, only insertRc differs), sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted per kernel per round and across the differential corpus before any wall counts; the claim is the min-of-rounds ratio over the part2 window (insertRc through emit — the phases the cure moves) and the whole-compile ratio beside it",
-    "session_load_verdict": "the landing session's machine ran other lanes throughout: an early session rode true saturation (1-minute load 156-186, over the 120 bar) and its tables are context only, never claims; the published session's rounds stayed under the bar (per-kernel load max 59-112) with the calibration inside the 2.5x factor on every round (worst 1.263x), so the ratios below are claims and the absolute walls are loaded-machine floors; the churn is named per round in the harness's --json (round walls swing up to 2x on the base side — the big-match lever's worst round 2371 ms still sits at the base's best round 2247 ms)",
-    "published_session": {
-      "big-match@20000": { "part2": "1149.02 -> 749.07 ms (0.652)", "whole": "2247.17 -> 1941.65 ms (0.864)", "load_max_1m": 111.7, "cal_max": 1.263 },
-      "big-match@5000": { "part2": "140.36 -> 130.10 ms (0.927)", "whole": "352.36 -> 359.04 ms (1.019)", "load_max_1m": 92.2, "cal_max": 1.034 },
-      "loop-match@20000": { "part2": "654.47 -> 678.94 ms (1.037)", "whole": "1671.43 -> 1739.38 ms (1.041)", "load_max_1m": 78.9, "cal_max": 1.031 },
-      "many-functions@2000": { "part2": "250.49 -> 250.17 ms (0.999)", "whole": "534.75 -> 520.78 ms (0.974)", "load_max_1m": 59.1, "cal_max": 1.052 },
-      "generic-heavy@2000": { "part2": "236.33 -> 276.66 ms (1.171)", "whole": "525.52 -> 593.98 ms (1.130)", "load_max_1m": 62.3, "cal_max": 1.099 },
-      "wide-struct@4000": { "part2": "17.63 -> 14.11 ms (0.800)", "whole": "30.64 -> 33.13 ms (1.081)", "load_max_1m": 62.3, "cal_max": 1.112 },
-      "imgkit": { "part2": "296.82 -> 309.90 ms (1.044)", "whole": "666.67 -> 654.11 ms (0.981)", "load_max_1m": 81.1, "cal_max": 1.105 }
-    },
-    "confirmation_session": {
-      "note": "the three churny flat kernels re-taken with 8 rounds in a calmer stretch (load max 65-98, calibration worst 1.118x) — the published session's generic-heavy 1.13/1.17 was burst alignment, not the change",
-      "loop-match@20000": { "part2": "830.55 -> 850.59 ms (1.024)", "whole": "1922.71 -> 1946.50 ms (1.012)", "load_max_1m": 97.6, "cal_max": 1.118 },
-      "generic-heavy@2000": { "part2": "118.39 -> 117.07 ms (0.989)", "whole": "256.67 -> 263.85 ms (1.028)", "load_max_1m": 72.9, "cal_max": 0.999 },
-      "wide-struct@4000": { "part2": "6.98 -> 7.11 ms (1.019)", "whole": "17.59 -> 17.38 ms (0.988)", "load_max_1m": 68.5, "cal_max": 1.041 },
-      "imgkit": { "part2": "122.78 -> 123.29 ms (1.004)", "whole": "317.95 -> 317.71 ms (0.999)", "load_max_1m": 64.7, "cal_max": 1.031 }
-    },
-    "verdict": "the win concentrates exactly where the census put it: the big-match kernel's rc-to-emit window drops to 0.652 and the whole compile to 0.864 (13.6%), the 5,000-arm kernel keeps a part2 win inside a churny whole reading, and every kernel without deep return nesting reads flat in both sessions (0.97-1.03) — no regression anywhere, output byte-identical on every round of every kernel"
+  "verdict": "the win concentrates exactly where the census put it: the big-match kernel's rc-to-emit window drops to 0.652 and the whole compile to 0.864 (13.6%), the 5,000-arm kernel keeps a part2 win inside a churny whole reading, and every kernel without deep return nesting reads flat in both sessions (0.97-1.03) — no regression anywhere, output byte-identical on every round of every kernel",
+  "published_walls_ms": {
+   "big-match@20000": {
+    "part2_base_ms": 1149.02,
+    "part2_cand_ms": 749.07,
+    "part2_ratio": 0.652,
+    "whole_base_ms": 2247.17,
+    "whole_cand_ms": 1941.65,
+    "whole_ratio": 0.864,
+    "load_max_1m": 111.7,
+    "cal_max": 1.263
+   },
+   "big-match@5000": {
+    "part2_base_ms": 140.36,
+    "part2_cand_ms": 130.1,
+    "part2_ratio": 0.927,
+    "whole_base_ms": 352.36,
+    "whole_cand_ms": 359.04,
+    "whole_ratio": 1.019,
+    "load_max_1m": 92.2,
+    "cal_max": 1.034
+   },
+   "loop-match@20000": {
+    "part2_base_ms": 654.47,
+    "part2_cand_ms": 678.94,
+    "part2_ratio": 1.037,
+    "whole_base_ms": 1671.43,
+    "whole_cand_ms": 1739.38,
+    "whole_ratio": 1.041,
+    "load_max_1m": 78.9,
+    "cal_max": 1.031
+   },
+   "many-functions@2000": {
+    "part2_base_ms": 250.49,
+    "part2_cand_ms": 250.17,
+    "part2_ratio": 0.999,
+    "whole_base_ms": 534.75,
+    "whole_cand_ms": 520.78,
+    "whole_ratio": 0.974,
+    "load_max_1m": 59.1,
+    "cal_max": 1.052
+   },
+   "generic-heavy@2000": {
+    "part2_base_ms": 236.33,
+    "part2_cand_ms": 276.66,
+    "part2_ratio": 1.171,
+    "whole_base_ms": 525.52,
+    "whole_cand_ms": 593.98,
+    "whole_ratio": 1.13,
+    "load_max_1m": 62.3,
+    "cal_max": 1.099
+   },
+   "wide-struct@4000": {
+    "part2_base_ms": 17.63,
+    "part2_cand_ms": 14.11,
+    "part2_ratio": 0.8,
+    "whole_base_ms": 30.64,
+    "whole_cand_ms": 33.13,
+    "whole_ratio": 1.081,
+    "load_max_1m": 62.3,
+    "cal_max": 1.112
+   },
+   "imgkit": {
+    "part2_base_ms": 296.82,
+    "part2_cand_ms": 309.9,
+    "part2_ratio": 1.044,
+    "whole_base_ms": 666.67,
+    "whole_cand_ms": 654.11,
+    "whole_ratio": 0.981,
+    "load_max_1m": 81.1,
+    "cal_max": 1.105
+   }
+  },
+  "confirmation_walls_ms": {
+   "loop-match@20000": {
+    "part2_base_ms": 830.55,
+    "part2_cand_ms": 850.59,
+    "part2_ratio": 1.024,
+    "whole_base_ms": 1922.71,
+    "whole_cand_ms": 1946.5,
+    "whole_ratio": 1.012,
+    "load_max_1m": 97.6,
+    "cal_max": 1.118
+   },
+   "generic-heavy@2000": {
+    "part2_base_ms": 118.39,
+    "part2_cand_ms": 117.07,
+    "part2_ratio": 0.989,
+    "whole_base_ms": 256.67,
+    "whole_cand_ms": 263.85,
+    "whole_ratio": 1.028,
+    "load_max_1m": 72.9,
+    "cal_max": 0.999
+   },
+   "wide-struct@4000": {
+    "part2_base_ms": 6.98,
+    "part2_cand_ms": 7.11,
+    "part2_ratio": 1.019,
+    "whole_base_ms": 17.59,
+    "whole_cand_ms": 17.38,
+    "whole_ratio": 0.988,
+    "load_max_1m": 68.5,
+    "cal_max": 1.041
+   },
+   "imgkit": {
+    "part2_base_ms": 122.78,
+    "part2_cand_ms": 123.29,
+    "part2_ratio": 1.004,
+    "whole_base_ms": 317.95,
+    "whole_cand_ms": 317.71,
+    "whole_ratio": 0.999,
+    "load_max_1m": 64.7,
+    "cal_max": 1.031
+   }
   }
+ }
 }
