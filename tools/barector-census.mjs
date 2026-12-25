@@ -1,8 +1,8 @@
 /**
  * The bare-constructor census: counts qualified-vs-bare built-in
  * Option/Result constructor spellings across the repo's surfaces, one row
- * per area. It feeds todo item 141's acceptance ("no replaceable qualified
- * constructor left") and later drift reviews.
+ * per area. It feeds the working list's bare-constructor acceptance ("no
+ * replaceable qualified constructor left") and later drift reviews.
  *
  * THIS IS A CENSUS, NOT AN ORACLE. It counts text; it cannot resolve
  * names. A qualified occurrence it lists as a candidate is only a
