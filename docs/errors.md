@@ -1797,7 +1797,7 @@ a `[lib.instantiate]` key that is not an instantiation spelling of this package:
 **Example message.**
 
 ```text
-the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1807,7 +1807,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
 <a id="E0243"></a>
