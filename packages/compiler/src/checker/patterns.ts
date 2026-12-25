@@ -51,7 +51,6 @@ import {
   orBindings,
   unreachableByEarlier,
   variantJointlyCovered,
-  withLegacyBinding,
   witnessText,
 } from "./coverage.js";
 import { exprDiverges } from "./diverges.js";
@@ -985,12 +984,12 @@ return class extends Base {
             pattern.span,
             "E0204",
           );
-          return withLegacyBinding({
+          return {
             kind: "variant",
             def,
             variantIndex: directIdx,
             fields: variant.payloads.map(() => ({ kind: "wildcard" as const })),
-          });
+          };
         }
         return { kind: "variant", def, variantIndex: directIdx, fields: [] };
       }
@@ -1013,12 +1012,12 @@ return class extends Base {
             pattern.span,
             "E0204",
           );
-          return withLegacyBinding({
+          return {
             kind: "variant",
             def: match.def,
             variantIndex: match.variantIndex,
             fields: variant.payloads.map(() => ({ kind: "wildcard" as const })),
-          });
+          };
         }
         return { kind: "variant", def: match.def, variantIndex: match.variantIndex, fields: [] };
       }
@@ -1190,7 +1189,7 @@ return class extends Base {
     for (let i = count; i < payloads.length; i++) {
       fields.push({ kind: "wildcard" }); // error recovery: missing sub-pattern
     }
-    return withLegacyBinding({ kind: "variant", def: targetDef, variantIndex: index, fields });
+    return { kind: "variant", def: targetDef, variantIndex: index, fields };
   }
 
 };

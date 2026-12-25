@@ -9,23 +9,6 @@ import { PatternInfo } from "./records.js";
 // ----------------------------------------------------------------------
 
 /**
- * Attach the legacy single-payload `binding` view to a variant pattern info
- * (see `PatternInfo`); compiler code itself only reads `fields`.
- */
-export function withLegacyBinding(info: Extract<PatternInfo, { kind: "variant" }>): PatternInfo {
-  if (info.fields.length === 1) {
-    const field = info.fields[0]!;
-    const type = info.def.variants[info.variantIndex]!.payloads[0]!;
-    if (field.kind === "bind") {
-      info.binding = { name: field.name, type, isWildcard: false };
-    } else if (field.kind === "wildcard") {
-      info.binding = { name: "_", type, isWildcard: true };
-    }
-  }
-  return info;
-}
-
-/**
  * Incremental state for the one-pass unreachable-arm warning in
  * `checkMatchExpr`. Each field mirrors a question the pairwise
  * `patternCovers`/`coveredByAny` form could ask about the earlier arms, so a

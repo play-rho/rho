@@ -1096,12 +1096,6 @@ export type PatternInfo =
       variantIndex: number;
       /** Sub-pattern per payload slot, parallel to the variant's payloads. */
       fields: PatternInfo[];
-      /**
-       * Legacy single-payload view of slot 0: set only when the variant has
-       * exactly one payload and its sub-pattern is a binding or wildcard.
-       * Kept for out-of-tree consumers; compiler code must use `fields`.
-       */
-      binding?: { name: string; type: RhoType; isWildcard: boolean };
     }
   | {
       kind: "struct";

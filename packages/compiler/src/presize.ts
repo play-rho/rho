@@ -13,7 +13,7 @@
  *     i += 1;
  *   }
  *
- * — which today pays one push call per element: three header loads (len, cap,
+ * — which pays one push call per element: three header loads (len, cap,
  * data), the capacity compare-and-branch, the store, the length bump, and —
  * across the fill — the whole doubling growth chain, whose retired buffers
  * push the peak bump high-water to roughly twice the final buffer (the lab
