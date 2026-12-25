@@ -382,7 +382,7 @@ the compiler's zero runtime dependencies
 with every dependency named in the changelog; the engine matrix as a
 published, CI-tested grid of measured support (`docs/engine-matrix.md`,
 `tools/enginematrix.test.mjs`); the boundary security review, done and its
-findings closed (`docs/security-review.md` — every probe run through the real
+findings closed (`spec/internals/security-review.md` — every probe run through the real
 pipeline, every fix and every accepted risk pinned in the default suite); and
 the security-report policy (`SECURITY.md`). What remains open — interop
 adoption outside the repository (a release-gate record, currently zero; the

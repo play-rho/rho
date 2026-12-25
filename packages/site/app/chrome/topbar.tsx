@@ -7,7 +7,7 @@
  *
  * The nav is one chrome-level data structure (NAV_ITEMS): the rewrite
  * plan's five destinations + repo, identical on every page. Two of them
- * are disclosure groups (Docs: the hub section's ten pages; Lib: the
+ * are disclosure groups (Docs: the hub section's seventeen pages; Lib: the
  * reference's four), three are direct links (Playground, Changelog,
  * the external Repo). Desktop, a group is a disclosure button whose
  * dropdown panel lists its pages (hover or click opens, one panel at a
@@ -44,6 +44,7 @@ export type PageId =
   | "docs-interop"
   | "docs-publishing"
   | "docs-cli"
+  | "docs-perf"
   | "docs-faq"
   | "docs-glossary"
   | "docs-migration"
@@ -91,11 +92,12 @@ type NavItem = NavGroup | NavLink;
 
 /**
  * The site's one navigation, chrome-level, in the rewrite plan's five
- * destinations + repo form: Docs opens the hub section's dropdown (guide,
- * cookbook, faq, spec, style, interop, examples), Playground and Changelog
- * are direct links, Lib opens the reference dropdown (std, api, bench),
- * Repo is the external GitHub link. Members and order are identical on
- * every page (the site tests pin both).
+ * destinations + repo form: Docs opens the hub section's dropdown (start,
+ * guide, errors, modules, interop, publishing, cli, perf, faq, glossary,
+ * migration, cookbook, cheatsheet, spec, style, abi, examples), Playground
+ * and Changelog are direct links, Lib opens the reference dropdown (std,
+ * api, bench), Repo is the external GitHub link. Members and order are
+ * identical on every page (the site tests pin both).
  */
 const NAV_ITEMS: NavItem[] = [
   {
@@ -110,6 +112,7 @@ const NAV_ITEMS: NavItem[] = [
       { key: "nav.interop", path: "docs/interop/" },
       { key: "nav.publishing", path: "docs/publishing/" },
       { key: "nav.cli", path: "docs/cli/" },
+      { key: "nav.perf", path: "docs/perf/" },
       { key: "nav.faq", path: "docs/faq/" },
       { key: "nav.glossary", path: "docs/glossary/" },
       { key: "nav.migration", path: "docs/migration/" },
@@ -158,6 +161,7 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   "docs-interop": "nav.interop",
   "docs-publishing": "nav.publishing",
   "docs-cli": "nav.cli",
+  "docs-perf": "nav.perf",
   "docs-faq": "nav.faq",
   "docs-glossary": "nav.glossary",
   "docs-migration": "nav.migration",

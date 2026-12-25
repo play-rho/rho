@@ -91,6 +91,7 @@ const SITE_LAYERS = [
   "packages/site/src/assets/modules-copy.ts",
   "packages/site/src/assets/publishing-copy.ts",
   "packages/site/src/assets/cli-copy.ts",
+  "packages/site/src/assets/perf-copy.ts",
 ];
 
 /** The site fragments whose text nodes are shipped English prose. */
@@ -102,6 +103,7 @@ const SITE_FRAGMENTS = [
   "packages/site/src/publishing/index.html",
   "packages/site/src/cli/index.html",
   "packages/site/src/glossary/index.html",
+  "packages/site/src/perf/index.html",
 ];
 
 /** The CLI's shipped help text and the scaffolds' emitted text. */
@@ -214,6 +216,11 @@ export const PENDING_CURES = [
   "packages/site/src/assets/interop-copy.ts",
   "packages/cli/src/help.ts",
   "packages/cli/src/manifest.ts",
+  // The performance page's fragment: the prose passes the register, the
+  // quoted console output carries the CLI's own internal vocabulary
+  // ("library doors") — reference text, verbatim, until a cure finds a
+  // wording that quotes it honestly without the internal sense.
+  "packages/site/src/perf/index.html",
 ];
 
 /** Every path the audit's contract names, in walk order. */

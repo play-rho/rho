@@ -13,6 +13,7 @@ import { renderGuideSections } from "../src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "../src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../src/assets/cookbook-copy.ts";
 import { FAQ_COPY } from "../src/assets/faq-copy.ts";
+import { PERF_COPY } from "../src/assets/perf-copy.ts";
 import { CHEATSHEET_COPY } from "../src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
@@ -62,6 +63,7 @@ const LAYERS = [
   ["MIGRATION_COPY", MIGRATION_COPY],
   ["COOKBOOK_COPY", COOKBOOK_COPY],
   ["FAQ_COPY", FAQ_COPY],
+  ["PERF_COPY", PERF_COPY],
   ["CHEATSHEET_COPY", CHEATSHEET_COPY],
   ["EXAMPLES_COPY", EXAMPLES_COPY],
   ["STD_COPY", STD_COPY],

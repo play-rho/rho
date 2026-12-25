@@ -2,7 +2,7 @@
 
 rho's boundary law is that a module is untrusted bytes: every refusal that
 keeps a hostile module inside the wasm engine is pinned by a test, and
-`docs/security-review.md` is the standing review of that boundary — what the
+`spec/internals/security-review.md` is the standing review of that boundary — what the
 host trusts, what a lying module meets, and which holes are fixed versus
 accepted with a reason.
 
@@ -41,14 +41,14 @@ security fixes and the end of each line's window (the versioning policy is
 Coordinated. Details stay private until a fix is on `master` (and in a
 release, once releases exist). A report that leads to a fix gets a pinned
 test, a `CHANGELOG.md` entry under `[Unreleased]`, and — when it touches
-the host boundary — an update to `docs/security-review.md`'s findings.
+the host boundary — an update to `spec/internals/security-review.md`'s findings.
 
 ## Scope
 
 In scope: the host boundary — `instantiateRho` and the WASI shims, the
 generated `--web`/`--lib` glue and its `load()`, the CLI's run path, and
 the browser pages that route through the same code (the surfaces
-`docs/security-review.md` scopes). Out of scope: the wasm engines' own
+`spec/internals/security-review.md` scopes). Out of scope: the wasm engines' own
 internals (V8, wasmtime — the trust floor rho builds on), the website's
 framework code, and anything that requires already running code on the
 victim's machine.

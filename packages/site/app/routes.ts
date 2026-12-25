@@ -30,6 +30,7 @@ export default [
   route("docs/glossary", "pages/glossary.tsx"),
   route("docs/publishing", "pages/publishing.tsx"),
   route("docs/cli", "pages/cli.tsx"),
+  route("docs/perf", "pages/perf.tsx"),
   route("docs/spec", "pages/spec.tsx"),
   route("docs/spec/style", "pages/spec-style.tsx"),
   route("docs/spec/abi", "pages/spec-abi.tsx"),
