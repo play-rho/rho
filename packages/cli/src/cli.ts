@@ -9804,8 +9804,16 @@ async function runCommand(): Promise<void> {
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const publication = withManifestErrors(() => publicationForPack(manifest));
     const staging = resolve(values.get("--out") ?? packStagingPath(manifest));
+    // The ephemeral `.rho.d.ts` sidecars the bundler plugins write beside
+    // the sources during a dev build never stage: the sidecar is a
+    // gitignored bundler-dev convenience, promised by no resolution mode
+    // and shipped by no package — the tarball's types are the facade's own
+    // `.d.ts`.
     const skipEntry = (name: string): boolean =>
-      name === "node_modules" || name === "target" || name.startsWith(".");
+      name === "node_modules" ||
+      name === "target" ||
+      name.startsWith(".") ||
+      name.endsWith(".rho.d.ts");
     const copyTree = (from: string, to: string, relative: string): void => {
       try {
         cpSync(from, to, {
@@ -9901,50 +9909,64 @@ async function runCommand(): Promise<void> {
       if (statSync(full).isDirectory()) copyTree(full, join(staging, name), name);
       else writeFileSync(join(staging, name), new Uint8Array(readFileSync(full)));
     }
-    // The paths-mode privacy gate: a package whose `[build]` spells
-    // `sourcemap-sources = "paths"` publishes package-relative source paths
-    // and no embedded source text. Every staged `.wasm.map` is held to that
-    // law — a stale map from an embedded build (content or an absolute
-    // path) refuses the pack naming the file and its cure.
-    if (manifest.build.sourcemapSources === "paths") {
-      const mapFiles: string[] = [];
-      const walkMaps = (dir: string): void => {
-        let entries: string[];
+    // The map privacy gate. A published map carries no source text by
+    // default: a staged `.wasm.map` embedding `sourcesContent` refuses the
+    // pack unless the manifest spells the key — `paths`, the publishable
+    // spelling (package-relative sources, absolute paths refused too, so a
+    // stale embedded map refuses naming the file and its cure), or an
+    // explicit `"embed"`, the acknowledgment that the source text rides the
+    // published artifact. The manifest's absent spelling IS the default
+    // embed, so the value alone carries the law: `undefined` refused,
+    // `"embed"` acknowledged, `"paths"` held to the full publishable
+    // contract.
+    const mapFiles: string[] = [];
+    const walkMaps = (dir: string): void => {
+      let entries: string[];
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const name of entries.sort()) {
+        if (skipEntry(name)) continue;
+        const full = join(dir, name);
+        let stat: Stats;
         try {
-          entries = readdirSync(dir);
+          stat = statSync(full);
         } catch {
-          return;
+          continue;
         }
-        for (const name of entries.sort()) {
-          if (skipEntry(name)) continue;
-          const full = join(dir, name);
-          let stat: Stats;
-          try {
-            stat = statSync(full);
-          } catch {
-            continue;
-          }
-          if (stat.isDirectory()) walkMaps(full);
-          else if (name.endsWith(".wasm.map")) mapFiles.push(full);
-        }
-      };
-      walkMaps(staging);
-      for (const mapFile of mapFiles) {
-        let doc: { sources?: unknown; sourcesContent?: unknown };
-        try {
-          doc = JSON.parse(readFileSync(mapFile, "utf8")) as { sources?: unknown; sourcesContent?: unknown };
-        } catch {
+        if (stat.isDirectory()) walkMaps(full);
+        else if (name.endsWith(".wasm.map")) mapFiles.push(full);
+      }
+    };
+    walkMaps(staging);
+    const sourcesMode = manifest.build.sourcemapSources;
+    for (const mapFile of mapFiles) {
+      let doc: { sources?: unknown; sourcesContent?: unknown };
+      try {
+        doc = JSON.parse(readFileSync(mapFile, "utf8")) as { sources?: unknown; sourcesContent?: unknown };
+      } catch {
+        console.error(
+          `error: cannot publish: ${displayPath(mapFile)} is not a readable source map — the pack reads every staged .wasm.map to hold it to the sources law; rebuild the map and pack again`,
+        );
+        process.exit(1);
+      }
+      if (doc.sourcesContent !== undefined) {
+        if (sourcesMode === undefined) {
           console.error(
-            `error: cannot publish: ${displayPath(mapFile)} is not a readable source map — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map and pack again`,
+            `error: cannot publish: ${displayPath(mapFile)} embeds the sources ('sourcesContent') — a published map carries no source text by default; rebuild the map with [build] sourcemap-sources = "paths", or spell sourcemap-sources = "embed" to acknowledge the source rides, and pack again`,
           );
           process.exit(1);
         }
-        if (doc.sourcesContent !== undefined) {
+        if (sourcesMode === "paths") {
           console.error(
             `error: cannot publish: ${displayPath(mapFile)} embeds the sources ('sourcesContent') — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map with the key set and pack again`,
           );
           process.exit(1);
         }
+      }
+      if (sourcesMode === "paths") {
         const sources = Array.isArray(doc.sources) ? doc.sources : [];
         for (const entry of sources) {
           if (typeof entry !== "string") continue;

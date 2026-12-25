@@ -1863,6 +1863,29 @@ builds of one source and flags produce byte-identical maps, and the
 offset the map names, so a build asking for both is refused naming the two
 fixes.
 
+**The sources spelling.** The `[build] sourcemap-sources` key decides what
+the map's `sources` carry. `"embed"` (the default) keeps the shape above:
+each source's display path and its full text in `sourcesContent`. `"paths"`
+is the publishable spelling for a package that ships its maps: the
+`sources` entries name the paths relative to the package root
+(`src/main.rho`, never an absolute or machine-shaped path — an installed
+dependency's source climbs into relative form), the map omits the
+`sourcesContent` field entirely, and the mappings stay byte-identical to
+the embed build's — the map locates the code against the files the package
+already ships. A build without a sourcemap spelling at all is unchanged: no
+map is just the map off. The map is the module's own layer, and nothing
+composes it with another tool's: a TypeScript host compiled beside the
+module maps its own artifact, and no tool chains a rho map into a TS map or
+the reverse.
+
+**The pack's privacy gate.** A published map carries no source text by
+default: `rho pack` reads every staged `.wasm.map` and refuses one
+embedding `sourcesContent` unless the manifest spells the key — `"paths"`,
+which additionally refuses an absolute source path (the stale embedded map
+left in the tree), or an explicit `"embed"`, the acknowledgment that the
+source text rides the published artifact. Every refusal names the file and
+the cure.
+
 ## 10 · Conformance {#conformance}
 
 A conforming implementation of rho-abi-1 satisfies the rows below. All
