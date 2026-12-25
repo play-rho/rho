@@ -2,7 +2,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { compile, DYNAMIC_POOL_BASE, generateAbiJson } from "@play-rho/compiler";
 import { STD_PKG_ROOT, STD_UNITS_ROOT } from "./std-fixture.js";
 import {
@@ -25,7 +25,7 @@ import { compileDebugProject } from "../src/debug/project.js";
  * - Full rho-source debugging: a manifest project's breakpoints resolve and
  *   hit at the canonical file/line — in the launched root, in a vendored
  *   dependency that ships rho source (its rho.toml walked by the same
- *   resolver), in a configured custom source root, in the installed std's
+ *   resolver), in a configured custom source root, in the declared std's
  *   own rho source, and in an explicitly launched test file that stays the
  *   root. Stepping shows the rho stack frames (the shadow call stack's
  *   callers at their call sites), each with its canonical file; diagnostics
@@ -153,7 +153,10 @@ function lineOf(path: string, fragment: string): number {
 }
 
 /** A manifest project with one vendored path dependency that declares its
- * own rho.toml — the shape the CLI's vendored fixtures build. */
+ * own rho.toml — the shape the CLI's vendored fixtures build — plus the
+ * standard library declared the way a real consumer spells it: the
+ * `[dependencies]` entry and the node_modules install (a symlink to this
+ * repo's own checkout), the route the declared-table walk resolves. */
 function writeDepProject(dir: string): { main: string; vec: string } {
   mkdirSync(join(dir, "app", "src"), { recursive: true });
   mkdirSync(join(dir, "app", "vendor", "geom", "src"), { recursive: true });

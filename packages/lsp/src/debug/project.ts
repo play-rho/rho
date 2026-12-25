@@ -28,8 +28,11 @@
  * dependencies, app), the cause named in the result; nothing of the
  * dependency enters the source table either way.
  *
- * A path with no manifest above it compiles as one file over the builtin
- * std — the single-file shape the CLI's file-mode commands keep.
+ * A path with no manifest above it compiles as one file over its own
+ * directory, no dependencies — the single-file shape the CLI's file-mode
+ * commands keep. An import of a package — the standard library included —
+ * needs the rho.toml that declares it; an undeclared std-prefixed import
+ * refuses with the declaration-and-install cure.
  */
 
 import { readFileSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
@@ -284,17 +287,19 @@ function formatProjectDiagnostics(diagnostics: Diagnostic[], modules: { path: st
 
 /**
  * The Node adapter's compile hook: the launched file under its manifest
- * project (or alone over the builtin std), the instrumented build, the
+ * project (or alone, no dependencies), the instrumented build, the
  * compiled set's sources reported for the session's table.
  */
 export function compileDebugProject(source: string, path?: string): DebugCompileOutput {
   if (path === undefined) {
-    // No path: an in-memory single file over the builtin std, the shape a
-    // text-only launch rides.
+    // No path: an in-memory single file, no dependencies — the shape a
+    // text-only launch rides. A std-prefixed import refuses with the
+    // declaration cure.
+    const scopes = scopesForSingleFile(process.cwd());
     const compiled = compileProject(source, {
-      resolve: rhoDiskResolver(),
+      resolve: resolverWithStdCure(scopes, rhoDiskResolver()),
       build: { debug: "full" },
-      scopes: scopesForSingleFile(process.cwd()),
+      scopes,
     });
     return compileOut(compiled, "program.rho");
   }
@@ -310,11 +315,12 @@ export function compileDebugProject(source: string, path?: string): DebugCompile
   }
   const manifestPath = findManifest(dirname(programPath));
   if (manifestPath === null) {
+    const scopes = scopesForSingleFile(dirname(programPath));
     const compiled = compileProject(source, {
       path: programPath,
-      resolve: rhoDiskResolver(),
+      resolve: resolverWithStdCure(scopes, rhoDiskResolver()),
       build: { debug: "full" },
-      scopes: scopesForSingleFile(dirname(programPath)),
+      scopes,
     });
     return compileOut(compiled, programPath);
   }

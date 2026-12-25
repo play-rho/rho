@@ -996,13 +996,14 @@ class RcInserter {
    * here. The call's carrier local is homed OUTSIDE the scope (the inliner
    * declares it before the block), so it survives a region exit.
    *
-   * The boundary is the kind's top stamp (`frameTops`) — the same frame the
-   * full-stack backward scan used to find — and the drops iterate the
-   * slot-bearing list above it: frames without homes contribute nothing, and
-   * the list's order makes the emitted sequence identical to the stack scan's.
-   * Returns the boundary frame itself, null when no frame of the
-   * kind is live (most callers ignore the frame; only the absence matters —
-   * the `leaveBlock` caller records its landing state on the region's frame).
+   * The boundary is the kind's top frame (`frameTops` holds the stamps) —
+   * the same frame the full-stack backward scan used to find — and the drops
+   * iterate the slot-bearing list at or above it: frames without homes
+   * contribute nothing, and the list's order makes the emitted sequence
+   * identical to the stack scan's. Returns the boundary frame itself,
+   * null when no frame of the kind is live (a caller that only needs the
+   * absence ignores the frame; the `leaveBlock` caller records its landing
+   * state on the region's frame).
    */
   private dropFramesUpTo(kind: "loop" | "scope", out: IrInstr[], state: Map<number, SlotState>): Frame | null {
     const tops = kind === "loop" ? this.frameTops.loop : this.frameTops.scope;
@@ -1021,6 +1022,11 @@ class RcInserter {
         }
       }
     }
+    // A stamp is a push-order seq, never an array index — the walk's pop and
+    // push cycles run the two counts apart (every completed block pops its
+    // frame while `frameSeq` keeps counting). Resolve the stamp to its live
+    // frame by identity; the frame is on the stack (it pops only at its own
+    // resume), so the miss is unreachable.
     return this.frames.find((f) => f.seq === boundary) ?? null;
   }
 

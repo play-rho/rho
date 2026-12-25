@@ -205,7 +205,7 @@ async function referenceFsRun(file, fsInput) {
 // newline between files — the composite the compiler loads. The tree walk is
 // prepare.mjs's `unitFileNames`/`unitCompositeText` law, restated here so the
 // pins read the repo, not the build's own output.
-const STD_DIR = join(SITE, "..", "..", "std");
+const STD_DIR = join(SITE, "..", "..", "packages", "std", "src");
 const stdUnitSource = (unit) => {
   const flat = join(STD_DIR, `${unit}.rho`);
   if (existsSync(flat)) return readFileSync(flat, "utf8");
@@ -1377,8 +1377,8 @@ describe("built website", () => {
       // The repo answers the module law's both shapes: the file module
       // `std/<unit>.rho` or the directory module `std/<unit>/mod.rho`.
       assert.ok(
-        existsSync(join(SITE, "../../std", `${unit}.rho`)) ||
-          existsSync(join(SITE, "../../std", unit, "mod.rho")),
+        existsSync(join(SITE, "../../packages/std/src", `${unit}.rho`)) ||
+          existsSync(join(SITE, "../../packages/std/src", unit, "mod.rho")),
         `repo std/${unit} is missing (neither file nor directory module)`,
       );
       assert.ok(
@@ -2677,7 +2677,7 @@ describe("built website", () => {
         {
           dir: join(SITE, "..", "..", "showcase", "mathpaper", "tests"),
           dependencies: [
-            { name: "std", root: join(SITE, "..", "..", "std") },
+            { name: "std", root: join(SITE, "..", "..", "packages", "std", "src") },
             { name: "mp", root: join(SITE, "..", "..", "showcase", "mathpaper") },
           ],
         },
@@ -5834,7 +5834,7 @@ describe("website in a real browser", () => {
     // pin their text explicitly (the source panel's editor shows the
     // unit's tab, and its adoption is async — the ready condition waits
     // for the unit tab before reading).
-    const unitSource = readFileSync(join(SITE, "..", "..", "std", "arrays.rho"), "utf8");
+    const unitSource = readFileSync(join(SITE, "..", "..", "packages", "std", "src", "arrays.rho"), "utf8");
     const fmtFigure = pageHtml("docs/spec/index.html").match(/<figure class="code-card" data-open-after[\s\S]*?<\/figure>/)[0];
     const kinds = [
       ["landing", "index.html", undefined, undefined, undefined],
