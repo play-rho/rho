@@ -32,16 +32,13 @@
 /// spells: there is no acquire/release pair to reach for, no unordered
 /// relaxed load (a plain load over the shared region is not part of the
 /// surface at all — the region's words move only through these atomics).
-/// All of the atomics of every width take part in ONE total order over all
-/// sequentially consistent operations, so a protocol needs no fences: a
-/// reader that observes a flag store also observes every store the
-/// publisher made before it (the store-then-flag / flag-then-read shape —
-/// the two-worker orderings proof in tests/threads/orderings.rho pins it
-/// across hundreds of rounds), an rmw reads the last write in that order,
-/// and a cas claims exactly once. The wait/notify pair inherits the same
-/// order: the publish's store lands before its notify wakes anyone, and a
-/// parked reader that sees the flag's old value keeps waiting exactly
-/// while that value stands.
+/// All of the atomics of every width take part in ONE total order, so a
+/// protocol needs no fences: a reader that observes a flag store also
+/// observes every store the publisher made before it, an rmw reads the
+/// last write in that order, a cas claims exactly once, and the
+/// wait/notify pair inherits the same order (the publish's store lands
+/// before its notify wakes anyone). The two-worker orderings proof in
+/// tests/threads/orderings.rho pins the shape across hundreds of rounds.
 ///
 /// THE WIDTH MATRIX (what each width carries). The proposal gives the
 /// narrow widths loads and stores only — no read-modify-write, no cas, no
@@ -64,45 +61,28 @@
 /// seq_cst total order; mixing widths over one protocol cell is legal and
 /// keeps the orderings above.
 ///
-/// THE PROTOCOL (who waits for whom). Every operation here is sequentially
-/// consistent, so a flag protocol needs no fences: workers publish with
-/// `storeI32`/`addI32`, the main thread observes with a spin (`while
-/// loadI32(flag) == 0 { }`) or parks the thread with `pollI32` (blocking
-/// until a `notifyI32` wakes it, or the value already differs). Determinism
-/// comes from the protocol, not the scheduler: totals accumulated through
-/// `addI32` are exact regardless of interleaving, and a `casI32` claim loop
-/// partitions work exactly once no matter who claims when.
-///
 /// THE PATTERNS (the futex shapes, packaged). Three coordination patterns
-/// recur over the two primitives, and this unit carries them as documented
-/// library shapes so a program composes the laws instead of re-deriving
-/// them (std/parallel's handshake and ring lean on the same shapes):
+/// recur over the two primitives, carried as documented library shapes so
+/// a program composes the laws instead of re-deriving them (std/parallel's
+/// handshake and ring lean on the same shapes; the deadlock derivations
+/// are spec/reference/stdlib.md's std/parallel section):
 ///
-/// - THE HANDOFF — `handoffI32` / `handoffI64`. The publish half of every
-///   wait/notify exchange: store the value FIRST, then notify, answering
-///   how many parkers woke. The order is the pattern's whole law — a
-///   waiter that parks after the store but before the notify is woken by
-///   the notify, and a waiter that decides after the notify finds the
-///   value already there; reversed, a wake could land before the value it
+/// - THE HANDOFF — `handoffI32` / `handoffI64`: store the value FIRST,
+///   then notify, answering how many parkers woke. The order is the
+///   pattern's whole law; reversed, a wake could land before the value it
 ///   announces exists. The waiting half is `pollI32`/`pollI64` itself.
-/// - THE GENERATION COUNTER — `waitPastI32` / `waitPastI64`. Park past a
-///   value, answer the fresh one: the `seen` argument is the value the
-///   caller's blocking decision read, NEVER a fresh load — parking on a
-///   value read after the decision can wait out the very event that
-///   answered it and deadlock both parties. The monotonic sequence the
-///   callers pass back and forth IS the generations: a parked thread
-///   waits past exactly the value it saw, and the other side's
-///   `handoffI32` store-plus-notify moves it.
-/// - THE BARRIER — `barrierInit` / `barrierWait`. The reusable
-///   sense-reversing barrier over three laid-out cells: every party
+/// - THE GENERATION COUNTER — `waitPastI32` / `waitPastI64`: park past a
+///   value, answer the fresh one. The `seen` argument is the value the
+///   caller's blocking decision read, NEVER a fresh load — the monotonic
+///   sequence the callers pass back and forth IS the generations.
+/// - THE BARRIER — `barrierInit` / `barrierWait`: the reusable
+///   sense-reversing barrier over three laid-out cells; every party
 ///   arrives by an atomic add, the last arrival resets the count, flips
 ///   the sense word and wakes the parkers, and every other party parks
 ///   until the sense differs from the one IT carries in — the caller's
-///   own `sense` value across rounds is what makes the barrier REUSABLE,
-///   because an arrival is counted for exactly the round its caller is
-///   passing through (a fast party's next-round arrival can never be
-///   absorbed by the previous round's reset). `barrierWait` answers the
-///   fresh sense; pass it back in on the next round.
+///   own `sense` value across rounds is what makes the barrier REUSABLE.
+///   `barrierWait` answers the fresh sense; pass it back in on the next
+///   round.
 ///
 /// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
 /// whose `[build].features` list omits `threads` compiles this unit to
@@ -123,13 +103,8 @@
 /// # Example
 ///
 /// The gate is part of the surface, so the example shows the dual-arm
-/// shape a program offers: the threads arm under `#[cfg(threads)]`, the
-/// baseline arm under `#[cfg(not(threads))]` — the same law graphics/image's
-/// row copies keep. This fence compiles and runs under EVERY build
-/// (under a default build the threads arm drops and the baseline answers
-/// 1; under the tier's declaration it answers 1 through the shared
-/// region), and the two-worker proofs that drive the real protocol live
-/// in tests/threads/, run by tools/threads.test.mjs.
+/// shape a program offers (the same law graphics/image's row copies
+/// keep): it compiles and runs under EVERY build.
 ///
 /// ```rho
 /// import "std/atomic";

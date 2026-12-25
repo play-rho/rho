@@ -10,27 +10,25 @@
 /// tuple elements, closure captures and extern/export signatures all refuse it
 /// loudly at compile time. Locals, parameters, returns and the operand stack
 /// between them are its whole world, so every function here compiles to a
-/// straight-line SIMD instruction sequence: splat, the arithmetic, and the
-/// window loads/stores lower to ONE wasm instruction (or one checked window
-/// expansion) each, and the wrappers below are one-liners the inliner folds
-/// away — a hot loop calling this module carries zero runtime calls.
+/// straight-line SIMD instruction sequence and the wrappers below are
+/// one-liners the inliner folds away — a hot loop calling this module carries
+/// zero runtime calls.
 ///
 /// THE LANES. A V128 carries no lane type, so every operation names its
 /// family in the name — the six families are f32x4, i32x4, f64x2, i64x2,
 /// i16x8 and i8x16, exactly the wasm instruction families underneath. There
 /// are no vector literals and no patterns; the `*Splat` wrappers are the
 /// scalar-to-vector constructors (the narrow splats take the scalar's low 16
-/// / 8 bits, the same law the wasm splat instructions follow). Lane indexing
+/// / 8 bits, the same rule the wasm splat instructions follow). Lane indexing
 /// (`f32x4ExtractLane(v, 1)`-shaped reads and their replace twins) is a
 /// method on the V128 value itself and takes the lane as a compile-time
-/// integer literal within the family's lane count (0..3 on the four-lane
-/// families, 0..1 on f64x2/i64x2, 0..7 on i16x8, 0..15 on i8x16) — the wasm
-/// instruction carries it as an immediate — so those methods are the one
-/// piece of the surface this module wraps only in documentation: a runtime
-/// lane cannot lower to one instruction. The same holds for `i8x16Shuffle`
-/// (its sixteen lane indices must be compile-time literals 0..31). The
-/// `*Unchecked` window spellings are methods on the collections for the
-/// same reason the element access escape hatches are.
+/// integer literal within the family's lane count — the wasm instruction
+/// carries it as an immediate — so those methods are the one piece of the
+/// surface this module wraps only in documentation: a runtime lane cannot
+/// lower to one instruction. The same holds for `i8x16Shuffle` (its sixteen
+/// lane indices must be compile-time literals 0..31). The `*Unchecked`
+/// window spellings are methods on the collections for the same reason the
+/// element access escape hatches are.
 ///
 /// THE WINDOWS. The loads and stores here move whole windows between linear
 /// memory and v128 locals. Over the array families the index is an ELEMENT
@@ -38,105 +36,45 @@
 /// two f64/i64 elements — always sixteen bytes); over Bytes it is a BYTE
 /// index and the window is sixteen bytes, reinterpretable as ANY family's
 /// lanes. Every checked window traps exactly like element access when the
-/// whole window does not fit (`index + 4 <= len`, `index + 2 <= len`, or
-/// `byteIndex + 16 <= lenBytes`) — same trap kind, same file:line:col
-/// record — and the compiler's ordinary range analysis elides the check
-/// where a loop proves the whole window in range (`while p < n - 4` shapes;
-/// a stride-4 block loop keeps its checks by the analysis's wrap-safety law,
-/// which is where the Unchecked spellings earn their keep). The extended
-/// loads (`load8x8S` and twins) read an 8-BYTE window and sign- or
-/// zero-extend each byte (or pair, or four-byte word) into the wide lanes —
-/// loads only, the proposal has no extended stores.
+/// whole window does not fit — same trap kind, same file:line:col record —
+/// and the compiler's ordinary range analysis elides the check where a loop
+/// proves the whole window in range (which is where the Unchecked spellings
+/// earn their keep). The extended loads (`load8x8S` and twins) read an
+/// 8-BYTE window and sign- or zero-extend each byte (or pair, or four-byte
+/// word) into the wide lanes — loads only, the proposal has no extended
+/// stores.
 ///
 /// THE GATE. Every wrapper carries #[cfg(simd)]: the unit is the SIMD
 /// tier's home, and a build whose `[build].features` list omits `simd`
 /// compiles it to an empty module — importing it stays clean, and a use of
 /// one of its names is the ordinary undefined-name error naming the
-/// `#[cfg(simd)]` variant (never a wall of E0213s inside the unit). Code
-/// offering both shapes marks the accelerated arm `#[cfg(simd)]` and the
-/// baseline arm `#[cfg(not(simd))]` — graphics/image's row copy is the worked
-/// example.
+/// `#[cfg(simd)]` variant. Code offering both shapes marks the accelerated
+/// arm `#[cfg(simd)]` and the baseline arm `#[cfg(not(simd))]` —
+/// graphics/image's row copy is the worked example.
 ///
-/// THE ARITHMETIC. f32x4 and f64x2 add/sub/mul/div/min/max/abs/neg/sqrt (and
-/// the rounding family ceil/floor/trunc/nearest) are the scalar IEEE methods
-/// applied per lane; min/max keep the wasm zero/NaN law the scalar methods
-/// pin. The integer families' add/sub/mul wrap per lane exactly like the
-/// scalar ops of the lane's width; the shifts take the count in an i32
-/// operand and wrap it modulo the lane width; the saturating ops
-/// (`addSat`/`subSat`) clamp at the family's lane range instead of wrapping;
-/// `avgrU` rounds `(a + b + 1) / 2` up; `q15mulrSatS` is the fixed-point
-/// `(a * b + 0x4000) >> 15` with the i16 saturation. The compares answer the
-/// wasm lane masks — all-ones where the comparison holds, all-zeros where it
-/// does not — as a V128; `bitselect` is the lane-blind blend
+/// THE ARITHMETIC. f32x4 and f64x2 add/sub/mul/div/min/max/abs/neg/sqrt
+/// (and the rounding family ceil/floor/trunc/nearest) are the scalar IEEE
+/// methods applied per lane; min/max keep the wasm zero/NaN law the scalar
+/// methods pin. The integer families' add/sub/mul wrap per lane exactly
+/// like the scalar ops of the lane's width; the shifts take the count in an
+/// i32 operand and wrap it modulo the lane width; the saturating ops
+/// (`addSat`/`subSat`) clamp at the family's lane range instead of wrapping.
+/// The compares answer the wasm lane masks — all-ones where the comparison
+/// holds — as a V128; `bitselect` is the lane-blind blend
 /// `(a & mask) | (b & ~mask)` the masks feed. The narrow ops truncate with
-/// saturation from two source vectors (the receiver's lanes give the result's
-/// LOW half, the argument's the HIGH half); the extends widen the low or high
-/// half of the narrow lanes. `i32x4DotI16x8S` pairs the i16 lanes' signed
-/// products and sums adjacent pairs into the i32 lanes. The conversions: the
-/// `truncSat` ops round toward zero with saturation (NaN becomes 0, exactly
-/// the scalar truncSat law per lane); `convertLow` reads the low i32 lanes as
-/// f64 (the two-lane families' width law); `demoteF64x2Zero` converts the two
-/// f64 lanes to f32 and zeroes the high half; `promoteLowF32x4` widens the
-/// low two f32 lanes to f64. The one determinism note the float families
-/// carry: reassociating a sum ACROSS lanes or over a loop rounds differently
-/// from the scalar left-to-right order — a reassociated SIMD sum is not
-/// bit-identical to its scalar twin, and code that needs the exact scalar
-/// order keeps the scalar loop. The integer families are bit-exact: every
-/// integer op answers the same lane words its scalar twin spells, so a
-/// windowed loop and its scalar twin are bit-identical where both wrap (the
-/// saturating ops are their own documented clamp, not a scalar twin).
-///
-/// A second determinism note, measured in lab/notes/relaxsimd.md: the
-/// relaxed-SIMD proposal's spec change made a NaN operand and the +0/-0
-/// pair implementation-defined for the underlying min/max instructions, so
-/// those two corners are the engines' choice by spec, not a spec
-/// guarantee. Every engine probed (V8, wasmtime 40) resolves them exactly
-/// as documented here — NaN propagates from either side, min(+0, -0) is
-/// -0 — and the probe re-runs the corners to keep the claim honest.
-///
-/// THE LIBRARY. The hot std routines' accelerated arms ride these
-/// families through the capability pairs (the `#[cfg(simd)]` /
-/// `#[cfg(not(simd))]` law nn/nn's kernels and graphics/image's row copies
-/// already spell), each bit-identical to its scalar twin exactly where the
-/// operation is exact — every pair's in-code pin holds both arms to the
-/// same naive reference, and tools/capabilities.test.mjs runs each driver
-/// under both builds and requires identical output. The routines:
-///
-/// - audio/dsp `convolve` — the FIR: f64x2 lanes, four output cells per
-///   step over a zero-padded signal, each lane accumulating its cell's
-///   taps in the scalar walk's own ascending order; the padded ±0.0 terms
-///   move no bit of a partial sum that can never be -0.0, so the arms
-///   agree bit for bit on EVERY input (exactness without a shape
-///   asterisk). The speed has a shape law: the arm slides the second
-///   argument, so the FIR shape (taps first, the long signal second) is
-///   where it wins — 4.3x in lab/results/simd-library.json — and a call
-///   whose first array is the longer one pays the padded traffic (the
-///   record's fir-reversed row is the honest no-go).
-/// - audio/audio `resample` — the linear-interpolation resampler: f64x2
-///   lanes carry each frame's position, truncation, fraction and blend
-///   through the scalar loop's own multiply-then-divide, cast, subtract /
-///   multiply / add, demote and clamp; the gather of the two source
-///   frames and the hold-last tail stay scalar. Bit-identical on every
-///   input; 1.3x in the record (the f64 divide per frame is the loop's
-///   floor, and the lanes halve it).
-/// - graphics/image `yuvFromRgbImage` / `rgbFromYuvImage` — the BT.601
-///   image converts: i16x8 lanes from `load8x8U` + one `i8x16Shuffle` per
-///   channel, the dot widening them to i32 lanes exactly
-///   (`i32x4DotI16x8S` against [1, 0] pairs — the fit the dot found in
-///   this library: the raw weights (38470, 65536, 116130 ...) exceed the
-///   dot's signed i16 inputs, so the dot widens and the i32 lanes
-///   multiply), then each fixed-point chain as per-lane i32x4Mul /
-///   i32x4Add with the weights the per-pixel doc spells. Integer ops wrap
-///   identically in any association, so the arms agree bit for bit on
-///   every image; 12x in the record.
-/// - The families the library does NOT reach, and why: the i16x8 audio
-///   curves no hot scalar routine walks (the mixer's gain rides f32, the
-///   limiter's envelope is a one-pole dependency chain — the biquad is
-///   another, one sample deep, and audio/dsp's FFT gathers its complex
-///   operands from two arrays no window load spans). A lane split of a
-///   dependency chain is a different function, and the extract/replace
-///   emulation is the scalar loop with overhead — those walks stay scalar
-///   by the same refusal law that predates this library.
+/// saturation (receiver's lanes the result's LOW half, argument's the HIGH
+/// half); the extends widen the low or high half; `i32x4DotI16x8S` pairs
+/// the i16 lanes' signed products and sums adjacent pairs into the i32
+/// lanes; the `truncSat` ops round toward zero with saturation (NaN becomes
+/// 0). The float families' one determinism boundary: a reassociated SIMD
+/// sum is not bit-identical to its scalar left-to-right twin, and code
+/// that needs the exact scalar order keeps the scalar loop; the integer
+/// families are bit-exact in any association. The relaxed-SIMD NaN and
+/// +0/-0 min/max corners are implementation-defined by the proposal's spec
+/// and resolved as documented by every engine probed — the derivation, the
+/// per-op detail and the std library's accelerated arms are
+/// spec/reference/stdlib.md's std/simd section (the probe behind the
+/// corners is lab/notes/relaxsimd.md).
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// no function traps except where the bounds law says a window does not fit;

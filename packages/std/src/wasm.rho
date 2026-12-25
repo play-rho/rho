@@ -12,33 +12,30 @@
 /// the grammar's own law, so a rho program — the self-hosting toolchain
 /// first among them — can introspect an artifact without a host runtime.
 ///
-/// THE READING LAW. The reader is the grammar's conformance reader: a module
-/// without the section, with a truncated or otherwise malformed one, a
-/// record whose payload is not consumed exactly, an unknown kind byte in
-/// edge position, a bad export-kind or bool byte, an exported-type row
-/// naming an unknown pool node, a row whose face byte is neither the value
-/// face nor the handle face, a handle face naming a method whose export row
-/// the section does not carry, a duplicate, missing, out-of-order or
-/// must-understand-unknown record, a by-value cycle in the pool, trailing
-/// bytes after the last record, or an `abiMajor` other than
-/// `RHO_ABI_MAJOR` reads as NO SECTION — the full reader answers `None`,
-/// never a guess. A higher `abiMinor` loads: an unknown record whose
-/// must-understand bit is clear skips through its byte length, and an
-/// unknown pool node kind skips through its frame — the addition never
-/// refuses. The version-only fast path (`abiVersion`) reports the
-/// prologue's identity pair off any module that carries a section, so a
-/// caller can name a mismatch it meets. Where several custom sections name
-/// themselves `rho_abi`, the first decides. Names decode as strict UTF-8;
-/// an invalid sequence is malformation.
+/// THE READING LAW. The reader is the grammar's conformance reader and
+/// never guesses: any malformation — a module without the section, a
+/// truncated or unconsumed record, a bad enum byte, an unknown
+/// must-understand record, a duplicate, missing or out-of-order record, a
+/// by-value pool cycle, trailing bytes, or an `abiMajor` other than
+/// `RHO_ABI_MAJOR` — reads as NO SECTION and the full reader answers
+/// `None`. The complete enumeration of refused shapes is
+/// spec/reference/stdlib.md's std/wasm section. A higher `abiMinor`
+/// loads: an unknown record whose must-understand bit is clear skips
+/// through its byte length, and an unknown pool node kind skips through
+/// its frame — the addition never refuses. The version-only fast path
+/// (`abiVersion`) reports the prologue's identity pair off any module
+/// that carries a section, so a caller can name a mismatch it meets.
+/// Where several custom sections name themselves `rho_abi`, the first
+/// decides. Names decode as strict UTF-8; an invalid sequence is
+/// malformation.
 ///
 /// THE FLAT POOL. The type pool's composite nodes are recursive (a struct's
 /// fields embed values that embed values), and a rho type cannot mirror a
 /// recursive shape, so the reader flattens: every VALUE of the section
 /// lands once in `Abi.values`, in decode order, and the composite kinds
-/// hold POOL INDICES where the grammar holds nested records. The indices
-/// are the deterministic answer to "what does this section spell": an
-/// export's parameter names a pool row, a struct field names a pool row,
-/// an option's `Some` inner names a pool row, and each row carries its own
+/// hold POOL INDICES where the grammar holds nested records — an export's
+/// parameter names a pool row, a struct field names a pool row, an
+/// option's `Some` inner names a pool row, and each row carries its own
 /// nested indices the same way. The pool's node ids are the frames' pool
 /// positions; the exported-type list names them, and the reader
 /// materializes each named node (its children first) into `Abi.values`.
