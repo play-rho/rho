@@ -6736,8 +6736,9 @@ function genRouteDepCase(r, root) {
     };
   }
   if (draw < 0.8) {
-    // `std` in every mood: false (legal removal), true (spells nothing), a
-    // path (a legal replacement dep), an empty table (no range spelled).
+    // `std` in every mood: a boolean (true or false — neither names a
+    // dependency root, both refuse at load), a path (a legal replacement
+    // dep), an empty table (no range spelled).
     const mood = r.pick(["false", "true", "path", "empty"]);
     let text;
     let keyword = null;
@@ -6746,10 +6747,12 @@ function genRouteDepCase(r, root) {
     if (mood === "false") {
       entryAt([]);
       text = pkg("std = false\n");
+      keyword = "names no dependency root";
+      at = "load";
     } else if (mood === "true") {
       entryAt([]);
       text = pkg("std = true\n");
-      keyword = "spells nothing";
+      keyword = "names no dependency root";
       at = "load";
     } else if (mood === "path") {
       const unit = layDepUnit(root, "vendor/std", "unit.rho", "unit");
