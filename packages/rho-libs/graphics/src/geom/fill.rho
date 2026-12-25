@@ -81,7 +81,7 @@ pub fn fillRings(
   b: i32,
 ) -> Result[i32, GeomErr] {
   if img.width < 1 || img.height < 1 {
-    return Result.Err(GeomErr.BadArgs("fill needs a non-empty image"));
+    return Err(GeomErr.BadArgs("fill needs a non-empty image"));
   }
   let edges = polyEdges(poly)?;
   let rr = math.clamp(r, 0, 255);
@@ -107,7 +107,7 @@ pub fn fillRings(
     }
     y += 1;
   }
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 /// Paint a `Poly`'s exact coverage into `mask` in place and answer the
@@ -119,7 +119,7 @@ pub fn fillRings(
 /// point run, a non-finite coordinate — every one before a byte moves.
 pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[i32, GeomErr] {
   if mask.w < 1 || mask.h < 1 {
-    return Result.Err(GeomErr.BadArgs("coverage fill needs a non-empty mask"));
+    return Err(GeomErr.BadArgs("coverage fill needs a non-empty mask"));
   }
   let mut edges = polyEdges(poly)?;
   let xs: Array[f64] = Array.new(16);
@@ -214,7 +214,7 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
     }
     y += 1;
   }
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 // The validated edge table both fills share: THE REFUSAL LAW's up-front
@@ -227,12 +227,12 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
 // no ringEnd claims close one more implicit ring.
 fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
   if poly.xy.len() % 2 != 0 {
-    return Result.Err(GeomErr.BadArgs("odd-length point run"));
+    return Err(GeomErr.BadArgs("odd-length point run"));
   }
   let mut i = 0;
   while i < poly.xy.len() {
     if !math.isFin(poly.xy[i]) {
-      return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
+      return Err(GeomErr.BadArgs("non-finite coordinate"));
     }
     i += 1;
   }
@@ -296,7 +296,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
       i2 += 1;
     }
   }
-  Result.Ok(edges)
+  Ok(edges)
 }
 
 // The crossings of one scanline into the reused xs/dirs buffers, answering

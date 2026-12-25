@@ -68,13 +68,13 @@ fn main() -> i32 {
   println("f1=${showL(d3.uvarintField(1))}");
   println("f2=${showL(d3.svarintField(2))}");
   match d3.bytesField(3) {
-    Result.Ok(b) => println("f3=${string.fromBytes(b).unwrapOr("?")}"),
-    Result.Err(err) => println("f3=ERR ${codec.errMsg(err)}"),
+    Ok(b) => println("f3=${string.fromBytes(b).unwrapOr("?")}"),
+    Err(err) => println("f3=ERR ${codec.errMsg(err)}"),
   }
   println("f4=${showI(d3.fixed32Field(4))}");
   println("f5=${showL(d3.fixed64Field(5))}");
   match d3.tag() {
-    Result.Ok(Option.None) => println("fend=none"),
+    Ok(None) => println("fend=none"),
     _ => println("fend=BAD"),
   }
   // The wrong-field and wrong-wire refusals name what was found.
@@ -100,7 +100,7 @@ fn main() -> i32 {
   let mut open = true;
   while open {
     match d6.tag() {
-      Result.Ok(Option.Some(t)) => {
+      Ok(Some(t)) => {
         if t.id == 2 {
           walk += " ${t.id}=${showI(d6.fixed32())}";
         } else {
@@ -180,8 +180,8 @@ fn main() -> i32 {
   let mut r13 = io.overBytes(e10.intoBytes());
   let mut d13 = codec.decoder(r13);
   match d13.bytesField(2) {
-    Result.Ok(b) => println("len-ok=${b.len()}"),
-    Result.Err(err) => println("len-ok=ERR ${codec.errMsg(err)}"),
+    Ok(b) => println("len-ok=${b.len()}"),
+    Err(err) => println("len-ok=ERR ${codec.errMsg(err)}"),
   }
   println("lens=${codec.uvarintLen(0)} ${codec.uvarintLen(127)} ${codec.uvarintLen(128)} ${codec.uvarintLen(-1i64)}");
   // COBS vectors: the empty payload, zeros splitting runs, a 254-byte
@@ -202,13 +202,13 @@ fn main() -> i32 {
   let frame = codec.frameCrc32(payload);
   let mut r14 = io.overBytes(frame);
   match r14.readUntil(0) {
-    Result.Ok(wire) => {
+    Ok(wire) => {
       match codec.unframeCrc32(wire) {
-        Result.Ok(back) => println("crc=${back == payload} wire=${wire.len()} frame=${frame.len()}"),
-        Result.Err(err) => println("crc=ERR ${codec.errMsg(err)}"),
+        Ok(back) => println("crc=${back == payload} wire=${wire.len()} frame=${frame.len()}"),
+        Err(err) => println("crc=ERR ${codec.errMsg(err)}"),
       }
     },
-    Result.Err(_) => println("crc=ERR until"),
+    Err(_) => println("crc=ERR until"),
   }
   // A flipped payload byte fails the checksum, positioned at the
   // trailer.
@@ -240,51 +240,51 @@ fn main() -> i32 {
 
 fn showL(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(x) => "${x}",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(x) => "${x}",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showI(v: Result[i32, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(x) => "${x}",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(x) => "${x}",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showErr(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(x) => "OK(${x})",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(x) => "OK(${x})",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showTag(v: Result[Option[codec.Field], codec.CdcErr]) -> string {
   match v {
-    Result.Ok(Option.Some(t)) => "OK(${t.id}w${t.wire})",
-    Result.Ok(Option.None) => "OK(none)",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(Some(t)) => "OK(${t.id}w${t.wire})",
+    Ok(None) => "OK(none)",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showUnit(v: Result[unit, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(_) => "OK",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(_) => "OK",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showBytesField(v: Result[Bytes, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(b) => "OK(${b.len()})",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(b) => "OK(${b.len()})",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
 fn showFrame(v: Result[Bytes, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(b) => "OK(${b.len()})",
-    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
+    Ok(b) => "OK(${b.len()})",
+    Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
@@ -333,12 +333,12 @@ fn cobsRoundTrip() -> string {
     }
     let frame = codec.cobsFrame(payload);
     match codec.cobsUnframe(frame) {
-      Result.Ok(back) => {
+      Ok(back) => {
         if back != payload {
           return "mismatch at ${n}";
         }
       },
-      Result.Err(err) => {
+      Err(err) => {
         return "refused at ${n}: ${codec.errMsg(err)}";
       },
     }

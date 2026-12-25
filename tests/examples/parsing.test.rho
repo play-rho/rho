@@ -93,7 +93,7 @@ fn checksumLinesEx33() -> (i32, string) {
   out += "\nencoded : ${wire}";
   out += "\ncrc32   : ${tag}";
   match base64.decode(wire) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if back == bytes && hash.u32Hex(hash.crc32Bytes(back)) == tag {
         out += "\ndecoded : ${back.len()} bytes, checksum matches";
       } else {
@@ -101,7 +101,7 @@ fn checksumLinesEx33() -> (i32, string) {
         return (-1, out);
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\ndecoded : rejected (${e.msg} at ${e.pos})";
       return (-1, out);
     },
@@ -113,14 +113,14 @@ fn checksumLinesEx33() -> (i32, string) {
     tampered += "${c}";
   }
   match base64.decode(tampered) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if hash.u32Hex(hash.crc32Bytes(back)) == tag {
         out += "\ntampered : checksum matches?!";
         return (-1, out);
       }
       out += "\ntampered : checksum mismatch - rejected";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\ntampered : rejected (${e.msg} at ${e.pos})";
     },
   }
@@ -155,8 +155,8 @@ fn lookupEx58(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
 fn iniLinesEx58() -> (i32, string) {
   let src = "; service config\nport = 8080\n\n[server]\nhost = 127.0.0.1\ntimeout = 30\n\n[cache]\nkind = lru\ncapacity = 1024\nbanner = \"hit, run\"".intoBytes();
   let plan = match ini.parse(src) {
-    Result.Ok(p) => p,
-    Result.Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
+    Ok(p) => p,
+    Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
   };
   let mut names = secNameEx58(src, plan, 0);
   let mut s = 1;
@@ -187,16 +187,16 @@ fn iniLinesEx58() -> (i32, string) {
     None => return (-1, out),
   }
   let fixed = match ini.parse(normalized) {
-    Result.Ok(p2) => ini.writeIni(normalized, p2) == normalized,
-    Result.Err(_) => false,
+    Ok(p2) => ini.writeIni(normalized, p2) == normalized,
+    Err(_) => false,
   };
   out += "\nwriteIni is a fixed point: ${fixed}";
   match ini.parse("[oops]\nkey".intoBytes()) {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "\na bare key parsed?!";
       return (-1, out);
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nrejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}";
     },
   }
@@ -225,8 +225,8 @@ fn regexLogEx66() -> (i32, string) {
     "this line is not a log line at all",
   ];
   let lineRe = match regex.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
-    Result.Ok(r) => r,
-    Result.Err(e) => return (-1, "the line pattern itself was refused: ${e.msg}"),
+    Ok(r) => r,
+    Err(e) => return (-1, "the line pattern itself was refused: ${e.msg}"),
   };
   let mut parsed = 0;
   let mut malformed = 0;
@@ -257,8 +257,8 @@ fn regexLogEx66() -> (i32, string) {
         let user = m.group(3).unwrapOr("?");
         let path = m.group(4).unwrapOr("?");
         let duration = match parse.parseI32(m.group(6).unwrapOr("-1")) {
-          Result.Ok(n) => n,
-          Result.Err(_) => -1,
+          Ok(n) => n,
+          Err(_) => -1,
         };
         if duration > slowest {
           slowest = duration;
@@ -282,22 +282,22 @@ fn regexLogEx66() -> (i32, string) {
   out += "\npaths /api/items=${items} /api/search=${search}";
   let whole = lines.join("\n");
   let pairRe = match regex.compile("(\\w+)=(\\w+)") {
-    Result.Ok(r) => r,
-    Result.Err(e) => return (-1, "the pair pattern was refused: ${e.msg}"),
+    Ok(r) => r,
+    Err(e) => return (-1, "the pair pattern was refused: ${e.msg}"),
   };
   out += "\n${pairRe.findAll(whole).len()} key=value pairs across the whole log";
   match regex.compile("user=\\1") {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "\na backreference compiled?!";
       return (-1, out);
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\na backreference is refused: ${e.msg}";
     },
   }
   let evil = match regex.compile("(a+)+$") {
-    Result.Ok(r) => r,
-    Result.Err(e) => return (-1, "the evil pattern was refused: ${e.msg}"),
+    Ok(r) => r,
+    Err(e) => return (-1, "the evil pattern was refused: ${e.msg}"),
   };
   out += "\nthe pathological (a+)+$ answers ${evil.isMatch(whole)} in one linear pass";
   (parsed, out)

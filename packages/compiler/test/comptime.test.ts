@@ -689,7 +689,7 @@ fn main() -> i32 { 0 }`,
     await expectMain(
       `fn probe(s: string) -> i32 {
   let mut acc = 0;
-  if s.charAt(1) == Option.Some('é') { acc += 1; }
+  if s.charAt(1) == Some('é') { acc += 1; }
   if s.charAt(2).isNone() { acc += 10; }
   if s.charAt(-1).isNone() { acc += 100; }
   acc
@@ -741,7 +741,7 @@ fn main() -> i32 {
       `fn pick(raw: bool) -> i32 {
   let b = if raw { b"h\\xc3\\xa9llo" } else { b"\\xff" };
   let s = string.fromBytes(b);
-  if s == Option.None { return 7; }
+  if s == None { return 7; }
   if s.unwrap() == "h\\u{e9}llo" { return 1; }
   0
 }
@@ -749,7 +749,7 @@ const GOOD: i32 = comptime pick(true);
 const BAD: i32 = comptime pick(false);
 fn main() -> i32 {
   let mut acc = GOOD * 10 + (if BAD == pick(false) { BAD } else { -1 });
-  if string.fromBytes(Bytes.new()) == Option.Some("") {
+  if string.fromBytes(Bytes.new()) == Some("") {
     acc += 100;
   }
   acc

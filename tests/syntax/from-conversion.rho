@@ -36,9 +36,9 @@ impl TryFrom[string] for Seed {
   fn tryFrom(s: string) -> Result[Seed, InnerErr] {
     let parsed = parse.parseI32(s);
     if parsed.isErr() {
-      return Result.Err(InnerErr.Lost("not a number"));
+      return Err(InnerErr.Lost("not a number"));
     }
-    return Result.Ok(Seed { n: parsed.unwrapOr(0) });
+    return Ok(Seed { n: parsed.unwrapOr(0) });
   }
 }
 

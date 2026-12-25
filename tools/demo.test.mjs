@@ -311,12 +311,12 @@ function pushCaseLines(cases) {
     lines.push(`  c28(f, ${args});`);
     lines.push("  let r = json.parse(f);");
     lines.push("  match r {");
-    lines.push("    Result.Ok(v) => {");
+    lines.push("    Ok(v) => {");
     lines.push("      let text = json.serialize(v);");
     lines.push("      printAscii(text);");
     lines.push('      println("");');
     lines.push("    },");
-    lines.push("    Result.Err(_) => {");
+    lines.push("    Err(_) => {");
     lines.push('      println("!");');
     lines.push("    },");
     lines.push("  }");
@@ -496,43 +496,43 @@ fn main() -> i32 {
   let doc = docOf("[1, -2.5e3, null, false, {\\"k\\": \\"v\\", \\"n\\": 9223372036854775807}]");
   let mut n = 0;
   match json.parse(doc) {
-    Result.Ok(v) => {
+    Ok(v) => {
       n += json.depth(v);
       n += json.arrLen(v);
       n += json.memberCount(v);
       if json.isNull(v) { n += 1; }
       match json.at(v, 0) {
-        Option.Some(x) => { n += json.depth(x); }
-        Option.None => {}
+        Some(x) => { n += json.depth(x); }
+        None => {}
       }
       match json.memberAt(v, 1) {
-        Option.Some(m) => { n += m.key.len(); n += json.depth(m.val); }
-        Option.None => {}
+        Some(m) => { n += m.key.len(); n += json.depth(m.val); }
+        None => {}
       }
       match json.findMember(v, docOf("n")) {
-        Option.Some(x) => { n += json.depth(x); }
-        Option.None => {}
+        Some(x) => { n += json.depth(x); }
+        None => {}
       }
       match json.asBool(v) {
-        Option.Some(b) => { if b { n += 1; } }
-        Option.None => {}
+        Some(b) => { if b { n += 1; } }
+        None => {}
       }
       match json.asInt(v) {
-        Option.Some(i) => { n += i as i32; }
-        Option.None => {}
+        Some(i) => { n += i as i32; }
+        None => {}
       }
       match json.asFloat(v) {
-        Option.Some(f) => { if f != 0.0 { n += 1; } }
-        Option.None => {}
+        Some(f) => { if f != 0.0 { n += 1; } }
+        None => {}
       }
       match json.asStr(v) {
-        Option.Some(s) => { n += s.len(); }
-        Option.None => {}
+        Some(s) => { n += s.len(); }
+        None => {}
       }
       if json.equal(v, v) { n += 1; }
       n += json.serialize(v).len();
     }
-    Result.Err(e) => {
+    Err(e) => {
       n += json.errMsg(e).len();
       n += json.errPos(e);
     }

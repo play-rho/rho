@@ -141,6 +141,31 @@ through `rho build --web`.
   unit may still offer `errMsg(e)` for the caller who wants only the
   reason string; matching stays on the variants.
 
+## Constructors
+
+- **The built-in constructors spell bare: `Some(x)`, `None`, `Ok(v)`,
+  `Err(e)` — in expressions and in `match` arms alike.** Each name
+  resolves by the type the site expects (a pattern, by the scrutinee's
+  type), so one spelling builds an `Option[i32]` here and a
+  `Result[string, NetErr]` there, and no qualification rides along.
+  The checker proves the resolution at every site; a qualified
+  spelling the bare form would carry identically — `Option.Some(x)`
+  where `Some(x)` builds the same value — is a style warning (W0217),
+  and the language server's quick fix deletes the `Option.`/`Result.`
+  head.
+- **The qualified forms are the fallbacks, and three shapes need
+  them.** Write `Option.Some[T](...)`/`Result.Err[T, E](e)` where the
+  call carries explicit type arguments (a bare constructor takes no
+  list — E0220 names the qualified spelling); write the qualified path
+  where a name you declared shadows a constructor (a fn, or a user
+  enum's variant, named `Some`/`None`/`Ok`/`Err` — the bare spelling
+  is theirs there); and write it where the constructor itself is a
+  value passed to a fn-typed slot (`xs.map(Result.Ok)` — the bare
+  name has no value spelling). A constructor prefix under further
+  dots (`Option.None.unwrapOr(d)`) also keeps its head: the bare
+  chain parses as a path call, not the constructor. Everywhere else,
+  bare is the code the language expects to read.
+
 ## Idioms
 
 - **Slice, don't re-derive a window.** `xs[start..end]` names a region
@@ -303,13 +328,13 @@ through `rho build --web`.
 - An object stored into a slot of itself is checked by the language
   server's lint, warning `W0205`: an assignment or `push` that puts a
   struct value into a field, element or buffer of that same object
-  (`a.next = Option.Some(a);`, `a.kids.push(a);`) — a reference cycle the
+  (`a.next = Some(a);`, `a.kids.push(a);`) — a reference cycle the
   reference counter cannot free, since the object is reachable from itself
   and its strong count never reaches zero. The warning names the remedy
   for back-references: keep one side weak (`Weak.new(v)` to store,
   `w.upgrade()` to read over a `Weak[T]` field), or remove the
   self-reference.
-- The lint's edges: a chain step stays quiet (`a.next = Option.Some(b)`
+- The lint's edges: a chain step stays quiet (`a.next = Some(b)`
   stores another object), as do a field write-back that only reads the
   receiver (`r.acc = r.acc | bit`), the `Weak[T]` spelling, a self-referential
   type definition (a `Tree` enum with `Fork(Tree[T], Tree[T])`, a
@@ -335,9 +360,10 @@ through `rho build --web`.
   tripwire — runtime failures are wasm traps and carry no codes); the
   warnings block `W02xx` is one append-only table the checker's lint
   voice and the language server's lint voice share, allocated through
-  `W0215` (W0206 the struct-reference-cycle lint, W0214 the oversized
-  document, W0215 the worker's discarded stdout among them), a family
-  taking the next free code whichever voice owns it.
+  `W0217` (W0206 the struct-reference-cycle lint, W0214 the oversized
+  document, W0215 the worker's discarded stdout, W0216 the unawaited
+  future, W0217 the qualified-builtin-constructor style lint among
+  them), a family taking the next free code whichever voice owns it.
 - A new family takes the next unallocated number in its block —
   never a skipped number, never a re-use; a block that fills to the next
   hundreds boundary opens the next one (`E0900` did for emit) and this

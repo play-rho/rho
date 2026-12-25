@@ -42,109 +42,109 @@ import "web/webgpu";
 
 fn main() -> i32 {
   let dev = match webgpu.new(webgpu.settings("webgpu.claim-gauss")) {
-    Result.Ok(d) => d,
-    Result.Err(_) => return 1,
+    Ok(d) => d,
+    Err(_) => return 1,
   };
   match dev.adapterVendor() {
-    Result.Err(_) => return 2,
-    Result.Ok("rho-replay") => {},
-    Result.Ok(_) => return 3,
+    Err(_) => return 2,
+    Ok("rho-replay") => {},
+    Ok(_) => return 3,
   }
   match dev.adapterDescription() {
-    Result.Err(_) => return 4,
-    Result.Ok(s) => {
+    Err(_) => return 4,
+    Ok(s) => {
       if text.substring(s, 0, 19) != "the recorded adapte" {
         return 5;
       }
     },
   }
   let maxBuf = match dev.limitMaxBufferSize() {
-    Result.Err(_) => return 6,
-    Result.Ok(n) => n,
+    Err(_) => return 6,
+    Ok(n) => n,
   };
   if maxBuf != 268435456i64 {
     return 7;
   }
   let maxGroups = match dev.limitMaxWorkgroupsPerDimension() {
-    Result.Err(_) => return 8,
-    Result.Ok(n) => n,
+    Err(_) => return 8,
+    Ok(n) => n,
   };
   if maxGroups != 65535i64 {
     return 9;
   }
   match dev.hasFeature(webgpu.Feature.ShaderF16) {
-    Result.Err(_) => return 10,
-    Result.Ok(false) => return 11,
-    Result.Ok(true) => {},
+    Err(_) => return 10,
+    Ok(false) => return 11,
+    Ok(true) => {},
   }
   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 12,
+    Ok(b) => b,
+    Err(_) => return 12,
   };
   match dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8])) {
-    Result.Err(_) => return 13,
-    Result.Ok(_) => {},
+    Err(_) => return 13,
+    Ok(_) => {},
   }
   let module = match dev.createShaderModule("@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }") {
-    Result.Ok(m) => m,
-    Result.Err(_) => return 14,
+    Ok(m) => m,
+    Err(_) => return 14,
   };
   let pipe = match dev.createComputePipeline(module) {
-    Result.Ok(p) => p,
-    Result.Err(_) => return 15,
+    Ok(p) => p,
+    Err(_) => return 15,
   };
   let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 16,
+    Ok(b) => b,
+    Err(_) => return 16,
   };
   let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 17,
+    Ok(b) => b,
+    Err(_) => return 17,
   };
   let mut enc = match dev.createCommandEncoder() {
-    Result.Ok(e) => e,
-    Result.Err(_) => return 18,
+    Ok(e) => e,
+    Err(_) => return 18,
   };
   match enc.beginComputePass() {
-    Result.Err(_) => return 19,
-    Result.Ok(_) => {},
+    Err(_) => return 19,
+    Ok(_) => {},
   }
   match enc.setPipeline(pipe) {
-    Result.Err(_) => return 20,
-    Result.Ok(_) => {},
+    Err(_) => return 20,
+    Ok(_) => {},
   }
   match enc.dispatchWorkgroups(1, 1, 1) {
-    Result.Err(_) => return 21,
-    Result.Ok(_) => {},
+    Err(_) => return 21,
+    Ok(_) => {},
   }
   match enc.endComputePass() {
-    Result.Err(_) => return 22,
-    Result.Ok(_) => {},
+    Err(_) => return 22,
+    Ok(_) => {},
   }
   match enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64) {
-    Result.Err(_) => return 23,
-    Result.Ok(_) => {},
+    Err(_) => return 23,
+    Ok(_) => {},
   }
   let cb = match enc.finish() {
-    Result.Ok(done) => done,
-    Result.Err(_) => return 24,
+    Ok(done) => done,
+    Err(_) => return 24,
   };
   if cb.commandCount() != 5 {
     return 25;
   }
   match dev.queueSubmit(cb) {
-    Result.Err(_) => return 26,
-    Result.Ok(_) => {},
+    Err(_) => return 26,
+    Ok(_) => {},
   }
   match staging.map(webgpu.MapMode.Read) {
-    Result.Err(_) => return 27,
-    Result.Ok(_) => {},
+    Err(_) => return 27,
+    Ok(_) => {},
   }
   let mut words = Bytes.new(32, 0);
   match staging.getMappedRange(0i64, words) {
-    Result.Err(_) => return 28,
-    Result.Ok(32) => {},
-    Result.Ok(_) => return 29,
+    Err(_) => return 28,
+    Ok(32) => {},
+    Ok(_) => return 29,
   }
   // The recorded coverage law, rebuilt per element: the squares of the
   // first eight counting words, byte-exact against the same encoder's
@@ -186,12 +186,12 @@ export const webgpuLifetime = [
 
 fn droppedMidSession() -> i32 {
   let dev = match webgpu.new(webgpu.settings("webgpu.claim-gauss")) {
-    Result.Ok(d) => d,
-    Result.Err(_) => return 1,
+    Ok(d) => d,
+    Err(_) => return 1,
   };
   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 2,
+    Ok(b) => b,
+    Err(_) => return 2,
   };
   let _ = dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8]));
   0
@@ -199,15 +199,15 @@ fn droppedMidSession() -> i32 {
 
 fn main() -> i32 {
   let mut dev = match webgpu.new(webgpu.settings("webgpu.claim-gauss")) {
-    Result.Ok(d) => d,
-    Result.Err(_) => return 1,
+    Ok(d) => d,
+    Err(_) => return 1,
   };
   // A call the recording does not carry at this position — an encoder
   // create where the stream's next is the input buffer's — refuses the
   // replay mismatch and moves nothing: the recorded call made next
   // matches.
   match dev.createCommandEncoder() {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "replay mismatch" {
         return 2;
       }
@@ -215,16 +215,16 @@ fn main() -> i32 {
         return 3;
       }
     },
-    Result.Ok(_) => return 4,
+    Ok(_) => return 4,
   }
   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 5,
+    Ok(b) => b,
+    Err(_) => return 5,
   };
   // The byte law: a write whose bytes differ from the recording is the
   // replay mismatch, and it commits nothing.
   match dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([9, 9, 9, 9, 9, 9, 9, 9])) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "replay mismatch" {
         return 6;
       }
@@ -232,41 +232,41 @@ fn main() -> i32 {
         return 7;
       }
     },
-    Result.Ok(_) => return 8,
+    Ok(_) => return 8,
   }
   match dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8])) {
-    Result.Err(_) => return 9,
-    Result.Ok(_) => {},
+    Err(_) => return 9,
+    Ok(_) => {},
   }
   let module = match dev.createShaderModule("@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }") {
-    Result.Ok(m) => m,
-    Result.Err(_) => return 10,
+    Ok(m) => m,
+    Err(_) => return 10,
   };
   let pipe = match dev.createComputePipeline(module) {
-    Result.Ok(p) => p,
-    Result.Err(_) => return 11,
+    Ok(p) => p,
+    Err(_) => return 11,
   };
   let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 12,
+    Ok(b) => b,
+    Err(_) => return 12,
   };
   let mut staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 13,
+    Ok(b) => b,
+    Err(_) => return 13,
   };
   let mut enc = match dev.createCommandEncoder() {
-    Result.Ok(e) => e,
-    Result.Err(_) => return 14,
+    Ok(e) => e,
+    Err(_) => return 14,
   };
   match enc.beginComputePass() {
-    Result.Err(_) => return 15,
-    Result.Ok(_) => {},
+    Err(_) => return 15,
+    Ok(_) => {},
   }
   // The state laws: a pass already open, a dispatch with no pipeline
   // current — each refuses the named state at the counter and consumes
   // nothing.
   match enc.beginComputePass() {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "invalid state" {
         return 16;
       }
@@ -274,10 +274,10 @@ fn main() -> i32 {
         return 17;
       }
     },
-    Result.Ok(_) => return 18,
+    Ok(_) => return 18,
   }
   match enc.dispatchWorkgroups(1, 1, 1) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "invalid state" {
         return 19;
       }
@@ -285,41 +285,41 @@ fn main() -> i32 {
         return 20;
       }
     },
-    Result.Ok(_) => return 21,
+    Ok(_) => return 21,
   }
   match enc.setPipeline(pipe) {
-    Result.Err(_) => return 22,
-    Result.Ok(_) => {},
+    Err(_) => return 22,
+    Ok(_) => {},
   }
   match enc.dispatchWorkgroups(1, 1, 1) {
-    Result.Err(_) => return 23,
-    Result.Ok(_) => {},
+    Err(_) => return 23,
+    Ok(_) => {},
   }
   match enc.endComputePass() {
-    Result.Err(_) => return 24,
-    Result.Ok(_) => {},
+    Err(_) => return 24,
+    Ok(_) => {},
   }
   match enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64) {
-    Result.Err(_) => return 25,
-    Result.Ok(_) => {},
+    Err(_) => return 25,
+    Ok(_) => {},
   }
   let cb = match enc.finish() {
-    Result.Ok(done) => done,
-    Result.Err(_) => return 26,
+    Ok(done) => done,
+    Err(_) => return 26,
   };
   match dev.queueSubmit(cb) {
-    Result.Err(_) => return 27,
-    Result.Ok(_) => {},
+    Err(_) => return 27,
+    Ok(_) => {},
   }
   match staging.map(webgpu.MapMode.Read) {
-    Result.Err(_) => return 28,
-    Result.Ok(_) => {},
+    Err(_) => return 28,
+    Ok(_) => {},
   }
   // The no-clip law: a range that leaves the buffer refuses the invalid
   // argument and consumes nothing.
   let mut wide = Bytes.new(32, 0);
   match staging.getMappedRange(16i64, wide) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "invalid argument" {
         return 29;
       }
@@ -327,13 +327,13 @@ fn main() -> i32 {
         return 30;
       }
     },
-    Result.Ok(_) => return 31,
+    Ok(_) => return 31,
   }
   let mut words = Bytes.new(32, 0);
   match staging.getMappedRange(0i64, words) {
-    Result.Err(_) => return 32,
-    Result.Ok(32) => {},
-    Result.Ok(_) => return 33,
+    Err(_) => return 32,
+    Ok(32) => {},
+    Ok(_) => return 33,
   }
   if webgpu.u32At(words, 7) != 64 {
     return 34;
@@ -344,11 +344,11 @@ fn main() -> i32 {
   // second destroy is the same state named. The stream had moved 14
   // commands.
   match staging.destroy() {
-    Result.Err(_) => return 35,
-    Result.Ok(_) => {},
+    Err(_) => return 35,
+    Ok(_) => {},
   }
   match staging.map(webgpu.MapMode.Read) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "handle not live" {
         return 36;
       }
@@ -356,10 +356,10 @@ fn main() -> i32 {
         return 37;
       }
     },
-    Result.Ok(_) => return 38,
+    Ok(_) => return 38,
   }
   match staging.destroy() {
-    Result.Err(e) => {
+    Err(e) => {
       if webgpu.errMsg(e) != "handle not live" {
         return 39;
       }
@@ -367,21 +367,21 @@ fn main() -> i32 {
         return 40;
       }
     },
-    Result.Ok(_) => return 41,
+    Ok(_) => return 41,
   }
   // The lifetime law: the explicit close answers once; the second close
   // and every later call refuse named, positioned at the tombstoned
   // counter.
   match dev.close() {
-    Result.Err(_) => return 42,
-    Result.Ok(_) => {},
+    Err(_) => return 42,
+    Ok(_) => {},
   }
   if dev.isLive() {
     return 43;
   }
   match dev.close() {
-    Result.Ok(_) => return 44,
-    Result.Err(e) => {
+    Ok(_) => return 44,
+    Err(e) => {
       if webgpu.errMsg(e) != "handle not live" {
         return 45;
       }
@@ -391,8 +391,8 @@ fn main() -> i32 {
     },
   }
   match dev.createBuffer(8i64, webgpu.STORAGE) {
-    Result.Ok(_) => return 47,
-    Result.Err(e) => {
+    Ok(_) => return 47,
+    Err(e) => {
       if webgpu.errMsg(e) != "handle not live" {
         return 48;
       }
@@ -407,16 +407,16 @@ fn main() -> i32 {
   // first command matches again).
   droppedMidSession();
   let dev2 = match webgpu.new(webgpu.settings("webgpu.claim-gauss")) {
-    Result.Ok(d) => d,
-    Result.Err(_) => return 50,
+    Ok(d) => d,
+    Err(_) => return 50,
   };
   let mut input2 = match dev2.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-    Result.Ok(b) => b,
-    Result.Err(_) => return 51,
+    Ok(b) => b,
+    Err(_) => return 51,
   };
   match dev2.queueWriteBuffer(input2, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8])) {
-    Result.Err(_) => return 52,
-    Result.Ok(_) => {},
+    Err(_) => return 52,
+    Ok(_) => {},
   }
   0
 }

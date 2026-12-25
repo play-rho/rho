@@ -24,8 +24,8 @@ extern "env" async fn fetch(url: string) -> string;
 fn main() -> i32 {
   fetch("https://rho.example/greeting", fn(r: Result[string, JsError]) -> unit {
     match r {
-      Result.Ok(v) => println("got ${v}"),
-      Result.Err(e) => println("err ${e.name}"),
+      Ok(v) => println("got ${v}"),
+      Err(e) => println("err ${e.name}"),
     }
   });
   println("main returns");   // prints BEFORE the completion runs
@@ -58,8 +58,8 @@ extern "env" async fn work(n: i32) -> i32;
 async fn compute(n: i32) -> i32 {
   let r = await work(n);
   match r {
-    Result.Ok(v) => v * 2,
-    Result.Err(_) => 0,
+    Ok(v) => v * 2,
+    Err(_) => 0,
   }
 }
 ```

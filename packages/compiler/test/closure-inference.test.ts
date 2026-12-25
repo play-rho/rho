@@ -104,8 +104,8 @@ describe("light closures at generic call sites (std)", () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
         match parse.parseI32("42").mapErr(fn(e) => "bad") {
-          Result.Ok(v) => v,
-          Result.Err(msg) => if msg == "bad" { -1 } else { -2 },
+          Ok(v) => v,
+          Err(msg) => if msg == "bad" { -1 } else { -2 },
         }
       }
     `);
@@ -116,8 +116,8 @@ describe("light closures at generic call sites (std)", () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
         match parse.parseI32("x").mapErr(fn(e) => e.pos) {
-          Result.Ok(_) => -1,
-          Result.Err(pos) => pos,
+          Ok(_) => -1,
+          Err(pos) => pos,
         }
       }
     `);
@@ -179,8 +179,8 @@ describe("light closures at generic call sites (std)", () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
         match parse.parseI32("21").map(fn(v) => v * 2) {
-          Result.Ok(v) => v,
-          Result.Err(_) => -1,
+          Ok(v) => v,
+          Err(_) => -1,
         }
       }
     `);
@@ -202,13 +202,13 @@ describe("light closures at generic call sites (std)", () => {
   it("andThen takes a light closure whose body returns the same enum shape", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn scale(v: i32) -> Result[i32, parse.ParseErr] {
-        Result.Ok(v * 6)
+        Ok(v * 6)
       }
 
       fn main() -> i32 {
         match parse.parseI32("7").andThen(fn(v) => scale(v)) {
-          Result.Ok(v) => v,
-          Result.Err(_) => -1,
+          Ok(v) => v,
+          Err(_) => -1,
         }
       }
     `);
@@ -219,13 +219,13 @@ describe("light closures at generic call sites (std)", () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn work() -> Result[i32, string] {
         let v = parse.parseI32("42").mapErr(fn(e) => "bad")?;
-        Result.Ok(v)
+        Ok(v)
       }
 
       fn main() -> i32 {
         match work() {
-          Result.Ok(v) => v,
-          Result.Err(_) => -1,
+          Ok(v) => v,
+          Err(_) => -1,
         }
       }
     `);
@@ -534,8 +534,8 @@ describe("light closures: the honest walls stay pointed", () => {
       `${STD_IMPORTS}
       fn main() -> i32 {
         match parse.parseI32("42").mapErr(fn(a, b) => "x") {
-          Result.Ok(v) => v,
-          Result.Err(_) => -1,
+          Ok(v) => v,
+          Err(_) => -1,
         }
       }
       `,
@@ -612,8 +612,8 @@ describe("light closures: the honest walls stay pointed", () => {
       `${STD_IMPORTS}
       fn main() -> i32 {
         match parse.parseI32("42").mapErr(42) {
-          Result.Ok(v) => v,
-          Result.Err(_) => -1,
+          Ok(v) => v,
+          Err(_) => -1,
         }
       }
       `,

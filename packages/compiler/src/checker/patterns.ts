@@ -56,6 +56,7 @@ import {
 import { exprDiverges } from "./diverges.js";
 import { intFits, intRangeMessage } from "./int-literals.js";
 import { headSegmentSpan } from "./names.js";
+import { isBuiltinOptionResultDef } from "./naming-lints.js";
 import { PatternInfo } from "./records.js";
 
 export function WithPatterns<TBase extends CheckerCtor>(Base: TBase) {
@@ -1119,7 +1120,30 @@ return class extends Base {
     let targetDef = expected.def;
     if (pattern.enumName !== undefined) {
       if (targetDef.genericBase !== undefined && pattern.enumName === targetDef.genericBase) {
-        // Built-in Option/Result referenced by its generic base name.
+        // Built-in Option/Result referenced by its generic base name — the
+        // W0217 voice's pattern site when the base is the builtin and the
+        // scrutinee's def is its own instantiation: the bare pattern (the
+        // same variant name under no enum head) resolves against this same
+        // scrutinee def, so the qualification is proven redundant unless a
+        // name it would disambiguate shadows it (the same gate the call and
+        // value sites apply; see lintQualifiedCtor).
+        if (
+          (pattern.enumName === "Option" || pattern.enumName === "Result") &&
+          isBuiltinOptionResultDef(targetDef) &&
+          // A synthesized pattern (the compiler's own json bodies and their
+          // kin) carries a degenerate span: there is no written `Option.Some`
+          // text to name or rewrite, so the voice stays out of it.
+          pattern.span.end > pattern.span.start
+        ) {
+          // The pattern node's span covers its payload fields too; the
+          // warning (and the quick fix's range) names only the written
+          // `Option.Some` head, which sits at the span's start.
+          this.lintQualifiedCtor(
+            pattern.enumName,
+            pattern.variantName,
+            headSegmentSpan(pattern.span, `${pattern.enumName}.${pattern.variantName}`),
+          );
+        }
       } else {
         const named = this.ctx.lookup(pattern.enumName);
         if (named === undefined || named.kind !== "enum") {

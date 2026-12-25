@@ -80,7 +80,7 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `matmul` pair: under a build whose features list
@@ -112,7 +112,7 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The same product under 32-wide blocking of the i/k/j loops. The
@@ -189,7 +189,7 @@ fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     ii += bs;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `matmulBlocked` pair: under a build whose
@@ -240,7 +240,7 @@ fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     ii += bs;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The i32 min the block bounds need.

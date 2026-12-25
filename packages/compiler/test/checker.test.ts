@@ -576,7 +576,7 @@ describe("cast checking (`as`)", () => {
       "cannot cast 'E' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[E] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[E] for i32' when it can fail ('s as? i32')",
     );
     expectCastError(
-      "fn main() -> i32 { let o = Option.Some(1); let n = o as i32; 0 }",
+      "fn main() -> i32 { let o = Some(1); let n = o as i32; 0 }",
       "cannot cast 'Option[i32]' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[Option[i32]] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[Option[i32]] for i32' when it can fail ('s as? i32')",
     );
     expectCastError(
@@ -689,7 +689,7 @@ describe("program entry point (main)", () => {
 describe("readLine builtin", () => {
   it("takes no arguments and answers an Option[string]", () => {
     const res = check(
-      'fn main() -> i32 { let s = readLine(); match s { Option.None => 0, Option.Some(_) => 1 } }',
+      'fn main() -> i32 { let s = readLine(); match s { None => 0, Some(_) => 1 } }',
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
@@ -1396,8 +1396,8 @@ describe("checker: type-constructor arity messages are pinned", () => {
   });
 
   it("enum variant constructors check their payloads", () => {
-    expectCheckerError("fn main() {\nlet x = Option.Some(1, 2);\n}", "Option.Some expects 1 argument, found 2", "E0205");
-    expectCheckerError("fn main() {\nlet x = Result.Ok();\n}", "Result.Ok expects 1 argument, found 0", "E0205");
+    expectCheckerError("fn main() {\nlet x = Some(1, 2);\n}", "Option.Some expects 1 argument, found 2", "E0205");
+    expectCheckerError("fn main() {\nlet x = Ok();\n}", "Result.Ok expects 1 argument, found 0", "E0205");
   });
 
   it("a user generic type names its parameter count", () => {
@@ -1463,12 +1463,12 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("the '?' operator demands a Result context", () => {
     expectCheckerError(
-      "fn may() -> Result[i32, string] { Result.Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
+      "fn may() -> Result[i32, string] { Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
       "operator '?' can only be used in a function returning Result[_, E]",
     );
     expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] or Option[T] value, found 'i32'");
     expectCheckerError(
-      "fn f() -> Result[i32, string] { Result.Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result.Ok(v) } fn main() {}",
+      "fn f() -> Result[i32, string] { Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Ok(v) } fn main() {}",
       "incompatible error type in '?': expected 'i32', found 'string' — no From[string] for i32; write 'impl From[string] for i32' with a 'from' method, or convert before the '?'",
     );
   });

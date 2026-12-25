@@ -118,7 +118,7 @@ pub fn imageFromRgba(img: Rgba) -> Image {
 /// untouched.
 pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
-    return Result.Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
+    return Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
   }
   let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
@@ -131,7 +131,7 @@ pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     out.pixels.push(blendChannel(255, dst.pixels[i * 4 + 3], sa));
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The additive op, pixel by pixel: each channel takes the source's
@@ -143,7 +143,7 @@ pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
 /// untouched.
 pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
-    return Result.Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
+    return Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
   }
   let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
@@ -158,7 +158,7 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Soft erase: every pixel's alpha falls to `(a * (255 - amount) + 127) /
@@ -394,8 +394,8 @@ pub fn unpremultiply(img: Rgba) -> Rgba {
 ///   d.pixels[2] = 255;
 ///   d.pixels[3] = 128;
 ///   match image.porterDuff(image.BlendOp.Xor, s, d) {
-///     Result.Ok(out) => println("a ${out.pixels[3]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(out) => println("a ${out.pixels[3]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -405,7 +405,7 @@ pub fn unpremultiply(img: Rgba) -> Rgba {
 /// rounds to the byte 128, both sides' survivors sharing the pixel.
 pub fn porterDuff(op: BlendOp, src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
-    return Result.Err(ImageErr.BadArgs("porterDuff needs two same-sized surfaces", 0));
+    return Err(ImageErr.BadArgs("porterDuff needs two same-sized surfaces", 0));
   }
   let ps = premultiply(src);
   let pd = premultiply(dst);
@@ -435,5 +435,5 @@ pub fn porterDuff(op: BlendOp, src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
     }
     i += 1;
   }
-  Result.Ok(unpremultiply(out))
+  Ok(unpremultiply(out))
 }

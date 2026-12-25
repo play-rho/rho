@@ -50,14 +50,14 @@ impl json.ToJson for Overridden {
 impl json.FromJson for Overridden {
   fn fromJson(v: json.Json) -> Result[Overridden, json.JErr] {
     match json.asText(v) {
-      Option.Some(t) => {
+      Some(t) => {
         if t == "custom" {
-          Result.Ok(Overridden { n: 99 })
+          Ok(Overridden { n: 99 })
         } else {
-          Result.Err(json.JErr { msg: "not the custom spelling", pos: 0 - 1 })
+          Err(json.JErr { msg: "not the custom spelling", pos: 0 - 1 })
         }
       },
-      Option.None => Result.Err(json.JErr { msg: "expected the custom spelling", pos: 0 - 1 }),
+      None => Err(json.JErr { msg: "expected the custom spelling", pos: 0 - 1 }),
     }
   }
 }
@@ -66,13 +66,13 @@ impl json.FromJson for Overridden {
 // for, spelled once.
 fn roundTrips[T: json.FromJson + json.ToJson](first: string) -> Result[string, string] {
   let back: T = json.parseAs[T](first.intoBytes()).mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
-  Result.Ok(json.serializeText(back.toJson()))
+  Ok(json.serializeText(back.toJson()))
 }
 
 fn decodeErr[T: json.FromJson](text: string) -> string {
   match json.parseAs[T](text.intoBytes()) {
-    Result.Ok(_) => "no error",
-    Result.Err(e) => "${e.msg} @ ${e.pos}",
+    Ok(_) => "no error",
+    Err(e) => "${e.msg} @ ${e.pos}",
   }
 }
 
@@ -100,7 +100,7 @@ fn main() -> i32 {
     roundTrips[Sensor](sensorJson).unwrapOr("?"),
   );
 
-  let chain = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };
+  let chain = Chain { val: 1, next: Some(Chain { val: 2, next: None }) };
   let chainJson = json.serializeText(chain.toJson());
   s.eqStr(
     "Option is nullable and a recursive chain terminates",
@@ -145,12 +145,12 @@ fn main() -> i32 {
   );
 
   s.eqStr("None writes null", "null", json.serializeText(Option.None.toJson()));
-  s.eqStr("Some writes the payload's own form", "7", json.serializeText(Option.Some(7).toJson()));
-  s.eqStr("Ok writes the ok member", "{\"ok\":1}", json.serializeText(Result.Ok(1).toJson()));
+  s.eqStr("Some writes the payload's own form", "7", json.serializeText(Some(7).toJson()));
+  s.eqStr("Ok writes the ok member", "{\"ok\":1}", json.serializeText(Ok(1).toJson()));
   s.eqStr(
     "Err writes the err member",
     "{\"err\":\"bad\"}",
-    json.serializeText(Result.Err("bad").toJson()),
+    json.serializeText(Err("bad").toJson()),
   );
   s.eqStr("a tuple writes an array", "[1,\"two\"]", json.serializeText((1, "two").toJson()));
   s.eqStr("an array writes an array", "[2,3]", json.serializeText([2, 3].toJson()));
@@ -210,8 +210,8 @@ fn main() -> i32 {
   );
   let syntax = json.parseAs[Sensor]("{\"label\" \"a\"}".intoBytes());
   s.isTrue("a syntax error keeps the parse's own document offset", match syntax {
-    Result.Err(e) => e.pos == 9,
-    Result.Ok(_) => false,
+    Err(e) => e.pos == 9,
+    Ok(_) => false,
   });
   s.isTrue(
     "an integral field refuses the float spelling (the exactness law)",

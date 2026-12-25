@@ -42,16 +42,16 @@ fn goldenCsv() -> Array[string] {
 fn eventsOf(lines: Array[string], isJsonl: bool) -> Array[model.Event] {
   if isJsonl {
     match jsonl.parseJsonl(lines) {
-      Result.Ok(evs) => evs,
-      Result.Err(_) => {
+      Ok(evs) => evs,
+      Err(_) => {
         let none: Array[model.Event] = Array.new();
         none
       },
     }
   } else {
     match csvlog.parseCsvLog(lines) {
-      Result.Ok(evs) => evs,
-      Result.Err(_) => {
+      Ok(evs) => evs,
+      Err(_) => {
         let none: Array[model.Event] = Array.new();
         none
       },
@@ -61,8 +61,8 @@ fn eventsOf(lines: Array[string], isJsonl: bool) -> Array[model.Event] {
 
 fn jsonLine(st: analyze.Stats) -> string {
   match string.fromBytes(json.serialize(summary.toJson(st))) {
-    Option.Some(t) => t,
-    Option.None => "unreachable",
+    Some(t) => t,
+    None => "unreachable",
   }
 }
 
@@ -118,7 +118,7 @@ fn healthyTwin() -> Array[model.Event] {
       level: model.Level.Info,
       svc: "web",
       msg: "up",
-      dur: Option.Some(5),
+      dur: Some(5),
     },
     model.Event {
       secs: 1797676290,
@@ -126,7 +126,7 @@ fn healthyTwin() -> Array[model.Event] {
       level: model.Level.Warn,
       svc: "api",
       msg: "boom NET-1042 on 10.0.0.7:5231",
-      dur: Option.Some(42),
+      dur: Some(42),
     },
     model.Event {
       secs: 1797676380,
@@ -134,7 +134,7 @@ fn healthyTwin() -> Array[model.Event] {
       level: model.Level.Info,
       svc: "api",
       msg: "boom NET-1042 on 10.0.0.9:7777",
-      dur: Option.Some(7),
+      dur: Some(7),
     },
   ];
   events
@@ -147,14 +147,14 @@ fn verdictOf(block: string) -> string {
 
 fn jsonlRefusal(lines: Array[string]) -> string {
   match jsonl.parseJsonl(lines) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => jsonl.lineErrMsg(e),
+    Ok(_) => "ok",
+    Err(e) => jsonl.lineErrMsg(e),
   }
 }
 
 fn csvRefusal(lines: Array[string]) -> string {
   match csvlog.parseCsvLog(lines) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => csvlog.errText(e),
+    Ok(_) => "ok",
+    Err(e) => csvlog.errText(e),
   }
 }

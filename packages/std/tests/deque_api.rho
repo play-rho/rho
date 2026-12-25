@@ -5,11 +5,11 @@ import "collections/deque";
 
 fn optI(v: Option[i32]) -> string {
   match v {
-    Option.Some(n) => {
+    Some(n) => {
       let out = "Some(${n})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },
@@ -18,11 +18,11 @@ fn optI(v: Option[i32]) -> string {
 
 fn optStr(v: Option[string]) -> string {
   match v {
-    Option.Some(s) => {
+    Some(s) => {
       let out = "Some(${s})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },

@@ -4,7 +4,7 @@ import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
-import { Span, closestName } from "../span.js";
+import { Span, closestName, makeWarning } from "../span.js";
 import { FnSignature, RhoType, isPackedView, isSlice, isV128, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -13,6 +13,7 @@ import {
   BARE_BUILTIN_NAMES,
   CYCLE_LINT_CODE,
   NAMING_LINT_CODE,
+  QUALIFIED_CTOR_LINT_CODE,
   camelCaseSuggestion,
   isStylePascalCase,
   pascalCaseSuggestion,
@@ -205,6 +206,47 @@ return class extends Base {
           : undefined,
       );
     }
+  }
+
+  /**
+   * The qualified-builtin-constructor style lint (W0217, see
+   * QUALIFIED_CTOR_LINT_CODE above): one warning per site that spells a
+   * built-in Option/Result constructor qualified where the bare form provably
+   * resolves to the same constructor. The proof is this checker's own bare
+   * resolution law, so the gate re-reads it directly: the bare spelling
+   * resolves by the site's expected type (a pattern, by the scrutinee's)
+   * exactly when no user function and no user enum variant of the same name
+   * shadows it. The lint stays quiet on every load-bearing qualification —
+   * explicit type arguments (a different resolution branch), a shadowing
+   * name, a constructor used as a first-class value (the bare name has no
+   * value spelling), and the compiler's synthesized bodies (a degenerate span
+   * carries no text any fix could rewrite). `span` covers exactly the
+   * qualified path's text, so the quick fix rewrites the path only; the fix
+   * rides as data beside the message. One warning per span (keyed like the
+   * naming lint above), because a generic body checks once per
+   * monomorphized instance and each instance would re-report the same text.
+   */
+  lintQualifiedCtor(base: "Option" | "Result", variant: string, span: Span): void {
+    if (span.end <= span.start) return; // synthesized: no text, no fix, no warning
+    const key = `${span.start}:${span.end}`;
+    if (this.qualifiedCtorWarned.has(key)) return;
+    if (this.functions.has(variant) || this.hasUserVariantNamed(variant)) return;
+    this.qualifiedCtorWarned.add(key);
+    const diagnostic = makeWarning(
+      `'${base}.${variant}' resolves to the same constructor as the bare form — write '${variant}' ` +
+        `(bare constructor spellings resolve by the expected type per spec/style.md's constructor law; ` +
+        `the qualified spelling is for explicit type arguments or disambiguation)`,
+      span,
+      QUALIFIED_CTOR_LINT_CODE,
+    );
+    // The mechanical edit deletes the `Base.` head and leaves the bare
+    // variant name (and everything around it) untouched — a path rewrite
+    // only. The region is an identifier run, so the never-lose-a-comment law
+    // cannot bite, and `rho lint --fix`'s recompile-and-revert guard holds
+    // the rewrite to its proof.
+    diagnostic.fix = { edits: [{ start: span.start, end: span.start + base.length + 1, text: "" }] };
+    diagnostic.data = { fix: "bare-ctor", base, variant };
+    this.diagnostics.push(diagnostic);
   }
 
   /**

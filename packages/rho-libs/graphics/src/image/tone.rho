@@ -55,8 +55,8 @@ fn toneRound(v: f64) -> i32 {
 ///   img.pixels[4] = 204;
 ///   img.pixels[5] = 17;
 ///   match image.levels(img, 0, 255, 1000, 0, 255) {
-///     Result.Ok(out) => println("${out.pixels[1]} ${out.pixels[4]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(out) => println("${out.pixels[1]} ${out.pixels[4]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -73,13 +73,13 @@ pub fn levels(
   whiteOut: i32,
 ) -> Result[Image, ImageErr] {
   if blackIn < 0 || whiteIn > 255 || blackIn >= whiteIn {
-    return Result.Err(ImageErr.BadArgs("levels needs 0 <= blackIn < whiteIn <= 255", 0));
+    return Err(ImageErr.BadArgs("levels needs 0 <= blackIn < whiteIn <= 255", 0));
   }
   if gammaMilli < 1 || gammaMilli > 1000000 {
-    return Result.Err(ImageErr.BadArgs("levels needs gammaMilli in 1..=1000000", 0));
+    return Err(ImageErr.BadArgs("levels needs gammaMilli in 1..=1000000", 0));
   }
   if blackOut < 0 || whiteOut > 255 || blackOut > whiteOut {
-    return Result.Err(ImageErr.BadArgs("levels needs 0 <= blackOut <= whiteOut <= 255", 0));
+    return Err(ImageErr.BadArgs("levels needs 0 <= blackOut <= whiteOut <= 255", 0));
   }
   let inSpan = whiteIn - blackIn;
   let outSpan = whiteOut - blackOut;
@@ -101,7 +101,7 @@ pub fn levels(
     lut.push(toneRound(o));
     v += 1;
   }
-  Result.Ok(applyLut(img, lut))
+  Ok(applyLut(img, lut))
 }
 
 /// The curves mapping, one LUT from control points: `points` is the flat
@@ -138,8 +138,8 @@ pub fn levels(
 ///   pts.push(255);
 ///   pts.push(255);
 ///   match image.curves(img, pts) {
-///     Result.Ok(out) => println("${out.pixels[0]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(out) => println("${out.pixels[0]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -149,21 +149,21 @@ pub fn levels(
 /// points, and the curve answers the halfway output 32.
 pub fn curves(img: Image, points: Array[i32]) -> Result[Image, ImageErr] {
   if points.len() % 2 != 0 {
-    return Result.Err(ImageErr.BadArgs("curves needs whole (in, out) pairs", 0));
+    return Err(ImageErr.BadArgs("curves needs whole (in, out) pairs", 0));
   }
   if points.len() < 4 {
-    return Result.Err(ImageErr.BadArgs("curves needs at least two points", 0));
+    return Err(ImageErr.BadArgs("curves needs at least two points", 0));
   }
   for i in 0..points.len() {
     let v = points[i];
     if v < 0 || v > 255 {
-      return Result.Err(ImageErr.BadArgs("curve values are bytes 0..255", i / 2));
+      return Err(ImageErr.BadArgs("curve values are bytes 0..255", i / 2));
     }
   }
   let mut i2 = 2;
   while i2 < points.len() {
     if points[i2] <= points[i2 - 2] {
-      return Result.Err(ImageErr.BadArgs("curve inputs must strictly increase", i2 / 2));
+      return Err(ImageErr.BadArgs("curve inputs must strictly increase", i2 / 2));
     }
     i2 += 2;
   }
@@ -204,5 +204,5 @@ pub fn curves(img: Image, points: Array[i32]) -> Result[Image, ImageErr] {
     lut.push(out);
     v += 1;
   }
-  Result.Ok(applyLut(img, lut))
+  Ok(applyLut(img, lut))
 }

@@ -111,10 +111,10 @@ fn exLogName() -> string {
 fn exLogParse() -> string {
   let mut out = "";
   match log.levelParse("WARN") {
-    Option.Some(l) => {
+    Some(l) => {
       out += log.levelName(l) + "\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -180,7 +180,7 @@ fn exLogSetGate() -> string {
 fn exXmlHeader() -> string {
   let mut out = "";
   let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note -->");
-  while let Option.Some(tok) = t.next() {
+  while let Some(tok) = t.next() {
     match tok {
       xml.Tok.Open(p, name, attrs, selfClosed) => {
         out += "${p} open ${name} ${attrs.len()} ${selfClosed}\n";
@@ -206,7 +206,7 @@ fn exXmlOverStr() -> string {
   let mut out = "";
   let mut t = xml.overStr("<br/>");
   let mut count = 0;
-  while let Option.Some(tok) = t.next() {
+  while let Some(tok) = t.next() {
     if let xml.Tok.Eof = tok {
       out += "eof\n";
     }
@@ -220,7 +220,7 @@ fn exXmlOverStr() -> string {
 fn exXmlNext() -> string {
   let mut out = "";
   let mut t = xml.overStr("<img src='x.png'/>");
-  if let Option.Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
+  if let Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
     out += "${name} ${attrs.len()} ${selfClosed} at ${p}\n";
     out += attrs[0].value + "\n";
     out += "${attrs[0].quoted}\n";
@@ -231,7 +231,7 @@ fn exXmlNext() -> string {
 fn exXmlRecoveries() -> string {
   let mut out = "";
   let mut t = xml.overStr("<b>ok</b><!-- cut off");
-  while let Option.Some(_) = t.next() {}
+  while let Some(_) = t.next() {}
   for r in t.recoveries() {
     out += "${r.msg}@${r.pos}\n";
   }

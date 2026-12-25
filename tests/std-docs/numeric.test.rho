@@ -57,24 +57,24 @@ fn exBitsRound() -> string {
   let b = w.flush();
   let mut r = bits.readerMSB(b);
   match r.read(3) {
-    Result.Ok(a) => {
+    Ok(a) => {
       match r.read(5) {
-        Result.Ok(b2) => {
+        Ok(b2) => {
           match r.read(8) {
-            Result.Ok(c) => {
+            Ok(c) => {
               out += "${a} ${b2} ${c} at ${r.tell()}\n";
             },
-            Result.Err(e) => {
+            Err(e) => {
               out += "${e.msg}\n";
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           out += "${e.msg}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg}\n";
     },
   }
@@ -107,26 +107,26 @@ fn exBitsRead() -> string {
   b.push(0xB4);
   let mut r = bits.readerMSB(b);
   match r.read(3) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v} at ${r.tell()}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg} at ${e.pos}\n";
     },
   }
   match r.read(5) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "${v} at ${r.tell()}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg} at ${e.pos}\n";
     },
   }
   match r.read(4) {
-    Result.Ok(v) => {
+    Ok(v) => {
       out += "ok ${v} at ${r.tell()}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "${e.msg} at ${e.pos} after ${r.tell()}\n";
     },
   }
@@ -142,14 +142,14 @@ fn exBitsUnsigned() -> string {
 
 fn exCheckedAdd() -> string {
   let mut out = "";
-  if let Option.Some(sum) = checked.add(2147483646, 1) {
+  if let Some(sum) = checked.add(2147483646, 1) {
     out += "${sum}\n";
   }
   match checked.add(2147483647, 1) {
-    Option.Some(v) => {
+    Some(v) => {
       out += "${v}\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -158,23 +158,23 @@ fn exCheckedAdd() -> string {
 
 fn exCheckedDiv() -> string {
   let mut out = "";
-  if let Option.Some(q) = checked.div(-21, -3) {
+  if let Some(q) = checked.div(-21, -3) {
     out += "${q}\n";
   }
   match checked.div(1, 0) {
-    Option.Some(v) => {
+    Some(v) => {
       out += "${v}\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
   let min = -2147483647 - 1;
   match checked.div(min, -1) {
-    Option.Some(v) => {
+    Some(v) => {
       out += "${v}\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -237,60 +237,60 @@ fn exMathRound() -> string {
 fn exNnMatmul() -> string {
   let mut out = "";
   match nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]) {
-    Result.Ok(a) => {
+    Ok(a) => {
       match nn.ofShape(2, 1, [5.0, 6.0]) {
-        Result.Ok(b) => {
+        Ok(b) => {
           match nn.matmul(a, b) {
-            Result.Ok(p) => {
+            Ok(p) => {
               match nn.at(p, 0, 0) {
-                Result.Ok(top) => {
+                Ok(top) => {
                   match nn.at(p, 1, 0) {
-                    Result.Ok(bottom) => {
+                    Ok(bottom) => {
                       out += "${top} ${bottom}\n";
                     },
-                    Result.Err(e) => {
+                    Err(e) => {
                       return "at err: ${nn.errMsg(e)}\n";
                     },
                   }
                 },
-                Result.Err(e) => {
+                Err(e) => {
                   return "at err: ${nn.errMsg(e)}\n";
                 },
               }
             },
-            Result.Err(e) => {
+            Err(e) => {
               return "matmul err: ${nn.errMsg(e)}\n";
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           return "ofShape err: ${nn.errMsg(e)}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "ofShape err: ${nn.errMsg(e)}\n";
     },
   }
   match nn.ofShape(1, 3, [1.0, 2.0, 3.0]) {
-    Result.Ok(bad) => {
+    Ok(bad) => {
       match nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]) {
-        Result.Ok(a) => {
+        Ok(a) => {
           match nn.matmul(a, bad) {
-            Result.Ok(_) => {
+            Ok(_) => {
               out += "ok\n";
             },
-            Result.Err(e) => {
+            Err(e) => {
               out += nn.errMsg(e) + "\n";
             },
           }
         },
-        Result.Err(e) => {
+        Err(e) => {
           return "ofShape err: ${nn.errMsg(e)}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "ofShape err: ${nn.errMsg(e)}\n";
     },
   }
@@ -300,12 +300,12 @@ fn exNnMatmul() -> string {
 fn exNnRelu() -> string {
   let mut out = "";
   match nn.ofShape(2, 1, [0.0 - 1.0, 2.0]) {
-    Result.Ok(m) => {
+    Ok(m) => {
       let r = nn.relu(m);
       out += "${m.data[0]}\n";
       out += "${r.data[0]} ${r.data[1]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "ofShape err: ${nn.errMsg(e)}\n";
     },
   }
@@ -315,19 +315,19 @@ fn exNnRelu() -> string {
 fn exNnArgmax() -> string {
   let mut out = "";
   match nn.argmax([0.1, 0.7, 0.7]) {
-    Result.Ok(i) => {
+    Ok(i) => {
       out += "${i}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += nn.errMsg(e) + "\n";
     },
   }
   let empty: Array[f32] = Array.new();
   match nn.argmax(empty) {
-    Result.Ok(i) => {
+    Ok(i) => {
       out += "${i}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += nn.errMsg(e) + "\n";
     },
   }
@@ -576,27 +576,27 @@ fn exDecimalQuantize() -> string {
 fn exDecimalFromString() -> string {
   let mut out = "";
   match decimal.fromString("-12.75").1 {
-    Option.None => {
+    None => {
       out += "ok\n";
     },
-    Option.Some(er) => {
+    Some(er) => {
       out += "err ${er.msg}@${er.pos}\n";
     },
   }
   out += decimal.fromString("-12.75").0.toDecimalString() + "\n";
   match decimal.fromString("12x3").1 {
-    Option.None => {
+    None => {
       out += "ok\n";
     },
-    Option.Some(er) => {
+    Some(er) => {
       out += "err ${er.msg}@${er.pos}\n";
     },
   }
   match decimal.fromString("0.1234567890123456789").1 {
-    Option.None => {
+    None => {
       out += "ok\n";
     },
-    Option.Some(er) => {
+    Some(er) => {
       out += "err ${er.msg}@${er.pos}\n";
     },
   }

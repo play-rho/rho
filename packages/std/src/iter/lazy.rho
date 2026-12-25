@@ -384,11 +384,11 @@ impl View for Lazy[T, U] {
     while i < n && (limit < 0 || seen < limit) {
       let x = data[i];
       if keep(x) {
-        return Option.Some(f(x));
+        return Some(f(x));
       }
       i += 1;
     }
-    Option.None
+    None
   }
 
   /// The surviving elements joined with `sep`, one string — the fused

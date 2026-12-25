@@ -35,13 +35,13 @@ fn main() -> i32 {
       k += 1;
     }
     match decode(prefix) {
-      Option.Some(p) => {
+      Some(p) => {
         refused += 1;
         if p >= 0 && p <= t {
           positioned += 1;
         }
       },
-      Option.None => {
+      None => {
         println("BAD accept at ${t}");
       },
     }
@@ -66,10 +66,10 @@ fn main() -> i32 {
       }
     }
     match decode(bad) {
-      Option.Some(_) => {
+      Some(_) => {
         flipRefused += 1;
       },
-      Option.None => {
+      None => {
         println("BAD accept flip ${c}");
       },
     }
@@ -98,14 +98,14 @@ fn main() -> i32 {
     let mut r = io.overBytes(prefix);
     let mut d = codec.decoder(r);
     match d.uvarint() {
-      Result.Err(err) => {
+      Err(err) => {
         vrefused += 1;
         let p = codec.errPos(err);
         if p >= 0 && p <= v {
           vpositioned += 1;
         }
       },
-      Result.Ok(_) => {
+      Ok(_) => {
         println("BAD varint accept at ${v}");
       },
     }
@@ -121,12 +121,12 @@ fn main() -> i32 {
   // success.
   let mut r = io.overBytes(frame);
   match r.readUntil(0) {
-    Result.Ok(_) => {},
-    Result.Err(_) => println("first=BAD"),
+    Ok(_) => {},
+    Err(_) => println("first=BAD"),
   }
   match r.readUntil(0) {
-    Result.Ok(_) => println("second=BAD"),
-    Result.Err(e) => println("second=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("second=BAD"),
+    Err(e) => println("second=${io.errMsg(e)}@${io.errPos(e)}"),
   }
   println("ok");
   0
@@ -139,16 +139,16 @@ fn main() -> i32 {
 fn decode(wire: Bytes) -> Option[i32] {
   let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result.Err(e) => Option.Some(io.errPos(e)),
-    Result.Ok(frame) => {
+    Err(e) => Some(io.errPos(e)),
+    Ok(frame) => {
       match codec.unframeCrc32(frame) {
-        Result.Err(e) => Option.Some(codec.errPos(e)),
-        Result.Ok(payload) => {
+        Err(e) => Some(codec.errPos(e)),
+        Ok(payload) => {
           let mut pr = io.overBytes(payload);
           let mut d = codec.decoder(pr);
           match d.uvarintField(1) {
-            Result.Ok(_) => Option.None,
-            Result.Err(e) => Option.Some(codec.errPos(e)),
+            Ok(_) => None,
+            Err(e) => Some(codec.errPos(e)),
           }
         },
       }
@@ -158,7 +158,7 @@ fn decode(wire: Bytes) -> Option[i32] {
 
 fn showWhole(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result.Ok(x) => "bits-${x == 0 - 1i64}",
-    Result.Err(err) => "ERR(${codec.errMsg(err)})",
+    Ok(x) => "bits-${x == 0 - 1i64}",
+    Err(err) => "ERR(${codec.errMsg(err)})",
   }
 }

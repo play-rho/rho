@@ -143,7 +143,7 @@
 ///   let nodes = tex.paraOf(t, "A A A A A A A A A A A A");
 ///   let b = tex.breakPara(t, nodes)?;
 ///   println("lines=${b.at.len()} overfull=${tex.overfullCount(b)}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -307,7 +307,7 @@ pub fn charBox(f: TexFont, cp: i32) -> (i64, i64, i64) {
 /// bold-and-italic runs are not supported.)
 pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   if !isPos(sizePts) {
-    return Result.Err(TexErr.BadArgs("the font size must be positive and finite"));
+    return Err(TexErr.BadArgs("the font size must be positive and finite"));
   }
   let m = font.metrics(face, sizePts);
   let emSp = spOf(sizePts);
@@ -337,8 +337,8 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     let mut top = 0.0;
     let mut bot = 0.0;
     match font.glyphPath(face, cp) {
-      Result.Err(_) => {},
-      Result.Ok(p) => {
+      Err(_) => {},
+      Ok(p) => {
         let mut i = 0;
         while i + 1 < p.segs.len() {
           let y0 = p.segs[i + 1];
@@ -381,7 +381,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     cd.push(dSp);
     cp += 1;
   }
-  Result.Ok(
+  Ok(
     TexFont {
       face: face,
       sizePts: sizePts,
@@ -445,12 +445,12 @@ struct Typeset {
 /// finite.
 pub fn typesetNew(f: TexFont, measure: f64, pageHeight: f64) -> Result[Typeset, TexErr] {
   if !isPos(measure) {
-    return Result.Err(TexErr.BadArgs("the measure must be positive and finite"));
+    return Err(TexErr.BadArgs("the measure must be positive and finite"));
   }
   if !isPos(pageHeight) {
-    return Result.Err(TexErr.BadArgs("the page height must be positive and finite"));
+    return Err(TexErr.BadArgs("the page height must be positive and finite"));
   }
-  Result.Ok(
+  Ok(
     Typeset {
       font: f,
       measure: spOf(measure),
@@ -1046,7 +1046,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
 /// emergency pass and its honest last resort rather than an error.
 pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
   if nodes.len() == 0 || nodes.len() % slot() != 0 {
-    return Result.Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
+    return Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
   }
   // Pass 1: the strict DP. Pass 2: the emergency stretch (only when the
   // caller armed it). Pass 3: the honest last resort.
@@ -1058,7 +1058,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     chain = dpPass(t, nodes, 0, true);
   }
   if chain.len() == 0 {
-    return Result.Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
+    return Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
   }
   // The per-line facts, recomputed along the chosen breaks (the same
   // walk `layout` makes, so the pinned badness is the placed line's).
@@ -1162,7 +1162,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     start = step;
     prevHyph = thisHyph;
   }
-  Result.Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
+  Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
 }
 
 // ------------------------------------------------------------- layout --
@@ -1465,7 +1465,7 @@ pub fn layout(t: Typeset, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] 
     k += 1;
   }
   out.height = ptOf(bottom);
-  Result.Ok(out)
+  Ok(out)
 }
 
 // ------------------------------------------------------ document flow --
@@ -1566,7 +1566,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
     k2 += 1;
   }
   out.height = maxBottom;
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The blank-line split (the paragraph separator). Runs of one or more
@@ -1638,10 +1638,10 @@ fn splitLines(text: string) -> Array[string] {
 /// A codepoint the face does not map answers an empty path.
 pub fn glyphD(t: Typeset, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
   let p = match font.glyphPath(t.font.face, cp) {
-    Result.Err(_) => {
-      return Result.Ok("");
+    Err(_) => {
+      return Ok("");
     },
-    Result.Ok(p) => p,
+    Ok(p) => p,
   };
   let s = t.font.sizePts / t.font.upem as f64;
   let mut d = "";
@@ -1665,7 +1665,7 @@ pub fn glyphD(t: Typeset, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
     }
     ring += 1;
   }
-  Result.Ok(d)
+  Ok(d)
 }
 
 /// One page of the laid document as a standalone SVG snippet (THE INK):

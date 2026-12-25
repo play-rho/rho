@@ -200,6 +200,7 @@ fn main() -> i32 {
         blocks: [
           { kind: "p", key: "guide.enums.body" },
           { kind: "p", key: "guide.enums.body2" },
+          { kind: "p", key: "guide.enums.body3" },
         ],
       },
       {
@@ -733,8 +734,8 @@ fn main() -> i32 {
 fn main() -> i32 {
   println("What is your name?");
   let name = match readLine() {
-    Option.Some(n) => n,
-    Option.None => "friend",
+    Some(n) => n,
+    None => "friend",
   };
   println("Hello, \${name}!");
   0

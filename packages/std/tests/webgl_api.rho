@@ -67,11 +67,11 @@ fn tex2x2() -> Bytes {
 // and the None answers.
 fn buildAndDraw(ctx: webgl.Ctx) -> Option[webgl.Buffer] {
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Err(e) => {
+    Err(e) => {
       println("v refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(
     v,
@@ -80,21 +80,21 @@ fn buildAndDraw(ctx: webgl.Ctx) -> Option[webgl.Buffer] {
   let _ = ctx.compileShader(v);
   let _ = ctx.shaderStatus(v);
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Err(e) => {
+    Err(e) => {
       println("f refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
   let _ = ctx.compileShader(f);
   let _ = ctx.shaderStatus(f);
   let p = match ctx.createProgram() {
-    Result.Err(e) => {
+    Err(e) => {
       println("p refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(prog) => prog,
+    Ok(prog) => prog,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
@@ -102,25 +102,25 @@ fn buildAndDraw(ctx: webgl.Ctx) -> Option[webgl.Buffer] {
   let _ = ctx.programStatus(p);
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Err(e) => {
+    Err(e) => {
       println("loc refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let u = match ctx.uniformLocation(p, "u_tint") {
-    Result.Err(e) => {
+    Err(e) => {
       println("uloc refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let mut b = match ctx.createBuffer() {
-    Result.Err(e) => {
+    Err(e) => {
       println("b refused: ${webgl.errMsg(e)}");
-      return Option.None;
+      return None;
     },
-    Result.Ok(buf) => buf,
+    Ok(buf) => buf,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
   let _ = ctx.bufferData(webgl.ARRAY_BUFFER, triVerts());
@@ -131,7 +131,7 @@ fn buildAndDraw(ctx: webgl.Ctx) -> Option[webgl.Buffer] {
   let _ = ctx.clearColor(0.0, 0.0, 0.0, 1.0);
   let _ = ctx.clear(webgl.COLOR_BUFFER_BIT);
   let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
-  Option.Some(b)
+  Some(b)
 }
 
 // The quad session's pipeline through the indexed draw, the typed uploads
@@ -140,31 +140,31 @@ fn buildAndDraw(ctx: webgl.Ctx) -> Option[webgl.Buffer] {
 // four uniform spellings.
 fn buildAndDrawQuad(ctx: webgl.Ctx) -> i32 {
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qv refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(v, "attribute vec2 a_pos; uniform vec2 u_scale; void main() { gl_Position = vec4(a_pos * u_scale, 0.0, 1.0); }");
   let _ = ctx.compileShader(v);
   let _ = ctx.shaderStatus(v);
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qf refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; uniform vec3 u_color; uniform vec4 u_alpha; void main() { gl_FragColor = vec4(u_color, u_alpha.a); }");
   let _ = ctx.compileShader(f);
   let _ = ctx.shaderStatus(f);
   let p = match ctx.createProgram() {
-    Result.Err(e) => {
+    Err(e) => {
       println("qp refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(prog) => prog,
+    Ok(prog) => prog,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
@@ -172,91 +172,91 @@ fn buildAndDrawQuad(ctx: webgl.Ctx) -> i32 {
   let _ = ctx.programStatus(p);
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Err(e) => {
+    Err(e) => {
       println("qloc refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let uScale = match ctx.uniformLocation(p, "u_scale") {
-    Result.Err(e) => {
+    Err(e) => {
       println("qscale refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let uColor = match ctx.uniformLocation(p, "u_color") {
-    Result.Err(e) => {
+    Err(e) => {
       println("qcolor refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let uAlpha = match ctx.uniformLocation(p, "u_alpha") {
-    Result.Err(e) => {
+    Err(e) => {
       println("qalpha refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(l) => l,
+    Ok(l) => l,
   };
   let vb = match ctx.createBuffer() {
-    Result.Err(e) => {
+    Err(e) => {
       println("qvb refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(b) => b,
+    Ok(b) => b,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, vb);
   let up = match ctx.bufferData(webgl.ARRAY_BUFFER, quadVerts()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qup refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(n) => n,
+    Ok(n) => n,
   };
   let _ = ctx.vertexAttribPointer(loc, 2, webgl.FLOAT, false, 0, 0);
   let ib = match ctx.createBuffer() {
-    Result.Err(e) => {
+    Err(e) => {
       println("qib refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(b) => b,
+    Ok(b) => b,
   };
   let _ = ctx.bindBuffer(webgl.ELEMENT_ARRAY_BUFFER, ib);
   let iup = match ctx.bufferData(webgl.ELEMENT_ARRAY_BUFFER, quadIndices()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qiup refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(n) => n,
+    Ok(n) => n,
   };
   let _ = ctx.uniform2f(uScale, 0.5, -0.5);
   let _ = ctx.uniform3f(uColor, 0.0, 1.0, 0.0);
   let _ = ctx.uniform4f(uAlpha, 1.0, 1.0, 1.0, 0.25);
   let t = match ctx.createTexture() {
-    Result.Err(e) => {
+    Err(e) => {
       println("qt refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(tex) => tex,
+    Ok(tex) => tex,
   };
   let _ = ctx.bindTexture(webgl.TEXTURE_2D, t);
   let tup = match ctx.texImage2D(webgl.TEXTURE_2D, 2, 2, tex2x2()) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qtup refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(n) => n,
+    Ok(n) => n,
   };
   let _ = ctx.viewport(0, 0, 4, 4);
   let _ = ctx.drawElements(webgl.TRIANGLES, 6, webgl.UNSIGNED_SHORT, 0);
   let mut frame = Bytes.new(webgl.pixelsLen(4, 4), 0);
   match ctx.readPixels(0, 0, 4, 4, frame) {
-    Result.Err(e) => {
+    Err(e) => {
       println("qread refused: ${webgl.errMsg(e)}");
       return 0 - 1;
     },
-    Result.Ok(n) => {
+    Ok(n) => {
       let mut green = 0;
       let mut i = 0;
       while i < 16 {
@@ -288,18 +288,18 @@ fn redCount(frame: Bytes) -> i32 {
 // and the fixture name frees for the fresh create.
 fn droppedMidDraw() -> i32 {
   let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-    Result.Err(_) => {
+    Err(_) => {
       println("drop open BAD");
       return 0 - 1;
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Err(_) => {
+    Err(_) => {
       println("drop v BAD");
       return 0 - 1;
     },
-    Result.Ok(s) => s,
+    Ok(s) => s,
   };
   let _ = ctx.shaderSource(
     v,
@@ -316,36 +316,36 @@ fn main() -> i32 {
   // size unequal to the recording (the farm's own name — the request
   // reaches the recorded-size check); the name created already.
   match webgl.new(webgl.settings("webgl.replay-tri", 0, 8)) {
-    Result.Err(e) => println("badsize ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("badsize ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("badsize BAD");
       return 1;
     },
   }
   match webgl.new(webgl.settings("webgl.absent", 8, 8)) {
-    Result.Err(e) => println("absent ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("absent ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("absent BAD");
       return 1;
     },
   }
   match webgl.new(webgl.settings("webgl.replay-tri", 16, 8)) {
-    Result.Err(e) => println("sizemismatch ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("sizemismatch ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("sizemismatch BAD");
       return 1;
     },
   }
   let mut ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-    Result.Err(e) => {
+    Err(e) => {
       println("open refused: ${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-    Result.Err(e) => println("busy ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("busy ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("busy BAD");
       return 1;
     },
@@ -355,8 +355,8 @@ fn main() -> i32 {
   // without consuming anything (the counter stays at 0), and the recorded
   // call made next matches.
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(e) => println("mismatch ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("mismatch ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("mismatch BAD");
       return 1;
     },
@@ -365,43 +365,43 @@ fn main() -> i32 {
   // back byte-exact (the triangle's 36 red pixels over the clear color),
   // the uploads riding the unit's own encoder.
   let mut b = match buildAndDraw(ctx) {
-    Option.None => {
+    None => {
       println("pipeline BAD");
       return 1;
     },
-    Option.Some(buf) => buf,
+    Some(buf) => buf,
   };
   let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
   match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Err(e) => {
+    Err(e) => {
       println("read refused: ${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(n) => println("read ${n} red ${redCount(frame)}"),
+    Ok(n) => println("read ${n} red ${redCount(frame)}"),
   }
   // THE NO-CLIP LAW: an ask smaller than the recorded state is invalid
   // argument at the counter, moves nothing, and the wider ask made next
   // matches the same recorded command.
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 2) {
-    Result.Err(e) => println("clip ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("clip ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("clip BAD");
       return 1;
     },
   }
   let clearA: f32 = match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(_) => {
+    Err(_) => {
       println("clear read BAD");
       return 1;
     },
-    Result.Ok(a) => a[3],
+    Ok(a) => a[3],
   };
   let vpW = match ctx.getInts(webgl.VIEWPORT, 4) {
-    Result.Err(_) => {
+    Err(_) => {
       println("vp read BAD");
       return 1;
     },
-    Result.Ok(xs) => xs[2],
+    Ok(xs) => xs[2],
   };
   println("clear-a ${clearA} vp-w ${vpW}");
   // THE OWNERSHIP LAW: the stream's own buffer released; a use of it
@@ -409,22 +409,22 @@ fn main() -> i32 {
   // second delete is the same state named. The stream had moved 29
   // commands by here.
   match b.delete() {
-    Result.Ok(_) => println("deleted"),
-    Result.Err(e) => {
+    Ok(_) => println("deleted"),
+    Err(e) => {
       println("delete refused: ${webgl.errMsg(e)}");
       return 1;
     },
   }
   match ctx.bindBuffer(webgl.ARRAY_BUFFER, b) {
-    Result.Err(e) => println("use-after-delete ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("use-after-delete ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("use-after-delete BAD");
       return 1;
     },
   }
   match b.delete() {
-    Result.Err(e) => println("re-delete ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("re-delete ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("re-delete BAD");
       return 1;
     },
@@ -433,23 +433,23 @@ fn main() -> i32 {
   // and every later call refuse naming the state, positioned at the
   // tombstoned counter.
   match ctx.close() {
-    Result.Ok(_) => println("closed"),
-    Result.Err(e) => {
+    Ok(_) => println("closed"),
+    Err(e) => {
       println("close refused: ${webgl.errMsg(e)}");
       return 1;
     },
   }
   println("isLive ${ctx.isLive()}");
   match ctx.close() {
-    Result.Err(e) => println("re-close ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("re-close ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("re-close BAD");
       return 1;
     },
   }
   match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Err(e) => println("after-close ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
-    Result.Ok(_) => {
+    Err(e) => println("after-close ${webgl.errMsg(e)} at ${webgl.errPos(e)}"),
+    Ok(_) => {
       println("after-close BAD");
       return 1;
     },
@@ -459,36 +459,36 @@ fn main() -> i32 {
   // free at once; the fresh create re-arms the stream from the top.
   droppedMidDraw();
   let ctx2 = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-    Result.Err(e) => {
+    Err(e) => {
       println("reopen refused: ${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   match buildAndDraw(ctx2) {
-    Option.None => {
+    None => {
       println("reopen pipeline BAD");
       return 1;
     },
-    Option.Some(_) => {},
+    Some(_) => {},
   }
   let mut frame2 = Bytes.new(webgl.pixelsLen(8, 8), 0);
   match ctx2.readPixels(0, 0, 8, 8, frame2) {
-    Result.Err(e) => {
+    Err(e) => {
       println("reopen read refused: ${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(n) => println("reopen read ${n} red ${redCount(frame2)}"),
+    Ok(n) => println("reopen read ${n} red ${redCount(frame2)}"),
   }
   // THE QUAD SESSION: the typed uploads (f32 corners, the bytesio index
   // store, the stated RGBA8 texture layout), the four uniform spellings,
   // the indexed draw, the pinned frame back.
   let q = match webgl.new(webgl.settings("webgl.replay-quad", 4, 4)) {
-    Result.Err(e) => {
+    Err(e) => {
       println("quad refused: ${webgl.errMsg(e)}");
       return 1;
     },
-    Result.Ok(c) => c,
+    Ok(c) => c,
   };
   if buildAndDrawQuad(q) != 0 {
     return 1;

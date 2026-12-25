@@ -88,17 +88,17 @@ pub fn area(s: Shape) -> i32 {
 
 pub fn maybe(flag: bool) -> Option[string] {
   if flag {
-    Option.Some("yes")
+    Some("yes")
   } else {
-    Option.None
+    None
   }
 }
 
 pub fn classify(n: i32) -> Result[string, string] {
   if n >= 0 {
-    Result.Ok("fine")
+    Ok("fine")
   } else {
-    Result.Err("negative")
+    Err("negative")
   }
 }
 
@@ -118,8 +118,8 @@ pub fn flags() -> Array[byte] {
 fn main() -> i32 {
   print("hello abi\\n");
   let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => "",
+      Some(l) => l,
+      None => "",
     };
   println("len=\${line.len()}");
   0

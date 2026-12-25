@@ -125,7 +125,7 @@
 ///   let doc: json.Json = json.parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   println(text(json.serialize(doc)));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -240,12 +240,12 @@ pub fn at(v: Json, i: i32) -> Option[Json] {
   match v {
     Json.Arr(items) => {
       if i >= 0 && i < items.len() {
-        Option.Some(items[i])
+        Some(items[i])
       } else {
-        Option.None
+        None
       }
     },
-    _ => Option.None,
+    _ => None,
   }
 }
 
@@ -255,12 +255,12 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
   match v {
     Json.Obj(members) => {
       if i >= 0 && i < members.len() {
-        Option.Some(members[i])
+        Some(members[i])
       } else {
-        Option.None
+        None
       }
     },
-    _ => Option.None,
+    _ => None,
   }
 }
 
@@ -292,11 +292,11 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
     Json.Obj(members) => {
       let idx = keySlot(members, key);
       if idx < members.len() && members[idx].key == key {
-        return Option.Some(members[idx].val);
+        return Some(members[idx].val);
       }
-      Option.None
+      None
     },
-    _ => Option.None,
+    _ => None,
   }
 }
 
@@ -317,16 +317,16 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
 /// fn main() -> Result[i32, string] {
 ///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
-///   if let Option.Some(v) = json.get(doc, "zone") {
-///     if let Option.Some(s) = json.asText(v) {
+///   if let Some(v) = json.get(doc, "zone") {
+///     if let Some(s) = json.asText(v) {
 ///       println(s);
 ///     }
 ///   }
 ///   match json.get(doc, "absent") {
-///     Option.Some(_) => println("some"),
-///     Option.None => println("none"),
+///     Some(_) => println("some"),
+///     None => println("none"),
 ///   }
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -360,7 +360,7 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 ///   println("${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}");
 ///   println("${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}");
 ///   println(json.asText(json.getOr(doc, "absent", json.Json.Str("dflt".intoBytes()))).unwrapOr("?"));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -390,7 +390,7 @@ pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
 ///   println("${json.asInt(json.atOr(doc, 1, json.Json.Null)).unwrapOr(0 - 1)}");
 ///   println("${json.asInt(json.atOr(doc, 9, json.Json.Null)).unwrapOr(0 - 1)}");
 ///   println("${json.asInt(json.atOr(doc, 0, json.Json.Null)).isNone()}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -437,7 +437,7 @@ pub fn member(key: string, val: Json) -> Member {
 ///     json.member("mid", json.Json.Int(3)),
 ///   ]);
 ///   println(json.serializeText(v));
-///   if let Option.Some(x) = json.get(v, "alpha") {
+///   if let Some(x) = json.get(v, "alpha") {
 ///     println(json.asInt(x).unwrapOr(0 - 1));
 ///   }
 ///   0
@@ -490,8 +490,8 @@ pub fn isNull(v: Json) -> bool {
 /// The payload of `Json.Bool`, None for every other variant.
 pub fn asBool(v: Json) -> Option[bool] {
   match v {
-    Json.Bool(x) => Option.Some(x),
-    _ => Option.None,
+    Json.Bool(x) => Some(x),
+    _ => None,
   }
 }
 
@@ -507,40 +507,40 @@ pub fn asBool(v: Json) -> Option[bool] {
 ///     .mapErr(fn(e) => e.msg)?;
 ///   let mut exact = false;
 ///   let mut nearest = false;
-///   if let Option.Some(v) = json.at(doc, 0) {
+///   if let Some(v) = json.at(doc, 0) {
 ///     exact = json.asInt(v).isSome();
 ///   }
-///   if let Option.Some(v) = json.at(doc, 1) {
+///   if let Some(v) = json.at(doc, 1) {
 ///     nearest = json.asInt(v).isSome();
 ///   }
 ///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
 ///   // answers Some. 21.5 is the nearest f64; asInt answers None.
 ///   println("exact: ${exact}, nearest: ${nearest}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
 /// Prints `exact: true, nearest: false`.
 pub fn asInt(v: Json) -> Option[i64] {
   match v {
-    Json.Int(n) => Option.Some(n),
-    _ => Option.None,
+    Json.Int(n) => Some(n),
+    _ => None,
   }
 }
 
 /// The payload of `Json.Float`, None for every other variant.
 pub fn asFloat(v: Json) -> Option[f64] {
   match v {
-    Json.Float(x) => Option.Some(x),
-    _ => Option.None,
+    Json.Float(x) => Some(x),
+    _ => None,
   }
 }
 
 /// The bytes of `Json.Str`, None for every other variant.
 pub fn asStr(v: Json) -> Option[Bytes] {
   match v {
-    Json.Str(s) => Option.Some(s),
-    _ => Option.None,
+    Json.Str(s) => Some(s),
+    _ => None,
   }
 }
 
@@ -564,23 +564,23 @@ pub fn asStr(v: Json) -> Option[Bytes] {
 ///   // The string member reads back in one call. An Int member and a
 ///   // missing key both answer None through the same andThen chain
 ///   // (not a Str / absent) — the one None law, two ways.
-///   if let Option.Some(v) = json.get(doc, "zone") {
+///   if let Some(v) = json.get(doc, "zone") {
 ///     println(json.asText(v).unwrapOr("?"));
 ///   }
 ///   let n = json.get(doc, "n").andThen(json.asText);
 ///   let absent = json.get(doc, "nope").andThen(json.asText);
 ///   println("${n.isNone()} ${absent.isNone()}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
 /// Prints `attic`, then `true true` — the one None law, two ways.
 pub fn asText(v: Json) -> Option[string] {
   match asStr(v) {
-    Option.Some(b) => match string.fromBytes(b) {
-      Option.Some(s) => Option.Some(s),
-      Option.None => Option.None,
+    Some(b) => match string.fromBytes(b) {
+      Some(s) => Some(s),
+      None => None,
     },
-    Option.None => Option.None,
+    None => None,
   }
 }

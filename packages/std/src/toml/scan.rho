@@ -254,12 +254,12 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
   let bad = utf8Valid(b, n);
   if bad >= 0 {
     let (ln, cl) = lineColAt(b, n, bad);
-    return Result.Err(ParseErr { msg: errMessage(30), line: ln, col: cl });
+    return Err(ParseErr { msg: errMessage(30), line: ln, col: cl });
   }
   let ctrl = controlsValid(b, n);
   if ctrl >= 0 {
     let (ln, cl) = lineColAt(b, n, ctrl);
-    return Result.Err(ParseErr { msg: errMessage(31), line: ln, col: cl });
+    return Err(ParseErr { msg: errMessage(31), line: ln, col: cl });
   }
   let mut c = Cur { i: 0, line: 1, col: 1 };
   let mut root: TomlValue = TomlValue.Table(Array.new());
@@ -273,7 +273,7 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
     let ch = b.getUnchecked(c.i);
     if ch == 0x0D {
       // A lone CR is not a line terminator; refuse it where it sits.
-      return Result.Err(errAt(c, 26));
+      return Err(errAt(c, 26));
     }
     if ch == 0x5B {
       // A header: `[` or `[[`, the dotted key, the matching close.
@@ -281,12 +281,12 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
       let after = step(c, b, if isArr { 2 } else { 1 });
       let k = scanKeyPath(b, after, n);
       if k.err != 0 {
-        return Result.Err(errAt(curOf(k.i, k.line, k.col), 7));
+        return Err(errAt(curOf(k.i, k.line, k.col), 7));
       }
       let ce = skipInlineTrivia(curOf(k.i, k.line, k.col), b, n);
       let (c1, e1) = expectByte(b, ce, n, 0x5D);
       if e1 < 0 {
-        return Result.Err(errAt(c1, 27));
+        return Err(errAt(c1, 27));
       }
       let mut c2 = c1;
       let mut e2 = 0;
@@ -296,15 +296,15 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
         e2 = ee;
       }
       if e2 < 0 {
-        return Result.Err(errAt(c1, 27));
+        return Err(errAt(c1, 27));
       }
       let hn = headerOp(root, states, cur, k.keys, isArr, c);
       match hn {
-        Result.Ok(nc) => {
+        Ok(nc) => {
           cur = nc;
           c = c2;
         },
-        Result.Err(e) => return Result.Err(e),
+        Err(e) => return Err(e),
       }
       // The header ends its line: trivia, an optional comment, then the
       // line's end — anything else refuses where it sits.
@@ -319,7 +319,7 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
           c = step(cend, b, 2);
           continue;
         }
-        return Result.Err(errAt(cend, 29));
+        return Err(errAt(cend, 29));
       }
       c = cend;
       continue;
@@ -327,19 +327,19 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
     // A key-value pair: the dotted key, '=', the value, end of line.
     let k = scanKeyPath(b, c, n);
     if k.err != 0 {
-      return Result.Err(errAt(curOf(k.i, k.line, k.col), 7));
+      return Err(errAt(curOf(k.i, k.line, k.col), 7));
     }
     let ceq = skipInlineTrivia(curOf(k.i, k.line, k.col), b, n);
     if ceq.i >= n || b.getUnchecked(ceq.i) != 0x3D {
-      return Result.Err(errAt(ceq, 28));
+      return Err(errAt(ceq, 28));
     }
     let cv = skipInlineTrivia(step(ceq, b, 1), b, n);
     if cv.i >= n {
-      return Result.Err(errAt(cv, 2));
+      return Err(errAt(cv, 2));
     }
     let t = parseValueExpr(b, cv, n);
     if t.err != 0 {
-      return Result.Err(errAt(curOf(t.i, t.line, t.col), t.err));
+      return Err(errAt(curOf(t.i, t.line, t.col), t.err));
     }
     let inlineVal = match t.val {
       TomlValue.Table(_) => true,
@@ -347,8 +347,8 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
     };
     let kw = keyOp(root, states, cur, k.keys, t.val, inlineVal, curOf(k.i, k.line, k.col));
     match kw {
-      Result.Ok(_) => {},
-      Result.Err(e) => return Result.Err(e),
+      Ok(_) => {},
+      Err(e) => return Err(e),
     }
     let cend = skipInlineTrivia(curOf(t.i, t.line, t.col), b, n);
     if cend.i < n {
@@ -361,11 +361,11 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
         c = step(cend, b, 2);
         continue;
       }
-      return Result.Err(errAt(cend, 29));
+      return Err(errAt(cend, 29));
     }
     c = cend;
   }
-  Result.Ok(root)
+  Ok(root)
 }
 
 // The ParseErr a code and cursor build: the message the code names, the

@@ -566,7 +566,7 @@ describe("constprop: the if-join merge laws", () => {
     const source = `fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0;
-  if ovf { Option.None } else { Option.Some(t) }
+  if ovf { None } else { Some(t) }
 }
 fn main() -> i32 {
   let mut c = 0;

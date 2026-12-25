@@ -1385,10 +1385,10 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alpha\nbeta\ngamma\n"),
       `fn main() -> i32 {
-        if readLine() == Option.Some("alpha") { 1 } else { 0 }
-          + if readLine() == Option.Some("beta") { 10 } else { 0 }
-          + if readLine() == Option.Some("gamma") { 100 } else { 0 }
-          + if readLine() == Option.None { 1000 } else { 0 }
+        if readLine() == Some("alpha") { 1 } else { 0 }
+          + if readLine() == Some("beta") { 10 } else { 0 }
+          + if readLine() == Some("gamma") { 100 } else { 0 }
+          + if readLine() == None { 1000 } else { 0 }
       }
     `,
     );
@@ -1400,8 +1400,8 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alp", "ha\nbe", "ta\n"),
       `fn main() -> i32 {
-        if readLine() == Option.Some("alpha") { 1 } else { 0 }
-          + if readLine() == Option.Some("beta") { 10 } else { 0 }
+        if readLine() == Some("alpha") { 1 } else { 0 }
+          + if readLine() == Some("beta") { 10 } else { 0 }
       }
     `,
     );
@@ -1413,8 +1413,8 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("one\r\ntwo\r\n"),
       `fn main() -> i32 {
-        if readLine() == Option.Some("one") { 1 } else { 0 }
-          + if readLine() == Option.Some("two") { 10 } else { 0 }
+        if readLine() == Some("one") { 1 } else { 0 }
+          + if readLine() == Some("two") { 10 } else { 0 }
       }
     `,
     );
@@ -1430,7 +1430,7 @@ describe("readLine (stdin)", () => {
         let b = readLine();
         let c = readLine();
         let d = readLine();
-        if a == Option.Some("end") && b == Option.None && c == Option.None && d == Option.None { 1 } else { 0 }
+        if a == Some("end") && b == None && c == None && d == None { 1 } else { 0 }
       }
     `,
     );
@@ -1444,8 +1444,8 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let line = readLine();
         let tail = readLine();
-        (match line { Option.Some(s) => if s.len() == 3000 { 1 } else { 0 }, Option.None => 0 })
-          + (if tail == Option.Some("tail") { 1 } else { 0 })
+        (match line { Some(s) => if s.len() == 3000 { 1 } else { 0 }, None => 0 })
+          + (if tail == Some("tail") { 1 } else { 0 })
       }
     `,
     );
@@ -1461,8 +1461,8 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let a = readLine();
         let b = readLine();
-        (match a { Option.Some(s) => if s.len() == 1023 { 1 } else { 0 }, Option.None => 0 })
-          + (if b == Option.Some("b") { 1 } else { 0 })
+        (match a { Some(s) => if s.len() == 1023 { 1 } else { 0 }, None => 0 })
+          + (if b == Some("b") { 1 } else { 0 })
       }
     `,
     );
@@ -1474,7 +1474,7 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource(),
       `fn main() -> i32 {
-        match readLine() { Option.None => 5, Option.Some(_) => 0 }
+        match readLine() { None => 5, Some(_) => 0 }
       }
     `,
     );
@@ -1487,7 +1487,7 @@ describe("readLine (stdin)", () => {
       byteSource("hello\n"),
       `fn main() -> i32 {
         let line = readLine();
-        print(match line { Option.Some(s) => s, Option.None => "" });
+        print(match line { Some(s) => s, None => "" });
         print("!");
         0
       }
@@ -1505,7 +1505,7 @@ describe("readLine (stdin)", () => {
     const printing = compile(`fn main() -> i32 { print("x"); 0 }`);
     const reading = compile("fn main() -> i32 { readLine(); 0 }");
     const both = compile(
-      'fn main() -> i32 { let line = readLine(); print(match line { Option.Some(s) => s, Option.None => "" }); 0 }',
+      'fn main() -> i32 { let line = readLine(); print(match line { Some(s) => s, None => "" }); 0 }',
     );
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map((i) => i.name),
@@ -3345,7 +3345,7 @@ describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", ()
   const encoder = new TextEncoder();
   async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
     const result = compile(
-      `fn main() -> i32 {\n  let line = match readLine() { Option.Some(t) => t, Option.None => "" };\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`,
+      `fn main() -> i32 {\n  let line = match readLine() { Some(t) => t, None => "" };\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     let idx = 0;

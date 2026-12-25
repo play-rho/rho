@@ -12,7 +12,7 @@ import "xml/xml";
 fn drainCount(src: string) -> (i32, i32, bool) {
   let mut t = xml.overStr(src);
   let mut toks = 0;
-  while let Option.Some(_) = t.next() {
+  while let Some(_) = t.next() {
     toks += 1;
   }
   let mut recs = 0;
@@ -90,57 +90,57 @@ fn main() -> i32 {
   println("corr=recs ${corrRecs}, positioned=${corrPositioned}");
   // The named recoveries, word for word, each at its pinned position.
   let mut t2 = xml.overStr("<div class=\"x");
-  while let Option.Some(_) = t2.next() {}
+  while let Some(_) = t2.next() {}
   for r in t2.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t3 = xml.overStr("</div cl");
-  while let Option.Some(_) = t3.next() {}
+  while let Some(_) = t3.next() {}
   for r in t3.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t4 = xml.overStr("<a x=\"1\" x=\"2\">");
-  while let Option.Some(_) = t4.next() {}
+  while let Some(_) = t4.next() {}
   for r in t4.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t5 = xml.overStr("</ div>");
-  while let Option.Some(_) = t5.next() {}
+  while let Some(_) = t5.next() {}
   for r in t5.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t6 = xml.overStr("</div id=\"x\">");
-  while let Option.Some(_) = t6.next() {}
+  while let Some(_) = t6.next() {}
   for r in t6.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t7 = xml.overStr("abc<!-- never ends");
-  while let Option.Some(_) = t7.next() {}
+  while let Some(_) = t7.next() {}
   for r in t7.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t8 = xml.overStr("a<![CDATA[raw < text");
-  while let Option.Some(_) = t8.next() {}
+  while let Some(_) = t8.next() {}
   for r in t8.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t9 = xml.overStr("<!DOCTYPE d [ <!ENTITY e \"f\"> ");
-  while let Option.Some(_) = t9.next() {}
+  while let Some(_) = t9.next() {}
   for r in t9.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t10 = xml.overStr("<?php echo 1;");
-  while let Option.Some(_) = t10.next() {}
+  while let Some(_) = t10.next() {}
   for r in t10.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t11 = xml.overStr("a&lt b&#12 c&#xZZ");
-  while let Option.Some(_) = t11.next() {}
+  while let Some(_) = t11.next() {}
   for r in t11.recoveries() {
     println("${r.msg}@${r.pos}");
   }
   let mut t12 = xml.overStr("x&;y");
-  while let Option.Some(_) = t12.next() {}
+  while let Some(_) = t12.next() {}
   for r in t12.recoveries() {
     println("${r.msg}@${r.pos}");
   }
@@ -149,7 +149,7 @@ fn main() -> i32 {
   // a name character) and recovers exactly once — the shape law, honestly
   // applied to prose.
   let mut t13 = xml.overStr("AT&T && a & b");
-  while let Option.Some(_) = t13.next() {}
+  while let Some(_) = t13.next() {}
   println("prose=${t13.recoveries().len()}");
   // Deep nesting: 10,000 nested open tags and their closes ride one flat
   // loop — the stream is complete, the counts exact, nothing recurses.
@@ -157,7 +157,7 @@ fn main() -> i32 {
   let mut t14 = xml.overStr(deep);
   let mut opens = 0;
   let mut closes = 0;
-  while let Option.Some(tok) = t14.next() {
+  while let Some(tok) = t14.next() {
     if let xml.Tok.Open(_, _, _, _) = tok {
       opens += 1;
     }
@@ -171,7 +171,7 @@ fn main() -> i32 {
   let lts = text.repeat("<", 10000);
   let mut t15 = xml.overStr(lts);
   let mut toks15 = 0;
-  while let Option.Some(_) = t15.next() {
+  while let Some(_) = t15.next() {
     toks15 += 1;
   }
   println("lts=${toks15} recs=${t15.recoveries().len()}");

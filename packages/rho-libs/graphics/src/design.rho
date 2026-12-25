@@ -351,10 +351,10 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 ///   paintGreen(bottom.canvas);
 ///   let under = design.layerNew(2, 2);
 ///   match design.composite([under, bottom], 2, 2) {
-///     Result.Ok(surface) => {
+///     Ok(surface) => {
 ///       println("${surface.pixels[0]},${surface.pixels[1]},${surface.pixels[2]},${surface.pixels[3]}");
 ///     },
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println(design.errMsg(e));
 ///     },
 ///   }
@@ -365,14 +365,14 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 /// Prints `0,255,0,255` — the composite answers the bottom layer's opaque green.
 pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, DesignErr] {
   if w < 1 || h < 1 {
-    return Result.Err(DesignErr.BadArgs("composite needs a non-empty canvas size"));
+    return Err(DesignErr.BadArgs("composite needs a non-empty canvas size"));
   }
   // THE REFUSAL LAW: the stack's shape before the first pixel moves.
   let n = layers.len();
   let mut k = 0;
   while k < n {
     if layers[k].canvas.w != w || layers[k].canvas.h != h {
-      return Result.Err(
+      return Err(
         DesignErr.BadArgs("layer ${k} is ${layers[k].canvas.w}x${layers[k].canvas.h}, the stack composites ${w}x${h}"),
       );
     }
@@ -412,7 +412,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, Des
     }
     k += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // ---------------------------------------------------------- transforms --
@@ -511,10 +511,10 @@ fn bilinearCh(src: image.Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   }
 ///   let dst = image.rgbaNew(3, 2);
 ///   match design.drawImage(dst, src, geom.matIdentity()) {
-///     Result.Ok(n) => {
+///     Ok(n) => {
 ///       println("${n == 6 && image.rgbaPixelsEqual(dst, src)}");
 ///     },
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println(design.errMsg(e));
 ///     },
 ///   }
@@ -525,16 +525,16 @@ fn bilinearCh(src: image.Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 /// Prints `true` — the draw copies the whole surface bit for bit.
 pub fn drawImage(mut dst: image.Rgba, src: image.Rgba, m: geom.Mat2d) -> Result[i32, DesignErr] {
   if src.w < 1 || src.h < 1 {
-    return Result.Err(DesignErr.BadArgs("drawImage needs a non-empty source"));
+    return Err(DesignErr.BadArgs("drawImage needs a non-empty source"));
   }
   if dst.w < 1 || dst.h < 1 {
-    return Result.Err(DesignErr.BadArgs("drawImage needs a non-empty destination"));
+    return Err(DesignErr.BadArgs("drawImage needs a non-empty destination"));
   }
   let inv = match geom.matInvert(m) {
-    Result.Err(_) => {
-      return Result.Err(DesignErr.BadArgs("drawImage needs an invertible transform"));
+    Err(_) => {
+      return Err(DesignErr.BadArgs("drawImage needs an invertible transform"));
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   // The forward bbox of the source's four corners, floored/ceiled and
   // clipped to the destination once — the pixels the draw can touch.
@@ -634,7 +634,7 @@ pub fn drawImage(mut dst: image.Rgba, src: image.Rgba, m: geom.Mat2d) -> Result[
     }
     y += 1;
   }
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 // ----------------------------------------------------------- gradients --
@@ -706,24 +706,24 @@ fn rampAt(t: f64, stops: Array[GradStop]) -> color.Rgba {
 // allowed). BadArgs names the offending stop's index.
 fn checkStops(stops: Array[GradStop]) -> Result[i32, DesignErr] {
   if stops.len() < 1 {
-    return Result.Err(DesignErr.BadArgs("a gradient needs at least one stop"));
+    return Err(DesignErr.BadArgs("a gradient needs at least one stop"));
   }
   let n = stops.len();
   let mut k = 0;
   while k < n {
     let t = stops[k].t;
     if !math.isFin(t) {
-      return Result.Err(DesignErr.BadArgs("stop ${k}'s t is not finite"));
+      return Err(DesignErr.BadArgs("stop ${k}'s t is not finite"));
     }
     if t < 0.0 || t > 1.0 {
-      return Result.Err(DesignErr.BadArgs("stop ${k}'s t sits outside 0..1"));
+      return Err(DesignErr.BadArgs("stop ${k}'s t sits outside 0..1"));
     }
     if k > 0 && t < stops[k - 1].t {
-      return Result.Err(DesignErr.BadArgs("stop ${k}'s t descends below stop ${k - 1}'s"));
+      return Err(DesignErr.BadArgs("stop ${k}'s t descends below stop ${k - 1}'s"));
     }
     k += 1;
   }
-  Result.Ok(0)
+  Ok(0)
 }
 
 /// The linear gradient along the axis p0 -> p1: pixel center p's
@@ -741,21 +741,21 @@ pub fn gradLinear(
   stops: Array[GradStop],
 ) -> Result[Shader, DesignErr] {
   match checkStops(stops) {
-    Result.Err(e) => {
-      return Result.Err(e);
+    Err(e) => {
+      return Err(e);
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   if !math.isFin(p0x) || !math.isFin(p0y) || !math.isFin(p1x) || !math.isFin(p1y) {
-    return Result.Err(DesignErr.BadArgs("the gradient axis carries a non-finite coordinate"));
+    return Err(DesignErr.BadArgs("the gradient axis carries a non-finite coordinate"));
   }
   let dx = p1x - p0x;
   let dy = p1y - p0y;
   let len2 = dx * dx + dy * dy;
   if len2 <= 0.0 {
-    return Result.Err(DesignErr.BadArgs("the gradient axis is degenerate (p0 == p1)"));
+    return Err(DesignErr.BadArgs("the gradient axis is degenerate (p0 == p1)"));
   }
-  Result.Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
+  Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
     let t = ((px - p0x) * dx + (py - p0y) * dy) / len2;
     rampAt(t, stops)
   } })
@@ -769,18 +769,18 @@ pub fn gradLinear(
 /// ascending list — every refusal a positioned BadArgs.
 pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Shader, DesignErr] {
   match checkStops(stops) {
-    Result.Err(e) => {
-      return Result.Err(e);
+    Err(e) => {
+      return Err(e);
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   if !math.isFin(cx) || !math.isFin(cy) || !math.isFin(r) {
-    return Result.Err(DesignErr.BadArgs("the gradient carries a non-finite coordinate"));
+    return Err(DesignErr.BadArgs("the gradient carries a non-finite coordinate"));
   }
   if r <= 0.0 {
-    return Result.Err(DesignErr.BadArgs("the gradient radius must be positive"));
+    return Err(DesignErr.BadArgs("the gradient radius must be positive"));
   }
-  Result.Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
+  Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
     let ddx = px - cx;
     let ddy = py - cy;
     let t = (ddx * ddx + ddy * ddy).sqrt() / r;
@@ -857,22 +857,22 @@ fn paintPoly(
   paint: (image.Mask, i32, i32) -> i32,
 ) -> Result[i32, DesignErr] {
   if dst.w < 1 || dst.h < 1 {
-    return Result.Err(DesignErr.BadArgs("the paint needs a non-empty surface"));
+    return Err(DesignErr.BadArgs("the paint needs a non-empty surface"));
   }
   if poly.xy.len() % 2 != 0 {
-    return Result.Err(DesignErr.GeomErr("odd-length point run"));
+    return Err(DesignErr.GeomErr("odd-length point run"));
   }
   let mut i = 0;
   let n = poly.xy.len();
   while i < n {
     if !math.isFin(poly.xy[i]) {
-      return Result.Err(DesignErr.GeomErr("non-finite coordinate"));
+      return Err(DesignErr.GeomErr("non-finite coordinate"));
     }
     i += 1;
   }
   let bb = geom.polyBbox(poly.xy);
   if geom.bboxIsEmpty(bb) {
-    return Result.Ok(0);
+    return Ok(0);
   }
   let mut bx0 = bb.minX.floor() as i32;
   let mut by0 = bb.minY.floor() as i32;
@@ -891,7 +891,7 @@ fn paintPoly(
     by1 = dst.h;
   }
   if bx1 <= bx0 || by1 <= by0 {
-    return Result.Ok(0);
+    return Ok(0);
   }
   let bw = bx1 - bx0;
   let bh = by1 - by0;
@@ -909,7 +909,7 @@ fn paintPoly(
     k += 1;
   }
   geom.fillRingsCov(mask, geom.Poly { xy: moved, ringEnds: poly.ringEnds }, rule)?;
-  Result.Ok(paint(mask, bx0, by0))
+  Ok(paint(mask, bx0, by0))
 }
 
 /// Paint a `geom.Poly`'s exact ANTI-ALIASED coverage with a shader's
@@ -978,14 +978,14 @@ pub fn maskOntoShader(dst: image.Rgba, mask: image.Mask, x0: i32, y0: i32, sh: S
 /// non-finite side or a non-finite corner.
 pub fn rectPoly(x: f64, y: f64, w: f64, h: f64) -> Result[geom.Poly, DesignErr] {
   if !math.isFin(x) || !math.isFin(y) || !math.isFin(w) || !math.isFin(h) {
-    return Result.Err(DesignErr.BadArgs("the rectangle carries a non-finite coordinate"));
+    return Err(DesignErr.BadArgs("the rectangle carries a non-finite coordinate"));
   }
   if w <= 0.0 || h <= 0.0 {
-    return Result.Err(DesignErr.BadArgs("the rectangle's sides must be positive"));
+    return Err(DesignErr.BadArgs("the rectangle's sides must be positive"));
   }
   let xy: Array[f64] = [x, y, x + w, y, x + w, y + h, x, y + h];
   let ends: Array[i32] = [4];
-  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
+  Ok(geom.Poly { xy: xy, ringEnds: ends })
 }
 
 // The kappa of the standard four-cubic circle approximation: 4/3 (2^1/2
@@ -1002,13 +1002,13 @@ fn kappa() -> f64 {
 /// non-finite radius or a non-positive or non-finite tolerance.
 pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.Poly, DesignErr] {
   if !math.isFin(cx) || !math.isFin(cy) || !math.isFin(rx) || !math.isFin(ry) {
-    return Result.Err(DesignErr.BadArgs("the ellipse carries a non-finite coordinate"));
+    return Err(DesignErr.BadArgs("the ellipse carries a non-finite coordinate"));
   }
   if rx <= 0.0 || ry <= 0.0 {
-    return Result.Err(DesignErr.BadArgs("the ellipse's radii must be positive"));
+    return Err(DesignErr.BadArgs("the ellipse's radii must be positive"));
   }
   if !(tol > 0.0) || !math.isFin(tol) {
-    return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
+    return Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   let kx = kappa() * rx;
   let ky = kappa() * ry;
@@ -1075,7 +1075,7 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.
     q += 1;
   }
   ends.push(count / 2);
-  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
+  Ok(geom.Poly { xy: xy, ringEnds: ends })
 }
 
 /// Paint a `geom.Poly`'s exact ANTI-ALIASED coverage with the solid
@@ -1186,13 +1186,13 @@ pub fn textOnto(
   c: color.Rgba,
 ) -> Result[i32, DesignErr] {
   if !(lay.size > 0.0) || !math.isFin(lay.size) {
-    return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
+    return Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   if !(lay.tol > 0.0) || !math.isFin(lay.tol) {
-    return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
+    return Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   if dst.w < 1 || dst.h < 1 {
-    return Result.Err(DesignErr.BadArgs("the text needs a non-empty surface"));
+    return Err(DesignErr.BadArgs("the text needs a non-empty surface"));
   }
   let scale = lay.size / face.unitsPerEm as f64;
   let cs = text.chars();
@@ -1207,10 +1207,10 @@ pub fn textOnto(
       penX += font.kern(face, prev, cp) * scale;
     }
     match glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c) {
-      Result.Err(e) => {
-        return Result.Err(e);
+      Err(e) => {
+        return Err(e);
       },
-      Result.Ok(p) => {
+      Ok(p) => {
         painted += p;
       },
     }
@@ -1218,7 +1218,7 @@ pub fn textOnto(
     prev = cp;
     i += 1;
   }
-  Result.Ok(painted)
+  Ok(painted)
 }
 
 // One codepoint's outline painted (textOnto's loop body): the glyph
@@ -1237,10 +1237,10 @@ fn glyphPaint(
   c: color.Rgba,
 ) -> Result[i32, DesignErr] {
   let path = match font.glyphPath(face, cp) {
-    Result.Err(_) => {
-      return Result.Ok(0);
+    Err(_) => {
+      return Ok(0);
     },
-    Result.Ok(v) => v,
+    Ok(v) => v,
   };
   let m = geom.matCompose(geom.matTranslate(penX, y), geom.matScale(scale, -scale));
   let poly = font.pathPolyT(path, m, tol)?;
@@ -1255,7 +1255,7 @@ fn glyphPaint(
 /// non-positive or non-finite size.
 pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, DesignErr] {
   if !(size > 0.0) || !math.isFin(size) {
-    return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
+    return Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   let scale = size / face.unitsPerEm as f64;
   let cs = text.chars();
@@ -1272,5 +1272,5 @@ pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, Design
     prev = cp;
     i += 1;
   }
-  Result.Ok(w)
+  Ok(w)
 }

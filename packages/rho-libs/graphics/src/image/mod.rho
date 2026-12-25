@@ -371,8 +371,8 @@ import "binary/inflate";
 ///   img.pixels[2] = 50;
 ///   let png = image.encodePng(img);
 ///   match image.rgbaForCanvas(png) {
-///     Result.Ok(px) => println("${px.pixels[0]} ${px.pixels[3]}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(px) => println("${px.pixels[0]} ${px.pixels[3]}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -386,11 +386,11 @@ pub fn rgbaForCanvas(data: Bytes) -> Result[Rgba, ImageErr] {
   }
   if data.len() >= 2 && data[0] == 80 && data[1] == 54 {
     match readPpm(data) {
-      Result.Ok(img) => return Result.Ok(rgbaFromImage(img)),
-      Result.Err(e) => return Result.Err(e),
+      Ok(img) => return Ok(rgbaFromImage(img)),
+      Err(e) => return Err(e),
     }
   }
-  Result.Err(ImageErr.Unsupported("rgbaForCanvas speaks PNG and PPM; other formats ride the host's createImageBitmap into putPixels", 0))
+  Err(ImageErr.Unsupported("rgbaForCanvas speaks PNG and PPM; other formats ride the host's createImageBitmap into putPixels", 0))
 }
 
 /// THE ENCODE SEAM of the host decode/encode bridge: the RGBA pixel
@@ -413,15 +413,15 @@ pub fn rgbaForCanvas(data: Bytes) -> Result[Rgba, ImageErr] {
 ///   px.pixels[0] = 255;
 ///   px.pixels[3] = 255;
 ///   let png = match image.pngFromCanvasView(px.pixels, 1, 1) {
-///     Result.Ok(bytes) => bytes,
-///     Result.Err(e) => {
+///     Ok(bytes) => bytes,
+///     Err(e) => {
 ///       println(image.errMsg(e));
 ///       return 1;
 ///     },
 ///   };
 ///   match image.decodeRgba(png) {
-///     Result.Ok(back) => println("${back.pixels[0]} ${back.pixels[3]} ${png.len() > 8}"),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(back) => println("${back.pixels[0]} ${back.pixels[3]} ${png.len() > 8}"),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -431,10 +431,10 @@ pub fn rgbaForCanvas(data: Bytes) -> Result[Rgba, ImageErr] {
 /// round trip, the output a real PNG past its signature.
 pub fn pngFromCanvasView(pixels: Bytes, w: i32, h: i32) -> Result[Bytes, ImageErr] {
   if w < 1 || h < 1 {
-    return Result.Err(ImageErr.BadArgs("pngFromCanvasView needs a positive size", 0));
+    return Err(ImageErr.BadArgs("pngFromCanvasView needs a positive size", 0));
   }
   if pixels.len() < w * h * 4 {
-    return Result.Err(ImageErr.BadArgs("the pixel window must carry w*h*4 bytes", 0));
+    return Err(ImageErr.BadArgs("the pixel window must carry w*h*4 bytes", 0));
   }
   let n = w * h * 4;
   let mut px = Bytes.new(n, 0);
@@ -443,5 +443,5 @@ pub fn pngFromCanvasView(pixels: Bytes, w: i32, h: i32) -> Result[Bytes, ImageEr
     px[i] = pixels[i];
     i += 1;
   }
-  Result.Ok(encodePngRgba(Rgba { w: w, h: h, pixels: px }))
+  Ok(encodePngRgba(Rgba { w: w, h: h, pixels: px }))
 }

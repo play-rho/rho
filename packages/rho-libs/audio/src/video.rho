@@ -95,11 +95,11 @@
 ///   let v = video.read(data).mapErr(fn(e) => e.msg)?;
 ///   println(video.frameCount(v));
 ///   match video.yPlane(v, 1) {
-///     Result.Ok(p) => println(video.meanLuma(p)),
-///     Result.Err(e) => println(e.msg),
+///     Ok(p) => println(video.meanLuma(p)),
+///     Err(e) => println(e.msg),
 ///   }
 ///   println(video.motionScore(v));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -157,11 +157,11 @@ pub struct Y4mFrame {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
-  Result.Err(Y4mErr { msg, pos })
+  Err(Y4mErr { msg, pos })
 }
 
 fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
-  Result.Err(Y4mErr { msg, pos: 0 })
+  Err(Y4mErr { msg, pos: 0 })
 }
 
 // The ASCII byte value at i, or -1 past the end.
@@ -382,7 +382,7 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
     pos += step;
     count += 1;
   }
-  Result.Ok(
+  Ok(
     Y4m {
       width: w,
       height: h,
@@ -431,7 +431,7 @@ pub fn yPlane(v: Y4m, frame: i32) -> Result[Array[byte], Y4mErr] {
   }
   let px = v.width * v.height;
   match planeOf(v, frame, 0, px) {
-    Some(p) => Result.Ok(p),
+    Some(p) => Ok(p),
     None => failIdx("frame out of range"),
   }
 }
@@ -509,7 +509,7 @@ pub fn motionScore(v: Y4m) -> f64 {
 // ------------------------------------------------------------- writer --
 
 fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
-  Result.Err(Y4mErr { msg, pos: 0 })
+  Err(Y4mErr { msg, pos: 0 })
 }
 
 // The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m
@@ -597,5 +597,5 @@ pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
       bytesio.extendFrom(out, f.v);
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }

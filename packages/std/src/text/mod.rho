@@ -88,7 +88,7 @@
 /// returns the advanced feed alongside its result. The push law: bytes are
 /// consumed in order; every COMPLETE code point is appended to the push's
 /// `cps` output; the first byte sequence that violates RFC 3629 stops the
-/// push with `err = Option.Some(...)` (mirroring `Result.Err`, an errored
+/// push with `err = Some(...)` (mirroring `Err`, an errored
 /// push carries NO code points — the error is the whole story), positioned at the
 /// FIRST byte of the offending sequence. The offending byte itself counts as
 /// consumed (the feed's offset moves past it and the interrupted sequence is
@@ -539,13 +539,13 @@ pub fn splitN(s: string, sep: string, n: i32) -> Array[string] {
 /// fn main() -> i32 {
 ///   // The first cut answers the pair; the second '=' stays in the
 ///   // after half.
-///   if let Option.Some((key, value)) = text.splitOnce("k=v=w", "=") {
+///   if let Some((key, value)) = text.splitOnce("k=v=w", "=") {
 ///     println("${key}|${value}");
 ///   }
 ///   println(text.splitOnce("no-sep", "=").isNone());
 ///   // An empty separator occurs at position 0 (indexOf's law): the
 ///   // before half is empty, the after half is s whole.
-///   if let Option.Some((before, after)) = text.splitOnce("plain", "") {
+///   if let Some((before, after)) = text.splitOnce("plain", "") {
 ///     println("[${before}][${after}]");
 ///   }
 ///   0
@@ -558,7 +558,7 @@ pub fn splitOnce(s: string, sep: string) -> Option[(string, string)] {
   let pn = sep.charsCount();
   if pn == 0 {
     // The search family's law: an empty needle occurs at position 0.
-    return Option.Some(("", s));
+    return Some(("", s));
   }
   // One snapshot for the whole answer: the scan is indexOf's walk over the
   // held array (matchesAt, no per-position re-decode), and both halves cut
@@ -572,11 +572,11 @@ pub fn splitOnce(s: string, sep: string) -> Option[(string, string)] {
   let mut start = 0;
   while start + pn <= n {
     if matchesAt(cs, start, cp, pn) {
-      return Option.Some((charsSlice(cs, 0, start), charsSlice(cs, start + pn, n)));
+      return Some((charsSlice(cs, 0, start), charsSlice(cs, start + pn, n)));
     }
     start += 1;
   }
-  Option.None
+  None
 }
 
 /// The whitespace-separated tokens of `s`, empty pieces dropped: runs of

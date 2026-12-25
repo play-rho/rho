@@ -67,12 +67,12 @@ fn main() -> i32 {
   // rounding of the f64 blend at its exact position.
   let rs = audio.resample(c, 44100);
   match rs {
-    Result.Ok(v) => {
+    Ok(v) => {
       println(
         "rs rate=${v.rate} n=${v.samples.len()} sum=${sumF(v.samples)} head=${headOf(v.samples, 8)}",
       );
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("rs err");
     },
   }
@@ -90,11 +90,11 @@ fn main() -> i32 {
   let big = clipOf(imp, 1048576);
   let e = audio.echo(big, 0.25, 0.5);
   match e {
-    Result.Ok(v) => {
+    Ok(v) => {
       let taps = "${v.samples[0]} ${v.samples[262144]} ${v.samples[524288]} ${v.samples[786432]} ${v.samples[1048576]}";
       println("echo n=${v.samples.len()} taps=${taps} last=${v.samples[2097151]} silent=${v.samples[1] == 0.0 && v.samples[1048575] == 0.0 && v.samples[1048577] == 0.0}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("echo err");
     },
   }
@@ -110,11 +110,11 @@ fn main() -> i32 {
   }
   let shaped = audio.applyAdsr(clipOf(tone, 100000), 0.1, 0.1, 0.25, 0.2);
   match shaped {
-    Result.Ok(v) => {
+    Ok(v) => {
       let pins = "${v.samples[0]} ${v.samples[1]} ${v.samples[9999]} ${v.samples[10000]} ${v.samples[19999]} ${v.samples[50000]} ${v.samples[80000]} ${v.samples[99999]}";
       println("adsr n=${v.samples.len()} pins=${pins}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("adsr err");
     },
   }
@@ -125,10 +125,10 @@ fn main() -> i32 {
   // transform.
   let toneClip = audio.sine(1024.0, 1.0, 65536);
   match toneClip {
-    Result.Ok(t) => {
+    Ok(t) => {
       let spec = audio.spectrum(t);
       match spec {
-        Result.Ok(m) => {
+        Ok(m) => {
           let mut best = 0;
           let mut bestV = 0.0;
           for k2 in 0..m.len() {
@@ -140,12 +140,12 @@ fn main() -> i32 {
           let mirror = m.len() - best;
           println("spec bins=${m.len()} peak=${best} mirror=${mirror} mag=${bestV}");
         },
-        Result.Err(_) => {
+        Err(_) => {
           println("spec err");
         },
       }
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("sine err");
     },
   }

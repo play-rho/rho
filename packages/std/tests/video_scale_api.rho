@@ -79,11 +79,11 @@ fn planeBar(w: i32, h: i32, base: i32, bright: i32, barCol: i32) -> Array[byte] 
 
 fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video.frameCount(v)}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -92,11 +92,11 @@ fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
 
 fn showY(v: video.Y4m, k: i32) -> string {
   match video.yPlane(v, k) {
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = "y${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "y${k} err ${e.msg}";
       out
     },
@@ -128,14 +128,14 @@ fn main() -> i32 {
   }
   let d = video.read(s);
   match d {
-    Result.Ok(v) => {
-      println(showErr(Result.Ok(v)));
+    Ok(v) => {
+      println(showErr(Ok(v)));
       println(showY(v, 0));
       println(showY(v, 59));
       println(showU(v, 30));
       println("score=${video.motionScore(v)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }

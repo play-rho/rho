@@ -67,24 +67,24 @@
 ///   let mut r = bits.readerMSB(out);
 ///   let mut line = "";
 ///   match r.read(3) {
-///     Result.Ok(a) => {
+///     Ok(a) => {
 ///       match r.read(5) {
-///         Result.Ok(b) => {
+///         Ok(b) => {
 ///           match r.read(8) {
-///             Result.Ok(c) => {
+///             Ok(c) => {
 ///               line = "${a} ${b} ${c} at ${r.tell()}";
 ///             },
-///             Result.Err(e) => {
+///             Err(e) => {
 ///               line = e.msg;
 ///             },
 ///           }
 ///         },
-///         Result.Err(e) => {
+///         Err(e) => {
 ///           line = e.msg;
 ///         },
 ///       }
 ///     },
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       line = e.msg;
 ///     },
 ///   }
@@ -447,28 +447,28 @@ impl BitR {
   ///   let mut r = bits.readerMSB(b);
   ///   let mut line = "";
   ///   match r.read(3) {
-  ///     Result.Ok(v) => {
+  ///     Ok(v) => {
   ///       line = "${v} at ${r.tell()}";
   ///     },
-  ///     Result.Err(e) => {
+  ///     Err(e) => {
   ///       line = "${e.msg} at ${e.pos}";
   ///     },
   ///   }
   ///   println(line);
   ///   match r.read(5) {
-  ///     Result.Ok(v) => {
+  ///     Ok(v) => {
   ///       line = "${v} at ${r.tell()}";
   ///     },
-  ///     Result.Err(e) => {
+  ///     Err(e) => {
   ///       line = "${e.msg} at ${e.pos}";
   ///     },
   ///   }
   ///   println(line);
   ///   match r.read(4) {
-  ///     Result.Ok(v) => {
+  ///     Ok(v) => {
   ///       line = "ok ${v} at ${r.tell()}";
   ///     },
-  ///     Result.Err(e) => {
+  ///     Err(e) => {
   ///       line = "${e.msg} at ${e.pos} after ${r.tell()}";
   ///     },
   ///   }
@@ -480,8 +480,8 @@ impl BitR {
   /// Prints `5 at 3`, `20 at 8`, then `exhausted at 8 after 8` — the failed read names its cursor and leaves it.
   pub fn read(mut self, n: i32) -> Result[i32, bytesio.BioErr] {
     match self.readBits(n, 32) {
-      Result.Ok(v) => Result.Ok(v as i32),
-      Result.Err(e) => Result.Err(e),
+      Ok(v) => Ok(v as i32),
+      Err(e) => Err(e),
     }
   }
 
@@ -506,14 +506,14 @@ impl BitR {
   // read that cannot complete consumes nothing at all.
   fn readBits(mut self, n: i32, max: i32) -> Result[i64, bytesio.BioErr] {
     if n < 0 || n > max {
-      return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: self.tell() });
+      return Err(bytesio.BioErr { msg: "bit width out of range", pos: self.tell() });
     }
     if n == 0 {
-      return Result.Ok(0);
+      return Ok(0);
     }
     let have = (self.b.len() - self.pos) * 8 + self.cnt;
     if n > have {
-      return Result.Err(bytesio.BioErr { msg: "exhausted", pos: self.tell() });
+      return Err(bytesio.BioErr { msg: "exhausted", pos: self.tell() });
     }
     let mut v: i64 = 0;
     let mut left = n;
@@ -537,7 +537,7 @@ impl BitR {
       }
       left -= takeNow;
     }
-    Result.Ok(v)
+    Ok(v)
   }
 
   // Load whole bytes while fewer than `target` bits are pending. MSB-first

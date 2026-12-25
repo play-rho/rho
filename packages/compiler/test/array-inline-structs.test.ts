@@ -454,15 +454,15 @@ describe("inline enum element arrays: the element-law acceptance pins", () => {
         let mut xs: Array[Option[i32]] = Array.new(100000);
         let mut filled = 0;
         for k in 0..100000 {
-          xs.push(if k % 3 == 0 { Option.Some(k) } else { Option.None });
-          if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Option.Some(k) } else { Option.None }); filled += 1; }
+          xs.push(if k % 3 == 0 { Some(k) } else { None });
+          if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Some(k) } else { None }); filled += 1; }
         }
         let mut sum = 0;
         let mut nones = 0;
         for v in xs {
           match v {
-            Option.Some(n) => { sum += n; }
-            Option.None => { nones += 1; }
+            Some(n) => { sum += n; }
+            None => { nones += 1; }
           }
         }
         print(filled);

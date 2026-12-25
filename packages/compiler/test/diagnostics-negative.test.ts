@@ -924,49 +924,49 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
 
   // The Option/Result method vocabulary's arity and shape arms.
   it("E0206: Option.map arity — zero arguments", () => {
-    expectDiag("fn main() -> i32 { let o = Option.Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
+    expectDiag("fn main() -> i32 { let o = Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
       message: "method 'map' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 51,
-      end: 58,
+      start: 44,
+      end: 51,
     });
   });
 
   it("E0206: Option.map arity — Result.mapErr with zero arguments", () => {
-    expectDiag("fn main() -> i32 { let r = Result.Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
+    expectDiag("fn main() -> i32 { let r = Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'mapErr' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 49,
-      end: 59,
+      start: 42,
+      end: 52,
     });
   });
 
   it("E0206: Option.map refuses a non-function argument", () => {
-    expectDiag("fn main() -> i32 { let o = Option.Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
+    expectDiag("fn main() -> i32 { let o = Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
       message: "method 'map' takes a function 'i32 -> R' (a closure or a first-class fn), found 'i32'",
       code: "E0206",
-      start: 57,
-      end: 58,
+      start: 50,
+      end: 51,
     });
   });
 
   it("E0206: Result.andThen arity — zero arguments", () => {
-    expectDiag("fn main() -> i32 { let r = Result.Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
+    expectDiag("fn main() -> i32 { let r = Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'andThen' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 49,
-      end: 60,
+      start: 42,
+      end: 53,
     });
   });
 
   it("E0206: Result.andThen refuses a function whose return is not the same enum", () => {
     expectDiag(
-      "fn main() -> i32 { let r = Result.Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
+      "fn main() -> i32 { let r = Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
       {
         message: "method 'andThen' takes a function returning Result[U, E], found a function returning 'i32'",
         code: "E0206",
-        start: 59,
-        end: 94,
+        start: 52,
+        end: 87,
       },
     );
   });

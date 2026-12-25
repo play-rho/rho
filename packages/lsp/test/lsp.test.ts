@@ -4561,14 +4561,14 @@ describe("LSP completion by position", () => {
     typePosition(labelsAt("fn main() -> i32 {\n  let order: | = Order { id: 1 };\n  0\n}"));
     typePosition(labelsAt("fn test() -> | {\n  0\n}"));
     typePosition(labelsAt("fn main() {\n  let p: Pair[i32, |] = Pair { first: 1 };\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let o: Option[|] = Option.None;\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let o: Option[|] = None;\n  0\n}"));
     // Inside type arguments `dyn` is still followed by a trait's bare name.
-    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn |] = Option.None;\n  0\n}"), [
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn |] = None;\n  0\n}"), [
       "Payable",
       "Draw",
     ]);
     // And a prefix typed there filters the traits like everywhere else.
-    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option.None;\n  0\n}"), [
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = None;\n  0\n}"), [
       "Payable",
     ]);
     typePosition(labelsAt("struct Box {\n  inner: |,\n}\n"));

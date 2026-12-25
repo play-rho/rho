@@ -29,10 +29,10 @@ fn main() -> i32 {
   // --- the byte round trip: every sampled color answers itself ---
   let mut c = color.rgb(1, 2, 3);
   match c {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("rgb refused", false);
     },
-    Result.Ok(col) => {
+    Ok(col) => {
       let back = color.fromLinearSrgb(color.toLinearSrgb(col));
       s.eqI32("round trip keeps red", 1, back.r);
       s.eqI32("round trip keeps green", 2, back.g);
@@ -45,10 +45,10 @@ fn main() -> i32 {
         while j < corners.len() {
           for k in 0..corners.len() {
             match color.rgb(corners[i], corners[j], corners[k]) {
-              Result.Err(_) => {
+              Err(_) => {
                 all = false;
               },
-              Result.Ok(cc) => {
+              Ok(cc) => {
                 let b2 = color.fromLinearSrgb(color.toLinearSrgb(cc));
                 if b2.r != corners[i] || b2.g != corners[j] || b2.b != corners[k] {
                   all = false;
@@ -87,10 +87,10 @@ fn main() -> i32 {
   s.approx("lab round trip black", 0.0, back.r, 64, 1e-06);
   // A mid color round trip within the same bound.
   match color.rgb(200, 30, 90) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("rgb mid refused", false);
     },
-    Result.Ok(col) => {
+    Ok(col) => {
       let lin2 = color.toLinearSrgb(col);
       let back2 = color.fromOkLab(color.toOkLab(lin2));
       s.approx("lab round trip r", lin2.r, back2.r, 64, 1e-06);

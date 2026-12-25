@@ -824,11 +824,11 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
       i += 1;
     }
     match fed.err {
-      Option.Some(e) => {
+      Some(e) => {
         err = "E \${e.msg}@\${e.pos}";
         c = chunks.len();
       },
-      Option.None => {},
+      None => {},
     }
     c += 1;
   }
@@ -837,11 +837,11 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   }
   let done = text.utf8FeedFinish(f);
   match done.err {
-    Option.Some(e) => {
+    Some(e) => {
       let o = "E \${e.msg}@\${e.pos}";
       o
     },
-    Option.None => {
+    None => {
       let mut out = "O ";
       let mut j = 0;
       while j < acc.len() {

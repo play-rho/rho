@@ -39,7 +39,7 @@ const KEYWORD_TOKEN_INDEX = SEMANTIC_TOKEN_TYPES.indexOf("keyword");
  *   impl method callable (`pub` on methods is inert notation, there is no
  *   private set), so the list filters nothing.
  * - Hover for enum constructors and methods: bare and qualified builtin
- *   ctors (`Some(7)`, `Option.Some`, `Option.None`, `Result.Err` —
+ *   ctors (`Some(7)`, `Option.Some`, `None`, `Result.Err` —
  *   examples/03 and 45), bare and qualified user variants, the checker's
  *   own shadow gate (a user `Some` hovers the user variant while
  *   `Option.Some` stays builtin), a builtin variant pattern's name, and a
@@ -507,7 +507,7 @@ const VARIANTS_SOURCE = [
   "  let a = Option.Some(5);",
   "  let b = Option.None;",
   "  let c = Some(true);",
-  "  let d = Result.Err(\"x\");",
+  "  let d = Err(\"x\");",
   "  let e = Color.Rgb(1, 2, 3);",
   "  let g = Named(\"y\");",
   "  let v = match a {",
@@ -542,22 +542,26 @@ describe("hover for enum constructors and variants", () => {
     inner.open(uri, source);
     // ON `Some` in `let a = Some(7);`.
     const some = hoverAt(inner, uri, source, "= Some(", 2);
-    assert.match(some.contents.value, /Option.Some\(i32\)/);
+    assert.match(some.contents.value, /Some\(i32\)/);
+    assert.doesNotMatch(some.contents.value, /Option\.Some/);
     // ON `Ok` in `let b = Ok(2);`.
     const ok = hoverAt(inner, uri, source, "= Ok(", 2);
-    assert.match(ok.contents.value, /Result.Ok\(i32\)/);
+    assert.match(ok.contents.value, /Ok\(i32\)/);
+    assert.doesNotMatch(ok.contents.value, /Result\.Ok/);
   });
 
   it("a qualified builtin constructor hovers, nullary and payload-bearing alike", () => {
-    // ON `Some` in `Option.Some(5);`.
+    // ON `Some` in `Option.Some(5);` — the fallback spelling hovers the
+    // same bare signature the canonical form shows.
     const some = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.Some(", 2);
-    assert.match(some.contents.value, /Option.Some\(i32\)/);
+    assert.match(some.contents.value, /Some\(i32\)/);
     // ON `None` in `Option.None;`.
     const none = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.None", 1);
-    assert.match(none.contents.value, /Option.None/);
-    // ON `Err` in `Result.Err("x");`.
-    const err = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, 'Result.Err(', 2);
-    assert.match(err.contents.value, /Result.Err\(string\)/);
+    assert.match(none.contents.value, /None/);
+    // ON `Err` in `Err("x");`.
+    const err = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, 'Err(', 2);
+    assert.match(err.contents.value, /Err\(string\)/);
+    assert.doesNotMatch(err.contents.value, /Result\.Err/);
   });
 
   it("a bare user variant names its payloads and its enum", () => {
@@ -591,13 +595,17 @@ describe("hover for enum constructors and variants", () => {
     const bare = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "= Some(", 2);
     assert.match(bare.contents.value, /Maybe.Some\(bool\)/);
     const qualified = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.Some(", 2);
-    assert.match(qualified.contents.value, /Option.Some\(i32\)/);
+    // The builtin's hover presents the bare canonical signature; the user
+    // enum's label is what tells the two hovers apart.
+    assert.match(qualified.contents.value, /Some\(i32\)/);
+    assert.doesNotMatch(qualified.contents.value, /Maybe\.Some/);
   });
 
   it("a builtin variant pattern's name hovers with its payload", () => {
     // ON `Some` in the match arm's pattern.
     const some = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "    Some(", 2);
-    assert.match(some.contents.value, /Option.Some\(i32\)/);
+    assert.match(some.contents.value, /Some\(i32\)/);
+    assert.doesNotMatch(some.contents.value, /Maybe\.Some/);
   });
 });
 
@@ -641,7 +649,7 @@ describe("hover for a method call's name", () => {
   it("a builtin method's name hovers with its signature and documentation", () => {
     const source = [
       "fn main() -> i32 {",
-      "  let m: Option[i32] = Option.Some(5);",
+      "  let m: Option[i32] = Some(5);",
       "  let v = m.unwrapOr(0);",
       "  v",
       "}",

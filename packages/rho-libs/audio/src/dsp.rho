@@ -67,7 +67,7 @@
 ///   println(mag[2]);
 ///   dsp.ifft(re, im).mapErr(fn(e) => e.msg)?;
 ///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -89,19 +89,19 @@ pub struct DspErr {
 }
 
 fn fail(msg: string) -> Result[unit, DspErr] {
-  Result.Err(DspErr { msg })
+  Err(DspErr { msg })
 }
 
 fn failF(msg: string) -> Result[Array[f64], DspErr] {
-  Result.Err(DspErr { msg })
+  Err(DspErr { msg })
 }
 
 fn failQ(msg: string) -> Result[Biquad, DspErr] {
-  Result.Err(DspErr { msg })
+  Err(DspErr { msg })
 }
 
 fn failS(msg: string) -> Result[Stft, DspErr] {
-  Result.Err(DspErr { msg })
+  Err(DspErr { msg })
 }
 
 // True when n carries exactly one set bit (n >= 1 counts: 2^0).
@@ -182,7 +182,7 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   if !isPow2(n) {
     return fail("length must be a power of two");
   }
-  Result.Ok(())
+  Ok(())
 }
 
 /// The forward DFT, in place: bin k of the spectrum lands in re[k]/im[k].
@@ -195,7 +195,7 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, 1);
-  Result.Ok(())
+  Ok(())
 }
 
 /// The inverse DFT, in place: the same kernel over conjugated twiddles
@@ -211,7 +211,7 @@ pub fn ifft(mut re: Array[f64], mut im: Array[f64]) -> Result[unit, DspErr] {
     im.set(i, im[i] / n);
     i += 1;
   }
-  Result.Ok(())
+  Ok(())
 }
 
 /// The symmetric Hann window, w[k] = 0.5 * (1 - cos(2*pi*k / (n - 1))):
@@ -246,7 +246,7 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
   for i in 0..re.len() {
     out.push(math.sqrt(re[i] * re[i] + im[i] * im[i]));
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The direct real convolution — the FIR: out[n] = sum_k a[k] * b[n - k],
@@ -426,7 +426,7 @@ fn biquadCoeffs(sampleRate: f64, cutoffHz: f64, q: f64, high: bool) -> Result[Bi
   } else {
     1.0 - cw
   };
-  Result.Ok(
+  Ok(
     Biquad { b0: bb0 / a0, b1: bb1 / a0, b2: bb0 / a0, a1: -2.0 * cw / a0, a2: (1.0 - alpha) / a0 },
   )
 }
@@ -489,7 +489,7 @@ fn rbjArgs(sampleRate: f64, f0: f64, q: f64) -> Result[unit, DspErr] {
   if q <= 0.0 {
     return fail("q must be positive");
   }
-  Result.Ok(())
+  Ok(())
 }
 
 // w0 and alpha at validated arguments: the cookbook's shared pair.
@@ -505,7 +505,7 @@ pub fn bandPass(sampleRate: f64, f0: f64, q: f64) -> Result[Biquad, DspErr] {
   rbjArgs(sampleRate, f0, q)?;
   let (w0, alpha) = rbjW0(sampleRate, f0, q);
   let cw = math.cos(w0);
-  Result.Ok(biquadRaw(alpha, 0.0, 0.0 - alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
+  Ok(biquadRaw(alpha, 0.0, 0.0 - alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
 }
 
 /// The RBJ cookbook band-pass, CONSTANT SKIRT gain (the peak sits at `q`,
@@ -515,7 +515,7 @@ pub fn bandPassSkirt(sampleRate: f64, f0: f64, q: f64) -> Result[Biquad, DspErr]
   rbjArgs(sampleRate, f0, q)?;
   let (w0, alpha) = rbjW0(sampleRate, f0, q);
   let cw = math.cos(w0);
-  Result.Ok(biquadRaw(q * alpha, 0.0, 0.0 - q * alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
+  Ok(biquadRaw(q * alpha, 0.0, 0.0 - q * alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
 }
 
 /// The RBJ cookbook notch (band-reject): the band cut out, unity outside
@@ -524,7 +524,7 @@ pub fn notch(sampleRate: f64, f0: f64, q: f64) -> Result[Biquad, DspErr] {
   rbjArgs(sampleRate, f0, q)?;
   let (w0, alpha) = rbjW0(sampleRate, f0, q);
   let cw = math.cos(w0);
-  Result.Ok(biquadRaw(1.0, 0.0 - 2.0 * cw, 1.0, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
+  Ok(biquadRaw(1.0, 0.0 - 2.0 * cw, 1.0, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
 }
 
 /// The RBJ cookbook all-pass: every frequency through with its magnitude
@@ -534,9 +534,7 @@ pub fn allPass(sampleRate: f64, f0: f64, q: f64) -> Result[Biquad, DspErr] {
   rbjArgs(sampleRate, f0, q)?;
   let (w0, alpha) = rbjW0(sampleRate, f0, q);
   let cw = math.cos(w0);
-  Result.Ok(
-    biquadRaw(1.0 - alpha, 0.0 - 2.0 * cw, 1.0 + alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha),
-  )
+  Ok(biquadRaw(1.0 - alpha, 0.0 - 2.0 * cw, 1.0 + alpha, 1.0 + alpha, 0.0 - 2.0 * cw, 1.0 - alpha))
 }
 
 // The shelf-and-peak shared law: the q law rbjArgs states plus a finite,
@@ -547,7 +545,7 @@ fn shelfArgs(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[unit, DspE
   if !math.isFin(dbGain) || dbGain < 0.0 - 60.0 || dbGain > 60.0 {
     return fail("dbGain must sit in [-60, 60]");
   }
-  Result.Ok(())
+  Ok(())
 }
 
 /// The RBJ cookbook peaking EQ: the band around `f0` lifted or cut by
@@ -561,7 +559,7 @@ pub fn peaking(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad, 
   let a = math.pow(10.0, dbGain / 40.0);
   let aa = alpha * a;
   let aaInv = alpha / a;
-  Result.Ok(biquadRaw(1.0 + aa, 0.0 - 2.0 * cw, 1.0 - aa, 1.0 + aaInv, 0.0 - 2.0 * cw, 1.0 - aaInv))
+  Ok(biquadRaw(1.0 + aa, 0.0 - 2.0 * cw, 1.0 - aa, 1.0 + aaInv, 0.0 - 2.0 * cw, 1.0 - aaInv))
 }
 
 /// The RBJ cookbook low shelf: everything below `f0` lifted or cut by
@@ -577,7 +575,7 @@ pub fn lowShelf(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad,
   let twoSqA = 2.0 * sq * alpha;
   let apc = a + 1.0 - (a - 1.0) * cw;
   let amc = a + 1.0 + (a - 1.0) * cw;
-  Result.Ok(
+  Ok(
     biquadRaw(
       a * (apc + twoSqA),
       2.0 * a * (a - 1.0 - (a + 1.0) * cw),
@@ -601,7 +599,7 @@ pub fn highShelf(sampleRate: f64, f0: f64, q: f64, dbGain: f64) -> Result[Biquad
   let twoSqA = 2.0 * sq * alpha;
   let apc = a + 1.0 + (a - 1.0) * cw;
   let amc = a + 1.0 - (a - 1.0) * cw;
-  Result.Ok(
+  Ok(
     biquadRaw(
       a * (apc + twoSqA),
       -2.0 * a * (a - 1.0 + (a + 1.0) * cw),
@@ -638,7 +636,7 @@ pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
   let na = a.len();
   let nb = b.len();
   if na == 0 || nb == 0 {
-    return Result.Ok(Array.new());
+    return Ok(Array.new());
   }
   let outLen = na + nb - 1;
   if outLen < 0 {
@@ -678,7 +676,7 @@ pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
     out.push(re[i]);
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // ------------------------------------------------------------- STFT --
@@ -737,7 +735,7 @@ pub fn stftForward(x: Array[f64], win: i32, hop: i32) -> Result[Stft, DspErr] {
     }
     f += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The analysis's method surface: the weighted overlap-add synthesis the
@@ -807,6 +805,6 @@ impl Stft {
       out.push(if e > 0.0 { acc[i2] / e } else { 0.0 });
       i2 += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 }

@@ -22,9 +22,9 @@ impl View[T, U] {
   fn last(self) -> Option[U] {
     let n = self.data.len();
     if n > 0 {
-      Option.Some(self.f(self.data[n - 1]))
+      Some(self.f(self.data[n - 1]))
     } else {
-      Option.None
+      None
     }
   }
 }

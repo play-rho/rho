@@ -424,7 +424,7 @@ fn main() -> i32 {
   // leaks between instantiations, and the string instantiation's None path
   // moves no payload it never had (the churn stays leak-free). Per
   // iteration i: i + 1 + 2 + (3 on even i, 2 on odd) — i + 6 or i + 5.
-  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option.Some(v) => v,\n    Option.None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option.Some(i), -1);\n    acc += pick(Option.None, 1);\n    let s: Option[string] = Option.None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option.Some("abc") } else { Option.None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
+  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Some(v) => v,\n    None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Some(i), -1);\n    acc += pick(None, 1);\n    let s: Option[string] = None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Some("abc") } else { None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
 
   // ---- type laws: there is no usize ----
   // The integer types are i32, i64 and byte only; spec/overview.md once

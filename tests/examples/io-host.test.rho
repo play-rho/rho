@@ -31,8 +31,8 @@ fn readLineLineEx18() -> string {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
@@ -50,8 +50,8 @@ fn readLineCountEx18() -> i32 {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
@@ -68,8 +68,8 @@ fn readLineCountEx18() -> i32 {
 // string before the trait seam split them.
 fn readLineNoneEx18() -> bool {
   match readLine() {
-    Option.None => true,
-    Option.Some(_) => false,
+    None => true,
+    Some(_) => false,
   }
 }
 
@@ -124,34 +124,34 @@ fn readAllInputEx50() -> Result[Bytes, string] {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
     };
     if done == false {
       match base64.decode(line) {
-        Result.Ok(chunk) => {
+        Ok(chunk) => {
           bytesio.extendFrom(out, chunk);
         },
-        Result.Err(e) => {
-          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        Err(e) => {
+          return Err("stdin is not base64 (${e.msg} at ${e.pos})");
         },
       }
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The loaders' exact printed line at end of input, and the exit both take.
 fn stdinEmptyLineEx50() -> string {
   let mut data: Bytes = Bytes.new();
   match readAllInputEx50() {
-    Result.Ok(d) => {
+    Ok(d) => {
       data = d;
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       println(msg);
       return msg;
     },
@@ -172,33 +172,33 @@ fn readAllInputEx51() -> Result[Bytes, string] {
   let mut done = false;
   while done == false {
     let line = match readLine() {
-      Option.Some(l) => l,
-      Option.None => {
+      Some(l) => l,
+      None => {
         done = true;
         ""
       },
     };
     if done == false {
       match base64.decode(line) {
-        Result.Ok(chunk) => {
+        Ok(chunk) => {
           bytesio.extendFrom(out, chunk);
         },
-        Result.Err(e) => {
-          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        Err(e) => {
+          return Err("stdin is not base64 (${e.msg} at ${e.pos})");
         },
       }
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 fn stdinEmptyLineEx51() -> string {
   let mut data: Bytes = Bytes.new();
   match readAllInputEx51() {
-    Result.Ok(d) => {
+    Ok(d) => {
       data = d;
     },
-    Result.Err(msg) => {
+    Err(msg) => {
       return msg;
     },
   }
@@ -222,16 +222,16 @@ fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
   let mut i = 0;
   while i < lines.len() {
     match base64.decode(lines[i]) {
-      Result.Ok(chunk) => {
+      Ok(chunk) => {
         bytesio.extendFrom(out, chunk);
       },
-      Result.Err(e) => {
-        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      Err(e) => {
+        return Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // What the bridge answers for the two lines a picture handoff arrives as:
@@ -239,8 +239,8 @@ fn decodeB64LinesEx50(lines: Array[string]) -> Result[Bytes, string] {
 // carries, all in one composite.
 fn bridgeProbeEx50(lines: Array[string]) -> i64 {
   match decodeB64LinesEx50(lines) {
-    Result.Ok(d) => d.len() as i64 * 10000000000 + d[0] as i64 * 1000000 + d[8] as i64 * 1000 + d[9] as i64,
-    Result.Err(_) => 0 - 1,
+    Ok(d) => d.len() as i64 * 10000000000 + d[0] as i64 * 1000000 + d[8] as i64 * 1000 + d[9] as i64,
+    Err(_) => 0 - 1,
   }
 }
 
@@ -295,8 +295,8 @@ fn timeLinesEx61() -> string {
   let stamp = time.formatRfc3339(noon, 250);
   out += "\nnoon UTC: ${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}, stamp ${stamp}";
   let parsed = match time.parseRfc3339(stamp) {
-    Result.Ok((secs, ms)) => secs == noon && ms == 250,
-    Result.Err(_) => false,
+    Ok((secs, ms)) => secs == noon && ms == 250,
+    Err(_) => false,
   };
   out += "\nparsed back: instant matches, 250 ms: ${parsed}";
   let lesson = time.ofMillis(90500);
@@ -313,8 +313,8 @@ fn timeEx61() -> i32 {
   let noon = days * 86400 + 12 * 3600;
   let stamp = time.formatRfc3339(noon, 250);
   let parsed = match time.parseRfc3339(stamp) {
-    Result.Ok((secs, ms)) => secs == noon && ms == 250,
-    Result.Err(_) => false,
+    Ok((secs, ms)) => secs == noon && ms == 250,
+    Err(_) => false,
   };
   let lesson = time.ofMillis(90500);
   let (whole, rest) = lesson.divModBy(60);
@@ -386,8 +386,8 @@ fn greetNameEx86(hasArg: bool, arg: string, envValue: Option[string]) -> (string
     (arg, false)
   } else {
     match envValue {
-      Option.Some(v) => (v, true),
-      Option.None => ("world", false),
+      Some(v) => (v, true),
+      None => ("world", false),
     }
   }
 }
@@ -410,7 +410,7 @@ struct SinkEx87 {
 impl io.Writer for SinkEx87 {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
     self.n += buf.len() as i64;
-    Result.Ok(buf.len())
+    Ok(buf.len())
   }
 }
 
@@ -419,8 +419,8 @@ impl io.Writer for SinkEx87 {
 fn catCountEx87(content: string) -> i64 {
   let sink = SinkEx87 { n: 0 };
   let n = match io.copy(sink, io.bytesReader(content.intoBytes()), -1) {
-    Result.Ok(n) => n,
-    Result.Err(_) => (0 - 1) as i64,
+    Ok(n) => n,
+    Err(_) => (0 - 1) as i64,
   };
   n
 }
@@ -445,12 +445,12 @@ fn wcLineEx88(content: string) -> string {
   let mut done = false;
   while done == false {
     let line = match io.readLine(meter) {
-      Result.Ok(Option.Some(l)) => l,
-      Result.Ok(Option.None) => {
+      Ok(Some(l)) => l,
+      Ok(None) => {
         done = true;
         ""
       },
-      Result.Err(_) => {
+      Err(_) => {
         return "read failed";
       },
     };
@@ -481,8 +481,8 @@ fn wcLineEx88(content: string) -> string {
 // example's exit law: 0 when something matched, 1 when nothing did.
 fn grepHitsEx89(content: string, needle: string) -> (string, i32) {
   let data = match io.readAll(io.bytesReader(content.intoBytes()), 1073741824) {
-    Result.Ok(d) => d,
-    Result.Err(_) => {
+    Ok(d) => d,
+    Err(_) => {
       return ("read failed", 1);
     },
   };
@@ -492,12 +492,12 @@ fn grepHitsEx89(content: string, needle: string) -> (string, i32) {
   let mut at = 0;
   while at < whole.len() {
     let end = match text.indexOfFrom(whole, "\n", at) {
-      Option.Some(p) => p,
-      Option.None => whole.len(),
+      Some(p) => p,
+      None => whole.len(),
     };
     let line = match text.stripSuffix(string.fromBytesLossy(io.slice(data, at, end - at)), "\r") {
-      Option.Some(l) => l,
-      Option.None => string.fromBytesLossy(io.slice(data, at, end - at)),
+      Some(l) => l,
+      None => string.fromBytesLossy(io.slice(data, at, end - at)),
     };
     if text.contains(line, needle) {
       hits.push("${no}: ${line}");
@@ -544,8 +544,8 @@ fn main() -> i32 {
     bridgeProbeEx50(["iVBORw0KGgo=", "UDY="]),
   );
   let bridgeErrEx50 = match decodeB64LinesEx50(["iVBORw0KGgo=", "not base64!!"]) {
-    Result.Ok(_) => "decoded",
-    Result.Err(msg) => msg,
+    Ok(_) => "decoded",
+    Err(msg) => msg,
   };
   s.eqStr(
     "50-image-from-stdin: a bad line names itself through the bridge's error",
@@ -579,19 +579,19 @@ fn main() -> i32 {
   s.eqI32("62-extern-clock: all four host laws held", 4, externClockEx62());
   s.eqStr("62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
 
-  let (ada, adaEnv) = greetNameEx86(true, "Ada", Option.Some("Grace"));
+  let (ada, adaEnv) = greetNameEx86(true, "Ada", Some("Grace"));
   s.eqStr(
     "86-greet: the argv name wins over the environment",
     "hello, Ada",
     greetingLineEx86(ada, adaEnv),
   );
-  let (grace, graceEnv) = greetNameEx86(false, "", Option.Some("Grace"));
+  let (grace, graceEnv) = greetNameEx86(false, "", Some("Grace"));
   s.eqStr(
     "86-greet: the environment's name carries its flag",
     "hello, Grace (from the environment)",
     greetingLineEx86(grace, graceEnv),
   );
-  let (world, worldEnv) = greetNameEx86(false, "", Option.None);
+  let (world, worldEnv) = greetNameEx86(false, "", None);
   s.eqStr(
     "86-greet: the default name when neither source carries one",
     "hello, world",

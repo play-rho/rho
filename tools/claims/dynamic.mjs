@@ -192,8 +192,8 @@ fn main() -> i32 { 0 }
   let d = load();
   let r = d.get("count") as? i32;
   match r {
-    Result.Ok(v) => { d.set("seen", v); return 1; }
-    Result.Err(e) => { d.set("seen", e.message); return 2; }
+    Ok(v) => { d.set("seen", v); return 1; }
+    Err(e) => { d.set("seen", e.message); return 2; }
   }
 }
 
@@ -216,8 +216,8 @@ fn main() -> i32 { 0 }
   let d = load();
   let r = d.get("count") as? i32;
   match r {
-    Result.Ok(v) => { d.set("seen", v); return 1; }
-    Result.Err(e) => { d.set("seen", e.message); return 2; }
+    Ok(v) => { d.set("seen", v); return 1; }
+    Err(e) => { d.set("seen", e.message); return 2; }
   }
 }
 
@@ -244,8 +244,8 @@ fn main() -> i32 { 0 }
   while i < 50 {
     let r = d.get("count") as? i32;
     match r {
-      Result.Ok(v) => { sum += v; }
-      Result.Err(_) => { sum -= 1; }
+      Ok(v) => { sum += v; }
+      Err(_) => { sum -= 1; }
     }
     i += 1;
   }

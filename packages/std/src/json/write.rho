@@ -34,7 +34,7 @@ pub fn serialize(v: Json) -> Bytes {
 ///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
 ///   // number spelling).
 ///   let doc = json.parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
-///   if let Result.Ok(v) = doc {
+///   if let Ok(v) = doc {
 ///     println(json.serializeText(v));
 ///   }
 ///   0

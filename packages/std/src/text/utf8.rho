@@ -35,7 +35,7 @@ pub struct Utf8Feed {
 
 /// One push's outcome: the feed to keep using, the code points COMPLETED
 /// during this push in feed order (empty when the push hit an error — the
-/// Result.Err law: the error is the whole story), and the stream error when
+/// Err law: the error is the whole story), and the stream error when
 /// one occurred.
 pub struct Utf8Fed {
   feed: Utf8Feed,
@@ -164,7 +164,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           return Utf8Fed {
             feed: Utf8Feed { pend, start, pos },
             cps: cps,
-            err: Option.Some(Utf8Err { msg, pos: pos - 1 }),
+            err: Some(Utf8Err { msg, pos: pos - 1 }),
           };
         }
         start = pos;
@@ -201,12 +201,12 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
         return Utf8Fed {
           feed: Utf8Feed { pend, start, pos },
           cps: cps,
-          err: Option.Some(Utf8Err { msg, pos: start }),
+          err: Some(Utf8Err { msg, pos: start }),
         };
       }
     }
   }
-  let none: Option[Utf8Err] = Option.None;
+  let none: Option[Utf8Err] = None;
   Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
 }
 
@@ -220,9 +220,9 @@ pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
     Utf8Fed {
       feed: feed,
       cps: cps,
-      err: Option.Some(Utf8Err { msg: "truncated sequence", pos: feed.start }),
+      err: Some(Utf8Err { msg: "truncated sequence", pos: feed.start }),
     }
   } else {
-    Utf8Fed { feed: feed, cps: cps, err: Option.None }
+    Utf8Fed { feed: feed, cps: cps, err: None }
   }
 }

@@ -493,8 +493,8 @@ describe("component face: variants, options and results", () => {
     const d = await drive(
       compileComponent(
         [
-          'pub fn maybe(v: i32) -> Option[string] { if v > 0 { Option.Some("yes") } else { Option.None } }',
-          'pub fn divide(v: i32) -> Result[i32, string] { if v == 0 { Result.Err("div") } else { Result.Ok(100 / v) } }',
+          'pub fn maybe(v: i32) -> Option[string] { if v > 0 { Some("yes") } else { None } }',
+          'pub fn divide(v: i32) -> Result[i32, string] { if v == 0 { Err("div") } else { Ok(100 / v) } }',
         ].join("\n"),
       ),
     );

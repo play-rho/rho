@@ -186,15 +186,15 @@ fn main() -> i32 {
   let sleepStart = clock.now();
   let waited = clock.sleep(20);
   let sleepFloor = match waited {
-    Result.Ok(_) => sleepStart.sinceMs() >= 20.0,
-    Result.Err(_) => false,
+    Ok(_) => sleepStart.sinceMs() >= 20.0,
+    Err(_) => false,
   };
   println("sleep floor: ${sleepFloor}");
   let negStart = clock.now();
   let negWaited = clock.sleep(-5);
   let negOk = match negWaited {
-    Result.Ok(_) => negStart.sinceMs() >= 0.0,
-    Result.Err(_) => false,
+    Ok(_) => negStart.sinceMs() >= 0.0,
+    Err(_) => false,
   };
   println("sleep negative ok: ${negOk}");
   0

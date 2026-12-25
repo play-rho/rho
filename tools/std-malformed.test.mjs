@@ -4,7 +4,7 @@
 // REAL compiler and wasm, with every stdout line pinned exactly from the
 // Node side. Complements the std tests' happy-path drivers (tools/std-tests-*.test.mjs); the
 // contracts pinned here are the module headers' laws:
-//   - every unit reports a positioned Result.Err instead of trapping,
+//   - every unit reports a positioned Err instead of trapping,
 //   - csv/ini skip a UTF-8 BOM (json does NOT — the BOM byte is a syntax
 //     error there), and raw CRLF in csv keeps the \r as field data
 //     (normalization is the caller's job),
@@ -394,26 +394,26 @@ function fontHostileDriver(b64) {
   return (
     'import "graphics/font";\nimport "std/base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
-    "    Result.Err(_) => {\n      return 1;\n    },\n" +
-    "    Result.Ok(data) => {\n" +
+    "    Err(_) => {\n      return 1;\n    },\n" +
+    "    Ok(data) => {\n" +
     "      match font.faceNew(data) {\n" +
-    "        Result.Err(e) => {\n" +
+    "        Err(e) => {\n" +
     '          println("face=${font.errMsg(e)}");\n          println("glyphB=unreached");\n          println("glyphC=unreached");\n' +
     "        },\n" +
-    "        Result.Ok(face) => {\n" +
+    "        Ok(face) => {\n" +
     '          println("face=ok");\n' +
     "          match font.glyphPath(face, 66) {\n" +
-    "            Result.Err(e) => {\n" +
+    "            Err(e) => {\n" +
     '              println("glyphB=${font.errMsg(e)}");\n' +
     "            },\n" +
-    "            Result.Ok(_) => {\n" +
+    "            Ok(_) => {\n" +
     '              println("glyphB=ok");\n' +
     "            },\n          }\n" +
     "          match font.glyphPath(face, 67) {\n" +
-    "            Result.Err(e) => {\n" +
+    "            Err(e) => {\n" +
     '              println("glyphC=${font.errMsg(e)}");\n' +
     "            },\n" +
-    "            Result.Ok(_) => {\n" +
+    "            Ok(_) => {\n" +
     '              println("glyphC=ok");\n' +
     "            },\n          }\n" +
     "        },\n      }\n    },\n  }\n  0\n}\n"
@@ -615,15 +615,15 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     "  0\n}\n\n" +
     "fn sweep(r: Result[Bytes, base64.Base64Err], i: i32) {\n" +
     "  match r {\n" +
-    "    Result.Err(_) => {\n" +
+    "    Err(_) => {\n" +
     '      println("mut${i}=refused");\n' +
     "    },\n" +
-    "    Result.Ok(data) => {\n" +
+    "    Ok(data) => {\n" +
     "      match font.faceNew(data) {\n" +
-    "        Result.Err(_) => {\n" +
+    "        Err(_) => {\n" +
     '          println("mut${i}=refused");\n' +
     "        },\n" +
-    "        Result.Ok(face) => {\n" +
+    "        Ok(face) => {\n" +
     "          if deepOk(face) {\n" +
     '            println("mut${i}=clean");\n' +
     "          } else {\n" +
@@ -632,26 +632,26 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     "        },\n      }\n    },\n  }\n}\n\n" +
     "fn deepOk(face: font.Face) -> bool {\n" +
     "  match font.glyphPath(face, 65) {\n" +
-    "    Result.Err(_) => {\n" +
+    "    Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result.Ok(_) => {},\n  }\n" +
+    "    Ok(_) => {},\n  }\n" +
     "  match font.glyphPath(face, 66) {\n" +
-    "    Result.Err(_) => {\n" +
+    "    Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result.Ok(_) => {},\n  }\n" +
+    "    Ok(_) => {},\n  }\n" +
     "  match font.glyphPath(face, 67) {\n" +
-    "    Result.Err(_) => {\n" +
+    "    Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result.Ok(p) => {\n" +
+    "    Ok(p) => {\n" +
     "      match font.pathPolyT(p, geom.matScale(0.1, -0.1), 0.25) {\n" +
-    "        Result.Err(_) => {\n" +
+    "        Err(_) => {\n" +
     "          return false;\n        },\n" +
-    "        Result.Ok(poly) => {\n" +
+    "        Ok(poly) => {\n" +
     "          let canvas = image.newImage(60, 56);\n" +
     "          match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {\n" +
-    "            Result.Err(_) => {\n" +
+    "            Err(_) => {\n" +
     "              return false;\n            },\n" +
-    "            Result.Ok(_) => {},\n          }\n" +
+    "            Ok(_) => {},\n          }\n" +
     "        },\n      }\n    },\n  }\n" +
     "  let _ = font.advance(face, 65);\n" +
     "  let _ = font.kern(face, 65, 66);\n" +

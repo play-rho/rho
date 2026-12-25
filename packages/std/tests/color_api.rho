@@ -41,10 +41,10 @@ fn hexRoundTrip(seed: i32, n: i32) -> (i32, i64) {
     let c = nextColor(s);
     s = c.1;
     match color.fromHex(color.toHex(c.0)) {
-      Result.Err(_) => {
+      Err(_) => {
         mismatches += 1;
       },
-      Result.Ok(back) => {
+      Ok(back) => {
         if back.r != c.0.r || back.g != c.0.g || back.b != c.0.b {
           mismatches += 1;
         }
@@ -138,10 +138,10 @@ fn ansiCorpus(seed: i32, n: i32) -> (i64, i64) {
 // One refusal line: msg@pos.
 fn refuseLine(r: Result[color.Color, color.ColorErr]) -> string {
   match r {
-    Result.Ok(_) => {
+    Ok(_) => {
       "ok?"
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "${e.msg}@${e.pos}";
       out
     },
@@ -195,27 +195,27 @@ fn main() -> i32 {
   println("hex-8-keeps ${hexRgbaLine(color.fromHexRgba("#12345678"))}");
   println("hex-6-rgba ${hexRgbaLine(color.fromHexRgba("#abcdef"))}");
   let dropped = match color.fromHex("#12345678") {
-    Result.Err(_) => {
+    Err(_) => {
       color.black()
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       c
     },
   };
   let kept = match color.fromHexRgba("#12345678") {
-    Result.Err(_) => {
+    Err(_) => {
       color.black()
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       color.toColor(p)
     },
   };
   println("hex-rgba-drop ${color.toHex(dropped)} == ${color.toHex(kept)}");
   let redParsed = match color.fromHex("#ff0000") {
-    Result.Err(_) => {
+    Err(_) => {
       color.black()
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       c
     },
   };
@@ -295,10 +295,10 @@ fn main() -> i32 {
 // toHex of a parse result, "none" on a refusal (the positive pins only).
 fn toHexLine(r: Result[color.Color, color.ColorErr]) -> string {
   match r {
-    Result.Err(_) => {
+    Err(_) => {
       "none"
     },
-    Result.Ok(c) => {
+    Ok(c) => {
       let out = color.toHex(c);
       out
     },
@@ -308,10 +308,10 @@ fn toHexLine(r: Result[color.Color, color.ColorErr]) -> string {
 // toHexRgba of a parse result, "none" on a refusal.
 fn hexRgbaLine(r: Result[color.Rgba, color.ColorErr]) -> string {
   match r {
-    Result.Err(_) => {
+    Err(_) => {
       "none"
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       let out = color.toHexRgba(p);
       out
     },

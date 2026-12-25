@@ -197,12 +197,12 @@ describe("LSP documentHighlight across rich expressions", () => {
   it("occurrences survive a `?` chain and a cast into a call argument", () => {
     const source = [
       "fn inner() -> Result[i32, string] {",
-      "  Result.Ok(1)",
+      "  Ok(1)",
       "}",
       "fn load() -> Result[i32, string] {",
       "  let v = inner()?;",
       "  let w = v as i64;",
-      "  Result.Ok(w as i32)",
+      "  Ok(w as i32)",
       "}",
       "fn main() -> i32 {",
       "  load().unwrapOr(0)",

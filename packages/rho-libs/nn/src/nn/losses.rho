@@ -14,7 +14,7 @@ import "std/math";
 /// the pinned mse reproduces both answers bit for bit.
 pub fn mseGrad(pred: Matrix, target: Matrix) -> Result[(f32, Matrix), NnErr] {
   if !sameShape(pred, target) {
-    return Result.Err(NnErr.ShapeMismatch("shapes differ"));
+    return Err(NnErr.ShapeMismatch("shapes differ"));
   }
   let loss = mse(pred.data, target.data)?;
   let n = pred.rows * pred.cols;
@@ -25,7 +25,7 @@ pub fn mseGrad(pred: Matrix, target: Matrix) -> Result[(f32, Matrix), NnErr] {
     grad.data[i] = (pred.data[i] - target.data[i]) * twoOverN;
     i += 1;
   }
-  Result.Ok((loss, grad))
+  Ok((loss, grad))
 }
 
 /// The row-wise softmax cross-entropy: for each row, the loss is
@@ -50,7 +50,7 @@ pub fn softmaxCrossEntropy(logits: Matrix, target: Matrix) -> Result[f32, NnErr]
   let mut i = 0;
   while i < n {
     if target.data[i] < 0.0 || target.data[i] > 1.0 {
-      return Result.Err(NnErr.BadParams("target weights must lie in [0, 1]"));
+      return Err(NnErr.BadParams("target weights must lie in [0, 1]"));
     }
     i += 1;
   }
@@ -77,7 +77,7 @@ pub fn softmaxCrossEntropy(logits: Matrix, target: Matrix) -> Result[f32, NnErr]
     total += (math.ln(z) + max - dot) as f32;
     r += 1;
   }
-  Result.Ok(total / logits.rows as f32)
+  Ok(total / logits.rows as f32)
 }
 
 /// The gradient of softmaxCrossEntropy with respect to the logits, one
@@ -98,10 +98,10 @@ pub fn softmaxCrossEntropyGrad(logits: Matrix, target: Matrix) -> Result[Matrix,
   let mut i = 0;
   while i < n {
     if target.data[i] < 0.0 || target.data[i] > 1.0 {
-      return Result.Err(NnErr.BadParams("target weights must lie in [0, 1]"));
+      return Err(NnErr.BadParams("target weights must lie in [0, 1]"));
     }
     out.data[i] = (probs.data[i] - target.data[i]) / rowsF;
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

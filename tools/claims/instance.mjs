@@ -500,8 +500,8 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
 
 fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
   match nn.ofShape(1, n, arr) {
-    Result.Ok(m) => m,
-    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+    Ok(m) => m,
+    Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -536,16 +536,16 @@ fn main() -> i32 {
     let ma = asMat(a, n);
     let mb = asMat(b, n);
     match nn.add(ma, mb) {
-      Result.Ok(m) => { dev += cellDev(m, a, b, 0); }
-      Result.Err(_) => { dev += 1000; }
+      Ok(m) => { dev += cellDev(m, a, b, 0); }
+      Err(_) => { dev += 1000; }
     }
     match nn.sub(ma, mb) {
-      Result.Ok(m) => { dev += cellDev(m, a, b, 1); }
-      Result.Err(_) => { dev += 1000; }
+      Ok(m) => { dev += cellDev(m, a, b, 1); }
+      Err(_) => { dev += 1000; }
     }
     match nn.hadamard(ma, mb) {
-      Result.Ok(m) => { dev += cellDev(m, a, b, 2); }
-      Result.Err(_) => { dev += 1000; }
+      Ok(m) => { dev += cellDev(m, a, b, 2); }
+      Err(_) => { dev += 1000; }
     }
     dev += cellDev(nn.scale(ma, 0.7071067811865476), a, b, 3);
     n += 1;
@@ -555,14 +555,14 @@ fn main() -> i32 {
   let m = asMat(big, 1001);
   let mb = asMat(b2, 1001);
   match nn.add(m, mb) {
-    Result.Ok(added) => {
+    Ok(added) => {
       let mut i = 0;
       while i < 1001 {
         if added.data[i].toBits() != (big[i] + b2[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result.Err(_) => { dev += 1000; }
+    Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -606,8 +606,8 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
 
 fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
   match nn.ofShape(1, n, arr) {
-    Result.Ok(m) => m,
-    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+    Ok(m) => m,
+    Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -622,17 +622,17 @@ fn sgdDev(n: i32) -> i32 {
   let mu: f32 = 0.9;
   let mut dev = 0;
   match nn.sgdStep(p, pg, lr) {
-    Result.Ok(out) => {
+    Ok(out) => {
       let mut i = 0;
       while i < n {
         if out.data[i].toBits() != (a[i] - lr * g[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result.Err(_) => { dev += 1000; }
+    Err(_) => { dev += 1000; }
   }
   match nn.sgdMomentumStep(p, pg, pv, lr, mu) {
-    Result.Ok(pair) => {
+    Ok(pair) => {
       let (nextP, nextV) = pair;
       let mut i = 0;
       while i < n {
@@ -642,7 +642,7 @@ fn sgdDev(n: i32) -> i32 {
         i += 1;
       }
     }
-    Result.Err(_) => { dev += 1000; }
+    Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -658,9 +658,9 @@ fn main() -> i32 {
   let first = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
   let second = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
   match first {
-    Result.Ok(f) => {
+    Ok(f) => {
       match second {
-        Result.Ok(s2) => {
+        Ok(s2) => {
           let (fp, fv) = f;
           let (sp, sv) = s2;
           let mut i = 0;
@@ -671,10 +671,10 @@ fn main() -> i32 {
             i += 1;
           }
         }
-        Result.Err(_) => { dev += 1000; }
+        Err(_) => { dev += 1000; }
       }
     }
-    Result.Err(_) => { dev += 1000; }
+    Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -719,8 +719,8 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
 
 fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn.Matrix {
   match nn.ofShape(rows, cols, arr) {
-    Result.Ok(m) => m,
-    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+    Ok(m) => m,
+    Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -730,7 +730,7 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
   let gradOut = asMat(mkArr(inRows * outCols, seedBase + 2), inRows, outCols);
   let mut dev = 0;
   match nn.denseBackward(input, weights, gradOut) {
-    Result.Ok(triple) => {
+    Ok(triple) => {
       let (dW, db, dX) = triple;
       if dW.rows != inCols || dW.cols != outCols { dev += 1000; }
       if dX.rows != inRows || dX.cols != inCols { dev += 1000; }
@@ -748,7 +748,7 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
         j += 1;
       }
     }
-    Result.Err(_) => { dev += 1000; }
+    Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -944,10 +944,10 @@ fn main() -> i32 {
   if show(text.splitN("abc", "", 2)) != "[abc]" { return 13; }
   // splitOnce: the first cut as a pair; the empty separator cuts at 0.
   match text.splitOnce("k=v=w", "=") {
-    Option.Some((k, v)) => {
+    Some((k, v)) => {
       if k != "k" || v != "v=w" { return 14; }
     },
-    Option.None => { return 14; },
+    None => { return 14; },
   }
   if text.splitOnce("a,", ",").isNone() { return 15; }
   if text.splitOnce("plain", "").isNone() { return 16; }
@@ -978,15 +978,15 @@ fn main() -> i32 {
 
 fn at(r: Result[i32, parse.ParseErr]) -> string {
   match r {
-    Result.Ok(v) => "ok \${v}",
-    Result.Err(e) => "\${e.msg}@\${e.pos}",
+    Ok(v) => "ok \${v}",
+    Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
 fn at64(r: Result[i64, parse.ParseErr]) -> string {
   match r {
-    Result.Ok(v) => "ok \${v}",
-    Result.Err(e) => "\${e.msg}@\${e.pos}",
+    Ok(v) => "ok \${v}",
+    Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
@@ -1010,8 +1010,8 @@ fn main() -> i32 {
   println(at(parse.parseI32In("ffg", 16)));
   // Float overflow is a value, not an error: no pos exists.
   match parse.parseF64("1e999") {
-    Result.Ok(v) => println("ok \${v}"),
-    Result.Err(e) => println("err \${e.msg}@\${e.pos}"),
+    Ok(v) => println("ok \${v}"),
+    Err(e) => println("err \${e.msg}@\${e.pos}"),
   }
   // The leak-law churn: a corpus through the whole conversion surface.
   let mut corpus: Array[string] = Array.new();
@@ -1038,14 +1038,14 @@ fn main() -> i32 {
         hits += 1;
       }
       hits += match parse.parseF64(corpus[k]) {
-        Result.Ok(v) => {
+        Ok(v) => {
           if v > 1e308 {
             1
           } else {
             0
           }
         },
-        Result.Err(_) => 0,
+        Err(_) => 0,
       };
       k += 1;
     }

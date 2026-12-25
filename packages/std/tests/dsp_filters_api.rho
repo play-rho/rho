@@ -46,10 +46,10 @@ fn main() -> i32 {
   // --- published formulas answer at stated arguments (the JS ---
   // --- oracle mirrors the walks and answers the same bits) ---
   match dsp.bandPass(48000.0, 1000.0, 4.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bandpass refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("bandpass b0", 0.016053843150391624, f.b0, 64, 0.0);
       s.approx("bandpass b2", 0.0 - 0.016053843150391624, f.b2, 64, 0.0);
       s.approx("bandpass a1", 0.0 - 1.9510567221541071, f.a1, 64, 0.0);
@@ -58,30 +58,30 @@ fn main() -> i32 {
     },
   }
   match dsp.bandPassSkirt(48000.0, 800.0, 5.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("skirt refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("skirt b0", 0.051723573073023214, f.b0, 64, 0.0);
       s.approx("skirt a1", 0.0 - 1.9684677003654258, f.a1, 64, 0.0);
       s.approx("skirt a2", 0.9793105707707909, f.a2, 64, 0.0);
     },
   }
   match dsp.notch(48000.0, 500.0, 8.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("notch refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("notch b0", 0.9959289456539595, f.b0, 64, 0.0);
       s.approx("notch b1", 0.0 - 1.9875931706648353, f.b1, 64, 0.0);
       s.approx("notch a2", 0.9918578913079191, f.a2, 64, 0.0);
     },
   }
   match dsp.allPass(44100.0, 2000.0, 2.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("allpass refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("allpass b0", 0.8686737597366923, f.b0, 64, 0.0);
       s.approx("allpass a1", 0.0 - 1.7933199151911876, f.a1, 64, 0.0);
       // The all-pass's tail numerator: b2 and a0 agree (both 1 + alpha),
@@ -91,10 +91,10 @@ fn main() -> i32 {
     },
   }
   match dsp.peaking(44100.0, 2000.0, 1.0, 6.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("peaking refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("peaking b0", 1.090071643865333, f.b0, 64, 0.0);
       s.approx("peaking b1", 0.0 - 1.7456484587190051, f.b1, 64, 0.0);
       s.approx("peaking b2", 0.7289275435636622, f.b2, 64, 0.0);
@@ -102,10 +102,10 @@ fn main() -> i32 {
     },
   }
   match dsp.lowShelf(48000.0, 1000.0, 0.7, 3.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lowshelf refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("lowshelf b0", 1.0162286841248756, f.b0, 64, 0.0);
       s.approx("lowshelf b1", 0.0 - 1.8263278630691406, f.b1, 64, 0.0);
       s.approx("lowshelf a1", 0.0 - 1.8290651735754624, f.a1, 64, 0.0);
@@ -113,10 +113,10 @@ fn main() -> i32 {
     },
   }
   match dsp.highShelf(48000.0, 3000.0, 0.7, 0.0 - 6.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("highshelf refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       s.approx("highshelf b0", 0.5512276027662262, f.b0, 64, 0.0);
       s.approx("highshelf b1", 0.0 - 0.7468642204594947, f.b1, 64, 0.0);
       s.approx("highshelf a1", 0.0 - 1.534192757795446, f.a1, 64, 0.0);
@@ -127,10 +127,10 @@ fn main() -> i32 {
   // --- the behaviors at the center frequency (the settled tails, ---
   // --- the start-up walk named out of every measurement) ---
   match dsp.notch(48000.0, 1000.0, 8.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("notch probe refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
       let y = f.apply(x);
       // A sine at the notch's center dies: the SETTLED tail's amplitude
@@ -140,10 +140,10 @@ fn main() -> i32 {
     },
   }
   match dsp.allPass(48000.0, 1000.0, 2.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("allpass probe refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.5);
       let y = f.apply(x);
       // The all-pass keeps every magnitude: the settled tail's amplitude
@@ -152,10 +152,10 @@ fn main() -> i32 {
     },
   }
   match dsp.peaking(48000.0, 1000.0, 1.0, 12.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("peaking probe refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = sine(960, 1000.0, 48000.0, 0.25);
       let y = f.apply(x);
       // A +12 dB peak at the center lifts the sine's tail amplitude by
@@ -168,10 +168,10 @@ fn main() -> i32 {
   // shelf's cut holds the highs (the settled tails at the far side sit
   // within 2% of the dB law's own gain).
   match dsp.lowShelf(48000.0, 200.0, 0.7, 6.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lowshelf probe refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = sine(960, 50.0, 48000.0, 0.4);
       let y = f.apply(x);
       s.approx(
@@ -184,10 +184,10 @@ fn main() -> i32 {
     },
   }
   match dsp.highShelf(48000.0, 4000.0, 0.7, 0.0 - 12.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("highshelf probe refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = sine(960, 12000.0, 48000.0, 0.4);
       let y = f.apply(x);
       s.approx(
@@ -202,42 +202,42 @@ fn main() -> i32 {
 
   // --- the argument law: every refusal named ---
   match dsp.bandPass(0.0, 1000.0, 4.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bandpass refuses rate 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("bandpass accepted rate 0", false);
     },
   }
   match dsp.bandPass(48000.0, 24000.0, 4.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("bandpass refuses nyquist", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("bandpass accepted nyquist", false);
     },
   }
   match dsp.notch(48000.0, 1000.0, 0.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("notch refuses q 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("notch accepted q 0", false);
     },
   }
   match dsp.peaking(48000.0, 1000.0, 1.0, 61.0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("peaking refuses gain past 60", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("peaking accepted gain past 60", false);
     },
   }
   match dsp.lowShelf(48000.0, 1000.0, 0.7, 1.0e300) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lowshelf refuses non-finite-scale gain", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("lowshelf accepted huge gain", false);
     },
   }
@@ -259,10 +259,10 @@ fn main() -> i32 {
   }
   let direct = dsp.convolve(a, b);
   match dsp.fftConvolve(a, b) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("fftconvolve refused", false);
     },
-    Result.Ok(fast) => {
+    Ok(fast) => {
       s.eqI64("convolve length law", 128 + 7 - 1, fast.len());
       s.eqI64("direct length agrees", fast.len(), direct.len());
       let mut worst = 0.0;
@@ -277,18 +277,18 @@ fn main() -> i32 {
     },
   }
   match dsp.fftConvolve(Array.new(), b) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("fftconvolve empty refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("fftconvolve empty answers empty", 0i64, out.len());
     },
   }
   match dsp.fftConvolve(a, Array.new()) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("fftconvolve empty b refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("fftconvolve empty b answers empty", 0i64, out.len());
     },
   }
@@ -307,14 +307,14 @@ fn main() -> i32 {
     t += 1;
   }
   match dsp.stftForward(x, 32, 8) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft forward refused", false);
     },
-    Result.Ok(spec) => match spec.inverse(32, 8, x.len()) {
-      Result.Err(_) => {
+    Ok(spec) => match spec.inverse(32, 8, x.len()) {
+      Err(_) => {
         s.isTrue("stft inverse refused", false);
       },
-      Result.Ok(back) => {
+      Ok(back) => {
         s.eqI64("stft round trip length", x.len(), back.len());
         // The covered interior (frames 1..27's overlap, window energy
         // materially nonzero) reconstructs within the transforms' f64
@@ -348,14 +348,14 @@ fn main() -> i32 {
     u += 1;
   }
   match dsp.stftForward(stub, 32, 8) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft stub refused", false);
     },
-    Result.Ok(spec) => match spec.inverse(32, 8, 31) {
-      Result.Err(_) => {
+    Ok(spec) => match spec.inverse(32, 8, 31) {
+      Err(_) => {
         s.isTrue("stft stub inverse refused", false);
       },
-      Result.Ok(back) => {
+      Ok(back) => {
         let mut allZero = true;
         for j in 0..back.len() {
           if back[j] != 0.0 {
@@ -370,47 +370,47 @@ fn main() -> i32 {
   // The refusals: a non-power-of-two window, a hop outside 1..=win, an
   // out length under 1, and the inverse's window mismatch.
   match dsp.stftForward(x, 24, 8) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft refuses a non-pow2 window", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("stft accepted a non-pow2 window", false);
     },
   }
   match dsp.stftForward(x, 32, 0) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft refuses hop 0", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("stft accepted hop 0", false);
     },
   }
   match dsp.stftForward(x, 32, 33) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft refuses hop past win", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("stft accepted hop past win", false);
     },
   }
   match dsp.stftForward(x, 32, 8) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stft ok refused", false);
     },
-    Result.Ok(spec) => {
+    Ok(spec) => {
       match spec.inverse(16, 8, 256) {
-        Result.Err(_) => {
+        Err(_) => {
           s.isTrue("stft inverse refuses a window mismatch", true);
         },
-        Result.Ok(_) => {
+        Ok(_) => {
           s.isTrue("stft inverse accepted a window mismatch", false);
         },
       }
       match spec.inverse(32, 8, 0) {
-        Result.Err(_) => {
+        Err(_) => {
           s.isTrue("stft inverse refuses outLen 0", true);
         },
-        Result.Ok(_) => {
+        Ok(_) => {
           s.isTrue("stft inverse accepted outLen 0", false);
         },
       }

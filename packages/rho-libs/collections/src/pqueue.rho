@@ -26,7 +26,7 @@
 /// (the receiver must root in a `let mut` binding), `peek`/`len`/`isEmpty`
 /// take the plain `self` and only read. `pop` answers the element as
 /// `Option[T]` — `None` when the heap was empty, the heap left unchanged —
-/// so a drain spells `while let Option.Some(v) = h.pop()`. A mutation
+/// so a drain spells `while let Some(v) = h.pop()`. A mutation
 /// lands in the one object every alias already sees: a value copied before
 /// a push (`let e = h;`) is another view of the SAME heap, not a snapshot.
 ///
@@ -37,7 +37,7 @@
 /// minor pre-publication. `new` stays a free function: a constructor has
 /// no receiver to take.
 ///
-/// STYLE NOTE (as in std/bytesio and collections/deque): bare `Option.None` in a
+/// STYLE NOTE (as in std/bytesio and collections/deque): bare `None` in a
 /// target-typed position defaults its parameter to i32, and tuple types are
 /// not rewritten through imports, so every None is bound through an
 /// annotated local; results travel in `Option[T]` return types.
@@ -141,11 +141,11 @@ impl Heap[T] {
   ///   let mut h = pqueue.new(lessInt);
   ///   h.push(5);
   ///   h.push(2);
-  ///   if let Option.Some(top) = h.peek() {
+  ///   if let Some(top) = h.peek() {
   ///     println(top);
   ///   }
   ///   let e = pqueue.new(lessInt);
-  ///   if let Option.None = e.peek() {
+  ///   if let None = e.peek() {
   ///     println("empty");
   ///   }
   ///   0
@@ -155,9 +155,9 @@ impl Heap[T] {
   /// Prints `2`, then `empty` — the peek leaves the heap alone.
   pub fn peek(self) -> Option[T] {
     if self.a.len() == 0 {
-      return Option.None;
+      return None;
     }
-    Option.Some(self.a[0])
+    Some(self.a[0])
   }
 
   /// Add `v` to the heap in place, restoring the heap property by sifting
@@ -188,7 +188,7 @@ impl Heap[T] {
   ///   h.push(1);
   ///   h.push(9);
   ///   println(h.len());
-  ///   if let Option.Some(top) = h.pop() {
+  ///   if let Some(top) = h.pop() {
   ///     println(top);
   ///   }
   ///   0
@@ -205,7 +205,7 @@ impl Heap[T] {
   /// one element smaller, or `None` when the heap was empty (the documented
   /// no-op — the heap comes back unchanged). O(log n). Equal keys pop in an
   /// unspecified order (see the module header). The drain loop spells
-  /// `while let Option.Some(v) = h.pop()`.
+  /// `while let Some(v) = h.pop()`.
   ///
   /// # Returns
   ///
@@ -233,10 +233,10 @@ impl Heap[T] {
   ///   h.push(5);
   ///   h.push(9);
   ///   h.push(2);
-  ///   while let Option.Some(v) = h.pop() {
+  ///   while let Some(v) = h.pop() {
   ///     println(v);
   ///   }
-  ///   if let Option.None = h.pop() {
+  ///   if let None = h.pop() {
   ///     println(0);
   ///   }
   ///   0
@@ -247,14 +247,14 @@ impl Heap[T] {
   pub fn pop(mut self) -> Option[T] {
     let n = self.a.len();
     if n == 0 {
-      return Option.None;
+      return None;
     }
     let top = self.a[0];
     let last = self.a[n - 1];
     self.a[0] = last;
     self.a.pop();
     self.siftDown(0);
-    Option.Some(top)
+    Some(top)
   }
 
   // Swap slot i with its parent while it orders strictly before the parent.

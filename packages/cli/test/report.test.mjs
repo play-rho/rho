@@ -473,8 +473,8 @@ describe("rho build --report=why:<symbol>: the one-item keep chain", () => {
       makeProject(dir, `import "std/json";
 fn main() -> i32 {
   match json.parse("{\\"a\\": 2}".intoBytes()) {
-    Result.Ok(v) => { println(json.serializeText(v)); 0 }
-    Result.Err(e) => { println("bad"); 1 }
+    Ok(v) => { println(json.serializeText(v)); 0 }
+    Err(e) => { println("bad"); 1 }
   }
 }
 `);
@@ -516,8 +516,8 @@ fn main() -> i32 { kept() }
       makeProject(dir, `import "std/json";
 fn main() -> i32 {
   match json.parse("{\\"a\\": 2}".intoBytes()) {
-    Result.Ok(v) => { println(json.serializeText(v)); 0 }
-    Result.Err(e) => { println("bad"); 1 }
+    Ok(v) => { println(json.serializeText(v)); 0 }
+    Err(e) => { println("bad"); 1 }
   }
 }
 `);

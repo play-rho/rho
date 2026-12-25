@@ -573,6 +573,17 @@ class ComptimeEngine {
         }
         const cnst = this.constValueByName(expr as IdentExpr);
         if (cnst !== undefined) return cnst;
+        // The bare builtin `None` value: the checker resolved the ident as
+        // the zero-payload variant and recorded the constructor on the node,
+        // the same record a qualified `Option.None` path carries — the
+        // canonical bare spelling evaluates exactly like the qualified one.
+        const noneCtor = this.c.enumCtors.get(expr as unknown as Expr);
+        if (noneCtor !== undefined) {
+          const variant = noneCtor.def.variants[noneCtor.variantIndex]!;
+          if (variant.payloads.length === 0) {
+            return enumValue({ kind: "enum", def: noneCtor.def }, noneCtor.variantIndex, []);
+          }
+        }
         throw new ComptimeAbort(
           `read the name '${name}', which is neither a local of the evaluated body nor a constant — a comptime evaluation sees compile-time values only`,
           expr.span,

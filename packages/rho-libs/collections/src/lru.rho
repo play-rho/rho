@@ -70,7 +70,7 @@
 ///   let mut c = lru.newLru(2, "");
 ///   c.put("a", "alpha");
 ///   c.put("b", "beta");
-///   if let Option.Some(v) = c.get("a") {
+///   if let Some(v) = c.get("a") {
 ///     println(v);
 ///   }
 ///   c.put("c", "gamma");
@@ -269,16 +269,16 @@ impl Cache[V] {
   /// the eviction took "new", the miss recorded nothing.
   pub fn get(mut self, k: string) -> Option[V] {
     match self.m.get(k) {
-      Option.Some(cell) => {
+      Some(cell) => {
         self.tick += 1;
         let mut c = cell;
         c.stamp = self.tick;
         c.hits += 1;
-        let some: Option[V] = Option.Some(c.v);
+        let some: Option[V] = Some(c.v);
         some
       },
-      Option.None => {
-        let none: Option[V] = Option.None;
+      None => {
+        let none: Option[V] = None;
         none
       },
     }
@@ -301,12 +301,12 @@ impl Cache[V] {
   /// - never
   pub fn peek(self, k: string) -> Option[V] {
     match self.m.get(k) {
-      Option.Some(cell) => {
-        let some: Option[V] = Option.Some(cell.v);
+      Some(cell) => {
+        let some: Option[V] = Some(cell.v);
         some
       },
-      Option.None => {
-        let none: Option[V] = Option.None;
+      None => {
+        let none: Option[V] = None;
         none
       },
     }
@@ -369,13 +369,13 @@ impl Cache[V] {
   pub fn put(mut self, k: string, v: V) {
     self.tick += 1;
     match self.m.get(k) {
-      Option.Some(cell) => {
+      Some(cell) => {
         let mut c = cell;
         c.v = v;
         c.stamp = self.tick;
         c.hits += 1;
       },
-      Option.None => {
+      None => {
         self.m.set(k, Cell { v: v, stamp: self.tick, hits: 1 });
       },
     }

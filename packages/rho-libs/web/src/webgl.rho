@@ -119,41 +119,41 @@
 ///   // The recorded triangle session at its recorded 8x8 buffer: build
 ///   // the pipeline, draw, and read the pinned frame and state back.
 ///   let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("create refused: ${webgl.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(c) => c,
+///     Ok(c) => c,
 ///   };
 ///   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("shader refused");
 ///       return 1;
 ///     },
-///     Result.Ok(s) => s,
+///     Ok(s) => s,
 ///   };
 ///   let _ = ctx.shaderSource(v, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
 ///   let _ = ctx.compileShader(v);
 ///   let vs = match ctx.shaderStatus(v) {
-///     Result.Err(_) => false,
-///     Result.Ok(ok) => ok,
+///     Err(_) => false,
+///     Ok(ok) => ok,
 ///   };
 ///   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("fragment refused");
 ///       return 1;
 ///     },
-///     Result.Ok(s) => s,
+///     Ok(s) => s,
 ///   };
 ///   let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
 ///   let _ = ctx.compileShader(f);
 ///   let _ = ctx.shaderStatus(f);
 ///   let p = match ctx.createProgram() {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("program refused");
 ///       return 1;
 ///     },
-///     Result.Ok(prog) => prog,
+///     Ok(prog) => prog,
 ///   };
 ///   let _ = ctx.attachShader(p, v);
 ///   let _ = ctx.attachShader(p, f);
@@ -161,24 +161,24 @@
 ///   let _ = ctx.programStatus(p);
 ///   let _ = ctx.useProgram(p);
 ///   let loc = match ctx.attribLocation(p, "a_pos") {
-///     Result.Err(_) => 0 - 1,
-///     Result.Ok(l) => l,
+///     Err(_) => 0 - 1,
+///     Ok(l) => l,
 ///   };
 ///   let uTint = match ctx.uniformLocation(p, "u_tint") {
-///     Result.Err(_) => 0 - 1,
-///     Result.Ok(l) => l,
+///     Err(_) => 0 - 1,
+///     Ok(l) => l,
 ///   };
 ///   let b = match ctx.createBuffer() {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("buffer refused");
 ///       return 1;
 ///     },
-///     Result.Ok(buf) => buf,
+///     Ok(buf) => buf,
 ///   };
 ///   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
 ///   let up = match ctx.bufferData(webgl.ARRAY_BUFFER, webgl.f32Bytes([0.0, 1.0, -1.0, -1.0, 1.0, -1.0])) {
-///     Result.Err(_) => 0 - 1,
-///     Result.Ok(n) => n,
+///     Err(_) => 0 - 1,
+///     Ok(n) => n,
 ///   };
 ///   let _ = ctx.enable(webgl.DEPTH_TEST);
 ///   let _ = ctx.vertexAttribPointer(loc, 2, webgl.FLOAT, false, 0, 0);
@@ -189,8 +189,8 @@
 ///   let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
 ///   let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
 ///   let read = match ctx.readPixels(0, 0, 8, 8, frame) {
-///     Result.Err(_) => 0 - 1,
-///     Result.Ok(n) => n,
+///     Err(_) => 0 - 1,
+///     Ok(n) => n,
 ///   };
 ///   let mut red = 0;
 ///   let mut i = 0;
@@ -201,12 +201,12 @@
 ///     i += 1;
 ///   }
 ///   let clearA: f32 = match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-///     Result.Err(_) => 0.0,
-///     Result.Ok(a) => a[3],
+///     Err(_) => 0.0,
+///     Ok(a) => a[3],
 ///   };
 ///   let vpW = match ctx.getInts(webgl.VIEWPORT, 4) {
-///     Result.Err(_) => 0 - 1,
-///     Result.Ok(xs) => xs[2],
+///     Err(_) => 0 - 1,
+///     Ok(xs) => xs[2],
 ///   };
 ///   println("vs ${vs} loc ${loc} u ${uTint} up ${up} read ${read} red ${red} clear-a ${clearA} vp-w ${vpW}");
 ///   0
@@ -228,10 +228,10 @@
 ///   // A name no transcript records: the create refuses with the
 ///   // condition named, positioned at 0 — no command had been replayed.
 ///   match webgl.new(webgl.settings("webgl.absent", 8, 8)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webgl.errMsg(e)} at ${webgl.errPos(e)}");
 ///     },
-///     Result.Ok(_) => {
+///     Ok(_) => {
 ///       println("created");
 ///     },
 ///   }
@@ -582,10 +582,10 @@ pub fn settings(name: string, width: i32, height: i32) -> Settings {
 /// fn main() -> i32 {
 ///   let s = webgl.settings("webgl.replay-tri", 8, 8);
 ///   match webgl.new(s) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webgl.errMsg(e)}");
 ///     },
-///     Result.Ok(c) => {
+///     Ok(c) => {
 ///       println("created ${c.isLive()} ${webgl.pixelsLen(s.width, s.height)} bytes");
 ///     },
 ///   }
@@ -600,9 +600,9 @@ pub fn settings(name: string, width: i32, height: i32) -> Settings {
 pub fn new(s: Settings) -> Result[Ctx, WebglErr] {
   let h = webglCreateHost(s.name, s.width, s.height);
   if h > 0 {
-    Result.Ok(Ctx { h: h })
+    Ok(Ctx { h: h })
   } else {
-    Result.Err(failCreate(0 - h))
+    Err(failCreate(0 - h))
   }
 }
 
@@ -787,17 +787,17 @@ fn failCreate(code: i32) -> WebglErr {
 // count) is Ok; a negative is the positioned error.
 fn unitResult(h: i32, n: i32) -> Result[unit, WebglErr] {
   if n == 0 {
-    Result.Ok(())
+    Ok(())
   } else {
-    Result.Err(fail(h, 0 - n))
+    Err(fail(h, 0 - n))
   }
 }
 
 fn countResult(h: i32, n: i32) -> Result[i32, WebglErr] {
   if n >= 0 {
-    Result.Ok(n)
+    Ok(n)
   } else {
-    Result.Err(fail(h, 0 - n))
+    Err(fail(h, 0 - n))
   }
 }
 
@@ -821,9 +821,9 @@ impl Ctx {
   /// explicit close is about the timing, not the necessity.
   pub fn close(mut self) -> Result[unit, WebglErr] {
     if webglCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.h, 3))
+      Err(fail(self.h, 3))
     }
   }
 
@@ -838,9 +838,9 @@ impl Ctx {
     };
     let id = webglCreateShaderHost(self.h, code);
     if id > 0 {
-      Result.Ok(Shader { ctx: self.h, id: id })
+      Ok(Shader { ctx: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -860,9 +860,9 @@ impl Ctx {
   pub fn shaderStatus(self, s: Shader) -> Result[bool, WebglErr] {
     let n = webglShaderStatusHost(self.h, s.id);
     if n >= 0 {
-      Result.Ok(n != 0)
+      Ok(n != 0)
     } else {
-      Result.Err(fail(self.h, 0 - n))
+      Err(fail(self.h, 0 - n))
     }
   }
 
@@ -871,9 +871,9 @@ impl Ctx {
   pub fn createProgram(self) -> Result[Program, WebglErr] {
     let id = webglCreateProgramHost(self.h);
     if id > 0 {
-      Result.Ok(Program { ctx: self.h, id: id })
+      Ok(Program { ctx: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -893,9 +893,9 @@ impl Ctx {
   pub fn programStatus(self, p: Program) -> Result[bool, WebglErr] {
     let n = webglProgramStatusHost(self.h, p.id);
     if n >= 0 {
-      Result.Ok(n != 0)
+      Ok(n != 0)
     } else {
-      Result.Err(fail(self.h, 0 - n))
+      Err(fail(self.h, 0 - n))
     }
   }
 
@@ -922,9 +922,9 @@ impl Ctx {
   pub fn createBuffer(self) -> Result[Buffer, WebglErr] {
     let id = webglCreateBufferHost(self.h);
     if id > 0 {
-      Result.Ok(Buffer { ctx: self.h, id: id })
+      Ok(Buffer { ctx: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -1052,9 +1052,9 @@ impl Ctx {
   pub fn createTexture(self) -> Result[Texture, WebglErr] {
     let id = webglCreateTextureHost(self.h);
     if id > 0 {
-      Result.Ok(Texture { ctx: self.h, id: id })
+      Ok(Texture { ctx: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -1093,7 +1093,7 @@ impl Ctx {
     let mut scratch = Bytes.new(max * 4, 0);
     let n = webglGetIntsHost(self.h, pname, scratch, max);
     if n < 0 {
-      return Result.Err(fail(self.h, 0 - n));
+      return Err(fail(self.h, 0 - n));
     }
     let mut out: Array[i32] = Array.new();
     let mut i = 0;
@@ -1105,7 +1105,7 @@ impl Ctx {
       );
       i += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 
   /// The pinned float state `pname` names, up to `max` components, as a
@@ -1116,7 +1116,7 @@ impl Ctx {
     let mut scratch = Bytes.new(max * 4, 0);
     let n = webglGetFloatsHost(self.h, pname, scratch, max);
     if n < 0 {
-      return Result.Err(fail(self.h, 0 - n));
+      return Err(fail(self.h, 0 - n));
     }
     let mut out: Array[f32] = Array.new();
     let mut i = 0;
@@ -1127,7 +1127,7 @@ impl Ctx {
       out.push(f32.fromBits(bits));
       i += 1;
     }
-    Result.Ok(out)
+    Ok(out)
   }
 }
 
@@ -1141,9 +1141,9 @@ impl Shader {
   /// Release the host shader now (see the ownership law).
   pub fn delete(mut self) -> Result[unit, WebglErr] {
     if webglDeleteShaderHost(self.ctx, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.ctx, 3))
+      Err(fail(self.ctx, 3))
     }
   }
 }
@@ -1155,9 +1155,9 @@ impl Program {
   /// clears the current-program state.
   pub fn delete(mut self) -> Result[unit, WebglErr] {
     if webglDeleteProgramHost(self.ctx, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.ctx, 3))
+      Err(fail(self.ctx, 3))
     }
   }
 }
@@ -1168,9 +1168,9 @@ impl Buffer {
   /// Release the host buffer now; bindings naming it clear with it.
   pub fn delete(mut self) -> Result[unit, WebglErr] {
     if webglDeleteBufferHost(self.ctx, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.ctx, 3))
+      Err(fail(self.ctx, 3))
     }
   }
 }
@@ -1181,9 +1181,9 @@ impl Texture {
   /// Release the host texture now; bindings naming it clear with it.
   pub fn delete(mut self) -> Result[unit, WebglErr] {
     if webglDeleteTextureHost(self.ctx, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.ctx, 3))
+      Err(fail(self.ctx, 3))
     }
   }
 }

@@ -398,10 +398,10 @@ fn censusEx83() -> (i32, string) {
   match iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 12
   }).first() {
-    Option.Some(w) => {
+    Some(w) => {
       out += "\nfirst 12+ letters: ${w}";
     },
-    Option.None => {
+    None => {
       out += "\nfirst 12+ letters: none";
     },
   }

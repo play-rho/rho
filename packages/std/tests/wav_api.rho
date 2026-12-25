@@ -8,11 +8,11 @@ import "std/base64";
 
 fn showW(r: Result[wav.WavData, wav.WavErr]) -> string {
   match r {
-    Result.Ok(d) => {
+    Ok(d) => {
       let out = "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav.frameCount(d)}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -21,8 +21,8 @@ fn showW(r: Result[wav.WavData, wav.WavErr]) -> string {
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => {
+    Ok(b) => b,
+    Err(_) => {
       Bytes.new()
     },
   }
@@ -116,8 +116,8 @@ fn main() -> i32 {
   // The real fixture: canonical RIFF/WAVE/fmt/data, stereo 16-bit 8 kHz.
   let fx = dec64("UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=");
   match wav.read(fx) {
-    Result.Ok(d) => {
-      println(showW(Result.Ok(d)));
+    Ok(d) => {
+      println(showW(Ok(d)));
       // The first 12 samples, pinned against the fixture's own values.
       let mut head = "";
       let mut i = 0;
@@ -141,16 +141,16 @@ fn main() -> i32 {
       let back = wav.write(d.sampleRate, d.channels, d.bits, d.samples);
       println("wtw=${back == fx}");
       match wav.read(back) {
-        Result.Ok(d2) => {
+        Ok(d2) => {
           println("samples=${d2.samples == d.samples}");
           println("wtw2=${wav.write(d2.sampleRate, d2.channels, d2.bits, d2.samples) == back}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("re-read err ${e.msg}");
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
@@ -159,19 +159,19 @@ fn main() -> i32 {
   let s100 = lcgSamples(100);
   let w8 = wav.write(44100, 1, 8, s100);
   match wav.read(w8) {
-    Result.Ok(d) => {
+    Ok(d) => {
       println("rt8=${d.samples == s100} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w8}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("rt8=err ${e.msg}@${e.pos}");
     },
   }
   let w24 = wav.write(22050, 2, 24, s100);
   match wav.read(w24) {
-    Result.Ok(d) => {
+    Ok(d) => {
       println("rt24=${d.samples == s100} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w24}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("rt24=err ${e.msg}@${e.pos}");
     },
   }
@@ -185,10 +185,10 @@ fn main() -> i32 {
   }
   let w32 = wav.write(48000, 1, 32, s32);
   match wav.read(w32) {
-    Result.Ok(d) => {
+    Ok(d) => {
       println("rt32=${d.samples == s32} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w32}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("rt32=err ${e.msg}@${e.pos}");
     },
   }
@@ -196,10 +196,10 @@ fn main() -> i32 {
   let s99 = lcgSamples(99);
   let w99 = wav.write(8000, 1, 8, s99);
   match wav.read(w99) {
-    Result.Ok(d) => {
+    Ok(d) => {
       println("rt99=${d.samples == s99} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w99}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("rt99=err ${e.msg}@${e.pos}");
     },
   }

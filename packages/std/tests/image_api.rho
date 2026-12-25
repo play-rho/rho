@@ -37,8 +37,8 @@ fn pngIdat(png: Bytes) -> Bytes {
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => {
+    Ok(b) => b,
+    Err(_) => {
       Bytes.new()
     },
   }
@@ -97,10 +97,10 @@ fn showErr(e: image.ImageErr) -> string {
 
 fn show(r: Result[image.Image, image.ImageErr]) -> string {
   match r {
-    Result.Ok(img) => {
+    Ok(img) => {
       "ok ${img.width}x${img.height} sum=${sumOf(img)}"
     },
-    Result.Err(e) => {
+    Err(e) => {
       showErr(e)
     },
   }
@@ -110,15 +110,15 @@ fn show(r: Result[image.Image, image.ImageErr]) -> string {
 // that compare decoded images against a want).
 fn imgOf(r: Result[image.Image, image.ImageErr]) -> image.Image {
   match r {
-    Result.Ok(img) => img,
-    Result.Err(_) => image.newImage(0, 0),
+    Ok(img) => img,
+    Err(_) => image.newImage(0, 0),
   }
 }
 
 fn errOf(r: Result[image.Image, image.ImageErr]) -> image.ImageErr {
   match r {
-    Result.Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
-    Result.Err(e) => e,
+    Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
+    Err(e) => e,
   }
 }
 
@@ -149,10 +149,10 @@ fn headOfRgba(img: image.Rgba, n: i32) -> string {
 
 fn showRgba(r: Result[image.Rgba, image.ImageErr]) -> string {
   match r {
-    Result.Ok(img) => {
+    Ok(img) => {
       "ok ${img.w}x${img.h} sum=${sumOfRgba(img)}"
     },
-    Result.Err(e) => {
+    Err(e) => {
       showErr(e)
     },
   }
@@ -160,15 +160,15 @@ fn showRgba(r: Result[image.Rgba, image.ImageErr]) -> string {
 
 fn imgOfRgba(r: Result[image.Rgba, image.ImageErr]) -> image.Rgba {
   match r {
-    Result.Ok(img) => img,
-    Result.Err(_) => image.rgbaNew(0, 0),
+    Ok(img) => img,
+    Err(_) => image.rgbaNew(0, 0),
   }
 }
 
 fn errOfRgba(r: Result[image.Rgba, image.ImageErr]) -> image.ImageErr {
   match r {
-    Result.Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
-    Result.Err(e) => e,
+    Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
+    Err(e) => e,
   }
 }
 
@@ -864,10 +864,10 @@ fn main() -> i32 {
   os.pixels[6] = 99;
   os.pixels[7] = 0;
   match image.over(os, od) {
-    Result.Ok(o) => {
+    Ok(o) => {
       println("over ${headOfRgba(o, 8)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("over ${image.errMsg(e)}");
     },
   }
@@ -892,10 +892,10 @@ fn main() -> i32 {
   ps.pixels[6] = 200;
   ps.pixels[7] = 100;
   match image.plus(ps, pd) {
-    Result.Ok(o) => {
+    Ok(o) => {
       println("plus ${headOfRgba(o, 8)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("plus ${image.errMsg(e)}");
     },
   }
@@ -943,10 +943,10 @@ fn main() -> i32 {
   image.maskSet(mm, 0, 0, 999);
   println("maskset ${covLine(mm)} get=${image.maskGet(mm, 2, 0)},${image.maskGet(mm, 9, 9)} from=${covLine(image.maskFromAlpha(md))}");
   match image.maskOver(image.maskFromAlpha(md), mm) {
-    Result.Err(e) => {
+    Err(e) => {
       println("maskovermis ${image.errMsg(e)}");
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       println("maskovermis accepted?!");
     },
   }
@@ -1013,23 +1013,23 @@ fn main() -> i32 {
   // refusal.
   let blurImg = fillSeed(image.newImage(8, 6), 8675309, 3, 7);
   match image.blurBox(blurImg, 0) {
-    Result.Ok(b0) => {
+    Ok(b0) => {
       println("blurid=${image.pixelsEqual(blurImg, b0)}");
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("blurid=err");
     },
   }
   match image.blurBox(blurImg, 1) {
-    Result.Err(_) => {
+    Err(_) => {
       println("blursep=err");
     },
-    Result.Ok(b1) => {
+    Ok(b1) => {
       match image.blurBox(blurImg, 2) {
-        Result.Err(_) => {
+        Err(_) => {
           println("blursep=err");
         },
-        Result.Ok(b2) => {
+        Ok(b2) => {
           println("blursep=${image.pixelsEqual(b1, boxDirect(blurImg, 1))},${image.pixelsEqual(b2, boxDirect(blurImg, 2))}");
           println("blur1 sum=${sumOf(b1)} head=${headOf(b1, 12)}");
           println("blur2 sum=${sumOf(b2)}");
@@ -1209,10 +1209,10 @@ fn main() -> i32 {
   // the clamped-sample exactness), the seeded up- and downscale sums, and
   // the size refusal.
   match image.resizeBicubic(blurImg, 8, 6) {
-    Result.Err(_) => {
+    Err(_) => {
       println("bicid=err");
     },
-    Result.Ok(bid) => {
+    Ok(bid) => {
       println("bicid=${image.pixelsEqual(blurImg, bid)}");
     },
   }
@@ -1225,10 +1225,10 @@ fn main() -> i32 {
     ki2 += 1;
   }
   match image.resizeBicubic(kc, 9, 12) {
-    Result.Err(_) => {
+    Err(_) => {
       println("bicconst=err");
     },
-    Result.Ok(kr) => {
+    Ok(kr) => {
       let mut kOk = true;
       let mut ki3 = 0;
       while ki3 < 9 * 12 {
@@ -1255,10 +1255,10 @@ fn main() -> i32 {
   b4.pixels[10] = 127;
   b4.pixels[11] = 0;
   match image.resizeBicubic(b4, 4, 4) {
-    Result.Err(_) => {
+    Err(_) => {
       println("bic4=err");
     },
-    Result.Ok(r4) => {
+    Ok(r4) => {
       let corners = r4.pixels[0] == b4.pixels[0] && r4.pixels[1] == b4.pixels[1] &&
         r4.pixels[2] == b4.pixels[2] &&
         r4.pixels[9] == b4.pixels[3] &&
@@ -1274,18 +1274,18 @@ fn main() -> i32 {
     },
   }
   match image.resizeBicubic(blurImg, 13, 9) {
-    Result.Err(_) => {
+    Err(_) => {
       println("bicup=err");
     },
-    Result.Ok(bu) => {
+    Ok(bu) => {
       println("bicup sum=${sumOf(bu)}");
     },
   }
   match image.resizeBicubic(blurImg, 3, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       println("bicdown=err");
     },
-    Result.Ok(bd) => {
+    Ok(bd) => {
       println("bicdown sum=${sumOf(bd)}");
     },
   }

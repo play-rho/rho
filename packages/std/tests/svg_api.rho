@@ -66,10 +66,10 @@ fn pngIdat(png: Bytes) -> Bytes {
 // One fillPath case: paint, print the count and the exact byte sum.
 fn fillCase(img: image.Image, d: string, pen: svg.SvgFill, label: string) {
   match svg.fillPath(img, d, pen) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("${label} ${n} sum=${imgSum(img)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("${label} err ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -90,10 +90,10 @@ fn penI() -> svg.SvgFill {
 // A fill answer's error as "msg@pos" (the argument-level refusals).
 fn errLine(r: Result[i32, svg.SvgErr]) -> string {
   match r {
-    Result.Ok(_) => {
+    Ok(_) => {
       "accepted?!"
     },
-    Result.Err(e) => {
+    Err(e) => {
       "${svg.errMsg(e)}@${svg.errPos(e)}"
     },
   }
@@ -103,12 +103,12 @@ fn errLine(r: Result[i32, svg.SvgErr]) -> string {
 // last ring's last point.
 fn shapeLine(r: Result[geom.Poly, svg.SvgErr]) -> string {
   match r {
-    Result.Ok(poly) => {
+    Ok(poly) => {
       let last = poly.xy.len();
       let end = poly.ringEnds[poly.ringEnds.len() - 1];
       "rings=${poly.ringEnds.len()} first=${poly.xy[0]},${poly.xy[1]} last=${poly.xy[end * 2 - 2]},${poly.xy[end * 2 - 1]} pts=${last / 2}"
     },
-    Result.Err(e) => {
+    Err(e) => {
       "err ${svg.errMsg(e)}@${svg.errPos(e)}"
     },
   }
@@ -118,11 +118,11 @@ fn shapeLine(r: Result[geom.Poly, svg.SvgErr]) -> string {
 // point, and the subpath's Z state.
 fn strokeLine(r: Result[svg.Subpaths, svg.SvgErr]) -> string {
   match r {
-    Result.Ok(sp) => {
+    Ok(sp) => {
       let end = sp.ends[sp.ends.len() - 1];
       "rings=${sp.ends.len()} pts=${sp.xy.len() / 2} last=${sp.xy[end * 2 - 2]},${sp.xy[end * 2 - 1]} closed=${sp.closed[0]}"
     },
-    Result.Err(e) => {
+    Err(e) => {
       "err ${svg.errMsg(e)}@${svg.errPos(e)}"
     },
   }
@@ -133,7 +133,7 @@ fn strokeLine(r: Result[svg.Subpaths, svg.SvgErr]) -> string {
 // where it does).
 fn runLine(r: Result[geom.Poly, svg.SvgErr]) -> string {
   match r {
-    Result.Ok(poly) => {
+    Ok(poly) => {
       let mut line = "rings=${poly.ringEnds.len()}:";
       let mut i = 0;
       while i < poly.xy.len() {
@@ -142,7 +142,7 @@ fn runLine(r: Result[geom.Poly, svg.SvgErr]) -> string {
       }
       line
     },
-    Result.Err(e) => {
+    Err(e) => {
       "err ${svg.errMsg(e)}@${svg.errPos(e)}"
     },
   }
@@ -255,13 +255,13 @@ fn main() -> i32 {
     b: 60,
   };
   match svg.fillPath(image.newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", blowup) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("bridge accepted?!");
     },
-    Result.Err(svg.SvgErr.BadArgs(m, 0)) => {
+    Err(svg.SvgErr.BadArgs(m, 0)) => {
       println("bridge ${m}@0");
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("bridge wrong variant");
     },
   }
@@ -284,10 +284,10 @@ fn main() -> i32 {
   let imgU = image.newImage(4, 4);
   let before = imgSum(imgU);
   match svg.fillPath(imgU, "M 1 1 A 1 1 0 2 1 2 2", penI()) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("untouched accepted?!");
     },
-    Result.Err(_) => {
+    Err(_) => {
       println("untouched before=${before} after=${imgSum(imgU)}");
     },
   }
@@ -297,19 +297,19 @@ fn main() -> i32 {
   // inflate against the twin raster.
   let imgR = image.newImage(6, 6);
   match svg.fillPath(imgR, "M 1 1 L 4 1 L 4 4 Z", penI()) {
-    Result.Ok(n) => {
+    Ok(n) => {
       let png = image.encodePng(imgR);
       match image.decodePng(png) {
-        Result.Ok(back) => {
+        Ok(back) => {
           println("rt ${n} same=${image.pixelsEqual(back, imgR)} png=${png.len()} sum32=${fnv(png)} rastersum=${imgSum(imgR)}");
           println("pngidat=${base64.encode(pngIdat(png))}");
         },
-        Result.Err(e) => {
+        Err(e) => {
           println("rt decode err ${image.errMsg(e)}");
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("rt fill err ${svg.errMsg(e)}");
     },
   }
@@ -373,10 +373,10 @@ fn main() -> i32 {
   // records, and the stroke recipe's refusals.
   let imgS1 = image.newImage(8, 6);
   match svg.strokePath(imgS1, "M 2 2 L 5 2", svg.SvgStroke { transform: geom.matIdentity(), tol: 0.25, width: 2.0, cap: geom.LineCap.Butt, join: geom.LineJoin.Miter, miterLimit: 4.0, r: 10, g: 20, b: 30 }) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("strokeQ ${n} band=${imgS1.pixels[(2 * 8 + 3) * 3]},${imgS1.pixels[(2 * 8 + 3) * 3 + 1]},${imgS1.pixels[(2 * 8 + 3) * 3 + 2]} out=${imgS1.pixels[(4 * 8 + 3) * 3]}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("strokeQ err ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -395,10 +395,10 @@ fn main() -> i32 {
       b: 30,
     },
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("strokeArc ${n}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("strokeArc err ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -417,10 +417,10 @@ fn main() -> i32 {
       b: 30,
     },
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("strokeRing ${n}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("strokeRing err ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -445,10 +445,10 @@ fn main() -> i32 {
       b: 30,
     },
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       println("strokeSub ${n}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("strokeSub err ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -473,10 +473,10 @@ fn main() -> i32 {
       b: 9,
     },
   ) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("hp accepted?!");
     },
-    Result.Err(e) => {
+    Err(e) => {
       let mut n = 0;
       let mut i = 0;
       while i < imgHP.pixels.len() {
@@ -503,10 +503,10 @@ fn main() -> i32 {
       b: 30,
     },
   ) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("sw accepted?!");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("sw ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }
@@ -525,10 +525,10 @@ fn main() -> i32 {
       b: 30,
     },
   ) {
-    Result.Ok(_) => {
+    Ok(_) => {
       println("sm accepted?!");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("sm ${svg.errMsg(e)}@${svg.errPos(e)}");
     },
   }

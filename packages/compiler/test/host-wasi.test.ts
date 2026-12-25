@@ -101,7 +101,7 @@ describe("the [host] wasi setting: the compile gate", () => {
       assert.equal(errors.length, 1, `${name}: ${JSON.stringify(result.diagnostics, null, 2)}`);
       assert.match(errors[0]!, new RegExp(`'${name}' needs the WASI streams tier`));
     }
-    const reader = check("fn main() {\n  match readLine() { Option.Some(_) => {}, Option.None => {} }\n}", {
+    const reader = check("fn main() {\n  match readLine() { Some(_) => {}, None => {} }\n}", {
       build: { host: { wasi: "none" } },
     });
     const errors = wasiErrors(reader.diagnostics);
@@ -118,7 +118,7 @@ describe("the [host] wasi setting: the compile gate", () => {
     assert.match(errors[0]!, /main needs the WASI streams tier \('proc_exit'\)/);
 
     const resultMain = check(
-      "fn main() -> Result[i32, string] { Result.Ok(0) }",
+      "fn main() -> Result[i32, string] { Ok(0) }",
       { build: { host: { wasi: "none" } } },
     );
     assert.equal(wasiErrors(resultMain.diagnostics).length, 1);
@@ -283,8 +283,8 @@ describe("the poll tier: std/clock's blocking wait", () => {
     "",
     "fn main() -> i32 {",
     "  match clock.sleep(15) {",
-    "    Result.Ok(_) => {},",
-    "    Result.Err(_) => return 1,",
+    "    Ok(_) => {},",
+    "    Err(_) => return 1,",
     "  }",
     "  0",
     "}",

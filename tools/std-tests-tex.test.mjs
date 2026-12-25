@@ -76,13 +76,13 @@ function realFontDriver(b64, cps, withKern) {
   return (
     'import "graphics/font";\nimport "std/base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
-    "    Result.Err(e) => {\n" +
+    "    Err(e) => {\n" +
     '      println("b64 err ${e.msg}");\n      return 1;\n    },\n' +
-    "    Result.Ok(data) => {\n" +
+    "    Ok(data) => {\n" +
     "      match font.faceNew(data) {\n" +
-    "        Result.Err(e) => {\n" +
+    "        Err(e) => {\n" +
     '          println("face err ${font.errMsg(e)}");\n          return 1;\n    },\n' +
-    "        Result.Ok(face) => {\n" +
+    "        Ok(face) => {\n" +
     '          println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap}");\n' +
     "          let m = font.metrics(face, 16.0);\n" +
     '          println("m16 asc=${m.asc} desc=${m.desc} adv=${m.adv}");' +
@@ -90,10 +90,10 @@ function realFontDriver(b64, cps, withKern) {
     "        },\n      }\n    },\n  }\n  0\n}\n\n" +
     "fn probe(face: font.Face, cp: i32) {\n" +
     "  match font.glyphPath(face, cp) {\n" +
-    "    Result.Err(e) => {\n" +
+    "    Err(e) => {\n" +
     '      println("cp=${cp} err ${font.errMsg(e)}");\n' +
     "    },\n" +
-    "    Result.Ok(p) => {\n" +
+    "    Ok(p) => {\n" +
     "      let mut sum = 0.0;\n" +
     "      let mut i = 0;\n" +
     "      while i < p.segs.len() {\n" +

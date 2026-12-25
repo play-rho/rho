@@ -49,18 +49,18 @@ fn exAudioMix() -> string {
   let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
   let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
   match audio.mix(a, b) {
-    Result.Ok(m) => {
+    Ok(m) => {
       out += "${m.samples[0]}\n";
       match audio.applyGain(m, 0.5) {
-        Result.Ok(g) => {
+        Ok(g) => {
           out += "${g.samples[0]}\n";
         },
-        Result.Err(_) => {
+        Err(_) => {
           out += "refused\n";
         },
       }
     },
-    Result.Err(_) => {
+    Err(_) => {
       out += "refused\n";
     },
   }
@@ -70,17 +70,17 @@ fn exAudioMix() -> string {
 fn exAudioRms() -> string {
   let mut out = "";
   match audio.sine(440.0, 0.125, 8000) {
-    Result.Ok(tone) => {
+    Ok(tone) => {
       match audio.rms(tone) {
-        Result.Ok(v) => {
+        Ok(v) => {
           out += "${v}\n";
         },
-        Result.Err(_) => {
+        Err(_) => {
           out += "no reading\n";
         },
       }
     },
-    Result.Err(_) => {
+    Err(_) => {
       out += "refused\n";
     },
   }
@@ -106,10 +106,10 @@ fn exDesignComposite() -> string {
   paintGreen(bottom.canvas);
   let under = design.layerNew(2, 2);
   match design.composite([under, bottom], 2, 2) {
-    Result.Ok(surface) => {
+    Ok(surface) => {
       out += "${surface.pixels[0]},${surface.pixels[1]},${surface.pixels[2]},${surface.pixels[3]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += design.errMsg(e) + "\n";
     },
   }
@@ -129,11 +129,11 @@ fn exDesignDrawImage() -> string {
   }
   let dst = image.rgbaNew(3, 2);
   match design.drawImage(dst, src, geom.matIdentity()) {
-    Result.Ok(n) => {
+    Ok(n) => {
       let copied = n == 6 && image.rgbaPixelsEqual(dst, src);
       out += "${copied}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += design.errMsg(e) + "\n";
     },
   }
@@ -145,23 +145,23 @@ fn exDspFft() -> string {
   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
   match dsp.fft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       return "fft err: ${e.msg}\n";
     },
   }
   match dsp.magnitude(re, im) {
-    Result.Ok(mag) => {
+    Ok(mag) => {
       out += "${mag[1]}\n";
       out += "${mag[2]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "magnitude err: ${e.msg}\n";
     },
   }
   match dsp.ifft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       return "ifft err: ${e.msg}\n";
     },
   }
@@ -194,11 +194,11 @@ fn exImageRoundTrip() -> string {
   img.pixels[4] = 20;
   img.pixels[5] = 30;
   match image.decodePng(image.encodePng(img)) {
-    Result.Ok(back) => {
+    Ok(back) => {
       let same = image.pixelsEqual(img, back);
       out += "${same}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += image.errMsg(e) + "\n";
     },
   }
@@ -223,10 +223,10 @@ fn exImageBlur() -> string {
   img.pixels[1] = 200;
   img.pixels[2] = 200;
   match image.blurBox(img, 1) {
-    Result.Ok(b) => {
+    Ok(b) => {
       out += "${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += image.errMsg(e) + "\n";
     },
   }
@@ -327,10 +327,10 @@ fn exImageBicubic() -> string {
   img.pixels[0] = 200;
   let same = image.resizeBicubic(img, 3, 2);
   match same {
-    Result.Ok(b) => {
+    Ok(b) => {
       out += "id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += image.errMsg(e) + "\n";
     },
   }
@@ -349,11 +349,11 @@ fn exSvgFill() -> string {
     b: 0,
   };
   match svg.fillPath(img, "M1 1H3V3Z", fill) {
-    Result.Ok(painted) => {
+    Ok(painted) => {
       out += "${painted}\n";
       out += "${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "svg err: ${svg.errMsg(e)}\n";
     },
   }
@@ -381,26 +381,26 @@ fn exVideoY4m() -> string {
   let f1 = video.Y4mFrame { y: y1, u: zero, v: zero };
   let frames: Array[video.Y4mFrame] = [f0, f1];
   match video.write(spec, frames) {
-    Result.Ok(data) => {
+    Ok(data) => {
       match video.read(data) {
-        Result.Ok(v) => {
+        Ok(v) => {
           out += "${video.frameCount(v)}\n";
           match video.yPlane(v, 1) {
-            Result.Ok(p) => {
+            Ok(p) => {
               out += "${video.meanLuma(p)}\n";
             },
-            Result.Err(e) => {
+            Err(e) => {
               out += "${e.msg}\n";
             },
           }
           out += "${video.motionScore(v)}\n";
         },
-        Result.Err(e) => {
+        Err(e) => {
           return "read err: ${e.msg}\n";
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "write err: ${e.msg}\n";
     },
   }
@@ -411,12 +411,12 @@ fn exWavRoundTrip() -> string {
   let mut out = "";
   let data = wav.write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
   match wav.read(data) {
-    Result.Ok(w) => {
+    Ok(w) => {
       out += "${w.channels}\n";
       out += "${w.samples[0]} ${w.samples[1]}\n";
       out += "${w.samples[0] >> 16} ${w.samples[1] >> 16}\n";
     },
-    Result.Err(e) => {
+    Err(e) => {
       return "wav err: ${e.msg}\n";
     },
   }
@@ -435,17 +435,17 @@ fn exWebcodecsFrame() -> string {
     i += 1;
   }
   let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, stride)) {
-    Result.Err(e) => {
+    Err(e) => {
       return "refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(frame) => frame,
+    Ok(frame) => frame,
   };
   let out = Bytes.new(64 * 48 * 4, 0);
   match f.copyTo(out, 0) {
-    Result.Err(e) => {
+    Err(e) => {
       return "copy refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(bytes) => {
+    Ok(bytes) => {
       return "frame ${f.width()}x${f.height()} fmt rgba copied ${bytes} first ${out[0]}\n";
     },
   }
@@ -453,53 +453,53 @@ fn exWebcodecsFrame() -> string {
 
 fn exWebcodecsEncode() -> string {
   let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
-    Result.Err(e) => {
+    Err(e) => {
       return "create refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(e) => e,
+    Ok(e) => e,
   };
   let data = Bytes.new(64 * 48 * 4, 7);
   let f1 = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
-    Result.Err(_) => return "frame bad\n",
-    Result.Ok(frame) => frame,
+    Err(_) => return "frame bad\n",
+    Ok(frame) => frame,
   };
   let f2data = Bytes.new(64 * 48 * 4, 9);
   let f2 = match webcodecs.makeFrame(f2data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
-    Result.Err(_) => return "frame bad\n",
-    Result.Ok(frame) => frame,
+    Err(_) => return "frame bad\n",
+    Ok(frame) => frame,
   };
   match enc.encode(f1, webcodecs.encodeOpts(true)) {
-    Result.Err(e) => {
+    Err(e) => {
       return "encode refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   match enc.encode(f2, webcodecs.encodeOpts(false)) {
-    Result.Err(e) => {
+    Err(e) => {
       return "encode refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let chunks = match enc.flush() {
-    Result.Err(e) => {
+    Err(e) => {
       return "flush refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(cs) => cs,
+    Ok(cs) => cs,
   };
   let first = chunks[0];
   let payload = match codec.unframeCrc32(first.data) {
-    Result.Err(_) => return "chunk frame bad\n",
-    Result.Ok(pl) => pl,
+    Err(_) => return "chunk frame bad\n",
+    Ok(pl) => pl,
   };
   let mut r = io.overBytes(payload);
   let mut d = codec.decoder(r);
   let seq = match d.uvarintField(1) {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0 - 1i64,
+    Ok(v) => v,
+    Err(_) => 0 - 1i64,
   };
   let label = match d.bytesField(2) {
-    Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
-    Result.Err(_) => "?",
+    Ok(b) => string.fromBytes(b).unwrapOr("?"),
+    Err(_) => "?",
   };
   let want = if first.key { "key" } else { "delta" };
   if label != want {
@@ -511,10 +511,10 @@ fn exWebcodecsEncode() -> string {
 fn exWebcodecsShortBytes() -> string {
   let tiny = Bytes.new(12 * 4, 0);
   match webcodecs.makeFrame(tiny, webcodecs.layoutRgba(4, 4, 12)) {
-    Result.Err(e) => {
+    Err(e) => {
       return "refused ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}\n";
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       return "made\n";
     },
   }
@@ -522,33 +522,33 @@ fn exWebcodecsShortBytes() -> string {
 
 fn exWebcodecsPool() -> string {
   let mut p = match webcodecs.newPool(16, 16, webcodecs.PixelFormat.Rgba) {
-    Result.Err(e) => {
+    Err(e) => {
       return "refused: ${webcodecs.errMsg(e)}\n";
     },
-    Result.Ok(pool) => pool,
+    Ok(pool) => pool,
   };
   let f = match p.acquire() {
-    Result.Err(_) => return "acquire bad\n",
-    Result.Ok(frame) => frame,
+    Err(_) => return "acquire bad\n",
+    Ok(frame) => frame,
   };
   let held = match p.release(f) {
-    Result.Err(_) => return "release bad\n",
-    Result.Ok(n) => n,
+    Err(_) => return "release bad\n",
+    Ok(n) => n,
   };
   let closeOk = match p.close() {
-    Result.Err(_) => false,
-    Result.Ok(_) => true,
+    Err(_) => false,
+    Ok(_) => true,
   };
   return "released, outstanding ${held} close ${closeOk}\n";
 }
 
 fn exWebcodecsCanvas() -> string {
   match webcodecs.newEncoder("/replay/avc-baseline", 32, 24) {
-    Result.Err(e) => match e {
+    Err(e) => match e {
       webcodecs.CodecErr.CanvasMismatch(w, h) => "canvas law: want ${w}x${h}\n",
       _ => "refused: ${webcodecs.errMsg(e)}\n",
     },
-    Result.Ok(_) => "opened\n",
+    Ok(_) => "opened\n",
   }
 }
 

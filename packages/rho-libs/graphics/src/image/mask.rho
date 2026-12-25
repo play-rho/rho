@@ -56,7 +56,7 @@ pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
 /// is a BadArgs refusal (pos 0), never a silent crop.
 pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
   if a.w != b.w || a.h != b.h {
-    return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
+    return Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
   }
   let mut out = maskClear(a.w, a.h);
   let n = a.w * a.h;
@@ -71,7 +71,7 @@ pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
     };
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// An RGBA surface's alpha channel as a coverage mask: pixel (x, y)'s

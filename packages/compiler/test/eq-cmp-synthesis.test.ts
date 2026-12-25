@@ -95,9 +95,9 @@ describe("synthesized Eq: the structural walk", () => {
         if Some(5) != Some(6) { hits += 1; }
         if None == None { hits += 1; }
         if Some(1) != None { hits += 1; }
-        let ok1 = Result.Ok(2);
-        let ok2 = Result.Ok(2);
-        let err = Result.Err(3);
+        let ok1 = Ok(2);
+        let ok2 = Ok(2);
+        let err = Err(3);
         if ok1 == ok2 { hits += 1; }
         if ok1 != err { hits += 1; }
         return hits;
@@ -222,9 +222,9 @@ describe("synthesized Cmp: the lexicographic walk", () => {
         let mut hits = 0;
         if Some(0) < None { hits += 1; }
         if Some(1) < Some(2) { hits += 1; }
-        let ok1 = Result.Ok(1);
-        let ok2 = Result.Ok(2);
-        let err = Result.Err(9);
+        let ok1 = Ok(1);
+        let ok2 = Ok(2);
+        let err = Err(9);
         if ok1 < ok2 { hits += 1; }
         if ok1 < err { hits += 1; }
         return hits;

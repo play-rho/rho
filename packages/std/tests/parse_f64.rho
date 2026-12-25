@@ -7,11 +7,11 @@ import "std/parse";
 
 fn showF(r: Result[f64, parse.ParseErr]) -> string {
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "${v}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },

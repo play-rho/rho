@@ -39,26 +39,26 @@ fn imagePipelineEx40() -> (i32, string) {
   let mut out = "source  : ${img.width}x${img.height}, ${img.pixels.len()} bytes";
   let png = image.encodePng(img);
   match image.decodePng(png) {
-    Result.Ok(back) => {
+    Ok(back) => {
       if !image.pixelsEqual(img, back) {
         out += "\npng     : ${png.len()} bytes, pixels differ!";
         return (-1, out);
       }
       out += "\npng     : ${png.len()} bytes, decode matches";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\npng     : rejected (${image.errMsg(e)} at ${image.errPos(e)})";
       return (-1, out);
     },
   }
   match image.resizeBilinear(img, 16, 8) {
-    Result.Ok(small) => {
+    Ok(small) => {
       let gray = image.toGray(small);
       let tag = hash.u32Hex(hash.crc32Bytes(gray.pixels));
       out += "\nresized : ${gray.width}x${gray.height}, gray crc32 = ${tag}";
       (gray.pixels.len(), out)
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nresized : rejected (${image.errMsg(e)} at ${image.errPos(e)})";
       (-1, out)
     },
@@ -126,16 +126,16 @@ fn videoMotionEx42() -> (i32, string) {
     video.Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
     clip,
   ) {
-    Result.Ok(written) => {
+    Ok(written) => {
       out += "the writer agrees byte for byte: ${hand == written}";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "write failed: ${e.msg}";
       return (-1, out);
     },
   }
   match video.read(hand) {
-    Result.Ok(clipIn) => {
+    Ok(clipIn) => {
       out += "\nstream: ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
         "mono"
       } else {
@@ -143,10 +143,10 @@ fn videoMotionEx42() -> (i32, string) {
       }}";
       for f in 0..clipIn.frameCount() {
         match clipIn.yPlane(f) {
-          Result.Ok(p) => {
+          Ok(p) => {
             out += "\nframe ${f} mean luma ${p.meanLuma()}";
           },
-          Result.Err(e) => {
+          Err(e) => {
             out += "\nplane read failed: ${e.msg}";
             return (-1, out);
           },
@@ -155,7 +155,7 @@ fn videoMotionEx42() -> (i32, string) {
       out += "\nmotion score ${clipIn.motionScore()}";
       (clipIn.frameCount(), out)
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nread failed: ${e.msg} at ${e.pos}";
       (-1, out)
     },
@@ -262,21 +262,21 @@ fn videoWriteEx63() -> (i32, string) {
     video.Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
     clip,
   ) {
-    Result.Ok(stream) => {
+    Ok(stream) => {
       out += "wrote ${frames} frames into ${stream.len()} bytes";
       out += "\nheader ${headerOfEx63(stream)}";
       match video.read(stream) {
-        Result.Ok(clipIn) => {
+        Ok(clipIn) => {
           out += "\nread back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video.frameCount(clipIn)} frames, ${if clipIn.mono {
             "mono"
           } else {
             "4:2:0"
           }}";
           match video.yPlane(clipIn, 3) {
-            Result.Ok(plane) => {
+            Ok(plane) => {
               out += "\nframe 3 mean luma ${video.meanLuma(plane)}";
             },
-            Result.Err(e) => {
+            Err(e) => {
               out += "\nplane read failed: ${e.msg}";
               return (-1, out);
             },
@@ -285,13 +285,13 @@ fn videoWriteEx63() -> (i32, string) {
           out += "\nchecksum ${checksumEx63(stream)}";
           (video.frameCount(clipIn), out)
         },
-        Result.Err(e) => {
+        Err(e) => {
           out += "\nread failed: ${e.msg} at ${e.pos}";
           (-1, out)
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nwrite failed: ${e.msg} at ${e.pos}";
       (-1, out)
     },
@@ -333,12 +333,12 @@ fn heartSvgEx64() -> (i32, string) {
     24,
     48,
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != w * h {
         return (-1, "field refused to paint the whole canvas: ${n}");
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return (-1, "field fill failed: ${geom.errMsg(e)}");
     },
   }
@@ -352,17 +352,17 @@ fn heartSvgEx64() -> (i32, string) {
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
   match svg.fillPath(canvas, heart, pen) {
-    Result.Ok(n) => {
+    Ok(n) => {
       let mut out = "heart fill covered ${n} pixels";
       out += "\ncanvas ${w}x${h}, image sum ${imgSumEx64(canvas)}";
       let png = image.encodePng(canvas);
       let mut same = false;
       match image.decodePng(png) {
-        Result.Ok(back) => {
+        Ok(back) => {
           same = image.pixelsEqual(back, canvas);
           out += "\npng ${png.len()} bytes, decode round trip ${same}, checksum ${checksumEx64(png)}";
         },
-        Result.Err(e) => {
+        Err(e) => {
           out += "\ndecode failed: ${image.errMsg(e)}";
           return (-1, out);
         },
@@ -400,7 +400,7 @@ fn heartSvgEx64() -> (i32, string) {
       let answer = (n, out);
       answer
     },
-    Result.Err(e) => {
+    Err(e) => {
       (-1, "heart path refused: ${svg.errMsg(e)} at ${svg.errPos(e)}")
     },
   }
@@ -441,12 +441,12 @@ fn arcDialEx67() -> (i32, string) {
     24,
     48,
   ) {
-    Result.Ok(n) => {
+    Ok(n) => {
       if n != w * h {
         return (-1, "field refused to paint the whole canvas: ${n}");
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       return (-1, "field fill failed: ${geom.errMsg(e)}");
     },
   }
@@ -474,10 +474,10 @@ fn arcDialEx67() -> (i32, string) {
         b: 44,
       },
     ) {
-      Result.Ok(n) => {
+      Ok(n) => {
         tickPixels += n;
       },
-      Result.Err(e) => {
+      Err(e) => {
         return (-1, "tick stroke refused: ${svg.errMsg(e)}");
       },
     }
@@ -505,19 +505,19 @@ fn arcDialEx67() -> (i32, string) {
       b: 110,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       return (-1, "gauge stroke refused: ${svg.errMsg(e)}");
     },
   };
   let mut endpointsExact = false;
   match svg.pathPoly(gauge, geom.matIdentity(), 0.25) {
-    Result.Ok(poly) => {
+    Ok(poly) => {
       let n = poly.xy.len() / 2;
       endpointsExact = poly.xy[0] == gx0 && poly.xy[1] == gy0 && poly.xy[n * 2 - 2] == gx1 &&
         poly.xy[n * 2 - 1] == gy1;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   if !endpointsExact {
     return (-1, "the gauge arc's endpoints drifted off their declared points");
@@ -537,8 +537,8 @@ fn arcDialEx67() -> (i32, string) {
       b: 58,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       return (-1, "ring stroke refused: ${svg.errMsg(e)}");
     },
   };
@@ -559,8 +559,8 @@ fn arcDialEx67() -> (i32, string) {
       b: 236,
     },
   ) {
-    Result.Ok(n) => n,
-    Result.Err(e) => {
+    Ok(n) => n,
+    Err(e) => {
       return (-1, "needle stroke refused: ${svg.errMsg(e)}");
     },
   };
@@ -610,8 +610,8 @@ fn arcDialEx67() -> (i32, string) {
   out += "\ncanvas ${w}x${h}, image sum ${sum}";
   let png = image.encodePng(canvas);
   let round = match image.decodePng(png) {
-    Result.Ok(back) => image.pixelsEqual(back, canvas),
-    Result.Err(_) => false,
+    Ok(back) => image.pixelsEqual(back, canvas),
+    Err(_) => false,
   };
   out += "\npng ${png.len()} bytes, decode round trip ${round}, checksum ${checksumEx67(png)}";
   (ringPixels, out)

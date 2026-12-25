@@ -35,9 +35,9 @@ ext[T] Seq[T] {
 
   fn first(self) -> Option[T] {
     if self.items.len() > 0 {
-      Option.Some(self.items[0])
+      Some(self.items[0])
     } else {
-      Option.None
+      None
     }
   }
 

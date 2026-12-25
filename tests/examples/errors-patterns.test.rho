@@ -10,9 +10,9 @@ import "std/test";
 
 fn divideEx03(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    return Result.Err("division by zero");
+    return Err("division by zero");
   }
-  Result.Ok(a / b)
+  Ok(a / b)
 }
 
 fn quarterEx03(a: i32, b: i32) -> Result[i32, string] {
@@ -123,8 +123,8 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   s.eqI32("03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
-    Result.Ok(v) => v,
-    Result.Err(_) => -1,
+    Ok(v) => v,
+    Err(_) => -1,
   });
 
   s.eqI32("14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());

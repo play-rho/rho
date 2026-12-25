@@ -1704,8 +1704,8 @@ describe("module-file rewrite edges (2026 audit)", () => {
          let mut xs: Array[i32] = Array.new();
          xs.push(3);
          xs.push(4);
-         let t = aux.open(Result.Ok(5));
-         let unwrapped = match t { Result.Ok(v) => v, Result.Err(_) => 0 };
+         let t = aux.open(Ok(5));
+         let unwrapped = match t { Ok(v) => v, Err(_) => 0 };
          aux.sum(xs) + aux.floor(2.9) + unwrapped + aux.lit()
        }`,
       {
@@ -1719,7 +1719,7 @@ pub fn sum(xs: Array[i32]) -> i32 {
   t
 }
 pub fn floor(f: f64) -> i32 { f as i32 }
-pub fn open(r: Result[i32, string]) -> Result[i32, string] { let v = r?; Result.Ok(v + 1) }
+pub fn open(r: Result[i32, string]) -> Result[i32, string] { let v = r?; Ok(v + 1) }
 pub struct Pt { x: i32, y: i32 }
 pub fn lit() -> i32 {
   let p = Pt { x: 2, y: 3 };

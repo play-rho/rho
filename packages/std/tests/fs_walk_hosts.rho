@@ -66,8 +66,8 @@ struct WalkSt {
 
 fn walk(dir: string, mut st: WalkSt) -> WalkSt {
   let entries = match fs.listDir(dir) {
-    Result.Ok(e) => sort.sortBy(e, nameLess),
-    Result.Err(_) => {
+    Ok(e) => sort.sortBy(e, nameLess),
+    Err(_) => {
       st.failed += 1;
       return st;
     },
@@ -78,7 +78,7 @@ fn walk(dir: string, mut st: WalkSt) -> WalkSt {
     let e = entries[i];
     let path = dir + "/" + e.name;
     match fs.stat(path) {
-      Result.Ok(s) => {
+      Ok(s) => {
         if s.kind == fs.FileKind.Directory {
           st.dirs += 1;
           st = walk(path, st);
@@ -89,11 +89,11 @@ fn walk(dir: string, mut st: WalkSt) -> WalkSt {
             let mut data = Bytes.new();
             let mut took = false;
             match fs.readFile(path, 1048576) {
-              Result.Ok(d) => {
+              Ok(d) => {
                 data = d;
                 took = true;
               },
-              Result.Err(_) => {
+              Err(_) => {
                 st.failed += 1;
               },
             }
@@ -110,7 +110,7 @@ fn walk(dir: string, mut st: WalkSt) -> WalkSt {
           }
         }
       },
-      Result.Err(_) => {
+      Err(_) => {
         st.other += 1;
       },
     }
@@ -122,8 +122,8 @@ fn walk(dir: string, mut st: WalkSt) -> WalkSt {
 fn main() -> i32 {
   // The seeded subdirectory's entries with their dirent kinds, name-sorted.
   let es = match fs.listDir("sub") {
-    Result.Ok(v) => sort.sortBy(v, nameLess),
-    Result.Err(e) => {
+    Ok(v) => sort.sortBy(v, nameLess),
+    Err(e) => {
       println("list err ${io.errMsg(e)}");
       return 1;
     },
@@ -136,17 +136,17 @@ fn main() -> i32 {
   let subjects: Array[string] = ["notes.txt", "sub", "sub/link.txt"];
   for k in 0..subjects.len() {
     match fs.stat(subjects[k]) {
-      Result.Ok(s) => println("s ${kindName(s.kind)} ${subjects[k]}"),
-      Result.Err(e) => println("s Err ${subjects[k]} ${io.errMsg(e)}"),
+      Ok(s) => println("s ${kindName(s.kind)} ${subjects[k]}"),
+      Err(e) => println("s Err ${subjects[k]} ${io.errMsg(e)}"),
     }
   }
   match fs.stat("missing.txt") {
-    Result.Err(e) => println("s Err missing.txt ${io.errMsg(e)}"),
-    Result.Ok(_) => println("s BAD missing.txt"),
+    Err(e) => println("s Err missing.txt ${io.errMsg(e)}"),
+    Ok(_) => println("s BAD missing.txt"),
   }
   match fs.stat("notes.txt") {
-    Result.Ok(s) => println("size ${s.size}"),
-    Result.Err(e) => {
+    Ok(s) => println("size ${s.size}"),
+    Err(e) => {
       println("size err ${io.errMsg(e)}");
       return 1;
     },

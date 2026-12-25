@@ -35,7 +35,7 @@ pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix,
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // ------------------------------------------------------------ conv/pool --
@@ -44,12 +44,12 @@ pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix,
 // before any weight is read: a square kernel, and one that fits its input.
 fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
   if kernel.rows != kernel.cols {
-    return Result.Err(NnErr.BadKernel("kernel must be square"));
+    return Err(NnErr.BadKernel("kernel must be square"));
   }
   if kernel.rows > input.rows || kernel.cols > input.cols {
-    return Result.Err(NnErr.BadKernel("kernel larger than the input"));
+    return Err(NnErr.BadKernel("kernel larger than the input"));
   }
-  Result.Ok(kernel.rows)
+  Ok(kernel.rows)
 }
 
 /// The k x k convolution over a single-channel f32 matrix, VALID padding:
@@ -124,7 +124,7 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `conv2dValid` pair: under a build whose features
@@ -159,7 +159,7 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The k x k convolution with SAME padding: the input reads (k-1)/2 zeros
@@ -245,7 +245,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `conv2dSame` pair: under a build whose features
@@ -273,7 +273,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // One same-padding cell the scalar way — the padded rim and the rows whose
@@ -344,5 +344,5 @@ pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

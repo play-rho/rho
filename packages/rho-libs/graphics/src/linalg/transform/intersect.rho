@@ -180,14 +180,14 @@ pub fn aabbRayHit[T](r: Ray[T], b: Aabb[T]) -> Option[T] {
     }
   }
   if !hit || !(tNear <= tFar) || tFar < 0.0 {
-    return Option.None;
+    return None;
   }
   let t = if tNear < 0.0 {
     0.0
   } else {
     tNear
   };
-  Option.Some(t)
+  Some(t)
 }
 
 /// A bounding sphere over any float: `center` and `radius` — the radius is
@@ -259,17 +259,17 @@ pub fn sphereRayHit[T](r: Ray[T], s: Sphere[T]) -> Option[T] {
   let c = oc.dot(oc) - s.radius * s.radius;
   let disc = b * b - c;
   if disc < 0.0 {
-    return Option.None;
+    return None;
   }
   let sq = disc.sqrt();
   let t0 = -b - sq;
   if t0 >= 0.0 {
-    return Option.Some(t0);
+    return Some(t0);
   }
   let t1 = -b + sq;
   if t1 >= 0.0 {
-    return Option.Some(t1);
+    return Some(t1);
   }
-  Option.None
+  None
 }
 // -------------------------------------------------------- half floats --

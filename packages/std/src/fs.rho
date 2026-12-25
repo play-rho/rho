@@ -30,15 +30,15 @@
 ///
 /// fn main() -> i32 {
 ///   match fs.writeFile("greet.txt", "hello fs\n".intoBytes()) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("write failed: ${io.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(n) => println("wrote ${n}"),
+///     Ok(n) => println("wrote ${n}"),
 ///   }
 ///   match fs.readText("greet.txt") {
-///     Result.Ok(t) => println("read back ${t.len()} bytes"),
-///     Result.Err(e) => println("read failed: ${io.errMsg(e)}"),
+///     Ok(t) => println("read back ${t.len()} bytes"),
+///     Err(e) => println("read failed: ${io.errMsg(e)}"),
 ///   }
 ///   0
 /// }
@@ -333,9 +333,9 @@ fn pathCall1(path: string, f: (i32, i32, i32) -> i32) -> i32 {
 fn pathErr(path: string, f: (i32, i32, i32) -> i32) -> Result[unit, io.IoError] {
   let n = pathCall1(path, f);
   if n < 0 {
-    return Result.Err(io.ofErrno(-n));
+    return Err(io.ofErrno(-n));
   }
-  Result.Ok(())
+  Ok(())
 }
 
 // -------------------------------------------------------------- paths --
@@ -355,32 +355,32 @@ fn pathErr(path: string, f: (i32, i32, i32) -> i32) -> Result[unit, io.IoError] 
 pub fn canonicalPath(path: string) -> Result[string, io.IoError] {
   let root = rootFd();
   if root < 0 {
-    return Result.Err(io.IoError.BadFd);
+    return Err(io.IoError.BadFd);
   }
   // The root's name: the prestat struct's length cell (u32@4) first, then
   // the name's bytes (UTF-8, the lossy decode — the shim's own spelling).
   let cells = io.buffer(8);
   let err = fd_prestat_get(root, raw.bytesPtr(cells));
   if err != 0 {
-    return Result.Err(io.ofErrno(err));
+    return Err(io.ofErrno(err));
   }
   let nameLen = raw.load32(raw.bytesPtr(cells) + 4);
   let want = if nameLen < 1 { 1 } else { nameLen };
   let nameBuf = io.buffer(want);
   let err2 = fd_prestat_dir_name(root, raw.bytesPtr(nameBuf), nameBuf.len());
   if err2 != 0 {
-    return Result.Err(io.ofErrno(err2));
+    return Err(io.ofErrno(err2));
   }
   let rootName = string.fromBytesLossy(sliceOf(nameBuf, 0, nameLen));
   // A `.` (or empty) root is the shims' convention for "the working root":
   // the path as given is already the resolved spelling.
   if rootName == "." || rootName == "" {
-    return Result.Ok(path);
+    return Ok(path);
   }
   if path == "" {
-    return Result.Ok(rootName);
+    return Ok(rootName);
   }
-  Result.Ok(rootName + "/" + path)
+  Ok(rootName + "/" + path)
 }
 
 // -------------------------------------------------------------- File --
@@ -407,11 +407,9 @@ pub fn open(path: string, opts: OpenOpts) -> Result[File, io.IoError] {
   let scratch = io.buffer(16);
   let fd = openRaw(path, opts, scratch);
   if fd < 0 {
-    return Result.Err(io.ofErrno(-fd));
+    return Err(io.ofErrno(-fd));
   }
-  Result.Ok(
-    File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false },
-  )
+  Ok(File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
 }
 
 /// Open `path` for reading — `open(path, fs.readOpts())`.
@@ -435,19 +433,19 @@ pub fn openAppend(path: string) -> Result[File, io.IoError] {
 impl io.Reader for File {
   fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     if self.pos >= self.fill {
       if self.eof {
-        return Result.Ok(0);
+        return Ok(0);
       }
       let n = stream.fdRead(self.fd, self.stage, self.scratch);
       if n < 0 {
-        return Result.Err(io.ofErrno(-n));
+        return Err(io.ofErrno(-n));
       }
       if n == 0 {
         self.eof = true;
-        return Result.Ok(0);
+        return Ok(0);
       }
       self.fill = n;
       self.pos = 0;
@@ -460,7 +458,7 @@ impl io.Reader for File {
       i += 1;
     }
     self.pos += take;
-    Result.Ok(take)
+    Ok(take)
   }
 }
 
@@ -469,13 +467,13 @@ impl io.Reader for File {
 impl io.Writer for File {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     let n = stream.fdWrite(self.fd, buf, buf.len(), self.scratch);
     if n < 0 {
-      return Result.Err(io.ofErrno(-n));
+      return Err(io.ofErrno(-n));
     }
-    Result.Ok(n)
+    Ok(n)
   }
 }
 
@@ -485,12 +483,12 @@ impl io.Closer for File {
   fn close(mut self) -> Result[unit, io.IoError] {
     let err = fd_close(self.fd);
     if err != 0 {
-      return Result.Err(io.ofErrno(err));
+      return Err(io.ofErrno(err));
     }
     // The handle is dead: every later read, write and seek on it refuses
     // BadFd (the staged tail included — nothing serves past the close).
     self.closed = true;
-    Result.Ok(())
+    Ok(())
   }
 }
 
@@ -499,7 +497,7 @@ impl io.Closer for File {
 impl io.Seek for File {
   fn seek(mut self, pos: i64) -> Result[i64, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     // The new offset lands in the scratch's first eight bytes (lo, hi);
     // whence 0 is the file's start. A dropped stage cursor rides along:
@@ -509,11 +507,9 @@ impl io.Seek for File {
     self.eof = false;
     let err = fd_seek(self.fd, pos, 0, raw.bytesPtr(self.scratch));
     if err != 0 {
-      return Result.Err(io.ofErrno(err));
+      return Err(io.ofErrno(err));
     }
-    Result.Ok(
-      raw.load64(raw.bytesPtr(self.scratch)) + (raw.load64(raw.bytesPtr(self.scratch) + 4) << 32),
-    )
+    Ok(raw.load64(raw.bytesPtr(self.scratch)) + (raw.load64(raw.bytesPtr(self.scratch) + 4) << 32))
   }
 }
 
@@ -535,8 +531,8 @@ pub fn readText(path: string) -> Result[string, io.IoError] {
   let data = readFile(path, 1073741824)?;
   let parsed: Option[string] = string.fromBytes(data);
   match parsed {
-    Option.Some(t) => Result.Ok(t),
-    Option.None => Result.Err(io.IoError.Other(0)),
+    Some(t) => Ok(t),
+    None => Err(io.IoError.Other(0)),
   }
 }
 
@@ -547,11 +543,11 @@ pub fn writeFile(path: string, data: Bytes) -> Result[i32, io.IoError] {
   let r = io.writeAll[File](f, data);
   let closed = f.close();
   match r {
-    Result.Ok(_) => match closed {
-      Result.Ok(_) => Result.Ok(data.len()),
-      Result.Err(e) => Result.Err(e),
+    Ok(_) => match closed {
+      Ok(_) => Ok(data.len()),
+      Err(e) => Err(e),
     },
-    Result.Err(e) => Result.Err(e),
+    Err(e) => Err(e),
   }
 }
 
@@ -562,11 +558,11 @@ pub fn appendFile(path: string, data: Bytes) -> Result[i32, io.IoError] {
   let r = io.writeAll[File](f, data);
   let closed = f.close();
   match r {
-    Result.Ok(_) => match closed {
-      Result.Ok(_) => Result.Ok(data.len()),
-      Result.Err(e) => Result.Err(e),
+    Ok(_) => match closed {
+      Ok(_) => Ok(data.len()),
+      Err(e) => Err(e),
     },
-    Result.Err(e) => Result.Err(e),
+    Err(e) => Err(e),
   }
 }
 
@@ -577,9 +573,9 @@ impl File {
   pub fn stat(mut self) -> Result[FileStat, io.IoError] {
     let err = fd_filestat_get(self.fd, raw.bytesPtr(self.scratch));
     if err != 0 {
-      return Result.Err(io.ofErrno(err));
+      return Err(io.ofErrno(err));
     }
-    Result.Ok(statAt(raw.bytesPtr(self.scratch)))
+    Ok(statAt(raw.bytesPtr(self.scratch)))
   }
 }
 
@@ -608,22 +604,22 @@ fn word64(at: i32) -> i64 {
 pub fn stat(path: string) -> Result[FileStat, io.IoError] {
   let root = rootFd();
   if root < 0 {
-    return Result.Err(io.IoError.BadFd);
+    return Err(io.IoError.BadFd);
   }
   let cells = io.buffer(72);
   let bytes = string.intoBytes(path);
   let err = path_filestat_get(root, 0, raw.bytesPtr(bytes), bytes.len(), raw.bytesPtr(cells));
   if err != 0 {
-    return Result.Err(io.ofErrno(err));
+    return Err(io.ofErrno(err));
   }
-  Result.Ok(statAt(raw.bytesPtr(cells)))
+  Ok(statAt(raw.bytesPtr(cells)))
 }
 
 /// Whether the path exists (a stat that answers anything at all).
 pub fn exists(path: string) -> bool {
   match stat(path) {
-    Result.Ok(_) => true,
-    Result.Err(_) => false,
+    Ok(_) => true,
+    Err(_) => false,
   }
 }
 
@@ -653,24 +649,24 @@ pub fn mkdirAll(path: string) -> Result[unit, io.IoError] {
       let part = string.fromBytesLossy(sliceOf(bytes, 0, end));
       if part != "" {
         match mkdir(part) {
-          Result.Ok(_) => {
+          Ok(_) => {
             made += 1;
           },
-          Result.Err(io.IoError.Exists(_)) => {},
-          Result.Err(e) => return Result.Err(e),
+          Err(io.IoError.Exists(_)) => {},
+          Err(e) => return Err(e),
         }
       }
     }
     end += 1;
   }
   match mkdir(path) {
-    Result.Ok(_) => {
+    Ok(_) => {
       made += 1;
     },
-    Result.Err(io.IoError.Exists(_)) => {},
-    Result.Err(e) => return Result.Err(e),
+    Err(io.IoError.Exists(_)) => {},
+    Err(e) => return Err(e),
   }
-  Result.Ok(())
+  Ok(())
 }
 
 /// The names in the directory at `path`, each with its file kind, in the
@@ -692,7 +688,7 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let scratch = io.buffer(16);
   let fd = openDirRaw(path, scratch);
   if fd < 0 {
-    return Result.Err(io.ofErrno(-fd));
+    return Err(io.ofErrno(-fd));
   }
   let mut out: Array[DirEntry] = Array.new();
   let buf = io.buffer(4096);
@@ -701,7 +697,7 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
     let err = fd_readdir(fd, raw.bytesPtr(buf), buf.len(), cookie, raw.bytesPtr(scratch) + 8);
     if err != 0 {
       fd_close(fd);
-      return Result.Err(io.ofErrno(err));
+      return Err(io.ofErrno(err));
     }
     let used = raw.load32(raw.bytesPtr(scratch) + 8);
     if used == 0 {
@@ -732,20 +728,20 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
     }
   }
   fd_close(fd);
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Rename `oldPath` to `newPath` under the root.
 pub fn rename(oldPath: string, newPath: string) -> Result[unit, io.IoError] {
   let root = rootFd();
   if root < 0 {
-    return Result.Err(io.IoError.BadFd);
+    return Err(io.IoError.BadFd);
   }
   let a = string.intoBytes(oldPath);
   let b = string.intoBytes(newPath);
   let err = path_rename(root, raw.bytesPtr(a), a.len(), root, raw.bytesPtr(b), b.len());
   if err != 0 {
-    return Result.Err(io.ofErrno(err));
+    return Err(io.ofErrno(err));
   }
-  Result.Ok(())
+  Ok(())
 }

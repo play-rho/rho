@@ -39,10 +39,10 @@ fn main() -> i32 {
     i += 1;
   }
   match image.resizeLanczos3(grad, 3, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lanczos identity refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("lanczos identity keeps the bytes", sumOf(grad.pixels), sumOf(out.pixels));
       let mut same = true;
       let mut k = 0;
@@ -56,18 +56,18 @@ fn main() -> i32 {
     },
   }
   match image.resizeLanczos3(constImage(5, 4, 90), 3, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lanczos constant refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("lanczos constant keeps the value", 3 * 2 * 3 * 90i64, sumOf(out.pixels));
     },
   }
   match image.resizeLanczos3(grad, 0, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lanczos refuses a zero size", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("lanczos accepted a zero size", false);
     },
   }
@@ -81,10 +81,10 @@ fn main() -> i32 {
   pair.pixels[4] = 240;
   pair.pixels[5] = 240;
   match image.resizeLanczos3(pair, 4, 1) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("lanczos upscale refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("lanczos upscale cell 0", 0, out.pixels[0]);
       s.eqI32("lanczos upscale cell 1", 65, out.pixels[3]);
       s.eqI32("lanczos upscale cell 2", 175, out.pixels[6]);
@@ -103,28 +103,28 @@ fn main() -> i32 {
     k += 1;
   }
   match image.resizeArea(block, 1, 1) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("area shrink refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("area block average r", 55, out.pixels[0]);
       s.eqI32("area block average g", 65, out.pixels[1]);
       s.eqI32("area block average b", 75, out.pixels[2]);
     },
   }
   match image.resizeArea(block, 2, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("area identity refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("area identity keeps the bytes", sumOf(block.pixels), sumOf(out.pixels));
     },
   }
   match image.resizeArea(constImage(7, 5, 33), 3, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("area constant refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI64("area constant keeps the value", 3 * 2 * 3 * 33i64, sumOf(out.pixels));
     },
   }
@@ -145,19 +145,19 @@ fn main() -> i32 {
   three.pixels[7] = 10;
   three.pixels[8] = 10;
   match image.resizeArea(three, 2, 1) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("area uneven refused", false);
     },
-    Result.Ok(out) => {
+    Ok(out) => {
       s.eqI32("area uneven left", 40, out.pixels[0]);
       s.eqI32("area uneven right", 80, out.pixels[3]);
     },
   }
   match image.resizeArea(block, 4, 2) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("area refuses an upscale", true);
     },
-    Result.Ok(_) => {
+    Ok(_) => {
       s.isTrue("area accepted an upscale", false);
     },
   }

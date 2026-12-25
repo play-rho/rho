@@ -133,23 +133,23 @@ enum ReadErr {
 }
 
 fn read() -> Result[i32, ReadErr] {
-  Result.Err(ReadErr.Missing)
+  Err(ReadErr.Missing)
 }
 
 fn stage() -> Result[i32, error.Context[ReadErr]] {
-  Result.Ok(read().context("reading config")?)
+  Ok(read().context("reading config")?)
 }
 
 fn hop2() -> Result[i32, error.Context[error.Context[ReadErr]]] {
-  Result.Ok(stage().context("staging")?)
+  Ok(stage().context("staging")?)
 }
 
 fn main() -> i32 {
   match hop2() {
-    Result.Err(e) => {
+    Err(e) => {
       println("\${e}");
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   0
 }

@@ -223,7 +223,7 @@ describe("scalar-append: laws at runtime", () => {
   s += "\${c}";
   s += "\${9}";
   let n = s.charsCount();
-  let at = match s.charAt(3) { Option.Some(ch) => ch as i32, Option.None => -1 };
+  let at = match s.charAt(3) { Some(ch) => ch as i32, None => -1 };
   n * 1000 + at
 }`;
     // "abcé9": 5 chars; position 3 is é = U+00E9 = 233.

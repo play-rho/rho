@@ -93,7 +93,7 @@ fn denseBackwardImpl(
     j += 1;
   }
   let dX = matmul(gradOut, transpose(weights))?;
-  Result.Ok((dW, db, dX))
+  Ok((dW, db, dX))
 }
 
 // The baseline arm of the `denseBackward` pair: under a build whose
@@ -129,7 +129,7 @@ fn denseBackwardImpl(
     j += 1;
   }
   let dX = matmul(gradOut, transpose(weights))?;
-  Result.Ok((dW, db, dX))
+  Ok((dW, db, dX))
 }
 
 /// The conv2dValid backward pass: from the upstream gradient over the
@@ -218,7 +218,7 @@ pub fn conv2dBackward(
     }
     y += 1;
   }
-  Result.Ok((dKernel, dInput))
+  Ok((dKernel, dInput))
 }
 
 /// The 2x2 max pool's backward pass: every window's upstream gradient
@@ -275,5 +275,5 @@ pub fn maxpool2x2Backward(input: Matrix, gradOut: Matrix) -> Result[Matrix, NnEr
     }
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }

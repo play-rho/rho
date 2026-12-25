@@ -71,7 +71,7 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     out.data[i] = param.data[i] - lr * grad.data[i];
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `sgdStep` pair: under a build whose features
@@ -89,7 +89,7 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     out.data[i] = param.data[i] - lr * grad.data[i];
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// One momentum SGD step, the state passed in and out (the TRAINING LAW):
@@ -157,7 +157,7 @@ fn sgdMomentumStepImpl(
     nextP.data[i] = param.data[i] - lr * v;
     i += 1;
   }
-  Result.Ok((nextP, nextV))
+  Ok((nextP, nextV))
 }
 
 // The baseline arm of the `sgdMomentumStep` pair: under a build whose
@@ -185,7 +185,7 @@ fn sgdMomentumStepImpl(
     nextP.data[i] = param.data[i] - lr * v;
     i += 1;
   }
-  Result.Ok((nextP, nextV))
+  Ok((nextP, nextV))
 }
 
 /// One Adam step (Kingma & Ba 2015), the state passed in and out: m' =
@@ -247,5 +247,5 @@ pub fn adamStep(
     nextP.data[i] = param.data[i] - lr * (mHat / denom);
     i += 1;
   }
-  Result.Ok((nextP, nextM, nextV2))
+  Ok((nextP, nextM, nextV2))
 }

@@ -39,10 +39,10 @@ fn main() -> i32 {
   }
   let _ = st.push(all);
   match st.pull() {
-    Option.None => {
+    None => {
       s.isTrue("stream pulls the whole block", false);
     },
-    Option.Some(b) => {
+    Some(b) => {
       s.eqI64("stream block size", 4i64, b.len());
       let mut ok = true;
       let mut i = 0;
@@ -57,29 +57,29 @@ fn main() -> i32 {
   }
   s.eqI64("stream keeps the leftover", 1i64, st.pending());
   match st.pull() {
-    Option.None => {
+    None => {
       s.isTrue("stream holds the incomplete block", true);
     },
-    Option.Some(_) => {
+    Some(_) => {
       s.isTrue("stream answered a partial block", false);
     },
   }
   // finish answers ONLY the tail, zero-padded to the block size.
   match st.finish() {
-    Option.None => {
+    None => {
       s.isTrue("stream finish answers the tail", false);
     },
-    Option.Some(b) => {
+    Some(b) => {
       s.eqI64("stream finish pads to the size", 4i64, b.len());
       s.eqF64("stream finish keeps the frame", 5.0, b[0]);
       s.eqF64("stream finish pads silence", 0.0, b[3]);
     },
   }
   match st.finish() {
-    Option.None => {
+    None => {
       s.isTrue("stream finish of an empty buffer", true);
     },
-    Option.Some(_) => {
+    Some(_) => {
       s.isTrue("stream finish answered twice", false);
     },
   }
@@ -98,11 +98,11 @@ fn main() -> i32 {
     let _ = st2.push(chunk);
     loop {
       match st2.pull() {
-        Option.Some(b) => {
+        Some(b) => {
           expected += 1;
           s.eqI64("stream chunked block size", 3i64, b.len());
         },
-        Option.None => {
+        None => {
           break;
         },
       }
@@ -118,10 +118,10 @@ fn main() -> i32 {
   // joined answer is bit for bit what the filter's apply answers over
   // the whole signal (the block boundary invisible in the arithmetic).
   match dsp.lowPass(48000.0, 2000.0, 0.7) {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("stream biquad filter refused", false);
     },
-    Result.Ok(f) => {
+    Ok(f) => {
       let x = signal(300);
       let mut xf: Array[f64] = Array.new();
       let mut xi = 0;
@@ -276,10 +276,10 @@ fn main() -> i32 {
     0.003,
   );
   match clipShaped {
-    Result.Err(_) => {
+    Err(_) => {
       s.isTrue("clip adsr refused", false);
     },
-    Result.Ok(shaped) => {
+    Ok(shaped) => {
       let mut env4 = blocks.envelope(1000, 0.002, 0.001, 0.5, 0.003);
       env4.noteOn();
       // The walk step for step: the envelope's step j rides one frame

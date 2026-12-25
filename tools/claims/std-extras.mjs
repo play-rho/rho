@@ -228,49 +228,49 @@ fn main() -> i32 {
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
   match linalg.aabbRayHit(ray, box3) {
-    Option.Some(t) => {
+    Some(t) => {
       if t != 4.0 { return 1; }
     },
-    Option.None => { return 2; },
+    None => { return 2; },
   }
   let side = linalg.Ray[f64] {
     origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
   match linalg.aabbRayHit(side, box3) {
-    Option.None => {},
-    Option.Some(_) => { return 3; },
+    None => {},
+    Some(_) => { return 3; },
   }
   let inside = linalg.Ray[f64] {
     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
     dir: linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
   };
   match linalg.aabbRayHit(inside, box3) {
-    Option.Some(t) => {
+    Some(t) => {
       if t != 0.0 { return 4; }
     },
-    Option.None => { return 5; },
+    None => { return 5; },
   }
   let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
   match linalg.sphereRayHit(ray, sph) {
-    Option.Some(t) => {
+    Some(t) => {
       if t != 3.0 { return 6; }
     },
-    Option.None => { return 7; },
+    None => { return 7; },
   }
   match linalg.sphereRayHit(inside, sph) {
-    Option.Some(t) => {
+    Some(t) => {
       if t != 2.0 { return 8; }
     },
-    Option.None => { return 9; },
+    None => { return 9; },
   }
   let miss = linalg.Ray[f64] {
     origin: linalg.Vec3[f64] { x: 0.0, y: 5.0, z: 5.0 },
     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
   match linalg.sphereRayHit(miss, sph) {
-    Option.None => {},
-    Option.Some(_) => { return 10; },
+    None => {},
+    Some(_) => { return 10; },
   }
   if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
   if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
@@ -296,7 +296,7 @@ fn main() -> i32 {
   // Tuple, enum (payload and fieldless variants), Option and Result keys on
   // one map family, wide-value tables included: the probe mixes narrow and
   // i64 values so the composite ops run on both slot layouts.
-  ["keys/tuple-enum-option-keys", 'enum Shape {\n  Pt(i32, i32),\n  Ring(i32),\n  Unit,\n}\nfn main() -> i32 {\n  let mut t: Map[(i32, string), i32] = Map.new();\n  t.set((1, "a"), 10);\n  t.set((2, "b"), 20);\n  let tHit = t.getOr((1, "a"), -1);\n  let tMiss = t.getOr((1, "b"), -1);\n  let tHad = t.remove((1, "a"));\n  let mut e: Map[Shape, i32] = Map.new();\n  e.set(Shape.Pt(1, 2), 1);\n  e.set(Shape.Ring(9), 2);\n  e.set(Shape.Unit, 3);\n  let eSum = e.getOr(Shape.Pt(1, 2), 0) + e.getOr(Shape.Ring(9), 0) + e.getOr(Shape.Unit, 0) + e.getOr(Shape.Pt(2, 1), 0) + e.getOr(Shape.Ring(2), 0);\n  let mut o: Map[Option[i32], i32] = Map.new();\n  o.set(Option.None, 1);\n  o.set(Option.Some(5), 2);\n  let oSum = o.getOr(Option.None, 0) + o.getOr(Option.Some(5), 0) + o.getOr(Option.Some(6), 0);\n  let mut w: Map[(i32, i32), i64] = Map.new();\n  w.set((7, 8), 30i64);\n  let wHit = w.getOr((7, 8), 0i64) == 30i64 && w.remove((7, 8));\n  if tHit != 10 || tMiss != -1 || !tHad {\n    return 1;\n  }\n  if eSum != 6 || oSum != 3 || !wHit {\n    return 2;\n  }\n  0\n}\n', "", 0],
+  ["keys/tuple-enum-option-keys", 'enum Shape {\n  Pt(i32, i32),\n  Ring(i32),\n  Unit,\n}\nfn main() -> i32 {\n  let mut t: Map[(i32, string), i32] = Map.new();\n  t.set((1, "a"), 10);\n  t.set((2, "b"), 20);\n  let tHit = t.getOr((1, "a"), -1);\n  let tMiss = t.getOr((1, "b"), -1);\n  let tHad = t.remove((1, "a"));\n  let mut e: Map[Shape, i32] = Map.new();\n  e.set(Shape.Pt(1, 2), 1);\n  e.set(Shape.Ring(9), 2);\n  e.set(Shape.Unit, 3);\n  let eSum = e.getOr(Shape.Pt(1, 2), 0) + e.getOr(Shape.Ring(9), 0) + e.getOr(Shape.Unit, 0) + e.getOr(Shape.Pt(2, 1), 0) + e.getOr(Shape.Ring(2), 0);\n  let mut o: Map[Option[i32], i32] = Map.new();\n  o.set(None, 1);\n  o.set(Some(5), 2);\n  let oSum = o.getOr(None, 0) + o.getOr(Some(5), 0) + o.getOr(Some(6), 0);\n  let mut w: Map[(i32, i32), i64] = Map.new();\n  w.set((7, 8), 30i64);\n  let wHit = w.getOr((7, 8), 0i64) == 30i64 && w.remove((7, 8));\n  if tHit != 10 || tMiss != -1 || !tHad {\n    return 1;\n  }\n  if eSum != 6 || oSum != 3 || !wHit {\n    return 2;\n  }\n  0\n}\n', "", 0],
 
   // A Bytes member copies deep: the stored key keeps its pre-mutation
   // content, and the mutated content does not match.
@@ -403,10 +403,10 @@ fn main() -> i32 {
   if log.levelRank(log.Level.Error) != 4 { return 2; }
   if log.levelName(log.Level.Warn) != "warn" { return 3; }
   match log.levelParse("WARN") {
-    Option.Some(l) => {
+    Some(l) => {
       if l != log.Level.Warn { return 4; }
     },
-    Option.None => { return 5; },
+    None => { return 5; },
   }
   if !log.levelParse("verbose").isNone() { return 6; }
   if log.levelOf(9) != log.Level.Error { return 7; }
@@ -470,7 +470,7 @@ fn main() -> i32 {
   let mut texts = 0;
   let mut others = 0;
   let mut firstText = "";
-  while let Option.Some(tok) = t.next() {
+  while let Some(tok) = t.next() {
     match tok {
       xml.Tok.Open(p, name, attrs, sc) => {
         opens += 1;
@@ -507,7 +507,7 @@ import "xml/xml";
 fn sweep(src: string) -> i32 {
   let mut t = xml.overStr(src);
   let mut ok = 0;
-  while let Option.Some(_) = t.next() {
+  while let Some(_) = t.next() {
     ok += 1;
   }
   if ok < 1 { return -1; }
@@ -566,7 +566,7 @@ fn main() -> i32 {
   let mut t = xml.overStr(deep);
   let mut opens = 0;
   let mut closes = 0;
-  while let Option.Some(tok) = t.next() {
+  while let Some(tok) = t.next() {
     if let xml.Tok.Open(_, _, _, _) = tok {
       opens += 1;
     }
@@ -580,7 +580,7 @@ fn main() -> i32 {
   let lts = text.repeat("<", 10000);
   let mut t2 = xml.overStr(lts);
   let mut toks = 0;
-  while let Option.Some(_) = t2.next() {
+  while let Some(_) = t2.next() {
     toks += 1;
   }
   if toks != 2 { return 4; }

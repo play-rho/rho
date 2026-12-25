@@ -33,7 +33,7 @@ fn appendCubic(
     xy.push(pts[k]);
     k += 1;
   }
-  Result.Ok(pts.len() / 2 - 1)
+  Ok(pts.len() / 2 - 1)
 }
 
 // One quadratic segment, the same law as appendCubic.
@@ -57,7 +57,7 @@ fn appendQuad(
     xy.push(pts[k]);
     k += 1;
   }
-  Result.Ok(pts.len() / 2 - 1)
+  Ok(pts.len() / 2 - 1)
 }
 
 // One elliptical arc segment (A a), per THE ARC in the module header: the
@@ -149,7 +149,7 @@ fn appendArc(
   // representable and the unit refuses at the arc letter (THE ARC law) —
   // never a non-finite point slipped into a ring.
   if !finOk(rx) || !finOk(ry) || !finOk(cX) || !finOk(cY) || !finOk(th1) || !finOk(dth) {
-    return Result.Err(SvgErr.Malformed("arc out of representable range", letter));
+    return Err(SvgErr.Malformed("arc out of representable range", letter));
   }
   // The exact cubic splitting: a slice of the elliptical parameterization
   // is exactly a cubic bezier (k = 4/3 tan(span/4)), so the arc walks
@@ -217,7 +217,7 @@ fn appendArc(
     total += appendCubic(xy, m, ax, ay, c1x, c1y, c2x, c2y, bx, by, tol)?;
     i += 1;
   }
-  Result.Ok(total)
+  Ok(total)
 }
 
 // The ring open at (cx, cy): a drawing command with no ring running starts
@@ -237,7 +237,7 @@ fn openRing(xy: Array[f64], m: geom.Mat2d, cx: f64, cy: f64, ringOpen: bool) -> 
 /// non-positive or non-finite `tol` (the argument level, pos 0).
 pub fn pathPoly(d: string, transform: geom.Mat2d, tol: f64) -> Result[geom.Poly, SvgErr] {
   let sp = walkSubpaths(d, transform, tol)?;
-  Result.Ok(geom.Poly { xy: sp.xy, ringEnds: sp.ends })
+  Ok(geom.Poly { xy: sp.xy, ringEnds: sp.ends })
 }
 
 /// Walk a `d` attribute into the open subpaths a stroke needs: the same

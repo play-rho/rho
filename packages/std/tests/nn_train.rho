@@ -27,8 +27,8 @@ fn oneM(v: f32) -> nn.Matrix {
 // A rows x cols matrix of zeros (the optimizer states' constructor).
 fn zerosM(rows: i32, cols: i32) -> nn.Matrix {
   match nn.zeros(rows, cols) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
@@ -66,64 +66,64 @@ fn onesM(rows: i32, cols: i32) -> nn.Matrix {
 // fallback shows as the 1 x 1 of 9 no pin reads).
 fn matOf(rows: i32, cols: i32, v: Array[f32]) -> nn.Matrix {
   match nn.ofShape(rows, cols, v) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn dn(input: nn.Matrix, w: nn.Matrix, b: Array[f32]) -> nn.Matrix {
   match nn.dense(input, w, b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn hd(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match nn.hadamard(a, b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn sb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   match nn.sub(a, b) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn cv(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
   match nn.conv2dValid(input, kernel) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn mp(m: nn.Matrix) -> nn.Matrix {
   match nn.maxpool2d(m) {
-    Result.Ok(m2) => m2,
-    Result.Err(_) => oneM(9.0),
+    Ok(m2) => m2,
+    Err(_) => oneM(9.0),
   }
 }
 
 fn db(input: nn.Matrix, w: nn.Matrix, g: nn.Matrix) -> (nn.Matrix, Array[f32], nn.Matrix) {
   match nn.denseBackward(input, w, g) {
-    Result.Ok(t) => t,
-    Result.Err(_) => (oneM(9.0), [9.0], oneM(9.0)),
+    Ok(t) => t,
+    Err(_) => (oneM(9.0), [9.0], oneM(9.0)),
   }
 }
 
 fn cb(input: nn.Matrix, k: nn.Matrix, g: nn.Matrix) -> (nn.Matrix, nn.Matrix) {
   match nn.conv2dBackward(input, k, g) {
-    Result.Ok(t) => t,
-    Result.Err(_) => (oneM(9.0), oneM(9.0)),
+    Ok(t) => t,
+    Err(_) => (oneM(9.0), oneM(9.0)),
   }
 }
 
 fn pb(m: nn.Matrix, g: nn.Matrix) -> nn.Matrix {
   match nn.maxpool2x2Backward(m, g) {
-    Result.Ok(m2) => m2,
-    Result.Err(_) => oneM(9.0),
+    Ok(m2) => m2,
+    Err(_) => oneM(9.0),
   }
 }
 
@@ -131,15 +131,15 @@ fn adam3(
   r: Result[(nn.Matrix, nn.Matrix, nn.Matrix), nn.NnErr],
 ) -> (nn.Matrix, nn.Matrix, nn.Matrix) {
   match r {
-    Result.Ok(t) => t,
-    Result.Err(_) => (oneM(9.0), oneM(9.0), oneM(9.0)),
+    Ok(t) => t,
+    Err(_) => (oneM(9.0), oneM(9.0), oneM(9.0)),
   }
 }
 
 fn mom2(r: Result[(nn.Matrix, nn.Matrix), nn.NnErr]) -> (nn.Matrix, nn.Matrix) {
   match r {
-    Result.Ok(t) => t,
-    Result.Err(_) => (oneM(9.0), oneM(9.0)),
+    Ok(t) => t,
+    Err(_) => (oneM(9.0), oneM(9.0)),
   }
 }
 
@@ -644,60 +644,60 @@ fn lossesLine() -> string {
   let mut pred = matOf(1, 3, [0.5, -1.25, 2.0]);
   let mut target = matOf(1, 3, [1.5, 0.25, -0.5]);
   let mseTxt = match nn.mseGrad(pred, target) {
-    Result.Ok(lg) => {
+    Ok(lg) => {
       let loss = lg.0;
       let grad = lg.1;
       "${loss}|${joinF32(grad.data)}"
     },
-    Result.Err(_) => "err",
+    Err(_) => "err",
   };
   let twin = naiveMseGrad(pred, target);
   let mseDev = match nn.mseGrad(pred, target) {
-    Result.Ok(lg) => {
+    Ok(lg) => {
       let grad = lg.1;
       let same = lg.0 == twin.0;
       "${diffVec(grad.data, twin.1.data)}${if same { 0 } else { 1 }}"
     },
-    Result.Err(_) => "err",
+    Err(_) => "err",
   };
   let ln2 = match nn.softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [1.0, 0.0])) {
-    Result.Ok(l) => fixed7(l),
-    Result.Err(_) => "err",
+    Ok(l) => fixed7(l),
+    Err(_) => "err",
   };
   let won = match nn.softmaxCrossEntropy(matOf(1, 2, [1000.0, -1000.0]), matOf(1, 2, [1.0, 0.0])) {
-    Result.Ok(l) => "${l}",
-    Result.Err(_) => "err",
+    Ok(l) => "${l}",
+    Err(_) => "err",
   };
   let lost = match nn.softmaxCrossEntropy(matOf(1, 2, [1000.0, -1000.0]), matOf(1, 2, [0.0, 1.0])) {
-    Result.Ok(l) => "${l}",
-    Result.Err(_) => "err",
+    Ok(l) => "${l}",
+    Err(_) => "err",
   };
   let mut logits = gridM(3, 4);
   let mut targets = oneHot(3, 4);
   let sceSame = naiveSce(logits, targets);
   let sceDev = match nn.softmaxCrossEntropy(logits, targets) {
-    Result.Ok(l) => "${if l == sceSame { 0 } else { 1 }}",
-    Result.Err(_) => "err",
+    Ok(l) => "${if l == sceSame { 0 } else { 1 }}",
+    Err(_) => "err",
   };
   let gDev = match nn.softmaxCrossEntropyGrad(logits, targets) {
-    Result.Ok(g) => "${diffCount(g, naiveSceGrad(logits, targets))}",
-    Result.Err(_) => "err",
+    Ok(g) => "${diffCount(g, naiveSceGrad(logits, targets))}",
+    Err(_) => "err",
   };
   let e1 = match nn.mseGrad(matOf(1, 2, [1.0, 2.0]), matOf(2, 1, [1.0, 2.0])) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e2 = match nn.softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(2, 1, [1.0, 0.0])) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e3 = match nn.softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [1.5, 0.5])) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e4 = match nn.softmaxCrossEntropyGrad(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [-0.5, 0.5])) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let out = "losses mse=${mseTxt} dev=${mseDev} ln2=${ln2} won=${won} lost=${lost} sce=${sceDev} g=${gDev} errs=${e1};${e2};${e3};${e4}";
   out
@@ -726,12 +726,12 @@ fn denseBLine() -> string {
   let tB = tiny.1;
   let tX = tiny.2;
   let e1 = match nn.denseBackward(gridM(2, 3), gridM(2, 2), gridM(2, 2)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e2 = match nn.denseBackward(gridM(2, 3), gridM(3, 2), gridM(2, 5)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let out = "denseB devW=${devW} devB=${devB} devX=${devX} tiny=${joinF32(tW.data)},${joinF32(tB)},${joinF32(tX.data)} errs=${e1};${e2}";
   out
@@ -760,12 +760,12 @@ fn convBLine() -> string {
   let tKm = tiny.0;
   let tXm = tiny.1;
   let e1 = match nn.conv2dBackward(gridM(4, 4), gridM(2, 3), gridM(3, 2)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e2 = match nn.conv2dBackward(gridM(4, 4), gridM(3, 3), gridM(2, 2)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let out = "convB devK=${devK} devX=${devX} tiny=${joinF32(tKm.data)}|${joinF32(tXm.data)} errs=${e1};${e2}";
   out
@@ -801,12 +801,12 @@ fn poolBLine() -> string {
   let tie = pb(tieIn, matOf(1, 1, [7.0]));
   let odd = nn.Matrix { rows: 3, cols: 4, data: gridM(3, 4).data };
   let e1 = match nn.maxpool2x2Backward(odd, onesM(1, 2)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e2 = match nn.maxpool2x2Backward(input, onesM(3, 3)) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let out = "poolB ${joinF32(routed.data)} twin=${twin} tieTopleft=${joinF32(tie.data)} errs=${e1};${e2}";
   out
@@ -827,11 +827,11 @@ fn fdLine() -> string {
     nn.mse(v, t3).unwrapOr(bad)
   };
   let mseDev = match nn.mseGrad(matOf(1, 3, p3), matOf(1, 3, t3)) {
-    Result.Ok(lg) => {
+    Ok(lg) => {
       let grad = lg.1;
       maxAbsDiff(grad.data, fdOf(lossMse, p3, eps))
     },
-    Result.Err(_) => bad,
+    Err(_) => bad,
   };
   // softmaxCrossEntropyGrad: d/dlogits of softmaxCrossEntropy.
   let mut logits = gridM(3, 4);
@@ -841,8 +841,8 @@ fn fdLine() -> string {
     nn.softmaxCrossEntropy(matOf(3, 4, v), targets).unwrapOr(bad)
   };
   let sceDev = match nn.softmaxCrossEntropyGrad(logits, targets) {
-    Result.Ok(g) => maxAbsDiff(g.data, fdOf(lossSce, flat, eps)),
-    Result.Err(_) => bad,
+    Ok(g) => maxAbsDiff(g.data, fdOf(lossSce, flat, eps)),
+    Err(_) => bad,
   };
   // denseBackward's dW, db and dX: gradients of <dense(x, W, b), G>.
   let mut x = gridM(3, 4);
@@ -936,14 +936,14 @@ fn optLine() -> string {
   let mut p1 = matOf(1, 2, [1.0, -2.0]);
   let mut g1 = matOf(1, 2, [0.5, 0.5]);
   let one = match nn.sgdStep(p1, g1, 0.1) {
-    Result.Ok(m) => joinF32(m.data),
-    Result.Err(_) => "err",
+    Ok(m) => joinF32(m.data),
+    Err(_) => "err",
   };
   let sa = gridM(2, 3);
   let sb2 = gridM(2, 3);
   let sgdOn = match nn.sgdStep(sa, sb2, 0.25) {
-    Result.Ok(m) => m,
-    Result.Err(_) => oneM(9.0),
+    Ok(m) => m,
+    Err(_) => oneM(9.0),
   };
   let sgdTwin = "${diffCount(sgdOn, naiveSgd(gridM(2, 3), gridM(2, 3), 0.25))}";
   let pStill = diffCount(p1, matOf(1, 2, [1.0, -2.0]));
@@ -979,20 +979,20 @@ fn optLine() -> string {
   let aP2 = a2.0;
   let twoTxt = fixed7(aP2.data[0]);
   let e1 = match nn.adamStep(p0, g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 0) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e2 = match nn.adamStep(p0, g0, z0, z0, 0.1, 1.0, 0.999, 0.00000001, 1) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e3 = match nn.adamStep(p0, g0, z0, z0, 0.1, 0.9, 0.999, -1.0, 1) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let e4 = match nn.sgdStep(p1, gridM(2, 2), 0.1) {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => nn.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
   };
   let momTxt = joinF32(momP2.data);
   let momVTxt = joinF32(momV2.data);
@@ -1012,18 +1012,18 @@ fn trainXor() -> ((f32, f32), Array[f32]) {
   let mut w1 = oneM(9.0);
   let mut state = seed0;
   match nn.heInit(2, 2, seed0) {
-    Result.Ok(pair) => {
+    Ok(pair) => {
       w1 = pair.0;
       state = pair.1;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   let mut w2 = oneM(9.0);
   match nn.heInit(2, 2, state) {
-    Result.Ok(pair) => {
+    Ok(pair) => {
       w2 = pair.0;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   let mut b1 = zerosM(1, 2);
   let mut b2 = zerosM(1, 2);
@@ -1047,8 +1047,8 @@ fn trainXor() -> ((f32, f32), Array[f32]) {
     // dL/dz2 straight from the sCE gradient, then through the hidden
     // sigmoid's h * (1 - h).
     let dz2 = match nn.softmaxCrossEntropyGrad(logits, tt) {
-      Result.Ok(g) => g,
-      Result.Err(_) => oneM(9.0),
+      Ok(g) => g,
+      Err(_) => oneM(9.0),
     };
     let back2 = db(h, w2, dz2);
     let dh = back2.2;

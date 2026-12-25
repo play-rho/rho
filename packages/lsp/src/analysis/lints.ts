@@ -370,15 +370,15 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0204";
 
 /**
  * The reference-cycle lint (W0205): an assignment or push that stores an
- * object into a slot of itself — `a.next = Option.Some(a);`,
+ * object into a slot of itself — `a.next = Some(a);`,
  * `a.kids.push(a);` — the one self-reference the language can check at the
  * write. Reference counting cannot free a cycle (no cycle collector; the
  * shape is pinned leaking through the real pipeline: the objects stay
  * counted live forever), so the write is a defect every time. rho's
  * legitimate shapes stay quiet, each for a stated reason: a chain step
- * (`a.next = Option.Some(b)`) stores another object and frees normally; a
+ * (`a.next = Some(b)`) stores another object and frees normally; a
  * field write-back (`r.acc = r.acc | bit`) only reads the receiver; the
- * weak spelling (`a.next = Option.Some(Weak.new(a))`) observes without
+ * weak spelling (`a.next = Some(Weak.new(a))`) observes without
  * keeping alive; and a self-referential TYPE definition (a `Tree` enum with
  * `Fork(Tree[T], Tree[T])`, a `Json.Arr(Array[Json])` payload) cannot tie
  * a knot without one of these mutating stores, so the type shape itself is
@@ -737,7 +737,7 @@ function typeContainsStructDef(t: RhoType | undefined, def: StructDef, seen: Set
 /**
  * True when `value` hands the object `name` over unchanged: the name
  * itself, or wrapped in a constructor or literal that stores its parts as
- * they are (`Option.Some(a)`, `Pair { first: a }`, `[a]`, `(a, b)`). A
+ * they are (`Some(a)`, `Pair { first: a }`, `[a]`, `(a, b)`). A
  * call to a plain function or method transforms its argument, so nothing
  * else counts — the lint stays silent rather than guess (a missed cycle is
  * the leak check's business; a wrong one is the lint's own failure).
@@ -747,7 +747,7 @@ function carriesValue(value: Expr, name: string, typeOf: Map<Expr, RhoType>): bo
     case "IdentExpr":
       return value.name === name;
     case "CallExpr": {
-      // An enum constructor stores its payloads unchanged (`Option.Some(a)`).
+      // An enum constructor stores its payloads unchanged (`Some(a)`).
       const t = typeOf.get(value);
       return t !== undefined && t.kind === "enum" && value.args.some((a) => carriesValue(a, name, typeOf));
     }

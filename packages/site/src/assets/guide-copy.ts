@@ -42,6 +42,8 @@ export const GUIDE_COPY: Copy = {
       "An <code>enum</code> is a sum of variants, and a variant carries zero, one or several payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors are spelled through the enum's name (<code>Shape.Circle(2)</code>), enums can be generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover every variant — a missing case is a compile error.",
     "guide.enums.body2":
       "Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>) and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and <code>?</code> hands the failure straight back to the caller: on a <code>Result</code> the error returns early (converted through a <code>From[E] for F</code> impl when the two error types differ), and on an <code>Option</code> in an <code>Option</code>-returning function <code>Some(v)</code> unwraps to <code>v</code> while <code>None</code> returns <code>None</code>.",
+    "guide.enums.body3":
+      "The constructors spell bare — <code>Some(x)</code>, <code>None</code>, <code>Ok(v)</code>, <code>Err(e)</code>, in expressions and in <code>match</code> arms alike. Each one resolves by the type the site expects (a pattern, by the scrutinee's), so the same four spellings build an <code>Option[i32]</code> or a <code>Result[string, E]</code> without a qualification. The qualified forms <code>Option.Some(...)</code> and <code>Result.Err(...)</code> stay as the fallbacks: where the call writes explicit type arguments (<code>Result.Err[string, MyErr](e)</code>), where a name you declared shadows a constructor, or where the constructor itself is a value (<code>xs.map(Result.Ok)</code> — the bare name has no value spelling). A qualified spelling the bare form would carry identically draws the compiler's style warning, and the language server rewrites it.",
 
     "guide.traits.title": "Structs, traits and dyn",
     "guide.traits.body":
@@ -272,6 +274,8 @@ export const GUIDE_COPY: Copy = {
       "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape.Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
     "guide.enums.body2":
       "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>?</code> 把失败直接交还调用方：在 <code>Result</code> 上错误提前返回（两个错误类型不同时，经作用域里的 <code>From[E] for F</code> impl 转换）；对返回 <code>Option</code> 的函数里的 <code>Option</code> 操作数，同一个运算符按同种搭乘：<code>Some(v)</code> 解包为 <code>v</code>，<code>None</code> 则返回 <code>None</code>。",
+    "guide.enums.body3":
+      "构造子写裸形式——<code>Some(x)</code>、<code>None</code>、<code>Ok(v)</code>、<code>Err(e)</code>，表达式和 <code>match</code> 分支里都一样。每个构造子按位点期望的类型解析（模式则按被匹配值的类型），所以同样四个拼写无需限定就能构造 <code>Option[i32]</code> 或 <code>Result[string, E]</code>。限定形式 <code>Option.Some(...)</code> 与 <code>Result.Err(...)</code> 保留为回退：调用写出显式类型实参时（<code>Result.Err[string, MyErr](e)</code>）、你声明的名字遮蔽了构造子时，以及构造子本身作为值使用时（<code>xs.map(Result.Ok)</code>——裸名字没有值拼法）。裸形式本可等价替代的限定拼法会得到编译器的风格警告，语言服务器可以一键改写。",
 
     "guide.traits.title": "结构体、trait 与 dyn",
     "guide.traits.body":

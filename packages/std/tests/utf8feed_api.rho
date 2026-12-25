@@ -12,7 +12,7 @@
 import "std/text";
 
 // The outcome of one push: "OK cp,cp" (completed code points in order) or
-// "ERR tag@pos" (an errored push carries no code points - the Result.Err
+// "ERR tag@pos" (an errored push carries no code points - the Err
 // law).
 fn showFed(f: text.Utf8Fed) -> string {
   let mut out = "";
@@ -25,11 +25,11 @@ fn showFed(f: text.Utf8Fed) -> string {
     i += 1;
   }
   match f.err {
-    Option.Some(e) => {
+    Some(e) => {
       let o = "ERR ${e.msg}@${e.pos}";
       o
     },
-    Option.None => {
+    None => {
       let o = "OK ${out}";
       o
     },
@@ -56,11 +56,11 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
       i += 1;
     }
     match fed.err {
-      Option.Some(e) => {
+      Some(e) => {
         err = "ERR ${e.msg}@${e.pos}";
         c = chunks.len();
       },
-      Option.None => {},
+      None => {},
     }
     c += 1;
   }
@@ -75,11 +75,11 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
   }
   let done = text.utf8FeedFinish(f);
   match done.err {
-    Option.Some(e) => {
+    Some(e) => {
       let o = "acc=[${out}] fin=ERR ${e.msg}@${e.pos}";
       o
     },
-    Option.None => {
+    None => {
       let o = "acc=[${out}] fin=OK pos=${done.feed.pos}";
       o
     },
@@ -192,10 +192,10 @@ fn main() -> i32 {
   // finishes clean; pending bytes at end of stream are the one finish
   // error, positioned at the pending sequence's first byte.
   match text.utf8FeedFinish(text.utf8FeedNew()).err {
-    Option.Some(e) => {
+    Some(e) => {
       println("fresh=ERR ${e.msg}@${e.pos}");
     },
-    Option.None => {
+    None => {
       println("fresh=OK");
     },
   }
@@ -231,10 +231,10 @@ fn main() -> i32 {
   let p2 = text.utf8FeedPush(p1.feed, of(mkA()));
   let finStop = text.utf8FeedFinish(p2.feed);
   match finStop.err {
-    Option.Some(e) => {
+    Some(e) => {
       println("stop=${showFed(p1)} then=${showFed(p2)} fin=ERR ${e.msg}@${e.pos}");
     },
-    Option.None => {
+    None => {
       println("stop=${showFed(p1)} then=${showFed(p2)} fin=OK pos=${finStop.feed.pos}");
     },
   }

@@ -22,21 +22,21 @@ enum AppErr {
 }
 
 fn read() -> Result[i32, ReadErr] {
-  Result.Err(ReadErr.Missing)
+  Err(ReadErr.Missing)
 }
 
 fn stage() -> Result[i32, error.Context[ReadErr]] {
-  Result.Ok(read().context("reading config")?)
+  Ok(read().context("reading config")?)
 }
 
 // The chain through three `?` hops: each hop wraps, `?` propagates the
 // same-typed Context, the next layer wraps again.
 fn hop2() -> Result[i32, error.Context[error.Context[ReadErr]]] {
-  Result.Ok(stage().context("staging")?)
+  Ok(stage().context("staging")?)
 }
 
 fn hop3() -> Result[i32, error.Context[error.Context[error.Context[ReadErr]]]] {
-  Result.Ok(hop2().context("boot")?)
+  Ok(hop2().context("boot")?)
 }
 
 // The From surface: a Context-wrapped error lifts into the function's own
@@ -50,20 +50,20 @@ impl From[error.Context[ReadErr]] for error.Context[AppErr] {
 }
 
 fn app() -> Result[i32, error.Context[AppErr]] {
-  Result.Ok(stage()?)
+  Ok(stage()?)
 }
 
 fn main() -> i32 {
   let mut s = test.suite();
 
   // The wrap on an ok value: the value flows through untouched, no layer.
-  let ok = Result.Ok(0).context("never read");
+  let ok = Ok(0).context("never read");
   let mut okShape = "err";
   match ok {
-    Result.Ok(v) => {
+    Ok(v) => {
       okShape = "${v}";
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
   s.eqStr("an Ok flows through the wrap untouched", "0", okShape);
 
@@ -71,7 +71,7 @@ fn main() -> i32 {
   let mut msg = "";
   let mut inner = "";
   match wrapped {
-    Result.Err(c) => {
+    Err(c) => {
       msg = c.msg;
       match c.inner {
         ReadErr.Missing => {
@@ -79,7 +79,7 @@ fn main() -> i32 {
         },
       }
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   s.eqStr("the wrap carries the site's message", "reading config", msg);
   s.eqStr("the inner error stays matched-able through the layer", "Missing", inner);
@@ -88,10 +88,10 @@ fn main() -> i32 {
   let chain = hop3();
   let mut chainText = "ok";
   match chain {
-    Result.Err(e) => {
+    Err(e) => {
       chainText = "${e}";
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   s.eqStr(
     "the chain prints through three ? hops, newest message first",
@@ -104,13 +104,13 @@ fn main() -> i32 {
   let lifted = app();
   let mut liftedShape = "ok";
   match lifted {
-    Result.Err(e) => {
+    Err(e) => {
       liftedShape = "${e.msg}";
       match e.inner {
         AppErr.Wrapped(ReadErr.Missing) => {},
       }
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   s.eqStr(
     "the From bridge lifts a Context-wrapped error at the crossing",

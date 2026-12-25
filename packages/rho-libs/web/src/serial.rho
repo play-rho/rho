@@ -92,44 +92,44 @@
 ///   // The recorded sensor at its recorded 9600 8N1 line: request the
 ///   // measurement through codec's CRC framing, read the recorded answer.
 ///   let p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("open refused: ${serial.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(port) => port,
+///     Ok(port) => port,
 ///   };
 ///   let mut e = codec.encoder();
 ///   let _ = e.varint(1, 4);
 ///   let sent = match p.write(codec.frameCrc32(e.intoBytes())) {
-///     Result.Err(we) => {
+///     Err(we) => {
 ///       println("write refused: ${serial.errMsg(we)}");
 ///       return 1;
 ///     },
-///     Result.Ok(n) => n,
+///     Ok(n) => n,
 ///   };
 ///   let frame = match p.readAll(64) {
-///     Result.Err(re) => {
+///     Err(re) => {
 ///       println("read refused: ${serial.errMsg(re)}");
 ///       return 1;
 ///     },
-///     Result.Ok(f) => f,
+///     Ok(f) => f,
 ///   };
 ///   let payload = match codec.unframeCrc32(frame) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("frame bad");
 ///       return 1;
 ///     },
-///     Result.Ok(pl) => pl,
+///     Ok(pl) => pl,
 ///   };
 ///   let mut r = io.overBytes(payload);
 ///   let mut d = codec.decoder(r);
 ///   let status = match d.uvarintField(1) {
-///     Result.Ok(v) => v,
-///     Result.Err(_) => 0i64,
+///     Ok(v) => v,
+///     Err(_) => 0i64,
 ///   };
 ///   let mv = match d.fixed32Field(2) {
-///     Result.Ok(v) => v,
-///     Result.Err(_) => 0 - 1,
+///     Ok(v) => v,
+///     Err(_) => 0 - 1,
 ///   };
 ///   println("sent ${sent} read ${frame.len()} status ${status} mv ${mv}");
 ///   0
@@ -149,10 +149,10 @@
 ///   // A path no transcript records: the open refuses with the OS
 ///   // condition named, positioned at 0 — no exchange had begun.
 ///   match serial.open("/dev/tty.absent", serial.settings(9600)) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${serial.errMsg(e)} at ${serial.errPos(e)}");
 ///     },
-///     Result.Ok(_) => {
+///     Ok(_) => {
 ///       println("opened");
 ///     },
 ///   }
@@ -378,10 +378,10 @@ pub fn settings(baud: i32) -> Settings {
 ///   let mut s = serial.settings(115200);
 ///   s.flow = serial.Flow.Hardware;
 ///   match serial.open("/dev/tty.replay-gps", s) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${serial.errMsg(e)}");
 ///     },
-///     Result.Ok(p) => {
+///     Ok(p) => {
 ///       println("open ${p.isOpen()} bits ${s.dataBits}");
 ///     },
 ///   }
@@ -404,9 +404,9 @@ pub fn open(path: string, s: Settings) -> Result[Port, SerialErr] {
   };
   let h = serialOpenHost(path, s.baud, s.dataBits, s.stopBits, parity, flow);
   if h > 0 {
-    Result.Ok(Port { h: h })
+    Ok(Port { h: h })
   } else {
-    Result.Err(failOpen(0 - h))
+    Err(failOpen(0 - h))
   }
 }
 
@@ -430,9 +430,9 @@ impl Port {
   /// about the timing, not the necessity.
   pub fn close(mut self) -> Result[unit, SerialErr] {
     if serialCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.h, 3))
+      Err(fail(self.h, 3))
     }
   }
 
@@ -445,9 +445,9 @@ impl Port {
   pub fn write(self, data: Bytes) -> Result[i32, SerialErr] {
     let n = serialWriteHost(self.h, data);
     if n >= 0 {
-      Result.Ok(n)
+      Ok(n)
     } else {
-      Result.Err(fail(self.h, 0 - n))
+      Err(fail(self.h, 0 - n))
     }
   }
 
@@ -460,9 +460,9 @@ impl Port {
   pub fn read(self, dst: Bytes, max: i32) -> Result[i32, SerialErr] {
     let n = serialReadHost(self.h, dst, max);
     if n >= 0 {
-      Result.Ok(n)
+      Ok(n)
     } else {
-      Result.Err(fail(self.h, 0 - n))
+      Err(fail(self.h, 0 - n))
     }
   }
 
@@ -473,19 +473,19 @@ impl Port {
   /// `InvalidArgument`; with nothing queued the answer is `WouldBlock`.
   pub fn readAll(self, max: i32) -> Result[Bytes, SerialErr] {
     if max <= 0 {
-      return Result.Err(fail(self.h, 4));
+      return Err(fail(self.h, 4));
     }
     let mut scratch = Bytes.new(max, 0);
     match self.read(scratch, max) {
-      Result.Err(e) => Result.Err(e),
-      Result.Ok(n) => {
+      Err(e) => Err(e),
+      Ok(n) => {
         let mut out = Bytes.new(n);
         let mut i = 0;
         while i < n {
           out.push(scratch[i]);
           i += 1;
         }
-        Result.Ok(out)
+        Ok(out)
       },
     }
   }
@@ -499,9 +499,9 @@ impl Port {
     let rtsBit = if want.rts { 1 } else { 0 };
     let brkBit = if want.brk { 1 } else { 0 };
     if serialSetSignalsHost(self.h, dtrBit, rtsBit, brkBit) == 0 {
-      Result.Ok(Lines { dtr: want.dtr, rts: want.rts, brk: want.brk })
+      Ok(Lines { dtr: want.dtr, rts: want.rts, brk: want.brk })
     } else {
-      Result.Err(fail(self.h, 3))
+      Err(fail(self.h, 3))
     }
   }
 
@@ -509,9 +509,9 @@ impl Port {
   pub fn signals(self) -> Result[Lines, SerialErr] {
     let bits = serialSignalsHost(self.h);
     if bits >= 0 {
-      Result.Ok(Lines { dtr: bits & 1 != 0, rts: bits & 2 != 0, brk: bits & 4 != 0 })
+      Ok(Lines { dtr: bits & 1 != 0, rts: bits & 2 != 0, brk: bits & 4 != 0 })
     } else {
-      Result.Err(fail(self.h, 0 - bits))
+      Err(fail(self.h, 0 - bits))
     }
   }
 }

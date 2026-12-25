@@ -580,9 +580,9 @@ export const SYNTAX_INVENTORY = [
   {
     file: "option-result.rho",
     group: "errors",
-    spellings: ["Option.Some(v)", "Option.None", "Result.Ok(v)", "Result.Err(e)"],
+    spellings: ["Some(v)", "None", "Ok(v)", "Err(e)"],
     spec: ["option", "Some(T) or None", "Ok(T) or Err(E)"],
-    readme: ["Result.Err"],
+    readme: ["Err(\"division by zero\")"],
     sections: ["Built-in generic and collection types"],
   },
   {

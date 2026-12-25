@@ -235,7 +235,7 @@ fn exDequeNew() -> string {
 fn exDequeFrom() -> string {
   let mut out = "";
   let mut d = deque.from([1, 2, 3]);
-  if let Option.Some(v) = d.popBack() {
+  if let Some(v) = d.popBack() {
     out += "${v}\n";
   }
   let rest = d.toFrontArray();
@@ -260,7 +260,7 @@ fn exDequeEnds() -> string {
     i += 1;
   }
   out += line + "]\n";
-  if let Option.Some(v) = d.popFront() {
+  if let Some(v) = d.popFront() {
     out += "popped ${v}, now ${d.len()} long\n";
   }
   out
@@ -269,7 +269,7 @@ fn exDequeEnds() -> string {
 fn exDequeDrain() -> string {
   let mut out = "";
   let mut d = deque.from([1, 2, 3]);
-  while let Option.Some(v) = d.popFront() {
+  while let Some(v) = d.popFront() {
     out += "${v}\n";
   }
   out += "empty=${d.isEmpty()}\n";
@@ -306,15 +306,15 @@ fn exIterMax() -> string {
 fn exIterMaxBy() -> string {
   let mut out = "";
   let words: Array[string] = ["aa", "bb", "c"];
-  if let Option.Some(longest) = iter.maxBy(words, shorterStr) {
+  if let Some(longest) = iter.maxBy(words, shorterStr) {
     out += "${longest}\n";
   }
   let none: Array[string] = Array.new();
   match iter.maxBy(none, shorterStr) {
-    Option.Some(_) => {
+    Some(_) => {
       out += "some\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -324,7 +324,7 @@ fn exIterMaxBy() -> string {
 fn exIterFind() -> string {
   let mut out = "";
   let roster: Array[Row] = [Row { id: 7, name: "Mara" }, Row { id: 2, name: "Jules" }];
-  if let Option.Some(r) = iter.find(roster, fn(r) => r.id == 7) {
+  if let Some(r) = iter.find(roster, fn(r) => r.id == 7) {
     out += "${r.name}\n";
   }
   let miss = iter.find(roster, fn(r) => r.id == 9);
@@ -430,7 +430,7 @@ fn exOmapPairs() -> string {
   for (k, v) in m.pairs() {
     out += "${k} ${v}\n";
   }
-  if let Option.Some((minK, _)) = m.min() {
+  if let Some((minK, _)) = m.min() {
     out += "min ${minK}\n";
   }
   out
@@ -442,18 +442,18 @@ fn exOmapGet() -> string {
   m = m.insert(7, "apple");
   m = m.insert(2, "pear");
   match m.get(7) {
-    Option.Some(v) => {
+    Some(v) => {
       out += "${v}\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
   match m.get(9) {
-    Option.Some(v) => {
+    Some(v) => {
       out += "${v}\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -468,10 +468,10 @@ fn exOmapRemove() -> string {
   let gone = m.remove(3).remove(99);
   out += "${gone.len()}\n";
   match gone.get(3) {
-    Option.Some(_) => {
+    Some(_) => {
       out += "some\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }
@@ -511,7 +511,7 @@ fn exOmapAt() -> string {
   let hi = m.upperBound(8);
   let mut i = lo;
   while i < hi {
-    if let Option.Some((k, v)) = m.at(i) {
+    if let Some((k, v)) = m.at(i) {
       out += "${k} ${v}\n";
     }
     i += 1;
@@ -560,11 +560,11 @@ fn exPqueuePeek() -> string {
   let mut h = pqueue.new(lessInt);
   h.push(5);
   h.push(2);
-  if let Option.Some(top) = h.peek() {
+  if let Some(top) = h.peek() {
     out += "${top}\n";
   }
   let e = pqueue.new(lessInt);
-  if let Option.None = e.peek() {
+  if let None = e.peek() {
     out += "empty\n";
   }
   out
@@ -577,7 +577,7 @@ fn exPqueuePushPop() -> string {
   h.push(1);
   h.push(9);
   out += "${h.len()}\n";
-  if let Option.Some(top) = h.pop() {
+  if let Some(top) = h.pop() {
     out += "${top}\n";
   }
   out
@@ -589,10 +589,10 @@ fn exPqueueDrain() -> string {
   h.push(5);
   h.push(9);
   h.push(2);
-  while let Option.Some(v) = h.pop() {
+  while let Some(v) = h.pop() {
     out += "${v}\n";
   }
-  if let Option.None = h.pop() {
+  if let None = h.pop() {
     out += "0\n";
   }
   out
@@ -623,10 +623,10 @@ fn exSortBounds() -> string {
   out += "${sort.lowerBound(a, 3, lessInt)}\n";
   out += "${sort.upperBound(a, 3, lessInt)}\n";
   match sort.binarySearch(a, 5, lessInt) {
-    Option.Some(_) => {
+    Some(_) => {
       out += "some\n";
     },
-    Option.None => {
+    None => {
       out += "none\n";
     },
   }

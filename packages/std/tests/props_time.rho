@@ -48,15 +48,15 @@ fn millisShrink(v: i32) -> Array[i32] {
 
 fn utcProp(v: (i64, i32)) -> bool {
   match time.parseRfc3339(time.formatRfc3339(v.0, v.1)) {
-    Result.Ok((back, ms)) => back == v.0 && ms == v.1,
-    Result.Err(_) => false,
+    Ok((back, ms)) => back == v.0 && ms == v.1,
+    Err(_) => false,
   }
 }
 
 fn offsetProp(v: (i64, i32)) -> bool {
   match time.parseRfc3339(time.formatRfc3339Offset(v.0, v.1, 19800)) {
-    Result.Ok((back, ms)) => back == v.0 && ms == v.1,
-    Result.Err(_) => false,
+    Ok((back, ms)) => back == v.0 && ms == v.1,
+    Err(_) => false,
   }
 }
 
@@ -83,13 +83,13 @@ fn main() -> i32 {
     let a = time.ofSeconds(v.0);
     let b = time.ofMillis(v.1);
     match a.addChecked(b) {
-      Option.Some(sum) => {
+      Some(sum) => {
         match sum.subChecked(b) {
-          Option.Some(d) => d.seconds == a.seconds && d.nanos == a.nanos,
-          Option.None => false,
+          Some(d) => d.seconds == a.seconds && d.nanos == a.nanos,
+          None => false,
         }
       },
-      Option.None => false,
+      None => false,
     }
   }, g, 300, 45);
   println("dur pass=${r4.pass} n=${r4.attempts}");

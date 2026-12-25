@@ -45,8 +45,8 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 ///   img.pixels[4] = 20;
 ///   img.pixels[5] = 30;
 ///   match image.decodePng(image.encodePng(img)) {
-///     Result.Ok(back) => println(image.pixelsEqual(img, back)),
-///     Result.Err(e) => println(image.errMsg(e)),
+///     Ok(back) => println(image.pixelsEqual(img, back)),
+///     Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }

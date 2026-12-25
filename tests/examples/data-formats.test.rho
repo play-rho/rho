@@ -27,10 +27,10 @@ fn csvToJsonEx39() -> (i32, string) {
   let plan = csv.parse(src).mapErr(fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}");
   let mut out = "";
   let text = match plan {
-    Result.Err(e) => {
+    Err(e) => {
       return (0 - 1, "plan: ${e}");
     },
-    Result.Ok(p) => {
+    Ok(p) => {
       let count = csv.recordCount(p);
       let mut stations: Set[string] = Set.new();
       let mut rows: Array[RecordEx39] = Array.new();
@@ -41,11 +41,11 @@ fn csvToJsonEx39() -> (i32, string) {
           fn(e) => "row ${r} at ${e.pos}: ${e.msg}",
         );
         match f {
-          Result.Err(msg) => {
+          Err(msg) => {
             failed = msg;
             r = count;
           },
-          Result.Ok(degrees) => {
+          Ok(degrees) => {
             let row = RecordEx39 {
               time: csv.fieldBytes(src, p, r, 0),
               station: csv.fieldBytes(src, p, r, 1),
@@ -67,10 +67,10 @@ fn csvToJsonEx39() -> (i32, string) {
         fn(e) => "${e.msg} at ${e.pos}",
       );
       match back {
-        Result.Err(msg) => {
+        Err(msg) => {
           return (0 - 1, msg);
         },
-        Result.Ok(records) => {
+        Ok(records) => {
           if json.serializeText(records.toJson()) != doc {
             return (0 - 1, "round trip is not a fixed point");
           }
@@ -88,7 +88,7 @@ fn csvToJsonEx39() -> (i32, string) {
 // --- 69-json.rho: parse a document, walk it typed, compare structurally ---
 
 fn textEx69(b: Bytes) -> string {
-  if let Option.Some(s) = string.fromBytes(b) {
+  if let Some(s) = string.fromBytes(b) {
     s
   } else {
     "?"
@@ -96,7 +96,7 @@ fn textEx69(b: Bytes) -> string {
 }
 
 fn valueEx69(v: Option[json.Json]) -> json.Json {
-  if let Option.Some(x) = v {
+  if let Some(x) = v {
     x
   } else {
     json.Json.Null
@@ -104,7 +104,7 @@ fn valueEx69(v: Option[json.Json]) -> json.Json {
 }
 
 fn isIntEx69(v: json.Json) -> bool {
-  if let Option.Some(_) = json.asInt(v) {
+  if let Some(_) = json.asInt(v) {
     true
   } else {
     false
@@ -116,13 +116,13 @@ fn jsonWalkEx69() -> (i32, string) {
   let body = "{\"v\":2.0,\"retry\":3,\"zone\":\"attic\",\"readings\":[21.5,22,20]}".intoBytes();
   let parsed: Result[json.Json, string] = json.parse(body).mapErr(fn(e) => "${e.msg} at ${e.pos}");
   let doc = match parsed {
-    Result.Ok(d) => d,
-    Result.Err(msg) => return (-1, msg),
+    Ok(d) => d,
+    Err(msg) => return (-1, msg),
   };
   let mut keys = "";
   let mut i = 0;
   while i < json.memberCount(doc) {
-    if let Option.Some(m) = json.memberAt(doc, i) {
+    if let Some(m) = json.memberAt(doc, i) {
       if i > 0 {
         keys += ", ";
       }
@@ -142,7 +142,7 @@ fn jsonWalkEx69() -> (i32, string) {
   out += "\nretry=3 (Int: ${isIntEx69(retry)}), v=2.0 (Int: ${isIntEx69(vol)})";
   out += "\nInt(3) = Float(3.0): ${same3}";
   let mut zoneText = "";
-  if let Option.Some(b) = json.asStr(valueEx69(json.findMember(doc, "zone".intoBytes()))) {
+  if let Some(b) = json.asStr(valueEx69(json.findMember(doc, "zone".intoBytes()))) {
     zoneText = textEx69(b);
   }
   out += "\nzone = ${zoneText}, depth ${json.depth(doc)} (missing key is Int: ${isIntEx69(miss)})";
@@ -150,7 +150,7 @@ fn jsonWalkEx69() -> (i32, string) {
   out += "\ncanonical: ${canon}";
   let bad = "{\"zone\":}".intoBytes();
   let mut failLine = "none";
-  if let Result.Err(e) = json.parse(bad) {
+  if let Err(e) = json.parse(bad) {
     failLine = "${e.msg} at ${e.pos}";
   }
   out += "\nbad doc: ${failLine}";
@@ -203,15 +203,15 @@ fn typedArgsEx82() -> (i32, string) {
   cache.set("labelled", 1);
   let shape = Result.Ok[string, ShapeEx82]("cache");
   let note = match shape {
-    Result.Ok(tag) => tag,
-    Result.Err(s) => labelEx82(s),
+    Ok(tag) => tag,
+    Err(s) => labelEx82(s),
   };
   let mut depth = 0;
   match cache.get("depth") {
-    Option.Some(n) => {
+    Some(n) => {
       depth = n;
     },
-    Option.None => {
+    None => {
       depth = -1;
     },
   }
@@ -227,8 +227,8 @@ fn tomlConfigEx93() -> (i32, string) {
   let src = "app = \"Greenhouse\"\n\n[device]\nname = \"esp32-c6\"\nfirmware = 7\n\n[schedule.water]\noffset_ms = 0x1F40\nratio = 0.75\nwindow = 2026-12-24T06:30:00Z\n\n[[zones]]\nname = \"north\"\nvalves = [1, 3, 5]\n\n[[zones]]\nname = \"south\"\nvalves = [2, 4]\n".intoBytes();
   let mut out = "";
   let doc = match toml.parse(src) {
-    Result.Err(e) => return (0 - 1, "plan: ${toml.errMsg(e)}"),
-    Result.Ok(d) => d,
+    Err(e) => return (0 - 1, "plan: ${toml.errMsg(e)}"),
+    Ok(d) => d,
   };
   let app = toml.asText(toml.getOr(doc, "app", toml.TomlValue.Null)).unwrapOr("?");
   let offset = toml.asInt(
@@ -236,10 +236,10 @@ fn tomlConfigEx93() -> (i32, string) {
   );
   let ratio = toml.asFloat(toml.getPath(doc, "schedule.water.ratio").unwrapOr(toml.TomlValue.Null));
   let mut window = "?";
-  if let Option.Some(b) = toml.asDatetime(
+  if let Some(b) = toml.asDatetime(
     toml.getPath(doc, "schedule.water.window").unwrapOr(toml.TomlValue.Null),
   ) {
-    if let Option.Some(s) = string.fromBytes(b) {
+    if let Some(s) = string.fromBytes(b) {
       window = s;
     }
   }
@@ -247,14 +247,14 @@ fn tomlConfigEx93() -> (i32, string) {
   let mut names = "";
   let mut valveSum: i64 = 0;
   let mut zoneCount = 0;
-  if let Option.Some(zones) = toml.asArray(toml.getOr(doc, "zones", toml.TomlValue.Null)) {
+  if let Some(zones) = toml.asArray(toml.getOr(doc, "zones", toml.TomlValue.Null)) {
     zoneCount = zones.len();
     for z in 0..zones.len() {
       if z > 0 {
         names += ", ";
       }
       names += toml.asText(toml.getOr(zones[z], "name", toml.TomlValue.Null)).unwrapOr("?");
-      if let Option.Some(vs) = toml.asArray(toml.getOr(zones[z], "valves", toml.TomlValue.Null)) {
+      if let Some(vs) = toml.asArray(toml.getOr(zones[z], "valves", toml.TomlValue.Null)) {
         for v in 0..vs.len() {
           valveSum += toml.asInt(vs[v]).unwrapOr(0i64);
         }
@@ -264,14 +264,14 @@ fn tomlConfigEx93() -> (i32, string) {
   out += "\nzones ${names} hold ${valveSum} valves in all";
   let canon = toml.formatDoc(doc);
   let again = match toml.parse(canon.intoBytes()) {
-    Result.Err(e) => return (0 - 1, "rewrite: ${toml.errMsg(e)}"),
-    Result.Ok(d) => d,
+    Err(e) => return (0 - 1, "rewrite: ${toml.errMsg(e)}"),
+    Ok(d) => d,
   };
   out += "\nrewrite parses equal: ${toml.equal(doc, again)} (${canon.len()} chars)";
   out += "\nformatting the rewrite is the rewrite: ${toml.formatDoc(again) == canon}";
   match toml.parse("app = \"Greenhouse\nfirmware = 7\n".intoBytes()) {
-    Result.Ok(_) => return (0 - 1, "a broken document parsed?!"),
-    Result.Err(e) => {
+    Ok(_) => return (0 - 1, "a broken document parsed?!"),
+    Err(e) => {
       out += "\nbroken doc: ${toml.errMsg(e)} at ${toml.errLine(e)}:${toml.errCol(e)}";
     },
   }

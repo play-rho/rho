@@ -70,7 +70,7 @@ fn main() -> i32 {
   let updated = P { y: 40, ..base };
   let a = hit.unwrapOr(0);
   let b = hit.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(0);
-  let r = Result.Ok(20);
+  let r = Ok(20);
   let re = r.mapErr(fn(e: i32) -> i32 { e + 1 });
   let _ = updated;
   a + b + re.unwrapOr(0)

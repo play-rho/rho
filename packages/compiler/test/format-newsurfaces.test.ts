@@ -81,7 +81,7 @@ describe("formatter: deepened new-surface shapes", () => {
     assertFmtContract(src);
     const arms = 40;
     let chain = "fn main() -> i32 {\n";
-    chain += '  let r: Result[i32, string] = Result.Err("miss");\n  let mut acc = 0;\n';
+    chain += '  let r: Result[i32, string] = Err("miss");\n  let mut acc = 0;\n';
     chain += "  if let Ok(v0) = r {\n    acc += v0;\n";
     for (let i = 1; i < arms; i++) chain += `  } else if let Ok(v${i}) = r {\n    acc += v${i};\n`;
     chain += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";
@@ -94,7 +94,7 @@ describe("formatter: deepened new-surface shapes", () => {
 }
 fn main() -> i32 {
   let o: Option[i32] = Some(5);
-  let r: Result[i32, string] = Result.Err("bad");
+  let r: Result[i32, string] = Err("bad");
   let mut acc = o.unwrapOr(0);
   acc += Some(4).map(fn(x: i32) -> i32 { x * 2 + 1 }).unwrapOr(0);
   acc += o.map(dbl).unwrapOr(0);
@@ -119,9 +119,9 @@ fn main() -> i32 {
   it("prints a Result main's ? chain back unchanged", () => {
     const src = `fn step(n: i32) -> Result[i32, string] {
   if n > 400 {
-    return Result.Err("too big");
+    return Err("too big");
   }
-  Result.Ok(n * 2 + 1)
+  Ok(n * 2 + 1)
 }
 fn main() -> Result[i32, string] {
   let a = step(3)?;
@@ -132,7 +132,7 @@ fn main() -> Result[i32, string] {
   if let Ok(v) = step(t) {
     t += v % 1000;
   }
-  Result.Ok(t)
+  Ok(t)
 }
 `;
     assertFmtContract(src, ["fn main() -> Result[i32, string]", "step(3)?", "step(t)?;"]);
@@ -197,9 +197,9 @@ impl From[string] for Seed {
 impl TryFrom[string] for Seed {
   fn tryFrom(s: string) -> Result[Seed, string] {
     if s == "v42" {
-      return Result.Ok(Seed { n: 42 });
+      return Ok(Seed { n: 42 });
     }
-    return Result.Err("no");
+    return Err("no");
   }
 }
 

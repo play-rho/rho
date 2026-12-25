@@ -119,18 +119,18 @@ extern "rho_clock" fn nowMs() -> f64;
 #[export]
 pub fn render(p: Pixel, m: Mode, label: string, width: i32 = 640) -> Result[i32, string] {
   match m {
-    Mode.Off => Result.Ok(p.x + width / 2),
-    Mode.Tag(scale) => Result.Ok(p.x * scale + width / 2),
-    Mode.Labeled(text) => Result.Err(text),
+    Mode.Off => Ok(p.x + width / 2),
+    Mode.Tag(scale) => Ok(p.x * scale + width / 2),
+    Mode.Labeled(text) => Err(text),
   }
 }
 
 #[export]
 pub fn maybe(flag: bool) -> Option[string] {
   if flag {
-    Option.Some("yes")
+    Some("yes")
   } else {
-    Option.None
+    None
   }
 }
 
@@ -149,11 +149,11 @@ function replayDriver(hex, abi, poolSize) {
   const checks = [];
   const add = (line) => checks.push(`  ${line}`);
   add(`let bytes = match hex.decode(${rhoString(hex)}) {`);
-  add(`  Result.Ok(b) => b,`);
-  add(`  Result.Err(_) => Bytes.new(),`);
+  add(`  Ok(b) => b,`);
+  add(`  Err(_) => Bytes.new(),`);
   add(`};`);
   add(`match wasm.readAbi(bytes) {`);
-  add(`  Option.Some(abi) => {`);
+  add(`  Some(abi) => {`);
   add(`    s.eqI32("replay: version", ${abi.abiVersion.major}, abi.version as i32);`);
   add(`    s.eqStr("replay: compiler", ${rhoString(abi.compilerVersion ?? "")}, abi.compiler);`);
   add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId ?? "")}, abi.buildId);`);
@@ -177,7 +177,7 @@ function replayDriver(hex, abi, poolSize) {
       if (d !== undefined) {
         add(`      match abi.exports[${i}].params[${j}].defaultValue {`);
         if (d.kind === "scalar") {
-          add(`        Option.Some(row) => {`);
+          add(`        Some(row) => {`);
           if (typeof d.value === "bigint") {
             add(`          s.eqI64("replay: export ${i} param ${j} default", ${d.value}, row.intValue);`);
           } else if (typeof d.value === "number") {
@@ -187,11 +187,11 @@ function replayDriver(hex, abi, poolSize) {
           }
           add(`        },`);
         } else {
-          add(`        Option.Some(row) => {`);
+          add(`        Some(row) => {`);
           add(`          s.eqStr("replay: export ${i} param ${j} default", ${rhoString(d.value)}, row.strValue);`);
           add(`        },`);
         }
-        add(`        Option.None => {`);
+        add(`        None => {`);
         add(`          s.eqI32("replay: export ${i} param ${j} default present", 0, 1);`);
         add(`        },`);
         add(`      }`);
@@ -251,7 +251,7 @@ function replayDriver(hex, abi, poolSize) {
   add(`    s.eqI32("replay: pool size", ${poolSize}, abi.values.len());`);
   add(`    s.eqI32("replay: handle faces", ${abi.handles.length}, abi.handles.len());`);
   add(`  },`);
-  add(`  Option.None => {`);
+  add(`  None => {`);
   add(`    s.eqI32("replay: the artifact's section must read", 0, 1);`);
   add(`  },`);
   add(`};`);

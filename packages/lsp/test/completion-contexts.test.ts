@@ -155,7 +155,7 @@ describe("match arm completions", () => {
     const items = completionItems(h, uri, positionOf(source, "    \n  };", 4));
     const labels = items.slice(0, 2).map((i) => i.label);
     assert.deepEqual(labels, ["Some", "None"], "the builtin constructors lead");
-    assert.match(items[0]!.detail ?? "", /Option.Some\(T\)/);
+    assert.match(items[0]!.detail ?? "", /Some\(T\)/);
   });
 });
 
@@ -164,6 +164,8 @@ describe("builtin enum qualifier completions", () => {
   const uri = "file:///workspace/ctor-qualifier.rho";
 
   it("`Option.` offers Some and None with their generic payloads", () => {
+    // The qualifier flow is the qualified fallback's own: the author typed
+    // the `Option.` head, so the members offer under it.
     const source = [
       "fn main() -> i32 {",
       "  let o = Option.None;",
@@ -176,11 +178,12 @@ describe("builtin enum qualifier completions", () => {
       items.slice(0, 2).map((i) => i.label),
       ["Some", "None"],
     );
-    assert.match(items[0]!.detail ?? "", /Option.Some\(T\)/);
-    assert.equal(items[1]!.detail, "Option.None");
+    assert.match(items[0]!.detail ?? "", /Some\(T\)/);
+    assert.equal(items[1]!.detail, "None");
   });
 
   it("`Result.` offers Ok and Err", () => {
+    // The same qualified-fallback flow, on the Result head.
     const source = [
       "fn main() -> i32 {",
       "  let r = Result.Ok(1);",
@@ -193,7 +196,7 @@ describe("builtin enum qualifier completions", () => {
       items.slice(0, 2).map((i) => i.label),
       ["Ok", "Err"],
     );
-    assert.match(items[1]!.detail ?? "", /Result.Err\(E\)/);
+    assert.match(items[1]!.detail ?? "", /Err\(E\)/);
   });
 });
 

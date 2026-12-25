@@ -59,11 +59,11 @@ fn doc(s: string) -> Bytes {
 fn canon(s: string) -> string {
   let r = json.parse(doc(s));
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = show(json.serialize(v));
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "ERR ${json.errMsg(e)}@${json.errPos(e)}";
       out
     },
@@ -73,8 +73,8 @@ fn canon(s: string) -> string {
 // "some"/"none" for an Option whose payload cannot be printed.
 fn hasSome[T](o: Option[T]) -> string {
   match o {
-    Option.Some(_) => "some",
-    Option.None => "none",
+    Some(_) => "some",
+    None => "none",
   }
 }
 
@@ -82,11 +82,11 @@ fn hasSome[T](o: Option[T]) -> string {
 fn depthOf(s: string) -> string {
   let r = json.parse(doc(s));
   match r {
-    Result.Ok(v) => {
+    Ok(v) => {
       let out = "${json.depth(v)}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "ERR ${json.errMsg(e)}@${json.errPos(e)}";
       out
     },
@@ -184,42 +184,42 @@ fn main() -> i32 {
   let mut a = Bytes.new();
   a.push(0x61);
   match json.parse(doc("[1,0.5,\"x\"]")) {
-    Result.Ok(v) => {
+    Ok(v) => {
       match json.parse(doc("[1.0,5e-1,\"x\"]")) {
-        Result.Ok(w) => {
+        Ok(w) => {
           // Int/Float compare numerically; equal here.
           println("q1=${json.equal(v, w)}");
         },
-        Result.Err(_) => {},
+        Err(_) => {},
       }
       match json.parse(doc("[1,0.5,\"y\"]")) {
-        Result.Ok(w2) => {
+        Ok(w2) => {
           println("q2=${json.equal(v, w2)}");
         },
-        Result.Err(_) => {},
+        Err(_) => {},
       }
       match json.parse(doc("[1,0.5]")) {
-        Result.Ok(w3) => {
+        Ok(w3) => {
           println("q3=${json.equal(v, w3)}");
         },
-        Result.Err(_) => {},
+        Err(_) => {},
       }
       match json.parse(doc("{\"a\":1,\"b\":[true,null],\"c\":{\"z\":1,\"m\":2}}")) {
-        Result.Ok(obj) => {
+        Ok(obj) => {
           // Objects compare positionally over the key-sorted members.
           match json.parse(doc("{\"c\":{\"m\":2,\"z\":1},\"b\":[true,null],\"a\":1}")) {
-            Result.Ok(obj2) => {
+            Ok(obj2) => {
               println("q4=${json.equal(obj, obj2)}");
             },
-            Result.Err(_) => {},
+            Err(_) => {},
           }
           // self equal
           println("q5=${json.equal(obj, obj)}");
         },
-        Result.Err(_) => {},
+        Err(_) => {},
       }
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
 
   // --- depth ---
@@ -231,91 +231,91 @@ fn main() -> i32 {
   match json.parse(
     doc("{\"a\":[10,20,30],\"s\":\"str\",\"t\":true,\"i\":-7,\"f\":2.5,\"n\":null}"),
   ) {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("a1=${json.memberCount(v)}");
       match json.findMember(v, a) {
-        Option.Some(inner) => {
+        Some(inner) => {
           println("a2=${json.arrLen(inner)}");
           match json.at(inner, 1) {
-            Option.Some(x) => {
+            Some(x) => {
               match json.asInt(x) {
-                Option.Some(n) => {
+                Some(n) => {
                   println("a3=${n}");
                 },
-                Option.None => {
+                None => {
                   println("a3=none");
                 },
               }
             },
-            Option.None => {
+            None => {
               println("a3=missing");
             },
           }
           println("a4=${hasSome(json.at(inner, 3))}");
         },
-        Option.None => {
+        None => {
           println("a2=no key");
         },
       }
       // as* on every variant, and the None laws.
       match json.findMember(v, a) {
-        Option.Some(arr) => {
+        Some(arr) => {
           match json.asStr(arr) {
-            Option.Some(_) => {
+            Some(_) => {
               println("a5=some");
             },
-            Option.None => {
+            None => {
               println("a5=none");
             },
           }
         },
-        Option.None => {},
+        None => {},
       }
       match json.memberAt(v, 0) {
-        Option.Some(m) => {
+        Some(m) => {
           println("a6=${show(m.key)}");
           match json.asBool(m.val) {
-            Option.Some(x) => {
+            Some(x) => {
               println("a7=${x}");
             },
-            Option.None => {
+            None => {
               println("a7=none");
             },
           }
         },
-        Option.None => {},
+        None => {},
       }
       match json.memberAt(v, 1) {
-        Option.Some(m) => {
+        Some(m) => {
           match json.asFloat(m.val) {
-            Option.Some(x) => {
+            Some(x) => {
               println("a8=${x}");
             },
-            Option.None => {
+            None => {
               println("a8=none");
             },
           }
         },
-        Option.None => {},
+        None => {},
       }
       match json.memberAt(v, 5) {
-        Option.Some(m) => {
+        Some(m) => {
           println("a9=${show(m.key)} isNull=${json.isNull(m.val)}");
         },
-        Option.None => {},
+        None => {},
       }
       println("a10=${hasSome(json.memberAt(v, 6))} at-1=${hasSome(json.at(v, -1))}");
       match json.asStr(v) {
-        Option.Some(_) => {
+        Some(_) => {
           println("a11=some");
         },
-        Option.None => {
+        None => {
           println("a11=none");
         },
       }
       println("a12=${json.arrLen(v)} depth=${json.depth(v)}");
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
 
   // --- string-key spellings: get / asText / member (since 1.1) ---
@@ -323,22 +323,22 @@ fn main() -> i32 {
   // the boundary); asText is asStr plus the UTF-8 decode in one Option;
   // member is the builder twin. The Bytes spellings stay available.
   match json.parse(doc("{\"name\":\"pièce\",\"r\":[1,2]}")) {
-    Result.Ok(v) => {
+    Ok(v) => {
       match json.get(v, "name") {
-        Option.Some(x) => {
+        Some(x) => {
           match json.asText(x) {
-            Option.Some(s) => println("g1=${s}"),
-            Option.None => println("g1=notext"),
+            Some(s) => println("g1=${s}"),
+            None => println("g1=notext"),
           }
         },
-        Option.None => println("g1=miss"),
+        None => println("g1=miss"),
       }
       println("g2=${hasSome(json.get(v, "absent"))}");
       println("g3=${hasSome(json.get(v, "r"))}"); // an array-valued member found
       println("g4=${hasSome(json.get(json.Json.Null, "x"))}"); // non-object receiver
       match json.asText(json.Json.Int(3)) {
-        Option.Some(_) => println("g5=some"),
-        Option.None => println("g5=none"),
+        Some(_) => println("g5=some"),
+        None => println("g5=none"),
       }
       // The builder path: members hand-built in key order (the tree's
       // own invariant — serialize does not sort), read back through get.
@@ -347,16 +347,16 @@ fn main() -> i32 {
       );
       println("g6=${show(json.serialize(built))}");
       match json.get(built, "z") {
-        Option.Some(x) => {
+        Some(x) => {
           match json.asInt(x) {
-            Option.Some(n) => println("g7=${n}"),
-            Option.None => println("g7=none"),
+            Some(n) => println("g7=${n}"),
+            None => println("g7=none"),
           }
         },
-        Option.None => println("g7=miss"),
+        None => println("g7=miss"),
       }
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
 
   // --- serialize constructed values; bytesCompare on keys ---
@@ -367,22 +367,22 @@ fn main() -> i32 {
   let mut kb = Bytes.new();
   kb.push(0x62);
   match json.parse(doc("{\"b\":1,\"a\":2}")) {
-    Result.Ok(v) => {
+    Ok(v) => {
       match json.memberAt(v, 0) {
-        Option.Some(m) => {
+        Some(m) => {
           // "a" sorts before "b": -1.
           println("s5=${json.bytesCompare(m.key, kb)}");
         },
-        Option.None => {},
+        None => {},
       }
       match json.memberAt(v, 1) {
-        Option.Some(m) => {
+        Some(m) => {
           println("s6=${json.bytesCompare(m.key, kb)}");
         },
-        Option.None => {},
+        None => {},
       }
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   }
 
   // --- depth is memory-bound, not stack-bound: a 10,000-deep document ---
@@ -403,20 +403,20 @@ fn main() -> i32 {
     i += 1;
   }
   match json.parse(deep) {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("deep1=${json.depth(v)}");
       let out = json.serialize(v);
       println("deep2=${json.bytesEqual(out, deep)}");
       match json.parse(deep) {
-        Result.Ok(v2) => {
+        Ok(v2) => {
           println("deep3=${json.equal(v, v2)}");
         },
-        Result.Err(_) => {
+        Err(_) => {
           println("deep3=err");
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("deep1=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
@@ -427,7 +427,7 @@ fn main() -> i32 {
   // it answers None), and a miss whose fallback is a usable Str reads
   // through asText with no match at the site.
   match json.parse("{\"n\":3,\"s\":\"attic\"}".intoBytes()) {
-    Result.Ok(doc) => {
+    Ok(doc) => {
       println("go1=${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}");
       println("go2=${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}");
       println(
@@ -440,12 +440,12 @@ fn main() -> i32 {
         "go5=${json.asInt(json.getOr(json.Json.Int(7), "n", json.Json.Int(0 - 1))).unwrapOr(0 - 2)}",
       );
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("go=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
   match json.parse("[21.5,22,20]".intoBytes()) {
-    Result.Ok(arr) => {
+    Ok(arr) => {
       println("ao1=${json.asInt(json.atOr(arr, 1, json.Json.Null)).unwrapOr(0 - 1)}");
       println("ao2=${json.asInt(json.atOr(arr, 9, json.Json.Null)).unwrapOr(0 - 1)}");
       println("ao3=${json.asInt(json.atOr(arr, 0 - 1, json.Json.Null)).unwrapOr(0 - 1)}");
@@ -453,7 +453,7 @@ fn main() -> i32 {
       // atOr on a non-array (and on Null) answers the fallback too.
       println("ao5=${json.asInt(json.atOr(json.Json.Bool(true), 0, json.Json.Int(0 - 1))).unwrapOr(0 - 2)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("ao=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
@@ -513,12 +513,12 @@ fn main() -> i32 {
   // get() over the closed 30-member object answers the values the
   // serializer printed, and the member count is 30.
   match json.parse(rev.intoBytes()) {
-    Result.Ok(v) => {
+    Ok(v) => {
       println(
         "ms6=${json.asInt(json.get(v, "k0").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.asInt(json.get(v, "k15").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.asInt(json.get(v, "k29").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.memberCount(v)}",
       );
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("ms6=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
@@ -584,11 +584,11 @@ fn main() -> i32 {
     oi += 1;
   }
   match json.parse(objDoc) {
-    Result.Ok(v) => {
+    Ok(v) => {
       println("deepObj1=${json.depth(v)}");
       println("deepObj2=${json.bytesEqual(json.serialize(v), objDoc)}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("deepObj=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
@@ -610,22 +610,22 @@ fn main() -> i32 {
   rawBytes.push(0xFE);
   let rawStr = json.Json.Str(rawBytes);
   match json.asText(rawStr) {
-    Option.Some(s) => println("b3=some ${s}"),
-    Option.None => println("b3=none"),
+    Some(s) => println("b3=some ${s}"),
+    None => println("b3=none"),
   }
   println("b4=${json.serializeText(rawStr)}");
   println("b5=${show(json.serialize(rawStr))}");
 
   // --- parseAs: parse and the synthesized decode in one call ---
   match json.parseAs[Pt]("{\"x\":3,\"y\":4}".intoBytes()) {
-    Result.Ok(p) => println("pa1=${p.x * 10 + p.y}"),
-    Result.Err(e) => println("pa1=ERR ${e.msg}@${e.pos}"),
+    Ok(p) => println("pa1=${p.x * 10 + p.y}"),
+    Err(e) => println("pa1=ERR ${e.msg}@${e.pos}"),
   }
   // A decode miss names the member; the tree carries no document offsets,
   // so the error's pos is -1 there.
   match json.parseAs[Pt]("{\"x\":3}".intoBytes()) {
-    Result.Ok(p) => println("pa2=ok ${p.x}"),
-    Result.Err(e) => println("pa2=${e.msg}@${e.pos}"),
+    Ok(p) => println("pa2=ok ${p.x}"),
+    Err(e) => println("pa2=${e.msg}@${e.pos}"),
   }
 
   // --- container tails: a comma with no value behind it ---

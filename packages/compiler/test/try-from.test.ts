@@ -56,14 +56,14 @@ describe("? with From conversion: the conversion path", () => {
 
       fn parseNum(s: string) -> Result[i32, ParseErr] {
         if s.len() == 0 {
-          return Result.Err(ParseErr.BadChar('?'));
+          return Err(ParseErr.BadChar('?'));
         }
-        return Result.Ok(21);
+        return Ok(21);
       }
 
       fn read(s: string) -> Result[i32, NetErr] {
         let n = parseNum(s)?;
-        return Result.Ok(n * 2);
+        return Ok(n * 2);
       }
 
       fn main() -> i32 {
@@ -101,12 +101,12 @@ describe("? with From conversion: the conversion path", () => {
       }
 
       fn inner() -> Result[i32, Small] {
-        return Result.Ok(5);
+        return Ok(5);
       }
 
       fn outer() -> Result[i32, Big] {
         let v = inner()?;
-        return Result.Ok(v + 1);
+        return Ok(v + 1);
       }
 
       fn main() -> i32 {
@@ -142,14 +142,14 @@ describe("? with From conversion: the conversion path", () => {
 
       fn inner(fail: bool) -> Result[i32, Inner] {
         if fail {
-          return Result.Err(Inner.Boom);
+          return Err(Inner.Boom);
         }
-        return Result.Ok(1);
+        return Ok(1);
       }
 
       fn outer(fail: bool) -> Result[i32, Outer] {
         let v = inner(fail)?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn main() -> i32 {
@@ -183,12 +183,12 @@ describe("? with From conversion: the conversion path", () => {
       }
 
       fn lookup(k: string) -> Result[i32, KeyErr] {
-        return Result.Err(KeyErr.Missing(k));
+        return Err(KeyErr.Missing(k));
       }
 
       fn app() -> Result[i32, AppErr] {
         let v = lookup("host")?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn main() -> i32 {
@@ -221,15 +221,15 @@ describe("? with From conversion: the conversion path", () => {
 
       fn liftAll(r: Result[i32, i32], f: (i32) -> Bits) -> Result[i32, Word] {
         match r {
-          Ok(v) => Result.Ok(v),
-          Err(e) => Result.Err(Word.Bits(f(e))),
+          Ok(v) => Ok(v),
+          Err(e) => Err(Word.Bits(f(e))),
         }
       }
 
       fn run() -> Result[i32, Word] {
-        let r = liftAll(Result.Err(8), Bits.Raw);
+        let r = liftAll(Err(8), Bits.Raw);
         let v = r?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn main() -> i32 {
@@ -278,22 +278,22 @@ describe("? with From conversion: the conversion path", () => {
 
       fn toLeft(r: Result[i32, Seed]) -> Result[i32, Left] {
         let v = r?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn toRight(r: Result[i32, Seed]) -> Result[i32, Right] {
         let v = r?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn main() -> i32 {
-        let l = match toLeft(Result.Err(Seed.S(10))) {
+        let l = match toLeft(Err(Seed.S(10))) {
           Ok(v) => v,
           Err(e) => match e {
             Left.L(x) => x,
           },
         };
-        let r = match toRight(Result.Err(Seed.S(10))) {
+        let r = match toRight(Err(Seed.S(10))) {
           Ok(v) => v,
           Err(e) => match e {
             Right.R(x) => x,
@@ -324,13 +324,13 @@ describe("? with From conversion: the conversion path", () => {
       }
 
       fn inner() -> Result[i32, AErr] {
-        return Result.Err(AErr.A(5));
+        return Err(AErr.A(5));
       }
 
       fn main() -> i32 {
         let go = fn() -> Result[i32, BErr] {
           let v = inner()?;
-          return Result.Ok(v);
+          return Ok(v);
         };
         match go() {
           Ok(v) => v,
@@ -357,12 +357,12 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
 
       fn inner() -> Result[i32, A] {
-        return Result.Err(A.Ax(1));
+        return Err(A.Ax(1));
       }
 
       fn outer() -> Result[i32, B] {
         let v = inner()?;
-        return Result.Ok(v);
+        return Ok(v);
       }
 
       fn main() -> i32 {
@@ -377,10 +377,10 @@ describe("? with From conversion: the refusals and their voices", () => {
   it("the same-type ? still works and reports nothing", () => {
     const result = check(`
       enum A { Ax(i32) }
-      fn inner() -> Result[i32, A] { return Result.Err(A.Ax(1)); }
+      fn inner() -> Result[i32, A] { return Err(A.Ax(1)); }
       fn outer() -> Result[i32, A] {
         let v = inner()?;
-        return Result.Ok(v);
+        return Ok(v);
       }
       fn main() -> i32 { return 0; }
     `);
@@ -542,10 +542,10 @@ describe("? with From conversion: the refusals and their voices", () => {
     const errs = check(`
       enum A { Ax(i32) }
       enum B { Bx(i32) }
-      fn inner() -> Result[i32, A] { return Result.Err(A.Ax(1)); }
+      fn inner() -> Result[i32, A] { return Err(A.Ax(1)); }
       fn main() -> Result[i32, B] {
         let v = inner()?;
-        return Result.Ok(v);
+        return Ok(v);
       }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(errs.some((e) => e.message.includes("no From[A] for B")), JSON.stringify(errs));
@@ -572,12 +572,12 @@ describe("? with From conversion: the result-main epilogue", () => {
       }
 
       fn inner() -> Result[i32, Inner] {
-        return Result.Err(Inner.Boom);
+        return Err(Inner.Boom);
       }
 
       fn main() -> Result[i32, Outer] {
         let v = inner()?;
-        return Result.Ok(v);
+        return Ok(v);
       }
     `);
     assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
@@ -682,9 +682,9 @@ describe("the conversion spellings: as and as?", () => {
       impl TryFrom[string] for Len {
         fn tryFrom(s: string) -> Result[Len, PErr] {
           if s.len() == 0 {
-            return Result.Err(PErr.Bad);
+            return Err(PErr.Bad);
           }
-          return Result.Ok(Len { n: s.len() });
+          return Ok(Len { n: s.len() });
         }
       }
 
@@ -733,7 +733,7 @@ describe("the conversion spellings: as and as?", () => {
       "E0219",
     );
     const result = check(
-      "impl TryFrom[i64] for i32 {\n  fn tryFrom(x: i64) -> Result[i32, string] { return Result.Ok(x as i32); }\n}\nfn main() -> i32 { return 0; }",
+      "impl TryFrom[i64] for i32 {\n  fn tryFrom(x: i64) -> Result[i32, string] { return Ok(x as i32); }\n}\nfn main() -> i32 { return 0; }",
     );
     assert.equal(result.ok, false);
     assert.ok(
@@ -744,7 +744,7 @@ describe("the conversion spellings: as and as?", () => {
 
   it("a TryFrom impl whose tryFrom answers a non-Result of the target refuses", () => {
     expectExactError(
-      "enum E { Ex }\nstruct T2 { n: i32 }\nimpl TryFrom[string] for T2 {\n  fn tryFrom(s: string) -> Result[string, E] { return Result.Ok(s); }\n}\nfn main() -> i32 { return 0; }",
+      "enum E { Ex }\nstruct T2 { n: i32 }\nimpl TryFrom[string] for T2 {\n  fn tryFrom(s: string) -> Result[string, E] { return Ok(s); }\n}\nfn main() -> i32 { return 0; }",
       "the 'tryFrom' method answers 'Result[T2, E]' — the fallible conversion's own shape; write 'fn tryFrom(s: string) -> Result[T2, E]' with the error type the conversion fails with",
       "E0219",
     );

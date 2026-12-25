@@ -123,8 +123,8 @@ describe("inline enums: the two-layout law", () => {
       }
       fn raise(r: Result[i32, Fail]) -> i64 {
         match r {
-          Result.Ok(v) => v as i64,
-          Result.Err(e) => {
+          Ok(v) => v as i64,
+          Err(e) => {
             match e {
               Fail.Bad(n) => (n * 10) as i64,
             }
@@ -137,19 +137,19 @@ describe("inline enums: the two-layout law", () => {
       }
       fn main() -> i32 {
         let mut acc = 0i64;
-        acc += take(Option.Some(21));
-        acc += take(Option.None);
-        acc += raise(Result.Ok(100));
-        acc += raise(Result.Err(Fail.Bad(9)));
-        let q = quess(Result.Ok(7)).unwrapOr(0 - 1);
+        acc += take(Some(21));
+        acc += take(None);
+        acc += raise(Ok(100));
+        acc += raise(Err(Fail.Bad(9)));
+        let q = quess(Ok(7)).unwrapOr(0 - 1);
         acc += q;
-        acc += (if quess(Result.Err(Fail.Bad(2))).isErr() { 5 } else { 0 });
-        let shifted: Result[i32, i32] = Result.Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });
+        acc += (if quess(Err(Fail.Bad(2))).isErr() { 5 } else { 0 });
+        let shifted: Result[i32, i32] = Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });
         match shifted {
-          Result.Err(n) => {
+          Err(n) => {
             acc += n as i64;
           },
-          Result.Ok(_) => {},
+          Ok(_) => {},
         }
         acc as i32
       }
@@ -260,21 +260,21 @@ describe("inline enums: the two-layout law", () => {
     const src = `
       fn pick(names: Array[string]) -> Result[string, string] {
         if names.len() == 0 {
-          return Result.Err("empty");
+          return Err("empty");
         }
-        Result.Ok(names[0])
+        Ok(names[0])
       }
       fn main() -> i32 {
         let mut acc = 0;
         let good = pick(["zeta"]);
         match good {
-          Result.Ok(s) => {
+          Ok(s) => {
             acc += s.len();
           },
-          Result.Err(_) => {},
+          Err(_) => {},
         }
         acc += pick([]).unwrapOr("xy").len();
-        let o: Option[string] = Option.Some("abcd");
+        let o: Option[string] = Some("abcd");
         if o.isSome() {
           acc += o.unwrap().len();
         }
@@ -335,14 +335,14 @@ describe("inline enums: the two-layout law", () => {
         tag: i32,
       }
       fn store(mut c: Cell, v: i32) {
-        c.v = Option.Some(v);
+        c.v = Some(v);
         c.tag = v;
       }
       fn load(c: Cell) -> i32 {
         c.v.unwrapOr(0) + c.tag
       }
       fn main() -> i32 {
-        let mut c = Cell { v: Option.None, tag: 0 };
+        let mut c = Cell { v: None, tag: 0 };
         store(c, 41);
         load(c)
       }
@@ -355,8 +355,8 @@ describe("inline enums: the two-layout law", () => {
     // none — where the boxed option would dup and drop a box per store.
     const scalarSrc = src
       .replaceAll("v: Option[i32]", "v: i32")
-      .replaceAll("Option.Some(v)", "v")
-      .replaceAll("Option.None", "0")
+      .replaceAll("Some(v)", "v")
+      .replaceAll("None", "0")
       .replaceAll("c.v.unwrapOr(0)", "c.v");
     const scalar = compile(scalarSrc);
     assert.equal(scalar.ok, true, JSON.stringify(scalar.diagnostics));
@@ -378,20 +378,20 @@ describe("inline enums: the two-layout law", () => {
     await runMain(`
       fn main() -> i32 {
         let mut xs: Array[Option[i32]] = Array.new();
-        xs.push(Option.Some(1));
-        xs.push(Option.None);
+        xs.push(Some(1));
+        xs.push(None);
         let mut acc = 0;
         for v in xs {
           match v {
-            Option.Some(n) => { acc += n; }
-            Option.None => { acc += 100; }
+            Some(n) => { acc += n; }
+            None => { acc += 100; }
           }
         }
-        let held: Option[i32] = Option.Some(5);
+        let held: Option[i32] = Some(5);
         let f = fn() -> i32 {
           match held {
-            Option.Some(v) => v,
-            Option.None => 0,
+            Some(v) => v,
+            None => 0,
           }
         };
         acc * 10 + f()
@@ -456,8 +456,8 @@ describe("inline enums: the two-layout law", () => {
     const src = `
       fn inner(scale: f64, v: Option[f64]) -> Option[f64] {
         match v {
-          Option.Some(x) => Option.Some(x * scale),
-          Option.None => Option.None,
+          Some(x) => Some(x * scale),
+          None => None,
         }
       }
       fn mid(scale: f64, v: Option[f64]) -> Option[f64] {
@@ -465,13 +465,13 @@ describe("inline enums: the two-layout law", () => {
       }
       fn outer(scale: f64, v: Option[f64]) -> f64 {
         match mid(scale, v) {
-          Option.Some(x) => x,
-          Option.None => 0 - 1.0,
+          Some(x) => x,
+          None => 0 - 1.0,
         }
       }
       fn main() -> i32 {
-        let a = outer(1.5, Option.Some(2.0));
-        let b = outer(1.5, Option.None);
+        let a = outer(1.5, Some(2.0));
+        let b = outer(1.5, None);
         let mut ok = 0;
         if a == 6.0 {
           ok += 1;

@@ -762,7 +762,7 @@ gatedDescribe("std/parse float", () => {
     cases.push("-0", "+0.5", ".25", "5.", "0.0");
 
     let src =
-      'import "std/parse";\n\nfn showF(r: Result[f64, parse.ParseErr]) -> string {\n  match r {\n    Result.Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+      'import "std/parse";\n\nfn showF(r: Result[f64, parse.ParseErr]) -> string {\n  match r {\n    Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
     for (const c of cases) src += `  println(showF(parse.parseF64("${c}")));\n`;
     src += "  0\n}";
 

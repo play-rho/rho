@@ -22,27 +22,27 @@ fn recordedFile() -> Bytes {
 
 fn show(b: Bytes) -> string {
   match midi.decode(b) {
-    Result.Ok(midi.Msg.ControlChange(ch, ctrl, value)) => "cc ${ctrl} = ${value} on ${ch}",
-    Result.Ok(midi.Msg.SysEx(p)) => "sysex ${hex.encode(p, false)}",
-    Result.Ok(midi.Msg.NoteOff(ch, note, vel)) => "note off ch ${ch} note ${note} vel ${vel}",
-    Result.Ok(midi.Msg.NoteOn(ch, note, vel)) => "note on ch ${ch} note ${note} vel ${vel}",
-    Result.Ok(_) => "other",
-    Result.Err(e) => midi.errMsg(e),
+    Ok(midi.Msg.ControlChange(ch, ctrl, value)) => "cc ${ctrl} = ${value} on ${ch}",
+    Ok(midi.Msg.SysEx(p)) => "sysex ${hex.encode(p, false)}",
+    Ok(midi.Msg.NoteOff(ch, note, vel)) => "note off ch ${ch} note ${note} vel ${vel}",
+    Ok(midi.Msg.NoteOn(ch, note, vel)) => "note on ch ${ch} note ${note} vel ${vel}",
+    Ok(_) => "other",
+    Err(e) => midi.errMsg(e),
   }
 }
 
 fn main() -> i32 {
   // --- the session: two handles, one device ---
   let mut inp = match midi.openInput("replay-synth") {
-    Result.Ok(p) => p,
-    Result.Err(e) => {
+    Ok(p) => p,
+    Err(e) => {
       println("open refused ${midi.errMsg(e)}");
       return 1;
     },
   };
   let mut out = match midi.openOutput("replay-synth") {
-    Result.Ok(p) => p,
-    Result.Err(_) => {
+    Ok(p) => p,
+    Err(_) => {
       println("open out refused");
       return 1;
     },
@@ -52,8 +52,8 @@ fn main() -> i32 {
   // The spontaneous delivery: the recorded CC the device speaks at
   // open, read off the input and decoded.
   match inp.readAll(64) {
-    Result.Ok(b) => println("spont ${show(b)}"),
-    Result.Err(e) => println("spont refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(b) => println("spont ${show(b)}"),
+    Err(e) => println("spont refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
 
   // The reset exchange: the SysEx request through the output, the
@@ -66,12 +66,12 @@ fn main() -> i32 {
   reset.push(0x01);
   reset.push(0xF7);
   match out.send(reset) {
-    Result.Ok(n) => println("reset sent ${n}"),
-    Result.Err(e) => println("reset refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("reset sent ${n}"),
+    Err(e) => println("reset refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   match inp.readAll(64) {
-    Result.Ok(b) => println("ack ${show(b)}"),
-    Result.Err(e) => println("ack refused ${midi.errMsg(e)}"),
+    Ok(b) => println("ack ${show(b)}"),
+    Err(e) => println("ack refused ${midi.errMsg(e)}"),
   }
 
   // The prefix law: the note's first byte keeps one exchange pending,
@@ -79,86 +79,86 @@ fn main() -> i32 {
   let mut head = Bytes.new();
   head.push(0x90);
   match out.send(head) {
-    Result.Ok(n) => println("head sent ${n}"),
-    Result.Err(e) => println("head refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("head sent ${n}"),
+    Err(e) => println("head refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   let mut tail = Bytes.new();
   tail.push(0x3C);
   tail.push(0x40);
   match out.send(tail) {
-    Result.Ok(n) => println("tail sent ${n}"),
-    Result.Err(e) => println("tail refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("tail sent ${n}"),
+    Err(e) => println("tail refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   match inp.readAll(64) {
-    Result.Ok(b) => println("note ${show(b)}"),
-    Result.Err(e) => println("note refused ${midi.errMsg(e)}"),
+    Ok(b) => println("note ${show(b)}"),
+    Err(e) => println("note refused ${midi.errMsg(e)}"),
   }
 
   // The refusals: a read with nothing queued (the exchange counter is
   // the position), a send matching no exchange (nothing committed).
   let mut scratch = Bytes.new(16, 0);
   match inp.read(scratch, 16) {
-    Result.Ok(n) => println("empty read ${n}"),
-    Result.Err(e) => println("empty read ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("empty read ${n}"),
+    Err(e) => println("empty read ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   let mut stray = Bytes.new();
   stray.push(0xF2);
   stray.push(0x18);
   match out.send(stray) {
-    Result.Ok(n) => println("stray sent ${n}"),
-    Result.Err(e) => println("stray ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("stray sent ${n}"),
+    Err(e) => println("stray ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
 
   // The lifetime law: the output's explicit close leaves the device
   // living under the input; the input's close releases it; every call
   // on a closed handle names the state at the tombstoned counter.
   match out.close() {
-    Result.Ok(_) => println("out closed, in still ${inp.isOpen()}"),
-    Result.Err(e) => println("out close refused ${midi.errMsg(e)}"),
+    Ok(_) => println("out closed, in still ${inp.isOpen()}"),
+    Err(e) => println("out close refused ${midi.errMsg(e)}"),
   }
   match out.close() {
-    Result.Ok(_) => println("out re-closed"),
-    Result.Err(e) => println("out re-close ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(_) => println("out re-closed"),
+    Err(e) => println("out re-close ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   match out.send(reset) {
-    Result.Ok(n) => println("after-close sent ${n}"),
-    Result.Err(e) => println("after-close send ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("after-close sent ${n}"),
+    Err(e) => println("after-close send ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   match inp.close() {
-    Result.Ok(_) => println("in closed"),
-    Result.Err(e) => println("in close refused ${midi.errMsg(e)}"),
+    Ok(_) => println("in closed"),
+    Err(e) => println("in close refused ${midi.errMsg(e)}"),
   }
   match inp.read(scratch, 16) {
-    Result.Ok(n) => println("closed read ${n}"),
-    Result.Err(e) => println("closed read ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(n) => println("closed read ${n}"),
+    Err(e) => println("closed read ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
 
   // The empty farm: a name no transcript records.
   match midi.openInput("absent-synth") {
-    Result.Ok(_) => println("absent opened"),
-    Result.Err(e) => println("absent ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Ok(_) => println("absent opened"),
+    Err(e) => println("absent ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
 
   // The re-armed session: a fresh open replays the transcript from the
   // start — the spontaneous delivery again — and this handle stays open
   // for main's return, the drop hook its closer.
   let again = match midi.openInput("replay-synth") {
-    Result.Ok(p) => p,
-    Result.Err(_) => {
+    Ok(p) => p,
+    Err(_) => {
       println("reopen refused");
       return 1;
     },
   };
   match again.readAll(64) {
-    Result.Ok(b) => println("rearmed ${show(b)}"),
-    Result.Err(e) => println("rearmed refused ${midi.errMsg(e)}"),
+    Ok(b) => println("rearmed ${show(b)}"),
+    Err(e) => println("rearmed refused ${midi.errMsg(e)}"),
   }
 
   // --- the SMF: the recorded file, read, reported, re-written ---
   let file = recordedFile();
   println("file ${file.len()} bytes");
   match midi.read(file) {
-    Result.Ok(smfFile) => {
+    Ok(smfFile) => {
       println(
         "format ${smfFile.format()} division ${smfFile.division()} tracks ${smfFile.trackCount()}",
       );
@@ -187,11 +187,11 @@ fn main() -> i32 {
       // The byte-exact law: the re-write is the file, running-status
       // spellings included — the as-spelled body is the write's truth.
       match midi.write(smfFile) {
-        Result.Ok(again) => println("round trip ${again == file}"),
-        Result.Err(e) => println("write refused ${midi.errMsg(e)}"),
+        Ok(again) => println("round trip ${again == file}"),
+        Err(e) => println("write refused ${midi.errMsg(e)}"),
       }
     },
-    Result.Err(e) => println("read refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
+    Err(e) => println("read refused ${midi.errMsg(e)} at ${midi.errPos(e)}"),
   }
   0
 }

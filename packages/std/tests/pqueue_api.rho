@@ -23,11 +23,11 @@ fn lessDesc(a: i32, b: i32) -> bool {
 
 fn show(v: Option[i32]) -> string {
   match v {
-    Option.Some(n) => {
+    Some(n) => {
       let out = "Some(${n})";
       out
     },
-    Option.None => {
+    None => {
       let out = "None";
       out
     },
@@ -94,8 +94,8 @@ fn main() -> i32 {
   while !cur.isEmpty() && guard < 100 {
     guard += 1;
     let v = match cur.pop() {
-      Option.Some(x) => x,
-      Option.None => 0 - 1,
+      Some(x) => x,
+      None => 0 - 1,
     };
     acc += "${v}";
   }
@@ -115,17 +115,17 @@ fn main() -> i32 {
   let r4 = hr.pop();
   let keyOf = fn(p: Option[Rec]) -> string {
     match p {
-      Option.Some(rec) => {
+      Some(rec) => {
         let out = "${rec.key}";
         out
       },
-      Option.None => "-",
+      None => "-",
     }
   };
   println("recKeys=${keyOf(r1)}${keyOf(r2)}${keyOf(r3)}${keyOf(r4)}");
   let lastTag = match r4 {
-    Option.Some(rec) => rec.tag,
-    Option.None => 0 - 1,
+    Some(rec) => rec.tag,
+    None => 0 - 1,
   };
   println("recPoppedAll=${lastTag >= 0}");
   0

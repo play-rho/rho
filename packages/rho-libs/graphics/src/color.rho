@@ -112,10 +112,10 @@
 ///   // Any accepted spelling parses to the same color; toHex spells
 ///   // the canonical lower-case form back.
 ///   match color.fromHex("#Ff00Ff") {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       return 1;
 ///     },
-///     Result.Ok(f) => {
+///     Ok(f) => {
 ///       println(color.toHex(f));
 ///     },
 ///   }
@@ -182,15 +182,15 @@ pub struct Color {
 /// the unit's one range refusal, never a silent clamp.
 pub fn rgb(r: i32, g: i32, b: i32) -> Result[Color, ColorErr] {
   if r < 0 || r > 255 {
-    return Result.Err(ColorErr { msg: "red outside 0..255", pos: 0 });
+    return Err(ColorErr { msg: "red outside 0..255", pos: 0 });
   }
   if g < 0 || g > 255 {
-    return Result.Err(ColorErr { msg: "green outside 0..255", pos: 1 });
+    return Err(ColorErr { msg: "green outside 0..255", pos: 1 });
   }
   if b < 0 || b > 255 {
-    return Result.Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
+    return Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
   }
-  Result.Ok(Color { r, g, b })
+  Ok(Color { r, g, b })
 }
 
 /// CSS base 16: aqua, #00ffff.
@@ -344,10 +344,10 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   let cs = s.chars();
   let n = cs.len();
   if n < 1 || cs[0] != '#' {
-    return Result.Err(ColorErr { msg: "missing '#'", pos: 0 });
+    return Err(ColorErr { msg: "missing '#'", pos: 0 });
   }
   if n != 4 && n != 7 && n != 9 {
-    return Result.Err(ColorErr { msg: "bad hex length", pos: n });
+    return Err(ColorErr { msg: "bad hex length", pos: n });
   }
   let digits = n - 1;
   let mut vals: Array[i32] = Array.new(4);
@@ -357,7 +357,7 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
     while i < 3 {
       let d = hex.digitVal(cs[i + 1] as i32);
       if d < 0 {
-        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+        return Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
       }
       vals.push(d << 4 | d);
       i += 1;
@@ -368,11 +368,11 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
     while i < digits {
       let hi = hex.digitVal(cs[i + 1] as i32);
       if hi < 0 {
-        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+        return Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
       }
       let lo = hex.digitVal(cs[i + 2] as i32);
       if lo < 0 {
-        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
+        return Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
       }
       vals.push(hi << 4 | lo);
       i += 2;
@@ -383,7 +383,7 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   } else {
     255
   };
-  Result.Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
+  Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` into the color. The alpha
@@ -393,7 +393,7 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
 /// each with its exact position.
 pub fn fromHex(s: string) -> Result[Color, ColorErr] {
   let p = parseHex(s)?;
-  Result.Ok(Color { r: p.r, g: p.g, b: p.b })
+  Ok(Color { r: p.r, g: p.g, b: p.b })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` with the alpha KEPT: the 3
