@@ -5,7 +5,9 @@
 /// extern namespace, and the operations it races are the caller's own
 /// async externs passed as the completion-form start.
 ///
-/// THE DELIVERY LAW. Every async extern's call returns at once and
+/// # The delivery law
+///
+/// Every async extern's call returns at once and
 /// delivers a Result to the completion closure the call spells, on the
 /// host's turn — never re-entrantly inside a rho frame. `await` is the
 /// statement-shape spelling of the same delivery inside an async fn (the
@@ -14,7 +16,9 @@
 /// function: it takes the operation as the completion-form start, not as
 /// a future (a future belongs to one awaiting frame).
 ///
-/// THE SLEEP. `sleep(ms)` awaits the host clock namespace's async
+/// # The sleep
+///
+/// `sleep(ms)` awaits the host clock namespace's async
 /// `sleepMs` member — the
 /// async member of the clock namespace the sync pair (monotonicMs,
 /// wallEpochMs) already belongs to. The host resolves the call after the
@@ -25,7 +29,9 @@
 /// async member refuses the module at instantiate naming the
 /// `sleepMs` member (the loud refusal every extern gives).
 ///
-/// THE TIMEOUT. `withTimeout(ms, start, consume)` races the caller's
+/// # The timeout race
+///
+/// `withTimeout(ms, start, consume)` races the caller's
 /// operation against the clock: `start` is the completion-form spelling
 /// of the operation (a function that takes the Result consumer and
 /// returns at once — `fetch(url, done)` is the shape), and the first
@@ -37,6 +43,31 @@
 /// Deterministic behavior: the race's outcome is the delivery ORDER the
 /// host chooses, never a wall reading; the recorded harnesses order the
 /// deliveries, so a test pins each outcome exactly.
+///
+/// # Example
+///
+/// The Timed outcome is plain data — the race's result a consumer
+/// matches. The deliveries themselves are the host's turn (the recorded
+/// harnesses order them); the shape the consumer matches is not:
+///
+/// ```rho
+/// import "std/future";
+///
+/// fn describe(t: future.Timed[string]) -> string {
+///   match t {
+///     future.Timed.Ran(v) => "ran: ${v}",
+///     future.Timed.TimedOut => "timed out",
+///   }
+/// }
+///
+/// fn main() -> i32 {
+///   println(describe(future.Timed.Ran("hello")));
+///   println(describe(future.Timed.TimedOut));
+///   0
+/// }
+/// ```
+///
+/// Prints `ran: hello`, then `timed out`.
 
 /// The clock's async member: the host resolves the delivery after the
 /// span `ms` names. Declared HERE, beside the sync pair std/clock spells

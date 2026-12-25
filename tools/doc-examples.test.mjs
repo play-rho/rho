@@ -502,7 +502,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         "✔ std docs: numeric — bigint, bits, checked, decimal, linalg, math, nn, random, simd",
         "✔ std docs: services — log, lru, xml",
         "✔ std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text, unicode",
-        "✔ std docs: time — clock, time",
+        "✔ std docs: time — clock, future, time",
         "10 passed, 0 failed",
         "",
       ].join("\n"),
