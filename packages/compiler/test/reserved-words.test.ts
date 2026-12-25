@@ -10,11 +10,10 @@ import { check, compile } from "../src/index.js";
  * field, a function name, a type name, an expression start — refuses with
  * the pin the word is saved for: one pointed diagnostic (E0100) naming the
  * future spelling, never the generic found-word wording. `defer`, `ext`,
- * `use`, `async` and `await` are not among them: their forms are in the
- * language (the deferred statements, the extension blocks, the dotted module
- * binding, the async fn declaration and the await expression), the words
- * are wired, and the pins below keep the still-unwired spellings (a pin row
- * leaves with its wiring).
+ * `async` and `await` are not among them: their forms are in the language
+ * (the deferred statements, the extension blocks, the async fn declaration
+ * and the await expression), the words are wired, and the pins below keep
+ * the still-unwired spellings (a pin row leaves with its wiring).
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [
@@ -87,21 +86,23 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
-  it("the wired declaration: `use` parses as the dotted module binding", () => {
-    // `use` is the dotted module binding's word: the parser accepts the
-    // dotted path and the alias, and the single-file check's
-    // one refusal is the resolution-path law (E0209) — the declaration
-    // itself parsed clean.
-    const parsed = check("use graphics.linalg.transform as xf;\nfn main() -> i32 { 0 }");
-    assert.equal(parsed.ok, false);
-    assert.deepEqual(
-      parsed.diagnostics.map((d) => d.code),
-      ["E0209"],
-      JSON.stringify(parsed.diagnostics),
-    );
+  it("`use` is an ordinary identifier and starts no declaration", () => {
+    // `use` is nobody's keyword: `import "..."` is the one module-binding
+    // declaration, and the word reads as a plain name in every position an
+    // identifier is expected.
+    const binding = compile("fn main() -> i64 { let use = 7; return use; }");
+    assert.equal(binding.ok, true, JSON.stringify(binding.diagnostics));
+    const param = compile("fn f(use: i32) -> i32 { use }\nfn main() -> i32 { f(1) }");
+    assert.equal(param.ok, true, JSON.stringify(param.diagnostics));
+    // A dotted `use ...` line at item position is the top-level shape it is
+    // not: the item expectation refuses it (E0100) and no module binds.
+    const item = check("use graphics.linalg.transform as xf;\nfn main() -> i32 { 0 }");
+    assert.equal(item.ok, false);
     assert.ok(
-      parsed.diagnostics[0]!.message.includes("a single-file program cannot resolve them"),
-      JSON.stringify(parsed.diagnostics),
+      item.diagnostics.every(
+        (d) => d.code === "E0100" && d.message.includes("expected top-level item"),
+      ),
+      JSON.stringify(item.diagnostics),
     );
   });
 

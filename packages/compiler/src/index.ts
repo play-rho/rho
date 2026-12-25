@@ -6,7 +6,7 @@
 import { parse, ParseResult } from "./parser.js";
 import { scanComments } from "./lexer.js";
 import { attachedDocRun } from "./doc-text.js";
-import { useDeclPath, type FnDecl, type Item } from "./ast.js";
+import { type FnDecl, type Item } from "./ast.js";
 import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
@@ -243,11 +243,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // with a manifest and without one; every other import keeps the
     // single-file behavior below untouched.
     const importPaths = parsed.module.items.flatMap((item) =>
-      item.kind === "ImportDecl"
-        ? [item.path]
-        : item.kind === "UseDecl"
-          ? [useDeclPath(item)]
-          : [],
+      item.kind === "ImportDecl" ? [item.path] : [],
     );
     if (importPaths.length > 0 && importPaths.every((p) => p === CORE_RAW_IMPORT_PATH)) {
       return buildProject(source, opts).check;

@@ -305,7 +305,6 @@ return class extends Base {
         : item.kind === "ExtDecl" ? "an ext block"
         : item.kind === "ExternDecl" ? "an extern declaration"
         : item.kind === "ImportDecl" ? "an import"
-        : item.kind === "UseDecl" ? "a use declaration"
         : "this item";
       this.error(
         `#[real_time] rides functions, not ${what} — the mark states a function's runtime law (the body and everything it calls allocate nothing), and only a function's body can carry it`,

@@ -1743,18 +1743,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   frames.
 
 - **path aliases and `#[cfg(target(…))]`** (item 69) — the module binding's
-  dotted spelling: `use graphics.linalg.transform as xf;` names the module
-  `import "graphics/linalg/transform"` names (the dot-separated segments
-  read as the slash path's), binding it to a file-local alias under exactly
-  the import laws — per-file name, reservation and collision checks,
-  qualified use, go-to-definition and file-local rename — with whole modules
-  only (aliases only, as imports are), the alias optional (the plain form
-  binds the path's last segment), attributes riding the declaration and
-  `pub` refused on both spellings; the driver resolves both spellings
-  through one machinery, so the ambiguity, cycle and unresolved refusals
-  name the spelling the file wrote, and the formatter prints a `use` run
-  sorted by path, aliases kept, with attributed uses as their own units. The
-  conditional-compilation grammar grows the target selection:
+  alias: `import "graphics/linalg/transform" as xf;` binds the module to a
+  file-local alias under exactly the import laws — per-file name, reservation
+  and collision checks, qualified use, go-to-definition and file-local
+  rename — with whole modules only: an item the module exports is still used
+  qualified through the alias, never imported into the file's own namespace.
+  The alias is optional, and the plain form binds the path's last segment.
+  The conditional-compilation grammar grows the target selection:
   `#[cfg(target(wasm))]`, `#[cfg(target(browser))]`, `#[cfg(target(node))]`
   and their `not` twins select by the target the manifest's new `[host]
   target = "…"` row names (`wasm`, the plain engine target, the default when
@@ -1769,19 +1764,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   list, the capability page's policy section documents them — so every host
   reading the module sees which arm built; the default records nothing and
   the build stays byte-identical to a manifest that names no target. The
-  lockstep follows the grammar: the formatter, the syntax index (the
-  `use-path-alias` and `cfg-target` programs beside their inventory rows),
-  the LSP (the dotted binding reads as a module binding for
-  go-to-definition, rename and organize-imports, and the editor's analysis
-  selects against the manifest's `[host].target`), the tree-sitter grammar
-  (a `use_declaration` rule, the attribute predicate's doubly-nested
+  lockstep follows the grammar: the formatter (an aliased import riding an
+  attribute prints as its own unit), the syntax index (the `cfg-target`
+  program beside its inventory row), the LSP (the aliased import reads as a
+  module binding for go-to-definition, rename and organize-imports, and the
+  editor's analysis selects against the manifest's `[host].target`), the
+  tree-sitter grammar (the attribute predicate's doubly-nested
   `not(target(…))` shape, highlights rows) and the VS Code keyword face; the
   linalg example project (examples/projects/linalg) aliases the three-deep
-  `stage.linalg.transform` path and carries the target arms' dual shape, and
-  tests/syntax pins both constructs through the real pipeline. The
-  claimcheck registry grows the usetgt and cfgt probe families (11 probes:
+  `stage/linalg/transform` path and carries the target arms' dual shape, and
+  tests/syntax pins the target law through the real pipeline. The
+  claimcheck registry grows the aliastgt and cfgt probe families (11 probes:
   the three-deep alias, the plain form, a directory-module binding, the
-  file-local alias, an aliased use riding a target arm, the four targets'
+  file-local alias, an aliased import riding a target arm, the four targets'
   arm selections, the fallback refusal and the fallback closure).
 - **the ABI spec rewritten as the four layers, the numbering frozen**
   (item 125's slice 4, and the item leaves todo.md whole) — spec/abi.md
@@ -4182,10 +4177,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the scrutinee's width, an overload adaptation at the chosen width). The
   width is the literal's own: a suffix decides, an expected `f32`/`f64`
   types an unsuffixed literal, and without either the literal is f64.
-  Alongside, `use`, `ext`, `async` and `await` join `derive` as reserved
+  Alongside, `ext`, `async` and `await` join `derive` as reserved
   words — keywords of the lexer, refused in every position an identifier is
   expected with a pointed diagnostic naming the construct each is saved for
-  (the use declaration, the ext extension impl, the async/await call forms)
+  (the ext extension impl, the async/await call forms)
   — so the roadmap's unwired constructs cannot drift into use as identifiers
   before they land; `defer` was among them when this entry landed, and its
   statement above wires the word, so it leaves the reserved set with its own

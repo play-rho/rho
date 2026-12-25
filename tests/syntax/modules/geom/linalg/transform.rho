@@ -1,8 +1,0 @@
-/// The three-deep module fixture: a plain folder path three segments deep,
-/// bound by the dotted `use` spelling in the alias program.
-
-pub const SCALE: i32 = 2;
-
-pub fn compose(x: i32) -> i32 {
-  x * SCALE + 1
-}

@@ -31,7 +31,6 @@ const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set([
   "Ext",
   "Pub",
   "Import",
-  "Use",
   "Const",
   "Derive",
 ]);

@@ -59,17 +59,11 @@ impl Add for Vec2 {
   walk tomorrow), never an expansion system — the synthesis lives in the
   compiler, and source-level expansion would put a macro pass between the
   parser, the checker and the language server for one use case.
-- Four more words reserve the same way for the roadmap's unwired
-  constructs — `use` (a future `use` declaration binding a module path to
-  an alias), `async` and `await` (the future asynchronous-call forms):
-  the lexer carries each as a keyword, and every position that expects an
-  identifier refuses it with the pin the word is saved for. No spelling
-  with any of them compiles today, and every longer identifier
-  (`deferred`, `uses`, `asyncTask`, `awaited`) remains an ordinary name.
-  `defer` and `ext` were among them until their constructs landed (the
-  statements chapter's deferred actions; the extension methods below):
-  the words are wired now, and the item position spells the construct
-  instead of the refusal.
+- `async` and `await` are the asynchronous forms' words, wired the same way
+  `defer` and `ext` are (the async fn declaration; the await expression
+  inside an async body): the lexer carries each as a keyword, the item
+  position spells the construct, and every longer identifier (`deferred`,
+  `uses`, `asyncTask`, `awaited`) remains an ordinary name.
 - The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
   impl must supply the trait's method with the trait's shape (the ordinary trait
   completeness checks), and an inherent method of the same name does not satisfy the

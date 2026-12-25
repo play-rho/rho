@@ -69,7 +69,7 @@ const KEYWORD_TOKEN_KINDS: ReadonlySet<string> = new Set([
   "Const", "Trait", "Impl", "For", "As", "Dyn", "Extern",
   // The reserved words (the lexer's unwired constructs) color as keywords
   // too: the editor shows the word as taken before its construct lands.
-  "Derive", "Defer", "Use", "Ext", "Async", "Await",
+  "Derive", "Defer", "Ext", "Async", "Await",
 ]);
 
 /** The operator kinds the legend colors; pure punctuation stays untouched. */

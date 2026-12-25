@@ -443,7 +443,7 @@ describe("format: attribute fidelity — the spellings' semantic round trip", ()
       "struct H {\n  n: i32,\n}\n\nimpl H {\n  #[requires(simd)]\n  pub fn get(self) -> i32 {\n    self.n\n  }\n}\n\nfn main() -> i32 { 0 }\n",
       ["#[requires(simd)]"],
     );
-    roundTrip("on.use", "#[cfg(target(node))]\nuse std.fs as fs;\n\nfn main() -> i32 { 0 }\n", ["#[cfg(target(node))]"]);
+    roundTrip("on.import", '#[cfg(target(node))]\nimport "std/fs" as fs;\n\nfn main() -> i32 { 0 }\n', ["#[cfg(target(node))]"]);
     roundTrip("on.const", "#[cfg(simd)]\nconst K: i32 = 1;\n\nfn main() -> i32 { K }\n", ["#[cfg(simd)]"]);
     roundTrip("on.extern", '#[cfg(simd)]\nextern "rho_clock" fn monotonicMs() -> f64;\n\nfn main() -> i32 {\n  let _ = monotonicMs();\n  0\n}\n', ["#[cfg(simd)]"]);
     roundTrip("on.trait", "#[cfg(simd)]\ntrait T {\n  fn m(self) -> i32;\n}\n\nfn main() -> i32 { 0 }\n", ["#[cfg(simd)]"]);

@@ -33,13 +33,12 @@ const wordsIn = (text) => [...new Set(text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [
 
 // Token kinds the lexer produces for reserved words (`True` and `False` are
 // literals and have their own rule in the grammar) — the full reserved map:
-// the wired keywords plus the reserved-but-unwired pin set (Extern, Defer,
-// Use, Async, Await) and Ext, which the ext-block landing wired into the
-// parser (a34a5588) and the grammar highlights.
+// the wired keywords plus the reserved set (Derive and the unwired pin
+// words) the grammar highlights.
 const KEYWORD_KINDS = new Set([
   "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While", "Loop",
   "Return", "Break", "Continue", "Pub", "Import", "Const", "Trait", "Impl",
-  "For", "As", "Dyn", "Derive", "Extern", "Defer", "Comptime", "Use", "Ext",
+  "For", "As", "Dyn", "Derive", "Extern", "Defer", "Comptime", "Ext",
   "Async", "Await",
 ]);
 

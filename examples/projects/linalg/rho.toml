@@ -2,9 +2,9 @@
 name = "linalg"
 version = "0.1.0"
 
-# The path-alias showcase: the entry binds the three-deep module path
-# src/stage/linalg/transform with the dotted `use` spelling, and the
-# transform module offers its shape under the build's target arms
+# The aliased-import showcase: the entry binds the three-deep module path
+# src/stage/linalg/transform with `import ... as xf`, and the transform
+# module offers its shape under the build's target arms
 # (`#[cfg(target(...))]` — the manifest's [host].target names the build's
 # target, and the [host] table below spells "wasm", the default, to make
 # the selection explicit; change it to "browser" and the browser arm

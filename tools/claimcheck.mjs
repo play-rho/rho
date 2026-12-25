@@ -1098,12 +1098,12 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
-  // USE-PROJECT: the dotted-module-binding claims. wantRet.files keys the
+  // PROJECT: the multi-file import claims. wantRet.files keys the
   // candidate FILE paths the resolver answers ("transform.rho" beside
   // "main.rho" — the importing file's directory join), optionally under
   // wantRet.target; the probe compiles through the real multi-file
   // pipeline, runs main and pins the return, the stdout and the leak law.
-  if (wantOut === "USE-PROJECT") {
+  if (wantOut === "PROJECT") {
     const files = wantRet.files;
     const pc = compileProject(files["main.rho"], {
       path: "src/main.rho",
