@@ -50,6 +50,130 @@ Working rules for every item:
 
 ## Language
 
+### 140. Remove `use`: `import` is the one module binding
+
+**Why.** `use graphics.linalg.transform as xf;` and
+`import "graphics/linalg/transform" as xf;` bind a module for the same
+purpose through two grammars, two resolver paths, two formatter shapes and
+two diagnostic voices. Only four rho files still write `use` — two project
+files under `examples/projects/linalg` and the syntax fixtures
+`use-path-alias.rho` and `cfg-target.rho` — while the rest of the tree and
+the standard library use `import`. Keeping both spellings past 0.1.0 makes
+a free choice look semantic and turns a later removal into a breaking
+change.
+
+**Change.** Make `import` the only module-binding declaration and leave no
+trace that another one ever existed: no migration diagnostic, no
+compatibility parser, no tombstone comment, no refusal fixture and no
+"removed" note. Convert the four existing declaration sites to `import`
+(aliases via `as`) and rewrite their comments and tests as if they had
+always used it. Remove `UseDecl` from the AST, parser, formatter, project
+loader, checker, monomorphizer, real-time walk and every other consumer;
+delete the lexer keyword and reserved-word entries so `use` is an
+ordinary identifier with no special meaning. Remove the dotted-module
+binding section from the reference, the syntax-index row and its fixture
+and inventory entry, the tree-sitter grammar production, playground and
+site copy, keyword lists, generated references and all explanatory
+comments that mention that spelling. State only that imports are the one
+module-binding form. The final changelog carries no entry for the removed
+form, and the final single-commit cleanup leaves no historical mention in
+the tracked tree.
+
+**Acceptance.** Every former declaration site compiles and runs through
+`import`/`import ... as`; `use` is accepted as a normal identifier and
+`use graphics.linalg.transform as xf;` is not a declaration; the syntax
+inventory, tree-sitter grammar and lockstep corpus, keyword and
+reserved-word tests, formatter, generated references, site pages and
+playground contain no module-binding `use` row, keyword, branch or
+comment; a repository census finds no reference to the former dotted
+binding in tracked source, comments, tests, specs or docs; the full suite
+and formatter-clean checks stay green.
+
+### 141. Canonical bare constructors, style lint and migration
+
+**Why.** The checker already resolves bare `Some`, `None`, `Ok` and `Err`
+by expected type, shadows them behind a user function or enum variant and
+asks for the qualified spelling only when explicit type arguments or no
+expected type leave no answer. The style guide never states that rule and
+the syntax index, README, most examples and most rho sources still spell
+the qualified forms — 5,123 qualified `Result.Ok`/`Result.Err` and 1,103
+qualified `Option.Some`/`Option.None` occurrences against roughly 963
+bare calls at the 2026-12-25 snapshot. The shorthand therefore reads as a
+hidden alternative instead of the language's normal spelling, and the
+editor offers no hint that one exists.
+
+**Change.** Make the bare form the documented canonical spelling: when
+the expected type is the built-in `Option` or `Result`, write
+`Some`/`None`/`Ok`/`Err`; use `Option.Some[...]`, `Result.Ok[...]` and
+their kin only for explicit type arguments, disambiguation or positions
+without an expected type. Add a style warning beside the naming lints
+when a qualified built-in constructor is written where the checker can
+prove the bare form resolves to the same constructor, with a quick fix
+that rewrites the path only. The lint stays quiet for shadowed names,
+explicit type arguments and spellings whose qualification is load-bearing;
+the formatter never rewrites identifiers. Migrate every existing
+user-facing occurrence to the canonical form: all rho code in std,
+rho-libs, demos, showcase and example projects; compiler templates and
+scaffolds; CLI/checker diagnostics and suggested fixes; LSP hover,
+completion and quick-fix text; playground snippets; tests and golden
+output; README/doc fences and generated site copy. Qualification stays
+only where it is load-bearing (explicit type arguments, no expected type,
+user shadowing, or compiler-internal code generation that has no
+expectation to learn from). Rewrite comments and prose that present the
+qualified spelling as the ordinary form. Add a guide
+section stating the expected-type rule, the shadowing exception and the
+qualified fallbacks.
+
+**Acceptance.** The style guide and guide state the canonical rule and
+both fallbacks; the syntax index's Option/Result rows show the bare
+spellings; the qualified forms remain accepted and tested for explicit
+type arguments, no expected type and user-defined shadowing names; the
+new warning fires on each of the four built-in constructors where bare
+resolution is equivalent and stays silent on every exception, and its LSP
+quick fix produces formatter-clean, compiling code; a repository census
+shows no replaceable qualified constructor left in rho sources, tests,
+examples, docs, diagnostics, LSP strings or generated templates; compiler,
+LSP, playground and formatter suites stay green.
+
+### 142. `let ... else` early-exit bindings
+
+**Why.** Unwrapping one refutable pattern and leaving the function on a
+miss is now written as a `match` or nested `if let`, even though `?`
+handles only the built-in `Result` and same-kind `Option` cases. Custom
+enums, loops with `break`/`continue`, and failure paths that log or map
+the value still pay the whole match ladder for one guard. Rust's
+`let ... else` and Swift's `guard let ... else` show the early-exit
+binding shape without adding a new expression form.
+
+**Change.** Add the statement form
+`let PATTERN = EXPRESSION else { BLOCK };` where `PATTERN` is refutable.
+`EXPRESSION` is evaluated once. On a match, its bindings enter the
+enclosing block after the statement and stay available to the end of that
+block exactly as an ordinary `let`'s bindings do. On a miss the `else`
+block runs with the pattern's bindings absent from scope; it must
+diverge through `return`, `break`, `continue`, a trap or a never-returning
+call, and normal completion of the block is a compile error. Otherwise
+the statement behaves as an ordinary `let` for mutability, definite
+initialization, move checking, RC insertion and drop order. The formatter,
+tree-sitter grammar, syntax index, playground and reference teach it
+beside `if let` and `while let`; `?` keeps its present Result/Option law.
+Rewrite existing std, rho-libs, example and guide code that uses a whole
+`match` or `if let` solely to unwrap one refutable pattern and leave on a
+miss into this form where it reads more directly; leave exhaustive
+matches, value-producing conditionals and cases with materially different
+arms alone.
+
+**Acceptance.** Compiling and running rho suites cover `Option`, `Result`
+and a custom generic enum; bindings are usable in following statements
+and refused inside the `else` block; `return`, `break`, `continue`, trap
+and never-returning calls in `else` type-check while fall-through is
+refused; a multi-binding pattern and nested pattern bind every name
+correctly; the expression is evaluated once and its side effects and drop
+count run once per execution; moved payloads and RC balances stay exact
+on both paths including from inside loops; formatter round-trips the
+canonical shape; syntax-index, tree-sitter lockstep, playground and
+reference tests stay green.
+
 ## Toolchain, libraries and distribution
 
 ### 118. The engine matrix's first green composite run
@@ -671,3 +795,216 @@ are follow-ups and do not gate acceptance here.
   carrying no libraries, and std as an ordinary replaceable package with
   no compiler privilege.
 
+## Examples, documentation and cleanup
+
+### 143. Examples: modern `main`, curated names and one catalog
+
+**Why.** `fn main()` returning unit already compiles and exits 0, and
+`print`/`println` are builtin, yet every one of the 102 direct examples
+under `examples/` still returns a value: 93 return i32, 3 return i64 and
+6 return a Result, with 32 printing nothing. The old shape exists only
+because the gallery was once observed through main's return value; it
+now teaches newcomers to end every program with `0` and to encode
+results as exit codes. The numeric names have also drifted: 87, 88 and 93
+each name two files, 78 is missing, 100 sorts before 11 lexicographically,
+and the gallery, bilingual titles, guide cards and tests each carry their
+own hand-kept file lists.
+
+**Change.** Treat public examples as real programs a reader would write:
+normal examples use `fn main()` with unit return and print their
+observable result through `println` (or `eprintln` where the lesson is
+stderr); only examples whose subject is exit status, `Result` from main,
+traps or process exit return a status or Result, and their expected
+status stays separate from their output. Pin expected stdout/stderr and
+exit status in code; keep computational coverage in
+`tests/examples/*.test.rho` or the example projects when a probe is no
+longer a user-facing program. Replace the numeric filename prefixes with
+stable descriptive slugs; an explicit curated order and category lives
+in one catalog rather than in the filename. Make that catalog the single
+source for gallery order, English and Chinese titles, guide-card
+references, playground payloads and expected-output badges, generating
+the per-surface data and failing on drift. Rewrite the README, guide,
+playground defaults and `rho init` program template to the same modern
+shape (unit main, printed result, no trailing `0`), and bring every
+example onto `import`, bare constructors and the application error
+guidance. Rename references across README, docs, site copy, tests,
+benchmarks and result records in the same landing.
+
+**Acceptance.** `examples/*.rho` have unique descriptive names with no
+numeric-prefix ordering; every example has exactly one `// title:` line
+and a catalog entry with both languages; every ordinary example returns
+unit main and prints what it demonstrates, while exit-status examples
+declare and test their status; README, guide cards, playground defaults,
+scaffolds and the gallery read from the catalog and drift tests fail on
+any hand edit; all examples compile, run, leak-check and format clean,
+their pinned tests pass, and no stale example path remains in docs,
+translations, tools or lab references.
+
+### 144. Consolidate demos and retire their historical narrative
+
+**Why.** `demo/` mixes command-line tools, std law drivers, interop
+fixtures and an Electron app with overlapping roles; several duplicate
+what std tests, examples or examples/projects already pin. Its README
+still ends in a historical note about the original hand-rolled parsers
+and names pre-migration paths (`std/json.rho` and friends), so the
+directory's purpose is unclear and its prose records history instead of
+telling a reader what each demo is for.
+
+**Change.** Inventory every file under `demo/` and give each one a
+disposition: keep as a runnable demo, move to `examples/projects/` as a
+multi-file user-facing example, move its verification role under
+`tests/` or a std driver suite, or delete with its duplicate and stale
+fixtures. Keep under `demo/` only integrations that need a real host or
+runtime harness and do not fit the examples tree. Update every path and
+manifest touched by the 139 package layout; rewrite `demo/README.md` as
+a present-tense index with one purpose, one run command and one pin per
+entry, with no historical note. Keep or add a pinned test for every
+remaining demo and remove generated caches and build outputs from the
+tracked tree.
+
+**Acceptance.** `demo/README.md` lists every remaining directory with
+its role and the test that proves it, and no longer contains historical
+narration or a stale path; every retained demo has a green pinned run;
+every moved example appears in the example catalog and its project or
+example tests; no duplicated engine or orphan fixture remains; `git grep`
+for old demo paths in docs, manifests, tests and scripts is empty; the
+full fast suite stays green.
+
+### 145. Error guidance: typed library errors and plain application errors
+
+**Why.** `Result[T, E]` is already one generic enum and `?` already
+converts through `From` impls; the universal layer is not missing. The
+style guide's "one `<Thing>Err` per unit" rule is stricter than the
+language or other ecosystems require — Rust, OCaml and F# expose one
+generic Result and leave the error type to the API, while Rust's optional
+`Error` trait and application wrappers are ecosystem choices. Requiring
+a fresh enum and `From` ladder in every std unit and tutorial example
+makes ordinary application code look heavy and suggests
+`Result[T, string]` is second-class when it is the right shape for
+scripts, examples and small programs.
+
+**Change.** Keep `Result[T, E]`, `?`, `From` and main's error reporting
+unchanged; add no universal `Error` trait and no `std/error.Report`.
+Revise the style guide and reference: a reusable library's public API
+returns a nameable, matchable error type when callers need to
+distinguish failures; one package may share one error type across its
+units, and internal helpers reuse it rather than minting another.
+Applications, examples and scripts may return `Result[T, string]` or a
+small project enum; `From` bridges are written only where two distinct
+error types actually meet. Existing std and rho-libs typed errors stay
+as they are. In the same style-guide and reference pass, state the trait
+visibility law: a trait method has no `pub` modifier and shares the
+trait's visibility; trait impl methods take no `pub`; only inherent impl
+methods spell `pub` for exported access. Replace the parser's generic
+expected-`fn` complaint for `pub fn` inside a trait with the pointed
+visibility diagnostic and LSP quick fix described in the acceptance.
+Rewrite the error lessons and README examples around this
+two-tier guidance: the first file-reading example and JSON example use
+plain application errors with `?`, while a library example shows a
+smart-error matched in a call; delete any claim that every unit must
+own a `*Err` declaration or that string errors are forbidden outside
+std. State the bare built-in constructor shorthand rule in the same
+documentation pass.
+
+**Acceptance.** The style guide carries the two-tier rule and no longer
+demands a new error type per unit; no universal Error type, trait or
+module is added; all existing typed error APIs and their tests remain
+green; README, guide and cookbook examples show both a matched library
+error and a plain `Result[_, string]` application path, every fence
+compiles and runs, and a guide reader can write a file-reading command
+with one `?` and no hand-written error enum. The style guide and
+reference also state that a trait method has no `pub` modifier: `pub`
+belongs on the trait declaration and makes its methods part of that
+trait's public surface, trait impl methods take no `pub`, and only
+inherent impl methods spell `pub` for exported access; the built-in
+operator traits such as `Eq` are public traits whose `eq` method is
+public through the trait, and examples/tests pin both accepted and
+refused spellings. Writing `pub` before a trait method is refused by a
+diagnostic that says methods inherit the trait's visibility and names the
+fix (delete `pub`, and put `pub` on the trait declaration if the trait
+is meant to be public); the LSP publishes that diagnostic and offers a
+quick fix removing the modifier, while `pub` on the trait declaration,
+inherent impl methods and `ext` methods keeps its present meaning.
+
+### 146. Public documentation rewrite and terminology cleanup
+
+**Why.** User-facing prose currently borrows the repository's internal
+vocabulary — law, seat, door, lane, phase, wave, pinned, landed, cure —
+and often explains why a change was made rather than what a user does.
+README examples still show qualified constructors and scaffolds still
+end every `main` with a trailing `0`.
+
+**Change.** Write a contributor-facing style standard (extend
+`spec/style.md` or add a writing guide) that separates three registers:
+user documentation (README, site guide/cookbook/FAQ, user docs, package
+READMEs, CLI help, scaffolds) teaches tasks in plain language to a
+JS/TS developer; normative reference states rules and signatures without
+development narration; internal design notes may stay dense for
+implementers. In user documentation ban item numbers, commit hashes,
+lane/phase/wave development-stage names and the internal metaphors above;
+the ban targets those internal senses only, so ordinary domain uses
+(audio phase, wave files, pinned memory, a mathematical law) stay and the
+audit carries context-specific allowlists instead of blanket word bans.
+Define every rho term a newcomer meets (host, boundary, handle, receiver,
+view, dynamic, package projection) once in a glossary and use the plain
+replacement elsewhere. Reorganize the user docs around: getting started; a short
+language guide; errors; modules, `rho.toml` and packages; JS/TS interop;
+publishing and hosts; CLI reference; FAQ and troubleshooting. Rewrite
+README's front door around the real first-stage job (write a rho
+library, publish it to npm, call it from TS/JS), with current syntax and
+short comments; update every public `packages/*/README.md`, CLI help,
+scaffold text and generated site page. Keep English and Chinese copy in
+lockstep and make the bilingual parity tests cover the rewritten pages.
+Add a prose-audit script/test over the user-facing scope that flags the
+banned internal vocabulary, commit-like hashes and stale `main -> i32`
+scaffold snippets, with `spec/internals`, `lab/notes` and this file
+allowlisted. Do not rewrite internal design records just to satisfy the
+public audit.
+
+**Acceptance.** The writing standard and glossary exist; the published
+information architecture above is present with working links in both
+languages; README, guide, cookbook, FAQ, package READMEs and CLI help
+pass the prose audit with no banned jargon or development narration;
+all documented code fences compile/run under their existing tests;
+English/Chinese parity and site tests pass; a fresh reader can follow
+README and guide from an empty directory to a tested, built and
+JS-consumed rho library without opening `spec/internals` or `lab/notes`.
+
+### 147. Source comment and module-documentation diet
+
+**Why.** The cleanup pass removed work records and dead comments, but
+many source comments and public `///` blocks still read as engineering
+essays: repeated rationale, long hypothetical failure stories, history
+of a bug and the test that proved it. Public API docs should state the
+contract a caller needs; internal comments should state the invariant or
+the non-obvious why beside the code that depends on it. Volume hides the
+actual contract and makes the standard library and compiler harder for a
+new contributor to enter.
+
+**Change.** Add a concise comment section to the style guide with two
+shapes. Public `///` on modules, types, functions and traits: one
+summary line, arguments and return, error variants and ownership or
+resource lifetime notes where they matter, and at most a short example
+that a doc test runs; move long derivations, proofs and background into
+the reference or internals docs and link there. Inline comments: keep
+contracts, invariants, safety or ABI constraints and genuinely
+non-obvious reasons; delete restatement of the next line, repeated
+explanations, self-congratulatory test narration and prose addressed to
+a reviewer. Start with the most-read surfaces — std public docs,
+rho-libs public docs, compiler/checker pass headers, LSP/CLI public
+options — then sweep tools/demo roots. Rename nearby test descriptions
+that narrate the change rather than the behavior. Preserve every
+normative rule, diagnostic contract and invariant: a moved sentence must
+land in the owning spec/reference page, never disappear. This is an
+editorial pass, not a mechanical deletion quota.
+
+**Acceptance.** The style guide carries the public-doc and inline
+comment rules; the rewritten public `///` blocks render cleanly in
+`rho doc` and the generated std/library pages; every referenced
+reference anchor resolves; no diagnostic wording or documented contract
+is lost — the affected compiler, std and rho-libs suites and the doc
+coverage tests stay green; the longest comment blocks carry a recorded
+disposition (shortened, moved to reference, or kept with the invariant
+they state); the prose audit finds no historical or development-record
+phrasing in public docs and source comments; a sample module and a
+sample compiler pass read in the new shape in review.
