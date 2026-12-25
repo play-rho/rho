@@ -1,0 +1,550 @@
+// title: ndarray — the dense core laws against hand-computed references
+//
+// Construction with a checked shape, the shape/rank/len/dim reads,
+// get/set round trips over every cell of 1-d/2-d/3-d arrays, the
+// reshape/flatten round trips in row-major order, the documented copies
+// (toArray, clone, shape) proven independent, the equality law (equal
+// values equal, shape mismatch unequal, the float NaN/signed-zero
+// semantics the == doc states), the display shape, the same laws across
+// the four supported widths, and the accessor allocation pin (the
+// answer-free reads and the equality walk allocate nothing). Expectations
+// live in code, never in a comment header.
+
+import "ndarray/dense";
+import "ndarray/densef32";
+import "ndarray/densei32";
+import "ndarray/densei64";
+import "std/memory";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+// The cells 0..n-1 as f64, the deterministic reference every round trip
+// reads against.
+fn ramp64(n: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..n {
+    out.push(i as f64);
+  }
+  out
+}
+
+// Every cell of `a` holds `v` (read through toArray, the documented copy).
+fn allCells64(mut s: test.Suite, label: string, a: dense.NdArray, v: f64) {
+  let t = a.toArray();
+  let mut ok = t.len() == a.len();
+  for i in 0..t.len() {
+    if t[i] != v {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The array's cells read back as the flat reference, cell for cell.
+fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
+  let t = a.toArray();
+  if t.len() != want.len() {
+    s.eqI32("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------ construction reads --
+
+  // from data + shape: the reads answer the shape law's own numbers, and
+  // the cells are the data's in row-major order.
+  let r6 = ramp64(6);
+  let mut a23 = match dense.from(r6, [2, 3]) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("from [2,3] answered Ok", false);
+      match dense.zeros([1]) {
+        Ok(z) => z,
+        Err(_) => return 1,
+      }
+    },
+  };
+  s.eqI32("rank [2,3]", 2, a23.rank());
+  s.eqI32("len [2,3]", 6, a23.len());
+  let sh23 = a23.shape();
+  s.eqI32("shape rank", 2, sh23.len());
+  s.eqI32("shape dim0", 2, sh23[0]);
+  s.eqI32("shape dim1", 3, sh23[1]);
+  match a23.dim(0) {
+    Some(d) => s.eqI32("dim(0)", 2, d),
+    None => s.isTrue("dim(0) answered Some", false),
+  }
+  match a23.dim(1) {
+    Some(d) => s.eqI32("dim(1)", 3, d),
+    None => s.isTrue("dim(1) answered Some", false),
+  }
+  s.isTrue("dim(2) is None", a23.dim(2).isNone());
+  s.isTrue("dim(-1) is None", a23.dim(-1).isNone());
+  cellsMatch64(s, "from cells row-major", a23, r6);
+
+  // shape() is a fresh array: mutating the answer leaves the array's own
+  // shape alone (the doc's defensive-copy law).
+  let mut shOwn = a23.shape();
+  shOwn[0] = 99;
+  match a23.dim(0) {
+    Some(d) => s.eqI32("shape copy is fresh", 2, d),
+    None => s.isTrue("shape copy: dim answered Some", false),
+  }
+
+  // zeros and filled: every cell the value, every read the shape's.
+  let z = match dense.zeros([3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqI32("zeros rank", 2, z.rank());
+  s.eqI32("zeros len", 6, z.len());
+  allCells64(s, "zeros cells are 0.0", z, 0.0);
+  let f = match dense.filled([4], 2.5) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqI32("filled rank", 1, f.rank());
+  allCells64(s, "filled cells are 2.5", f, 2.5);
+
+  // ------------------------------------------------- get/set round trip --
+
+  // Every cell of a 3-d array through its row-major index: the flat cell
+  // the Horner law names (i*12 + j*4 + k for shape [2,3,4]).
+  let r24 = ramp64(24);
+  let mut c234 = match dense.from(r24, [2, 3, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqI32("rank [2,3,4]", 3, c234.rank());
+  s.eqI32("len [2,3,4]", 24, c234.len());
+  let mut roundOk = true;
+  for i in 0..2 {
+    for j in 0..3 {
+      for k in 0..4 {
+        match c234.get([i, j, k]) {
+          Ok(v) => {
+            if v != r24[i * 12 + j * 4 + k] {
+              roundOk = false;
+            }
+          },
+          Err(_) => {
+            roundOk = false;
+          },
+        }
+      }
+    }
+  }
+  s.isTrue("get over every 3-d cell matches the flat layout", roundOk);
+  let mut setOk = true;
+  for i in 0..2 {
+    for j in 0..3 {
+      for k in 0..4 {
+        match c234.set([i, j, k], 100.0 + (i * 12 + j * 4 + k) as f64) {
+          Ok(_) => {},
+          Err(_) => {
+            setOk = false;
+          },
+        }
+      }
+    }
+  }
+  s.isTrue("set over every 3-d cell answered Ok", setOk);
+  let mut want24: Array[f64] = Array.new();
+  for i in 0..24 {
+    want24.push(100.0 + i as f64);
+  }
+  cellsMatch64(s, "set wrote the row-major cells", c234, want24);
+
+  // set then get on one cell, and the set is visible through every read
+  // path (toArray, flatten, the display's own law pins it separately).
+  match a23.set([1, 2], 9.5) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("set [1,2] answered Ok", false),
+  }
+  match a23.get([1, 2]) {
+    Ok(v) => s.eqF64("set then get", 9.5, v),
+    Err(_) => s.isTrue("get after set answered Ok", false),
+  }
+  // The reference from here on is the mutated cells, read back flat.
+  let want6 = a23.toArray();
+
+  // Singleton shapes: rank 1 and rank 2 of one cell, and a shape with a
+  // 1-length middle dimension (the stride-1 edge).
+  let one = match dense.from([7.5], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match one.get([0]) {
+    Ok(v) => s.eqF64("singleton [1] get", 7.5, v),
+    Err(_) => s.isTrue("singleton [1] get answered Ok", false),
+  }
+  let one11 = match dense.from(ramp64(1), [1, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match one11.get([0, 0]) {
+    Ok(v) => s.eqF64("singleton [1,1] get", 0.0, v),
+    Err(_) => s.isTrue("singleton [1,1] get answered Ok", false),
+  }
+  let s513 = match dense.from(ramp64(15), [5, 1, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match s513.get([4, 0, 2]) {
+    Ok(v) => s.eqF64("stride-1 middle dim get", 14.0, v),
+    Err(_) => s.isTrue("stride-1 middle dim get answered Ok", false),
+  }
+
+  // ------------------------------------------------ reshape and flatten --
+
+  // The same six cells under [2,3], [3,2] and [6]: cell (i, j) sits at
+  // flat i*cols + j on every side, row-major.
+  let mut b32 = match a23.reshape([3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqI32("reshape rank", 2, b32.rank());
+  let mut reshOk = true;
+  for i in 0..3 {
+    for j in 0..2 {
+      match b32.get([i, j]) {
+        Ok(v) => {
+          if v != want6[i * 2 + j] {
+            reshOk = false;
+          }
+        },
+        Err(_) => {
+          reshOk = false;
+        },
+      }
+    }
+  }
+  s.isTrue("reshape [3,2] keeps the row-major cells", reshOk);
+  let mut b6 = match b32.reshape([6]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  cellsMatch64(s, "reshape [6] keeps the cells", b6, want6);
+
+  // Reshape to the same shape answers an equal, independent array.
+  let mut same = match a23.reshape([2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("reshape to the same shape is equal", a23 == same);
+  match same.set([0, 0], -1.0) {
+    Ok(_) => {},
+    Err(_) => {},
+  }
+  match a23.get([0, 0]) {
+    Ok(v) => s.eqF64("reshape copy is independent", 0.0, v),
+    Err(_) => s.isTrue("reshape copy: get answered Ok", false),
+  }
+
+  // flatten: a rank-1 copy whose cells are the row-major walk; reshape
+  // then flatten compose (the round trip lands where it started).
+  let flat234 = c234.flatten();
+  s.eqI32("flatten rank", 1, flat234.rank());
+  s.eqI32("flatten len", 24, flat234.len());
+  match flat234.reshape([2, 3, 4]) {
+    Ok(back) => s.isTrue("reshape∘flatten round trip equal", back == c234),
+    Err(_) => s.isTrue("flatten reshape answered Ok", false),
+  }
+  let flat23 = a23.flatten();
+  s.eqI32("flatten [2,3] len", 6, flat23.len());
+  match flat23.get([5]) {
+    Ok(v) => s.eqF64("flatten last cell", 9.5, v),
+    Err(_) => s.isTrue("flatten get answered Ok", false),
+  }
+  // The receiver keeps its shape (the copy law).
+  s.eqI32("flatten leaves the receiver's rank", 2, a23.rank());
+
+  // ----------------------------------------------------- toArray / clone --
+
+  // toArray is the documented copy: writes to the answer never reach the
+  // array, and the layout is kernels gemm's exact input.
+  let mut t = a23.toArray();
+  s.eqI32("toArray len", 6, t.len());
+  t[0] = -5.0;
+  match a23.get([0, 0]) {
+    Ok(v) => s.eqF64("toArray copy is independent", 0.0, v),
+    Err(_) => s.isTrue("toArray copy: get answered Ok", false),
+  }
+
+  // clone: a write to the clone leaves the original; a write to the
+  // original leaves the clone.
+  let mut c = a23.clone();
+  match c.set([1, 1], 42.0) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("clone set answered Ok", false),
+  }
+  match a23.get([1, 1]) {
+    Ok(v) => s.eqF64("clone write leaves the original", 4.0, v),
+    Err(_) => s.isTrue("clone write: original get answered Ok", false),
+  }
+  match c.get([1, 1]) {
+    Ok(v) => s.eqF64("clone write lands in the clone", 42.0, v),
+    Err(_) => s.isTrue("clone write: clone get answered Ok", false),
+  }
+  match a23.set([0, 1], 11.0) {
+    Ok(_) => {},
+    Err(_) => {},
+  }
+  match c.get([0, 1]) {
+    Ok(v) => s.eqF64("original write leaves the clone", 1.0, v),
+    Err(_) => s.isTrue("original write: clone get answered Ok", false),
+  }
+
+  // ------------------------------------------------------------ equality --
+
+  // Equal values, built separately, are equal — the law reads values, not
+  // identity.
+  let e1 = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let e2 = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("equal values equal", e1 == e2);
+  s.isTrue("equal values not unequal", !(e1 != e2));
+  let e3 = match dense.from([1.0, 2.0, 3.0, 5.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("different cells unequal", !(e1 == e3));
+
+  // Shape mismatch is unequal before any cell is read: the same six cells
+  // under [2,3] and [3,2], and the same cells at different ranks.
+  let s23 = match dense.from(r6, [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let s32 = match dense.from(r6, [3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("shape [2,3] vs [3,2] unequal", !(s23 == s32));
+  let s6 = match dense.from(r6, [6]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("shape [2,3] vs [6] unequal", !(s23 == s6));
+
+  // The float == law, pinned: a NaN cell makes the array unequal to
+  // itself (elementwise IEEE ==), and signed zeros are equal.
+  let nan1 = match dense.from([1.0, 0.0 / 0.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let nan2 = nan1.clone();
+  s.isTrue("NaN array unequal to itself", !(nan1 == nan1));
+  s.isTrue("NaN array unequal to its own clone", !(nan1 == nan2));
+  let zpos = match dense.from([0.0], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let zneg = match dense.from([-0.0], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("signed zeros equal under ==", zpos == zneg);
+
+  // ------------------------------------------------------------- display --
+
+  // The nested row-major display, exact: one bracket per dimension,
+  // outermost first, cells through the language's number law.
+  let d1 = match dense.from([1.0, 2.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("rank-1 display", "[1.0, 2.0]", d1.show());
+  let d2 = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("rank-2 display", "[[1.0, 2.0], [3.0, 4.0]]", d2.show());
+  let d3 = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 1, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("rank-3 display", "[[[1.0, 2.0]], [[3.0, 4.0]]]", d3.show());
+  let ds = match dense.from([7.5], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("singleton display", "[7.5]", ds.show());
+  let df = match dense.filled([2, 2], 0.5) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("filled display", "[[0.5, 0.5], [0.5, 0.5]]", df.show());
+  // Interpolation renders through the same impl.
+  s.eqStr("interpolation uses show", d1.show(), "${d1}");
+
+  // -------------------------------------------------------------- widths --
+
+  // The same core laws over the other three widths: construction reads,
+  // a get/set round trip, the reshape row-major order, clone
+  // independence, equality, and the display law at each width.
+  let mut a32f = match densef32.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqI32("f32 rank", 2, a32f.rank());
+  s.eqI32("f32 len", 4, a32f.len());
+  match a32f.set([1, 0], 8.5) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("f32 set answered Ok", false),
+  }
+  match a32f.get([1, 0]) {
+    Ok(v) => s.eqF64("f32 set then get", 8.5, v as f64),
+    Err(_) => s.isTrue("f32 get answered Ok", false),
+  }
+  match a32f.reshape([4]) {
+    Ok(b) => match b.get([2]) {
+      Ok(v) => s.eqF64("f32 reshape row-major reads the set cell", 8.5, v as f64),
+      Err(_) => s.isTrue("f32 reshape get answered Ok", false),
+    },
+    Err(_) => s.isTrue("f32 reshape answered Ok", false),
+  }
+  let mut cf32 = a32f.clone();
+  cf32.set([0, 0], -1.0);
+  match a32f.get([0, 0]) {
+    Ok(v) => s.eqF64("f32 clone independence", 1.0, v as f64),
+    Err(_) => s.isTrue("f32 clone: original get answered Ok", false),
+  }
+  let g32f = match densef32.from([1.0, 2.0, 8.5, 4.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("f32 equal values equal", a32f == g32f);
+  let nf32 = match densef32.from([1.0, 0.0 / 0.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("f32 NaN array unequal to itself", !(nf32 == nf32));
+  let sf32 = match densef32.zeros([2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("f32 display", "[0.0, 0.0]", sf32.show());
+
+  let mut ai32 = match densei32.from([3, 1, 4, 1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match ai32.set([0, 1], 70) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("i32 set answered Ok", false),
+  }
+  match ai32.get([0, 1]) {
+    Ok(v) => s.eqI32("i32 set then get", 70, v),
+    Err(_) => s.isTrue("i32 get answered Ok", false),
+  }
+  match ai32.reshape([4]) {
+    Ok(b) => match b.get([3]) {
+      Ok(v) => s.eqI32("i32 reshape row-major", 1, v),
+      Err(_) => s.isTrue("i32 reshape get answered Ok", false),
+    },
+    Err(_) => s.isTrue("i32 reshape answered Ok", false),
+  }
+  let bi32 = match densei32.from([3, 70, 4, 1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("i32 equal values equal", ai32 == bi32);
+  let si32 = match densei32.filled([3], -2) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("i32 display", "[-2, -2, -2]", si32.show());
+
+  let mut ai64 = match densei64.from([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match ai64.set([1, 0, 1], -9) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("i64 set answered Ok", false),
+  }
+  match ai64.get([1, 0, 1]) {
+    Ok(v) => s.eqI64("i64 set then get", -9, v),
+    Err(_) => s.isTrue("i64 get answered Ok", false),
+  }
+  // The wide cell the law names: 2147483648 is beyond i32.
+  match ai64.set([0, 0, 0], 2147483648) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("i64 wide set answered Ok", false),
+  }
+  match ai64.get([0, 0, 0]) {
+    Ok(v) => s.eqI64("i64 holds the wide cell", 2147483648, v),
+    Err(_) => s.isTrue("i64 wide get answered Ok", false),
+  }
+  let mut ci64 = ai64.clone();
+  ci64.set([0, 1, 0], 0);
+  match ai64.get([0, 1, 0]) {
+    Ok(v) => s.eqI64("i64 clone independence", 3, v),
+    Err(_) => s.isTrue("i64 clone: original get answered Ok", false),
+  }
+  let bi64 = match densei64.from([2147483648, 2, 3, 4, 5, -9, 7, 8], [2, 2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.isTrue("i64 equal values equal", ai64 == bi64);
+  let si64 = match densei64.zeros([2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eqStr("i64 display", "[0, 0]", si64.show());
+
+  // ------------------------------------------------- the allocation pin --
+
+  // The answer-free reads and the equality walk allocate nothing (the
+  // std/memory counter delta across the loop; the get/set answer boxes
+  // are the language's Result layout and ride the tools leg's IR pin).
+  let mut pa = match dense.zeros([4, 5]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let mut pb = pa.clone();
+  // Warm every path once, outside the measured section.
+  let warm = pa.rank() + pa.len() + pa.dim(1).unwrapOr(0) + if pa == pb { 1 } else { 0 };
+  let before = memory.allocations();
+  let mut acc = 0;
+  let mut same = true;
+  for i in 0..20 {
+    acc += pa.rank() + pa.len();
+    if pa.dim(1).unwrapOr(0) != 5 {
+      same = false;
+    }
+    if pa.dim(-1).isSome() {
+      same = false;
+    }
+  }
+  if !(pa == pb) {
+    same = false;
+  }
+  let after = memory.allocations();
+  s.isTrue("the warmed reads answered", warm >= 4);
+  s.eqI64("the answer-free reads and eq allocate nothing", before, after);
+  s.eqI32("the reads answered", 20 * (2 + 20), acc);
+  s.isTrue("the reads agreed", same);
+
+  println(s.report());
+  s.exitCode()
+}

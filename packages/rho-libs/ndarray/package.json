@@ -1,0 +1,42 @@
+{
+  "name": "@rho-libs/ndarray",
+  "version": "0.1.0",
+  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display over f64, f32, i32 and i64 — layered on the kernels package's widened copies.",
+  "license": "MIT",
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ],
+  "dependencies": {
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/kernels": "workspace:^"
+  },
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/ndarray"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./*"
+  },
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}
