@@ -11182,6 +11182,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   array's element width through the one tag function every
   array-building site shares, the GC shape table carries the wide tag,
   and the leak probe's 20k churn cycle reports 0 pages.
+- **the compile cache no longer answers green from a compiler build its
+  key never saw** — `.rho-cache/` keyed its entries on the toolchain
+  version and the compiler's ABI pair, and neither moves while a
+  development iteration rebuilds `@play-rho/compiler` in place, so a
+  lane that edited the compiler and re-ran the CLI could watch the cache
+  serve every compile from a pre-change entry as if fresh. The key now
+  carries the compiler build identity: a content hash over the emitted
+  `.js` tree of the compiler build the process actually resolved (198
+  files, ~7.5 MB, single-digit milliseconds warm beside the pipeline
+  load the same invocation pays on a miss), located through
+  `import.meta.resolve` and hashed from disk without importing anything
+  — the light-bootstrap law holds, so `--version`, `--help` and the
+  error paths never pay the pass — computed at the process's first cache
+  open and held for the process (one process loads one compiler build).
+  The hash is content, not stat: an incremental rebuild that emits
+  identical bytes keeps its entries, and the identity cannot be forged
+  the way a timestamp can. Every compiler rebuild orphans the previous
+  build's entries whole (the prune's whole-generation law ages them
+  off), and the law rides every host through the shared cache with no
+  per-host changes — the CLI's build/run/test/dts arms and the vite,
+  esbuild and webpack plugins, whose only compiles are the shared
+  cache's miss arms. A build the identity cannot attest (the resolution
+  fails, `dist/src` is missing, a file will not read) is fail-closed: it
+  serves nothing and records nothing rather than guess. The pins drive
+  the real cache end to end: a planted pre-change entry poisoned with
+  sentinel bytes never answers after the compiler tree changes (the run
+  compiles and prints the program), the same entry answers again once
+  the tree reads as it did at the prime (the identity is a hash, not a
+  timestamp), and a metadata-only touch of the compiler tree keeps the
+  warm law intact.
 
 ## [0.1.0] - 2026-12-11
 

@@ -8,16 +8,20 @@
  * key law names gets its own row: the optimization level, the features
  * selection, the module identity path (file-mode builds keep the spelling as
  * typed), the host mode, and the warning-bearing compiles that are never
- * recorded at all. The verbose channel names every hit and miss directly —
- * a warm run says served, a cold one says compiled — a manifest or
- * std-source edit recompiles under its moved key, and a `--report` run
- * never touches the cache: the instrumented build is the report's own
- * product, and a recorded entry survives it untouched. The directory's
- * prune law rides the same runs: a write past the bound prunes the
- * oldest-first prefix end — entry groups whole, the live one exempt,
- * unlink errors swallowed — under the 128-entry and 256 MiB budgets.
- * Each run starts the built CLI as a new process, exactly the way a user
- * does.
+ * recorded at all. The compiler build itself is one of those inputs — the
+ * key carries a content hash over the compiler build's emitted `.js` tree,
+ * so a mid-iteration compiler rebuild can never answer from pre-change
+ * entries, and the hash is content, not stat: a metadata-only touch of the
+ * compiler tree keeps the entry answering. The verbose channel names every
+ * hit and miss directly — a warm run says served, a cold one says
+ * compiled — a manifest or std-source edit recompiles under its moved key,
+ * and a `--report` run never touches the cache: the instrumented build is
+ * the report's own product, and a recorded entry survives it untouched.
+ * The directory's prune law rides the same runs: a write past the bound
+ * prunes the oldest-first prefix end — entry groups whole, the live one
+ * exempt, unlink errors swallowed — under the 128-entry and 256 MiB
+ * budgets. Each run starts the built CLI as a new process, exactly the way
+ * a user does.
  */
 
 import { describe, it } from "node:test";
@@ -32,6 +36,8 @@ import { loadGateSkip } from "../../../tools/load-gate.mjs";
 
 const loadSkip = loadGateSkip();
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+/** The built compiler's emitted tree: the identity pins plant and touch files here. */
+const COMPILER_DIST_SRC = fileURLToPath(new URL("../../compiler/dist/src", import.meta.url));
 
 /** Run the CLI from inside `dir`, so manifest discovery sees that tree. */
 function rhoIn(dir, ...args) {
@@ -961,6 +967,88 @@ describe("the cache directory's prune law: newest-first prefix within the entry 
       assert.equal(warm.status, 0, warm.stderr);
       assert.equal(warm.stdout, "40\n");
       assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/);
+    });
+  });
+});
+
+describe("the compiler build identity rides the key", { skip: loadSkip }, () => {
+  // An inert extra file in the compiler's emitted tree: nothing imports it,
+  // the compile never reads it — the only reader is the identity hash, so
+  // its presence and removal are a pure identity move. The test plants it
+  // beside the built compiler and removes it in the finally, whatever the
+  // assertions answered.
+  const probe = join(COMPILER_DIST_SRC, "zz-build-identity-probe.js");
+
+  it("a compiler dist change invalidates: the pre-change entry never answers the new build, and the unchanged tree answers its own entry again", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run", "--verbose");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      assert.match(cold.stderr, /verbose: compiled the project in \d+ ms/);
+      assert.equal(cacheWasmCount(project), 1);
+      // Poison the recorded bytes: any run that served this entry would
+      // execute (or emit) a broken module, never print the program. The
+      // entry stands in for the pre-change compiler's answer — exactly the
+      // artifact a mid-iteration compiler rebuild must not serve green.
+      const entry = cacheWasm(project);
+      const stored = readFileSync(entry);
+      const sentinel = Buffer.from(stored);
+      sentinel[64] = (sentinel[64] + 1) % 256;
+      writeFileSync(entry, sentinel);
+      try {
+        // The identity move: the compiler build's tree changes under the
+        // standing version and ABI pair — the shape no version-keyed cache
+        // could see.
+        writeFileSync(probe, "// the identity hash reads this file; nothing imports it\n");
+        const changed = rhoIn(project, "run", "--verbose");
+        assert.equal(changed.status, 0, changed.stderr);
+        assert.equal(changed.stdout, "42\n", "the new build compiled the program itself — the poisoned pre-change entry was never served");
+        assert.match(changed.stderr, /verbose: compiled the project in \d+ ms/, "the moved identity is a miss, named as such");
+        assert.ok(!/served the project/.test(changed.stderr), "the identity-changed run names no hit");
+        assert.equal(cacheWasmCount(project), 2, "the new build recorded its own entry beside the old generation's");
+        assert.deepEqual(readFileSync(entry), sentinel, "the pre-change entry survived untouched — no read answered it");
+        // The probe leaves: the identity is content-derived, so the tree
+        // reads exactly as it did at the prime — the SAME entry answers
+        // again, the proof the identity is a hash and not a timestamp.
+        writeFileSync(entry, stored);
+        const back = rhoIn(project, "run", "--verbose");
+        assert.equal(back.status, 0, back.stderr);
+        assert.equal(back.stdout, "42\n");
+        assert.match(back.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the unchanged tree serves its own recorded entry again");
+        assert.equal(cacheWasmCount(project), 2, "the hit wrote nothing");
+      } finally {
+        rmSync(probe, { force: true });
+      }
+      assert.ok(!existsSync(probe), "the probe file left the compiler tree");
+    });
+  });
+
+  it("the identity is content, not stat: a metadata-only touch of the compiler tree keeps the entry answering", async () => {
+    await inScratch(async (dir) => {
+      const project = makeProject(dir, MAIN, LIB);
+      const cold = rhoIn(project, "run", "--verbose");
+      assert.equal(cold.status, 0, cold.stderr);
+      assert.equal(cold.stdout, "42\n");
+      assert.match(cold.stderr, /verbose: compiled the project in \d+ ms/);
+      // Shift a real compiler file's timestamps without touching its
+      // bytes: the identity must not move (a stat-keyed identity would
+      // false-invalidate here, recompiling on every rebuild-with-no-changes
+      // the incremental build skips emitting for).
+      const touched = join(COMPILER_DIST_SRC, "index.js");
+      const before = statSync(touched);
+      const shifted = new Date(before.mtimeMs - 5000);
+      utimesSync(touched, shifted, shifted);
+      try {
+        const warm = rhoIn(project, "run", "--verbose");
+        assert.equal(warm.status, 0, warm.stderr);
+        assert.equal(warm.stdout, "42\n");
+        assert.match(warm.stderr, /verbose: served the project's compile from the cache in \d+ ms/, "the untouched content held the identity and the entry answered");
+        assert.ok(!/verbose: compiled the project/.test(warm.stderr), "the touched tree names no compile");
+        assert.equal(cacheWasmCount(project), 1, "no second entry appeared");
+      } finally {
+        utimesSync(touched, new Date(before.atimeMs), new Date(before.mtimeMs));
+      }
     });
   });
 });

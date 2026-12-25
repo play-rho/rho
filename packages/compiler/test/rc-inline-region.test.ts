@@ -191,4 +191,55 @@ describe("rc: the inlined region's landing state", () => {
     assert.equal(value, 0);
     assert.equal(live, 0);
   });
+
+  it("a leaveBlock after completed blocks resolves its region frame by stamp, not by array index", async () => {
+    // The splice lands at a call site whose walk has already pushed and
+    // popped frames (the early `if`, the `while`, its inner `if`): the
+    // scope stamp the `leaveBlock` resolves counts every push the function
+    // ever made, so indexing the frame stack by it reads past the top. The
+    // boundary frame is found by its stamp; the landing state merges into
+    // the continuation and the function balances.
+    const { value, live } = await runMain(`
+      fn pick(x: f64) -> f64 {
+        if x < 0.0 {
+          return -0.0;
+        }
+        0.0
+      }
+
+      fn calc(x: f64, n: i32) -> f64 {
+        if x.isNaN() {
+          return x;
+        }
+        let mut r: i64 = 1;
+        let mut d = n;
+        while d > 0 {
+          r = r + r;
+          if r >= 8 {
+            r = r - 8;
+          }
+          d -= 1;
+        }
+        if r == 0 {
+          return pick(x);
+        }
+        if x > 1.0 {
+          return 1.5;
+        }
+        x
+      }
+
+      fn main() -> i32 {
+        let a = calc(-2.5, 3);
+        let b = calc(2.5, 2);
+        if a == 0.0 && b == 1.5 {
+          0
+        } else {
+          1
+        }
+      }
+    `);
+    assert.equal(value, 0);
+    assert.equal(live, 0);
+  });
 });
