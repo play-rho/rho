@@ -485,3 +485,238 @@ describe("@play-rho/register: the host's mode decides debug", () => {
     }
   });
 });
+
+describe("@play-rho/register beyond the happy ESM path", () => {
+  const MATH_RHO = `pub fn double(x: i32) -> i32 { x * 2 }
+
+fn main() -> i32 {
+  println("rho ready");
+  double(2)
+}
+`;
+
+  it("require('./x.rho') from CommonJS: the hooks run, the async glue refuses require by name, import() answers", () => {
+    // registerHooks runs its hooks in the loading thread, so the CJS
+    // loader consults them too: the decision line prints and the .rho
+    // compiles. But the generated glue instantiates at import time through
+    // a top-level await — an async ESM graph — and a synchronous require
+    // of an async graph is refused by Node itself, cleanly, naming the
+    // .rho file. The CJS door is `await import()`: the same entry script
+    // loads the module through it and calls the exports.
+    const f = fixture("cjs");
+    try {
+      f.write("math.rho", MATH_RHO);
+      f.write(
+        "app.cjs",
+        [
+          `// The require half: refused, by name.`,
+          `try {`,
+          `  require("./math.rho");`,
+          `  console.log("require succeeded?!");`,
+          `  process.exit(2);`,
+          `} catch (err) {`,
+          `  if (err.code !== "ERR_REQUIRE_ASYNC_MODULE") {`,
+          `    console.log("wrong refusal:", err.code, err.message);`,
+          `    process.exit(3);`,
+          `  }`,
+          `  if (!err.message.includes("math.rho")) {`,
+          `    console.log("the refusal does not name the file:", err.message);`,
+          `    process.exit(4);`,
+          `  }`,
+          `}`,
+          `// The import half: the door CJS callers have (a .cjs body cannot`,
+          `// await at top level, so the promise chain carries the calls).`,
+          `import("./math.rho").then((lib) => {`,
+          `  if (lib.double(21) !== 42) process.exit(5);`,
+          `  const status = lib.main(); // prints "rho ready"`,
+          `  if (status !== 4) process.exit(6);`,
+          `  console.log("cjs import ok:", lib.double(21));`,
+          `});`,
+          ``,
+        ].join("\n"),
+      );
+      const run = f.run("app.cjs");
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "rho ready\ncjs import ok: 42\n");
+      // Status 0 IS the refusal pin: the app exits 3 on a refusal without
+      // the ERR_REQUIRE_ASYNC_MODULE code and 4 when the message does not
+      // name the .rho file, so reaching the import half proves require was
+      // refused by name. The hooks ran for the require too — the decision
+      // line printed once, on the first .rho load (which the refused
+      // require already was).
+      assert.match(run.stderr, /rho: register: mode dev/);
+    } finally {
+      f.clean();
+    }
+  });
+
+  it("a .rho import inside a node:worker_threads Worker compiles and answers in that thread", () => {
+    // A Worker inherits the parent's execArgv, so the same `--import`
+    // preload registers the hooks inside the worker; the worker's first
+    // .rho load compiles there and the export answers across postMessage.
+    const f = fixture("worker");
+    try {
+      f.write("math.rho", MATH_RHO);
+      f.write(
+        "w.mjs",
+        [
+          `import { double } from "./math.rho";`,
+          `import { parentPort } from "node:worker_threads";`,
+          `parentPort.postMessage({ doubled: double(21) });`,
+          ``,
+        ].join("\n"),
+      );
+      f.write(
+        "app.mjs",
+        [
+          `import { Worker } from "node:worker_threads";`,
+          `const w = new Worker(new URL("./w.mjs", import.meta.url));`,
+          `w.on("message", (msg) => {`,
+          `  if (msg.doubled !== 42) { console.log("wrong:", msg.doubled); process.exitCode = 2; }`,
+          `  else console.log("worker doubled:", msg.doubled);`,
+          `});`,
+          `w.on("error", (err) => { console.log("worker error:", err.message); process.exitCode = 3; });`,
+          ``,
+        ].join("\n"),
+      );
+      const run = f.run("app.mjs");
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "worker doubled: 42\n");
+    } finally {
+      f.clean();
+    }
+  });
+
+  it("a trapping boundary: the import-time failure names the missing pair; a trapping call reports its leak and keeps the module serving", () => {
+    // Two honest shapes, pinned where the caller meets them:
+    //
+    // 1. At IMPORT time nothing of the program runs (the glue only
+    //    instantiates), so the import-time trap is a boundary refusal: an
+    //    externs host configured but wrong-shaped rejects the import with
+    //    an error whose message names the exact missing pair, and nothing
+    //    half-bound survives — the retry refuses the same way.
+    // 2. A program body that traps (at the caller's main()/export call —
+    //    the only place rho code runs) surfaces as a RhoError carrying the
+    //    engine's message; the trap law reports what the trapped call left
+    //    alive — trapState().leaked is the exact count read right after
+    //    the trap — and the module keeps serving afterwards.
+    const f = fixture("trap");
+    try {
+      f.write(
+        "trap.rho",
+        ["extern \"env\" fn boom(n: i32) -> i32;", "", "pub fn twice(n: i32) -> i32 { boom(n) * 2 }", "", "fn main() -> i32 { 0 }", ""].join("\n"),
+      );
+      f.write("spill.rho", [
+        "pub fn blow() -> i32 {",
+        "  let mut a: Array[i32] = Array.new();",
+        "  a.push(1);",
+        "  let i = 99;",
+        "  a[i]",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"));
+      f.write("bad-host.mjs", ["// The group is missing entirely: the wrong-shaped host.", "export default {};", ""].join("\n"));
+      f.write("rho-register.mjs", [`import { rhoRegister } from "@play-rho/register";`, `rhoRegister({ externs: "./bad-host.mjs" });`, ``].join("\n"));
+      f.write(
+        "app.mjs",
+        [
+          `// 1. The wrong-shaped host: the import rejects naming the pair.`,
+          `try {`,
+          `  await import("./trap.rho");`,
+          `  console.log("the wrong-shaped host imported?!");`,
+          `  process.exit(2);`,
+          `} catch (err) {`,
+          `  if (err.name !== "TypeError") { console.log("identity:", err.name); process.exit(3); }`,
+          `  if (!/imports "env\\.boom"/.test(err.message)) { console.log("message:", err.message); process.exit(4); }`,
+          `}`,
+          `// Nothing half-bound: the retry refuses the same clean way.`,
+          `try {`,
+          `  await import("./trap.rho");`,
+          `  process.exit(5);`,
+          `} catch (err) {`,
+          `  if (!/imports "env\\.boom"/.test(err.message)) process.exit(6);`,
+          `}`,
+          ``,
+          `// 2. The trapping call: RhoError with the engine's message.`,
+          `const mod = await import("./spill.rho");`,
+          `let seen = "";`,
+          `try { mod.blow(); } catch (err) { seen = \`\${err.name}: \${String(err.message).split("\\n")[0]}\`; }`,
+          `if (!seen.startsWith("RhoError: index 99 out of bounds")) { console.log("trap seen:", seen); process.exit(7); }`,
+          `// The trap law's answer, read right after the trap: what the`,
+          `// trapped call left alive, exactly.`,
+          `const st = mod.trapState();`,
+          `if (st.kind === 0) { console.log("no trap record?!"); process.exit(8); }`,
+          `if (st.leaked !== 1) { console.log("reported leak:", st.leaked); process.exit(9); }`,
+          `if (mod.liveObjects() !== 1) { console.log("live:", mod.liveObjects()); process.exit(10); }`,
+          `// The module keeps serving: a clean export answers after the trap.`,
+          `if (mod.main() !== 0) process.exit(11);`,
+          `console.log("trap:", seen, "| reported:", st.leaked, "live");`,
+          ``,
+        ].join("\n"),
+      );
+      const run = f.run("app.mjs", "./rho-register.mjs");
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, 'trap: RhoError: index 99 out of bounds (length 1) | reported: 1 live\n');
+    } finally {
+      f.clean();
+    }
+  });
+
+  it("a second registerHooks caller chains after rho's hooks; unknown specifiers pass through untouched", () => {
+    // Hooks chain last-registered-first: a wrapper that registers rho's
+    // hooks and then its own puts its own resolve/load AHEAD of rho's.
+    // The pin is the pass-through law on both sides: rho's resolve hook
+    // answers a .rho specifier with shortCircuit (the chain's outer hook
+    // observes the .rho answer) and hands every other specifier to its
+    // nextResolve untouched (the generated glue's own `@play-rho/runtime`
+    // import resolves through the chain to its file URL, never mangled,
+    // never refused); the outer load delegates to rho's load and the
+    // module compiles and answers.
+    const f = fixture("chain");
+    try {
+      f.write("chain.rho", `pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 { 0 }\n`);
+      f.write(
+        "chain-register.mjs",
+        [
+          `import { registerHooks } from "node:module";`,
+          `import { rhoRegister } from "@play-rho/register";`,
+          ``,
+          `rhoRegister(); // rho's hooks first, so the ones below wrap them.`,
+          ``,
+          `const seen = [];`,
+          `registerHooks({`,
+          `  resolve(specifier, context, nextResolve) {`,
+          `    const out = nextResolve(specifier, context);`,
+          `    seen.push(out.url.endsWith(".rho") ? \`resolve \${specifier} -> .rho\` : \`resolve \${specifier} -> \${out.url}\`);`,
+          `    return out;`,
+          `  },`,
+          `  load(url, context, nextLoad) {`,
+          `    seen.push(url.endsWith(".rho") ? "load .rho" : \`load \${url}\`);`,
+          `    return nextLoad(url, context);`,
+          `  },`,
+          `});`,
+          ``,
+          `const lib = await import("./chain.rho");`,
+          `if (lib.double(21) !== 42) process.exit(2);`,
+          `// rho's resolve passed the glue's own runtime import through: the`,
+          `// chain saw it resolve to a file URL, untouched.`,
+          `const runtime = seen.find((entry) => entry.startsWith("resolve @play-rho/runtime -> file://"));`,
+          `if (runtime === undefined) { console.log("chain log:", JSON.stringify(seen)); process.exit(3); }`,
+          `if (!seen.includes("resolve ./chain.rho -> .rho")) { console.log("chain log:", JSON.stringify(seen)); process.exit(4); }`,
+          `if (!seen.includes("load .rho")) { console.log("chain log:", JSON.stringify(seen)); process.exit(5); }`,
+          `console.log("chained:", lib.double(21), "|", seen.length, "links");`,
+          ``,
+        ].join("\n"),
+      );
+      // The wrapper runs as the entry: it registers both hook sets and
+      // drives the .rho import itself.
+      const run = f.run("chain-register.mjs");
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /^chained: 42 \| \d+ links\n$/);
+    } finally {
+      f.clean();
+    }
+  });
+});
