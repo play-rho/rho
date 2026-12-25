@@ -40,7 +40,6 @@
 // Deterministic behavior: pluralize and leven are pure and
 // version-pinned by the consumer, so the same inputs always yield the
 // same strings and distances and the pinned run is honest.
-// version: 1.0.0
 
 // Count-aware plural: `pluralizeRaw(word, n)` is the npm package's
 // `pluralize(word, n)` — the singular form at n == 1, the plural form
