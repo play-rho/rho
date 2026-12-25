@@ -37,6 +37,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sequential-region scenario joins the rc-inline-region pins red-before /
   green-after through the real pipeline, with the balance check and the
   zero-live-object law beside it.
+- **The bare built-in constructors are the documented canonical spelling,
+  with a style warning for the redundant qualified forms** — `Some(x)`,
+  `None`, `Ok(v)`, `Err(e)` in expressions and match patterns alike are
+  the forms the style guide and the guide teach; the checker's new W0217
+  (`qualified-builtin-constructor`) warns exactly where a qualified
+  `Option.Some`/`Result.Err`/`Option.None` (calls, the value spelling,
+  and qualified patterns over a builtin scrutinee) resolves to the same
+  constructor the bare form builds, keyed off the checker's own
+  resolution law — silent under a shadowing fn or user variant, explicit
+  type arguments, a constructor used as a value, a constructor prefix
+  under further dots, and the compiler's synthesized bodies. The warning
+  carries the mechanical fix (delete the `Option.`/`Result.` head) for
+  `rho lint --fix` and the language server's quick fix ("Write the bare
+  constructor '...'"), whose rewrite is formatter-clean and compiling by
+  construction. The canonical spelling now works everywhere the
+  machinery used to know only the qualified one: comptime evaluation
+  reads the bare `None` value like the qualified path, and a default
+  parameter accepts the bare constructor shapes (`alt: Option[i32] =
+  Some(0)`) beside the qualified ones. spec/style.md gains the
+  Constructors section (the expected-type rule, the shadowing exception,
+  the qualified fallbacks), the guide states the same law, the syntax
+  index's Option/Result rows show the bare spellings, and the LSP hovers
+  and completions present the bare constructor (`Some(i32)`) for the
+  built-ins while user enums keep their qualified labels.
+
 - **The debugger debugs the manifest project** — the `rho-dap` adapter's
   compile is now the project hook: the launched file compiles as the root
   of its `rho.toml` project through the shared resolver's walk (source
@@ -2222,6 +2247,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   printed lines byte-identical everywhere (the output-identity law),
   and the toml claims table learns the five accessor pins the std test
   gained so the registry copy and the driver answer together.
+- **the tree writes the bare constructors** — every replaceable qualified
+  `Option.Some`/`Option.None`/`Result.Ok`/`Result.Err` across std, the
+  rho-libs, the compiler's and the tools' rho fixtures, the language
+  server's hover/completion text, the CLI's fixtures, the playground
+  snippets, tests and golden output, the README's fences and the
+  generated site copy now spells the bare form; qualification remains
+  only where it is load-bearing (explicit type arguments, shadowing
+  names, constructor-value positions, ctor chains under further dots).
+  Hover signatures for the built-in variants present the bare
+  constructor, and the language server's enum-qualifier completions
+  detail the bare spellings.
 
 - **the LSP's worker universe lives across its jobs and every analysis
   state is cut to the query surface** — the worker dispatch re-cloned

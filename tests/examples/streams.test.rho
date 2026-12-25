@@ -29,12 +29,12 @@ fn compressEx48() -> (i32, string) {
   let lawOk = best.len() <= fixed.len() && best.len() <= dynamic.len() &&
     inflate.zlibCompress(data).len() == best.len() + 6;
   let rt = match inflate.inflateZlib(inflate.zlibCompress(data)) {
-    Result.Ok(back) => back.len() == data.len(),
-    Result.Err(_) => false,
+    Ok(back) => back.len() == data.len(),
+    Err(_) => false,
   };
   let gz = match inflate.inflateGzip(inflate.gzipCompress(data)) {
-    Result.Ok(back) => back.len() == data.len(),
-    Result.Err(_) => false,
+    Ok(back) => back.len() == data.len(),
+    Err(_) => false,
   };
   out += "\nround-trip=${rt} law=${lawOk} gzip=${gz}";
   let ratio = data.len() * 10 / best.len();
@@ -104,7 +104,7 @@ fn bytesioFormatEx73() -> (i32, string) {
     let lp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
     let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
     let payload = string.fromBytes(bp.0);
-    if let Option.Some(s) = payload {
+    if let Some(s) = payload {
       if r > 0 {
         records += ", ";
       }
@@ -124,7 +124,7 @@ fn bytesioFormatEx73() -> (i32, string) {
   pos = ended;
   out += "\nseek to the end is legal: cursor at ${pos}";
   let mut failLine = "none";
-  if let Result.Err(e) = buf.readU16BE(pos) {
+  if let Err(e) = buf.readU16BE(pos) {
     failLine = "${e.msg} at ${e.pos}";
   }
   out += "\nread past the end: ${failLine}";
@@ -188,20 +188,20 @@ fn deviceSessionEx95() -> (i32, string) {
   let _ = t.send(2, "read-mv", 100, 50);
   let _ = t.send(3, "read-id", 100, 50);
   match t.settle(3, hex.decode("554e").unwrapOr(Bytes.new())) {
-    Result.Ok(p) => {
+    Ok(p) => {
       out += "id replied ${hex.encode(p, false)} while 2 requests were still out";
     },
-    Result.Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
+    Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
   }
   match t.settle(1, hex.decode("1432").unwrapOr(Bytes.new())) {
-    Result.Ok(p) => {
+    Ok(p) => {
       out += "\ntemp replied ${hex.encode(p, false)}";
     },
-    Result.Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
+    Err(e) => return (0 - 1, "settle: ${protocol.errMsg(e)}"),
   }
   match t.settle(9, hex.decode("00").unwrapOr(Bytes.new())) {
-    Result.Ok(_) => return (0 - 1, "a phantom request settled?!"),
-    Result.Err(e) => {
+    Ok(_) => return (0 - 1, "a phantom request settled?!"),
+    Err(e) => {
       out += "\nseq 9: ${protocol.errMsg(e)}";
     },
   }

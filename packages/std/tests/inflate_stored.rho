@@ -8,11 +8,11 @@ import "std/hash";
 
 fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
   match r {
-    Result.Ok(b) => {
+    Ok(b) => {
       let out = "ok len=${b.len()} crc=${hash.u32Hex(hash.crc32Bytes(b))}";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -21,8 +21,8 @@ fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
-    Result.Ok(b) => b,
-    Result.Err(_) => {
+    Ok(b) => b,
+    Err(_) => {
       Bytes.new()
     },
   }
@@ -52,30 +52,30 @@ fn main() -> i32 {
   let z = inflate.zlibCompressStored(p);
   println("z ${z.len()}");
   match inflate.inflateZlib(z) {
-    Result.Ok(back) => {
+    Ok(back) => {
       println("zrt=${back == p}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("zrt=err ${e.msg}");
     },
   }
   let g = inflate.gzipCompressStored(p);
   println("g ${g.len()}");
   match inflate.inflateGzip(g) {
-    Result.Ok(back) => {
+    Ok(back) => {
       println("grt=${back == p}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("grt=err ${e.msg}");
     },
   }
   let r = inflate.deflateStoreRaw(p);
   println("r ${r.len()}");
   match inflate.inflateRaw(r) {
-    Result.Ok(back) => {
+    Ok(back) => {
       println("drt=${back == p}");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println("drt=err ${e.msg}");
     },
   }

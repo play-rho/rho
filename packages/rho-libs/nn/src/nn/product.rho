@@ -117,7 +117,7 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `matmul` pair: under a build whose features list
@@ -149,7 +149,7 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     i += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The accelerated/baseline pair behind `matmulBlocked` (the capability pair law):
@@ -209,7 +209,7 @@ fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     ii += bs;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The baseline arm of the `matmulBlocked` pair: under a build whose
@@ -260,7 +260,7 @@ fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     }
     ii += bs;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // The i32 min the block bounds need.

@@ -136,7 +136,7 @@ describe("export restrictions (E0201)", () => {
         '  if v > 0 { Some("hit") } else { None }',
         "}",
         "pub fn half(v: i32) -> Result[i32, string] {",
-        '  if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err("odd") }',
+        '  if v % 2 == 0 { Ok(v / 2) } else { Err("odd") }',
         "}",
         "fn main() -> i32 { 0 }",
         "",

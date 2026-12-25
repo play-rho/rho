@@ -147,10 +147,10 @@ fn showErr(e: inflate.InflateErr) -> string {
 
 fn runRaw(b: Bytes) {
   match inflate.inflateRaw(b) {
-    Result.Ok(out) => {
+    Ok(out) => {
       println("ok len=${out.len()} (unexpected)");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println(showErr(e));
     },
   }
@@ -158,10 +158,10 @@ fn runRaw(b: Bytes) {
 
 fn runZlib(b: Bytes) {
   match inflate.inflateZlib(b) {
-    Result.Ok(out) => {
+    Ok(out) => {
       println("ok len=${out.len()} (unexpected)");
     },
-    Result.Err(e) => {
+    Err(e) => {
       println(showErr(e));
     },
   }

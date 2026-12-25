@@ -345,16 +345,16 @@ pub fn strokeOutline(
   tol: f64,
 ) -> Result[Poly, GeomErr] {
   if !allFinite(xy) {
-    return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
+    return Err(GeomErr.BadArgs("non-finite coordinate"));
   }
   if !(width > 0.0) || !math.isFin(width) {
-    return Result.Err(GeomErr.BadArgs("width must be positive and finite"));
+    return Err(GeomErr.BadArgs("width must be positive and finite"));
   }
   if !math.isFin(miterLimit) || miterLimit < 0.0 {
-    return Result.Err(GeomErr.BadArgs("miter limit must be non-negative and finite"));
+    return Err(GeomErr.BadArgs("miter limit must be non-negative and finite"));
   }
   if !(tol > 0.0) || !math.isFin(tol) {
-    return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
+    return Err(GeomErr.BadArgs("tolerance must be positive and finite"));
   }
   let h = width / 2.0;
   let dstep = arcStep(h, tol);
@@ -372,7 +372,7 @@ pub fn strokeOutline(
   if nS == 0 {
     // THE STROKE's zero-length law: no segment survives — the whole path
     // sits on one point (or is empty) and the cap decides the dot.
-    return Result.Ok(dotPoly(xy, h, cap, dstep));
+    return Ok(dotPoly(xy, h, cap, dstep));
   }
   // The exact pre-size (THE STROKE's known-size law): the counting pass
   // walks the same join and cap decisions the emit pass walks, so the
@@ -483,7 +483,7 @@ pub fn strokeOutline(
     }
     cnt2 += joinEmit(out, v0x, v0y, -segs[0], -segs[1], -lbx, -lby, h, join, miterLimit, dstep);
     ends.push(cnt + cnt2);
-    Result.Ok(Poly { xy: out, ringEnds: ends })
+    Ok(Poly { xy: out, ringEnds: ends })
   } else {
     while j + 1 < nS {
       joins += joinCount(
@@ -583,7 +583,7 @@ pub fn strokeOutline(
     // moving backwards along it.
     cnt += capEmit(out, s0x, s0y, -segs[0], -segs[1], h, cap, dstep);
     ends.push(cnt);
-    Result.Ok(Poly { xy: out, ringEnds: ends })
+    Ok(Poly { xy: out, ringEnds: ends })
   }
 }
 
@@ -607,7 +607,7 @@ pub fn strokePath(
   b: i32,
 ) -> Result[i32, GeomErr] {
   if img.width < 1 || img.height < 1 {
-    return Result.Err(GeomErr.BadArgs("stroke needs a non-empty image"));
+    return Err(GeomErr.BadArgs("stroke needs a non-empty image"));
   }
   let poly = strokeOutline(xy, closed, width, cap, join, miterLimit, tol)?;
   fillRings(img, poly, FillRule.Nonzero, r, g, b)

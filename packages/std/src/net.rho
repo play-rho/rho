@@ -53,20 +53,20 @@
 ///   // The trait layer is the seam: a socket's reader feeds the generic
 ///   /// line reader exactly as a file's or stdin's would.
 ///   let mut s = match net.connect("127.0.0.1", 8080) {
-///     Result.Ok(s) => s,
-///     Result.Err(e) => {
+///     Ok(s) => s,
+///     Err(e) => {
 ///       eprintln("connect: ${io.errMsg(e)}");
 ///       return 1;
 ///     },
 ///   };
 ///   match io.writeAll(s, "hello\n".intoBytes()) {
-///     Result.Err(e) => eprintln("send: ${io.errMsg(e)}"),
-///     Result.Ok(_) => {},
+///     Err(e) => eprintln("send: ${io.errMsg(e)}"),
+///     Ok(_) => {},
 ///   }
 ///   match io.readLine(s) {
-///     Result.Ok(Option.Some(line)) => println("peer: ${line}"),
-///     Result.Ok(Option.None) => println("peer closed"),
-///     Result.Err(e) => eprintln("recv: ${io.errMsg(e)}"),
+///     Ok(Some(line)) => println("peer: ${line}"),
+///     Ok(None) => println("peer closed"),
+///     Err(e) => eprintln("recv: ${io.errMsg(e)}"),
 ///   }
 ///   s.close();
 ///   0
@@ -114,9 +114,9 @@ pub fn connect(addr: string, port: i32) -> Result[Socket, io.IoError] {
   let bytes = string.intoBytes(addr);
   let fd = netConnectHost(raw.bytesPtr(bytes), bytes.len(), port);
   if fd < 0 {
-    return Result.Err(io.ofErrno((-fd) as i32));
+    return Err(io.ofErrno((-fd) as i32));
   }
-  Result.Ok(Socket { fd, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
+  Ok(Socket { fd, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
 }
 
 /// Reads served out of the 4 KiB stage one host receive filled; the
@@ -124,19 +124,19 @@ pub fn connect(addr: string, port: i32) -> Result[Socket, io.IoError] {
 impl io.Reader for Socket {
   fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     if self.pos >= self.fill {
       if self.eof {
-        return Result.Ok(0);
+        return Ok(0);
       }
       let n = netRecvHost(self.fd, raw.bytesPtr(self.stage), self.stage.len());
       if n < 0 {
-        return Result.Err(io.ofErrno(-n));
+        return Err(io.ofErrno(-n));
       }
       if n == 0 {
         self.eof = true;
-        return Result.Ok(0);
+        return Ok(0);
       }
       self.fill = n;
       self.pos = 0;
@@ -149,7 +149,7 @@ impl io.Reader for Socket {
       i += 1;
     }
     self.pos += take;
-    Result.Ok(take)
+    Ok(take)
   }
 }
 
@@ -159,13 +159,13 @@ impl io.Reader for Socket {
 impl io.Writer for Socket {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     let n = netSendHost(self.fd, raw.bytesPtr(buf), buf.len());
     if n < 0 {
-      return Result.Err(io.ofErrno(-n));
+      return Err(io.ofErrno(-n));
     }
-    Result.Ok(n)
+    Ok(n)
   }
 }
 
@@ -174,13 +174,13 @@ impl io.Writer for Socket {
 impl io.Closer for Socket {
   fn close(mut self) -> Result[unit, io.IoError] {
     if self.closed {
-      return Result.Err(io.IoError.BadFd);
+      return Err(io.IoError.BadFd);
     }
     self.closed = true;
     let err = netCloseHost(self.fd);
     if err != 0 {
-      return Result.Err(io.ofErrno(err));
+      return Err(io.ofErrno(err));
     }
-    Result.Ok(())
+    Ok(())
   }
 }

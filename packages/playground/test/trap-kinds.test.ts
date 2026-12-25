@@ -14,7 +14,7 @@ import { compileProgram, executeProgram, runProgram } from "../src/core.js";
 
 describe("executeProgram: the payload-free trap kinds", () => {
   it("unwrap() on None names the family and the site, with no payload to interpolate", async () => {
-    const source = "fn main() -> i32 {\n  let o: Option[i32] = Option.None;\n  o.unwrap()\n}\n";
+    const source = "fn main() -> i32 {\n  let o: Option[i32] = None;\n  o.unwrap()\n}\n";
     const result = await runProgram(api, source);
     assert.equal(result.ok, false);
     assert.equal(result.runtimeError, "unwrap on None at 3:3");
@@ -22,7 +22,7 @@ describe("executeProgram: the payload-free trap kinds", () => {
   });
 
   it("unwrap() on Some is not a trap: the value comes out", async () => {
-    const source = "fn main() -> i32 {\n  let o: Option[i32] = Option.Some(5);\n  o.unwrap()\n}\n";
+    const source = "fn main() -> i32 {\n  let o: Option[i32] = Some(5);\n  o.unwrap()\n}\n";
     const result = await runProgram(api, source);
     assert.equal(result.ok, true);
     assert.equal(result.value, "5");
@@ -30,7 +30,7 @@ describe("executeProgram: the payload-free trap kinds", () => {
   });
 
   it("a Result main's Err ends the run naming the family at the exit site", async () => {
-    const source = 'fn main() -> Result[i32, string] {\n  Result.Err("boom")\n}\n';
+    const source = 'fn main() -> Result[i32, string] {\n  Err("boom")\n}\n';
     const result = await runProgram(api, source);
     assert.equal(result.ok, false);
     assert.equal(result.runtimeError, "main returned Err at 2:3");
@@ -38,7 +38,7 @@ describe("executeProgram: the payload-free trap kinds", () => {
   });
 
   it("a Result main's Ok value is the run's value", async () => {
-    const source = "fn main() -> Result[i32, string] {\n  Result.Ok(42)\n}\n";
+    const source = "fn main() -> Result[i32, string] {\n  Ok(42)\n}\n";
     const result = await runProgram(api, source);
     assert.equal(result.ok, true);
     assert.equal(result.value, "42");
@@ -53,9 +53,9 @@ describe("executeProgram: stdin shapes", () => {
   // the line it saw.
   const reader = [
     "fn main() -> i32 {",
-    "  let a = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
-    "  let b = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
-    "  let c = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
+    "  let a = match readLine() { Some(line) => line, None => \"\" };",
+    "  let b = match readLine() { Some(line) => line, None => \"\" };",
+    "  let c = match readLine() { Some(line) => line, None => \"\" };",
     "  println(a);",
     "  println(b);",
     "  println(c);",

@@ -37,17 +37,17 @@ fn dft4Line() -> string {
   let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
   let mut ok = true;
   match dsp.fft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {
+    Ok(_) => {},
+    Err(_) => {
       ok = false;
     },
   }
   let mag = match dsp.magnitude(re, im) {
-    Result.Ok(m) => {
+    Ok(m) => {
       let a = joinF64(m);
       a
     },
-    Result.Err(e) => {
+    Err(e) => {
       let b = "err: ${e.msg}";
       b
     },
@@ -62,8 +62,8 @@ fn deltaLine() -> string {
   let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
   let mut flat = true;
   match dsp.fft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {
+    Ok(_) => {},
+    Err(_) => {
       flat = false;
     },
   }
@@ -100,8 +100,8 @@ fn sineLine() -> string {
   let mut wLine = "err";
   let mut ok = true;
   match dsp.fft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       let z = "err: ${e.msg}";
       bare = z;
       ok = false;
@@ -109,7 +109,7 @@ fn sineLine() -> string {
   }
   if ok {
     let m = match dsp.magnitude(re, im) {
-      Result.Ok(mags) => {
+      Ok(mags) => {
         let mut best = 0.0;
         let mut bestAt = -1;
         let mut i = 0;
@@ -132,7 +132,7 @@ fn sineLine() -> string {
         let a = "peak=${bestAt} mirror=${mirror} mag=${best} off=${offOk}";
         a
       },
-      Result.Err(e) => {
+      Err(e) => {
         let b = "err: ${e.msg}";
         b
       },
@@ -151,8 +151,8 @@ fn sineLine() -> string {
   }
   let mut wOk = true;
   match dsp.fft(wre, wim) {
-    Result.Ok(_) => {},
-    Result.Err(e) => {
+    Ok(_) => {},
+    Err(e) => {
       let z = "err: ${e.msg}";
       wLine = z;
       wOk = false;
@@ -160,7 +160,7 @@ fn sineLine() -> string {
   }
   if wOk {
     let m = match dsp.magnitude(wre, wim) {
-      Result.Ok(mags) => {
+      Ok(mags) => {
         let mut best = 0.0;
         let mut bestAt = -1;
         let mut i = 0;
@@ -175,7 +175,7 @@ fn sineLine() -> string {
         let c = "${bestAt},${mirror}";
         c
       },
-      Result.Err(e) => {
+      Err(e) => {
         let d = "err: ${e.msg}";
         d
       },
@@ -214,14 +214,14 @@ fn roundtripLine() -> string {
   let mut specSum = 0.0;
   let mut ok = true;
   match dsp.fft(re, im) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {
+    Ok(_) => {},
+    Err(_) => {
       ok = false;
     },
   }
   if ok {
     let m = match dsp.magnitude(re, im) {
-      Result.Ok(mags) => {
+      Ok(mags) => {
         let mut acc = 0.0;
         let mut k = 0;
         while k < n {
@@ -231,7 +231,7 @@ fn roundtripLine() -> string {
         let a = acc;
         a
       },
-      Result.Err(_) => {
+      Err(_) => {
         ok = false;
         let b = 0.0;
         b
@@ -241,8 +241,8 @@ fn roundtripLine() -> string {
   }
   if ok {
     match dsp.ifft(re, im) {
-      Result.Ok(_) => {},
-      Result.Err(_) => {
+      Ok(_) => {},
+      Err(_) => {
         ok = false;
       },
     }
@@ -376,9 +376,9 @@ fn biquadLine() -> string {
   let hp = dsp.highPass(8000.0, 2000.0, 0.7071067811865476);
   let mut out = "biquad err";
   match lp {
-    Result.Ok(f) => {
+    Ok(f) => {
       match hp {
-        Result.Ok(g) => {
+        Ok(g) => {
           let mut impulse: Array[f64] = [1.0];
           let mut i = 1;
           while i < 512 {
@@ -404,13 +404,13 @@ fn biquadLine() -> string {
           let a = "biquad y0=${y0} dcLp=${dcLp} dcHp=${dcHp} fcLp=${fcLp} fcHp=${fcHp} nyq=${nyq}";
           out = a;
         },
-        Result.Err(e) => {
+        Err(e) => {
           let b = "biquad hp err: ${e.msg}";
           out = b;
         },
       }
     },
-    Result.Err(e) => {
+    Err(e) => {
       let c = "biquad lp err: ${e.msg}";
       out = c;
     },
@@ -435,47 +435,47 @@ fn errorsLine() -> string {
   let untouched = bad[0] == 1.0 && bad[1] == 2.0 && bad[2] == 3.0 && badIm[0] == 0.0 &&
     badIm[2] == 0.0;
   let magMismatch = match dsp.magnitude(short, badIm) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   };
   let e1 = match dsp.lowPass(0.0, 100.0, 1.0) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   };
   let e2 = match dsp.lowPass(8000.0, 4000.0, 1.0) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   };
   let e3 = match dsp.highPass(8000.0, -10.0, 1.0) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   };
   let e4 = match dsp.highPass(8000.0, 2000.0, 0.0) {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   };
@@ -486,11 +486,11 @@ fn errorsLine() -> string {
 // The fft/ifft error line: "ok" or "err: <message>".
 fn pairErrLine(r: Result[unit, dsp.DspErr]) -> string {
   match r {
-    Result.Ok(_) => {
+    Ok(_) => {
       let out = "ok";
       out
     },
-    Result.Err(e) => {
+    Err(e) => {
       errLine(e.msg)
     },
   }

@@ -67,15 +67,15 @@ pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
   while i < units.len() {
     let u = units[i];
     if u >= 0xDC00 && u <= 0xDFFF {
-      return Result.Err(Utf16Err { msg: "lone surrogate", pos: i });
+      return Err(Utf16Err { msg: "lone surrogate", pos: i });
     }
     if u >= 0xD800 && u <= 0xDBFF {
       if i + 1 >= units.len() {
-        return Result.Err(Utf16Err { msg: "lone surrogate", pos: i });
+        return Err(Utf16Err { msg: "lone surrogate", pos: i });
       }
       let lo = units[i + 1];
       if lo < 0xDC00 || lo > 0xDFFF {
-        return Result.Err(Utf16Err { msg: "lone surrogate", pos: i });
+        return Err(Utf16Err { msg: "lone surrogate", pos: i });
       }
       out.push(0x10000 + (u - 0xD800 << 10) + (lo - 0xDC00));
       i += 2;
@@ -84,7 +84,7 @@ pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
       i += 1;
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Convenience: the code points `s` decodes from its own UTF-16 form —
@@ -105,11 +105,11 @@ pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
   for i in 0..cs.len() {
     let v = cs[i] as i32;
     if v > 0xFF {
-      return Result.Err(Latin1Err { msg: "code point above U+00FF", pos: i });
+      return Err(Latin1Err { msg: "code point above U+00FF", pos: i });
     }
     out.push(v);
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 // Decode Latin-1 bytes: every byte 0x00..0xFF is a valid Latin-1 code

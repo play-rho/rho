@@ -99,7 +99,7 @@
 ///   // One pass over a small document: open, text (raw reference),
 ///   // close, comment — each with its start position.
 ///   let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note -->");
-///   while let Option.Some(tok) = t.next() {
+///   while let Some(tok) = t.next() {
 ///     match tok {
 ///       xml.Tok.Open(p, name, attrs, selfClosed) => println("${p} open ${name} ${attrs.len()} ${selfClosed}"),
 ///       xml.Tok.Close(p, name) => println("${p} close ${name}"),
@@ -193,7 +193,7 @@ pub struct Tokenizer {
 ///   // call after it answers None forever.
 ///   let mut t = xml.overStr("<br/>");
 ///   let mut count = 0;
-///   while let Option.Some(tok) = t.next() {
+///   while let Some(tok) = t.next() {
 ///     if let xml.Tok.Eof = tok {
 ///       println("eof");
 ///     }
@@ -237,7 +237,7 @@ impl Tokenizer {
   ///   // The self-closing bit rides the Open token; the close's name
   ///   // matches; text stays raw.
   ///   let mut t = xml.overStr("<img src='x.png'/>");
-  ///   if let Option.Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
+  ///   if let Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
   ///     println("${name} ${attrs.len()} ${selfClosed} at ${p}");
   ///     println(attrs[0].value);
   ///     println(attrs[0].quoted);
@@ -249,37 +249,37 @@ impl Tokenizer {
   /// Prints `img 1 true at 0`, then `x.png`, then `true` — one Open token
   /// carrying the attribute and the self-closing bit.
   pub fn next(mut self) -> Option[Tok] {
-    let none: Option[Tok] = Option.None;
+    let none: Option[Tok] = None;
     if self.done {
       return none;
     }
     if self.b >= self.n {
       self.done = true;
       let eof: Tok = Tok.Eof;
-      let some: Option[Tok] = Option.Some(eof);
+      let some: Option[Tok] = Some(eof);
       return some;
     }
     let c = self.peek();
     if c == '<' as i32 && self.b + 1 < self.n {
       let c2 = self.peekAt(self.b + 1);
       if c2 == '/' as i32 {
-        let some: Option[Tok] = Option.Some(self.scanClose());
+        let some: Option[Tok] = Some(self.scanClose());
         return some;
       }
       if c2 == '!' as i32 {
-        let some: Option[Tok] = Option.Some(self.scanBang());
+        let some: Option[Tok] = Some(self.scanBang());
         return some;
       }
       if c2 == '?' as i32 {
-        let some: Option[Tok] = Option.Some(self.scanPI());
+        let some: Option[Tok] = Some(self.scanPI());
         return some;
       }
       if isNameStartCp(c2) {
-        let some: Option[Tok] = Option.Some(self.scanOpen());
+        let some: Option[Tok] = Some(self.scanOpen());
         return some;
       }
     }
-    let some: Option[Tok] = Option.Some(self.scanText());
+    let some: Option[Tok] = Some(self.scanText());
     some
   }
 
@@ -304,7 +304,7 @@ impl Tokenizer {
   ///   // Hostile input never traps: the truncated comment still yields
   ///   // its token, and the recovery names where the problem starts.
   ///   let mut t = xml.overStr("<b>ok</b><!-- cut off");
-  ///   while let Option.Some(_) = t.next() {}
+  ///   while let Some(_) = t.next() {}
   ///   for r in t.recoveries() {
   ///     println("${r.msg}@${r.pos}");
   ///   }

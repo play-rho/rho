@@ -160,8 +160,16 @@ function declDocComment(doc: AnalysisDoc, nameSpan: Span): string | undefined {
   return moduleDocCommentAbove(owner, nameSpan);
 }
 
-/** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option.Some`), a user enum's resolved name stands (a module-qualified one included). */
+/**
+ * The enum's display name in a variant hover or signature. A user enum's
+ * resolved name stands (a module-qualified one included); the built-in
+ * Option/Result spell nothing — their variants present the bare constructor,
+ * the canonical spelling (`Some(i32)`, `None`, `Ok(i32)`, `Err(e)`), so the
+ * hover a bare call shows is the form the guide teaches and the qualified
+ * fallback's hover agrees with it.
+ */
 function variantEnumLabel(def: EnumDef): string {
+  if (def.name.startsWith("Option[") || def.name.startsWith("Result[")) return "";
   return def.genericBase ?? def.name;
 }
 
@@ -169,7 +177,7 @@ function variantEnumLabel(def: EnumDef): string {
  * Whether `node` — the innermost call or path at the hover position — spells
  * an enum constructor's name at `word`: a call whose callee is the plain
  * identifier or a path ending in it (`Option.Some`), or a bare path value
- * (`Option.None`). A method call's callee (a `recv.name` field access) is
+ * (`None`). A method call's callee (a `recv.name` field access) is
  * not a constructor.
  */
 function isEnumCtorName(node: Record<string, unknown>, word: string): boolean {
@@ -193,13 +201,15 @@ function pathEndsWith(node: Record<string, unknown>, word: string): boolean {
 
 /**
  * The signature line of one resolved enum variant, from the checker's
- * layout: payloads printed when the variant carries them
- * (`Option.Some(i32)`), the bare `Enum.Variant` spelling otherwise.
+ * layout: payloads printed when the variant carries them (`Some(i32)`,
+ * `Color.Rgb(i32, i32, i32)`), the bare variant name otherwise (`None`,
+ * `Maybe.None`).
  */
 function variantLayoutSignature(enumLabel: string, layout: VariantLayout): string {
+  const head = enumLabel === "" ? layout.name : `${enumLabel}.${layout.name}`;
   return layout.payloads.length > 0
-    ? `${enumLabel}.${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
-    : `${enumLabel}.${layout.name}`;
+    ? `${head}(${layout.payloads.map(formatRhoType).join(", ")})`
+    : head;
 }
 
 /**
@@ -522,12 +532,12 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     if (contextHover !== null) return contextHover;
   }
 
-  // An enum constructor's name (`Some(5)`, `Option.Some`, `Option.None`,
+  // An enum constructor's name (`Some(5)`, `Option.Some`, `None`,
   // a bare user variant): the checker resolved the site, so its tables name
   // the variant, its payload types and the owning enum — hover spells
   // exactly that, for the builtin constructors as for a file's own. The
   // resolution keys the call (`Some(5)`) or the bare path value
-  // (`Option.None`); a qualified call's own callee path has no entry of
+  // (`None`); a qualified call's own callee path has no entry of
   // its own, so the call is asked first. A name the checker did not resolve
   // as a constructor (a shadowing fn, a local) never reaches here and
   // hovers as what it is.

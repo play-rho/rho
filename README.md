@@ -82,23 +82,24 @@ every spec knob in one page):
 
 ```rho
 // Errors are values: failure is Result[T, E], and `?` hands
-// the error straight back to the caller.
+// the error straight back to the caller. The constructors spell
+// bare — Some/None/Ok/Err resolve by the expected type.
 fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    return Result.Err("division by zero");
+    return Err("division by zero");
   }
-  Result.Ok(a / b)
+  Ok(a / b)
 }
 
 fn report(a: i32, b: i32) -> Result[string, string] {
   let q = divide(a, b)?;
-  Result.Ok("${a} / ${b} = ${q}")
+  Ok("${a} / ${b} = ${q}")
 }
 
 fn main() -> i32 {
   match report(84, 2) {
-    Result.Ok(line) => println(line),
-    Result.Err(msg) => println("refused: ${msg}"),
+    Ok(line) => println(line),
+    Err(msg) => println("refused: ${msg}"),
   }
   println("pi is about ${3.14159:.2}");
   0

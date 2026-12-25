@@ -42,7 +42,7 @@ describe("? on Option: the same-kind ride", () => {
         for i, x in xs {
           if x == v { return Some(i); }
         }
-        Option.None
+        None
       }
 
       fn spell(xs: Array[i32]) -> Option[string] {
@@ -69,7 +69,7 @@ describe("? on Option: the same-kind ride", () => {
 
       fn main() -> i32 {
         println(key(Some("alpha")).unwrapOr("none"));
-        println(key(Option.None).unwrapOr("none"));
+        println(key(None).unwrapOr("none"));
         0
       }
     `);
@@ -86,8 +86,8 @@ describe("? on Option: the same-kind ride", () => {
 
       fn main() -> i32 {
         println("\${peel(Some(Some(7))).unwrapOr(-1)}");
-        println("\${peel(Some(Option.None)).unwrapOr(-1)}");
-        println("\${peel(Option.None).unwrapOr(-1)}");
+        println("\${peel(Some(None)).unwrapOr(-1)}");
+        println("\${peel(None).unwrapOr(-1)}");
         0
       }
     `);
@@ -98,22 +98,22 @@ describe("? on Option: the same-kind ride", () => {
   it("rides beside Result's ? in different functions of one file", async () => {
     const { stdout, liveObjects } = await runMain(`
       fn half(v: i32) -> Result[i32, string] {
-        if v % 2 != 0 { return Result.Err("odd"); }
-        Result.Ok(v / 2)
+        if v % 2 != 0 { return Err("odd"); }
+        Ok(v / 2)
       }
 
       fn first(ss: Array[Option[string]]) -> Option[string] {
-        if ss.len() == 0 { return Option.None; }
+        if ss.len() == 0 { return None; }
         let s = ss[0]?;
         Some(s)
       }
 
       fn main() -> i32 {
-        println(first([Some("alpha"), Option.None]).unwrapOr("none"));
+        println(first([Some("alpha"), None]).unwrapOr("none"));
         println(first([]).unwrapOr("none"));
         match half(8) {
-          Result.Ok(v) => println("half \${v}"),
-          Result.Err(e) => println("err \${e}"),
+          Ok(v) => println("half \${v}"),
+          Err(e) => println("err \${e}"),
         }
         0
       }
@@ -126,7 +126,7 @@ describe("? on Option: the same-kind ride", () => {
     const { stdout, liveObjects } = await runMain(`
       fn gate(n: i32) -> Option[string] {
         let s = "payload-\${n}";
-        if n < 0 { return Option.None; }
+        if n < 0 { return None; }
         let kept = Some(s)?;
         Some(kept)
       }
@@ -145,7 +145,7 @@ describe("? on Option: the same-kind ride", () => {
     assert.deepEqual(errorsOf(`
       fn f() -> Result[i32, string] {
         let v = Some(5)?;
-        Result.Ok(v)
+        Ok(v)
       }
       fn main() -> i32 { 0 }
     `), [
@@ -156,7 +156,7 @@ describe("? on Option: the same-kind ride", () => {
   it("? on Result in an Option-returning function is refused, both kinds named", () => {
     assert.deepEqual(errorsOf(`
       fn f() -> Option[i32] {
-        let v = Result.Ok(5)?;
+        let v = Ok(5)?;
         Some(v)
       }
       fn main() -> i32 { 0 }

@@ -1426,8 +1426,8 @@ describe("extract variable", () => {
       "fn choose(opt: Option[i32]) -> i32 {",
       "  let fallback = 0;",
       "  match opt {",
-      "    Option.Some(v) => v + 1,",
-      "    Option.None => fallback,",
+      "    Some(v) => v + 1,",
+      "    None => fallback,",
       "  }",
       "}",
     ].join("\n");
@@ -1438,7 +1438,7 @@ describe("extract variable", () => {
     const start = positionOf(src, "v + 1");
     const endPos = {
       line: positionOf(src, "v + 1").line,
-      character: "    Option.Some(v) => v + 1,".length - 1,
+      character: "    Some(v) => v + 1,".length - 1,
     };
     const action = variableActionOf(h, uri, { start, end: endPos });
     assert.equal(action, undefined, "a read bound by the arm pattern offers no extract variable");

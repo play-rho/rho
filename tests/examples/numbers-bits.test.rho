@@ -337,10 +337,10 @@ fn decimalMoneyEx94() -> (i32, string) {
   let parts = decimal.fromString("1234567.50").0.fmtParts(true);
   out += "\nbudget EUR ${parts.0}${parts.1}.${parts.2}";
   match decimal.fromString("12.3.4").1 {
-    Option.Some(e) => {
+    Some(e) => {
       out += "\n\"12.3.4\" refused: ${e.msg} at ${e.pos}";
     },
-    Option.None => return (0 - 1, "garbage parsed?!"),
+    None => return (0 - 1, "garbage parsed?!"),
   }
   let cents = (total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway);
   (cents.toF64() as i32, out)

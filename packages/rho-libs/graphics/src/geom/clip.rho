@@ -64,10 +64,10 @@ fn noHit() -> LineHit {
 pub fn clipLine(x0: f64, y0: f64, x1: f64, y1: f64, frame: Bbox) -> Result[LineHit, GeomErr] {
   let nums: Array[f64] = [x0, y0, x1, y1, frame.minX, frame.minY, frame.maxX, frame.maxY];
   if !allFinite(nums) {
-    return Result.Err(GeomErr.BadArgs("non-finite clip input"));
+    return Err(GeomErr.BadArgs("non-finite clip input"));
   }
   if bboxIsEmpty(frame) {
-    return Result.Ok(noHit());
+    return Ok(noHit());
   }
   let dx = x1 - x0;
   let dy = y1 - y0;
@@ -76,21 +76,21 @@ pub fn clipLine(x0: f64, y0: f64, x1: f64, y1: f64, frame: Bbox) -> Result[LineH
   // answers (keep, newT0, newT1); a false keep is the no-meeting answer.
   let s1 = slab(-dx, x0 - frame.minX, 0.0, 1.0);
   if !s1.0 {
-    return Result.Ok(noHit());
+    return Ok(noHit());
   }
   let s2 = slab(dx, frame.maxX - x0, s1.1, s1.2);
   if !s2.0 {
-    return Result.Ok(noHit());
+    return Ok(noHit());
   }
   let s3 = slab(-dy, y0 - frame.minY, s2.1, s2.2);
   if !s3.0 {
-    return Result.Ok(noHit());
+    return Ok(noHit());
   }
   let s4 = slab(dy, frame.maxY - y0, s3.1, s3.2);
   if !s4.0 {
-    return Result.Ok(noHit());
+    return Ok(noHit());
   }
-  Result.Ok(
+  Ok(
     LineHit {
       hit: true,
       x0: x0 + s4.1 * dx,

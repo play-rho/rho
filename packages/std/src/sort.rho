@@ -237,8 +237,8 @@ pub fn byCmp[T](a: Array[T], cmp: (T, T) -> i32) -> Array[T] {
 ///   println(sort.lowerBound(a, 3, lessInt));
 ///   println(sort.upperBound(a, 3, lessInt));
 ///   match sort.binarySearch(a, 5, lessInt) {
-///     Option.Some(_) => println("some"),
-///     Option.None => println("none"),
+///     Some(_) => println("some"),
+///     None => println("none"),
 ///   }
 ///   0
 /// }
@@ -283,7 +283,7 @@ pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
 // `v` — equality is the ordering's own law: neither `less(e, v)` nor
 // `less(v, e)`. When `v` occurs, the FIRST such index comes back (the same
 // position lowerBound answers), so `binarySearch` composes with `upperBound`
-// for a run of equals. `Option.None` when `v` does not occur (including the
+// for a run of equals. `None` when `v` does not occur (including the
 // empty array). O(log n) comparisons, exact.
 /// An index in the sorted `a` whose element equals `v` (equality is the
 /// ordering's own law: neither side less). The FIRST such index, so it
@@ -292,10 +292,10 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
   let lo = lowerBound(a, v, less);
   if lo < a.len() {
     if !less(a[lo], v) && !less(v, a[lo]) {
-      return Option.Some(lo);
+      return Some(lo);
     }
   }
-  Option.None
+  None
 }
 
 // Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly

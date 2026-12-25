@@ -402,7 +402,7 @@ build's declared features alone.
 ### Runtime failures
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
-`unwrap()` on `Option.None` traps with the kind-8 record (the fixed "unwrap on
+`unwrap()` on `None` traps with the kind-8 record (the fixed "unwrap on
 None" message in the static pool, the call site as the reported position), a `for`
 over a `Map`/`Set` whose table changed underneath it traps with the kind-11 record
 (the fixed "map changed during iteration" message, the loop as the reported

@@ -30,19 +30,19 @@ export const stdIo = [
 fn main() -> i32 {
   let mut r = io.bytesReader("alpha\\nbeta\\ngamma".intoBytes());
   match io.readLines(r) {
-    Result.Ok(ls) => println("\${ls.len()}:\${ls[0]}:\${ls[1]}:\${ls[2]}"),
-    Result.Err(e) => println("ls ERR \${io.errMsg(e)}"),
+    Ok(ls) => println("\${ls.len()}:\${ls[0]}:\${ls[1]}:\${ls[2]}"),
+    Err(e) => println("ls ERR \${io.errMsg(e)}"),
   }
   let mut r2 = io.bytesReader("0123456789".intoBytes());
   let mut limited = io.limitReader(r2, 4);
   let all = match io.readAll(limited, 100) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   };
   println("lim=\${all.len()}:\${string.fromBytesLossy(all)}");
   let mut meter = io.countingReader(io.bytesReader("xx\\n".intoBytes()));
   match io.readLine(meter) {
-    Result.Ok(Option.Some(l)) => println("m=\${l}:\${meter.count()}"),
+    Ok(Some(l)) => println("m=\${l}:\${meter.count()}"),
     _ => println("m=BAD"),
   }
   let w1 = io.bytesWriter();
@@ -50,18 +50,18 @@ fn main() -> i32 {
   let sinks: Array[dyn io.Writer] = [w1, w2];
   let mut fan = io.multiWriter(sinks);
   match io.writeAll(fan, "hey".intoBytes()) {
-    Result.Ok(_) => println("fan=3:\${w1.intoBytes().len()}:\${w2.intoBytes().len()}"),
-    Result.Err(e) => println("fan ERR \${io.errMsg(e)}"),
+    Ok(_) => println("fan=3:\${w1.intoBytes().len()}:\${w2.intoBytes().len()}"),
+    Err(e) => println("fan ERR \${io.errMsg(e)}"),
   }
   let mut sink = io.discard();
   match sink.write("gone".intoBytes()) {
-    Result.Ok(n) => println("d=\${n}"),
-    Result.Err(_) => println("d=BAD"),
+    Ok(n) => println("d=\${n}"),
+    Err(_) => println("d=BAD"),
   }
   let mut chunked = io.bufReader(io.bytesReader("abcdefghij".intoBytes()));
   let whole = match io.readAll(chunked, 100) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   };
   println("buf=\${whole.len()}:\${string.fromBytesLossy(whole)}");
   0
@@ -83,22 +83,22 @@ import "std/stream";
 
 fn main() -> i32 {
   match readLine() {
-    Option.None => println("builtin=None"),
-    Option.Some(s) => println("builtin=\${s}"),
+    None => println("builtin=None"),
+    Some(s) => println("builtin=\${s}"),
   }
   let mut r = stream.stdin();
   match io.readLine(r) {
-    Result.Ok(Option.None) => println("trait=None"),
-    Result.Ok(Option.Some(s)) => println("trait=\${s}"),
-    Result.Err(e) => println("trait ERR \${io.errMsg(e)}"),
+    Ok(None) => println("trait=None"),
+    Ok(Some(s)) => println("trait=\${s}"),
+    Err(e) => println("trait ERR \${io.errMsg(e)}"),
   }
   match io.writeAll(stream.stdout(), "out1\\n".intoBytes()) {
-    Result.Ok(_) => println("w=5"),
-    Result.Err(e) => println("w ERR \${io.errMsg(e)}"),
+    Ok(_) => println("w=5"),
+    Err(e) => println("w ERR \${io.errMsg(e)}"),
   }
   match io.writeAll(stream.stderr(), "err1\\n".intoBytes()) {
-    Result.Ok(_) => {},
-    Result.Err(_) => {},
+    Ok(_) => {},
+    Err(_) => {},
   }
   0
 }
@@ -121,24 +121,24 @@ fn show(e: io.IoError) -> string {
 
 fn main() -> i32 {
   match fs.openRead("whatever.txt") {
-    Result.Err(e) => println("open=\${show(e)}"),
-    Result.Ok(_) => println("open=BAD"),
+    Err(e) => println("open=\${show(e)}"),
+    Ok(_) => println("open=BAD"),
   }
   match fs.readFile("whatever.txt", 100) {
-    Result.Err(e) => println("read=\${show(e)}"),
-    Result.Ok(_) => println("read=BAD"),
+    Err(e) => println("read=\${show(e)}"),
+    Ok(_) => println("read=BAD"),
   }
   match fs.writeFile("whatever.txt", "x".intoBytes()) {
-    Result.Err(e) => println("write=\${show(e)}"),
-    Result.Ok(n) => println("write=\${n}"),
+    Err(e) => println("write=\${show(e)}"),
+    Ok(n) => println("write=\${n}"),
   }
   match fs.stat("whatever.txt") {
-    Result.Err(e) => println("stat=\${show(e)}"),
-    Result.Ok(_) => println("stat=BAD"),
+    Err(e) => println("stat=\${show(e)}"),
+    Ok(_) => println("stat=BAD"),
   }
   match fs.listDir(".") {
-    Result.Err(e) => println("ls=\${show(e)}"),
-    Result.Ok(_) => println("ls=BAD"),
+    Err(e) => println("ls=\${show(e)}"),
+    Ok(_) => println("ls=BAD"),
   }
   println("exists=\${fs.exists("whatever.txt")}");
   0

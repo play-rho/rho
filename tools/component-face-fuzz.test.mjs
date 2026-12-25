@@ -82,7 +82,7 @@ const MODULE_SOURCE = [
   '  match s { Shape.Dot => "d", Shape.Named(n) => n }',
   "}",
   "pub fn maybe(v: i32) -> Option[string] {",
-  '  if v > 0 { Option.Some("y") } else { Option.None }',
+  '  if v > 0 { Some("y") } else { None }',
   "}",
 ].join("\n");
 

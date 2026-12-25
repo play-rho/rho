@@ -511,7 +511,7 @@ types a copy was materialized for.
   holds `fill` — the value evaluates ONCE (in written order, after the
   count), so `fill`'s type must be value-semantic or immutable: scalars,
   `byte`, `char`, `bool`, `string`, tuples and enums (`Array.new(n,
-  Option.None)` is fine — the slots share the one enum object, and neither
+  None)` is fine — the slots share the one enum object, and neither
   a string, an enum nor a tuple exposes a way to mutate it in place). A
   mutable reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` —
   refuses with the fix named: `'Point' is a mutable reference type: every

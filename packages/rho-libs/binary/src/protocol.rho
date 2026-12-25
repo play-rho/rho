@@ -70,12 +70,12 @@
 ///   let mut c = Bytes.new();
 ///   c.push(0x55);
 ///   match t.settle(3, c) {
-///     Result.Ok(p) => println("id ${hex.encode(p, false)}"),
-///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+///     Ok(p) => println("id ${hex.encode(p, false)}"),
+///     Err(e) => println("refused ${protocol.errMsg(e)}"),
 ///   }
 ///   match t.settle(1, a) {
-///     Result.Ok(p) => println("temp ${hex.encode(p, false)}"),
-///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+///     Ok(p) => println("temp ${hex.encode(p, false)}"),
+///     Err(e) => println("refused ${protocol.errMsg(e)}"),
 ///   }
 ///   // Tick 151: request 2's deadline (100 + 50) has passed — by name.
 ///   let gone = t.tick(151);
@@ -260,12 +260,12 @@ impl Table {
   /// fn main() -> i32 {
   ///   let mut t = protocol.table();
   ///   match t.send(7, "read-temp", 0, 100) {
-  ///     Result.Ok(_) => println("sent, pending ${t.pending()}"),
-  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///     Ok(_) => println("sent, pending ${t.pending()}"),
+  ///     Err(e) => println("refused ${protocol.errMsg(e)}"),
   ///   }
   ///   match t.send(7, "read-mv", 0, 100) {
-  ///     Result.Ok(_) => println("sent twice"),
-  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///     Ok(_) => println("sent twice"),
+  ///     Err(e) => println("refused ${protocol.errMsg(e)}"),
   ///   }
   ///   0
   /// }
@@ -275,15 +275,15 @@ impl Table {
   /// outstanding request per sequence number.
   pub fn send(mut self, seq: i64, name: string, now: i64, ttl: i64) -> Result[unit, ProtErr] {
     if ttl < 0 || name.len() == 0 {
-      return Result.Err(ProtErr.BadTimeout(ttl));
+      return Err(ProtErr.BadTimeout(ttl));
     }
     if self.bySeq.has(seq) {
-      return Result.Err(ProtErr.DuplicateSeq(seq));
+      return Err(ProtErr.DuplicateSeq(seq));
     }
     self.reqs.push(Request { seq: seq, name: name, deadline: now + ttl });
     self.bySeq.set(seq, self.reqs.len() - 1);
     self.sentTotal += 1;
-    Result.Ok(())
+    Ok(())
   }
 
   /// Complete the request `seq` names, wherever in the arrival order the
@@ -317,12 +317,12 @@ impl Table {
   ///   // The reply to 2 lands first — the table matches by number, not
   ///   // by arrival order.
   ///   match t.settle(2, p) {
-  ///     Result.Ok(back) => println("b is ${hex.encode(back, false)}"),
-  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///     Ok(back) => println("b is ${hex.encode(back, false)}"),
+  ///     Err(e) => println("refused ${protocol.errMsg(e)}"),
   ///   }
   ///   match t.settle(2, p) {
-  ///     Result.Ok(_) => println("settled twice"),
-  ///     Result.Err(e) => println("refused ${protocol.errMsg(e)}"),
+  ///     Ok(_) => println("settled twice"),
+  ///     Err(e) => println("refused ${protocol.errMsg(e)}"),
   ///   }
   ///   0
   /// }
@@ -332,10 +332,10 @@ impl Table {
   /// settle names the lie.
   pub fn settle(mut self, seq: i64, payload: Bytes) -> Result[Bytes, ProtErr] {
     if !self.bySeq.remove(seq) {
-      return Result.Err(ProtErr.UnknownSeq(seq));
+      return Err(ProtErr.UnknownSeq(seq));
     }
     self.settledTotal += 1;
-    Result.Ok(payload)
+    Ok(payload)
   }
 
   /// Advance the clock to `now` and answer the expired requests' names,
@@ -467,8 +467,8 @@ impl Table {
   // points at the newer slot), so a stale copy never reads live.
   fn liveAt(self, i: i32) -> bool {
     match self.bySeq.get(self.reqs[i].seq) {
-      Option.Some(at) => at == i,
-      Option.None => false,
+      Some(at) => at == i,
+      None => false,
     }
   }
 }
@@ -567,11 +567,11 @@ impl Stream {
       }
       let candidate = sliceBytes(self.buf, base, d + 1 - base);
       match codec.unframeCrc32(candidate) {
-        Result.Ok(payload) => {
+        Ok(payload) => {
           out.push(payload);
           self.framesTotal += 1;
         },
-        Result.Err(_) => {
+        Err(_) => {
           self.resyncTotal += 1;
           self.droppedTotal += d + 1 - base;
         },

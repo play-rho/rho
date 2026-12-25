@@ -27,7 +27,7 @@ fn show(t: xml.Tok) -> string {
 fn drain(label: string, src: string) {
   println("-- ${label}");
   let mut t = xml.overStr(src);
-  while let Option.Some(tok) = t.next() {
+  while let Some(tok) = t.next() {
     println(show(tok));
   }
   println("recs=${t.recoveries().len()}");

@@ -28,7 +28,7 @@
 /// advance the deque in place (the receiver must root in a `let mut`
 /// binding), the readers take the plain `self` and only read. A pop answers
 /// the element as `Option[T]` — `None` at the empty ends, the deque left
-/// unchanged — so a drain spells `while let Option.Some(v) = d.popFront()`.
+/// unchanged — so a drain spells `while let Some(v) = d.popFront()`.
 /// A mutation lands in the one object every alias already sees: a value
 /// copied before a push (`let e = d;`) is another view of the SAME deque —
 /// one storage, one cursor — not a snapshot.
@@ -101,7 +101,7 @@ struct Slot[T] {
 /// Prints `0 4` — empty, with room for four pushes before the first doubling.
 pub fn new[T](sample: T) -> Deque[T] {
   let mut buf: Array[Slot[T]] = Array.new();
-  let hole: Slot[T] = Slot { v: Option.None };
+  let hole: Slot[T] = Slot { v: None };
   let mut i = 0;
   while i < 4 {
     buf.push(hole);
@@ -133,7 +133,7 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
     4
   };
   let mut buf: Array[Slot[T]] = Array.new();
-  let hole: Slot[T] = Slot { v: Option.None };
+  let hole: Slot[T] = Slot { v: None };
   let mut i = 0;
   while i < cap {
     buf.push(hole);
@@ -141,7 +141,7 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   }
   let mut j = 0;
   while j < n {
-    let sv: Option[T] = Option.Some(items[j]);
+    let sv: Option[T] = Some(items[j]);
     buf[j] = Slot { v: sv };
     j += 1;
   }
@@ -201,7 +201,7 @@ impl Deque[T] {
   ///   // from lays the array in front-to-back order; the snapshot array is
   ///   // the iteration story of this module.
   ///   let mut d = deque.from([1, 2, 3]);
-  ///   if let Option.Some(v) = d.popBack() {
+  ///   if let Some(v) = d.popBack() {
   ///     println(v);
   ///   }
   ///   let rest = d.toFrontArray();
@@ -226,10 +226,10 @@ impl Deque[T] {
     while i < self.len {
       let cell = self.buf[(self.head + i) % self.buf.len()];
       match cell.v {
-        Option.Some(v) => {
+        Some(v) => {
           out.push(v);
         },
-        Option.None => {},
+        None => {},
       }
       i += 1;
     }
@@ -243,7 +243,7 @@ impl Deque[T] {
   /// - `Some(front)` when the deque holds elements, `None` when empty
   pub fn front(self) -> Option[T] {
     if self.len == 0 {
-      return Option.None;
+      return None;
     }
     let slot = self.head % self.buf.len();
     // The cell's Option is the answer: a fresh owning read through the cell.
@@ -258,7 +258,7 @@ impl Deque[T] {
   /// - `Some(back)` when the deque holds elements, `None` when empty
   pub fn back(self) -> Option[T] {
     if self.len == 0 {
-      return Option.None;
+      return None;
     }
     let slot = (self.head + self.len - 1) % self.buf.len();
     let cell = self.buf[slot];
@@ -280,7 +280,7 @@ impl Deque[T] {
     self.growIfFull();
     let cap = self.buf.len();
     let head = (self.head + cap - 1) % cap;
-    self.buf[head] = Slot { v: Option.Some(v) };
+    self.buf[head] = Slot { v: Some(v) };
     self.head = head;
     self.len = self.len + 1;
   }
@@ -323,7 +323,7 @@ impl Deque[T] {
   ///   d.pushFront(2);
   ///   d.pushBack(3);
   ///   println(show(d.toFrontArray()));
-  ///   if let Option.Some(v) = d.popFront() {
+  ///   if let Some(v) = d.popFront() {
   ///     println("popped ${v}, now ${d.len()} long");
   ///   }
   ///   0
@@ -335,14 +335,14 @@ impl Deque[T] {
     self.growIfFull();
     let cap = self.buf.len();
     let slot = (self.head + self.len) % cap;
-    self.buf[slot] = Slot { v: Option.Some(v) };
+    self.buf[slot] = Slot { v: Some(v) };
     self.len = self.len + 1;
   }
 
   /// Remove and return the front element in place: `Some(element)` with the
   /// deque advanced past it, or `None` when the deque was empty (the
   /// documented no-op — the deque comes back unchanged). The drain loop
-  /// spells `while let Option.Some(v) = d.popFront()`.
+  /// spells `while let Some(v) = d.popFront()`.
   ///
   /// # Returns
   ///
@@ -362,7 +362,7 @@ impl Deque[T] {
   ///   // The FIFO drain: pops advance the deque in place, the while-let
   ///   // ends by itself, and popping an empty deque answers None.
   ///   let mut d = deque.from([1, 2, 3]);
-  ///   while let Option.Some(v) = d.popFront() {
+  ///   while let Some(v) = d.popFront() {
   ///     println(v);
   ///   }
   ///   println("empty=${d.isEmpty()}");
@@ -373,22 +373,22 @@ impl Deque[T] {
   /// Prints `1`, `2`, `3`, then `empty=true` — the drain ends by itself.
   pub fn popFront(mut self) -> Option[T] {
     if self.len == 0 {
-      return Option.None;
+      return None;
     }
     let cap = self.buf.len();
     let slot = self.head % cap;
     let cell = self.buf[slot];
     match cell.v {
-      Option.Some(v) => {
-        self.buf[slot] = Slot { v: Option.None };
+      Some(v) => {
+        self.buf[slot] = Slot { v: None };
         self.head = (slot + 1) % cap;
         self.len = self.len - 1;
-        Option.Some(v)
+        Some(v)
       },
-      Option.None => {
+      None => {
         // Unreachable for a deque whose `len` is truthful; kept so the match
         // is total and the law "no input traps" holds unconditionally.
-        Option.None
+        None
       },
     }
   }
@@ -405,19 +405,19 @@ impl Deque[T] {
   /// - never
   pub fn popBack(mut self) -> Option[T] {
     if self.len == 0 {
-      return Option.None;
+      return None;
     }
     let cap = self.buf.len();
     let slot = (self.head + self.len - 1) % cap;
     let cell = self.buf[slot];
     match cell.v {
-      Option.Some(v) => {
-        self.buf[slot] = Slot { v: Option.None };
+      Some(v) => {
+        self.buf[slot] = Slot { v: None };
         self.len = self.len - 1;
-        Option.Some(v)
+        Some(v)
       },
-      Option.None => {
-        Option.None
+      None => {
+        None
       },
     }
   }
@@ -430,7 +430,7 @@ impl Deque[T] {
       return;
     }
     let mut buf: Array[Slot[T]] = Array.new();
-    let hole: Slot[T] = Slot { v: Option.None };
+    let hole: Slot[T] = Slot { v: None };
     let mut i = 0;
     while i < 2 * cap {
       buf.push(hole);
@@ -440,11 +440,11 @@ impl Deque[T] {
     while i2 < self.len {
       let cell = self.buf[(self.head + i2) % cap];
       match cell.v {
-        Option.Some(v) => {
-          let sv: Option[T] = Option.Some(v);
+        Some(v) => {
+          let sv: Option[T] = Some(v);
           buf[i2] = Slot { v: sv };
         },
-        Option.None => {},
+        None => {},
       }
       i2 += 1;
     }

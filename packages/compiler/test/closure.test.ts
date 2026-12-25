@@ -1345,8 +1345,8 @@ describe("closures meet generics", () => {
         let mut m: Map[string, (i32) -> i32] = Map.new();
         m.set("d", double);
         match m.get("d") {
-          Option.Some(f) => { return f(21); }
-          Option.None => { return 0; }
+          Some(f) => { return f(21); }
+          None => { return 0; }
         }
       }
     `);

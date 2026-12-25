@@ -185,7 +185,7 @@ describe("light closures: the accepted forms", () => {
       }
 
       fn inner() -> Result[i32, E] {
-        return Result.Err(E.E(9));
+        return Err(E.E(9));
       }
 
       fn main() -> i32 {

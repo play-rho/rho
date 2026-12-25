@@ -111,8 +111,8 @@ describe("dyn trait objects: construction and dispatch", () => {
         return Square { w: 2 };
       }
       fn maybe(r: i32) -> Option[dyn Shape] {
-        if r > 0 { return Option.Some(Circle { r: r }); }
-        return Option.None;
+        if r > 0 { return Some(Circle { r: r }); }
+        return None;
       }
       fn main() -> i32 {
         let mut acc = 0;
@@ -120,12 +120,12 @@ describe("dyn trait objects: construction and dispatch", () => {
         let b = make(false);
         acc = acc + a.area() + b.area();   // 48 + 4
         match maybe(3) {
-          Option.Some(s) => { acc = acc + s.area(); }   // 27
-          Option.None => { acc = acc + 1000; }
+          Some(s) => { acc = acc + s.area(); }   // 27
+          None => { acc = acc + 1000; }
         }
         match maybe(-1) {
-          Option.Some(s) => { acc = acc + s.area(); }
-          Option.None => { acc = acc + 5; }            // None branch
+          Some(s) => { acc = acc + s.area(); }
+          None => { acc = acc + 5; }            // None branch
         }
         print(acc);
         return acc;
@@ -255,8 +255,8 @@ describe("dyn trait objects: RC, drop and weak references", () => {
       ${TWO_IMPLS}
       fn upgraded(w: Weak[Circle]) -> bool {
         match w.upgrade() {
-          Option.Some(_) => { return true; }
-          Option.None => { return false; }
+          Some(_) => { return true; }
+          None => { return false; }
         }
       }
       fn main() -> i32 {
@@ -287,8 +287,8 @@ describe("dyn trait objects: RC, drop and weak references", () => {
         let d: dyn Shape = Square { w: 4 };
         let w = Weak.new(d);
         match w.upgrade() {
-          Option.Some(s) => { return s.area(); }
-          Option.None => { return -1; }
+          Some(s) => { return s.area(); }
+          None => { return -1; }
         }
       }
     `);
@@ -536,7 +536,7 @@ describe("dyn trait objects: errors", () => {
 
 describe("dyn trait objects: formatter", () => {
   it("round-trips dyn types and explicit upcasts canonically", () => {
-    const source = `struct Circle {\n  r: i32,\n}\n\ntrait Shape {\n  fn area(self) -> i32;\n}\n\nimpl Shape for Circle {\n  fn area(self) -> i32 {\n    return 3 * self.r;\n  }\n}\n\nfn pick(flag: bool) -> dyn Shape {\n  if flag {\n    return Circle { r: 1 } as dyn Shape;\n  }\n  let d: Array[dyn Shape] = Array.new();\n  let h: Option[dyn Shape] = Option.None;\n  let _ = h;\n  let _ = d;\n  return Circle { r: 2 };\n}\n`;
+    const source = `struct Circle {\n  r: i32,\n}\n\ntrait Shape {\n  fn area(self) -> i32;\n}\n\nimpl Shape for Circle {\n  fn area(self) -> i32 {\n    return 3 * self.r;\n  }\n}\n\nfn pick(flag: bool) -> dyn Shape {\n  if flag {\n    return Circle { r: 1 } as dyn Shape;\n  }\n  let d: Array[dyn Shape] = Array.new();\n  let h: Option[dyn Shape] = None;\n  let _ = h;\n  let _ = d;\n  return Circle { r: 2 };\n}\n`;
     const once = formattedText(source);
     assert.ok(once.includes("dyn Shape"), "formatted text should keep dyn types");
     const twice = formattedText(once);

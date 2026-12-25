@@ -1427,7 +1427,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "language server",
     family: "reference cycles",
     summary:
-      "a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check",
+      "a store that ties a reference-counted object to itself — `a.next = Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check",
     cause:
       "an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the host's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet",
     fix: "break the cycle with a weak reference — store `weak_new(a)` and read it back with `weak_upgrade` — or remove the self-reference",
@@ -1563,7 +1563,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)",
     repro: {
       source:
-        "fn take(v: i32) -> Option[i32] {\n  if v > 0 { Option.Some(v) } else { Option.None }\n}\n\nfn main() -> i32 {\n  let v = match take(3) {\n    Option.Some(x) => x,\n    Option.None => 0,\n  };\n  v\n}",
+        "fn take(v: i32) -> Option[i32] {\n  if v > 0 { Some(v) } else { None }\n}\n\nfn main() -> i32 {\n  let v = match take(3) {\n    Some(x) => x,\n    None => 0,\n  };\n  v\n}",
       lint: true,
     },
   },
@@ -1633,6 +1633,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       source:
         'async fn source() -> string {\n  "x"\n}\nasync fn load() -> string {\n  let fut = source();\n  "done"\n}\nfn main() -> i32 { 0 }',
       lint: true,
+    },
+  },
+  {
+    code: "W0217",
+    name: "qualified-builtin-constructor",
+    phase: "type checker",
+    family: "redundant qualified constructors",
+    summary:
+      "a built-in Option/Result constructor spelled qualified — `Option.Some(x)`, `Result.Err(e)`, the value `Option.None`, a `Result.Ok(v)` pattern — where the bare form (`Some(x)`, `Err(e)`, `None`, `Ok(v)`) resolves to the same constructor",
+    cause:
+      "the checker resolved the qualified spelling through the builtin constructor path, and its own bare resolution law proves the bare spelling resolves identically at this site: a bare constructor name resolves by the site's expected type (a pattern, by the scrutinee's) exactly when no user function and no user enum variant of the same name shadows it. The lint fires only under that same gate and stays silent on every load-bearing qualification — explicit type arguments (`Option.Some[i32](x)` resolves nominally through a different branch), a shadowing name, a constructor used as a first-class value (`xs.map(Result.Ok)`; the bare name has no value spelling), a constructor prefix under further dots (`Option.None.unwrapOr(d)`, where the bare spelling parses as a two-segment path call, never the constructor), and the compiler's synthesized bodies, whose spans carry no text any fix could rewrite",
+    fix:
+      "write the bare constructor — `Some(x)`, `None`, `Ok(v)`, `Err(e)`; the qualified spelling stays canonical for explicit type arguments, disambiguation under a shadowing name, and constructor-value positions. `rho lint --fix`-style mechanical edits are unnecessary: the language server's quick fix rewrites the qualified path only (delete the `Option.`/`Result.` head), and the bare form it spells is formatter-clean by construction",
+    example:
+      "'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)",
+    repro: {
+      source:
+        "fn find(n: i32) -> Option[i32] {\n  if n > 0 { Option.Some(n) } else { Option.None }\n}\n\nfn main() -> i32 {\n  match find(2) {\n    Option.Some(v) => v,\n    Option.None => 0,\n  }\n}",
     },
   },
 ];
@@ -1711,8 +1729,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning; append-only, so the next lint family takes the table's next code",
-    next: "W0217",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning, W0214 the language server's too-large-document skip (the degrade law's one diagnostic), W0215 the worker export's discarded-output warning, W0216 the checker's unawaited-future warning, W0217 the qualified-builtin-constructor style lint; append-only, so the next lint family takes the table's next code",
+    next: "W0218",
   },
 ];
 

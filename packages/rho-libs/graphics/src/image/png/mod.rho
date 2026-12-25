@@ -129,13 +129,13 @@ struct PngParts {
 fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   // The signature: 137 "PNG" \r \n \x1a \n. Every wrong byte names itself.
   if data.len() < 8 {
-    return Result.Err(ImageErr.BadSignature("truncated png signature", data.len()));
+    return Err(ImageErr.BadSignature("truncated png signature", data.len()));
   }
   let sig = [137, 80, 78, 71, 13, 10, 26, 10];
   let mut k = 0;
   while k < 8 {
     if data[k] != sig[k] {
-      return Result.Err(ImageErr.BadSignature("bad png signature", k));
+      return Err(ImageErr.BadSignature("bad png signature", k));
     }
     k += 1;
   }
@@ -156,22 +156,22 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   let mut ended = false;
   while !ended {
     if pos == data.len() {
-      return Result.Err(ImageErr.BadChunk("missing iend", pos));
+      return Err(ImageErr.BadChunk("missing iend", pos));
     }
     if pos + 8 > data.len() {
-      return Result.Err(ImageErr.BadChunk("truncated chunk header", pos));
+      return Err(ImageErr.BadChunk("truncated chunk header", pos));
     }
     let len = be32At(data, pos);
     if len < 0 {
-      return Result.Err(ImageErr.BadChunk("chunk too large", pos));
+      return Err(ImageErr.BadChunk("chunk too large", pos));
     }
     let body = pos + 8;
     let crcAt = body + len;
     if crcAt + 4 > data.len() {
       if body > data.len() - len {
-        return Result.Err(ImageErr.BadChunk("chunk overruns the file", pos));
+        return Err(ImageErr.BadChunk("chunk overruns the file", pos));
       }
-      return Result.Err(ImageErr.BadChunk("truncated chunk crc", crcAt));
+      return Err(ImageErr.BadChunk("truncated chunk crc", crcAt));
     }
     // CRC-32 over (type, data) — hash digests one buffer, so the chunk is
     // staged once; the scratch buffer is transient and recycled.
@@ -186,55 +186,55 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
       i += 1;
     }
     if hash.crc32Bytes(cd) != be32At(data, crcAt) {
-      return Result.Err(ImageErr.BadChunk("bad chunk crc", crcAt));
+      return Err(ImageErr.BadChunk("bad chunk crc", crcAt));
     }
     // Dispatch on the type; unknown chunks are skipped (their CRC held).
     // Chunk BODIES are read straight from `data` — `cd` is only the CRC's
     // staging copy, tag bytes included.
     if tagAt(data, pos + 4, "IHDR") {
       if haveIhdr || pos != 8 {
-        return Result.Err(ImageErr.BadChunk("misplaced ihdr", pos));
+        return Err(ImageErr.BadChunk("misplaced ihdr", pos));
       }
       if len != 13 {
-        return Result.Err(ImageErr.BadChunk("bad ihdr size", pos));
+        return Err(ImageErr.BadChunk("bad ihdr size", pos));
       }
       width = be32At(data, body);
       height = be32At(data, body + 4);
       if width < 1 || height < 1 {
-        return Result.Err(ImageErr.Corrupt("bad image dimensions", body));
+        return Err(ImageErr.Corrupt("bad image dimensions", body));
       }
       let depth = data[body + 8];
       if depth != 8 {
-        return Result.Err(ImageErr.Unsupported("unsupported bit depth ${depth}", body + 8));
+        return Err(ImageErr.Unsupported("unsupported bit depth ${depth}", body + 8));
       }
       let ct = data[body + 9];
       if ct != 0 && ct != 2 && ct != 3 && ct != 4 && ct != 6 {
-        return Result.Err(ImageErr.Unsupported("unsupported color type ${ct}", body + 9));
+        return Err(ImageErr.Unsupported("unsupported color type ${ct}", body + 9));
       }
       colorType = ct;
       if data[body + 10] != 0 {
-        return Result.Err(ImageErr.Unsupported("unsupported compression method", body + 10));
+        return Err(ImageErr.Unsupported("unsupported compression method", body + 10));
       }
       if data[body + 11] != 0 {
-        return Result.Err(ImageErr.Unsupported("unsupported filter method", body + 11));
+        return Err(ImageErr.Unsupported("unsupported filter method", body + 11));
       }
       if data[body + 12] != 0 {
-        return Result.Err(ImageErr.Unsupported("interlaced images not supported", body + 12));
+        return Err(ImageErr.Unsupported("interlaced images not supported", body + 12));
       }
       haveIhdr = true;
     } else {
       if tagAt(data, pos + 4, "PLTE") {
         if !haveIhdr {
-          return Result.Err(ImageErr.BadChunk("plte before ihdr", pos));
+          return Err(ImageErr.BadChunk("plte before ihdr", pos));
         }
         if colorType == 0 || colorType == 4 {
-          return Result.Err(ImageErr.Unsupported("palette not allowed for this color type", pos));
+          return Err(ImageErr.Unsupported("palette not allowed for this color type", pos));
         }
         if havePal {
-          return Result.Err(ImageErr.BadChunk("duplicate plte", pos));
+          return Err(ImageErr.BadChunk("duplicate plte", pos));
         }
         if len < 3 || len > 768 || len % 3 != 0 {
-          return Result.Err(ImageErr.Corrupt("bad palette size", pos));
+          return Err(ImageErr.Corrupt("bad palette size", pos));
         }
         havePal = true;
         if colorType == 3 {
@@ -257,18 +257,18 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
           // skipped, exactly as the walk's law has it.
           if wantTrns && colorType == 3 {
             if !haveIhdr {
-              return Result.Err(ImageErr.BadChunk("trns before ihdr", pos));
+              return Err(ImageErr.BadChunk("trns before ihdr", pos));
             }
             if !havePal {
-              return Result.Err(ImageErr.BadChunk("trns before plte", pos));
+              return Err(ImageErr.BadChunk("trns before plte", pos));
             }
             if haveTrns {
-              return Result.Err(ImageErr.BadChunk("duplicate trns", pos));
+              return Err(ImageErr.BadChunk("duplicate trns", pos));
             }
             // The law counts ENTRIES: one alpha byte per palette entry,
             // and the palette's length is in RGB bytes (3 per entry).
             if len < 1 || len * 3 > palette.len() {
-              return Result.Err(ImageErr.Corrupt("bad trns size", pos));
+              return Err(ImageErr.Corrupt("bad trns size", pos));
             }
             let mut t: Bytes = Bytes.new(len);
             let mut j = 0;
@@ -287,10 +287,10 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
         } else {
           if tagAt(data, pos + 4, "IDAT") {
             if !haveIhdr {
-              return Result.Err(ImageErr.BadChunk("idat before ihdr", pos));
+              return Err(ImageErr.BadChunk("idat before ihdr", pos));
             }
             if idatBroken {
-              return Result.Err(ImageErr.BadChunk("non-consecutive idat", pos));
+              return Err(ImageErr.BadChunk("non-consecutive idat", pos));
             }
             if !haveIdat {
               idatPos = pos;
@@ -304,7 +304,7 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
           } else {
             if tagAt(data, pos + 4, "IEND") {
               if len != 0 {
-                return Result.Err(ImageErr.BadChunk("bad iend size", pos));
+                return Err(ImageErr.BadChunk("bad iend size", pos));
               }
               ended = true;
             } else {
@@ -320,16 +320,16 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
     pos = crcAt + 4;
   }
   if pos != data.len() {
-    return Result.Err(ImageErr.Corrupt("trailing data after iend", pos));
+    return Err(ImageErr.Corrupt("trailing data after iend", pos));
   }
   if !haveIhdr {
-    return Result.Err(ImageErr.BadChunk("missing ihdr", pos));
+    return Err(ImageErr.BadChunk("missing ihdr", pos));
   }
   if !haveIdat {
-    return Result.Err(ImageErr.BadChunk("missing idat", pos));
+    return Err(ImageErr.BadChunk("missing idat", pos));
   }
   if colorType == 3 && !havePal {
-    return Result.Err(ImageErr.BadChunk("missing plte", pos));
+    return Err(ImageErr.BadChunk("missing plte", pos));
   }
   // The zlib stream: one, whole, Adler-32-verified (binary/inflate's law).
   // The error rides the decoder's own type: the From[InflateErr] bridge
@@ -341,13 +341,13 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   let channels = channelsOf(colorType);
   let rowBytes = width * channels as i64;
   if rowBytes > 2147483647i64 {
-    return Result.Err(ImageErr.Corrupt("image row too large", idatPos));
+    return Err(ImageErr.Corrupt("image row too large", idatPos));
   }
   let expected = (rowBytes + 1i64) * height;
   if inflated.len() != expected {
-    return Result.Err(ImageErr.Corrupt("image data length mismatch", idatPos));
+    return Err(ImageErr.Corrupt("image data length mismatch", idatPos));
   }
-  Result.Ok(
+  Ok(
     PngParts {
       width: width,
       height: height,
@@ -537,7 +537,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
     if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
-      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
+      return Err(ImageErr.Corrupt("bad filter type", rowStart));
     }
     // Convert the row to RGB8.
     let mut x = 0;
@@ -557,7 +557,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
           if p.colorType == 3 {
             let idx = cur[x] * 3;
             if idx >= p.palette.len() {
-              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
+              return Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
             }
             out.pixels.push(p.palette[idx]);
             out.pixels.push(p.palette[idx + 1]);
@@ -583,7 +583,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
     cur = tmp;
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Decode a PNG: bit depth 8, color types 0/2/3/4/6, non-interlaced, out as
@@ -614,7 +614,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
     if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
-      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
+      return Err(ImageErr.Corrupt("bad filter type", rowStart));
     }
     // Convert the row to RGBA8.
     let mut x = 0;
@@ -636,7 +636,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
           if p.colorType == 3 {
             let idx = cur[x] * 3;
             if idx >= p.palette.len() {
-              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
+              return Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
             }
             out.pixels.push(p.palette[idx]);
             out.pixels.push(p.palette[idx + 1]);
@@ -669,7 +669,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
     cur = tmp;
     y += 1;
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// Decode a PNG with its alpha KEPT: the same strict walk and the same

@@ -1,8 +1,8 @@
 /**
  * Quick fixes: `quickFixesFor` dispatching each diagnostic to its fix
- * (redundant cast, missing doc, turbofish, qualified call, rename and
- * naming-lint suggestions). Every fix MATCHES ON THE DIAGNOSTIC'S STRUCTURED
- * `data` — the compiler (and the server's own lint voice) attach
+ * (redundant cast, bare constructor, missing doc, turbofish, qualified call,
+ * rename and naming-lint suggestions). Every fix MATCHES ON THE DIAGNOSTIC'S
+ * STRUCTURED `data` — the compiler (and the server's own lint voice) attach
  * `data.fix` naming the mechanical family and the family's values beside the
  * message, so a code action never parses message text. A diagnostic without
  * the family's data gets no fix.
@@ -79,6 +79,8 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (missingDoc !== null) fixes.push(missingDoc);
     const redundantCast = redundantCastFix(doc, diagnostic);
     if (redundantCast !== null) fixes.push(redundantCast);
+    const bareCtor = bareCtorFix(doc, diagnostic);
+    if (bareCtor !== null) fixes.push(bareCtor);
     const collectionInfo = collectionTypeInfoFix(doc, diagnostic);
     if (collectionInfo !== null) fixes.push(collectionInfo);
     fixes.push(...exportClosureFixes(doc, diagnostic));
@@ -339,6 +341,50 @@ function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
     kind: "quickfix",
     diagnostic,
     edit: { range: diagnostic.range, newText: "" },
+  };
+}
+
+/**
+ * The W0217 quick fix: the diagnostic spans exactly the qualified path
+ * (`Option.Some`, `Result.Err`), so the fix rewrites the path only — the
+ * `Base.` head is deleted and the bare variant name stays untouched, together
+ * with every argument, payload field and surrounding expression. The edit
+ * always yields compiling code — the checker fired only where its own bare
+ * resolution law proves the bare spelling resolves to the same constructor —
+ * and the bare form it spells is formatter-clean by construction (the
+ * formatter prints a bare variant path exactly as the rewrite leaves it).
+ * The tokens under the range must really spell `Base.Variant` — a stale
+ * diagnostic or a three-segment path refuses.
+ */
+function bareCtorFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "W0217") return null;
+  const base = diagnostic.data?.base;
+  const variant = diagnostic.data?.variant;
+  if (base === undefined || variant === undefined) return null;
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Ident" || token.text !== base) return null;
+  const idx = doc.tokens.findIndex((t) => t.span.start === token.span.start && t.kind === "Ident");
+  const dot = doc.tokens[idx + 1];
+  const variantToken = doc.tokens[idx + 2];
+  if (
+    idx <= 0 ||
+    dot === undefined ||
+    dot.kind !== "Dot" ||
+    variantToken === undefined ||
+    variantToken.kind !== "Ident" ||
+    variantToken.text !== variant
+  ) {
+    return null;
+  }
+  return {
+    title: `Write the bare constructor '${variant}'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: {
+      range: spanToRange(doc.text, { start: token.span.start, end: variantToken.span.start }),
+      newText: "",
+    },
   };
 }
 

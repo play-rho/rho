@@ -66,7 +66,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
         let v = Json.Num(7);
         let t = match v {
           Json.Str(b) => string.fromBytes(b.intoBytes()),
-          _ => Option.None,
+          _ => None,
         };
         if t.isNone() { return 7; }
         return 0;
@@ -83,8 +83,8 @@ describe("bare empty-variant literals unify with sibling branches", () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
         let t = match 2 {
-          1 => Option.None,
-          _ => Option.Some("later"),
+          1 => None,
+          _ => Some("later"),
         };
         return t.unwrapOr("zzz").len();
       }
@@ -96,7 +96,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
   it("a bare None else branch takes the then branch's payload", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let t = if 2 > 1 { Option.Some("then") } else { Option.None };
+        let t = if 2 > 1 { Some("then") } else { None };
         return t.unwrapOr("zzz").len();
       }
     `);
@@ -109,7 +109,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
     // the fallback only because the payload really is Option[string].
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let t = if 2 > 1 { Option.None } else { Option.Some("else") };
+        let t = if 2 > 1 { None } else { Some("else") };
         return t.unwrapOr("zzz").len();
       }
     `);
@@ -123,14 +123,14 @@ describe("bare empty-variant literals unify with sibling branches", () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
         let t = match 1 {
-          1 => { Option.None },
-          _ => { Option.Some("blk") },
+          1 => { None },
+          _ => { Some("blk") },
         };
         let u = if 2 > 1 {
           let _ = 1;
-          Option.None
+          None
         } else {
-          Option.Some("b")
+          Some("b")
         };
         return t.unwrapOr("zzz").len() + u.unwrapOr("zzz").len();
       }
@@ -154,7 +154,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
           let v = if i % 2 == 0 { Json.Str("abc") } else { Json.Null };
           let t = match v {
             Json.Str(s) => string.fromBytes(s.intoBytes()),
-            _ => Option.None,
+            _ => None,
           };
           acc += t.unwrapOr("zz").len();
           i += 1;
@@ -175,7 +175,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
       fn main() -> i32 {
         let a = 1 == 2;
         let b = 1 == 2;
-        let t = if a { Option.None } else if b { Option.Some("mid") } else { Option.None };
+        let t = if a { None } else if b { Some("mid") } else { None };
         return t.unwrapOr("zzz").len();
       }
     `);
@@ -194,8 +194,8 @@ describe("bare empty-variant literals unify with sibling branches", () => {
     const { value, liveObjects } = await runMain(`
       fn pick[T](o: Option[T], fb: T) -> T {
         match o {
-          Option.Some(v) => v,
-          Option.None => fb,
+          Some(v) => v,
+          None => fb,
         }
       }
 
@@ -203,11 +203,11 @@ describe("bare empty-variant literals unify with sibling branches", () => {
         let mut acc = 0;
         let mut i = 0;
         while i < 100 {
-          acc += pick(Option.Some(i), -1);
-          acc += pick(Option.None, 1);
-          let s: Option[string] = Option.None;
+          acc += pick(Some(i), -1);
+          acc += pick(None, 1);
+          let s: Option[string] = None;
           acc += pick(s, "ab").len();
-          acc += pick(if i % 2 == 0 { Option.Some("abc") } else { Option.None }, "zz").len();
+          acc += pick(if i % 2 == 0 { Some("abc") } else { None }, "zz").len();
           i += 1;
         }
         acc
@@ -221,9 +221,9 @@ describe("bare empty-variant literals unify with sibling branches", () => {
   it("an annotated site keeps taking the annotation, not a sibling default", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let t: Option[string] = if 2 > 1 { Option.None } else { Option.None };
+        let t: Option[string] = if 2 > 1 { None } else { None };
         let u: Option[string] = match 1 {
-          1 => Option.None,
+          1 => None,
           _ => None,
         };
         return t.unwrapOr("zzz").len() * 10 + u.unwrapOr("zzz").len();
@@ -238,7 +238,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
   it("a standalone bare None still defaults to Option[i32]", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let n = Option.None;
+        let n = None;
         return n.unwrapOr(42);
       }
     `);
@@ -255,7 +255,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
 
       fn main() -> i32 {
         let t = match Json.Null {
-          Json.Str(_) => Option.None,
+          Json.Str(_) => None,
           _ => None,
         };
         return t.unwrapOr(42);
@@ -273,7 +273,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
         enum E { A, B }
         fn main() -> i32 {
           let t = match E.A {
-            E.A => Option.None,
+            E.A => None,
             E.B => 42,
           };
           return 0;
@@ -288,7 +288,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
     assertHasError(
       diagnosticsOf(`
         fn main() -> i32 {
-          let t = if 2 > 1 { Option.None } else { 42 };
+          let t = if 2 > 1 { None } else { 42 };
           return 0;
         }
       `),
@@ -305,9 +305,9 @@ describe("the default-payload law stands where nothing constrains the literal", 
       diagnosticsOf(`
         fn main() -> i32 {
           let t = match 1 {
-            1 => Option.None,
-            2 => Option.Some(5),
-            _ => Option.Some("x"),
+            1 => None,
+            2 => Some(5),
+            _ => Some("x"),
           };
           return 0;
         }
@@ -328,7 +328,7 @@ describe("other empty spellings keep their own laws", () => {
       fn main() -> i32 {
         let r = match 1 {
           1 => Result.Err,
-          _ => Result.Err("no"),
+          _ => Err("no"),
         };
         return 0;
       }

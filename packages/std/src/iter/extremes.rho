@@ -45,7 +45,7 @@
 pub fn max(xs: Array[i32]) -> Option[i32] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -56,7 +56,7 @@ pub fn max(xs: Array[i32]) -> Option[i32] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The largest element of `xs`, the i64 spelling — the i32 walk's exact
@@ -64,7 +64,7 @@ pub fn max(xs: Array[i32]) -> Option[i32] {
 pub fn maxI64(xs: Array[i64]) -> Option[i64] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -75,7 +75,7 @@ pub fn maxI64(xs: Array[i64]) -> Option[i64] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The largest element of `xs`, the f64 spelling — the NaN comparison law
@@ -83,7 +83,7 @@ pub fn maxI64(xs: Array[i64]) -> Option[i64] {
 pub fn maxF64(xs: Array[f64]) -> Option[f64] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -94,7 +94,7 @@ pub fn maxF64(xs: Array[f64]) -> Option[f64] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The smallest element of `xs`, the i32 spelling — None for an empty
@@ -102,7 +102,7 @@ pub fn maxF64(xs: Array[f64]) -> Option[f64] {
 pub fn min(xs: Array[i32]) -> Option[i32] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -113,7 +113,7 @@ pub fn min(xs: Array[i32]) -> Option[i32] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The smallest element of `xs`, the i64 spelling — the i32 walk's exact
@@ -121,7 +121,7 @@ pub fn min(xs: Array[i32]) -> Option[i32] {
 pub fn minI64(xs: Array[i64]) -> Option[i64] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -132,7 +132,7 @@ pub fn minI64(xs: Array[i64]) -> Option[i64] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The smallest element of `xs`, the f64 spelling — the NaN comparison law
@@ -140,7 +140,7 @@ pub fn minI64(xs: Array[i64]) -> Option[i64] {
 pub fn minF64(xs: Array[f64]) -> Option[f64] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -151,7 +151,7 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The element of `xs` that orders strictly after every other, under the
@@ -176,13 +176,13 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 ///   // The FIRST of equal maxima keeps the seat: "aa" and "bb" tie on
 ///   // length, and the walk moves only on a strictly-greater test.
 ///   let words: Array[string] = ["aa", "bb", "c"];
-///   if let Option.Some(longest) = iter.maxBy(words, shorter) {
+///   if let Some(longest) = iter.maxBy(words, shorter) {
 ///     println(longest);
 ///   }
 ///   let none: Array[string] = Array.new();
 ///   match iter.maxBy(none, shorter) {
-///     Option.Some(_) => println("some"),
-///     Option.None => println("none"),
+///     Some(_) => println("some"),
+///     None => println("none"),
 ///   }
 ///   0
 /// }
@@ -192,7 +192,7 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -204,7 +204,7 @@ pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// The element of `xs` that orders strictly before every other, under the
@@ -213,7 +213,7 @@ pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
 pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {
-    return Option.None;
+    return None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -225,7 +225,7 @@ pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
     }
     i += 1;
   }
-  Option.Some(best)
+  Some(best)
 }
 
 /// How many elements of `xs` satisfy `keep` — contains's walk with a
@@ -282,11 +282,11 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
   let mut i = 0;
   while i < n {
     if pred(xs[i]) {
-      return Option.Some(i);
+      return Some(i);
     }
     i += 1;
   }
-  Option.None
+  None
 }
 
 /// The FIRST element satisfying `pred`, in an Option; None when nothing
@@ -315,7 +315,7 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
 ///     Row { id: 7, name: "Mara" },
 ///     Row { id: 2, name: "Jules" },
 ///   ];
-///   if let Option.Some(r) = iter.find(roster, fn(r) => r.id == 7) {
+///   if let Some(r) = iter.find(roster, fn(r) => r.id == 7) {
 ///     println(r.name);
 ///   }
 ///   let miss = iter.find(roster, fn(r) => r.id == 9);
@@ -331,11 +331,11 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
   while i < n {
     let v = xs[i];
     if pred(v) {
-      return Option.Some(v);
+      return Some(v);
     }
     i += 1;
   }
-  Option.None
+  None
 }
 
 /// Each element of `xs` through `f`, every answer array concatenated in

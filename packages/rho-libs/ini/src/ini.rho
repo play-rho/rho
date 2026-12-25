@@ -94,11 +94,11 @@
 ///   // into its first position.
 ///   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
 ///   match ini.parse(doc) {
-///     Result.Ok(p) => {
+///     Ok(p) => {
 ///       println("${p.secItems.len()} sections");
 ///       println(show(ini.valueBytes(doc, p, 0, 0)));
 ///     },
-///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -132,7 +132,7 @@ pub struct IniPlan {
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
-  Result.Err(IniErr { msg, line, col })
+  Err(IniErr { msg, line, col })
 }
 
 // ------------------------------------------------------------- helpers --
@@ -205,7 +205,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 
 /// Parse the source into an `IniPlan`: `[section]` headers, `key = value`
 /// items, whole-line `;`/`#` comments, keys before any header under the ""
-/// section. `Result.Err(IniErr)` carries the message and the 1-based line
+/// section. `Err(IniErr)` carries the message and the 1-based line
 /// and byte column of the offending byte; nothing traps.
 ///
 /// # Params
@@ -214,7 +214,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 ///
 /// # Returns
 ///
-/// - `Result.Ok(plan)` for a complete document, `Result.Err(IniErr)` for
+/// - `Ok(plan)` for a complete document, `Err(IniErr)` for
 ///   the first offending byte — complete-document-or-nothing, never a trap
 ///
 /// # Errors
@@ -532,7 +532,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   if err != "" {
     return fail(err, errLine, errCol);
   }
-  Result.Ok(plan)
+  Ok(plan)
 }
 
 // -------------------------------------------------------------- access --
@@ -621,11 +621,11 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 ///   // value, so the \n in the document prints as a real newline.
 ///   let doc = "[a]\nx = \"one\\ntwo\"\n".intoBytes();
 ///   match ini.parse(doc) {
-///     Result.Ok(p) => {
+///     Ok(p) => {
 ///       println(show(ini.keyBytes(doc, p, 0, 0)));
 ///       println(show(ini.valueBytes(doc, p, 0, 0)));
 ///     },
-///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -764,11 +764,11 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///   // shape `json.parse` reads back to the same sections.
 ///   let doc = "[a]\nx = 1\n".intoBytes();
 ///   match ini.parse(doc) {
-///     Result.Ok(p) => {
+///     Ok(p) => {
 ///       let out = ini.writeJson(doc, p);
 ///       print(string.fromBytes(out).unwrapOr(""));
 ///     },
-///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -961,11 +961,11 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///   // document, and writing that parse is byte-identical.
 ///   let doc = "; comment\n[a]\nx = 1\n\n[b]\ny = 2\n".intoBytes();
 ///   match ini.parse(doc) {
-///     Result.Ok(p) => {
+///     Ok(p) => {
 ///       let out = ini.writeIni(doc, p);
 ///       print(string.fromBytes(out).unwrapOr(""));
 ///     },
-///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }

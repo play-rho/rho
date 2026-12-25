@@ -522,6 +522,25 @@ fn exWebgpuNew() -> string {
   out
 }
 
+// The absence probe, once per device-bound pin: the same create the pin
+// itself makes. A farm-present host answers the device — it drops with
+// the probe's return, so the pin's own create re-opens the name cleanly —
+// and a host without the recorded farm answers the refusal the suite
+// skips on.
+fn probeWebgl(name: string, w: i32, h: i32) -> Result[unit, webgl.WebglErr] {
+  match webgl.new(webgl.settings(name, w, h)) {
+    Result.Err(e) => Result.Err(e),
+    Result.Ok(_) => Result.Ok(()),
+  }
+}
+
+fn probeWebgpu(name: string) -> Result[unit, webgpu.WgpuErr] {
+  match webgpu.new(webgpu.settings(name)) {
+    Result.Err(e) => Result.Err(e),
+    Result.Ok(_) => Result.Ok(()),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   check(s, "color hex/contrast", "#ff0000\n#ff00ff\n#7f0040\n2100\n9\n", exColor());
@@ -529,24 +548,32 @@ fn main() -> i32 {
   check(s, "geom.matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
   check(s, "geom.flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
   check(s, "pdf.pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());
-  check(
-    s,
-    "webgl.roundtrip",
-    "vs true loc 0 u 0 up 24 read 256 red 36 clear-a 1.0 vp-w 8\n",
-    exWebglRoundtrip(),
-  );
+  // The recorded contexts and adapters: each device-bound pin probes its
+  // device once with the same create the pin makes — a refusal records the
+  // named skip (the empty farm's no-such-context or no-such-adapter is the
+  // reason, the exit stays 0), a present farm runs the pin unchanged and
+  // pins the same values it always pinned. The absent-name and settings
+  // fences pin the refusal laws themselves, so they run on every host.
+  match probeWebgl("webgl.replay-tri", 8, 8) {
+    Result.Err(e) => s.skip("webgl.roundtrip", webgl.errMsg(e)),
+    Result.Ok(_) => check(s, "webgl.roundtrip", "vs true loc 0 u 0 up 24 read 256 red 36 clear-a 1.0 vp-w 8\n", exWebglRoundtrip()),
+  }
   check(s, "webgl.absent", "refused: no such context at 0\n", exWebglAbsent());
   check(s, "webgl.settings", "webgl.replay-tri 8x8\n", exWebglSettings());
-  check(s, "webgl.new", "created true 256 bytes\n", exWebglNew());
-  check(
-    s,
-    "webgpu.gauss",
-    "f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49 64\n",
-    exWebgpuGauss(),
-  );
+  match probeWebgl("webgl.replay-tri", 8, 8) {
+    Result.Err(e) => s.skip("webgl.new", webgl.errMsg(e)),
+    Result.Ok(_) => check(s, "webgl.new", "created true 256 bytes\n", exWebglNew()),
+  }
+  match probeWebgpu("webgpu.replay-gauss") {
+    Result.Err(e) => s.skip("webgpu.gauss", webgpu.errMsg(e)),
+    Result.Ok(_) => check(s, "webgpu.gauss", "f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49 64\n", exWebgpuGauss()),
+  }
   check(s, "webgpu.absent", "refused: no such adapter at 0\n", exWebgpuAbsent());
   check(s, "webgpu.settings", "webgpu.replay-gauss\n", exWebgpuSettings());
-  check(s, "webgpu.new", "created true\n", exWebgpuNew());
+  match probeWebgpu("webgpu.replay-gauss") {
+    Result.Err(e) => s.skip("webgpu.new", webgpu.errMsg(e)),
+    Result.Ok(_) => check(s, "webgpu.new", "created true\n", exWebgpuNew()),
+  }
   check(
     s,
     "tex.badness/breakPara",
@@ -555,7 +582,11 @@ fn main() -> i32 {
   );
   s.eqF64("tex grid round-trip", 0.25, tex.ptOf(tex.spOf(0.25)));
   check(s, "tex.unit conversions", "quantum=65536\nspOf=0 65536 -65536\ntie=1 2 -1\nunder=1\nptOf=0.0 1.0 1.0000152587890625 -1.0\nspOfUnits=0 655 3277 -1966\nroundtrip=true\ngrid=true\n", exTexUnits());
-  if s.failed() {
+  // The report prints whenever it carries a line — a failure or a named
+  // skip (a bare `rho test` without the transcript flags keeps this suite
+  // green and names the four device-bound pins it skipped); a fully
+  // checked green run reports nothing.
+  if s.report() != "" {
     println(s.report());
   }
   s.exitCode()

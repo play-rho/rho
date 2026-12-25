@@ -89,7 +89,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.trap5":
       "No <code>Iterator</code> trait to implement: <code>for</code> walks collections natively, and <code>std/iter</code> carries <code>map</code>/<code>filter</code>/<code>take</code> for when a pipeline reads better.",
     "migration.rust.trap6":
-      "<code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>Result.Ok(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010.",
+      "<code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>vector.Color.Red(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010. The built-in <code>Option</code>/<code>Result</code> constructors even spell bare — <code>Some(x)</code>, <code>Ok(v)</code> — resolving by the expected type.",
 
     "migration.as.title": "From AssemblyScript",
     "migration.as.body":
@@ -199,7 +199,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.trap5":
       "没有要实现的 <code>Iterator</code> trait：<code>for</code> 原生遍历集合，需要管道式写法时 <code>std/iter</code> 提供 <code>map</code>/<code>filter</code>/<code>take</code>。",
     "migration.rust.trap6":
-      "<code>.</code> 到处取代 <code>::</code>——模块、枚举变体、类型静态（<code>Result.Ok(v)</code>、<code>f64.fromBits(b)</code>）；双冒号在词法层就被拒绝，E0010。",
+      "<code>.</code> 到处取代 <code>::</code>——模块、枚举变体、类型静态（<code>vector.Color.Red(v)</code>、<code>f64.fromBits(b)</code>）；双冒号在词法层就被拒绝，E0010。内置的 <code>Option</code>/<code>Result</code> 构造子甚至写裸形式——<code>Some(x)</code>、<code>Ok(v)</code>——按位点期望的类型解析。",
 
     "migration.as.title": "从 AssemblyScript",
     "migration.as.body":

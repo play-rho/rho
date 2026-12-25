@@ -93,10 +93,10 @@ fn hexLinesEx57() -> string {
   let mut out = "lower ${lower} upper ${upper}";
   let mut back = "".intoBytes();
   match hex.decode(upper) {
-    Result.Ok(b) => {
+    Ok(b) => {
       back = b;
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nunexpected rejection: ${e.msg}";
       return out;
     },
@@ -106,18 +106,18 @@ fn hexLinesEx57() -> string {
   let gCode = "G".chars()[0] as i32;
   out += "\ndigitVal('a')=${hex.digitVal(aCode)} digitVal('G')=${hex.digitVal(gCode)} digitChar(10,upper)=${hex.digitChar(10, true)} ('A')";
   match hex.decode("7r68") {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "\n'7r68' decoded?!";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nrejected \"7r68\": ${e.msg} at ${e.pos}";
     },
   }
   match hex.decode("726") {
-    Result.Ok(_) => {
+    Ok(_) => {
       out += "\n'726' decoded?!";
     },
-    Result.Err(e) => {
+    Err(e) => {
       out += "\nrejected \"726\": ${e.msg} at ${e.pos}";
     },
   }
@@ -129,10 +129,10 @@ fn hexEx57() -> i32 {
   let upper = hex.encodeStr("rho", true);
   let mut back = "".intoBytes();
   match hex.decode(upper) {
-    Result.Ok(b) => {
+    Ok(b) => {
       back = b;
     },
-    Result.Err(_) => {},
+    Err(_) => {},
   };
   let aCode = "a".chars()[0] as i32;
   0x72 + back.len() as i32 * 5 + hex.digitVal(aCode)

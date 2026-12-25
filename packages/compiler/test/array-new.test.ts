@@ -163,7 +163,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
         let s: Array[string] = Array.new(2, "xy");
         let mut lens = 0;
         for v in s { lens += v.len(); }
-        let o: Array[BoxedOpt] = Array.new(3, fn(_i) => BoxedOpt { v: Option.None });
+        let o: Array[BoxedOpt] = Array.new(3, fn(_i) => BoxedOpt { v: None });
         let mut none = 0;
         for b in o { if b.v.isNone() { none += 1; } }
         let t: Array[(i32, i32)] = Array.new(3, (4, 5));
@@ -181,13 +181,13 @@ describe("Array.new(count, fill): the fill constructor", () => {
     // member words into every slot — one allocation, the array's own.
     await runMain(
       `fn main() -> i32 {
-        let o: Array[Option[i32]] = Array.new(4, Option.None);
+        let o: Array[Option[i32]] = Array.new(4, None);
         let mut none = 0;
         let mut sum = 0;
         for v in o {
           match v {
-            Option.Some(n) => { sum += n; }
-            Option.None => { none += 1; }
+            Some(n) => { sum += n; }
+            None => { none += 1; }
           }
         }
         return none * 100 + sum;

@@ -205,8 +205,8 @@ pub fn probe() -> i32 {
   let d = load();
   let r = d as? i32;
   match r {
-    Result.Ok(v) => { d.set("ok", v); return 1; }
-    Result.Err(e) => { d.set("err", e.message); return 2; }
+    Ok(v) => { d.set("ok", v); return 1; }
+    Err(e) => { d.set("err", e.message); return 2; }
   }
 }
 fn main() -> i32 { 0 }

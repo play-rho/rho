@@ -123,7 +123,7 @@
 ///   println(painted);
 ///   // Pixel (1, 1) rides the buffer as three bytes: red, green, blue.
 ///   println("${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -272,7 +272,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
   let n = cs.len();
   let start = skipSep(cs, pos);
   if start >= n {
-    return Result.Err(SvgErr.Malformed("missing number", start));
+    return Err(SvgErr.Malformed("missing number", start));
   }
   let mut p = start;
   let mut neg = false;
@@ -312,7 +312,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
     }
   }
   if nInt == 0 && nFrac == 0 {
-    return Result.Err(SvgErr.Malformed("bad number", start));
+    return Err(SvgErr.Malformed("bad number", start));
   }
   let mut v = intPart + fracPart / fracScale;
   // The exponent: e/E, optional sign, REQUIRED digits — "1e" refuses at
@@ -341,7 +341,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
       q += 1;
     }
     if nExp == 0 {
-      return Result.Err(SvgErr.Malformed("bad number exponent", p));
+      return Err(SvgErr.Malformed("bad number exponent", p));
     }
     let mut e = exp;
     let mut pw = 1.0;
@@ -364,9 +364,9 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
     v = -v;
   }
   if !finOk(v) {
-    return Result.Err(SvgErr.Malformed("non-finite number", start));
+    return Err(SvgErr.Malformed("non-finite number", start));
   }
-  Result.Ok((v, p))
+  Ok((v, p))
 }
 
 // One x-y pair at (or after) `pos`: both numbers, separated by whitespace
@@ -375,7 +375,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
 fn readPair(cs: Array[char], pos: i32) -> Result[(f64, f64, i32), SvgErr] {
   let x = readNumber(cs, pos)?;
   let y = readNumber(cs, x.1)?;
-  Result.Ok((x.0, y.0, y.1))
+  Ok((x.0, y.0, y.1))
 }
 
 // One arc flag at (or after) `pos`: the grammar's token is the single
@@ -385,16 +385,16 @@ fn readPair(cs: Array[char], pos: i32) -> Result[(f64, f64, i32), SvgErr] {
 fn readFlag(cs: Array[char], pos: i32) -> Result[(bool, i32), SvgErr] {
   let start = skipSep(cs, pos);
   if start >= cs.len() {
-    return Result.Err(SvgErr.Malformed("missing arc flag", start));
+    return Err(SvgErr.Malformed("missing arc flag", start));
   }
   let c = cs[start] as i32;
   if c == 48 {
-    Result.Ok((false, start + 1))
+    Ok((false, start + 1))
   } else {
     if c == 49 {
-      Result.Ok((true, start + 1))
+      Ok((true, start + 1))
     } else {
-      Result.Err(SvgErr.Malformed("arc flag must be 0 or 1", start))
+      Err(SvgErr.Malformed("arc flag must be 0 or 1", start))
     }
   }
 }

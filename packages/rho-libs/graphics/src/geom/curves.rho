@@ -200,12 +200,12 @@ fn flattenHint(
 // hands the validated tolerance back.
 fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
   if !allFinite(nums) {
-    return Result.Err(GeomErr.BadArgs("non-finite control point"));
+    return Err(GeomErr.BadArgs("non-finite control point"));
   }
   if !(tol > 0.0) || !math.isFin(tol) {
-    return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
+    return Err(GeomErr.BadArgs("tolerance must be positive and finite"));
   }
-  Result.Ok(tol)
+  Ok(tol)
 }
 
 /// The quadratic bezier as an interleaved point list whose every chord
@@ -236,7 +236,7 @@ fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
 ///     i += 1;
 ///   }
 ///   println(line);
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -249,10 +249,10 @@ pub fn flattenQuad(
 ) -> Result[Array[f64], GeomErr] {
   let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
   match flattenGuard(nums, tol) {
-    Result.Err(e) => {
-      return Result.Err(e);
+    Err(e) => {
+      return Err(e);
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, 0.0, 0.0, false, tol),
@@ -303,7 +303,7 @@ pub fn flattenQuad(
       stack.push(ym);
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }
 
 /// The cubic bezier as an interleaved point list whose every chord keeps
@@ -319,10 +319,10 @@ pub fn flattenCubic(
 ) -> Result[Array[f64], GeomErr] {
   let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
   match flattenGuard(nums, tol) {
-    Result.Err(e) => {
-      return Result.Err(e);
+    Err(e) => {
+      return Err(e);
     },
-    Result.Ok(_) => {},
+    Ok(_) => {},
   }
   let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1, true, tol),
@@ -384,5 +384,5 @@ pub fn flattenCubic(
       stack.push(ym);
     }
   }
-  Result.Ok(out)
+  Ok(out)
 }

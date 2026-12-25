@@ -46,16 +46,16 @@ fn enc(a: Array[i32]) -> string {
 // decode, then the byte count and the bytes on one line.
 fn dec(s: string) -> string {
   match base64.decode(s) {
-    Result.Ok(b) => "ok(${b.len()})${showBytes(b)}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(b) => "ok(${b.len()})${showBytes(b)}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
 // decodeToStr, with the text bracketed so an empty answer stays visible.
 fn decStr(s: string) -> string {
   match base64.decodeToStr(s) {
-    Result.Ok(t) => "ok[${t}]",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(t) => "ok[${t}]",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
@@ -63,8 +63,8 @@ fn decStr(s: string) -> string {
 // one-line form.
 fn b64Is(s: string, want: Bytes) -> string {
   match base64.decode(s) {
-    Result.Ok(b) => "ok ${b == want}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(b) => "ok ${b == want}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
@@ -74,15 +74,15 @@ fn hexEnc(a: Array[i32], upper: bool) -> string {
 
 fn hexDec(s: string) -> string {
   match hex.decode(s) {
-    Result.Ok(b) => "ok(${b.len()})${showBytes(b)}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(b) => "ok(${b.len()})${showBytes(b)}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
 fn hexIs(s: string, want: Bytes) -> string {
   match hex.decode(s) {
-    Result.Ok(b) => "ok ${b == want}",
-    Result.Err(e) => "err ${e.msg}@${e.pos}",
+    Ok(b) => "ok ${b == want}",
+    Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 

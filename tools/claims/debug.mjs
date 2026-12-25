@@ -71,14 +71,14 @@ fn render() -> Result[i32, AppErr] {
     b: 60,
   };
   let n = svg.fillPath(image.newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
-  return Result.Ok(n);
+  return Ok(n);
 }
 
 fn main() -> i32 {
   match render() {
-    Result.Ok(n) => println("painted \${n}"),
-    Result.Err(AppErr.Svg(svg.SvgErr.BadArgs(m, p))) => println("refused \${m}@\${p}"),
-    Result.Err(_) => println("refused other"),
+    Ok(n) => println("painted \${n}"),
+    Err(AppErr.Svg(svg.SvgErr.BadArgs(m, p))) => println("refused \${m}@\${p}"),
+    Err(_) => println("refused other"),
   }
   0
 }
@@ -340,10 +340,10 @@ import "std/hex";
 
 fn checkL(v: Result[i64, codec.CdcErr], want: i64, code: i32) -> i32 {
   match v {
-    Result.Ok(x) => {
+    Ok(x) => {
       if x != want { return code; }
     },
-    Result.Err(_) => { return code; },
+    Err(_) => { return code; },
   }
   0
 }
@@ -398,33 +398,33 @@ fn main() -> i32 {
   let c = checkL(d3.svarintField(2), 0 - 2, 13);
   if c != 0 { return c; }
   match d3.bytesField(3) {
-    Result.Ok(b) => {
+    Ok(b) => {
       if b.len() != 4 { return 14; }
     },
-    Result.Err(_) => { return 14; },
+    Err(_) => { return 14; },
   }
   match d3.fixed32Field(4) {
-    Result.Ok(v) => { if v != 3300 { return 15; } },
-    Result.Err(_) => { return 15; },
+    Ok(v) => { if v != 3300 { return 15; } },
+    Err(_) => { return 15; },
   }
   let c = checkL(d3.fixed64Field(5), 1234567890123i64, 16);
   if c != 0 { return c; }
   match d3.tag() {
-    Result.Ok(Option.None) => {},
+    Ok(None) => {},
     _ => { return 17; },
   }
   // The refusal ladder: every case positioned, nothing trapping.
   let mut e4 = codec.encoder();
-  if let Result.Ok(_) = e4.writeTag(0, codec.WIRE_VARINT) { return 18; }
+  if let Ok(_) = e4.writeTag(0, codec.WIRE_VARINT) { return 18; }
   // The encoder writes the wire type it is told (the caller's law: the
   // WIRE_* constants); the DECODER refuses the ones the scheme does not
   // define.
   let mut e5 = codec.encoder();
-  if let Result.Err(_) = e5.writeTag(1, 7) { return 19; }
+  if let Err(_) = e5.writeTag(1, 7) { return 19; }
   let mut r8 = io.overBytes(e5.intoBytes());
   let mut d8 = codec.decoder(r8);
   match d8.tag() {
-    Result.Err(codec.CdcErr.BadTag(_, 0)) => {},
+    Err(codec.CdcErr.BadTag(_, 0)) => {},
     _ => { return 19; },
   }
   let mut raw = Bytes.new();
@@ -436,7 +436,7 @@ fn main() -> i32 {
   let mut r4 = io.overBytes(raw);
   let mut d4 = codec.decoder(r4);
   match d4.uvarint() {
-    Result.Err(codec.CdcErr.Overlong(0)) => {},
+    Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 20; },
   }
   let mut raw2 = Bytes.new();
@@ -449,7 +449,7 @@ fn main() -> i32 {
   let mut r5 = io.overBytes(raw2);
   let mut d5 = codec.decoder(r5);
   match d5.uvarint() {
-    Result.Err(codec.CdcErr.Overlong(0)) => {},
+    Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 21; },
   }
   let mut raw3 = Bytes.new();
@@ -462,18 +462,18 @@ fn main() -> i32 {
   let mut r6 = io.overBytes(raw3);
   let mut d6 = codec.decoder(r6);
   match d6.svarint() {
-    Result.Err(codec.CdcErr.Overlong(0)) => {},
+    Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 22; },
   }
   // The hostile length: a length-delimited field whose varint claims
   // far more than the message holds, refused before anything is pulled.
   let mut e6 = codec.encoder();
-  if let Result.Err(_) = e6.writeTag(2, codec.WIRE_LEN) { return 23; }
+  if let Err(_) = e6.writeTag(2, codec.WIRE_LEN) { return 23; }
   e6.rawUvarint(5000);
   let mut r7 = io.overBytes(e6.intoBytes());
   let mut d7 = codec.decoder(r7);
   match d7.bytesField(2) {
-    Result.Err(codec.CdcErr.Truncated(1)) => {},
+    Err(codec.CdcErr.Truncated(1)) => {},
     _ => { return 24; },
   }
   0
@@ -509,44 +509,44 @@ fn main() -> i32 {
   if wire.len() != 36 { return 1; }
   let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result.Ok(f) => f,
-    Result.Err(_) => { return 2; },
+    Ok(f) => f,
+    Err(_) => { return 2; },
   };
   let payload = match codec.unframeCrc32(got) {
-    Result.Ok(payload) => payload,
-    Result.Err(_) => { return 3; },
+    Ok(payload) => payload,
+    Err(_) => { return 3; },
   };
   if payload.len() != 30 { return 4; }
   let mut pr = io.overBytes(payload);
   let mut d = codec.decoder(pr);
   let seq = match d.uvarintField(1) {
-    Result.Ok(v) => v,
-    Result.Err(_) => { return 5; },
+    Ok(v) => v,
+    Err(_) => { return 5; },
   };
   if seq != 1337 { return 6; }
   let flags = match d.uvarintField(2) {
-    Result.Ok(v) => v,
-    Result.Err(_) => { return 7; },
+    Ok(v) => v,
+    Err(_) => { return 7; },
   };
   if flags != 7 { return 8; }
   let label = match d.bytesField(3) {
-    Result.Ok(b) => b,
-    Result.Err(_) => { return 9; },
+    Ok(b) => b,
+    Err(_) => { return 9; },
   };
   if label.len() != 4 || label[0] != 116 { return 10; }
   let mv = match d.fixed32Field(4) {
-    Result.Ok(v) => v,
-    Result.Err(_) => { return 11; },
+    Ok(v) => v,
+    Err(_) => { return 11; },
   };
   if mv != 3300 { return 12; }
   let us = match d.fixed64Field(5) {
-    Result.Ok(v) => v,
-    Result.Err(_) => { return 13; },
+    Ok(v) => v,
+    Err(_) => { return 13; },
   };
   if us != 1234567890123i64 { return 14; }
   let pad = match d.bytesField(6) {
-    Result.Ok(b) => b,
-    Result.Err(_) => { return 15; },
+    Ok(b) => b,
+    Err(_) => { return 15; },
   };
   if pad.len() != 3 || pad[0] != 0 || pad[1] != 200 || pad[2] != 0 { return 16; }
   // The hostile half: every truncation refused, positioned, and the
@@ -561,11 +561,11 @@ fn main() -> i32 {
       k += 1;
     }
     match decodePrefix(prefix) {
-      Option.Some(p) => {
+      Some(p) => {
         if p < 0 || p > t { return 17; }
         refused += 1;
       },
-      Option.None => { return 18; },
+      None => { return 18; },
     }
     t += 1;
   }
@@ -581,8 +581,8 @@ fn main() -> i32 {
     k += 1;
   }
   match decodePrefix(bad) {
-    Option.Some(_) => {},
-    Option.None => { return 20; },
+    Some(_) => {},
+    None => { return 20; },
   }
   0
 }
@@ -593,34 +593,34 @@ fn main() -> i32 {
 fn decodePrefix(wire: Bytes) -> Option[i32] {
   let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result.Err(e) => { return Option.Some(io.errPos(e)); },
-    Result.Ok(f) => f,
+    Err(e) => { return Some(io.errPos(e)); },
+    Ok(f) => f,
   };
   let payload = match codec.unframeCrc32(got) {
-    Result.Ok(payload) => payload,
-    Result.Err(e) => { return Option.Some(codec.errPos(e)); },
+    Ok(payload) => payload,
+    Err(e) => { return Some(codec.errPos(e)); },
   };
   let mut pr = io.overBytes(payload);
   let mut d = codec.decoder(pr);
-  if let Result.Err(e) = d.uvarintField(1) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.uvarintField(1) {
+    return Some(codec.errPos(e));
   }
-  if let Result.Err(e) = d.uvarintField(2) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.uvarintField(2) {
+    return Some(codec.errPos(e));
   }
-  if let Result.Err(e) = d.bytesField(3) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.bytesField(3) {
+    return Some(codec.errPos(e));
   }
-  if let Result.Err(e) = d.fixed32Field(4) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.fixed32Field(4) {
+    return Some(codec.errPos(e));
   }
-  if let Result.Err(e) = d.fixed64Field(5) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.fixed64Field(5) {
+    return Some(codec.errPos(e));
   }
-  if let Result.Err(e) = d.bytesField(6) {
-    return Option.Some(codec.errPos(e));
+  if let Err(e) = d.bytesField(6) {
+    return Some(codec.errPos(e));
   }
-  Option.None
+  None
 }
 `, "", 0],
 

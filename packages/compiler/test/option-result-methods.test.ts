@@ -38,7 +38,7 @@ describe("Option/Result methods: the checker's resolution law", () => {
     const src = `
       fn main() -> i32 {
         let o = Some(1);
-        let r = Result.Err("x");
+        let r = Err("x");
         if !o.isSome() { return 1; }
         if o.isNone() { return 2; }
         if !r.isErr() { return 3; }
@@ -67,7 +67,7 @@ describe("Option/Result methods: the checker's resolution law", () => {
       /has no method 'unwrapOrElse'/,
     );
     assert.match(errorsOf("fn main() { let _ = Some(1).expect(\"boom\"); }")[0]!, /has no method 'expect'/);
-    assert.match(errorsOf("fn main() { let r = Result.Ok(1); let _ = r.unwrapOrElse(fn() -> i32 { 0 }); }")[0]!, /has no method 'unwrapOrElse'/);
+    assert.match(errorsOf("fn main() { let r = Ok(1); let _ = r.unwrapOrElse(fn() -> i32 { 0 }); }")[0]!, /has no method 'unwrapOrElse'/);
   });
 
   it("pins unwrapOr's fallback to the payload type", () => {
@@ -184,8 +184,8 @@ describe("Option/Result methods: the runtime laws", () => {
 
   it("Result's unwrapOr answers the Ok payload or the Err fallback, leak-free", async () => {
     const src = `
-      fn ok() -> Result[i32, string] { Result.Ok(7) }
-      fn bad() -> Result[i32, string] { Result.Err("boom") }
+      fn ok() -> Result[i32, string] { Ok(7) }
+      fn bad() -> Result[i32, string] { Err("boom") }
       fn main() -> i32 {
         let a = ok().unwrapOr(0);
         let b = bad().unwrapOr(0 - 1);
@@ -264,8 +264,8 @@ describe("Option/Result methods: the runtime laws", () => {
   it("Result map keeps the Err payload and mapErr re-renders it", async () => {
     const src = `
       fn main() -> i32 {
-        let ok = Result.Ok(2);
-        let bad = Result.Err(404);
+        let ok = Ok(2);
+        let bad = Err(404);
         let mapped = ok.map(fn(v: i32) -> i32 { v * 100 });
         let stillErr = bad.map(fn(v: i32) -> i32 { v });
         let rendered = bad.mapErr(fn(code: i32) -> string { "code" });
@@ -292,12 +292,12 @@ describe("Option/Result methods: the runtime laws", () => {
   it("Result andThen propagates the Err payload the receiver keeps", async () => {
     const src = `
       fn half(v: i32) -> Result[i32, string] {
-        if v % 2 == 0 { return Result.Ok(v / 2); }
-        Result.Err("odd")
+        if v % 2 == 0 { return Ok(v / 2); }
+        Err("odd")
       }
       fn main() -> i32 {
-        let a = Result.Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
-        let b = Result.Err(1).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        let a = Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        let b = Err(1).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
         if !b.isErr() { return -1; }
         a.unwrapOr(0) + b.unwrapOr(0)
       }
@@ -383,13 +383,13 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
     const src = `
       fn dub(v: i32) -> i32 { v * 2 }
       fn half(v: i32) -> Result[i32, string] {
-        if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err("odd") }
+        if v % 2 == 0 { Ok(v / 2) } else { Err("odd") }
       }
       fn main() -> i32 {
         let mut m: Map[string, i32] = Map.new();
         m.set("k", 21);
         let mapped = m.get("k").map(dub);
-        let chained = Result.Ok(24).andThen(half);
+        let chained = Ok(24).andThen(half);
         mapped.unwrapOr(0) + chained.unwrapOr(0)
       }
     `;
@@ -437,7 +437,7 @@ describe("Option.unwrap: the trapping builtin", () => {
 
   it("Result has no unwrap: the method-family diagnostic names the receiver", () => {
     assert.match(
-      errorsOf("fn main() { let r = Result.Ok(1); let _ = r.unwrap(); }")[0]!,
+      errorsOf("fn main() { let r = Ok(1); let _ = r.unwrap(); }")[0]!,
       /type 'Result\[i32, i32\]' has no method 'unwrap'/,
     );
   });

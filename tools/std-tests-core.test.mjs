@@ -488,7 +488,7 @@ gatedDescribe("std/deque", () => {
     const rnd = makeRandom(20261214);
     const mirror = [];
     const expected = [];
-    let src = 'import "collections/deque";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option.Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option.None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
+    let src = 'import "collections/deque";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
     for (let op = 0; op < 340; op++) {
       const roll = rnd();
       if (roll < 0.3) {
@@ -500,10 +500,10 @@ gatedDescribe("std/deque", () => {
         src += `  d.pushBack(${v});\n`;
         mirror.push(v);
       } else if (roll < 0.8) {
-        src += '  match d.popFront() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
+        src += '  match d.popFront() {\n    Some(v) => {\n      println(v);\n    },\n    None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.shift()) : "N");
       } else {
-        src += '  match d.popBack() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
+        src += '  match d.popBack() {\n    Some(v) => {\n      println(v);\n    },\n    None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.pop()) : "N");
       }
       src += "  println(d.len());\n";
@@ -566,7 +566,7 @@ gatedDescribe("std/pqueue", () => {
     }
     lens.push(String(pushed.length));
     src += "  println(h.len());\n";
-    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Option.Some(v) => {\n        acc += "${v} ";\n      },\n      Option.None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
+    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Some(v) => {\n        acc += "${v} ";\n      },\n      None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "pqueue_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     assert.equal(lines.length, lens.length + 2, "len snapshots + pops + guard");
@@ -823,7 +823,7 @@ gatedDescribe("std/test", () => {
       const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
       pairs.push([a, b, maxUlps, absTol]);
     }
-    let src = 'import "std/test";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/test";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Some(d) => "d=${d}",\n    None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     // A rho float literal for any double the grid can hold, spelling the
     // IEEE specials the way rho spells them.
@@ -910,7 +910,7 @@ gatedDescribe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new(0i64, less);\n';
+      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -1037,7 +1037,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // retained BioErr message literals through the edge too (measured
     // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
     // in, and the unused bytesio row below stays at its own bound.
-    ["binary/inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Result.Ok(b) => b.len(),\n    Result.Err(_) => 0,\n  }", 2400, 3000],
+    ["binary/inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Ok(b) => b.len(),\n    Err(_) => 0,\n  }", 2400, 3000],
     // The case unit is opt-in by design: its mapping targets ride in
     // string literals the emitter retains module-wide, so an unused case
     // import pays for the tables while text — which would otherwise drag

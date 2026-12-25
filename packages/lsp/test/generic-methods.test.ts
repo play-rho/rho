@@ -118,7 +118,7 @@ impl View[T, U] {
     View[T, V] { data: self.data, f: fn(x: T) -> V { g(old(x)) } }
   }
   fn last(self) -> Option[U] {
-    Option.None
+    None
   }
 }
 

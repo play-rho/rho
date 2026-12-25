@@ -207,8 +207,8 @@ fn nnTrainEx45() -> (i32, string) {
 
 fn keyEx59(o: Option[i32]) -> (bool, i32) {
   match o {
-    Option.Some(v) => (true, v),
-    Option.None => (false, 0),
+    Some(v) => (true, v),
+    None => (false, 0),
   }
 }
 

@@ -117,7 +117,7 @@ any of the three surfaces.
 
 | construct | spellings | index program |
 | --- | --- | --- |
-| Option and Result — the two built-in enums and their tag checks | `Option.Some(v)` `Option.None` `Result.Ok(v)` `Result.Err(e)` | `tests/syntax/option-result.rho` |
+| Option and Result — the two built-in enums and their tag checks | `Some(v)` `None` `Ok(v)` `Err(e)` | `tests/syntax/option-result.rho` |
 | Option and Result methods — unwrapOr(fallback), map, mapErr, andThen | `o.unwrapOr(fallback)` `o.andThen(f)` `r.mapErr(f)` | `tests/syntax/option-methods.rho` |
 | the ? operator — the failure returns to the caller early | `parse(x)?` | `tests/syntax/question-operator.rho` |
 | From and TryFrom conversions — ? bridges, s as T and s as? T convert through impl From | `impl From[E] for F` `impl TryFrom[S] for T` `s as? T` | `tests/syntax/from-conversion.rho` |

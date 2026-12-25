@@ -317,7 +317,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       const file = join(dir, "none.rho");
       writeFileSync(
         file,
-        "fn main() -> i32 {\n  let o: Option[i32] = Option.None;\n  let v = o.unwrap();\n  return v;\n}\n",
+        "fn main() -> i32 {\n  let o: Option[i32] = None;\n  let v = o.unwrap();\n  return v;\n}\n",
       );
       const result = rho("run", file);
       assert.equal(result.status, 1);
@@ -329,7 +329,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       const file = join(dir, "reserr.rho");
       writeFileSync(
         file,
-        'fn main() -> Result[i32, string] {\n  print("about to fail");\n  return Result.Err("boom");\n}\n',
+        'fn main() -> Result[i32, string] {\n  print("about to fail");\n  return Err("boom");\n}\n',
       );
       const result = rho("run", file);
       assert.equal(result.status, 1);
@@ -341,7 +341,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
     inScratch((dir) => {
       writeFileSync(
         join(dir, "reserr.test.rho"),
-        '// title: reserr boom\nfn main() -> Result[i32, string] {\n  return Result.Err("boom");\n}\n',
+        '// title: reserr boom\nfn main() -> Result[i32, string] {\n  return Err("boom");\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);

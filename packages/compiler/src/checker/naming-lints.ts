@@ -1,6 +1,8 @@
-// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers.
+// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers,
+// and the qualified-builtin-constructor style lint (W0217)'s shared pieces.
 
 import { KEYWORDS } from "../lexer.js";
+import type { Span } from "../span.js";
 
 /**
  * The naming lint (W0201), the checker's voice for spec/style.md's naming
@@ -176,6 +178,62 @@ export const MEMORY_STATS_PRIMITIVES: ReadonlySet<string> = new Set([
  * (a null field breaks any instance graph at runtime).
  */
 export const CYCLE_LINT_CODE = "W0206";
+
+/**
+ * The qualified-builtin-constructor style lint (W0217), the checker's voice
+ * for spec/style.md's constructor law: when a call or pattern spells a
+ * built-in Option/Result constructor qualified (`Option.Some(x)`,
+ * `Result.Err(e)`, the value spelling `Option.None`) where the bare form
+ * (`Some(x)`, `Err(e)`, `None`) provably resolves to the same constructor,
+ * the site warns with the bare spelling as the fix. The proof is the
+ * checker's own resolution law: a bare constructor name resolves by the
+ * site's expected type (a pattern, by the scrutinee's) exactly when no user
+ * function and no user enum variant of the same name shadows it — so the
+ * lint fires only under that same gate and stays silent on every
+ * load-bearing qualification: explicit type arguments (`Option.Some[i32](x)`
+ * resolves nominally through a different branch and never reaches this
+ * voice), a shadowing name, a constructor used as a first-class value
+ * (`xs.map(Result.Ok)` — the bare name has no value spelling), a constructor
+ * prefix under further dots (`Option.None.unwrapOr(d)` — the bare spelling
+ * parses as a two-segment path call, never the constructor), and the
+ * compiler's synthesized bodies (their spans are degenerate, and a warning
+ * with no text to rewrite is noise). The fix travels as data
+ * (`data.fix = "bare-ctor"` beside the base and the variant name), so the
+ * language server's quick fix rewrites the qualified path only and never
+ * parses message text.
+ */
+export const QUALIFIED_CTOR_LINT_CODE = "W0217";
+
+/**
+ * True for an enum def the checker synthesized for the built-in Option/Result
+ * (its name carries the instantiation's brackets, a user enum name cannot):
+ * the test `hasUserVariantNamed` uses to keep the built-ins' own
+ * instantiations out of the shadowing decision, and the pattern lint's test
+ * for "the scrutinee really is the builtin".
+ */
+export function isBuiltinOptionResultDef(def: { name: string }): boolean {
+  return def.name.startsWith("Option[") || def.name.startsWith("Result[");
+}
+
+/**
+ * The span a two-segment qualified constructor path spells in the source:
+ * the first segment's start through the second segment's end, so a warning
+ * (and its quick fix) covers exactly the `Option.Some` text and never the
+ * call's arguments. Falls back to the whole path's span when the parser
+ * recorded no per-segment spans.
+ */
+export function twoSegmentPathSpan(path: {
+  segments: string[];
+  segmentSpans?: Span[];
+  span: Span;
+}): Span {
+  const spans = path.segmentSpans;
+  if (spans !== undefined && spans.length >= 2) {
+    const merged: Span = { start: spans[0]!.start, end: spans[1]!.end };
+    if (merged.end > merged.start) return merged;
+  }
+  return path.span;
+}
 
 /**
  * The removed bare constructor spellings, each mapped to the `Type.new()`

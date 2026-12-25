@@ -50,13 +50,13 @@ fn main() -> i32 {
     y += 1;
   }
   let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(8, 4, stride)) {
-    Result.Err(_) => return 1,
-    Result.Ok(frame) => frame,
+    Err(_) => return 1,
+    Ok(frame) => frame,
   };
   let mut packed = Bytes.new(8 * 4 * 4, 0);
   match f.copyTo(packed, 0) {
-    Result.Err(_) => return 2,
-    Result.Ok(n) => {
+    Err(_) => return 2,
+    Ok(n) => {
       if n != 128 { return 3; }
     },
   }
@@ -79,52 +79,52 @@ fn main() -> i32 {
     c += 1;
   }
   let yf = match webcodecs.makeFrame(i420, webcodecs.layoutI420(8, 4, 8, 4, 4)) {
-    Result.Err(_) => return 7,
-    Result.Ok(frame) => frame,
+    Err(_) => return 7,
+    Ok(frame) => frame,
   };
   let y = Bytes.new(32, 0);
   let u = Bytes.new(8, 0);
   let v = Bytes.new(8, 0);
   match yf.copyTo(y, 0) {
-    Result.Ok(32) => {},
-    Result.Err(_) => return 8,
-    Result.Ok(_) => return 9,
+    Ok(32) => {},
+    Err(_) => return 8,
+    Ok(_) => return 9,
   }
   match yf.copyTo(u, 1) {
-    Result.Ok(8) => {},
-    Result.Err(_) => return 10,
-    Result.Ok(_) => return 11,
+    Ok(8) => {},
+    Err(_) => return 10,
+    Ok(_) => return 11,
   }
   match yf.copyTo(v, 2) {
-    Result.Ok(8) => {},
-    Result.Err(_) => return 12,
-    Result.Ok(_) => return 13,
+    Ok(8) => {},
+    Err(_) => return 12,
+    Ok(_) => return 13,
   }
   if y[31] != 31 { return 14; }
   if u[0] != 200 { return 15; }
   // The stated law's numbers: a buffer under the layout, a stride under
   // its row bytes, a view under the plane.
   match webcodecs.makeFrame(Bytes.new(47, 0), webcodecs.layoutI420(8, 4, 8, 4, 4)) {
-    Result.Err(e) => {
+    Err(e) => {
       if webcodecs.errNeeded(e) != 48 { return 16; }
       if webcodecs.errGiven(e) != 47 { return 17; }
     },
-    Result.Ok(_) => return 18,
+    Ok(_) => return 18,
   }
   match webcodecs.makeFrame(Bytes.new(64, 0), webcodecs.layoutRgba(4, 4, 12)) {
-    Result.Err(e) => {
+    Err(e) => {
       if webcodecs.errNeeded(e) != 16 { return 19; }
       if webcodecs.errGiven(e) != 12 { return 20; }
     },
-    Result.Ok(_) => return 21,
+    Ok(_) => return 21,
   }
   let tiny = Bytes.new(127, 0);
   match f.copyTo(tiny, 0) {
-    Result.Err(e) => {
+    Err(e) => {
       if webcodecs.errNeeded(e) != 128 { return 22; }
       if webcodecs.errGiven(e) != 127 { return 23; }
     },
-    Result.Ok(_) => return 24,
+    Ok(_) => return 24,
   }
   0
 }
@@ -161,8 +161,8 @@ fn expectedChunk(seq: i64, key: bool, w: i32, h: i32) -> Bytes {
 fn frameOf(w: i32, h: i32) -> webcodecs.VideoFrame {
   let data = Bytes.new(w * h * 4, 7);
   match webcodecs.makeFrame(data, webcodecs.layoutRgba(w, h, w * 4)) {
-    Result.Ok(frame) => frame,
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
+    Ok(frame) => frame,
+    Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
   }
 }
 
@@ -171,8 +171,8 @@ fn frameOf(w: i32, h: i32) -> webcodecs.VideoFrame {
 // the name free for a fresh create (the re-arm law's reset).
 fn encodeAndDrop() {
   let mut enc = match webcodecs.newEncoder("/replay/claim-main", 32, 24) {
-    Result.Ok(e) => e,
-    Result.Err(_) => return,
+    Ok(e) => e,
+    Err(_) => return,
   };
   let f = frameOf(32, 24);
   let _ = enc.encode(f, webcodecs.encodeOpts(true));
@@ -183,58 +183,58 @@ fn encodeAndDrop() {
 // WHILE HOLDING releases the frame with it.
 fn poolLaws() -> i32 {
   let mut pool = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
-    Result.Ok(p) => p,
-    Result.Err(_) => return 1,
+    Ok(p) => p,
+    Err(_) => return 1,
   };
   let f = match pool.acquire() {
-    Result.Ok(frame) => frame,
-    Result.Err(_) => return 2,
+    Ok(frame) => frame,
+    Err(_) => return 2,
   };
   match pool.release(f) {
-    Result.Err(_) => return 3,
-    Result.Ok(0) => {},
-    Result.Ok(_) => return 4,
+    Err(_) => return 3,
+    Ok(0) => {},
+    Ok(_) => return 4,
   }
   match pool.release(f) {
-    Result.Err(webcodecs.CodecErr.Dead) => {},
-    Result.Err(_) => return 5,
-    Result.Ok(_) => return 6,
+    Err(webcodecs.CodecErr.Dead) => {},
+    Err(_) => return 5,
+    Ok(_) => return 6,
   }
   let g = match pool.acquire() {
-    Result.Ok(frame) => frame,
-    Result.Err(_) => return 7,
+    Ok(frame) => frame,
+    Err(_) => return 7,
   };
   match pool.close() {
-    Result.Err(webcodecs.CodecErr.InUse(n)) => {
+    Err(webcodecs.CodecErr.InUse(n)) => {
       if n != 1 { return 8; }
     },
-    Result.Err(_) => return 9,
-    Result.Ok(_) => return 10,
+    Err(_) => return 9,
+    Ok(_) => return 10,
   }
   let _ = pool.release(g);
   match pool.close() {
-    Result.Err(_) => return 11,
-    Result.Ok(_) => {},
+    Err(_) => return 11,
+    Ok(_) => {},
   }
   // The drop law: a pool dropped WHILE HOLDING takes its frame — the
   // helper's copy answers dead afterwards.
   let orphan = dropHolding();
   match orphan.copyTo(Bytes.new(8 * 8 * 4, 0), 0) {
-    Result.Err(webcodecs.CodecErr.Dead) => {},
-    Result.Err(_) => return 12,
-    Result.Ok(_) => return 13,
+    Err(webcodecs.CodecErr.Dead) => {},
+    Err(_) => return 12,
+    Ok(_) => return 13,
   }
   0
 }
 
 fn dropHolding() -> webcodecs.VideoFrame {
   let mut pool = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
-    Result.Ok(p) => p,
-    Result.Err(_) => webcodecs.Pool { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba },
+    Ok(p) => p,
+    Err(_) => webcodecs.Pool { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba },
   };
   match pool.acquire() {
-    Result.Ok(frame) => frame,
-    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
+    Ok(frame) => frame,
+    Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0, ts: 0i64 },
   }
 }
 
@@ -246,67 +246,67 @@ fn main() -> i32 {
     _ => return 1,
   }
   match webcodecs.newEncoder("/replay/claim-absent", 64, 48) {
-    Result.Err(webcodecs.CodecErr.NotFound) => {},
-    Result.Err(_) => return 2,
-    Result.Ok(_) => return 3,
+    Err(webcodecs.CodecErr.NotFound) => {},
+    Err(_) => return 2,
+    Ok(_) => return 3,
   }
   match webcodecs.newEncoder("/replay/claim-baseline", 32, 24) {
-    Result.Err(webcodecs.CodecErr.CanvasMismatch(w, h)) => {
+    Err(webcodecs.CodecErr.CanvasMismatch(w, h)) => {
       if w != 32 { return 4; }
       if h != 24 { return 5; }
     },
-    Result.Err(_) => return 6,
-    Result.Ok(_) => return 7,
+    Err(_) => return 6,
+    Ok(_) => return 7,
   }
   let mut enc = match webcodecs.newEncoder("/replay/claim-baseline", 64, 48) {
-    Result.Err(_) => return 8,
-    Result.Ok(e) => e,
+    Err(_) => return 8,
+    Ok(e) => e,
   };
   let f = frameOf(64, 48);
   match enc.encode(f, webcodecs.encodeOpts(true)) {
-    Result.Err(_) => return 9,
-    Result.Ok(0) => {},
-    Result.Ok(_) => return 10,
+    Err(_) => return 9,
+    Ok(0) => {},
+    Ok(_) => return 10,
   }
   // The key law: the recorded chunk is a delta — the key request refuses
   // positioned and moves nothing, the delta request after it succeeds.
   match enc.encode(f, webcodecs.encodeOpts(true)) {
-    Result.Err(webcodecs.CodecErr.KeyMismatch(at)) => {
+    Err(webcodecs.CodecErr.KeyMismatch(at)) => {
       if at != 1 { return 11; }
     },
-    Result.Err(_) => return 12,
-    Result.Ok(_) => return 13,
+    Err(_) => return 12,
+    Ok(_) => return 13,
   }
   match enc.encode(f, webcodecs.encodeOpts(false)) {
-    Result.Err(_) => return 14,
-    Result.Ok(1) => {},
-    Result.Ok(_) => return 15,
+    Err(_) => return 14,
+    Ok(1) => {},
+    Ok(_) => return 15,
   }
   // The flushed chunks are the recording's own bytes, byte-equal against
   // the real codec's framing of the recorded payload.
   let chunks = match enc.flush() {
-    Result.Err(_) => return 16,
-    Result.Ok(cs) => cs,
+    Err(_) => return 16,
+    Ok(cs) => cs,
   };
   if chunks.len() != 2 { return 17; }
   if chunks[0].data != expectedChunk(0, true, 64, 48) { return 18; }
   if chunks[1].data != expectedChunk(1, false, 64, 48) { return 19; }
   // The flush re-arms: nothing pending answers the empty list.
   match enc.flush() {
-    Result.Err(_) => return 20,
-    Result.Ok(cs) => {
+    Err(_) => return 20,
+    Ok(cs) => {
       if cs.len() != 0 { return 21; }
     },
   }
   // The pool encodes: a pool frame of the recorded canvas rides the
   // same transcript law.
   let mut pool = match webcodecs.newPool(64, 48, webcodecs.PixelFormat.Rgba) {
-    Result.Err(_) => return 22,
-    Result.Ok(p) => p,
+    Err(_) => return 22,
+    Ok(p) => p,
   };
   let pf = match pool.acquire() {
-    Result.Err(_) => return 23,
-    Result.Ok(frame) => frame,
+    Err(_) => return 23,
+    Ok(frame) => frame,
   };
   // The hold law: the pool lives while its frames are out — the count
   // here is also the reference that keeps it alive past the acquire.
@@ -315,21 +315,21 @@ fn main() -> i32 {
     _ => return 39,
   }
   match enc.encode(pf, webcodecs.encodeOpts(false)) {
-    Result.Err(_) => return 24,
-    Result.Ok(2) => {},
-    Result.Ok(_) => return 25,
+    Err(_) => return 24,
+    Ok(2) => {},
+    Ok(_) => return 25,
   }
   // The transcript's end refuses positioned.
   match enc.encode(pf, webcodecs.encodeOpts(false)) {
-    Result.Err(webcodecs.CodecErr.TranscriptEnd(at)) => {
+    Err(webcodecs.CodecErr.TranscriptEnd(at)) => {
       if at != 3 { return 26; }
     },
-    Result.Err(_) => return 27,
-    Result.Ok(_) => return 28,
+    Err(_) => return 27,
+    Ok(_) => return 28,
   }
   let last = match enc.flush() {
-    Result.Err(_) => return 29,
-    Result.Ok(cs) => cs,
+    Err(_) => return 29,
+    Ok(cs) => cs,
   };
   if last.len() != 1 { return 30; }
   if last[0].data != expectedChunk(2, false, 64, 48) { return 31; }
@@ -337,18 +337,18 @@ fn main() -> i32 {
   // transcript from its first chunk.
   encodeAndDrop();
   let mut rearm = match webcodecs.newEncoder("/replay/claim-main", 32, 24) {
-    Result.Err(_) => return 32,
-    Result.Ok(e) => e,
+    Err(_) => return 32,
+    Ok(e) => e,
   };
   let rf = frameOf(32, 24);
   match rearm.encode(rf, webcodecs.encodeOpts(true)) {
-    Result.Err(_) => return 33,
-    Result.Ok(0) => {},
-    Result.Ok(_) => return 34,
+    Err(_) => return 33,
+    Ok(0) => {},
+    Ok(_) => return 34,
   }
   let rearmed = match rearm.flush() {
-    Result.Err(_) => return 35,
-    Result.Ok(cs) => cs,
+    Err(_) => return 35,
+    Ok(cs) => cs,
   };
   if rearmed.len() != 1 { return 36; }
   if rearmed[0].data != expectedChunk(0, true, 32, 24) { return 37; }

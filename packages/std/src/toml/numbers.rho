@@ -308,8 +308,8 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   let s = string.fromBytes(text).unwrapOr("");
   let f = parse.parseF64(s);
   match f {
-    Result.Ok(v) => numOk(c, TomlValue.Float(v)),
-    Result.Err(_) => numErr(c, 14),
+    Ok(v) => numOk(c, TomlValue.Float(v)),
+    Err(_) => numErr(c, 14),
   }
 }
 

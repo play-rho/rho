@@ -110,17 +110,17 @@ fn main() -> i32 {
   s.eqI32("a fieldless variant keys", 4, byShape.getOr(Shape.Unit, 0));
 
   let mut byOpt: Map[Option[i32], i32] = Map.new();
-  byOpt.set(Option.None, 1);
-  byOpt.set(Option.Some(5), 2);
-  s.eqI32("None keys distinctly", 1, byOpt.getOr(Option.None, 0));
-  s.eqI32("Some carries its payload into the key", 2, byOpt.getOr(Option.Some(5), 0));
-  s.eqI32("a different payload misses", 0, byOpt.getOr(Option.Some(6), 0));
+  byOpt.set(None, 1);
+  byOpt.set(Some(5), 2);
+  s.eqI32("None keys distinctly", 1, byOpt.getOr(None, 0));
+  s.eqI32("Some carries its payload into the key", 2, byOpt.getOr(Some(5), 0));
+  s.eqI32("a different payload misses", 0, byOpt.getOr(Some(6), 0));
 
   let mut byResult: Map[Result[i32, string], i32] = Map.new();
-  byResult.set(Result.Ok(1), 10);
-  byResult.set(Result.Err("boom"), 20);
-  s.eqI32("Result.Ok keys by the payload", 10, byResult.getOr(Result.Ok(1), 0));
-  s.eqI32("Result.Err keys by the payload", 20, byResult.getOr(Result.Err("boom"), 0));
+  byResult.set(Ok(1), 10);
+  byResult.set(Err("boom"), 20);
+  s.eqI32("Ok keys by the payload", 10, byResult.getOr(Ok(1), 0));
+  s.eqI32("Err keys by the payload", 20, byResult.getOr(Err("boom"), 0));
 
   // ---- a value struct keys member-wise, through the same ops ----
   let mut bySize: Map[Size, i32] = Map.new();

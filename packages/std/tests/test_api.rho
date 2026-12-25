@@ -48,8 +48,8 @@ impl Eq for ShapeApi {
 // A ulp distance as a line: the number, or "none" for the NaN case.
 fn ulpLine(a: f64, b: f64) -> string {
   match test.ulpDiff64(a, b) {
-    Option.Some(d) => "some=${d}",
-    Option.None => "none",
+    Some(d) => "some=${d}",
+    None => "none",
   }
 }
 

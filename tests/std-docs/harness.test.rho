@@ -25,10 +25,10 @@ fn exPropsCheck() -> string {
     out += "pass\n";
   } else {
     out += "fail\n";
-    if let Option.Some(v) = r.failure {
+    if let Some(v) = r.failure {
       out += "${v}\n";
     }
-    if let Option.Some(v) = r.shrunk {
+    if let Some(v) = r.shrunk {
       out += "${v}\n";
     }
   }

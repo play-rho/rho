@@ -2670,7 +2670,7 @@ geom = "vendor/geom"             # a local path</code></pre>
           </p>
           <p>
             Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
-            <code>unwrap()</code> on <code>Option.None</code> traps with the kind-8 record (the
+            <code>unwrap()</code> on <code>None</code> traps with the kind-8 record (the
             fixed "unwrap on None" message in the static pool, the call site as the reported
             position), a source-level <code>+</code>, <code>-</code> or <code>*</code> on
             <code>i32</code>/<code>i64</code> whose wrapped result leaves the type's range traps
@@ -3101,7 +3101,7 @@ fn main() -&gt; i32 {
               renumbered), and a message is pinned by at least one test. The language server's
               lint voice fills <code>W0202</code>–<code>W0205</code>, the checker warnings and
               style lints continue the block append-only
-              (<code>W0206</code>–<code>W0216</code>), and the next lint family takes the next
+              (<code>W0206</code>–<code>W0217</code>), and the next lint family takes the next
               free warning number.
             </li>
           </ul>
@@ -3567,7 +3567,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>W0205</code></th>
                   <td>language server</td>
                   <td>reference cycles</td>
-                  <td>a store that ties a reference-counted object to itself — <code>a.next = Option.Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
+                  <td>a store that ties a reference-counted object to itself — <code>a.next = Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>W0206</code></th>
@@ -3634,6 +3634,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>unawaited futures</td>
                   <td>a future value — an <code>async fn</code> call's answer — bound to a name the body never <code>await</code>s: the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or drive the chain through the callback form</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0217</code></th>
+                  <td>type checker</td>
+                  <td>redundant qualified constructors</td>
+                  <td>a built-in Option/Result constructor spelled qualified (<code>Some(x)</code>, <code>Err(e)</code>, the value <code>None</code>, a <code>Ok(v)</code> pattern) where the bare form resolves to the same constructor — bare spellings resolve by the expected type (a pattern, by the scrutinee's) unless a user function or variant shadows them; the lint stays silent on explicit type arguments, shadowing names, constructor-value positions, constructor prefixes under further dots (whose bare spelling parses as a path call) and synthesized bodies, and the fix deletes the <code>Option.</code>/<code>Result.</code> head</td>
                 </tr>
               </tbody>
             </table>

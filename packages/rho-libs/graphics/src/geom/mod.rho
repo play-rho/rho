@@ -197,11 +197,11 @@
 ///   let p = geom.matApply(m, 0.5, -2.0);
 ///   println("${p.0} ${p.1}");
 ///   match geom.matInvert(m) {
-///     Result.Ok(inv) => {
+///     Ok(inv) => {
 ///       let q = geom.matApply(inv, p.0, p.1);
 ///       println("${q.0} ${q.1}");
 ///     },
-///     Result.Err(e) => println(geom.errMsg(e)),
+///     Err(e) => println(geom.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -327,13 +327,13 @@ pub fn matApply(m: Mat2d, x: f64, y: f64) -> (f64, f64) {
 pub fn matInvert(m: Mat2d) -> Result[Mat2d, GeomErr] {
   let fields: Array[f64] = [m.a, m.b, m.c, m.d, m.e, m.f];
   if !allFinite(fields) {
-    return Result.Err(GeomErr.BadArgs("non-finite matrix field"));
+    return Err(GeomErr.BadArgs("non-finite matrix field"));
   }
   let det = m.a * m.d - m.b * m.c;
   if det == 0.0 {
-    return Result.Err(GeomErr.Singular("singular matrix"));
+    return Err(GeomErr.Singular("singular matrix"));
   }
-  Result.Ok(
+  Ok(
     Mat2d {
       a: m.d / det,
       b: -m.b / det,

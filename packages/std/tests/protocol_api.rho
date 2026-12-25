@@ -91,15 +91,15 @@ fn hexJoin(xs: Array[Bytes]) -> string {
 
 fn show(r: Result[unit, protocol.ProtErr]) -> string {
   match r {
-    Result.Ok(_) => "ok",
-    Result.Err(e) => protocol.errMsg(e),
+    Ok(_) => "ok",
+    Err(e) => protocol.errMsg(e),
   }
 }
 
 fn showBytes(r: Result[Bytes, protocol.ProtErr]) -> string {
   match r {
-    Result.Ok(p) => hex.encode(p, false),
-    Result.Err(e) => protocol.errMsg(e),
+    Ok(p) => hex.encode(p, false),
+    Err(e) => protocol.errMsg(e),
   }
 }
 
@@ -140,7 +140,7 @@ fn sweepVerdict(
       j += 1;
     }
     if hit < 0 {
-      return Result.Err("FAIL ${tag} ${k}: stray payload");
+      return Err("FAIL ${tag} ${k}: stray payload");
     }
     if hit > wi {
       gapStart = wi;
@@ -156,24 +156,24 @@ fn sweepVerdict(
   if gapStart >= 0 {
     let gapLen = gapEnd - gapStart;
     if gapLen < 1 || gapLen > 2 {
-      return Result.Err("FAIL ${tag} ${k}: window ${gapLen}");
+      return Err("FAIL ${tag} ${k}: window ${gapLen}");
     }
     if got.len() != want.len() - gapLen {
-      return Result.Err("FAIL ${tag} ${k}: count ${got.len()}");
+      return Err("FAIL ${tag} ${k}: count ${got.len()}");
     }
     let wantResyncs = if isLast { 0 } else { 1 };
     if s.resyncs() != wantResyncs {
-      return Result.Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()} want ${wantResyncs}");
+      return Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()} want ${wantResyncs}");
     }
   } else {
     if got.len() != want.len() {
-      return Result.Err("FAIL ${tag} ${k}: count ${got.len()}");
+      return Err("FAIL ${tag} ${k}: count ${got.len()}");
     }
     if s.resyncs() != 0 {
-      return Result.Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()}");
+      return Err("FAIL ${tag} ${k}: resyncs ${s.resyncs()}");
     }
   }
-  Result.Ok("lost ${gapEnd - gapStart} kept ${got.len()} resyncs ${s.resyncs()}")
+  Ok("lost ${gapEnd - gapStart} kept ${got.len()} resyncs ${s.resyncs()}")
 }
 
 fn main() -> i32 {
@@ -310,11 +310,11 @@ fn main() -> i32 {
       got.push(p);
     }
     let v = sweepVerdict(s, got, want, "corrupt", k2, k2 == wire.len() - 1);
-    if let Result.Err(line) = v {
+    if let Err(line) = v {
       println(line);
       return 1;
     }
-    if let Result.Ok(line) = v {
+    if let Ok(line) = v {
       corruptLine = line;
     }
 
@@ -331,11 +331,11 @@ fn main() -> i32 {
       got2.push(p);
     }
     let v2 = sweepVerdict(s2, got2, want, "drop", k2, k2 == wire.len() - 1);
-    if let Result.Err(line) = v2 {
+    if let Err(line) = v2 {
       println(line);
       return 1;
     }
-    if let Result.Ok(line) = v2 {
+    if let Ok(line) = v2 {
       removeLine = line;
     }
     k2 += 1;

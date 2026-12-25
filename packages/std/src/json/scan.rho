@@ -181,9 +181,9 @@ pub fn parse(doc: Bytes) -> Result[Json, JErr] {
   let p = parseValue(doc, start, n)?;
   let tail = skipWs(doc, p.pos, n);
   if tail != doc.len() {
-    return Result.Err(JErr { msg: "trailing characters after value", pos: tail });
+    return Err(JErr { msg: "trailing characters after value", pos: tail });
   }
-  Result.Ok(p.val)
+  Ok(p.val)
 }
 
 /// Parse a document and decode it straight into `T` — the reading entry
@@ -207,7 +207,7 @@ pub fn parse(doc: Bytes) -> Result[Json, JErr] {
 ///   let p: Point = json.parseAs[Point]("{\"x\":3,\"y\":4}".intoBytes())
 ///     .mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
 ///   println("${p.x},${p.y}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///

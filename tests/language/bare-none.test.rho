@@ -1,4 +1,4 @@
-// title: language — the bare Option.None literal's laws through the real pipeline
+// title: language — the bare None literal's laws through the real pipeline
 //
 // In-code pins for the empty-variant literal, in the std/test form whose exit
 // status is the verdict: the sibling branch fixes its payload (leading arm
@@ -10,8 +10,8 @@ import "std/test";
 
 fn pick[T](o: Option[T], fb: T) -> T {
   match o {
-    Option.Some(v) => v,
-    Option.None => fb,
+    Some(v) => v,
+    None => fb,
   }
 }
 
@@ -19,11 +19,11 @@ fn genericReplayTotal() -> i32 {
   let mut acc = 0;
   let mut i = 0;
   while i < 100 {
-    acc += pick(Option.Some(i), -1);
-    acc += pick(Option.None, 1);
-    let s: Option[string] = Option.None;
+    acc += pick(Some(i), -1);
+    acc += pick(None, 1);
+    let s: Option[string] = None;
     acc += pick(s, "ab").len();
-    acc += pick(if i % 2 == 0 { Option.Some("abc") } else { Option.None }, "zz").len();
+    acc += pick(if i % 2 == 0 { Some("abc") } else { None }, "zz").len();
     i += 1;
   }
   acc
@@ -34,18 +34,18 @@ fn main() -> i32 {
 
   let on = 1 == 2;
   let lead = match on {
-    true => Option.None,
-    false => Option.Some("led"),
+    true => None,
+    false => Some("led"),
   };
   s.eqStr("a leading bare None follows the later arm's payload", "led", lead.unwrapOr("no"));
 
-  let ann: Option[string] = Option.None;
+  let ann: Option[string] = None;
   s.eqI32("an annotated bare None keeps the annotation", 3, ann.unwrapOr("abc").len());
 
-  let allBare = if on { Option.None } else { Option.None };
+  let allBare = if on { None } else { None };
   s.eqI32("all-bare branches keep the Option[i32] default", 42, allBare.unwrapOr(42));
 
-  let chained = if on { Option.None } else if !on { Option.Some("mid") } else { Option.None };
+  let chained = if on { None } else if !on { Some("mid") } else { None };
   s.eqI32(
     "a bare None in an else-if chain joins the chain's payload",
     3,

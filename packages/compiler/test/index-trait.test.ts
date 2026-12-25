@@ -43,9 +43,9 @@ const RING = `
       impl Ring {
         fn tryGet(self, i: i32) -> Option[i32] {
           if i < 0 || i >= self.cells.len() {
-            return Option.None;
+            return None;
           }
-          return Option.Some(self.cells[i]);
+          return Some(self.cells[i]);
         }
       }
 
@@ -118,7 +118,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
       impl Index for Shelf {
         type Item = Option[i32];
         fn get(self, i: i32) -> Option[i32] {
-          return Option.Some(self.slots[i]);
+          return Some(self.slots[i]);
         }
         fn set(mut self, i: i32, v: Option[i32]) {}
       }

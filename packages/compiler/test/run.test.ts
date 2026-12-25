@@ -51,8 +51,8 @@ describe("run: the happy paths", () => {
     const ran = await run(
       `
       fn main() -> i32 {
-        let first = match readLine() { Option.Some(t) => t, Option.None => "<none>" };
-        let second = match readLine() { Option.Some(t) => t, Option.None => "<none>" };
+        let first = match readLine() { Some(t) => t, None => "<none>" };
+        let second = match readLine() { Some(t) => t, None => "<none>" };
         println("\${first}|\${second}");
         0
       }
@@ -65,7 +65,7 @@ describe("run: the happy paths", () => {
 
   it("reads an empty stdin as end of input (None), not a failed instantiation", async () => {
     const ran = await run(
-      'fn main() -> i32 { match readLine() { Option.None => { println("end"); 0 }, Option.Some(s) => { println(s); 0 } } }',
+      'fn main() -> i32 { match readLine() { None => { println("end"); 0 }, Some(s) => { println(s); 0 } } }',
     );
     assert.equal(ran.ok, true, ran.error);
     assert.equal(ran.stdout, "end\n");
@@ -243,7 +243,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       fn main() -> Result[i32, string] {
-        Result.Err("the file is missing")
+        Err("the file is missing")
       }
     `,
     );
@@ -257,7 +257,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       fn main() -> Result[i32, string] {
-        Result.Ok(9)
+        Ok(9)
       }
     `,
     );

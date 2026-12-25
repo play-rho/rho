@@ -48,6 +48,7 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { headSegmentSpan } from "./names.js";
+import { twoSegmentPathSpan } from "./naming-lints.js";
 import { overloadSigSpelling } from "./overload-types.js";
 import { CAST_TARGETS, DynReboxTarget, DynVtableEntry, EnumCtorInfo } from "./records.js";
 
@@ -686,6 +687,16 @@ return class extends Base {
       const enumName = expr.segments[0]!;
       const variantName = expr.segments[1]!;
       if (enumName === "Option" && variantName === "None") {
+        // The W0217 voice fires only on a directly written two-segment path:
+        // a ctor prefix under further dots arrived here through the split
+        // (`Option.None.unwrapOr(d)`), and there the qualification is
+        // load-bearing — the bare spelling parses as a path call
+        // (`None.unwrapOr(d)` is a two-segment callee, never the ctor), so
+        // no mechanical rewrite compiles. The split node's span starts at
+        // its second segment; a written path starts at its first.
+        const spans = expr.segmentSpans;
+        const direct = spans === undefined || expr.span.start === spans[0]!.start;
+        if (direct) this.lintQualifiedCtor("Option", "None", twoSegmentPathSpan(expr));
         const optType =
           expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
             ? expected

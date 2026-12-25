@@ -482,7 +482,7 @@ gatedDescribe("std/bytesio", () => {
     src += "  let mut pos = 0;\n";
     for (const [kind, , le] of stream) {
       const fnName = { u8: "readU8", i16: le ? "readI16LE" : "readI16BE", u16: le ? "readU16LE" : "readU16BE", i32: le ? "readI32LE" : "readI32BE", i64: le ? "readI64LE" : "readI64BE" }[kind];
-      src += `  match bytesio.${fnName}(b, pos) {\n    Result.Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result.Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n`;
+      src += `  match bytesio.${fnName}(b, pos) {\n    Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n`;
     }
     src += "  0\n}\n";
     const out = await runDriver(src, join(testsDir, "bytesio_grid_gen.rho"));
@@ -762,34 +762,34 @@ fn main() -> i32 {
   let mut r = io.bytesReader("alpha\\nbeta\\n".intoBytes());
   let mut one = io.buffer(4);
   let n1 = match r.read(one) {
-    Result.Ok(n) => n,
-    Result.Err(_) => -1,
+    Ok(n) => n,
+    Err(_) => -1,
   };
   let got1 = io.slice(one, 0, n1);
   let mut rest = match io.readAll(r, 1000) {
-    Result.Ok(b) => b,
-    Result.Err(_) => Bytes.new(),
+    Ok(b) => b,
+    Err(_) => Bytes.new(),
   };
   println("a=\${n1}:\${got1[0]},\${got1[n1 - 1]} rest=\${rest.len()}:\${rest[0]}");
   let mut lines = io.bytesCursor("x\\ny\\n".intoBytes());
   match io.readLines(lines) {
-    Result.Ok(ls) => println("ls=\${ls.len()}:\${ls[0]}:\${ls[1]}"),
-    Result.Err(e) => println("ls err \${io.errMsg(e)}"),
+    Ok(ls) => println("ls=\${ls.len()}:\${ls[0]}:\${ls[1]}"),
+    Err(e) => println("ls err \${io.errMsg(e)}"),
   }
   let mut empty = io.bytesCursor("".intoBytes());
   match io.readLine(empty) {
-    Result.Ok(Option.None) => println("end=None"),
+    Ok(None) => println("end=None"),
     _ => println("end=BAD"),
   }
   let mut cw = io.bytesWriter();
   match io.writeAll(cw, "hello".intoBytes()) {
-    Result.Ok(_) => println("w=\${cw.intoBytes().len()}"),
-    Result.Err(_) => println("w=BAD"),
+    Ok(_) => println("w=\${cw.intoBytes().len()}"),
+    Err(_) => println("w=BAD"),
   }
   let mut sink = io.discard();
   match sink.write("ignored".intoBytes()) {
-    Result.Ok(n) => println("d=\${n}"),
-    Result.Err(_) => println("d=BAD"),
+    Ok(n) => println("d=\${n}"),
+    Err(_) => println("d=BAD"),
   }
   0
 }
@@ -826,15 +826,15 @@ fn main() -> i32 {
   let mut done = false;
   while done == false {
     let line = match io.readLine(r) {
-      Result.Ok(Option.Some(l)) => {
+      Ok(Some(l)) => {
         total += l.len();
         l
       },
-      Result.Ok(Option.None) => {
+      Ok(None) => {
         done = true;
         ""
       },
-      Result.Err(e) => {
+      Err(e) => {
         eprintln("err \${io.errMsg(e)}");
         return 1;
       },
@@ -1534,7 +1534,7 @@ gatedDescribe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "std/bits";\nimport "std/bytesio";\n\nfn show64(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read64(n) {\n    Result.Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read(n) {\n    Result.Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
+      let src = 'import "std/bits";\nimport "std/bytesio";\n\nfn show64(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read64(n) {\n    Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(b: Bytes, pos: i32, n: i32) -> string {\n  let mut r = bits.reader' + order + 'at(b, pos);\n  match r.read(n) {\n    Ok(v) => {\n      let out = "ok ${v}@${r.tell()}";\n      out\n    },\n    Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
@@ -1594,7 +1594,7 @@ gatedDescribe("std/bits", () => {
       const expected = [jsHex];
       let rpos = 0;
       for (const [n, v] of cases) {
-        src += `  match r.read64(${n}) {\n    Result.Ok(v) => {\n      println(v);\n    },\n    Result.Err(_) => {\n      println("err");\n    },\n  }\n`;
+        src += `  match r.read64(${n}) {\n    Ok(v) => {\n      println(v);\n    },\n    Err(_) => {\n      println("err");\n    },\n  }\n`;
         expected.push(signedBits(jsBitsRead(jsBytes, msb, rpos, n), 64));
         rpos += n;
       }
@@ -1812,7 +1812,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       src += '  println(base64.encode(b));\n';
       src += '  println(hex.encode(b, false));\n';
       src += '  println(hex.encode(b, true));\n';
-      src += '  match base64.decode(base64.encode(b)) {\n    Result.Ok(back) => {\n      println(hex.encode(back, false));\n    },\n    Result.Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n';
+      src += '  match base64.decode(base64.encode(b)) {\n    Ok(back) => {\n      println(hex.encode(back, false));\n    },\n    Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n';
     }
     src += "  0\n}\n";
     const out = await runDriver(src, join(testsDir, "codec_grid_gen.rho"));
@@ -1851,7 +1851,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       }
     }
     cases.push(["0", false], ["0g", false], ["", true], [" 0", false], ["fF", true]);
-    let src = 'import "std/hex";\n\nfn showH(r: Result[Bytes, hex.HexErr]) -> string {\n  match r {\n    Result.Ok(b) => {\n      let out = "ok " + hex.encode(b, false);\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "std/hex";\n\nfn showH(r: Result[Bytes, hex.HexErr]) -> string {\n  match r {\n    Ok(b) => {\n      let out = "ok " + hex.encode(b, false);\n      out\n    },\n    Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [s, ok] of cases) {
       src += `  println(showH(hex.decode("${s}")));\n`;
@@ -1888,7 +1888,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       seed = (Math.imul(seed, 1103515245) + 12345) | 0;
       buf[i] = (seed >>> 24) & 0xFF;
     }
-    let src = 'import "std/base64";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64.encode(b);\n  println("encLen=${enc.len()}");\n  match base64.decode(enc) {\n    Result.Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result.Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
+    let src = 'import "std/base64";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64.encode(b);\n  println("encLen=${enc.len()}");\n  match base64.decode(enc) {\n    Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "codec_1mib_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     let sum = 0;

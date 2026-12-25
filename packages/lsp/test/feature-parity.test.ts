@@ -59,7 +59,7 @@ const flat = (hint: WireInlayHint) => ({
  * - `?` on Option: the propagated binding hovers its Option type; a
  *   forgotten std import publishes the pointed hint with the fix as the
  *   message and the import quickfix repairs the program for real.
- * - `while let Option.Some(v)`: the pattern binding hovers the payload
+ * - `while let Some(v)`: the pattern binding hovers the payload
  *   type.
  */
 
@@ -432,7 +432,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
         "  h.push(3);",
         "  h.push(7);",
         "  let mut acc = 0;",
-        "  while let Option.Some(v) = h.pop() {",
+        "  while let Some(v) = h.pop() {",
         "    acc += v;",
         "  }",
         "  acc",
@@ -577,7 +577,7 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
         "",
         "fn firstPos(xs: Array[i32]) -> Option[i32] {",
         "  let at = iter.position(xs, fn(x) => x > 2)?;",
-        "  Option.Some(at)",
+        "  Some(at)",
         "}",
         "",
         "fn main() -> i32 {",

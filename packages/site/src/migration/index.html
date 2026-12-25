@@ -153,8 +153,8 @@ fn total(lines: Array[string], catalog: Map[string, Price]) -> Option[i64] {
       None => return None,
     };
     let qty = match parse.parseI64(text.trim(parts.1)) {
-      Result.Ok(v) => v,
-      Result.Err(_) => return None,
+      Ok(v) => v,
+      Err(_) => return None,
     };
     let price = match catalog.get(parts.0) {
       Some(p) => p,
@@ -224,7 +224,7 @@ fn main() -> i32 {
             <li data-i18n-html="migration.rust.trap3">for-in walks a snapshot (an <code>Array</code>) or the table's own slots (a <code>Map</code>); a map that changes under a live loop is a located trap — the runtime's rule, not a borrow error.</li>
             <li data-i18n-html="migration.rust.trap4"><code>as</code> follows the wasm law: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.</li>
             <li data-i18n-html="migration.rust.trap5">No <code>Iterator</code> trait to implement: <code>for</code> walks collections natively, and <code>std/iter</code> carries <code>map</code>/<code>filter</code>/<code>take</code> for when a pipeline reads better.</li>
-            <li data-i18n-html="migration.rust.trap6"><code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>Result.Ok(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010.</li>
+            <li data-i18n-html="migration.rust.trap6"><code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>Ok(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010.</li>
           </ul>
         </div>
         <div class="guide-cards">

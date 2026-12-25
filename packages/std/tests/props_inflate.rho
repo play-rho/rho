@@ -9,22 +9,22 @@ import "std/text";
 
 fn rawProp(v: Bytes) -> bool {
   match inflate.inflateRaw(inflate.deflateStoreRaw(v)) {
-    Result.Ok(back) => back == v,
-    Result.Err(_) => false,
+    Ok(back) => back == v,
+    Err(_) => false,
   }
 }
 
 fn zlibProp(v: Bytes) -> bool {
   match inflate.inflateZlib(inflate.zlibCompressStored(v)) {
-    Result.Ok(back) => back == v,
-    Result.Err(_) => false,
+    Ok(back) => back == v,
+    Err(_) => false,
   }
 }
 
 fn gzipProp(v: Bytes) -> bool {
   match inflate.inflateGzip(inflate.gzipCompressStored(v)) {
-    Result.Ok(back) => back == v,
-    Result.Err(_) => false,
+    Ok(back) => back == v,
+    Err(_) => false,
   }
 }
 
@@ -49,10 +49,10 @@ fn main() -> i32 {
     v.len() < 4
   }, props.genBytes(), 50, 7);
   match r4.shrunk {
-    Option.Some(b) => {
+    Some(b) => {
       println("shrink pass=${r4.pass} min=${b.len()} first=${b[0]}");
     },
-    Option.None => {
+    None => {
       println("shrink none");
     },
   }
@@ -62,10 +62,10 @@ fn main() -> i32 {
     v >= 0
   }, props.genI32(), 50, 11);
   match r5.shrunk {
-    Option.Some(v) => {
+    Some(v) => {
       println("intShrink pass=${r5.pass} min=${v}");
     },
-    Option.None => {
+    None => {
       println("intShrink none");
     },
   }
@@ -82,7 +82,7 @@ fn main() -> i32 {
   // String laws: UTF-16 round trip through the code-point decoder.
   let r8 = props.check(fn(v: string) -> bool {
     match text.utf16ToCodePoints(text.utf16Units(v)) {
-      Result.Ok(cps) => {
+      Ok(cps) => {
         let cs = v.chars();
         if cps.len() != cs.len() {
           false
@@ -96,7 +96,7 @@ fn main() -> i32 {
           same
         }
       },
-      Result.Err(_) => false,
+      Err(_) => false,
     }
   }, props.genString(), 200, 19);
   println("str pass=${r8.pass} n=${r8.attempts}");

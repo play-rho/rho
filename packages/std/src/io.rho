@@ -38,12 +38,12 @@
 ///   // A reader over bytes the program owns; every adapter composes with it.
 ///   let mut r = io.bytesReader("line one\nline two\n".intoBytes());
 ///   match io.readLine(r) {
-///     Result.Ok(Option.Some(line)) => println("${line} (${line.len()} bytes)"),
+///     Ok(Some(line)) => println("${line} (${line.len()} bytes)"),
 ///     _ => println("end or error"),
 ///   }
 ///   let rest = match io.readAll(r, 1000000) {
-///     Result.Ok(b) => b,
-///     Result.Err(e) => {
+///     Ok(b) => b,
+///     Err(e) => {
 ///       println("err ${io.errMsg(e)}");
 ///       return 1;
 ///     },
@@ -247,7 +247,7 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
       // Option context — the generic body re-checks under the return type,
       // so the strict arm would hijack this line's decode.)
       let line = string.fromBytesLossy(out);
-      return Result.Ok(Option.Some(line));
+      return Ok(Some(line));
     }
     if b == 13 {
       // A carriage return: the line ends here only if a newline follows —
@@ -259,7 +259,7 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
       }
       if one[0] == 10 {
         let line = string.fromBytesLossy(out);
-        return Result.Ok(Option.Some(line));
+        return Ok(Some(line));
       }
       out.push(13);
     }
@@ -267,16 +267,16 @@ fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
   }
   if sawAny {
     let line = string.fromBytesLossy(out);
-    return Result.Ok(Option.Some(line));
+    return Ok(Some(line));
   }
-  Result.Ok(Option.None)
+  Ok(None)
 }
 
 // The typed tail the infinite loop leaves unreachable: the instantiation
 // re-check walks the whole body, and a tail expression of the declared
 // return type keeps every path's answer the signature's own.
 fn readLnTail() -> Result[Option[string], IoError] {
-  Result.Ok(Option.None)
+  Ok(None)
 }
 
 // The fresh line list, built in a concrete-typed helper: a generic body
@@ -292,13 +292,13 @@ pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
   let mut lines = strLines();
   while true {
     match readLn(r) {
-      Result.Ok(Option.Some(line)) => {
+      Ok(Some(line)) => {
         lines.push(line);
       },
-      Result.Ok(Option.None) => {
-        return Result.Ok(lines);
+      Ok(None) => {
+        return Ok(lines);
       },
-      Result.Err(e) => return Result.Err(e),
+      Err(e) => return Err(e),
     }
   }
   // Unreachable: the loop above only exits by returning. The typed answer
@@ -306,7 +306,7 @@ pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
   // signature's own type (a generic whose tail expression is the loop
   // itself re-checks against the wrong type — the workaround until the
   // re-walk heals; see the lane's landing notes).
-  Result.Err(IoError.NotFound)
+  Err(IoError.NotFound)
 }
 
 /// The whole of `r`, up to `max` bytes. Reading past `max` is `Io(max)` —
@@ -319,10 +319,10 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
   while true {
     let n = r.read(chunk)?;
     if n == 0 {
-      return Result.Ok(out);
+      return Ok(out);
     }
     if out.len() + n > max {
-      return Result.Err(IoError.Io(max));
+      return Err(IoError.Io(max));
     }
     // The read window appends straight off the reader's buffer: ONE copy
     // per chunk. The slice view cannot spell this walk — the loop refills
@@ -339,7 +339,7 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
     }
   }
   // Unreachable (see readLines' tail note).
-  Result.Err(IoError.Io(max))
+  Err(IoError.Io(max))
 }
 
 /// Move up to `max` bytes from `src` into `dst`, answering the count; a
@@ -351,7 +351,7 @@ pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> R
   let mut chunk = buffer(8192);
   while true {
     if max >= 0 && total >= max {
-      return Result.Ok(total);
+      return Ok(total);
     }
     let want = if max >= 0 && max - total < 8192 {
       (max - total) as i32
@@ -359,24 +359,24 @@ pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> R
       8192
     };
     if want <= 0 {
-      return Result.Ok(total);
+      return Ok(total);
     }
     let n = src.read(chunk)?;
     if n == 0 {
-      return Result.Ok(total);
+      return Ok(total);
     }
     let mut piece = sliceOf(chunk, 0, n);
     while piece.len() > 0 {
       let took = dst.write(piece)?;
       if took == 0 {
-        return Result.Err(IoError.Io(total as i32));
+        return Err(IoError.Io(total as i32));
       }
       piece = sliceOf(piece, took, piece.len() - took);
     }
     total += n as i64;
   }
   // Unreachable (see readLines' tail note).
-  Result.Err(IoError.Io(0))
+  Err(IoError.Io(0))
 }
 
 /// Every byte of `buf` into `w`, looping over short writes. A sink that
@@ -387,11 +387,11 @@ pub fn writeAll[W: Writer](mut w: W, buf: Bytes) -> Result[unit, IoError] {
     let piece = sliceOf(buf, at, buf.len() - at);
     let took = w.write(piece)?;
     if took == 0 {
-      return Result.Err(IoError.Io(at));
+      return Err(IoError.Io(at));
     }
     at += took;
   }
-  Result.Ok(())
+  Ok(())
 }
 
 /// A fresh copy of `b[at, at+n)` — the caller holds the bounds (a count a
@@ -430,7 +430,7 @@ impl Reader for BytesCursor {
   fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
     let left = self.src.len() - self.pos;
     if left <= 0 {
-      return Result.Ok(0);
+      return Ok(0);
     }
     let take = if buf.len() < left { buf.len() } else { left };
     let mut i = 0;
@@ -439,7 +439,7 @@ impl Reader for BytesCursor {
       i += 1;
     }
     self.pos += take;
-    Result.Ok(take)
+    Ok(take)
   }
 }
 
@@ -469,7 +469,7 @@ impl ByteSink {
 impl Writer for ByteSink {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
     bytesio.extendFrom(self.out, buf);
-    Result.Ok(buf.len())
+    Ok(buf.len())
   }
 }
 
@@ -498,7 +498,7 @@ impl Reader for BufReader {
     if self.pos >= self.fill {
       let n = self.inner.read(self.buf)?;
       if n == 0 {
-        return Result.Ok(0);
+        return Ok(0);
       }
       self.fill = n;
       self.pos = 0;
@@ -511,7 +511,7 @@ impl Reader for BufReader {
       i += 1;
     }
     self.pos += take;
-    Result.Ok(take)
+    Ok(take)
   }
 }
 
@@ -547,12 +547,12 @@ impl BufWriter {
       let piece = sliceOf(self.buf, at, self.buf.len() - at);
       let took = self.inner.write(piece)?;
       if took == 0 {
-        return Result.Err(IoError.Io(at));
+        return Err(IoError.Io(at));
       }
       at += took;
     }
     self.buf = Bytes.new(4096);
-    Result.Ok(())
+    Ok(())
   }
 }
 
@@ -564,11 +564,11 @@ impl Writer for BufWriter {
     let staged = self.buf.len();
     if staged >= 4096 {
       match self.drain() {
-        Result.Ok(_) => {},
-        Result.Err(e) => return Result.Err(e),
+        Ok(_) => {},
+        Err(e) => return Err(e),
       }
     }
-    Result.Ok(buf.len())
+    Ok(buf.len())
   }
 }
 
@@ -589,16 +589,16 @@ pub fn limitReader(r: dyn Reader, max: i64) -> dyn Reader {
 impl Reader for LimitReader {
   fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
     if self.left <= 0 {
-      return Result.Ok(0);
+      return Ok(0);
     }
     let n = self.inner.read(buf)?;
     if n > self.left {
       let take = self.left as i32;
       self.left = 0;
-      Result.Ok(take)
+      Ok(take)
     } else {
       self.left -= n;
-      Result.Ok(n)
+      Ok(n)
     }
   }
 }
@@ -628,7 +628,7 @@ impl Reader for CountingReader {
   fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
     let n = self.inner.read(buf)?;
     self.n += n;
-    Result.Ok(n)
+    Ok(n)
   }
 }
 
@@ -650,10 +650,10 @@ impl Writer for MultiWriter {
     for mut w in self.sinks {
       let took = w.write(buf)?;
       if took < buf.len() {
-        return Result.Ok(took);
+        return Ok(took);
       }
     }
-    Result.Ok(buf.len())
+    Ok(buf.len())
   }
 }
 
@@ -671,6 +671,6 @@ pub fn discard() -> Discard {
 /// Every write is counted and dropped; the sink cannot fail.
 impl Writer for Discard {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    Result.Ok(buf.len())
+    Ok(buf.len())
   }
 }

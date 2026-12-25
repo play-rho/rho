@@ -51,68 +51,68 @@ fn redCount(frame: Bytes) -> i32 {
 
 fn main() -> i32 {
   let ctx = match webgl.new(webgl.settings("webgl.claim-tri", 8, 8)) {
-    Result.Ok(c) => c,
-    Result.Err(_) => return 1,
+    Ok(c) => c,
+    Err(_) => return 1,
   };
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 2,
+    Ok(s) => s,
+    Err(_) => return 2,
   };
   let _ = ctx.shaderSource(v, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
   let _ = ctx.compileShader(v);
   match ctx.shaderStatus(v) {
-    Result.Err(_) => return 3,
-    Result.Ok(false) => return 4,
-    Result.Ok(true) => {},
+    Err(_) => return 3,
+    Ok(false) => return 4,
+    Ok(true) => {},
   }
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 5,
+    Ok(s) => s,
+    Err(_) => return 5,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
   let _ = ctx.compileShader(f);
   match ctx.shaderStatus(f) {
-    Result.Err(_) => return 6,
-    Result.Ok(false) => return 7,
-    Result.Ok(true) => {},
+    Err(_) => return 6,
+    Ok(false) => return 7,
+    Ok(true) => {},
   }
   let p = match ctx.createProgram() {
-    Result.Ok(prog) => prog,
-    Result.Err(_) => return 8,
+    Ok(prog) => prog,
+    Err(_) => return 8,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
   let _ = ctx.linkProgram(p);
   match ctx.programStatus(p) {
-    Result.Err(_) => return 9,
-    Result.Ok(false) => return 10,
-    Result.Ok(true) => {},
+    Err(_) => return 9,
+    Ok(false) => return 10,
+    Ok(true) => {},
   }
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Ok(l) => l,
-    Result.Err(_) => return 11,
+    Ok(l) => l,
+    Err(_) => return 11,
   };
   if loc != 0 {
     return 12;
   }
   let u = match ctx.uniformLocation(p, "u_tint") {
-    Result.Ok(l) => l,
-    Result.Err(_) => return 13,
+    Ok(l) => l,
+    Err(_) => return 13,
   };
   if u != 0 {
     return 14;
   }
   let b = match ctx.createBuffer() {
-    Result.Ok(buf) => buf,
-    Result.Err(_) => return 15,
+    Ok(buf) => buf,
+    Err(_) => return 15,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
   let verts: Array[f32] = [0.0, 1.0, -1.0, -1.0, 1.0, -1.0];
   match ctx.bufferData(webgl.ARRAY_BUFFER, webgl.f32Bytes(verts)) {
-    Result.Err(_) => return 16,
-    Result.Ok(24) => {},
-    Result.Ok(_) => return 17,
+    Err(_) => return 16,
+    Ok(24) => {},
+    Ok(_) => return 17,
   }
   let _ = ctx.enable(webgl.DEPTH_TEST);
   let _ = ctx.vertexAttribPointer(loc, 2, webgl.FLOAT, false, 0, 0);
@@ -123,9 +123,9 @@ fn main() -> i32 {
   let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
   let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
   match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Err(_) => return 18,
-    Result.Ok(256) => {},
-    Result.Ok(_) => return 19,
+    Err(_) => return 18,
+    Ok(256) => {},
+    Ok(_) => return 19,
   }
   // The recorded coverage law, rebuilt per pixel: red over the opaque
   // black clear exactly where x + y >= 7 (36 red pixels), the alpha a
@@ -159,16 +159,16 @@ fn main() -> i32 {
   // The pinned state reads: the clear color's alpha and the viewport's
   // width, decoded from the recording's little-endian words.
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(_) => return 25,
-    Result.Ok(a) => {
+    Err(_) => return 25,
+    Ok(a) => {
       if a[0] != 0.0 || a[1] != 0.0 || a[2] != 0.0 || a[3] != 1.0 {
         return 26;
       }
     },
   }
   match ctx.getInts(webgl.VIEWPORT, 4) {
-    Result.Err(_) => return 27,
-    Result.Ok(xs) => {
+    Err(_) => return 27,
+    Ok(xs) => {
       if xs[0] != 0 || xs[1] != 0 || xs[2] != 8 || xs[3] != 8 {
         return 28;
       }
@@ -197,12 +197,12 @@ export const webglLifetime = [
 
 fn droppedMidDraw() -> i32 {
   let ctx = match webgl.new(webgl.settings("webgl.claim-tri", 8, 8)) {
-    Result.Ok(c) => c,
-    Result.Err(_) => return 1,
+    Ok(c) => c,
+    Err(_) => return 1,
   };
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 2,
+    Ok(s) => s,
+    Err(_) => return 2,
   };
   let _ = ctx.shaderSource(v, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
   let _ = ctx.compileShader(v);
@@ -212,14 +212,14 @@ fn droppedMidDraw() -> i32 {
 
 fn main() -> i32 {
   let mut ctx = match webgl.new(webgl.settings("webgl.claim-tri", 8, 8)) {
-    Result.Ok(c) => c,
-    Result.Err(_) => return 1,
+    Ok(c) => c,
+    Err(_) => return 1,
   };
   // A call the recording does not carry at this position — a state read
   // where the stream's next is createShader — refuses the replay mismatch
   // and moves nothing: the recorded call made next matches.
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgl.errMsg(e) != "replay mismatch" {
         return 2;
       }
@@ -227,25 +227,25 @@ fn main() -> i32 {
         return 3;
       }
     },
-    Result.Ok(_) => return 4,
+    Ok(_) => return 4,
   }
   let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 5,
+    Ok(s) => s,
+    Err(_) => return 5,
   };
   let _ = ctx.shaderSource(v, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
   let _ = ctx.compileShader(v);
   let _ = ctx.shaderStatus(v);
   let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 6,
+    Ok(s) => s,
+    Err(_) => return 6,
   };
   let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
   let _ = ctx.compileShader(f);
   let _ = ctx.shaderStatus(f);
   let p = match ctx.createProgram() {
-    Result.Ok(prog) => prog,
-    Result.Err(_) => return 7,
+    Ok(prog) => prog,
+    Err(_) => return 7,
   };
   let _ = ctx.attachShader(p, v);
   let _ = ctx.attachShader(p, f);
@@ -253,16 +253,16 @@ fn main() -> i32 {
   let _ = ctx.programStatus(p);
   let _ = ctx.useProgram(p);
   let loc = match ctx.attribLocation(p, "a_pos") {
-    Result.Ok(l) => l,
-    Result.Err(_) => return 8,
+    Ok(l) => l,
+    Err(_) => return 8,
   };
   let u = match ctx.uniformLocation(p, "u_tint") {
-    Result.Ok(l) => l,
-    Result.Err(_) => return 9,
+    Ok(l) => l,
+    Err(_) => return 9,
   };
   let mut b = match ctx.createBuffer() {
-    Result.Ok(buf) => buf,
-    Result.Err(_) => return 10,
+    Ok(buf) => buf,
+    Err(_) => return 10,
   };
   let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
   let verts: Array[f32] = [0.0, 1.0, -1.0, -1.0, 1.0, -1.0];
@@ -276,15 +276,15 @@ fn main() -> i32 {
   let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
   let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
   match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Err(_) => return 11,
-    Result.Ok(256) => {},
-    Result.Ok(_) => return 12,
+    Err(_) => return 11,
+    Ok(256) => {},
+    Ok(_) => return 12,
   }
   // The no-clip law: an ask smaller than the recorded state refuses the
   // invalid argument, consumes nothing, and the wider ask made next
   // matches the same recorded command.
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 2) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgl.errMsg(e) != "invalid argument" {
         return 13;
       }
@@ -292,11 +292,11 @@ fn main() -> i32 {
         return 14;
       }
     },
-    Result.Ok(_) => return 15,
+    Ok(_) => return 15,
   }
   match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
-    Result.Err(_) => return 16,
-    Result.Ok(a) => {
+    Err(_) => return 16,
+    Ok(a) => {
       if a[3] != 1.0 {
         return 17;
       }
@@ -307,11 +307,11 @@ fn main() -> i32 {
   // after — a bind naming it — refuses named at the counter, and a second
   // delete is the same state named. The stream had moved 29 commands.
   match b.delete() {
-    Result.Err(_) => return 18,
-    Result.Ok(_) => {},
+    Err(_) => return 18,
+    Ok(_) => {},
   }
   match ctx.bindBuffer(webgl.ARRAY_BUFFER, b) {
-    Result.Err(e) => {
+    Err(e) => {
       if webgl.errMsg(e) != "handle not live" {
         return 19;
       }
@@ -319,10 +319,10 @@ fn main() -> i32 {
         return 20;
       }
     },
-    Result.Ok(_) => return 21,
+    Ok(_) => return 21,
   }
   match b.delete() {
-    Result.Err(e) => {
+    Err(e) => {
       if webgl.errMsg(e) != "handle not live" {
         return 22;
       }
@@ -330,21 +330,21 @@ fn main() -> i32 {
         return 23;
       }
     },
-    Result.Ok(_) => return 24,
+    Ok(_) => return 24,
   }
   // The lifetime law: the explicit close answers once; the second close
   // and every later call refuse named, positioned at the tombstoned
   // counter.
   match ctx.close() {
-    Result.Err(_) => return 25,
-    Result.Ok(_) => {},
+    Err(_) => return 25,
+    Ok(_) => {},
   }
   if ctx.isLive() {
     return 26;
   }
   match ctx.close() {
-    Result.Ok(_) => return 27,
-    Result.Err(e) => {
+    Ok(_) => return 27,
+    Err(e) => {
       if webgl.errMsg(e) != "handle not live" {
         return 28;
       }
@@ -354,8 +354,8 @@ fn main() -> i32 {
     },
   }
   match ctx.readPixels(0, 0, 8, 8, frame) {
-    Result.Ok(_) => return 30,
-    Result.Err(e) => {
+    Ok(_) => return 30,
+    Err(e) => {
       if webgl.errMsg(e) != "handle not live" {
         return 31;
       }
@@ -370,12 +370,12 @@ fn main() -> i32 {
   // first command matches again).
   droppedMidDraw();
   let ctx2 = match webgl.new(webgl.settings("webgl.claim-tri", 8, 8)) {
-    Result.Ok(c) => c,
-    Result.Err(_) => return 33,
+    Ok(c) => c,
+    Err(_) => return 33,
   };
   let v2 = match ctx2.createShader(webgl.ShaderKind.Vertex) {
-    Result.Ok(s) => s,
-    Result.Err(_) => return 34,
+    Ok(s) => s,
+    Err(_) => return 34,
   };
   let _ = ctx2.shaderSource(v2, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
   let _ = ctx2.compileShader(v2);

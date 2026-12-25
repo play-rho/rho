@@ -31,20 +31,20 @@ fn main() -> i32 {
   // law2 — the lookups: a Unicode value read back, a duplicated name
   // answering its last pair, the empty value has tells from a missing one.
   match env.env("HOME") {
-    Option.Some(v) => println("home=${v}"),
-    Option.None => println("home=none"),
+    Some(v) => println("home=${v}"),
+    None => println("home=none"),
   }
   match env.env("DUP") {
-    Option.Some(v) => println("dup=${v}"),
-    Option.None => println("dup=none"),
+    Some(v) => println("dup=${v}"),
+    None => println("dup=none"),
   }
   match env.env("EMPTY") {
-    Option.Some(v) => println("empty: has=${env.has("EMPTY")} len=${v.len()}"),
-    Option.None => println("empty: has=${env.has("EMPTY")} none"),
+    Some(v) => println("empty: has=${env.has("EMPTY")} len=${v.len()}"),
+    None => println("empty: has=${env.has("EMPTY")} none"),
   }
   match env.env("___RHO_NO_SUCH_VAR___") {
-    Option.Some(_) => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} some"),
-    Option.None => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} none"),
+    Some(_) => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} some"),
+    None => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} none"),
   }
   // law3 — envAll: the host's order, duplicates kept, the bulk tail there.
   let pairs = env.envAll();
@@ -56,13 +56,13 @@ fn main() -> i32 {
   // law4 — the text law: the malformed bytes one U+FFFD per maximal
   // subpart, the well-formed bytes after them untouched.
   match env.env("BAD") {
-    Option.Some(v) => println("lossy=${v} len=${v.len()}"),
-    Option.None => println("lossy=none"),
+    Some(v) => println("lossy=${v} len=${v.len()}"),
+    None => println("lossy=none"),
   }
   // law5 — the deep lookup in the large environment.
   match env.env("bulk-299") {
-    Option.Some(v) => println("deep=${v}"),
-    Option.None => println("deep=none"),
+    Some(v) => println("deep=${v}"),
+    None => println("deep=none"),
   }
   0
 }

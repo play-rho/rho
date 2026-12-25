@@ -338,7 +338,7 @@ describe("default parameter values", () => {
   it("a generic fn's default cannot mention a type parameter", () => {
     // The concrete default is legal and the call fills it per instantiation.
     const concrete = check(
-      "fn make[T](x: T, alt: Option[i32] = Option.Some(0)) -> T {\n  x\n}\nfn main() -> i32 {\n  make(1)\n}",
+      "fn make[T](x: T, alt: Option[i32] = Some(0)) -> T {\n  x\n}\nfn main() -> i32 {\n  make(1)\n}",
     );
     assert.equal(concrete.ok, true, JSON.stringify(concrete.diagnostics.map((d) => d.message)));
     // The T-mention (an explicit type argument on the constructor) is

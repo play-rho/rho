@@ -158,67 +158,67 @@
 ///   // recorded storage bytes, the copy home, and the mapped read —
 ///   // byte-exact per element.
 ///   let dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("create refused: ${webgpu.errMsg(e)}");
 ///       return 1;
 ///     },
-///     Result.Ok(d) => d,
+///     Ok(d) => d,
 ///   };
 ///   let f16 = match dev.hasFeature(webgpu.Feature.ShaderF16) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("feature read refused");
 ///       return 1;
 ///     },
-///     Result.Ok(f) => f,
+///     Ok(f) => f,
 ///   };
 ///   let maxBuf = match dev.limitMaxBufferSize() {
-///     Result.Err(_) => 0i64,
-///     Result.Ok(n) => n,
+///     Err(_) => 0i64,
+///     Ok(n) => n,
 ///   };
 ///   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("input refused");
 ///       return 1;
 ///     },
-///     Result.Ok(b) => b,
+///     Ok(b) => b,
 ///   };
 ///   let _ = dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8]));
 ///   let module = match dev.createShaderModule(
 ///     "@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }",
 ///   ) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("module refused");
 ///       return 1;
 ///     },
-///     Result.Ok(m) => m,
+///     Ok(m) => m,
 ///   };
 ///   let pipe = match dev.createComputePipeline(module) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("pipeline refused");
 ///       return 1;
 ///     },
-///     Result.Ok(p) => p,
+///     Ok(p) => p,
 ///   };
 ///   let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("output refused");
 ///       return 1;
 ///     },
-///     Result.Ok(b) => b,
+///     Ok(b) => b,
 ///   };
 ///   let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("staging refused");
 ///       return 1;
 ///     },
-///     Result.Ok(b) => b,
+///     Ok(b) => b,
 ///   };
 ///   let mut enc = match dev.createCommandEncoder() {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("encoder refused");
 ///       return 1;
 ///     },
-///     Result.Ok(e) => e,
+///     Ok(e) => e,
 ///   };
 ///   let _ = enc.beginComputePass();
 ///   let _ = enc.setPipeline(pipe);
@@ -226,19 +226,19 @@
 ///   let _ = enc.endComputePass();
 ///   let _ = enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64);
 ///   let cb = match enc.finish() {
-///     Result.Err(_) => {
+///     Err(_) => {
 ///       println("finish refused");
 ///       return 1;
 ///     },
-///     Result.Ok(done) => done,
+///     Ok(done) => done,
 ///   };
 ///   let count = cb.commandCount();
 ///   let _ = dev.queueSubmit(cb);
 ///   let _ = staging.map(webgpu.MapMode.Read);
 ///   let mut words = Bytes.new(32, 0);
 ///   let got = match staging.getMappedRange(0i64, words) {
-///     Result.Err(_) => 0,
-///     Result.Ok(n) => n,
+///     Err(_) => 0,
+///     Ok(n) => n,
 ///   };
 ///   let mut squares = "";
 ///   let mut i = 0;
@@ -266,10 +266,10 @@
 ///   // A name no transcript records: the create refuses with the
 ///   // condition named, positioned at 0 — no command had been replayed.
 ///   match webgpu.new(webgpu.settings("webgpu.absent")) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}");
 ///     },
-///     Result.Ok(_) => {
+///     Ok(_) => {
 ///       println("created");
 ///     },
 ///   }
@@ -619,10 +619,10 @@ pub fn settings(name: string) -> Settings {
 /// fn main() -> i32 {
 ///   let s = webgpu.settings("webgpu.replay-gauss");
 ///   match webgpu.new(s) {
-///     Result.Err(e) => {
+///     Err(e) => {
 ///       println("refused: ${webgpu.errMsg(e)}");
 ///     },
-///     Result.Ok(d) => {
+///     Ok(d) => {
 ///       println("created ${d.isLive()}");
 ///     },
 ///   }
@@ -636,9 +636,9 @@ pub fn settings(name: string) -> Settings {
 pub fn new(s: Settings) -> Result[Dev, WgpuErr] {
   let h = webgpuCreateHost(s.name);
   if h > 0 {
-    Result.Ok(Dev { h: h })
+    Ok(Dev { h: h })
   } else {
-    Result.Err(failCreate(0 - h))
+    Err(failCreate(0 - h))
   }
 }
 
@@ -800,9 +800,9 @@ fn failCreate(code: i32) -> WgpuErr {
 // count) is Ok; a negative is the positioned error.
 fn unitResult(dev: i32, n: i32) -> Result[unit, WgpuErr] {
   if n == 0 {
-    Result.Ok(())
+    Ok(())
   } else {
-    Result.Err(fail(dev, 0 - n))
+    Err(fail(dev, 0 - n))
   }
 }
 
@@ -815,7 +815,7 @@ fn adapterString(dev: Dev, field: i32) -> Result[string, WgpuErr] {
   let mut scratch = Bytes.new(ADAPTER_STRING_MAX, 0);
   let n = webgpuAdapterFieldHost(dev.h, field, scratch);
   if n < 0 {
-    return Result.Err(fail(dev.h, 0 - n));
+    return Err(fail(dev.h, 0 - n));
   }
   let mut out = Bytes.new(n, 0);
   let mut i = 0;
@@ -824,8 +824,8 @@ fn adapterString(dev: Dev, field: i32) -> Result[string, WgpuErr] {
     i += 1;
   }
   match string.fromBytes(out) {
-    Option.None => Result.Err(fail(dev.h, 5)),
-    Option.Some(s) => Result.Ok(s),
+    None => Err(fail(dev.h, 5)),
+    Some(s) => Ok(s),
   }
 }
 
@@ -849,9 +849,9 @@ impl Dev {
   /// explicit close is about the timing, not the necessity.
   pub fn close(mut self) -> Result[unit, WgpuErr] {
     if webgpuCloseHost(self.h) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.h, 3))
+      Err(fail(self.h, 3))
     }
   }
 
@@ -897,9 +897,9 @@ impl Dev {
   pub fn hasFeature(self, f: Feature) -> Result[bool, WgpuErr] {
     let n = webgpuAdapterHasFeatureHost(self.h, featureCode(f));
     if n >= 0 {
-      Result.Ok(n != 0)
+      Ok(n != 0)
     } else {
-      Result.Err(fail(self.h, 0 - n))
+      Err(fail(self.h, 0 - n))
     }
   }
 
@@ -912,9 +912,9 @@ impl Dev {
   pub fn createBuffer(self, size: i64, usage: i32) -> Result[Buffer, WgpuErr] {
     let id = webgpuCreateBufferHost(self.h, size, usage);
     if id > 0 {
-      Result.Ok(Buffer { dev: self.h, id: id, size: size })
+      Ok(Buffer { dev: self.h, id: id, size: size })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -925,9 +925,9 @@ impl Dev {
   pub fn createTexture(self, w: i32, h: i32, usage: i32) -> Result[Texture, WgpuErr] {
     let id = webgpuCreateTextureHost(self.h, w, h, usage);
     if id > 0 {
-      Result.Ok(Texture { dev: self.h, id: id, w: w, h: h })
+      Ok(Texture { dev: self.h, id: id, w: w, h: h })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -939,9 +939,9 @@ impl Dev {
   pub fn createShaderModule(self, src: string) -> Result[ShaderModule, WgpuErr] {
     let id = webgpuCreateShaderModuleHost(self.h, src);
     if id > 0 {
-      Result.Ok(ShaderModule { dev: self.h, id: id })
+      Ok(ShaderModule { dev: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -950,9 +950,9 @@ impl Dev {
   pub fn createComputePipeline(self, m: ShaderModule) -> Result[ComputePipeline, WgpuErr] {
     let id = webgpuCreateComputePipelineHost(self.h, m.id);
     if id > 0 {
-      Result.Ok(ComputePipeline { dev: self.h, id: id })
+      Ok(ComputePipeline { dev: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -963,9 +963,9 @@ impl Dev {
   pub fn createCommandEncoder(self) -> Result[CommandEncoder, WgpuErr] {
     let id = webgpuCreateEncoderHost(self.h);
     if id > 0 {
-      Result.Ok(CommandEncoder { dev: self.h, id: id })
+      Ok(CommandEncoder { dev: self.h, id: id })
     } else {
-      Result.Err(fail(self.h, 0 - id))
+      Err(fail(self.h, 0 - id))
     }
   }
 
@@ -994,9 +994,9 @@ impl Dev {
 fn limitRead(dev: i32, which: i32) -> Result[i64, WgpuErr] {
   let n = webgpuAdapterLimitHost(dev, which);
   if n >= 0i64 {
-    Result.Ok(n)
+    Ok(n)
   } else {
-    Result.Err(fail(dev, 0 - n as i32))
+    Err(fail(dev, 0 - n as i32))
   }
 }
 
@@ -1034,9 +1034,9 @@ impl Buffer {
   /// necessity.
   pub fn destroy(mut self) -> Result[unit, WgpuErr] {
     if webgpuDestroyBufferHost(self.dev, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.dev, 3))
+      Err(fail(self.dev, 3))
     }
   }
 
@@ -1059,9 +1059,9 @@ impl Buffer {
   pub fn getMappedRange(self, offset: i64, dst: Bytes) -> Result[i32, WgpuErr] {
     let n = webgpuGetMappedRangeHost(self.dev, self.id, offset, dst);
     if n >= 0 {
-      Result.Ok(n)
+      Ok(n)
     } else {
-      Result.Err(fail(self.dev, 0 - n))
+      Err(fail(self.dev, 0 - n))
     }
   }
 
@@ -1107,9 +1107,9 @@ impl Texture {
   /// Destroy the texture now (see `Buffer.destroy` for the law).
   pub fn destroy(mut self) -> Result[unit, WgpuErr] {
     if webgpuDestroyTextureHost(self.dev, self.id) == 0 {
-      Result.Ok(())
+      Ok(())
     } else {
-      Result.Err(fail(self.dev, 3))
+      Err(fail(self.dev, 3))
     }
   }
 }
@@ -1268,9 +1268,9 @@ impl CommandEncoder {
   pub fn finish(mut self) -> Result[CommandBuffer, WgpuErr] {
     let n = webgpuFinishEncoderHost(self.dev, self.id);
     if n >= 0 {
-      Result.Ok(CommandBuffer { dev: self.dev, id: self.id, count: n })
+      Ok(CommandBuffer { dev: self.dev, id: self.id, count: n })
     } else {
-      Result.Err(fail(self.dev, 0 - n))
+      Err(fail(self.dev, 0 - n))
     }
   }
 }

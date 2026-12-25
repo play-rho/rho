@@ -40,9 +40,9 @@ describe("executeProgramInteractive", () => {
     gated(t);
     const source = `fn main() -> i32 {
   println("name?");
-  let name = match readLine() { Option.Some(line) => line, Option.None => "stranger" };
+  let name = match readLine() { Some(line) => line, None => "stranger" };
   println("hello " + name);
-  let extra = match readLine() { Option.Some(line) => line, Option.None => "" };
+  let extra = match readLine() { Some(line) => line, None => "" };
   name.len() + extra.len()
 }
 `;
@@ -72,9 +72,9 @@ describe("executeProgramInteractive", () => {
     gated(t);
     const source = `fn main() -> i32 {
   let mut nones = 0;
-  match readLine() { Option.None => { nones += 1; }, Option.Some(_) => {} };
-  match readLine() { Option.None => { nones += 1; }, Option.Some(_) => {} };
-  match readLine() { Option.None => { nones += 1; }, Option.Some(_) => {} };
+  match readLine() { None => { nones += 1; }, Some(_) => {} };
+  match readLine() { None => { nones += 1; }, Some(_) => {} };
+  match readLine() { None => { nones += 1; }, Some(_) => {} };
   println("nones \${nones}");
   nones
 }
@@ -98,7 +98,7 @@ describe("executeProgramInteractive", () => {
   it("a trap while parked decodes through the record with its site", async (t) => {
     gated(t);
     const source = `fn main() -> i32 {
-  let line = match readLine() { Option.Some(l) => l, Option.None => "" };
+  let line = match readLine() { Some(l) => l, None => "" };
   let zero = 0;
   7 / zero
 }

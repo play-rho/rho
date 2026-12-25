@@ -245,7 +245,7 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           } else {
             let kh = scanKeyColon(b, i, n);
             if kh.err != 0 {
-              return Result.Err(errJErr(kh.err, kh.errPos));
+              return Err(errJErr(kh.err, kh.errPos));
             }
             fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
             i = kh.pos;
@@ -253,28 +253,28 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
         } else if c == 0x22 {
           let t = scanStr(b, i, n);
           if t.err != 0 {
-            return Result.Err(errJErr(t.err, t.errPos));
+            return Err(errJErr(t.err, t.errPos));
           }
           v = Json.Str(materializeStr(b, t.a, t.bEnd, t.decLen, n));
           i = t.i;
           wantValue = false;
         } else if c == 0x74 {
           if lit4(b, i, n, 't', 'r', 'u', 'e') < 0 {
-            return Result.Err(errJErr(13, i));
+            return Err(errJErr(13, i));
           }
           v = Json.Bool(true);
           i += 4;
           wantValue = false;
         } else if c == 0x66 {
           if lit5(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
-            return Result.Err(errJErr(13, i));
+            return Err(errJErr(13, i));
           }
           v = Json.Bool(false);
           i += 5;
           wantValue = false;
         } else if c == 0x6E {
           if lit4(b, i, n, 'n', 'u', 'l', 'l') < 0 {
-            return Result.Err(errJErr(13, i));
+            return Err(errJErr(13, i));
           }
           v = Json.Null;
           i += 4;
@@ -282,16 +282,16 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
         } else if c == 0x2D || text.isAsciiDigit(c as byte as char) {
           let t = scanNum(b, i, n);
           if t.err != 0 {
-            return Result.Err(errJErr(t.err, t.errPos));
+            return Err(errJErr(t.err, t.errPos));
           }
           v = numValue(b, t, i);
           i = t.i;
           wantValue = false;
         } else {
           if c == -1 {
-            return Result.Err(errJErr(1, i));
+            return Err(errJErr(1, i));
           }
-          return Result.Err(errJErr(2, i));
+          return Err(errJErr(2, i));
         }
       }
     } else {
@@ -301,7 +301,7 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
       let mut attaching = true;
       while attaching {
         if fObj.len() == 0 {
-          return Result.Ok(Parsed { val: v, pos: i });
+          return Ok(Parsed { val: v, pos: i });
         }
         i = skipWs(b, i, n);
         let c = peekAt(b, i, n);
@@ -314,7 +314,7 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           if c == 0x2C {
             let kh = scanKeyColon(b, i + 1, n);
             if kh.err != 0 {
-              return Result.Err(errJErr(kh.err, kh.errPos));
+              return Err(errJErr(kh.err, kh.errPos));
             }
             fObj.push(1);
             fVTop.push(vTop);
@@ -329,9 +329,9 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
               i += 1;
             } else {
               if c == -1 {
-                return Result.Err(errJErr(18, i));
+                return Err(errJErr(18, i));
               }
-              return Result.Err(errJErr(19, i));
+              return Err(errJErr(19, i));
             }
           }
         } else {
@@ -349,14 +349,14 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
               i += 1;
             } else {
               if c == -1 {
-                return Result.Err(errJErr(20, i));
+                return Err(errJErr(20, i));
               }
-              return Result.Err(errJErr(21, i));
+              return Err(errJErr(21, i));
             }
           }
         }
       }
     }
   }
-  Result.Err(JErr { msg: "unreachable", pos: pos })
+  Err(JErr { msg: "unreachable", pos: pos })
 }

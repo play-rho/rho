@@ -39,17 +39,17 @@
 /// }
 ///
 /// fn read() -> Result[i32, ReadErr] {
-///   Result.Err(ReadErr.Missing)
+///   Err(ReadErr.Missing)
 /// }
 ///
 /// fn stage() -> Result[i32, error.Context[ReadErr]] {
-///   Result.Ok(read().context("reading config")?)
+///   Ok(read().context("reading config")?)
 /// }
 ///
 /// fn main() -> i32 {
 ///   match stage() {
-///     Result.Err(e) => println("${e}"),
-///     Result.Ok(_) => {},
+///     Err(e) => println("${e}"),
+///     Ok(_) => {},
 ///   }
 ///   0
 /// }
@@ -82,7 +82,7 @@ impl Show for Context[E] {
 /// `?` propagates it and the next layer wraps again.
 pub fn context[T, E](r: Result[T, E], msg: string) -> Result[T, Context[E]] {
   match r {
-    Result.Ok(v) => Result.Ok(v),
-    Result.Err(e) => Result.Err(Context[E] { msg: msg, inner: e }),
+    Ok(v) => Ok(v),
+    Err(e) => Err(Context[E] { msg: msg, inner: e }),
   }
 }

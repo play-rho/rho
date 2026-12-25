@@ -19,9 +19,9 @@ const RING_SRC = `struct Ring {
 impl Ring {
   fn tryGet(self, i: i32) -> Option[i32] {
     if i < 0 || i >= self.cells.len() {
-      return Option.None;
+      return None;
     }
-    return Option.Some(self.cells[i]);
+    return Some(self.cells[i]);
   }
 }
 impl Index for Ring {
@@ -114,7 +114,7 @@ fn main() -> i32 { return 0; }
 }
 impl Index for Shelf {
   type Item = Option[i32];
-  fn get(self, i: i32) -> Option[i32] { return Option.Some(self.slots[i]); }
+  fn get(self, i: i32) -> Option[i32] { return Some(self.slots[i]); }
   fn set(mut self, i: i32, v: Option[i32]) {}
 }
 fn main() -> i32 { return 0; }
@@ -166,14 +166,14 @@ struct Len {
 impl TryFrom[string] for Len {
   fn tryFrom(s: string) -> Result[Len, PErr] {
     if s.len() == 0 {
-      return Result.Err(PErr.Bad);
+      return Err(PErr.Bad);
     }
-    return Result.Ok(Len { n: s.len() });
+    return Ok(Len { n: s.len() });
   }
 }
 fn parseLen(s: string) -> Result[i32, PErr] {
   let l = s as? Len?;
-  return Result.Ok(l.n);
+  return Ok(l.n);
 }
 fn main() -> i32 {
   let good = "abcd" as? Len;

@@ -76,7 +76,7 @@
 ///   let p = csv.parse(doc).mapErr(fn(e) => e.msg)?;
 ///   println("${p.recordCount()} records");
 ///   println("name=${show(csv.fieldBytes(doc, p, 1, 0))} lang=${show(csv.fieldBytes(doc, p, 1, 1))}");
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 
@@ -137,7 +137,7 @@ impl CsvPlan {
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
-  Result.Err(CsvErr { msg, line, col })
+  Err(CsvErr { msg, line, col })
 }
 
 // ------------------------------------------------------------- helpers --
@@ -162,7 +162,7 @@ fn closeUnquotedField(
 // ------------------------------------------------------------- parsing --
 
 /// Parse the source into a `CsvPlan`: RFC 4180 records, quoted fields with
-/// doubled-quote escapes, `\r\n` or `\n` rows. `Result.Err(CsvErr)` carries
+/// doubled-quote escapes, `\r\n` or `\n` rows. `Err(CsvErr)` carries
 /// the message and the 1-based line and byte column of the offending byte.
 ///
 /// # Params
@@ -171,7 +171,7 @@ fn closeUnquotedField(
 ///
 /// # Returns
 ///
-/// - `Result.Ok(plan)` for a complete document, `Result.Err(CsvErr)` for
+/// - `Ok(plan)` for a complete document, `Err(CsvErr)` for
 ///   the first malformed byte — complete-document-or-nothing, never a trap
 ///
 /// # Errors
@@ -381,7 +381,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   // Sentinel past the last field's entries, so field bounds can read
   // fieldOff[f + 1] for the final field.
   fieldOff.push(segs.len());
-  Result.Ok(CsvPlan { segs: segs, fieldOff: fieldOff, rowField: rowField })
+  Ok(CsvPlan { segs: segs, fieldOff: fieldOff, rowField: rowField })
 }
 
 // -------------------------------------------------------------- access --
@@ -420,7 +420,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
 ///   println("${p.recordCount()} records");
 ///   println(show(csv.fieldBytes(doc, p, 1, 0)));
 ///   println(csv.fieldBytes(doc, p, 5, 9).len());
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -579,7 +579,7 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, mut out: Bytes) {
 ///   let p = csv.parse(doc).mapErr(fn(e) => e.msg)?;
 ///   let out = csv.writeJson(doc, p);
 ///   print(string.fromBytes(out).unwrapOr(""));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///
@@ -709,7 +709,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
 ///   let p = csv.parse(doc).mapErr(fn(e) => e.msg)?;
 ///   let out = csv.writeCsv(doc, p);
 ///   print(string.fromBytes(out).unwrapOr(""));
-///   Result.Ok(0)
+///   Ok(0)
 /// }
 /// ```
 ///

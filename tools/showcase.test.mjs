@@ -193,7 +193,7 @@ import "mp/layout";
 // came out (a box of positive width).
 fn check(f: glyphs.Font, src: string) -> string {
   match parse.parse(src) {
-    Result.Ok(n) => {
+    Ok(n) => {
       let l = layout.lay(f, n, 1.0);
       if l.wid > 0.0 {
         "ok"
@@ -201,7 +201,7 @@ fn check(f: glyphs.Font, src: string) -> string {
         "DEAD"
       }
     },
-    Result.Err(_) => {
+    Err(_) => {
       "REFUSED"
     },
   }
