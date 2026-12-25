@@ -4,12 +4,15 @@
  * over the same seed window print the same summary (modulo the elapsed-time
  * figures) and exit 0 — and the gen seed that once exposed the
  * canonicalizer's span-key false positive (`segmentSpans` escaping the
- * AST-comparison filter, fixed 2026-12) stays green. Each new family rides
- * the same pin: routes (manifest/resolver shapes), fmtgen (the formatter
- * over comment-placed corpora) and smap (the sourcemap laws) must all be
- * deterministic in their draws and their verdicts — the temp directories
- * the routes family lays its packages under differ per run, but the
- * accept/refuse shape and every counter a summary carries must not.
+ * AST-comparison filter, fixed 2026-12) stays green. Each family rides the
+ * same pin — deterministic draws and verdicts over its window — and every
+ * family has a standing leg here: gen, routes (manifest/resolver shapes),
+ * fmtgen (the formatter over comment-placed corpora), smap (the sourcemap
+ * laws), and the six remaining families' two-seed smokes (multi projects,
+ * extern host shims, inflate streams, corpus mutants, surface API shapes,
+ * manifest tables). The temp directories the routes family lays its
+ * packages under differ per run, but the accept/refuse shape and every
+ * counter a summary carries must not.
  */
 
 import { describe, it } from "node:test";
@@ -83,5 +86,77 @@ describe("the fuzz harness's seeded reproducibility", () => {
     assert.equal(b.status, 0, b.stdout + b.stderr);
     assert.match(a.stdout, /smap \d+ maps \/ \d+ entries \(\d+ file-set equalities/);
     assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same maps, same verdicts");
+  });
+
+  // The remaining families' standing HEAD legs: two deterministic seeds
+  // each, the same shape — exit 0, the family's own counters in the
+  // summary, and two runs whose summaries agree byte for byte (times
+  // aside). Every family here stays a fraction of a second per seed; the
+  // counts pinned are the two-seed window's exact draws.
+  it("the multi family is deterministic over its project shapes", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "multi", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "multi", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /^FUZZ OK — 2 seeds, 8 programs executed, 0 cleanly rejected,/);
+    assert.match(a.stdout, /formatter: 8 structural, semantic oracle 2 compared/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same projects, same verdicts");
+  });
+
+  it("the extern family is deterministic over its host shims", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "extern", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "extern", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /^FUZZ OK — 2 seeds, 4 programs executed, 0 cleanly rejected,/);
+    assert.match(a.stdout, /formatter: 2 structural, semantic oracle 2 compared/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same externs, same verdicts");
+  });
+
+  it("the inflate family is deterministic over its generated streams", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "inflate", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "inflate", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    // Each seed's driver compiles and runs (2 programs executed) and its
+    // own source is emitted canonical, so the formatter oracle skips
+    // unchanged twice.
+    assert.match(a.stdout, /^FUZZ OK — 2 seeds, 4 programs executed, 0 cleanly rejected,/);
+    assert.match(a.stdout, /semantic oracle 0 compared \/ 2 skipped \(unchanged 2/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same streams, same verdicts");
+  });
+
+  it("the mut family is deterministic over its corpus mutants", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "mut", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "mut", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    // The pinned window's draws: both seeds' mutants of the corpus
+    // sources are cleanly rejected (the usual outcome for a small window
+    // — a mutation usually breaks the source), which is the family's
+    // honest verdict for these seeds, not a skipped run.
+    assert.match(a.stdout, /^FUZZ OK — 2 seeds, 0 programs executed, 2 cleanly rejected,/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same mutants, same verdicts");
+  });
+
+  it("the surface family is deterministic over its API shapes and oom forms", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "surface", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "surface", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.match(a.stdout, /^FUZZ OK — 2 seeds, 4 programs executed, 0 cleanly rejected,/);
+    assert.match(a.stdout, /surface 2 runs \+ 0 oom shapes/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same shapes, same verdicts");
+  });
+
+  it("the manifest family is deterministic over its rho.toml shapes", () => {
+    const a = fuzz("--seeds", "2", "--start", "1", "--mode", "manifest", "--quiet");
+    const b = fuzz("--seeds", "2", "--start", "1", "--mode", "manifest", "--quiet");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    // The pinned window's draws: one manifest accepted (compiled), one
+    // refused — the pair the family's accept/refuse laws answer for.
+    assert.match(a.stdout, /manifest 1 accepted \/ 1 refused \(1 mutated/);
+    assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same manifests, same verdicts");
   });
 });

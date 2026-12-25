@@ -15,11 +15,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureStdInstall } from "./std-install.mjs";
+import { installPackage, STD_PKG_ROOT } from "../packages/cli/test/std-fixture.mjs";
 import {
   compileProject,
   instantiateRho,
@@ -627,6 +628,276 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
       const run = runCli(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("mp=ok rounds=500 bad=0"), `round ${round} stdout: ${run.stdout}`);
+    }
+  });
+});
+
+// ------------------------------------------------- the coverage tier --
+
+// The coverage counters under the threads tier: the laws the coverage
+// build's counter region keeps when the module carries a shared memory.
+// The region sits below the heap start INSIDE the one shared memory, so
+// every instance compiled from the module bumps the same words — the
+// merge is additive by placement, and nothing zeroes it back. The CLI
+// surfaces around that placement:
+//
+//   - `rho test` refuses --workers (a usage refusal, exit 2): the pool
+//     cannot ride a test file's run, so the printed per-file table is the
+//     MAIN instance's counters alone. They read correctly through the
+//     SharedArrayBuffer — never zero.
+//   - `[build] coverage = true` under `rho run --workers` is accepted
+//     (as found): the pool runs green; `rho run` itself prints nothing
+//     coverage-shaped, so no wrong number surfaces at any printed
+//     surface. The workers' per-statement counters DO merge into the one
+//     region — pinned at the mechanism (multi-instance, one shared
+//     memory, exactly what run-worker.ts gives a pool worker).
+//
+// The CLI legs spawn under the load gate like the proofs above.
+describe("threads tier: the coverage counters", { skip: proofsLoadSkip }, () => {
+  /** The pool fixture every leg here compiles: workerMain does the adds,
+   * main joins on the done flags and prints the exact total. */
+  const POOL_SRC = [
+    'import "std/atomic";',
+    "",
+    "#[cfg(threads)]",
+    "pub fn workerMain(workerId: i32) -> i32 {",
+    "  let base = atomic.regionBase();",
+    "  let mut i = 0;",
+    "  while i < 5 {",
+    "    atomic.addI32(base + 0, 1);",
+    "    i += 1;",
+    "  }",
+    "  atomic.storeI32(base + 8 + workerId * 4, 1);",
+    "  0",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let base = atomic.regionBase();",
+    "  while atomic.loadI32(base + 8) == 0 {}",
+    "  while atomic.loadI32(base + 12) == 0 {}",
+    "  let total = atomic.loadI32(base + 0);",
+    '  println("counter=${total}");',
+    "  if total != 10 {",
+    "    return 1;",
+    "  }",
+    "  0",
+    "}",
+    "",
+  ].join("\n");
+
+  it("rho test refuses --workers: a suite file's run never carries a pool", () => {
+    // The usage refusal names the accepted flags — the pool is `rho run`'s
+    // shape, and the printed per-file coverage table is single-instance by
+    // construction.
+    const dir = mkdtempSync(join(tmpdir(), "rho-cov-workers-"));
+    try {
+      writeFileSync(join(dir, "one.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const run = runCli(["test", "--workers", "2", "--coverage", join(dir, "one.test.rho")]);
+      assert.equal(run.status, 2);
+      assert.match(run.stderr, /unknown flag '--workers' for 'rho test'/);
+      assert.match(run.stderr, /accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage,/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a threads-tier suite's coverage reads real counters through the shared memory", () => {
+    // The suite file compiles as the coverage build over the manifest's
+    // threads tier, so its instance's memory is a SharedArrayBuffer — and
+    // the per-file table and the LCOV DA records read it like any other
+    // memory. main()'s statements count; workerMain's slots read 0,
+    // because no pool runs inside a test (the refusal above) — the table
+    // is the main instance's alone, and it is not silently zero.
+    const dir = mkdtempSync(join(tmpdir(), "rho-cov-suite-"));
+    try {
+      writeFileSync(
+        join(dir, "rho.toml"),
+        [
+          "[package]",
+          'name = "cov-suite"',
+          'version = "0.1.0"',
+          "",
+          "[build]",
+          'features = ["threads"]',
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(dir, "@play-rho/std", STD_PKG_ROOT);
+      // The suite file, line-numbered for the hand count: workerMain's
+      // statement sites sit on lines 6-10, main's on 16-19 — the return
+      // behind the false `if` stays on 19 with a zero counter.
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src", "pool.test.rho"), [
+        "// title: Pool cov",
+        'import "std/atomic";',
+        "",
+        "#[cfg(threads)]",
+        "pub fn workerMain(workerId: i32) -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  let mut i = 0;",
+        "  while i < 5 {",
+        "    atomic.addI32(base + 0, 1);",
+        "    i += 1;",
+        "  }",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let mut s = 0;",
+        "  s = 5;",
+        "  if s != 5 {",
+        "    return 1;",
+        "  }",
+        "  0",
+        "}",
+        "",
+      ].join("\n"));
+      const run = runCli(["test", "--coverage", "--lcov", "cov.lcov"], { cwd: dir });
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      const lines = run.stdout.split("\n");
+      // The suite's verdict, then the two per-file rows. The std unit the
+      // import pulled in reports under its own path and holds no counts
+      // (nothing outside main ran) — its row's ranges field is EMPTY.
+      assert.equal(lines[0], "✔ Pool cov");
+      const stdRow = lines.find((line) => line.includes("coverage") && line.includes("packages/std/src/atomic.rho"));
+      assert.ok(stdRow !== undefined, `the std unit has a coverage row: ${run.stdout}`);
+      assert.match(stdRow, /coverage .*packages\/std\/src\/atomic\.rho: 0\/\d+ statements \(0%\) — lines $/);
+      assert.equal(lines[2], "  coverage src/pool.test.rho: 3/9 statements (33.3%) — lines 16-18");
+      assert.equal(lines[3], "1 passed, 0 failed");
+      // The total merges the two files' rows: main's 3 covered statements
+      // over the suite's 9 plus the std unit's — its count read off the
+      // std row so the pin holds when the std unit's own body moves.
+      const n = Number(/statements \(0%\)/.test(stdRow) ? stdRow.match(/0\/(\d+) statements/)[1] : 0);
+      const total = 9 + n;
+      const p = Math.round((3 / total) * 1000) / 10;
+      assert.equal(lines[4], `coverage total: 3/${total} statements (${Number.isInteger(p) ? String(p) : p.toFixed(1)}%) across 2 source files`);
+      assert.equal(lines[5], "");
+
+      // The tracefile: the suite's own record is exact — workerMain's
+      // slots all zero (no pool in a test run), main's three hit, the
+      // never-taken return zero — and the std unit's record is there
+      // with no hits.
+      const trace = readFileSync(join(dir, "cov.lcov"), "utf8");
+      const records = trace.split("end_of_record\n").filter((part) => part.trim() !== "");
+      const suiteRecord = records.find((record) => record.includes("SF:src/pool.test.rho"));
+      assert.equal(
+        suiteRecord,
+        [
+          "SF:src/pool.test.rho",
+          "DA:6,0",
+          "DA:7,0",
+          "DA:8,0",
+          "DA:9,0",
+          "DA:10,0",
+          "DA:16,1",
+          "DA:17,1",
+          "DA:18,1",
+          "DA:19,0",
+          "LF:9",
+          "LH:3",
+          "",
+        ].join("\n"),
+        `the suite's own record is exact: ${suiteRecord}`,
+      );
+      const stdRecord = records.find((record) => record.includes("packages/std/src/atomic.rho"));
+      assert.ok(stdRecord !== undefined, "the std unit has a tracefile record");
+      assert.match(stdRecord, /LF:\d+\nLH:0\n?$/, "the std unit's record carries no hits");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the pool's instances merge their counters in the one shared memory", async () => {
+    // The mechanism a `rho run --workers` pool rides, compiled as the
+    // coverage build: every pool worker is another instance of the SAME
+    // module against the SAME shared WebAssembly.Memory (run-worker.ts's
+    // whole setup), so the counter region below the heap start is the
+    // same words for every instance. Three instances here — two "workers"
+    // run workerMain, one runs main — and the counter words read back:
+    // the two workers' loop-body slots read exactly 10 (5 adds x 2
+    // workers, merged additively), the once-per-worker slots read 2,
+    // main's own slots read 1, and the never-taken return reads 0. The
+    // merge is additive by placement; nothing zeroes the region back.
+    const dir = mkdtempSync(join(tmpdir(), "rho-cov-merge-"));
+    try {
+      writeFileSync(join(dir, "pool.rho"), POOL_SRC);
+      let report;
+      const project = compile(POOL_SRC, join(dir, "pool.rho"), {
+        features: ["threads"],
+        coverage: true,
+        onReport: (r) => {
+          report = r;
+        },
+      });
+      assert.equal(project.result.ok, true, `compile failed: ${project.result.diagnostics.map((d) => d.message).join("; ")}`);
+      const cov = report.coverage;
+      const limits = readSharedMemoryImport(project.result.wasm);
+      const shared = new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum, shared: true });
+      const instance = () => instantiateRho(project.result.wasm.slice(), () => {}, () => null, { memory: shared });
+      const mainInst = await instance();
+      const workerA = await instance();
+      const workerB = await instance();
+      workerA.exports.workerMain(0);
+      workerB.exports.workerMain(1);
+      mainInst.exports.main();
+      // The pool file's own slots: the composite's first module is the
+      // root (the same attribution the CLI's coverage read uses). Slot
+      // order is the lowering's statement order: workerMain's six sites,
+      // then main's seven.
+      const root = project.modules.find((mod) => mod.base === 0);
+      const counts = cov.stmts
+        .map((site, i) => ({ site, i }))
+        .filter(({ site }) => site.start >= root.base && site.start < root.base + root.source.length)
+        .map(({ i }) => new DataView(shared.buffer).getInt32(cov.base + 4 * i, true));
+      assert.deepEqual(
+        counts,
+        // let base, let i, while, addI32, i += 1, storeI32 — the two
+        // workers merged on the loop pair (10 = 5 x 2), 2 elsewhere;
+        // main's let base, while, while, let total, println, if all 1;
+        // the return behind the false branch 0.
+        [2, 2, 2, 10, 10, 2, 1, 1, 1, 1, 1, 1, 0],
+        `the counter words: ${JSON.stringify(counts)}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("[build] coverage = true under a pool run is accepted, and the pool still answers", () => {
+    // As found: the manifest key layers the counter region into the
+    // shared memory and the pool runs green against it — no pairing
+    // refusal, no disturbed protocol. `rho run` prints nothing
+    // coverage-shaped (stdout stays the program's own output), so no
+    // wrong number surfaces here; the counters themselves are the merge
+    // law the pin above holds.
+    const dir = mkdtempSync(join(tmpdir(), "rho-cov-pool-"));
+    try {
+      writeFileSync(
+        join(dir, "rho.toml"),
+        [
+          "[package]",
+          'name = "cov-pool"',
+          'version = "0.1.0"',
+          "",
+          "[build]",
+          'features = ["threads"]',
+          "coverage = true",
+          "",
+          "[dependencies]",
+          'std = { package = "@play-rho/std", version = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      installPackage(dir, "@play-rho/std", STD_PKG_ROOT);
+      writeFileSync(join(dir, "pool.rho"), POOL_SRC);
+      const run = runCli(["run", "--workers", "2", join(dir, "pool.rho")]);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "counter=10\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

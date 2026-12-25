@@ -393,6 +393,44 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       assert.equal(result.stdout, "✘ broken.test.rho — failed to compile\n✘ library.test.rho — does not define a 'main' function\n0 passed, 2 failed\n");
       assert.match(result.stderr, /broken\.test\.rho:2:16: error\[E0200\]/);
     }));
+
+  it("a trapping main fails as its trap record, not an exit status, and the pool moves on", () =>
+    inScratch((dir) => {
+      // A main that PANICS — the division fault's checked trap — is a
+      // failed test whose verdict carries the trap's own record, rendered
+      // located the way `rho run` renders a trap: the fault and the
+      // file:line:col, never an exit-status wording. The pool moves on:
+      // the later files' verdicts still print, the summary still comes
+      // out, and the exit status is 1. The trapped run's partial output —
+      // whatever main printed before the trap — prints indented on
+      // stderr under the failure, the same honesty a timeout's partial
+      // output keeps.
+      writePass(dir, "a-first.test.rho", "First");
+      writePass(dir, "c-after.test.rho");
+      writeFileSync(
+        join(dir, "b-booms.test.rho"),
+        '// title: Booms\nfn zero() -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  println("before the boom");\n  10 / zero()\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.deepEqual(
+        result.stdout.split("\n"),
+        [
+          "✔ First",
+          "✘ Booms — integer division fault (divisor 0) at b-booms.test.rho:8:3",
+          "✔ c-after.test.rho",
+          "2 passed, 1 failed",
+          "",
+        ],
+        result.stdout,
+      );
+      // The trap's record, not an exit status: the failure line names the
+      // fault and the offending site, and no "returned" wording rides it.
+      assert.match(result.stdout, /✘ Booms — integer division fault \(divisor 0\) at b-booms\.test\.rho:8:3\n/);
+      assert.ok(!result.stdout.includes("returned"), "a trap verdict is not an exit-status verdict");
+      // The trapped run's partial output, indented under the failure.
+      assert.equal(result.stderr, "  before the boom\n");
+    }));
 });
 
 describe("rho test — the wasmtime engine under the parallel runner", { skip: loadSkip }, () => {
