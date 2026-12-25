@@ -986,6 +986,97 @@ fn main() -> i32 {
     await client2.request("disconnect", {});
   });
 
+  it("a launch carrying unknown keys ignores them and honors the known ones", async () => {
+    // The adapter's launch contract is the four keys of DapLaunchArgs; a
+    // client that sends extra keys (a VS Code template's engine/args/env, a
+    // hand-written workers knob) is answered as if they were not there —
+    // the law is silent acceptance, the same law every DAP adapter keeps
+    // for options it does not implement (a refused launch would break the
+    // stock launch.json templates the extension ships). The keys the
+    // adapter DOES implement still work: the entry stop fires, the
+    // breakpoint arms, the run exits with the program's own status.
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    await client.waitEvent("initialized");
+    const launch = await client.request("launch", {
+      source: LOOP_PROGRAM,
+      path: "loop.rho",
+      stopOnEntry: true,
+      // The keys DapLaunchArgs does not name.
+      engine: "v8",
+      args: ["--verbose", "42"],
+      env: { RHO_DEBUG: "1" },
+      workers: 4,
+      type: "rho",
+      request: "launch",
+    });
+    assert.equal(launch.success, true, `launch: ${launch.message ?? ""}`);
+    assert.equal((launch.body as { rhoSource: boolean }).rhoSource, true, "unknown keys do not degrade the launch");
+    await client.request("configurationDone");
+    const stopped = await client.waitEvent("stopped");
+    assert.ok(stopped !== undefined, "stopOnEntry still fires past the unknown keys");
+    assert.equal((stopped!.body as { description: string }).description, "paused at main");
+    // No breakpoints arm: the one resume runs to the program's own exit.
+    await client.request("continue", { threadId: 1 });
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the run completes");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 30, "the program's own result");
+    await client.request("disconnect", {});
+  });
+
+  it("a program whose extern imports the debug chain cannot bind: the run dies naming the import, the server keeps serving", async () => {
+    // A debuggee that declares a custom extern group: the compile succeeds
+    // (extern declarations need no host at compile time), the launch
+    // succeeds — and the debug chain serves only its own step hook, so the
+    // instantiation fails in the debuggee. What the user sees is the
+    // run's death story: the engine's own missing-import error (the
+    // namespace named) as the adapter's stderr voice, ahead of the
+    // exited(1)/terminated pair — no stopped event, no fabricated stack.
+    const src = `extern "custom_ns" fn answer() -> i32;
+
+fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    total += i * 10;
+    i += 1;
+  }
+  total + answer()
+}
+`;
+    const client = new DapClientStub();
+    await client.request("initialize", {});
+    const launch = await client.request("launch", { source: src, path: "custom.rho" });
+    assert.equal(launch.success, true, `launch: ${launch.message ?? ""}`);
+    assert.equal((launch.body as { rhoSource: boolean }).rhoSource, true);
+    await client.request("configurationDone");
+    const exited = await client.waitEvent("exited");
+    assert.ok(exited !== undefined, "the unbindable import ends the run");
+    assert.equal((exited!.body as { exitCode: number }).exitCode, 1);
+    const terminated = await client.waitEvent("terminated");
+    assert.ok(terminated !== undefined);
+    assert.equal(client.events("stopped").length, 0, "a failed instantiation is never a stop");
+    // The stderr voice names the missing namespace — the refusal the user
+    // reads (the engine's own missing-import error, the pair named).
+    const stderr = client
+      .events("output")
+      .filter((o) => (o.body as { category?: string }).category === "stderr")
+      .map((o) => (o.body as { output: string }).output)
+      .join("");
+    assert.match(stderr, /custom_ns/, `the refusal names the missing namespace: ${stderr}`);
+    assert.match(stderr, /[Ii]mport/, `the engine's import error: ${stderr}`);
+    // The server is unharmed: threads answers, and a good launch still runs.
+    const threads = await client.request("threads", {});
+    assert.equal(threads.success, true);
+    const good = await client.request("launch", { source: LOOP_PROGRAM, path: "loop.rho" });
+    assert.equal(good.success, true);
+    await client.request("configurationDone");
+    const okExit = await client.waitEventCount("exited", 2);
+    assert.ok(okExit !== undefined, "the next launch runs to its exit");
+    assert.equal((okExit!.body as { exitCode: number }).exitCode, 30);
+    await client.request("disconnect", {});
+  });
+
   it("answers malformed requests with failures or empty successes and keeps serving", async () => {
     const client = new DapClientStub();
     await client.request("initialize", {});

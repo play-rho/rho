@@ -17,7 +17,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -252,5 +252,67 @@ fn main() -> i32 {
       const form = rhoIn(dir, "externs", "demo.d.ts");
       assert.equal(form.status, 2, form.stderr);
       assert.match(form.stderr, /the form is 'rho externs from <pkg>/);
+    }));
+
+  it("a declaration read from a dependency's tree lands in the CONSUMER's src/externs; the dependency's own tree gains nothing", () =>
+    inScratch((dir) => {
+      // The dependency-routed shape: a temp consumer project whose
+      // [dependencies] route names a temp dependency package (its own
+      // rho.toml, the same layout deps.test.mjs's path-dependency fixtures
+      // lay down), and the .d.ts the generation reads sits inside the
+      // DEPENDENCY's tree. The destination law reads the found manifest of
+      // the process cwd — the consumer's — so the doors join the
+      // consumer's importable src/externs/ module; the dependency's tree
+      // is never written (a dependency is read-only material).
+      mkdirSync(join(dir, "src"), { recursive: true });
+      mkdirSync(join(dir, "vendor", "dep"), { recursive: true });
+      writeFileSync(dir + "/rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'dep = "vendor/dep"', ""].join("\n"));
+      writeFileSync(join(dir, "vendor", "dep", "rho.toml"), ['[package]', 'name = "dep"', 'version = "0.1.0"', 'source = "."', ""].join("\n"));
+      writeFileSync(
+        join(dir, "vendor", "dep", "host.d.ts"),
+        ["export declare class Dial {", "  constructor(label: string);", "  turn(deg: number): number;", "}", ""].join("\n"),
+      );
+      const gen = rhoIn(dir, "externs", "from", join("vendor", "dep", "host.d.ts"), "--ns", "dep");
+      assert.equal(gen.status, 0, gen.stderr);
+      // The consumer's tree carries the doors, namespace and stem named.
+      assert.match(gen.stdout, /wrote src\/externs\/host\.rho/);
+      const text = readFileSync(join(dir, "src", "externs", "host.rho"), "utf8");
+      assert.match(text, /extern "dep" class Dial \{/);
+      assert.match(text, /new\(label: string\);/);
+      assert.match(text, /fn turn\(self, deg: f64\) -> f64;/);
+      // The dependency's own tree gained nothing (no src/, no .rho).
+      assert.deepEqual(existsSync(join(dir, "vendor", "dep", "src", "externs", "host.rho")), false);
+      assert.deepEqual(existsSync(join(dir, "vendor", "dep", "host.rho")), false);
+    }));
+
+  it("a same-stem second generation overwrites the first silently: last writer wins", () =>
+    inScratch((dir) => {
+      // The collision shape the destination default can produce: a local
+      // host.d.ts and a dependency's host.d.ts share the stem `host`, and
+      // both default to src/externs/host.rho. The pinned law is the one
+      // the command implements: NO refusal, NO pick named — the second
+      // run replaces the first generation in place (a regeneration is the
+      // ordinary flow, and an overwrite of a generated file is the
+      // documented `--out` default's meaning; the caller who wants both
+      // keeps them apart with `--out`).
+      mkdirSync(join(dir, "src"), { recursive: true });
+      mkdirSync(join(dir, "vendor", "dep"), { recursive: true });
+      writeFileSync(dir + "/rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'dep = "vendor/dep"', ""].join("\n"));
+      writeFileSync(join(dir, "vendor", "dep", "rho.toml"), ['[package]', 'name = "dep"', 'version = "0.1.0"', 'source = "."', ""].join("\n"));
+      writeFileSync(join(dir, "vendor", "dep", "host.d.ts"), "export declare class Dial {\n  turn(deg: number): number;\n}\n");
+      writeFileSync(dir + "/host.d.ts", "export declare class Knob {\n  twist(by: number): number;\n}\n");
+      const local = rhoIn(dir, "externs", "from", "host.d.ts", "--ns", "local");
+      assert.equal(local.status, 0, local.stderr);
+      const first = readFileSync(join(dir, "src", "externs", "host.rho"), "utf8");
+      assert.match(first, /extern "local" class Knob \{/);
+      const fromDep = rhoIn(dir, "externs", "from", join("vendor", "dep", "host.d.ts"), "--ns", "dep");
+      assert.equal(fromDep.status, 0, fromDep.stderr);
+      assert.match(fromDep.stdout, /wrote src\/externs\/host\.rho/);
+      // The second generation replaced the file whole: the dependency's
+      // doors stand, the local generation's text is gone, exit 0.
+      const second = readFileSync(join(dir, "src", "externs", "host.rho"), "utf8");
+      assert.match(second, /extern "dep" class Dial \{/);
+      assert.doesNotMatch(second, /Knob/, "the first generation's doors are gone");
+      assert.doesNotMatch(second, /"local"/, "the first generation's namespace is gone");
     }));
 });
