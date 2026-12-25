@@ -1,7 +1,8 @@
 # The diagnostics renumber — the 0.1.0 cleanup, measured on this tree
 
-Rewritten 2026-12-26 on `lane-ecodecensus` against master at `7aecf06fc`. This
-replaces the earlier prep-lane plan: the machinery below is unchanged and still
+Rewritten 2026-12-26 against master at `7aecf06fc`, restated for the tree the
+diagnostics renumber merge landed. This
+replaces the earlier preparation plan: the machinery below is unchanged and still
 valid, but the tree moved (89 codes now, new blast-radius numbers, one stale
 metadata field), so the plan is restated for the tree as it stands.
 

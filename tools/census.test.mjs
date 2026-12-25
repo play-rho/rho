@@ -66,6 +66,11 @@ const SKIP_FILES = new Set([
   // The style guide's citation rule names the banned shapes' examples
   // ("item 137", "### 146") because it is the law defining them.
   join(REPO, "spec", "style.md"),
+  // The release-readiness ledger is the owner's working checklist for the
+  // cut: its rows name the branches and working-list items they track, in
+  // command spells and status cells — the identifiers are the tracked
+  // state itself, the same stated reason the style guide's row carries.
+  join(REPO, "docs", "RELEASE-READINESS.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
