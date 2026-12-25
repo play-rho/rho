@@ -965,7 +965,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl",
     repro: {
       source:
-        "trait Iter { type Item; fn next(mut self) -> Option[Item]; }\nstruct Counter { n: i32 }\nimpl Iter for Counter { fn next(mut self) -> Option[i32] { Option.None } }\nfn main() -> i32 { 0 }",
+        "trait Iter { type Item; fn next(mut self) -> Option[Item]; }\nstruct Counter { n: i32 }\nimpl Iter for Counter { fn next(mut self) -> Option[i32] { None } }\nfn main() -> i32 { 0 }",
     },
   },
   {

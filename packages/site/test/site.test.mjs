@@ -6093,7 +6093,7 @@ describe("website in a real browser", () => {
       // but these browser-only legs carried the pre-Option spelling and
       // went unrun until this union; healed here naming the mover.
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = match readLine() {\\n    Option.Some(l) => l,\\n    Option.None => \"\",\\n  };\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = match readLine() {\\n    Some(l) => l,\\n    None => \"\",\\n  };\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");
@@ -6342,7 +6342,7 @@ describe("website in a real browser", () => {
       // Option[string]; the pre-Option spelling this leg carried went
       // unrun until this union — healed beside the readLine leg above).
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  let mut done = false;\\n  while done == false {\\n    let line = match readLine() {\\n      Option.Some(l) => l,\\n      Option.None => {\\n        done = true;\\n        \"\"\\n      },\\n    };\\n    if done == false {\\n      total += line.len();\\n    }\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  let mut done = false;\\n  while done == false {\\n    let line = match readLine() {\\n      Some(l) => l,\\n      None => {\\n        done = true;\\n        \"\"\\n      },\\n    };\\n    if done == false {\\n      total += line.len();\\n    }\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
       );
       const text = Array.from({ length: 128 }, (_, i) => String.fromCharCode(0x80 + i)).join("");
       await page.evaluate(

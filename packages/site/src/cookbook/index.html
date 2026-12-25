@@ -91,8 +91,8 @@ fn main() -> i32 {
   let doc = "{\"sku\": \"axe-7\", \"lots\": [2, 7, 4], \"meta\": {\"weight\": 12}}";
   let parsed = json.parse(doc.intoBytes());
   let tree = match parsed {
-    Result.Ok(v) => v,
-    Result.Err(e) => {
+    Ok(v) => v,
+    Err(e) => {
       eprintln("bad json: ${e.errMsg()} at ${e.errPos()}");
       return 1;
     },
@@ -156,8 +156,8 @@ fn total(l: Line) -> i64 {
 fn main() -> i32 {
   let doc = "[{\"sku\": \"axe-7\", \"qty\": 2, \"cents\": 4250}, {\"sku\": \"saw\", \"qty\": 1, \"cents\": 9900}]";
   let lines = match json.parseAs[Array[Line]](doc.intoBytes()) {
-    Result.Ok(v) => v,
-    Result.Err(e) => {
+    Ok(v) => v,
+    Err(e) => {
       eprintln("refused: ${e.msg} at ${e.pos}");
       return 1;
     },
@@ -217,8 +217,8 @@ fn main() -> i32 {
   let doc = "sku,qty\naxe-7,2\nsaw,1\n".intoBytes();
   let parsed = csv.parse(doc);
   let plan = match parsed {
-    Result.Ok(p) => p,
-    Result.Err(e) => {
+    Ok(p) => p,
+    Err(e) => {
       eprintln("bad csv: ${e.msg} at line ${e.line}");
       return 1;
     },
@@ -593,8 +593,8 @@ fn main() -> i32 {
   let mut e = codec.encoder();
   let keyed = e.varint(1, 1337);
   let payload = match keyed {
-    Result.Ok(_) => e.intoBytes(),
-    Result.Err(err) => {
+    Ok(_) => e.intoBytes(),
+    Err(err) => {
       eprintln("encode failed: ${codec.errMsg(err)}");
       return 1;
     },
@@ -606,8 +606,8 @@ fn main() -> i32 {
   // it answers; the payload then walks back through the Decoder, one
   // tagged field at a time.
   let back = match codec.unframeCrc32(frame) {
-    Result.Ok(p) => p,
-    Result.Err(err) => {
+    Ok(p) => p,
+    Err(err) => {
       eprintln("frame refused: ${codec.errMsg(err)} at ${codec.errPos(err)}");
       return 1;
     },
@@ -618,14 +618,14 @@ fn main() -> i32 {
   let mut failed = false;
   while !d.exhausted() {
     match d.tag() {
-      Result.Ok(Some(t)) => {
+      Ok(Some(t)) => {
         if t.wire == 0 {
           match d.uvarint() {
-            Result.Ok(v) => {
+            Ok(v) => {
               key = t.id as i64;
               value = v;
             },
-            Result.Err(err) => {
+            Err(err) => {
               eprintln("varint refused: ${codec.errMsg(err)}");
               failed = true;
             },
@@ -637,10 +637,10 @@ fn main() -> i32 {
           }
         }
       },
-      Result.Ok(None) => {
+      Ok(None) => {
         failed = true;
       },
-      Result.Err(err) => {
+      Err(err) => {
         eprintln("tag refused: ${codec.errMsg(err)}");
         failed = true;
       },

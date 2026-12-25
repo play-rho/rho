@@ -1621,7 +1621,7 @@ unbound associated type 'Item' in impl 'Iter' — the trait requires it, so ever
 ```rho
 trait Iter { type Item; fn next(mut self) -> Option[Item]; }
 struct Counter { n: i32 }
-impl Iter for Counter { fn next(mut self) -> Option[i32] { Option.None } }
+impl Iter for Counter { fn next(mut self) -> Option[i32] { None } }
 fn main() -> i32 { 0 }
 ```
 

@@ -603,13 +603,13 @@ import "std/io";
 
 fn cat(path: string) -> Result[string, io.IoError] {
   let text = fs.readText(path)?;
-  Result.Ok(text)
+  Ok(text)
 }
 
 fn main() -> i32 {
   match cat("input.txt") {
-    Result.Ok(text) => println(text),
-    Result.Err(e) => {
+    Ok(text) => println(text),
+    Err(e) => {
       eprintln("cat: \${io.errMsg(e)}");
       return 1;
     },
@@ -644,24 +644,24 @@ fn sumLots(text: string) -> Result[i64, string] {
   while i < lots.arrLen() {
     let n = lots.at(i).unwrapOr(json.Json.Null);
     match n.asInt() {
-      Option.Some(v) => { total += v; },
-      Option.None => return Result.Err("element \${i} is not an integer"),
+      Some(v) => { total += v; },
+      None => return Err("element \${i} is not an integer"),
     }
     i += 1;
   }
-  Result.Ok(total)
+  Ok(total)
 }
 
 fn main() -> i32 {
   // The well-formed document sums; the malformed one takes the same path:
   // the parse \`?\` turned the library's error into the program's string.
   match sumLots("{\\"lots\\": [2, 7, 4]}") {
-    Result.Ok(total) => println("sum \${total}"),
-    Result.Err(msg) => println("bad json: \${msg}"),
+    Ok(total) => println("sum \${total}"),
+    Err(msg) => println("bad json: \${msg}"),
   }
   match sumLots("{\\"lots\\": [2, ]}") {
-    Result.Ok(total) => println("sum \${total}"),
-    Result.Err(msg) => println("bad json: \${msg}"),
+    Ok(total) => println("sum \${total}"),
+    Err(msg) => println("bad json: \${msg}"),
   }
   0
 }`,

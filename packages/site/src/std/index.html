@@ -66,8 +66,8 @@ fn theAnswer(doc: json.Json) -> i32 {
 
 fn main() -> i32 {
   match json.parse("{\"answer\": 42, \"pi\": 3.14}".intoBytes()) {
-    Result.Err(_) => 0,
-    Result.Ok(doc) => theAnswer(doc) + doc.memberCount() * 100,
+    Err(_) => 0,
+    Ok(doc) => theAnswer(doc) + doc.memberCount() * 100,
   }
 }
 --></code></pre>

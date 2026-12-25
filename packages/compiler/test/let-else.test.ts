@@ -59,7 +59,7 @@ describe("let else: parsing", () => {
       let [h, t] = xs else { return 4; };
       let Some(w) = o else { return 7; };
       let u @ Some(_) = o else { return 8; };
-      let Some(1) | Some(2) = Option.Some(1) else { return 9; };
+      let Some(1) | Some(2) = Some(1) else { return 9; };
       a + c + x + y + h + t + w + u.unwrapOr(0)
     }`;
     assert.equal(check(src).ok, true, errorsOf(src).join("; "));
@@ -118,13 +118,13 @@ describe("let else: the always-leaves law", () => {
     }
     fn brk() -> i32 {
       loop {
-        let Some(_) = Option.None else { break; };
+        let Some(_) = None else { break; };
       }
       0
     }
     fn cont() -> i32 {
       for i in 0..3 {
-        let Some(_) = Option.None else { continue; };
+        let Some(_) = None else { continue; };
       }
       0
     }
@@ -133,7 +133,7 @@ describe("let else: the always-leaves law", () => {
       v
     }
     fn spins() -> i32 {
-      let Some(v) = Option.Some(1) else { loop {} };
+      let Some(v) = Some(1) else { loop {} };
       v
     }
     fn pair(o: Option[i32]) -> i32 {
@@ -234,7 +234,7 @@ describe("let else: running", () => {
       v * 2
     }
     fn res(r: Result[i32, string]) -> i32 {
-      let Result.Ok(n) = r else { return -2; };
+      let Ok(n) = r else { return -2; };
       n + 1
     }
     fn course(c: Course[string]) -> i32 {
@@ -242,8 +242,8 @@ describe("let else: running", () => {
       t.len() as i32
     }
     fn main() -> i32 {
-      let miss = opt(None) + res(Result.Err("x")) + course(Course.Cancelled);
-      let hit = opt(Some(21)) + res(Result.Ok(5)) + course(Course.Held("held"));
+      let miss = opt(None) + res(Err("x")) + course(Course.Cancelled);
+      let hit = opt(Some(21)) + res(Ok(5)) + course(Course.Held("held"));
       hit * 1000 + miss
     }`);
     assert.equal(value, 52 * 1000 - 6);
@@ -254,7 +254,7 @@ describe("let else: running", () => {
     const { value, liveObjects } = await runMain(`enum Wrap[T] { Held(T), Free }
     fn main() -> i32 {
       let Some((a, b)) = Some((3, 4)) else { return 1; };
-      let w: Option[Wrap[i32]] = Option.Some(Wrap.Held(10));
+      let w: Option[Wrap[i32]] = Some(Wrap.Held(10));
       let Some(Wrap.Held(inner)) = w else { return 2; };
       a + b + inner
     }`);
@@ -288,7 +288,7 @@ describe("let else: running", () => {
       let mut hits = 0;
       let mut i = 0;
       while i < 5 {
-        let Some(s) = if i % 2 == 0 { Option.Some("x") } else { Option.None } else { i += 1; continue; };
+        let Some(s) = if i % 2 == 0 { Some("x") } else { None } else { i += 1; continue; };
         seen += s.len() as i32;
         hits += 1;
         i += 1;
