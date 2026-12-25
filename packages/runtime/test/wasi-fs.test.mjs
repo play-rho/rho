@@ -261,15 +261,19 @@ describe("the seeded in-memory preview1 root (wasiFileRootImports)", () => {
  * every call is synchronous after the walk, so the fake drives the whole
  * contract the real backing would.
  */
-function fakeOpfsRoot(backing) {
+function fakeOpfsRoot(backing, opts = {}) {
   const root = {
+    // When set, the create door refuses (quota-exceeded style) — the flush
+    // law's rejection shape, healable mid-test by clearing the flag.
+    failCreates: opts.failCreates === true,
     removed: [],
     async *values() {
       for (const name of Object.keys(backing)) yield { name, kind: "file" };
     },
-    async getFileHandle(name, opts) {
+    async getFileHandle(name, opts2) {
       if (!(name in backing)) {
-        if (opts?.create !== true) throw new Error("NotFoundError");
+        if (root.failCreates && opts2?.create === true) throw new Error("QuotaExceededError");
+        if (opts2?.create !== true) throw new Error("NotFoundError");
         backing[name] = new Uint8Array(0);
       }
       return {
@@ -445,5 +449,155 @@ describe("the Origin-Private File System shim (opfsFileRootImports)", () => {
     assert.equal(wasi.path_filestat_get(3, 0, namePtr, 8, stat), 44);
     assert.equal(wasi.fd_filestat_get(9, stat), 8);
     assert.equal(wasi.path_open(9, 0, namePtr, 8, 0, 0n, 0n, 0, opened), 8, "the root fd is exactly 3");
+  });
+
+  it("a flush whose backing door refuses stays fulfilled: the file survives pending, and a healed flush retries it", async () => {
+    // The flush is the shim's only persistence door, and every door it opens
+    // for a pending file can refuse (a quota, a name the origin holds). The
+    // law: the flush call itself still FULFILLS — the refusal is caught per
+    // file — the pending file stays pending with its bytes intact for the
+    // rest of the run, and a later flush against a healed backing retries
+    // it. The pending flag never silently became real.
+    const backing = {};
+    const root = fakeOpfsRoot(backing, { failCreates: true });
+    const host = await opfsFileRootImports(root, () => {});
+    const { memory } = instantiate(PRINT_SOURCE);
+    host.attach({ exports: { memory } });
+    const wasi = host.imports.wasi_snapshot_preview1;
+    const view = new DataView(memory.buffer);
+    const at = scratch(memory);
+    const namePtr = at + 128;
+    new Uint8Array(memory.buffer, namePtr, 64).set(new TextEncoder().encode("quota.txt"));
+    const opened = at;
+    assert.equal(wasi.path_open(3, 0, namePtr, 9, 1 /* CREAT */, 0n, 0n, 0, opened), 0);
+    const bytes = new TextEncoder().encode("written under quota\n");
+    new Uint8Array(memory.buffer, at + 32, 128).set(bytes);
+    const iovs = at + 8;
+    view.setUint32(iovs, at + 32, true);
+    view.setUint32(iovs + 4, bytes.length, true);
+    const nwritten = at + 24;
+    assert.equal(wasi.fd_write(view.getUint32(opened, true), iovs, 1, nwritten), 0);
+
+    // The refused flush: `await host.flush()` completing at all is the pin —
+    // a rejection would throw here. The origin carries nothing after it.
+    await host.flush();
+    assert.deepEqual(Object.keys(backing), [], "the origin still carries nothing after the refused flush");
+
+    // The run's file survives as pending: the name still opens and its
+    // bytes read back whole.
+    const reader = at + 200;
+    assert.equal(wasi.path_open(3, 0, namePtr, 9, 0, 0n, 0n, 0, reader), 0, "the pending name still opens");
+    view.setUint32(iovs, at + 32, true);
+    view.setUint32(iovs + 4, 64, true);
+    const nread = at + 24;
+    assert.equal(wasi.fd_read(view.getUint32(reader, true), iovs, 1, nread), 0);
+    assert.equal(view.getUint32(nread, true), bytes.length);
+    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, at + 32, bytes.length)), "written under quota\n");
+
+    // The healed backing: the next flush retries the pending file and lands it.
+    root.failCreates = false;
+    await host.flush();
+    assert.deepEqual(Buffer.from(backing["quota.txt"]), Buffer.from(bytes), "the healed flush made the file real");
+  });
+
+  it("flush called twice is idempotent: the second flush fulfills and changes nothing", async () => {
+    const backing = { "kept.txt": new TextEncoder().encode("stay\n") };
+    const root = fakeOpfsRoot(backing);
+    const host = await opfsFileRootImports(root, () => {});
+    const { memory } = instantiate(PRINT_SOURCE);
+    host.attach({ exports: { memory } });
+    const wasi = host.imports.wasi_snapshot_preview1;
+    const view = new DataView(memory.buffer);
+    const at = scratch(memory);
+    const namePtr = at + 128;
+    new Uint8Array(memory.buffer, namePtr, 64).set(new TextEncoder().encode("made.txt"));
+    const opened = at;
+    assert.equal(wasi.path_open(3, 0, namePtr, 8, 1 /* CREAT */, 0n, 0n, 0, opened), 0);
+    const bytes = new TextEncoder().encode("twice\n");
+    new Uint8Array(memory.buffer, at + 32, 128).set(bytes);
+    const iovs = at + 8;
+    view.setUint32(iovs, at + 32, true);
+    view.setUint32(iovs + 4, bytes.length, true);
+    const nwritten = at + 24;
+    assert.equal(wasi.fd_write(view.getUint32(opened, true), iovs, 1, nwritten), 0);
+
+    await host.flush();
+    assert.deepEqual(Buffer.from(backing["made.txt"]), Buffer.from(bytes));
+
+    // The second flush finds no pending file and no deletion and every
+    // handle already closed: it fulfills and touches nothing — the same
+    // files, the same bytes, no second removal recorded.
+    await host.flush();
+    assert.deepEqual(Buffer.from(backing["made.txt"]), Buffer.from(bytes), "the landed file is untouched");
+    assert.deepEqual(Buffer.from(backing["kept.txt"]), Buffer.from(new TextEncoder().encode("stay\n")), "the seeded file is untouched");
+    assert.deepEqual(root.removed, [], "no removal fired twice");
+    assert.deepEqual(Object.keys(backing).sort(), ["kept.txt", "made.txt"]);
+  });
+
+  it("one flush lands a pending creation and a pending unlink together", async () => {
+    const backing = { "gone.txt": new TextEncoder().encode("soon\n") };
+    const root = fakeOpfsRoot(backing);
+    const host = await opfsFileRootImports(root, () => {});
+    const { memory } = instantiate(PRINT_SOURCE);
+    host.attach({ exports: { memory } });
+    const wasi = host.imports.wasi_snapshot_preview1;
+    const view = new DataView(memory.buffer);
+    const at = scratch(memory);
+    const namePtr = at + 128;
+    // The un-walked file: created this run, its bytes pending.
+    new Uint8Array(memory.buffer, namePtr, 64).set(new TextEncoder().encode("made.txt"));
+    const opened = at;
+    assert.equal(wasi.path_open(3, 0, namePtr, 8, 1 /* CREAT */, 0n, 0n, 0, opened), 0);
+    const bytes = new TextEncoder().encode("created in the run\n");
+    new Uint8Array(memory.buffer, at + 32, 128).set(bytes);
+    const iovs = at + 8;
+    view.setUint32(iovs, at + 32, true);
+    view.setUint32(iovs + 4, bytes.length, true);
+    const nwritten = at + 24;
+    assert.equal(wasi.fd_write(view.getUint32(opened, true), iovs, 1, nwritten), 0);
+    // The unlinked file: walked at startup, gone for the rest of the run.
+    new Uint8Array(memory.buffer, namePtr, 64).set(new TextEncoder().encode("gone.txt"));
+    assert.equal(wasi.path_unlink_file(3, namePtr, 8), 0);
+
+    // One flush carries both sides: the creation lands, the deletion lands.
+    await host.flush();
+    assert.deepEqual(root.removed, ["gone.txt"], "the unlink reached the origin");
+    assert.deepEqual(Object.keys(backing).sort(), ["made.txt"], "the origin carries exactly the creation");
+    assert.deepEqual(Buffer.from(backing["made.txt"]), Buffer.from(bytes), "the pending bytes landed whole");
+  });
+
+  it("leaves the directory namespace unbound — instantiation refuses it by name", async () => {
+    const host = await opfsFileRootImports(fakeOpfsRoot({}), () => {});
+    const wasi = host.imports.wasi_snapshot_preview1;
+    // The flat root's doc promise: mkdir, rmdir, rename and fd_readdir stay
+    // UNBOUND — only path_unlink_file joins the shim among the namespace
+    // faces.
+    for (const fn of ["path_create_directory", "path_remove_directory", "path_rename", "fd_readdir"]) {
+      assert.equal(
+        Object.hasOwn(wasi, fn),
+        false,
+        `the OPFS shim binds no ${fn} — the named refusal is the answer`,
+      );
+    }
+    // The refusal's shape, for the faces the page's fs tier would reach
+    // first: a module whose import section names the face fails at
+    // instantiate with the engine's own error naming the function — never a
+    // silent stub answering a lie. The extern is used so the import
+    // survives dead-extern elimination.
+    for (const fn of ["path_create_directory", "path_rename", "fd_readdir"]) {
+      const out = compile(
+        `extern "wasi_snapshot_preview1" fn ${fn}(a: i32, b: i32, c: i32) -> i32;\n` +
+          `pub fn touch() -> i32 { ${fn}(0, 0, 0) }\n` +
+          "pub fn one() -> i32 { 1 }",
+      );
+      assert.equal(out.ok, true, out.ok ? "" : out.diagnostics.map((d) => d.message).join("; "));
+      let refused = "";
+      try {
+        new WebAssembly.Instance(new WebAssembly.Module(out.wasm), host.imports);
+      } catch (err) {
+        refused = err.message;
+      }
+      assert.match(refused, new RegExp(fn.replace(/_/g, "\\_")), `the refusal names ${fn}: ${refused}`);
+    }
   });
 });
