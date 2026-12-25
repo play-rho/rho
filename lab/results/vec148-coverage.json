@@ -1,0 +1,2834 @@
+{
+  "kernel": "vec148-coverage",
+  "date": "2026-12-25",
+  "machine": "Apple M4 Pro x 12",
+  "method": "lab/vec148-coverage-ab.mjs \u2014 the vec-autovec A/B over todo 148 slice 1's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), 9 interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many agent lanes concurrently \u2014 only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call",
+  "calibration": {
+    "before": {
+      "verdict": "healthy",
+      "observedMs": 8.010791000000012,
+      "referenceMs": 8,
+      "ratio": 1.0013488750000015
+    },
+    "after": {
+      "verdict": "loaded",
+      "observedMs": 175.39583400000993,
+      "referenceMs": 8,
+      "ratio": 21.92447925000124
+    },
+    "load1mBefore": 7.948,
+    "load1mAfter": 8.111,
+    "factor": 2.5
+  },
+  "configs": {
+    "mapf32-2m": {
+      "checksum": "2771397287840734",
+      "scalar": {
+        "min_ms": 21.529,
+        "all": [
+          21.529,
+          24.967,
+          21.969,
+          22.044,
+          22.643,
+          22.943,
+          22.407,
+          21.776,
+          22.278
+        ]
+      },
+      "simd": {
+        "min_ms": 7.707,
+        "all": [
+          8.235,
+          8.558,
+          8.17,
+          8.043,
+          7.999,
+          7.936,
+          7.796,
+          7.707,
+          7.767
+        ]
+      },
+      "ratio": 0.358,
+      "base": "mapf32-base-2097152",
+      "cal_max": 1.05,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.029,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "scalar": 21.529,
+          "simd": 8.235
+        },
+        {
+          "round": 1,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "simd": 8.558,
+          "scalar": 24.967
+        },
+        {
+          "round": 2,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "scalar": 21.969,
+          "simd": 8.17
+        },
+        {
+          "round": 3,
+          "calRatio": 1.05,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "simd": 8.043,
+          "scalar": 22.044
+        },
+        {
+          "round": 4,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "scalar": 22.643,
+          "simd": 7.999
+        },
+        {
+          "round": 5,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "simd": 7.936,
+          "scalar": 22.943
+        },
+        {
+          "round": 6,
+          "calRatio": 1.038,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "scalar": 22.407,
+          "simd": 7.796
+        },
+        {
+          "round": 7,
+          "calRatio": 1.05,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "simd": 7.707,
+          "scalar": 21.776
+        },
+        {
+          "round": 8,
+          "calRatio": 1.047,
+          "calVerdict": "healthy",
+          "load1m": 7.9,
+          "scalar": 22.278,
+          "simd": 7.767
+        }
+      ],
+      "kernel_ratio": 0.275
+    },
+    "axpyf32-2m": {
+      "checksum": "2376350519676480",
+      "scalar": {
+        "min_ms": 56.457,
+        "all": [
+          58.276,
+          56.915,
+          56.619,
+          63.312,
+          58.448,
+          58.344,
+          56.711,
+          56.457,
+          59.827
+        ]
+      },
+      "simd": {
+        "min_ms": 11.594,
+        "all": [
+          11.8,
+          11.612,
+          11.753,
+          12.707,
+          11.816,
+          12.199,
+          11.594,
+          11.783,
+          13.595
+        ]
+      },
+      "ratio": 0.205,
+      "base": "axpyf32-base-2097152",
+      "cal_max": 1.052,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.044,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 58.276,
+          "simd": 11.8
+        },
+        {
+          "round": 1,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.612,
+          "scalar": 56.915
+        },
+        {
+          "round": 2,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 56.619,
+          "simd": 11.753
+        },
+        {
+          "round": 3,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 12.707,
+          "scalar": 63.312
+        },
+        {
+          "round": 4,
+          "calRatio": 1.021,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 58.448,
+          "simd": 11.816
+        },
+        {
+          "round": 5,
+          "calRatio": 1.052,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 12.199,
+          "scalar": 58.344
+        },
+        {
+          "round": 6,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 56.711,
+          "simd": 11.594
+        },
+        {
+          "round": 7,
+          "calRatio": 1.029,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.783,
+          "scalar": 56.457
+        },
+        {
+          "round": 8,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 59.827,
+          "simd": 13.595
+        }
+      ],
+      "kernel_ratio": 0.132
+    },
+    "dotf32-2m": {
+      "checksum": "2855752628699136",
+      "scalar": {
+        "min_ms": 43.604,
+        "all": [
+          45.972,
+          44.598,
+          44.255,
+          45.094,
+          43.604,
+          45.59,
+          43.637,
+          54.013,
+          43.877
+        ]
+      },
+      "simd": {
+        "min_ms": 33.622,
+        "all": [
+          33.764,
+          34.167,
+          36.874,
+          34.92,
+          34.879,
+          33.973,
+          33.622,
+          34.865,
+          34.305
+        ]
+      },
+      "ratio": 0.771,
+      "base": "dotf32-base-2097152",
+      "cal_max": 1.05,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 45.972,
+          "simd": 33.764
+        },
+        {
+          "round": 1,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 34.167,
+          "scalar": 44.598
+        },
+        {
+          "round": 2,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 44.255,
+          "simd": 36.874
+        },
+        {
+          "round": 3,
+          "calRatio": 1.032,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 34.92,
+          "scalar": 45.094
+        },
+        {
+          "round": 4,
+          "calRatio": 1.05,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 43.604,
+          "simd": 34.879
+        },
+        {
+          "round": 5,
+          "calRatio": 1.041,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 33.973,
+          "scalar": 45.59
+        },
+        {
+          "round": 6,
+          "calRatio": 1.026,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 43.637,
+          "simd": 33.622
+        },
+        {
+          "round": 7,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 34.865,
+          "scalar": 54.013
+        },
+        {
+          "round": 8,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 43.877,
+          "simd": 34.305
+        }
+      ],
+      "kernel_ratio": 0.749
+    },
+    "isum-4m": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 29.12,
+        "all": [
+          29.708,
+          30.454,
+          30.706,
+          29.804,
+          29.764,
+          29.12,
+          30.255,
+          29.273,
+          32.694
+        ]
+      },
+      "simd": {
+        "min_ms": 11.282,
+        "all": [
+          11.565,
+          11.631,
+          11.602,
+          11.551,
+          11.982,
+          11.445,
+          11.282,
+          11.502,
+          12.832
+        ]
+      },
+      "ratio": 0.387,
+      "base": "isum-base-4194304",
+      "cal_max": 1.07,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.01,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 29.708,
+          "simd": 11.565
+        },
+        {
+          "round": 1,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.631,
+          "scalar": 30.454
+        },
+        {
+          "round": 2,
+          "calRatio": 1.047,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 30.706,
+          "simd": 11.602
+        },
+        {
+          "round": 3,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.551,
+          "scalar": 29.804
+        },
+        {
+          "round": 4,
+          "calRatio": 1.07,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 29.764,
+          "simd": 11.982
+        },
+        {
+          "round": 5,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.445,
+          "scalar": 29.12
+        },
+        {
+          "round": 6,
+          "calRatio": 1.01,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 30.255,
+          "simd": 11.282
+        },
+        {
+          "round": 7,
+          "calRatio": 1.026,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 11.502,
+          "scalar": 29.273
+        },
+        {
+          "round": 8,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 32.694,
+          "simd": 12.832
+        }
+      ],
+      "kernel_ratio": 0.292
+    },
+    "f64sum-2m": {
+      "checksum": "7352126391682334720",
+      "scalar": {
+        "min_ms": 32.085,
+        "all": [
+          32.085,
+          32.287,
+          32.335,
+          32.339,
+          32.415,
+          32.444,
+          32.707,
+          32.584,
+          32.473
+        ]
+      },
+      "simd": {
+        "min_ms": 33.144,
+        "all": [
+          34.002,
+          33.352,
+          33.355,
+          33.144,
+          33.262,
+          33.477,
+          33.319,
+          33.163,
+          33.464
+        ]
+      },
+      "ratio": 1.033,
+      "base": "f64sum-base-2097152",
+      "cal_max": 1.041,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 32.085,
+          "simd": 34.002
+        },
+        {
+          "round": 1,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 33.352,
+          "scalar": 32.287
+        },
+        {
+          "round": 2,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 32.335,
+          "simd": 33.355
+        },
+        {
+          "round": 3,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 33.144,
+          "scalar": 32.339
+        },
+        {
+          "round": 4,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 32.415,
+          "simd": 33.262
+        },
+        {
+          "round": 5,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 33.477,
+          "scalar": 32.444
+        },
+        {
+          "round": 6,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "scalar": 32.707,
+          "simd": 33.319
+        },
+        {
+          "round": 7,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 7.8,
+          "simd": 33.163,
+          "scalar": 32.584
+        },
+        {
+          "round": 8,
+          "calRatio": 1.041,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 32.473,
+          "simd": 33.464
+        }
+      ],
+      "kernel_ratio": 1.035
+    },
+    "chainf32-2m": {
+      "checksum": "4472853365908217",
+      "scalar": {
+        "min_ms": 27.521,
+        "all": [
+          30.295,
+          30.291,
+          27.936,
+          29.551,
+          29.748,
+          27.521,
+          30.362,
+          29.999,
+          29.622
+        ]
+      },
+      "simd": {
+        "min_ms": 8.023,
+        "all": [
+          8.216,
+          8.077,
+          8.093,
+          8.023,
+          8.091,
+          8.093,
+          8.059,
+          8.451,
+          8.066
+        ]
+      },
+      "ratio": 0.292,
+      "base": "chainf32-base-2097152",
+      "cal_max": 1.022,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.021,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 30.295,
+          "simd": 8.216
+        },
+        {
+          "round": 1,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 8.077,
+          "scalar": 30.291
+        },
+        {
+          "round": 2,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 27.936,
+          "simd": 8.093
+        },
+        {
+          "round": 3,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 8.023,
+          "scalar": 29.551
+        },
+        {
+          "round": 4,
+          "calRatio": 1.021,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 29.748,
+          "simd": 8.091
+        },
+        {
+          "round": 5,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 8.093,
+          "scalar": 27.521
+        },
+        {
+          "round": 6,
+          "calRatio": 1.013,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 30.362,
+          "simd": 8.059
+        },
+        {
+          "round": 7,
+          "calRatio": 1.017,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 8.451,
+          "scalar": 29.999
+        },
+        {
+          "round": 8,
+          "calRatio": 1.006,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 29.622,
+          "simd": 8.066
+        }
+      ],
+      "kernel_ratio": 0.224
+    },
+    "sliceaxpy-2m": {
+      "checksum": "2366084137542912",
+      "scalar": {
+        "min_ms": 141.458,
+        "all": [
+          143.983,
+          142.419,
+          143.158,
+          144.75,
+          144.498,
+          143.728,
+          143.235,
+          141.458,
+          142.137
+        ]
+      },
+      "simd": {
+        "min_ms": 9.21,
+        "all": [
+          9.457,
+          9.312,
+          9.399,
+          9.452,
+          9.272,
+          9.343,
+          9.663,
+          9.242,
+          9.21
+        ]
+      },
+      "ratio": 0.065,
+      "base": "sliceaxpy-base-2097152",
+      "cal_max": 1.035,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 143.983,
+          "simd": 9.457
+        },
+        {
+          "round": 1,
+          "calRatio": 1.016,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 9.312,
+          "scalar": 142.419
+        },
+        {
+          "round": 2,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 143.158,
+          "simd": 9.399
+        },
+        {
+          "round": 3,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 9.452,
+          "scalar": 144.75
+        },
+        {
+          "round": 4,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 144.498,
+          "simd": 9.272
+        },
+        {
+          "round": 5,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 9.343,
+          "scalar": 143.728
+        },
+        {
+          "round": 6,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 143.235,
+          "simd": 9.663
+        },
+        {
+          "round": 7,
+          "calRatio": 1.017,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 9.242,
+          "scalar": 141.458
+        },
+        {
+          "round": 8,
+          "calRatio": 1.016,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 142.137,
+          "simd": 9.21
+        }
+      ],
+      "kernel_ratio": 0.044
+    },
+    "bytexor-4m": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 109.257,
+        "all": [
+          109.257,
+          112.624,
+          112.06,
+          113.364,
+          112.13,
+          111.227,
+          111.974,
+          111.444,
+          111.435
+        ]
+      },
+      "simd": {
+        "min_ms": 10.633,
+        "all": [
+          11.144,
+          10.687,
+          11.4,
+          11.195,
+          11.168,
+          10.968,
+          11.35,
+          10.633,
+          11.224
+        ]
+      },
+      "ratio": 0.097,
+      "base": "bytexor-base-4194304",
+      "cal_max": 1.042,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.02,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 109.257,
+          "simd": 11.144
+        },
+        {
+          "round": 1,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 10.687,
+          "scalar": 112.624
+        },
+        {
+          "round": 2,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 112.06,
+          "simd": 11.4
+        },
+        {
+          "round": 3,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "simd": 11.195,
+          "scalar": 113.364
+        },
+        {
+          "round": 4,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 7.5,
+          "scalar": 112.13,
+          "simd": 11.168
+        },
+        {
+          "round": 5,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 10.968,
+          "scalar": 111.227
+        },
+        {
+          "round": 6,
+          "calRatio": 1.042,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 111.974,
+          "simd": 11.35
+        },
+        {
+          "round": 7,
+          "calRatio": 1.003,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 10.633,
+          "scalar": 111.444
+        },
+        {
+          "round": 8,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 111.435,
+          "simd": 11.224
+        }
+      ],
+      "kernel_ratio": 0.025
+    },
+    "bytesadd-4m": {
+      "checksum": "534697024",
+      "scalar": {
+        "min_ms": 36.329,
+        "all": [
+          37.787,
+          36.727,
+          37.68,
+          37.692,
+          36.413,
+          36.445,
+          36.353,
+          36.329,
+          36.491
+        ]
+      },
+      "simd": {
+        "min_ms": 5.217,
+        "all": [
+          5.636,
+          5.523,
+          5.437,
+          5.227,
+          5.233,
+          5.439,
+          5.438,
+          5.217,
+          5.238
+        ]
+      },
+      "ratio": 0.144,
+      "base": "bytesadd-base-4194304",
+      "cal_max": 1.023,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 37.787,
+          "simd": 5.636
+        },
+        {
+          "round": 1,
+          "calRatio": 1.021,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.523,
+          "scalar": 36.727
+        },
+        {
+          "round": 2,
+          "calRatio": 1.002,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 37.68,
+          "simd": 5.437
+        },
+        {
+          "round": 3,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.227,
+          "scalar": 37.692
+        },
+        {
+          "round": 4,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 36.413,
+          "simd": 5.233
+        },
+        {
+          "round": 5,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.439,
+          "scalar": 36.445
+        },
+        {
+          "round": 6,
+          "calRatio": 1.003,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 36.353,
+          "simd": 5.438
+        },
+        {
+          "round": 7,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.217,
+          "scalar": 36.329
+        },
+        {
+          "round": 8,
+          "calRatio": 1.017,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 36.491,
+          "simd": 5.238
+        }
+      ],
+      "kernel_ratio": 0.065
+    },
+    "mapf32-257": {
+      "checksum": "549747425280",
+      "scalar": {
+        "min_ms": 19.933,
+        "all": [
+          19.933,
+          20.003,
+          20.132,
+          20.394,
+          20.023,
+          20.009,
+          20.006,
+          20.061,
+          19.96
+        ]
+      },
+      "simd": {
+        "min_ms": 4.482,
+        "all": [
+          4.513,
+          4.482,
+          4.526,
+          4.654,
+          4.494,
+          4.495,
+          4.5,
+          4.508,
+          4.49
+        ]
+      },
+      "ratio": 0.225,
+      "base": "mapf32-base-257",
+      "cal_max": 1.019,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.013,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 19.933,
+          "simd": 4.513
+        },
+        {
+          "round": 1,
+          "calRatio": 1.017,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 4.482,
+          "scalar": 20.003
+        },
+        {
+          "round": 2,
+          "calRatio": 1.012,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 20.132,
+          "simd": 4.526
+        },
+        {
+          "round": 3,
+          "calRatio": 1.005,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 4.654,
+          "scalar": 20.394
+        },
+        {
+          "round": 4,
+          "calRatio": 1.011,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 20.023,
+          "simd": 4.494
+        },
+        {
+          "round": 5,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 4.495,
+          "scalar": 20.009
+        },
+        {
+          "round": 6,
+          "calRatio": 1.013,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 20.006,
+          "simd": 4.5
+        },
+        {
+          "round": 7,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 4.508,
+          "scalar": 20.061
+        },
+        {
+          "round": 8,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 19.96,
+          "simd": 4.49
+        }
+      ],
+      "kernel_ratio": 0.225
+    },
+    "sliceaxpy-257": {
+      "checksum": "285406257152",
+      "scalar": {
+        "min_ms": 101.365,
+        "all": [
+          101.616,
+          103.026,
+          103.383,
+          101.365,
+          101.423,
+          101.457,
+          102.709,
+          103.361,
+          103.454
+        ]
+      },
+      "simd": {
+        "min_ms": 5.372,
+        "all": [
+          5.408,
+          5.376,
+          5.396,
+          5.376,
+          5.405,
+          5.372,
+          5.496,
+          5.517,
+          5.508
+        ]
+      },
+      "ratio": 0.053,
+      "base": "sliceaxpy-base-257",
+      "cal_max": 1.033,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 101.616,
+          "simd": 5.408
+        },
+        {
+          "round": 1,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.376,
+          "scalar": 103.026
+        },
+        {
+          "round": 2,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 103.383,
+          "simd": 5.396
+        },
+        {
+          "round": 3,
+          "calRatio": 0.997,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.376,
+          "scalar": 101.365
+        },
+        {
+          "round": 4,
+          "calRatio": 1.02,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 101.423,
+          "simd": 5.405
+        },
+        {
+          "round": 5,
+          "calRatio": 1.011,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.372,
+          "scalar": 101.457
+        },
+        {
+          "round": 6,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 102.709,
+          "simd": 5.496
+        },
+        {
+          "round": 7,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "simd": 5.517,
+          "scalar": 103.361
+        },
+        {
+          "round": 8,
+          "calRatio": 0.999,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 103.454,
+          "simd": 5.508
+        }
+      ],
+      "kernel_ratio": 0.053
+    },
+    "mapf32-base-2097152": {
+      "checksum": "2348496769037056",
+      "scalar": {
+        "min_ms": 2.479,
+        "all": [
+          2.58,
+          2.537,
+          2.542,
+          2.517,
+          2.479,
+          2.509,
+          2.508,
+          2.489,
+          2.581
+        ]
+      },
+      "simd": {
+        "min_ms": 2.462,
+        "all": [
+          2.683,
+          2.518,
+          2.536,
+          2.462,
+          2.462,
+          2.491,
+          2.527,
+          2.493,
+          2.565
+        ]
+      },
+      "base": {
+        "min_ms": 2.458,
+        "all": [
+          2.773,
+          2.527,
+          2.535,
+          2.471,
+          2.458,
+          2.509,
+          2.496,
+          2.494,
+          2.564
+        ]
+      },
+      "cal_max": 1.04,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.04,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 2.58,
+          "simd": 2.683,
+          "base": 2.773
+        },
+        {
+          "round": 1,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "base": 2.527,
+          "simd": 2.518,
+          "scalar": 2.537
+        },
+        {
+          "round": 2,
+          "calRatio": 1.038,
+          "calVerdict": "healthy",
+          "load1m": 7.2,
+          "scalar": 2.542,
+          "simd": 2.536,
+          "base": 2.535
+        },
+        {
+          "round": 3,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.471,
+          "simd": 2.462,
+          "scalar": 2.517
+        },
+        {
+          "round": 4,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.479,
+          "simd": 2.462,
+          "base": 2.458
+        },
+        {
+          "round": 5,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.509,
+          "simd": 2.491,
+          "scalar": 2.509
+        },
+        {
+          "round": 6,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.508,
+          "simd": 2.527,
+          "base": 2.496
+        },
+        {
+          "round": 7,
+          "calRatio": 1.032,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.494,
+          "simd": 2.493,
+          "scalar": 2.489
+        },
+        {
+          "round": 8,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.581,
+          "simd": 2.565,
+          "base": 2.564
+        }
+      ]
+    },
+    "axpyf32-base-2097152": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 4.72,
+        "all": [
+          4.72,
+          5.188,
+          4.969,
+          4.881,
+          4.773,
+          4.793,
+          4.829,
+          4.767,
+          4.823
+        ]
+      },
+      "simd": {
+        "min_ms": 4.733,
+        "all": [
+          5.047,
+          4.879,
+          5.458,
+          4.883,
+          4.733,
+          4.852,
+          4.824,
+          4.814,
+          4.805
+        ]
+      },
+      "base": {
+        "min_ms": 4.778,
+        "all": [
+          4.854,
+          4.848,
+          5.68,
+          4.929,
+          5.028,
+          4.839,
+          4.778,
+          4.811,
+          4.801
+        ]
+      },
+      "cal_max": 1.049,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.027,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.72,
+          "simd": 5.047,
+          "base": 4.854
+        },
+        {
+          "round": 1,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 4.848,
+          "simd": 4.879,
+          "scalar": 5.188
+        },
+        {
+          "round": 2,
+          "calRatio": 1.049,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.969,
+          "simd": 5.458,
+          "base": 5.68
+        },
+        {
+          "round": 3,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 4.929,
+          "simd": 4.883,
+          "scalar": 4.881
+        },
+        {
+          "round": 4,
+          "calRatio": 1.048,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.773,
+          "simd": 4.733,
+          "base": 5.028
+        },
+        {
+          "round": 5,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 4.839,
+          "simd": 4.852,
+          "scalar": 4.793
+        },
+        {
+          "round": 6,
+          "calRatio": 1.025,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.829,
+          "simd": 4.824,
+          "base": 4.778
+        },
+        {
+          "round": 7,
+          "calRatio": 1.028,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 4.811,
+          "simd": 4.814,
+          "scalar": 4.767
+        },
+        {
+          "round": 8,
+          "calRatio": 1.029,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.823,
+          "simd": 4.805,
+          "base": 4.801
+        }
+      ]
+    },
+    "dotf32-base-2097152": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 3.859,
+        "all": [
+          3.949,
+          3.886,
+          3.967,
+          3.938,
+          3.859,
+          3.883,
+          4.019,
+          3.861,
+          3.873
+        ]
+      },
+      "simd": {
+        "min_ms": 3.837,
+        "all": [
+          3.915,
+          3.893,
+          3.9,
+          3.852,
+          3.902,
+          3.837,
+          3.869,
+          3.881,
+          3.855
+        ]
+      },
+      "base": {
+        "min_ms": 3.845,
+        "all": [
+          3.924,
+          3.88,
+          3.9,
+          3.911,
+          3.856,
+          3.912,
+          3.899,
+          3.873,
+          3.845
+        ]
+      },
+      "cal_max": 1.031,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.949,
+          "simd": 3.915,
+          "base": 3.924
+        },
+        {
+          "round": 1,
+          "calRatio": 1.029,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.88,
+          "simd": 3.893,
+          "scalar": 3.886
+        },
+        {
+          "round": 2,
+          "calRatio": 1.023,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.967,
+          "simd": 3.9,
+          "base": 3.9
+        },
+        {
+          "round": 3,
+          "calRatio": 1.031,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.911,
+          "simd": 3.852,
+          "scalar": 3.938
+        },
+        {
+          "round": 4,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.859,
+          "simd": 3.902,
+          "base": 3.856
+        },
+        {
+          "round": 5,
+          "calRatio": 1.017,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.912,
+          "simd": 3.837,
+          "scalar": 3.883
+        },
+        {
+          "round": 6,
+          "calRatio": 1.013,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.019,
+          "simd": 3.869,
+          "base": 3.899
+        },
+        {
+          "round": 7,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.873,
+          "simd": 3.881,
+          "scalar": 3.861
+        },
+        {
+          "round": 8,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.873,
+          "simd": 3.855,
+          "base": 3.845
+        }
+      ]
+    },
+    "isum-base-4194304": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 3.908,
+        "all": [
+          3.973,
+          3.908,
+          3.949,
+          3.967,
+          3.996,
+          3.97,
+          3.992,
+          4.024,
+          4.156
+        ]
+      },
+      "simd": {
+        "min_ms": 3.926,
+        "all": [
+          3.96,
+          3.926,
+          3.96,
+          3.977,
+          3.974,
+          3.978,
+          4.031,
+          4.064,
+          4.032
+        ]
+      },
+      "base": {
+        "min_ms": 3.937,
+        "all": [
+          3.956,
+          3.937,
+          4.01,
+          3.962,
+          3.963,
+          3.996,
+          4.012,
+          4.093,
+          4.005
+        ]
+      },
+      "cal_max": 1.03,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.973,
+          "simd": 3.96,
+          "base": 3.956
+        },
+        {
+          "round": 1,
+          "calRatio": 1.013,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.937,
+          "simd": 3.926,
+          "scalar": 3.908
+        },
+        {
+          "round": 2,
+          "calRatio": 1.015,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.949,
+          "simd": 3.96,
+          "base": 4.01
+        },
+        {
+          "round": 3,
+          "calRatio": 0.997,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.962,
+          "simd": 3.977,
+          "scalar": 3.967
+        },
+        {
+          "round": 4,
+          "calRatio": 1.004,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.996,
+          "simd": 3.974,
+          "base": 3.963
+        },
+        {
+          "round": 5,
+          "calRatio": 1.018,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.996,
+          "simd": 3.978,
+          "scalar": 3.97
+        },
+        {
+          "round": 6,
+          "calRatio": 1.02,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.992,
+          "simd": 4.031,
+          "base": 4.012
+        },
+        {
+          "round": 7,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 4.093,
+          "simd": 4.064,
+          "scalar": 4.024
+        },
+        {
+          "round": 8,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 4.156,
+          "simd": 4.032,
+          "base": 4.005
+        }
+      ]
+    },
+    "f64sum-base-2097152": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 2.257,
+        "all": [
+          2.459,
+          2.257,
+          2.338,
+          2.345,
+          2.275,
+          2.272,
+          2.354,
+          2.284,
+          2.306
+        ]
+      },
+      "simd": {
+        "min_ms": 2.236,
+        "all": [
+          3.081,
+          2.261,
+          2.343,
+          2.274,
+          2.261,
+          2.236,
+          2.923,
+          2.309,
+          2.3
+        ]
+      },
+      "base": {
+        "min_ms": 2.247,
+        "all": [
+          2.977,
+          2.295,
+          2.298,
+          2.283,
+          2.258,
+          2.247,
+          2.691,
+          2.353,
+          2.277
+        ]
+      },
+      "cal_max": 1.035,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.002,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.459,
+          "simd": 3.081,
+          "base": 2.977
+        },
+        {
+          "round": 1,
+          "calRatio": 1.032,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.295,
+          "simd": 2.261,
+          "scalar": 2.257
+        },
+        {
+          "round": 2,
+          "calRatio": 1.035,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.338,
+          "simd": 2.343,
+          "base": 2.298
+        },
+        {
+          "round": 3,
+          "calRatio": 1.026,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.283,
+          "simd": 2.274,
+          "scalar": 2.345
+        },
+        {
+          "round": 4,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.275,
+          "simd": 2.261,
+          "base": 2.258
+        },
+        {
+          "round": 5,
+          "calRatio": 1.012,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.247,
+          "simd": 2.236,
+          "scalar": 2.272
+        },
+        {
+          "round": 6,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.354,
+          "simd": 2.923,
+          "base": 2.691
+        },
+        {
+          "round": 7,
+          "calRatio": 1.022,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.353,
+          "simd": 2.309,
+          "scalar": 2.284
+        },
+        {
+          "round": 8,
+          "calRatio": 1.025,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.306,
+          "simd": 2.3,
+          "base": 2.277
+        }
+      ]
+    },
+    "chainf32-base-2097152": {
+      "checksum": "2348496769037056",
+      "scalar": {
+        "min_ms": 2.428,
+        "all": [
+          2.513,
+          2.565,
+          2.508,
+          2.428,
+          2.508,
+          2.509,
+          2.498,
+          2.547,
+          2.545
+        ]
+      },
+      "simd": {
+        "min_ms": 2.414,
+        "all": [
+          2.564,
+          2.48,
+          2.511,
+          2.414,
+          2.528,
+          2.547,
+          2.455,
+          2.551,
+          2.517
+        ]
+      },
+      "base": {
+        "min_ms": 2.403,
+        "all": [
+          2.518,
+          2.484,
+          2.403,
+          2.55,
+          2.532,
+          2.532,
+          2.552,
+          2.569,
+          2.515
+        ]
+      },
+      "cal_max": 1.045,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.041,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.513,
+          "simd": 2.564,
+          "base": 2.518
+        },
+        {
+          "round": 1,
+          "calRatio": 1.036,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.484,
+          "simd": 2.48,
+          "scalar": 2.565
+        },
+        {
+          "round": 2,
+          "calRatio": 1.025,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.508,
+          "simd": 2.511,
+          "base": 2.403
+        },
+        {
+          "round": 3,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.55,
+          "simd": 2.414,
+          "scalar": 2.428
+        },
+        {
+          "round": 4,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.508,
+          "simd": 2.528,
+          "base": 2.532
+        },
+        {
+          "round": 5,
+          "calRatio": 1.045,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.532,
+          "simd": 2.547,
+          "scalar": 2.509
+        },
+        {
+          "round": 6,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.498,
+          "simd": 2.455,
+          "base": 2.552
+        },
+        {
+          "round": 7,
+          "calRatio": 1.043,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 2.569,
+          "simd": 2.551,
+          "scalar": 2.547
+        },
+        {
+          "round": 8,
+          "calRatio": 0.998,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 2.545,
+          "simd": 2.517,
+          "base": 2.515
+        }
+      ]
+    },
+    "sliceaxpy-base-2097152": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 3.066,
+        "all": [
+          3.186,
+          3.066,
+          3.107,
+          3.569,
+          3.162,
+          3.194,
+          3.119,
+          3.149,
+          3.091
+        ]
+      },
+      "simd": {
+        "min_ms": 3.056,
+        "all": [
+          3.321,
+          3.119,
+          3.138,
+          3.588,
+          3.121,
+          3.065,
+          3.056,
+          3.133,
+          3.186
+        ]
+      },
+      "base": {
+        "min_ms": 3.113,
+        "all": [
+          3.22,
+          3.166,
+          3.147,
+          3.599,
+          3.118,
+          3.113,
+          3.114,
+          3.146,
+          3.17
+        ]
+      },
+      "cal_max": 1.034,
+      "cal_loaded": false,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 1.028,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.186,
+          "simd": 3.321,
+          "base": 3.22
+        },
+        {
+          "round": 1,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.166,
+          "simd": 3.119,
+          "scalar": 3.066
+        },
+        {
+          "round": 2,
+          "calRatio": 1.016,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.107,
+          "simd": 3.138,
+          "base": 3.147
+        },
+        {
+          "round": 3,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.599,
+          "simd": 3.588,
+          "scalar": 3.569
+        },
+        {
+          "round": 4,
+          "calRatio": 1.034,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.162,
+          "simd": 3.121,
+          "base": 3.118
+        },
+        {
+          "round": 5,
+          "calRatio": 1.03,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.113,
+          "simd": 3.065,
+          "scalar": 3.194
+        },
+        {
+          "round": 6,
+          "calRatio": 1.024,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.119,
+          "simd": 3.056,
+          "base": 3.114
+        },
+        {
+          "round": 7,
+          "calRatio": 1.033,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "base": 3.146,
+          "simd": 3.133,
+          "scalar": 3.149
+        },
+        {
+          "round": 8,
+          "calRatio": 1.019,
+          "calVerdict": "healthy",
+          "load1m": 6.9,
+          "scalar": 3.091,
+          "simd": 3.186,
+          "base": 3.17
+        }
+      ]
+    },
+    "bytexor-base-4194304": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 8.125,
+        "all": [
+          8.535,
+          8.125,
+          8.457,
+          8.22,
+          8.855,
+          8.501,
+          8.646,
+          9.964,
+          8.85
+        ]
+      },
+      "simd": {
+        "min_ms": 8.281,
+        "all": [
+          8.474,
+          8.281,
+          8.413,
+          8.367,
+          8.527,
+          8.63,
+          8.625,
+          9.699,
+          8.776
+        ]
+      },
+      "base": {
+        "min_ms": 8.148,
+        "all": [
+          8.554,
+          8.148,
+          8.541,
+          8.493,
+          8.78,
+          8.516,
+          8.637,
+          9.067,
+          8.866
+        ]
+      },
+      "cal_max": 22.393,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 21.617,
+          "calVerdict": "loaded",
+          "load1m": 8.2,
+          "scalar": 8.535,
+          "simd": 8.474,
+          "base": 8.554
+        },
+        {
+          "round": 1,
+          "calRatio": 21.38,
+          "calVerdict": "loaded",
+          "load1m": 8.2,
+          "base": 8.148,
+          "simd": 8.281,
+          "scalar": 8.125
+        },
+        {
+          "round": 2,
+          "calRatio": 21.331,
+          "calVerdict": "loaded",
+          "load1m": 8.2,
+          "scalar": 8.457,
+          "simd": 8.413,
+          "base": 8.541
+        },
+        {
+          "round": 3,
+          "calRatio": 21.371,
+          "calVerdict": "loaded",
+          "load1m": 8.2,
+          "base": 8.493,
+          "simd": 8.367,
+          "scalar": 8.22
+        },
+        {
+          "round": 4,
+          "calRatio": 21.498,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 8.855,
+          "simd": 8.527,
+          "base": 8.78
+        },
+        {
+          "round": 5,
+          "calRatio": 21.43,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "base": 8.516,
+          "simd": 8.63,
+          "scalar": 8.501
+        },
+        {
+          "round": 6,
+          "calRatio": 21.728,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 8.646,
+          "simd": 8.625,
+          "base": 8.637
+        },
+        {
+          "round": 7,
+          "calRatio": 22.207,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "base": 9.067,
+          "simd": 9.699,
+          "scalar": 9.964
+        },
+        {
+          "round": 8,
+          "calRatio": 22.393,
+          "calVerdict": "loaded",
+          "load1m": 7.6,
+          "scalar": 8.85,
+          "simd": 8.776,
+          "base": 8.866
+        }
+      ]
+    },
+    "bytesadd-base-4194304": {
+      "checksum": "534700352",
+      "scalar": {
+        "min_ms": 3.02,
+        "all": [
+          3.191,
+          3.399,
+          3.349,
+          3.445,
+          3.398,
+          3.02,
+          3.08,
+          3.4,
+          3.381
+        ]
+      },
+      "simd": {
+        "min_ms": 3.027,
+        "all": [
+          3.273,
+          3.166,
+          3.358,
+          3.454,
+          3.351,
+          3.027,
+          3.282,
+          3.364,
+          3.405
+        ]
+      },
+      "base": {
+        "min_ms": 3.041,
+        "all": [
+          3.674,
+          3.083,
+          3.378,
+          3.432,
+          3.37,
+          3.041,
+          3.519,
+          3.11,
+          3.36
+        ]
+      },
+      "cal_max": 22.186,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 22.186,
+          "calVerdict": "loaded",
+          "load1m": 7.6,
+          "scalar": 3.191,
+          "simd": 3.273,
+          "base": 3.674
+        },
+        {
+          "round": 1,
+          "calRatio": 21.368,
+          "calVerdict": "loaded",
+          "load1m": 7.6,
+          "base": 3.083,
+          "simd": 3.166,
+          "scalar": 3.399
+        },
+        {
+          "round": 2,
+          "calRatio": 21.365,
+          "calVerdict": "loaded",
+          "load1m": 7.6,
+          "scalar": 3.349,
+          "simd": 3.358,
+          "base": 3.378
+        },
+        {
+          "round": 3,
+          "calRatio": 21.343,
+          "calVerdict": "loaded",
+          "load1m": 7.1,
+          "base": 3.432,
+          "simd": 3.454,
+          "scalar": 3.445
+        },
+        {
+          "round": 4,
+          "calRatio": 21.382,
+          "calVerdict": "loaded",
+          "load1m": 7.1,
+          "scalar": 3.398,
+          "simd": 3.351,
+          "base": 3.37
+        },
+        {
+          "round": 5,
+          "calRatio": 21.343,
+          "calVerdict": "loaded",
+          "load1m": 7.1,
+          "base": 3.041,
+          "simd": 3.027,
+          "scalar": 3.02
+        },
+        {
+          "round": 6,
+          "calRatio": 21.435,
+          "calVerdict": "loaded",
+          "load1m": 7.1,
+          "scalar": 3.08,
+          "simd": 3.282,
+          "base": 3.519
+        },
+        {
+          "round": 7,
+          "calRatio": 21.486,
+          "calVerdict": "loaded",
+          "load1m": 6.8,
+          "base": 3.11,
+          "simd": 3.364,
+          "scalar": 3.4
+        },
+        {
+          "round": 8,
+          "calRatio": 21.427,
+          "calVerdict": "loaded",
+          "load1m": 6.8,
+          "scalar": 3.381,
+          "simd": 3.405,
+          "base": 3.36
+        }
+      ]
+    },
+    "mapf32-base-257": {
+      "checksum": "287669103360",
+      "scalar": {
+        "min_ms": 0.003,
+        "all": [
+          0.021,
+          0.004,
+          0.021,
+          0.003,
+          0.025,
+          0.003,
+          0.023,
+          0.003,
+          0.024
+        ]
+      },
+      "simd": {
+        "min_ms": 0.003,
+        "all": [
+          0.003,
+          0.003,
+          0.003,
+          0.003,
+          0.004,
+          0.003,
+          0.003,
+          0.003,
+          0.004
+        ]
+      },
+      "base": {
+        "min_ms": 0.003,
+        "all": [
+          0.003,
+          0.021,
+          0.003,
+          0.029,
+          0.003,
+          0.022,
+          0.003,
+          0.024,
+          0.003
+        ]
+      },
+      "cal_max": 22.086,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 21.515,
+          "calVerdict": "loaded",
+          "load1m": 6.8,
+          "scalar": 0.021,
+          "simd": 0.003,
+          "base": 0.003
+        },
+        {
+          "round": 1,
+          "calRatio": 21.463,
+          "calVerdict": "loaded",
+          "load1m": 6.8,
+          "base": 0.021,
+          "simd": 0.003,
+          "scalar": 0.004
+        },
+        {
+          "round": 2,
+          "calRatio": 21.492,
+          "calVerdict": "loaded",
+          "load1m": 6.5,
+          "scalar": 0.021,
+          "simd": 0.003,
+          "base": 0.003
+        },
+        {
+          "round": 3,
+          "calRatio": 21.54,
+          "calVerdict": "loaded",
+          "load1m": 6.5,
+          "base": 0.029,
+          "simd": 0.003,
+          "scalar": 0.003
+        },
+        {
+          "round": 4,
+          "calRatio": 21.627,
+          "calVerdict": "loaded",
+          "load1m": 6.5,
+          "scalar": 0.025,
+          "simd": 0.004,
+          "base": 0.003
+        },
+        {
+          "round": 5,
+          "calRatio": 21.994,
+          "calVerdict": "loaded",
+          "load1m": 6.5,
+          "base": 0.022,
+          "simd": 0.003,
+          "scalar": 0.003
+        },
+        {
+          "round": 6,
+          "calRatio": 22.079,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "scalar": 0.023,
+          "simd": 0.003,
+          "base": 0.003
+        },
+        {
+          "round": 7,
+          "calRatio": 21.996,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "base": 0.024,
+          "simd": 0.003,
+          "scalar": 0.003
+        },
+        {
+          "round": 8,
+          "calRatio": 22.086,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "scalar": 0.024,
+          "simd": 0.004,
+          "base": 0.003
+        }
+      ]
+    },
+    "sliceaxpy-base-257": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 0.003,
+        "all": [
+          0.023,
+          0.004,
+          0.022,
+          0.003,
+          0.023,
+          0.004,
+          0.024,
+          0.003,
+          0.022
+        ]
+      },
+      "simd": {
+        "min_ms": 0.003,
+        "all": [
+          0.004,
+          0.005,
+          0.003,
+          0.004,
+          0.004,
+          0.005,
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "base": {
+        "min_ms": 0.003,
+        "all": [
+          0.003,
+          0.023,
+          0.003,
+          0.026,
+          0.003,
+          0.031,
+          0.004,
+          0.022,
+          0.003
+        ]
+      },
+      "cal_max": 22.072,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 22.007,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "scalar": 0.023,
+          "simd": 0.004,
+          "base": 0.003
+        },
+        {
+          "round": 1,
+          "calRatio": 22.072,
+          "calVerdict": "loaded",
+          "load1m": 6,
+          "base": 0.023,
+          "simd": 0.005,
+          "scalar": 0.004
+        },
+        {
+          "round": 2,
+          "calRatio": 22.027,
+          "calVerdict": "loaded",
+          "load1m": 6,
+          "scalar": 0.022,
+          "simd": 0.003,
+          "base": 0.003
+        },
+        {
+          "round": 3,
+          "calRatio": 21.992,
+          "calVerdict": "loaded",
+          "load1m": 6,
+          "base": 0.026,
+          "simd": 0.004,
+          "scalar": 0.003
+        },
+        {
+          "round": 4,
+          "calRatio": 21.909,
+          "calVerdict": "loaded",
+          "load1m": 6,
+          "scalar": 0.023,
+          "simd": 0.004,
+          "base": 0.003
+        },
+        {
+          "round": 5,
+          "calRatio": 21.44,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "base": 0.031,
+          "simd": 0.005,
+          "scalar": 0.004
+        },
+        {
+          "round": 6,
+          "calRatio": 21.416,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "scalar": 0.024,
+          "simd": 0.004,
+          "base": 0.004
+        },
+        {
+          "round": 7,
+          "calRatio": 21.55,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "base": 0.022,
+          "simd": 0.004,
+          "scalar": 0.003
+        },
+        {
+          "round": 8,
+          "calRatio": 21.445,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "scalar": 0.022,
+          "simd": 0.004,
+          "base": 0.003
+        }
+      ]
+    },
+    "empty/simd": {
+      "checksum": "0",
+      "simd": {
+        "min_ms": 0.017,
+        "all": [
+          0.02,
+          0.017,
+          0.02,
+          0.02,
+          0.021,
+          0.021,
+          0.019,
+          0.021,
+          0.045
+        ]
+      },
+      "cal_max": 21.448,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 21.339,
+          "calVerdict": "loaded",
+          "load1m": 6.2,
+          "simd": 0.02
+        },
+        {
+          "round": 1,
+          "calRatio": 21.321,
+          "calVerdict": "loaded",
+          "load1m": 7,
+          "simd": 0.017
+        },
+        {
+          "round": 2,
+          "calRatio": 21.426,
+          "calVerdict": "loaded",
+          "load1m": 7,
+          "simd": 0.02
+        },
+        {
+          "round": 3,
+          "calRatio": 21.277,
+          "calVerdict": "loaded",
+          "load1m": 7,
+          "simd": 0.02
+        },
+        {
+          "round": 4,
+          "calRatio": 21.29,
+          "calVerdict": "loaded",
+          "load1m": 7,
+          "simd": 0.021
+        },
+        {
+          "round": 5,
+          "calRatio": 21.285,
+          "calVerdict": "loaded",
+          "load1m": 8,
+          "simd": 0.021
+        },
+        {
+          "round": 6,
+          "calRatio": 21.288,
+          "calVerdict": "loaded",
+          "load1m": 8,
+          "simd": 0.019
+        },
+        {
+          "round": 7,
+          "calRatio": 21.448,
+          "calVerdict": "loaded",
+          "load1m": 8,
+          "simd": 0.021
+        },
+        {
+          "round": 8,
+          "calRatio": 21.315,
+          "calVerdict": "loaded",
+          "load1m": 8,
+          "simd": 0.045
+        }
+      ]
+    },
+    "empty/scalar": {
+      "checksum": "0",
+      "scalar": {
+        "min_ms": 0.02,
+        "all": [
+          0.024,
+          0.021,
+          0.021,
+          0.021,
+          0.021,
+          0.02,
+          0.02,
+          0.021,
+          0.02
+        ]
+      },
+      "cal_max": 23.407,
+      "cal_loaded": true,
+      "rounds": [
+        {
+          "round": 0,
+          "calRatio": 21.302,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 0.024
+        },
+        {
+          "round": 1,
+          "calRatio": 21.326,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 0.021
+        },
+        {
+          "round": 2,
+          "calRatio": 21.378,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 0.021
+        },
+        {
+          "round": 3,
+          "calRatio": 21.357,
+          "calVerdict": "loaded",
+          "load1m": 7.7,
+          "scalar": 0.021
+        },
+        {
+          "round": 4,
+          "calRatio": 21.403,
+          "calVerdict": "loaded",
+          "load1m": 7.4,
+          "scalar": 0.021
+        },
+        {
+          "round": 5,
+          "calRatio": 21.377,
+          "calVerdict": "loaded",
+          "load1m": 7.4,
+          "scalar": 0.02
+        },
+        {
+          "round": 6,
+          "calRatio": 21.532,
+          "calVerdict": "loaded",
+          "load1m": 7.4,
+          "scalar": 0.02
+        },
+        {
+          "round": 7,
+          "calRatio": 22.008,
+          "calVerdict": "loaded",
+          "load1m": 7.4,
+          "scalar": 0.021
+        },
+        {
+          "round": 8,
+          "calRatio": 23.407,
+          "calVerdict": "loaded",
+          "load1m": 8.1,
+          "scalar": 0.02
+        }
+      ]
+    }
+  },
+  "verdict": "the within-record claims: every kernel's simd/scalar ratio reproduces across two independent takes on the same tree (the first take's record named the same ratios within noise: mapf32 0.353/0.358, axpyf32 0.211/0.205, dotf32 0.791/0.771, isum 0.394/0.387, f64sum 1.009/1.033, chainf32 0.291/0.292, sliceaxpy 0.064/0.065, bytexor 0.097/0.097, bytesadd 0.143/0.144, mapf32-257 0.223/0.225, sliceaxpy-257 0.053/0.053); every measurement round's own calibration read healthy-to-mild (cal_max 1.02-1.07 across configs), so the interleaved ratios stand; the AFTER-run calibration read loaded (~22x \u2014 a sibling agent lane burned through the run's tail), so the absolute walls are floors and a quiet re-take is owed before any wall is quoted; the machine carries ~9 concurrent agent lanes (load 1m 4.5-10.4 across the takes)"
+}

@@ -169,7 +169,8 @@ function loadCompiler(): Promise<typeof import("@play-rho/compiler")> {
 }
 import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
-import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
+import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, renderVectorizeReport, moduleUnitOf } from "./report.js";
+import type { VectorizeReport } from "@play-rho/compiler";
 import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot, type RhoCacheResult, type TypeTagRecord } from "./cache.js";
 import type { CapabilitiesUnit } from "./doc.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
@@ -1164,6 +1165,19 @@ function withComponentErrors<T>(body: () => T): T {
 /** The `[build]` defaults, for commands running outside any manifest. */
 const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
+/**
+ * Print the loop vectorizer's per-loop remarks (`rho build
+ * --vectorize-report`, or the `[build] vectorize-report` key) to stdout:
+ * one `vec ` line per candidate loop, the vectorized ones with their
+ * window width, lane family and shape, the scalar ones with the reason. A
+ * program with no candidate loops renders the one "no candidate loops"
+ * line; a reporting build always compiles fresh, so a present-but-missing
+ * report is not a cache shape the output can hit.
+ */
+function printVectorizeReport(report: VectorizeReport | undefined): void {
+  console.log(renderVectorizeReport(report));
+}
+
 /** The no-value build-option flags every module-building command accepts. */
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
@@ -1251,6 +1265,8 @@ function timeoutFlagValue(values: Map<string, string>): number | undefined {
 
 /** What the command's own flags name of the build options, before merging. */
 interface BuildFlagOverrides {
+  /** Collect the loop vectorizer's per-loop remarks (--vectorize-report). */
+  vectorizeReport?: boolean;
   /** `--oom-hook`: build with `oom: "hook"` regardless of the manifest. */
   oomHook?: boolean;
   initialPages?: number;
@@ -1346,6 +1362,7 @@ function buildFlagOverrides(
   if (maxPages !== undefined) overrides.maxPages = maxPages;
   if (flags.has("--fixed-memory")) overrides.fixedMemory = true;
   if (flags.has("--oom-hook")) overrides.oomHook = true;
+  if (flags.has("--vectorize-report")) overrides.vectorizeReport = true;
   const stackBudget = stackBudgetFlagValue("--stack-budget", values);
   if (stackBudget !== undefined) overrides.stackBudget = stackBudget;
   const define = multiValues !== undefined ? setFlagValues(multiValues) : undefined;
@@ -1574,6 +1591,7 @@ function resolveBuildOptions(
       : undefined;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
+    ...(overrides.vectorizeReport === true || base.vectorizeReport === true ? { vectorizeReport: true } : {}),
     ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
@@ -6135,6 +6153,7 @@ async function runCommand(): Promise<void> {
       "--debug",
       "--wasm-opt",
       "--sourcemap",
+      "--vectorize-report",
       "--set",
       "--build-id",
       "--features",
@@ -6147,7 +6166,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --shared, --both" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --shared, --both" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --vectorize-report, --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -6429,14 +6448,17 @@ async function runCommand(): Promise<void> {
           // shipped wasm's own name).
           buildOpts.sourcemap === "external" ? project.result.sourceMap : undefined,
         );
+        if (buildOpts.vectorizeReport === true) printVectorizeReport(project.result.vectorizeReport);
         process.exit(0);
       }
-      if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
+      if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0 || buildOpts.vectorizeReport === true) {
         // A reporting build compares emission facts the cache does not
         // carry — it always compiles. A link build reads the dependency's
         // current bytes (the link verification wants the dependency's
         // current artifact, not
-        // a cached compile's), so it always compiles too.
+        // a cached compile's), so it always compiles too. The vectorize
+        // report rides the fresh compile the same way (the remarks are the
+        // compile's own product; the cache holds bytes).
         compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
@@ -6659,9 +6681,10 @@ async function runCommand(): Promise<void> {
             ...(fileUnitFeatures !== undefined ? { unitFeatures: fileUnitFeatures } : {}),
           }),
         );
-      if (reportValue !== undefined || comparePath !== undefined || libMode) {
+      if (reportValue !== undefined || comparePath !== undefined || libMode || buildOpts.vectorizeReport === true) {
         // A reporting or library build carries facts the cache does not
-        // hold (the report, the lib loader's heap constant) — it compiles.
+        // hold (the report, the lib loader's heap constant, the vectorize
+        // remarks) — it compiles.
         compiled = runStandalone();
       } else {
         // The shared compile cache: a hit answers the same bytes from
@@ -6990,6 +7013,7 @@ async function runCommand(): Promise<void> {
         console.log(comparison);
       }
     }
+    if (buildOpts.vectorizeReport === true) printVectorizeReport(compiled?.result.vectorizeReport);
     process.exit(0);
   }
 

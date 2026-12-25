@@ -90,6 +90,8 @@ const SKIP_FILES = new Set([
 // SIMD lane compound.
 const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
+  "lane-exact",
+  "lane-exactly",
   "lane-mappable",
   "lane-width",
   "lane-immediate",

@@ -14,7 +14,9 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
  * lane-typed families whole — the associated splats, the family methods,
  * the builtin operators (binary, compound and unary), the conversions, the
  * bitcast bridges and the family-typed windows — each refusing BY NAME
- * through the same E0213. The default (the SIMD tier available) compiles
+ * through the same E0213 (a raw `V128` receiver's own annotation is a raw
+ * use the off build refuses at the type spelling before any method is
+ * named). The default (the SIMD tier available) compiles
  * every one of them, and the gate must not disturb any other build option's
  * behavior.
  */
@@ -163,9 +165,13 @@ describe("build gates: the SIMD tier off", () => {
       message: /SIMD method 'I16x8\.narrowI32x4S' is disabled by this build/,
     },
     {
-      name: "a bitcast bridge to a family",
+      // The raw type spelling refuses before any raw method can be named
+      // (the annotation is a raw-surface use under the off build's gate),
+      // so this shape's by-name record is the type refusal; the method
+      // refusals carry by-name on the family receivers beside it.
+      name: "a bitcast bridge to a family (the raw receiver's type spelling)",
       source: `fn probe(raw: V128) -> i32 { let r = raw.asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
-      message: /SIMD method 'asF32x4' is disabled by this build/,
+      message: /the SIMD vector type 'V128' is disabled by this build/,
     },
     {
       name: "the bitcast bridge back",
@@ -207,7 +213,13 @@ describe("build gates: the SIMD tier off", () => {
         const diag = off.diagnostics.find((d) => d.code === "E0213");
         assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
         assert.match(diag.message, surface.message);
-        assert.match(diag.message, /'features' list omits 'simd' rejects every SIMD builtin call/);
+        // The method refusals and the raw type spelling carry two voices of
+        // the same gate: the simd builtin call's phrasing and the raw
+        // surface's own (its type spelling included).
+        assert.match(
+          diag.message,
+          /'features' list omits 'simd' rejects every (SIMD builtin call|use of the raw SIMD surface)/,
+        );
       });
 
       it(`compiles ${surface.name} with the default and with simd spelled explicitly`, () => {

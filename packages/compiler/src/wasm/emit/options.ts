@@ -9,6 +9,15 @@ import type { WasiSetting } from "../../capabilities.js";
  */
 export interface EmitOptions {
   /**
+   * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
+   * compile result's `vectorizeReport` — the loops that vectorized (window
+   * width, lane family, shape) and the loops that stayed scalar with the
+   * reason. A diagnostic surface only: the compiled bytes are identical
+   * with and without it. The `[build] vectorize-report` manifest key and
+   * the CLI's `--vectorize-report` flag both land here.
+   */
+  vectorizeReport?: boolean;
+  /**
    * The wasm feature tiers the build declares, spelled exactly (default
    * undefined: today's default surface applies — the SIMD tier available,
    * everything else baseline). A spelled list is the law for this build:

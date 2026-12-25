@@ -283,6 +283,31 @@
             order keeps the scalar loop.
           </p>
           <p>
+            The compiler also vectorizes ordinary scalar loops on its own. A counting loop whose
+            bound is a collection's length (<code>while i &lt; a.len()</code>, <code>n</code> read
+            once before the loop, a slice view's own length word included) and whose body is pure
+            element-wise computation rewrites into a windowed main loop over 4-element (or 2-, or
+            16-byte) windows plus the original loop as the scalar tail: the element-wise map over
+            <code>Array[f32]</code>/<code>Array[f64]</code>/<code>Array[i32]</code>/
+            <code>Array[i64]</code>, <code>Bytes</code> and <code>Array[byte]</code> (both
+            byte-packed carriers ride the byte windows), slice windows, the wrapping integer and
+            lane-blind bitwise ops, the lane-exact float chains (min/max/abs/sqrt and the rounding
+            family — never a reassociation), and the exact-order reductions
+            (<code>total += a[i]</code> and its <code>-=</code>/<code>*=</code>/min/max spellings,
+            the lanes chained onto the accumulator in the scalar order, so every accumulation is
+            bit-identical to the scalar loop). The guarantees the rewrite keeps: a widening that would
+            trap earlier, change overflow behavior, drop an element's ownership (an
+            <code>Array[string]</code> copy stays scalar) or reorder observable effects refuses;
+            integer division and remainder stay scalar (no per-lane trap parity); a build without
+            the <code>simd</code> feature compiles byte for byte the scalar shape. A loop that
+            stayed scalar is never a mystery: <code>rho build --vectorize-report</code> (or the
+            <code>[build] vectorize-report</code> key) prints one line per candidate loop — the
+            vectorized ones with their window width, lane family and shape, the refused ones with
+            the reason (unsupported call, alias, bounds, trap parity, integer division,
+            reassociation, ...). The report is diagnostic only; the compiled bytes are identical
+            with and without it.
+          </p>
+          <p>
             The std library rides the same law at the routine level: the hot routines'
             accelerated arms (<code>audio/dsp</code>'s FIR <code>convolve</code>,
             <code>audio/audio</code>'s <code>resample</code>, <code>graphics/image</code>'s BT.601

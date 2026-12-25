@@ -86,7 +86,6 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--shared, --both",
         text: "with --lib: --shared makes the loader's options.core optional (a load without one creates the default core through the @play-rho/runtime package the skeleton declares, the flavor the entry is); --both adds the explicit-core loader beside it at './core' — one wasm, one abi.json, each loader spelling one contract",
       },
-      { flag: "--out <dir>", text: "the --lib output directory" },
       { flag: "--dts", text: "write TypeScript declarations beside the module" },
       {
         flag: "--web",
@@ -107,6 +106,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "hand the built module to a locally installed Binaryen wasm-opt (bare or =2 is -O2; RHO_WASM_OPT names an explicit path); no binary found is a named refusal, [build] wasm-opt = true skips cleanly instead",
       },
       {
+        flag: "--vectorize-report",
+        text: "print the loop vectorizer's per-loop remarks (one `vec ` line per candidate loop): the loops that vectorized with their window width, lane family and shape (map/reduce/copy), and the loops that stayed scalar with the reason — every refusal names its own (unsupported call, alias, bounds, trap parity, integer division, reassociation, ...). Diagnostic only: the compiled bytes are identical with and without it, and a reporting build always compiles fresh (the cache holds bytes, not remarks); [build] vectorize-report spells the same",
+      },
+      {
         flag: "--sourcemap[=embedded|external]",
         text: "emit a Source Map beside the module — the .wasm.map side file the module's sourceMappingURL section names (=external, the bare flag's spelling), or embedded as a data: URL for one self-contained file — code generation unchanged, the browsers' DevTools reading the .rho sources, breakpoints and stack lines; [build] sourcemap spells the same, and the offline wasm-opt pass refuses the map (it rewrites the offsets the map names). [build] sourcemap-sources = \"embed\" (the default) embeds each source's text in the map; \"paths\" publishes the package-relative paths alone — no sourcesContent, no absolute path — the shape `rho pack`'s privacy gate holds published maps to: a staged map embedding source text refuses the pack unless the manifest spells this key",
       },
@@ -122,7 +125,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
-      "[build] owns the keys — oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, panic, sourcemap, sourcemap-sources, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks, define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
+      "[build] owns the keys — oom, initial-pages, max-pages, shared-region-bytes, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, panic, sourcemap, sourcemap-sources, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, vectorize-report, allow-leaks, define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
       "A --set (or [build.define]) value is checked against the const's declared type — an int, float, bool or string literal; a mismatch is a compile error (E0233) and an override naming no declared const is a warning (W0213). Two builds with the same inputs, overrides included, are byte-identical.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process; panic = "abort" | "unwind" (abort the default) chooses what a trap — and a std/process exit — does to the frames it passes through: unwind lowers both to throws that run every defer and drop between the failure and the export boundary in reverse order before the host sees the trap or the exit status (the exception-handling tier recorded, so hosts probe before instantiate and refuse by name).',
