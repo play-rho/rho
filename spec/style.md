@@ -416,3 +416,79 @@ through `rho build --web`.
   (`let x = 1; let x = x + 1;`), and no lint speaks against it — a
   shadow is one more immutable step in the same story, which rho's
   single-assignment habits prefer.
+
+## Writing for rho's readers
+
+rho's prose reaches three different readers, and one voice does not fit
+all three. Every document states which register it is written in by
+being written in it; the prose audit (`tools/prose-audit.mjs`, run by
+`tools/prose-audit.test.mjs`) enforces the user register mechanically
+on the files in its scope, so a reviewer never has to argue taste.
+
+- **User documentation** teaches a task to a JavaScript/TypeScript
+  developer who wants to ship something. It covers the README, the
+  site's guide, cookbook, FAQ and every docs page, the user docs under
+  `docs/`, every public package's README, the CLI's help text, and the
+  scaffolds' emitted text. Sentences start with what the reader does —
+  a command to run, a file to write, a value to check — and stay in
+  plain language: name the thing, show the command, state what the
+  reader sees. User documentation never narrates the project's
+  development: no item numbers, no commit hashes, no development-stage
+  names, no history of when something changed. It states the current
+  behavior and, where the boundary of that behavior matters, what does
+  not work yet — without the meeting minutes.
+- **Normative reference** states rules and signatures without
+  narration: `spec/reference/`, `spec/overview.md`, `spec/abi.md`, the
+  generated `docs/errors.md` and `docs/status.md`. The reference may
+  name diagnostics, ABI sections and internal structures, because
+  precision is its job; it still does not tell development history —
+  a rule's record is the rule, not the story of its arrival.
+- **Internal design notes** — `spec/internals/`, `lab/notes/`,
+  `todo.md`, design documents and review records — may stay dense for
+  implementers. They are where the project's working vocabulary (and
+  its history) lives, and nothing in this section asks them to change.
+
+The ban list below applies to the **user documentation** register only,
+and targets the internal **senses**, never the ordinary English words.
+The audit therefore flags a word only when its internal sense is the
+one in play, and every rule carries a context allowlist for the domain
+uses that stay legal:
+
+- **Development-stage names** — lane, phase, wave — as names for the
+  project's own work batches. "Phase" stays when it means a signal's
+  or an audio waveform's phase, or a compiler pipeline's stage as a
+  technical fact (a diagnostic's phase); "wave" stays when it means
+  sound or water or a `.wav` file; "lane" stays when it means a SIMD
+  lane inside a `v128`, the data-parallel lanes over a byte or pixel
+  buffer, or a road. User prose names no internal stage at all: if a
+  sentence needs the name of a work batch to make sense, it is
+  narrating development, and the sentence goes.
+- **Internal metaphors** — law, seat, door, cure, pinned, landed — as
+  the project's shorthand. rho's user prose says *rule*, *guarantee*,
+  *requirement*, *fix*, *remedy* — not *law* (except the mathematical
+  and scientific sense: a law of nature, a physical law), not *the
+  seat of X*, not *the one door* for an access path (an ordinary door
+  in a UI metaphor is fine), not *the cure* for a fix, not *pinned*
+  for a recorded expectation (a pinned dependency version or pinned
+  memory stays), not *landed* for "was merged" (a landing page stays).
+- **Item numbers and commit hashes.** A user-facing page never cites
+  a work item ("item 137", "### 146") or a commit hash; the changelog
+  and the design notes are where those live.
+- **Stale scaffold snippets.** A runnable example whose `main` ends in
+  a bare trailing `0` for an exit status it never uses — the shape the
+  scaffolds carried before unit mains — reads as yesterday's language.
+  A status main is fine exactly when the example is about the status
+  (and the prose says what `main` returns); a test suite's `main`
+  returning `s.exitCode()` or a checked `return 1` is the test's
+  verdict, not a stale scaffold.
+
+Each allowlist is a pattern list beside the word it qualifies, at the
+top of `tools/prose-audit.mjs`; a match survives only when none of its
+word's patterns fires on the line, and a new domain sense is added
+there — with its sentence in this list — rather than argued in review.
+
+The glossary (`docs/glossary.md`) is the one definition of every term
+a newcomer meets — host, boundary, module, extern, glue, handle,
+receiver, view, dynamic, package projection — and the rest of rho's
+own vocabulary. User documentation uses the plain replacement wherever
+one exists and links the glossary for the terms it must keep.
