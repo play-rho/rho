@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-25",
+  "record": "comptime-hyphen-tables — @rho-libs/graphics's hyphenator parses DEK's exception list ONCE at compile time (the comptime string/Bytes surface's first lever: EXC_WORDS and EXC_BREAKS build under `comptime` and land in the static pool) instead of re-parsing the list on every hyphenate call",
+  "rev": "0c077c258",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64",
+    "load_1m_start": 74.0849609375,
+    "load_15m_start": 65.91796875
+  },
+  "method": "one compiler (the built workspace compiler), one process; the BEFORE side compiles the unit's original source read from git at --rev (0c077c258, the runtime-parse shape) and the AFTER side the worktree's comptime-table source; the bench program is the same .rho text both sides. The legs interleave inside every round and the whole A/B repeats 24 rounds; min across rounds the honest floor, the median rides beside it. Each round times TWO units per leg: the compile wall (the AFTER side's includes the comptime table build) and main() over a fresh instance (the first-call kernel is one battery; the battery kernel runs it 2000 times). Every run's stdout must equal its opposite side's byte for byte (the break points are pinned by the patterns plus the exception list), the compile's RC balance must verify on both sides, and the wasm byte counts ride per side. Name the calibration verdict beside every absolute wall this harness prints.",
+  "calibration": {
+    "start": {
+      "verdict": "healthy",
+      "observedMs": 7.976041000000009,
+      "referenceMs": 8,
+      "ratio": 0.9970051250000012
+    },
+    "end": {
+      "verdict": "healthy",
+      "observedMs": 8.295375000001513,
+      "referenceMs": 8,
+      "ratio": 1.0369218750001892
+    },
+    "note": "the fixed-kernel calibration (calibration.ts): observedMs is the fastest kernel rep in this process, referenceMs the in-source quiet anchor, ratio observed/reference — over the 2.5 factor is a loaded clock and every absolute wall here is provisional"
+  },
+  "kernels": {
+    "first-call": {
+      "shape": "1 battery per run, fresh instance (20 hyphenate calls)",
+      "iters": 1,
+      "before_min_ms": 0.82,
+      "after_min_ms": 0.8,
+      "before_median_ms": 0.86,
+      "after_median_ms": 0.86,
+      "ratio_min": 0.971,
+      "ratio_median": 0.994,
+      "compile_before_min_ms": 20.04,
+      "compile_after_min_ms": 25.45,
+      "compile_before_median_ms": 21.95,
+      "compile_after_median_ms": 27.5,
+      "identity": "stdout and exit identical",
+      "bytes_before": 45133,
+      "bytes_after": 46017
+    },
+    "battery-2000": {
+      "shape": "2000 batteries per run, fresh instance (40000 hyphenate calls)",
+      "iters": 2000,
+      "before_min_ms": 1475.94,
+      "after_min_ms": 1476.33,
+      "before_median_ms": 1566.28,
+      "after_median_ms": 1538.9,
+      "ratio_min": 1,
+      "ratio_median": 0.983,
+      "compile_before_min_ms": 19.76,
+      "compile_after_min_ms": 25.52,
+      "compile_before_median_ms": 29.11,
+      "compile_after_median_ms": 35.69,
+      "identity": "stdout and exit identical",
+      "bytes_before": 45136,
+      "bytes_after": 46020
+    }
+  },
+  "machine_load_end": {
+    "load_1m_end": 50.70263671875,
+    "load_15m_end": 63.3740234375
+  },
+  "verdict": {
+    "first_call": "min 0.82ms before vs 0.8ms after (0.971x), median 0.994x — the fresh-instance window the exception parse rode",
+    "battery": "min 1475.94ms before vs 1476.33ms after (1x), median 0.983x — the steady window over 2000 batteries",
+    "compile": "first-call kernel min 20.04ms before vs 25.45ms after, battery kernel 19.76ms vs 25.52ms — the comptime table build's compile-time cost is the AFTER side's delta (the two constant evaluations plus the pooled segments)",
+    "bytes": "wasm 45133 -> 46017 bytes (the two pooled tables ride the static segments; the runtime parse code leaves)",
+    "behavior": "byte-equal stdout in every round of every kernel, RC balance verified both sides; the unit's own suites pin the answers (the doc-example suite's hy-phen-ation/pat-terns lines and the TeX oracle tools/std-tests-tex.test.mjs)"
+  }
+}

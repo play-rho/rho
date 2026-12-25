@@ -33,6 +33,7 @@ import {
 import { Diagnostic, Span } from "../span.js";
 import {
   ArrayType,
+  BytesType,
   ConstArgValue,
   DynType,
   EnumDef,
@@ -1234,6 +1235,16 @@ export type ConstValue =
   | { k: "bool"; type: PrimType; value: boolean }
   | { k: "char"; type: PrimType; value: number }
   | { k: "string"; type: PrimType; value: string }
+  /**
+   * A Bytes value: the buffer's bytes verbatim (each 0..255 — the runtime
+   * Bytes object's own content law). Carried so the comptime evaluator can
+   * build byte tables (`Bytes.new`/`push`, a bytes literal,
+   * `"s".intoBytes()`); a comptime constant declared `Bytes` lands in the
+   * static pool as one object with the Bytes type tag — the same immortal
+   * shape a pooled array rides, and the runtime's byte surfaces (len, get,
+   * iteration, `==`) read it like any other Bytes.
+   */
+  | { k: "bytes"; type: BytesType; bytes: number[] }
   | { k: "array"; type: ArrayType; elems: ConstValue[] }
   | { k: "struct"; type: StructType; fields: (ConstValue | undefined)[] }
   | { k: "enum"; type: EnumType; variantIndex: number; payloads: ConstValue[] };

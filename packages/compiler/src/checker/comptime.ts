@@ -50,6 +50,7 @@ import {
   BlockExpr,
   BoolLitExpr,
   BreakStmt,
+  BytesLitExpr,
   CallExpr,
   CastExpr,
   CharLitExpr,
@@ -80,6 +81,7 @@ import {
 import { Span } from "../span.js";
 import {
   ArrayType,
+  BytesType,
   EnumType,
   FnSignature,
   PrimType,
@@ -554,6 +556,10 @@ class ComptimeEngine {
         return { k: "char", type: CHAR, value: (expr as CharLitExpr).value };
       case "StringLitExpr":
         return { k: "string", type: STRING, value: (expr as StringLitExpr).value };
+      case "BytesLitExpr":
+        // A bytes literal IS a Bytes value: its content bytes ride verbatim
+        // (the parser already decoded the escapes into 0..255 words).
+        return { k: "bytes", type: BYTES, bytes: (expr as BytesLitExpr).bytes.slice() };
       case "UnitLitExpr":
         return { k: "unit" };
       case "IdentExpr": {
@@ -652,6 +658,13 @@ class ComptimeEngine {
         const s = expr as IndexExpr;
         const seq = this.evalExpr(s.object, env);
         const idx = this.intOf(this.evalExpr(s.index, env), s.index.span);
+        // A Bytes index read (`b[i]`) answers the ONE byte at the offset —
+        // the same checked read `b.get(i)` lowers to (the checker records
+        // both sites as bytes_get).
+        if (seq.k === "bytes") {
+          const i = this.byteIndexInRange(seq.bytes.length, idx, s.span);
+          return { k: "int", type: BYTE, value: seq.bytes[i]! };
+        }
         const arr = this.arrayValueOf(seq, s.object.span);
         return this.owned(this.arrGet(arr, idx, s.span));
       }
@@ -1037,6 +1050,116 @@ class ComptimeEngine {
         }
         return { k: "int", type: I32, value: -1 };
       }
+      // -- the string family: every op reads the value's own content, the
+      //    same answer the runtime helpers compute over the pooled bytes --
+      case "str_len": {
+        // len()/byteLen() share the kind: the BYTE length (the byte surface's
+        // own bound).
+        return { k: "int", type: I32, value: utf8Encode(this.stringOf(args[0]!, call.span)).length };
+      }
+      case "str_chars": {
+        const out: CVal[] = [];
+        for (const cp of scalarsOf(this.stringOf(args[0]!, call.span))) {
+          out.push({ k: "char", type: CHAR, value: cp });
+        }
+        return arrayValue({ kind: "array", elem: CHAR }, out);
+      }
+      case "str_chars_count":
+        return { k: "int", type: I32, value: scalarsOf(this.stringOf(args[0]!, call.span)).length };
+      case "str_char_at": {
+        // charAt(i) is the total read: a negative index or one past the last
+        // character answers None, never a trap.
+        const cps = scalarsOf(this.stringOf(args[0]!, call.span));
+        const i = Number(this.intOf(args[1]!, call.span));
+        if (i < 0 || i >= cps.length) return this.noneOf(info);
+        return enumValue(info.optionType!, 0, [{ k: "char", type: CHAR, value: cps[i]! }]);
+      }
+      case "str_byte_at": {
+        // byteAt(i) is the checked read the runtime traps on: out of range
+        // (unsigned — a negative index is out of range the same way) refuses
+        // here, naming the bounds.
+        const s = this.stringOf(args[0]!, call.span);
+        const bytes = utf8Encode(s);
+        const i = Number(this.intOf(args[1]!, call.span));
+        return { k: "int", type: BYTE, value: bytes[this.byteIndexInRange(bytes.length, i, call.span)]! };
+      }
+      case "str_into_bytes": {
+        // The string's UTF-8 bytes move into a fresh exact-length Bytes
+        // buffer — the bytes were always well-formed UTF-8 (a string value
+        // only ever holds well-formed content in this evaluator: literals
+        // and strict decodes), so the move is the whole story, exactly the
+        // runtime's law.
+        return { k: "bytes", type: BYTES, bytes: utf8Encode(this.stringOf(args[0]!, call.span)) };
+      }
+      case "str_from_bytes": {
+        // The two decodes share the kind (the lowerer reads strict from the
+        // Option shape's presence): the lossy spelling refuses by name, the
+        // strict decode is total both sides — well-formed RFC 3629 UTF-8
+        // answers Some of the text (no overlong forms, no surrogate halves,
+        // nothing above U+10FFFF, no truncated sequence), anything else
+        // answers None — the exact answer the runtime's Option carries, so a
+        // comptime decode equals the same call's runtime answer bit for bit.
+        if (info.optionType === undefined) {
+          throw new ComptimeAbort(
+            "reached the builtin 'string.fromBytesLossy(b)', which the compile-time evaluator does not carry — a comptime evaluation stays inside pure data computation (no I/O, no clocks, no externs, no allocation side)",
+            call.span,
+          );
+        }
+        const bytes = this.bytesContentOf(args[0]!, call.span);
+        const text = utf8DecodeStrict(bytes);
+        if (text === undefined) return this.noneOf(info);
+        return enumValue(info.optionType, 0, [{ k: "string", type: STRING, value: text }]);
+      }
+      // -- the Bytes family: the buffer builds byte by byte, the same
+      //    content law the runtime's growth carries --
+      case "bytes_new":
+      case "bytes_new_cap":
+        // The capacity form answers the same empty buffer: capacity is a
+        // growth hint the runtime clamps and no rho read observes, so the
+        // compile-time form has nothing to carry for it.
+        return { k: "bytes", type: BYTES, bytes: [] };
+      case "bytes_new_fill": {
+        // The fill form is a LENGTH: a negative count traps at runtime, so
+        // it refuses here; each byte takes the value's low eight bits (the
+        // push law).
+        const n = Number(this.intOf(args[0]!, call.span));
+        if (n < 0) {
+          throw new ComptimeAbort("filled Bytes.new(n, v) with a negative count — the computation has no runtime to trap in", call.span);
+        }
+        const fill = Number(this.intOf(args[1]!, call.span)) & 255;
+        return { k: "bytes", type: BYTES, bytes: new Array<number>(n).fill(fill) };
+      }
+      case "bytes_push": {
+        const b = this.bytesValueOf(args[0]!, call);
+        b.bytes.push(Number(this.intOf(args[1]!, call.span)) & 255);
+        return { k: "unit" };
+      }
+      case "bytes_get": {
+        const b = this.bytesValueOf(args[0]!, call);
+        const i = Number(this.intOf(args[1]!, call.span));
+        return { k: "int", type: BYTE, value: b.bytes[this.byteIndexInRange(b.bytes.length, i, call.span)]! };
+      }
+      case "bytes_get_unchecked": {
+        // The unchecked family still names a slot at compile time: an
+        // out-of-range index has no byte to answer (the array family's own
+        // unchecked law).
+        const b = this.bytesValueOf(args[0]!, call);
+        const i = Number(this.intOf(args[1]!, call.span));
+        const at = this.byteIndexInRange(b.bytes.length, i, call.span);
+        return { k: "int", type: BYTE, value: b.bytes[at]! };
+      }
+      case "bytes_set":
+      case "bytes_set_unchecked": {
+        const b = this.bytesValueOf(args[0]!, call);
+        const i = Number(this.intOf(args[1]!, call.span));
+        const at = this.byteIndexInRange(b.bytes.length, i, call.span);
+        b.bytes[at] = Number(this.intOf(args[2]!, call.span)) & 255;
+        return { k: "unit" };
+      }
+      case "bytes_len": {
+        const b = this.bytesValueOf(args[0]!, call);
+        return { k: "int", type: I32, value: b.bytes.length };
+      }
       case "float_math":
         return this.floatMath(call, info, args);
       case "float_class":
@@ -1364,6 +1487,11 @@ class ComptimeEngine {
   // ------------------------------------------------------------ helpers --
 
   private binaryValue(op: BinaryExpr["op"], left: CVal, right: CVal, span: Span, wrapType: PrimType | undefined): CVal {
+    if (op === "+" && left.k === "string" && right.k === "string") {
+      // String concatenation: the runtime's rho_str_concat over the same two
+      // contents — pure, so the compile-time form answers the joined string.
+      return { k: "string", type: STRING, value: left.value + right.value };
+    }
     if (op === "==" || op === "!=") {
       const eq = this.valuesEqual(left, right);
       return { k: "bool", type: BOOL, value: op === "==" ? eq : !eq };
@@ -1371,6 +1499,12 @@ class ComptimeEngine {
     if (op === "<" || op === "<=" || op === ">" || op === ">=") {
       if (left.k === "string" && right.k === "string") {
         throw new ComptimeAbort("compared two strings with an ordering operator — the compile-time evaluator carries the equality pair only", span);
+      }
+      if (left.k === "bytes" && right.k === "bytes") {
+        // Bytes ordering: lexicographic by unsigned byte, the shorter
+        // operand ordering first on a prefix tie — the checker's own
+        // collection-compare law, read off the same two buffers.
+        return { k: "bool", type: BOOL, value: compareBytes(left.bytes, right.bytes, op) };
       }
       if (left.k === "float" && right.k === "float") {
         return { k: "bool", type: BOOL, value: compareOrder(left.value, right.value, op) };
@@ -1441,6 +1575,11 @@ class ComptimeEngine {
         return (b as ConstValue & { k: "char" }).value === a.value;
       case "string":
         return (b as ConstValue & { k: "string" }).value === a.value;
+      case "bytes": {
+        const other = b as ConstValue & { k: "bytes" };
+        if (other.bytes.length !== a.bytes.length) return false;
+        return a.bytes.every((byte, i) => byte === other.bytes[i]);
+      }
       case "array": {
         const other = b as ConstValue & { k: "array" };
         if (other.elems.length !== a.elems.length) return false;
@@ -1581,6 +1720,35 @@ class ComptimeEngine {
     throw new ComptimeAbort("indexed a value that is not an array — the compile-time evaluator carries the array families only", span);
   }
 
+  /** The string content of a string-typed operand (an internal type gap otherwise). */
+  private stringOf(v: CVal, span: Span): string {
+    if (v.k === "string") return v.value;
+    throw new ComptimeAbort("read a string operand that is not a string — an internal type gap", span);
+  }
+
+  /** The Bytes value of a Bytes-typed operand (an internal type gap otherwise). */
+  private bytesValueOf(v: CVal, call: CallExpr): Extract<ConstValue, { k: "bytes" }> {
+    if (v.k === "bytes") return v;
+    throw new ComptimeAbort("called a Bytes method on a value that is not Bytes — an internal type gap", call.span);
+  }
+
+  /** The raw content bytes of a Bytes-typed operand. */
+  private bytesContentOf(v: CVal, span: Span): number[] {
+    if (v.k === "bytes") return v.bytes;
+    throw new ComptimeAbort("read Bytes content that is not Bytes — an internal type gap", span);
+  }
+
+  /** The checked byte-offset law byteAt/get/index share: unsigned bounds. */
+  private byteIndexInRange(len: number, idx: number | bigint, span: Span): number {
+    if (idx < 0n || idx >= BigInt(len)) {
+      throw new ComptimeAbort(
+        `indexed out of bounds (index ${idx}, length ${len}) — the computation has no runtime to trap in`,
+        span,
+      );
+    }
+    return Number(idx);
+  }
+
   private selfArrayOf(call: CallExpr, args: CVal[]): Extract<ConstValue, { k: "array" }> {
     return this.arrayValueOf(args[0]!, call.span);
   }
@@ -1602,7 +1770,23 @@ class ComptimeEngine {
 
   private sequenceElemsOf(v: CVal, span: Span): CVal[] {
     if (v.k === "array") return v.elems;
-    throw new ComptimeAbort("iterated a value that is not an array — the compile-time evaluator carries the array families and integer ranges", span);
+    // `for c in s` decodes the string's Unicode scalar values (the char
+    // law); `for b in bytes` binds each byte. Both are the runtime's own
+    // element answers, materialized once here.
+    if (v.k === "string") {
+      const out: CVal[] = [];
+      for (const cp of scalarsOf(v.value)) out.push({ k: "char", type: CHAR, value: cp });
+      return out;
+    }
+    if (v.k === "bytes") {
+      const out: CVal[] = [];
+      for (const b of v.bytes) out.push({ k: "int", type: BYTE, value: b });
+      return out;
+    }
+    throw new ComptimeAbort(
+      "iterated a value that is not an array, string or Bytes — the compile-time evaluator carries the array, string, Bytes and integer-range iterations",
+      span,
+    );
   }
 
   private arrayElemOf(call: CallExpr): RhoType {
@@ -1671,6 +1855,12 @@ class ComptimeEngine {
       throw new ComptimeAbort("answered unit — a comptime constant carries a value, and the unit type has none", call.span);
     }
     const value: ConstValue = raw;
+    if (declared.kind === "bytes" && raw.k !== "bytes") {
+      throw new ComptimeAbort(
+        `answered a value whose family does not fit the declared type 'Bytes' — the call's own check unified the shapes, so this is an internal gap`,
+        call.span,
+      );
+    }
     if (declared.kind === "prim") {
       if (raw.k === "int" || raw.k === "char") return constIntLeaf(declared, raw.value);
       if (raw.k === "float") {
@@ -1757,6 +1947,58 @@ function compareOrder(a: number | bigint, b: number | bigint, op: string): boole
   }
 }
 
+/** Bytes ordering: lexicographic by unsigned byte, shorter first on a prefix tie. */
+function compareBytes(a: number[], b: number[], op: string): boolean {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i] !== b[i]) return compareOrder(a[i]!, b[i]!, op);
+  }
+  return compareOrder(a.length, b.length, op);
+}
+
+/**
+ * The string value's Unicode scalar values, in order: one code point per
+ * entry, a surrogate pair riding as the scalar it encodes (the char law —
+ * what the runtime's UTF-8 decode answers, and what a literal spelled).
+ */
+function scalarsOf(s: string): number[] {
+  const out: number[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const cp = s.codePointAt(i)!;
+    out.push(cp);
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return out;
+}
+
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * The UTF-8 encoding of a string value's scalar sequence — the same bytes
+ * the lowering writes into the static string pool for the same content.
+ */
+function utf8Encode(s: string): number[] {
+  return Array.from(UTF8_ENCODER.encode(s));
+}
+
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * The strict RFC 3629 decode the runtime's `string.fromBytes` carries:
+ * well-formed input answers the text (a leading U+FEFF rides as content —
+ * the ignoreBOM law), anything ill-formed (an overlong form, a surrogate
+ * half, a scalar above U+10FFFF, a truncated sequence) answers undefined,
+ * which the caller reports as None exactly as the runtime's Option does.
+ */
+function utf8DecodeStrict(bytes: number[]): string | undefined {
+  try {
+    return UTF8_DECODER.decode(new Uint8Array(bytes));
+  } catch {
+    return undefined;
+  }
+}
+
 const INT_WIDTHS: Partial<Record<string, number>> = {
   i8: 8, byte: 8, i16: 16, u16: 16, i32: 32, u32: 32, char: 32, i64: 64, u64: 64,
 };
@@ -1764,6 +2006,8 @@ const INT_WIDTHS: Partial<Record<string, number>> = {
 const BOOL: PrimType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
 const CHAR: PrimType = { kind: "prim", name: "char", wasm: "i32", heap: false };
 const STRING: PrimType = { kind: "prim", name: "string", wasm: "i32", heap: true };
+const BYTE: PrimType = { kind: "prim", name: "byte", wasm: "i32", heap: false };
+const BYTES: BytesType = { kind: "bytes" };
 const I32: PrimType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
 const F64: PrimType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
 const U32: PrimType = { kind: "prim", name: "u32", wasm: "i32", heap: false };
@@ -1776,7 +2020,6 @@ const BIT_VIEW = new DataView(new ArrayBuffer(8));
  * kind: the message reads as prose, not as a class name.
  */
 const CONSTRUCT_NAMES: Partial<Record<Expr["kind"], string>> = {
-  BytesLitExpr: "a bytes literal",
   InterpStringExpr: "a string template",
   SliceExpr: "a slice view",
   TryExpr: "the '?' operator",
@@ -1803,7 +2046,8 @@ const BUILTIN_NAMES: Partial<Record<BuiltinCallInfo["kind"], string>> = {
   mem_stats_live_objects: "a memory-stats primitive",
   map_new: "Map.new",
   set_new: "Set.new",
-  str_len: "a string method",
+  str_slice_bytes: "s.sliceBytes(a, b)",
+  str_char_index_at: "s.charIndexAt(b)",
   simd: "a SIMD intrinsic",
   extern_bound: "an extern-bound primitive",
 };

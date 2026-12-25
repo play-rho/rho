@@ -47,7 +47,11 @@
 /// maximum, so dropping it changes nothing) plus 25 exception
 /// words. Regeneration is tools/tex-patterns.mjs, which falls back to a
 /// compact 600-pattern subset on machines without TeX (the doc then says
-/// so). Deterministic: the same word always answers the same positions;
+/// so). The exception list parses once, at compile time: its words'
+/// letters, their offsets and their break points are comptime constants
+/// (EXC_TEXT / EXC_OFFSETS / EXC_BREAKS), so a hyphenated word consults
+/// static rows instead of re-parsing the list.
+/// Deterministic: the same word always answers the same positions;
 /// no input traps; every run is leak-free.
 ///
 /// # Example
@@ -140,9 +144,106 @@ pub fn bucketEnds() -> Array[i32] {
 }
 
 /// DEK's exception list, tokens as printed: hyphens mark the pinned
-/// break points ("ta-ble" breaks ta | ble and nothing else).
+/// break points ("ta-ble" breaks ta | ble and nothing else). The list is
+/// the SOURCE the comptime tables below parse once, at compile time.
 pub fn exceptions() -> string {
   "% Do NOT make any alterations to this list! --- DEK as-so-ciate as-so-ciates dec-li-na-tion oblig-a-tory phil-an-thropic present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion ret-ri-bu-tion ta-ble"
+}
+
+/// The exception words' letters, hyphens stripped, ONE static text — the
+/// rows are [offsets[r], offsets[r+1]) windows of it, so the lookup walks
+/// one contiguous string instead of chasing a row per token.
+const EXC_TEXT: string = comptime exceptionTextBuild();
+
+/// The rows' start offsets into EXC_TEXT (one per row plus the text's
+/// exclusive end) — the length gate reads the pair's difference, and the
+/// break rows answer in the same order.
+const EXC_OFFSETS: Array[i32] = comptime exceptionOffsetsBuild();
+
+/// The pinned break points, one row per exception word in the same order —
+/// the hyphen positions the tokens spell, collected at compile time.
+const EXC_BREAKS: Array[Array[i32]] = comptime exceptionBreaksBuild();
+
+// One token's letters land as raw bytes in a shared buffer; the whole
+// letters-only text decodes once through the strict UTF-8 gate (the list
+// is ASCII, so every window is a word).
+fn exceptionTextBuild() -> string {
+  let exc = exceptions();
+  let n = exc.len();
+  let mut b = Bytes.new();
+  let mut at = 0;
+  while at < n {
+    let mut end = at;
+    while end < n && exc.byteAt(end) != 32 {
+      end += 1;
+    }
+    let mut i = at;
+    while i < end {
+      let ch = exc.byteAt(i);
+      if ch != 45 {
+        b.push(ch);
+      }
+      i += 1;
+    }
+    at = end + 1;
+  }
+  string.fromBytes(b).unwrap()
+}
+
+// The offsets walk the same tokens: each row's length is its letters'
+// count (hyphens stripped), each start the running total.
+fn exceptionOffsetsBuild() -> Array[i32] {
+  let exc = exceptions();
+  let n = exc.len();
+  let mut out: Array[i32] = Array.new();
+  out.push(0);
+  let mut at = 0;
+  while at < n {
+    let mut end = at;
+    while end < n && exc.byteAt(end) != 32 {
+      end += 1;
+    }
+    let mut i = at;
+    let mut w = 0;
+    while i < end {
+      let ch = exc.byteAt(i);
+      if ch != 45 {
+        w += 1;
+      }
+      i += 1;
+    }
+    out.push(out[out.len() - 1] + w);
+    at = end + 1;
+  }
+  out
+}
+
+// One token's break points: the hyphens' positions in the letter sequence.
+fn exceptionBreaksBuild() -> Array[Array[i32]] {
+  let exc = exceptions();
+  let n = exc.len();
+  let mut out: Array[Array[i32]] = Array.new();
+  let mut at = 0;
+  while at < n {
+    let mut end = at;
+    while end < n && exc.byteAt(end) != 32 {
+      end += 1;
+    }
+    let mut pts: Array[i32] = Array.new();
+    let mut i = at;
+    let mut w = 0;
+    while i < end {
+      if exc.byteAt(i) == 45 {
+        pts.push(w);
+      } else {
+        w += 1;
+      }
+      i += 1;
+    }
+    out.push(pts);
+    at = end + 1;
+  }
+  out
 }
 
 /// The number of patterns in the blob (the whole set this build carries).
@@ -271,42 +372,31 @@ fn scanBucket(tcs: string, from: i32, to: i32, t: Array[char], j: i32, m: i32, m
   }
 }
 
-// The exception lookup: the token whose letters equal the word answers
-// its hyphen positions verbatim; no such token answers None. The list
-// rides as the string's own bytes (the blob scan's own law at this
-// string's small scale).
-fn exceptionBreaks(lower: Array[char], exc: string) -> Option[Array[i32]] {
+// The exception lookup: the comptime text's row whose letters equal the
+// word answers that row's pinned points verbatim; no such row answers
+// None. The compare walks one contiguous static string behind a length
+// gate, and a non-matching word allocates nothing.
+fn exceptionBreaks(lower: Array[char]) -> Option[Array[i32]] {
   let n = lower.len();
-  let excN = exc.byteLen();
-  let mut at = 0;
-  while at < excN {
-    // Token bounds [at, end).
-    let mut end = at;
-    while end < excN && exc.byteAt(end) != 32 {
-      end += 1;
-    }
-    // Compare letters, collecting hyphen positions as they pass.
-    let mut pts: Array[i32] = Array.new();
-    let mut i = at;
-    let mut w = 0;
-    let mut same = true;
-    while i < end {
-      let ch = exc.byteAt(i);
-      if ch == 45 {
-        pts.push(w);
-      } else {
-        if w >= n || lower[w] as i32 != ch {
+  let rows = EXC_OFFSETS.len() - 1;
+  let mut r = 0;
+  while r < rows {
+    let from = EXC_OFFSETS[r];
+    if EXC_OFFSETS[r + 1] - from == n {
+      let mut j = 0;
+      let mut same = true;
+      while j < n {
+        if EXC_TEXT.byteAt(from + j) != lower[j] as i32 {
           same = false;
           break;
         }
-        w += 1;
+        j += 1;
       }
-      i += 1;
+      if same {
+        return Option.Some(EXC_BREAKS[r]);
+      }
     }
-    if same && w == n {
-      return Option.Some(pts);
-    }
-    at = end + 1;
+    r += 1;
   }
   Option.None
 }
@@ -330,20 +420,13 @@ pub fn hyphenate(word: string) -> Array[i32] {
 // hyphen mins (leftMin letters before, rightMin after, the run's own
 // ends counting). Positions answer relative to the word, so the caller
 // adds the run's start.
-fn hyphenateRun(
-  run: Array[char],
-  tcs: string,
-  ends: Array[i32],
-  exc: string,
-  at: i32,
-  mut breaks: Array[i32],
-) {
+fn hyphenateRun(run: Array[char], tcs: string, ends: Array[i32], at: i32, mut breaks: Array[i32]) {
   let n = run.len();
   if n < leftMin() + rightMin() {
     return;
   }
   // Exceptions first: the pinned points, verbatim.
-  match exceptionBreaks(run, exc) {
+  match exceptionBreaks(run) {
     Option.Some(pts) => {
       for p in pts {
         breaks.push(at + p);
@@ -400,7 +483,6 @@ fn hyphenateOne(word: string, tcs: string, ends: Array[i32]) -> Array[i32] {
   let lower = lowerOf(word);
   let n = lower.len();
   let breaks: Array[i32] = Array.new();
-  let exc = exceptions();
   // Each maximal letter run hyphenates on its own (tex.web's
   // collection law); a non-letter just splits.
   let mut start = 0;
@@ -419,7 +501,7 @@ fn hyphenateOne(word: string, tcs: string, ends: Array[i32]) -> Array[i32] {
       run.push(lower[i]);
       i += 1;
     }
-    hyphenateRun(run, tcs, ends, exc, start, breaks);
+    hyphenateRun(run, tcs, ends, start, breaks);
     start = end;
   }
   breaks

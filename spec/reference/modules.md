@@ -769,7 +769,8 @@ else is E0217):
   comptime f(args);`. The prefix wraps exactly one call and is the whole
   initializer; the checker evaluates the call after every function body has
   checked, and the result lands in the aggregate family's value slot — a
-  heap aggregate in the static pool, a scalar the folded family carries —
+  heap aggregate or a Bytes buffer in the static pool, a scalar the folded
+  family carries —
   so the mention and lowering paths are the aggregate family's, byte for
   byte. The law it evaluates under (every refusal is E0240, naming the
   offending function or site):
@@ -780,13 +781,15 @@ else is E0217):
     binary package's functions have no source here to evaluate, and the
     call refuses by name), no I/O, no clocks, no allocation side. The
     evaluator carries the pure data builtins (the Array constructors and
-    accessors, the float math and classification instructions, the bit
+    accessors, the string and Bytes methods with their reads, the strict
+    UTF-8 decode, the float math and classification instructions, the bit
     intrinsics, the checked arithmetic, the float bit reinterprets, the
     Option/Result data methods, the assertions) and refuses every other
     builtin by name.
   - **Budget.** One evaluation spends at most `maxSteps` evaluator steps
     and `maxDepth` call frames — the build's `[build.comptime]` table
-    (`max-steps`, `max-depth`; defaults 4,000,000 and 256). Exceeding a
+    (`max-steps`, `max-depth`; defaults 4,000,000 and 128, the measured
+    ceiling a default host stack carries with margin). Exceeding a
     budget refuses, naming the ceiling and the raise.
   - **Determinism.** Integer arithmetic wraps at the type's width (the
     constant-expression law), float arithmetic runs in IEEE doubles (f32
@@ -797,9 +800,16 @@ else is E0217):
     runtime-built table bit for bit.
   - **The carried surface.** Locals, the arithmetic and bitwise operators,
     calls by name (plain functions, methods, generic instances, operator
-    impls), arrays, structs, tuples, enums, `if`/`match`/`while`/`for`,
-    and deferred declarations. Closures, fn values, slices, `?`, maps and
-    sets, string templates, variadic gathers and `loop` expressions are
+    impls), arrays, structs, tuples, enums, strings and Bytes values with
+    their pure surfaces — concatenation, the byte and character reads
+    (`len`, `byteLen`, `byteAt`, `charAt`, `charsCount`, `chars`),
+    `intoBytes`, the strict `string.fromBytes` (a decode the bytes fail
+    answers None, exactly the runtime's Option), iteration, and the
+    bytewise `==` — `if`/`match`/`while`/`for`, and deferred declarations.
+    Closures, fn values, slices, `?`, maps and sets, string templates,
+    string ordering (the language's own law: strings order with
+    `text.compare`), the byte-window spellings (`sliceBytes`,
+    `charIndexAt`, `fromBytesLossy`) and `loop` expressions are
     not compile-time forms — a callee that reaches one refuses, naming the
     construct. Comptime constants evaluate in declaration order, so a
     callee reads only constants declared before its own; a comptime call's

@@ -2068,6 +2068,31 @@
    "engines": "V8 heap retention, gc'd deltas (node --expose-gc): the pre-cut incremental.ts and the cut one run side by side in one process over one built dist, the pre-cut cache instances driven through the built compileProject's unchanged session interface, the leg order alternated across four measured rounds after an unmeasured warm-up session apiece, the medians the record",
    "note": "the watch session's function-reuse retention census (the pre-cut commit 1e03f14fb: the host-held cache pinned the finished build's whole graph twice — `last` held the session whose constructor properties retained the CheckResult, the ResolutionIndex, the fingerprint memo and the per-build closure maps, and the recorded entries were never pruned for renamed or deleted functions). The cuts: finishBuild prunes the entries to the finished build's own function set (a checkout move keeps every name and every entry) and records a stats-and-names summary as `last`, so the session's inputs die with the compile that built them; the webpack loader keys its caches by the compiler instance, the vite plugin clears at dev-server close, and the bundler plugins drop caches whose entry file is gone. Measured over a three-build session (entry importing std/json plus four local units, forty functions, a deleting edit between builds): 18.24 MiB -> 6.90 MiB (-62%), the old mass 12.73 MiB in the session pin and 5.76 MiB in the recorded units plus dirty-law state, 363 -> 359 entries; retention is heap, not wall, so this row carries no retake headlines — the driver reruns as-is.",
    "reason": "the driver reruns as-is (lab/memreuse-retention.mjs over the standing pre-cut commit pin) and the record refreshes itself in place; the measurement is a gc'd heap census, not a wall, so there is no quiet-window retake to take"
+  },
+  {
+   "record": "comptime-hyphen-tables.json",
+   "kind": "absolute",
+   "harness": "lab/comptime-hyphen-tables-ab.mjs",
+   "engines": "rho on V8 (the in-process engine), min-of-24 interleaved rounds per kernel (first-call, battery-2000), the median beside it; one compiler, the BEFORE side reads the unit's runtime-parse source from git at --rev, the AFTER side the worktree's comptime-table source",
+   "retake": {
+    "command": [
+     "node",
+     "lab/comptime-hyphen-tables-ab.mjs",
+     "--rev",
+     "0c077c258a4cf55bc596fd163114d950b53c4917",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/comptime-hyphen-tables.json",
+    "headlines": [
+     "kernels.first-call.ratio_min",
+     "kernels.battery-2000.ratio_min",
+     "kernels.first-call.compile_after_min_ms",
+     "kernels.battery-2000.compile_after_min_ms"
+    ]
+   },
+   "note": "the comptime string/Bytes surface's first lever (@rho-libs/graphics: DEK's hyphenation exception list parses ONCE at compile time — the letters, their offsets and their break points build under `comptime` and land in the static pool; the lookup walks one contiguous static string behind a length gate, where the pre-cure shape re-parsed the raw list per hyphenate call and allocated a fresh points array per token): the retake re-reads the runtime-parse source from the named pre-cure commit and compares it against the standing comptime shape on the same compiler, so the ratio stays live (the flag is REQUIRED — on a tree where the cure is HEAD the default would compare the shape against itself and answer 1.0x); every round's stdout must match byte for byte across sides (the break points are pinned by Liang's patterns plus DEK's list), the suite's doc-example lines and the TeX oracle's exception-word pins are the correctness gate that outlives any wall, and the record carries the fixed-kernel calibration verdict beside every absolute wall (the deciding run's mins agreed with a quiet-window three-way leg within a few percent)"
   }
  ]
 }
