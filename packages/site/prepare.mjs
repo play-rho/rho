@@ -4945,7 +4945,7 @@ writeFileSync(
    package assembling the record, and the top-level std-sources.ts barrel
    the page's engine imports lazily (src/assets/std-embed.ts) — a route
    chunk of its own, fetched on the first std import and resolved by the
-   project's std layer (PlaygroundProject.std), so `import "std/<name>";`
+   project's std layer (PlaygroundProject.declaredPackages), so `import "std/<name>";`
    compiles without any unit becoming a tab or a file in the visitor's
    project. The playground serves @play-rho/std only — the barrel imports
    the std package's index, and a package whose modules the playground

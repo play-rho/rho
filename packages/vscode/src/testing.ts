@@ -83,6 +83,17 @@ export class RhoTestPanel implements vscode.Disposable {
       watcher.onDidCreate(() => void this.discover()),
       watcher.onDidDelete(() => void this.discover()),
     );
+    // The manifest class re-lists too: which files `rho test --list` walks
+    // is a manifest fact (the `[package].source` root the project's tests
+    // sit under, the dependency graph the project reaches). A rho.toml
+    // created, deleted or edited under a workspace folder re-runs the list.
+    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/rho.toml");
+    this.subscriptions.push(
+      manifestWatcher,
+      manifestWatcher.onDidCreate(() => void this.discover()),
+      manifestWatcher.onDidChange(() => void this.discover()),
+      manifestWatcher.onDidDelete(() => void this.discover()),
+    );
   }
 
   /** Sync the items with `rho test --list` per workspace folder. A CLI that

@@ -169,7 +169,6 @@ async function referenceFsRun(file, fsInput) {
       path: file,
       resolve: stdLayerResolve,
       dependencyUnits: DEPENDENCY_UNITS,
-      lints: { stdRoots: ["std"] },
     });
     if (!compiled.result.ok || compiled.result.wasm === undefined) {
       return { ok: false, error: "compile failed", stdout: "" };
@@ -913,7 +912,6 @@ describe("built website", () => {
         // (the same root the playground's engine passes): std/memory's
         // wrappers call the mem_stats_* primitives at ungated sites, so a
         // unit compiled as an import needs its root named.
-        lints: { stdRoots: ["std"] },
       });
       assert.equal(
         compiled.result.ok,
@@ -4743,7 +4741,6 @@ describe("website in a real browser", () => {
           path: name,
           resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
-          lints: { stdRoots: ["std"] },
         });
         assert.equal(reference.ok, true, `${name}: the reference run failed: ${reference.error ?? ""}`);
         assert.equal(value, `main() → ${reference.value ?? ""}`, `${name}: the strip shows '${value}'`);
@@ -4759,7 +4756,6 @@ describe("website in a real browser", () => {
           path: row.file,
           resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
-          lints: { stdRoots: ["std"] },
         });
         assert.equal(reference.ok, true, `${row.file}: the reference run failed: ${reference.error ?? ""}`);
         assert.equal(
@@ -4959,7 +4955,6 @@ describe("website in a real browser", () => {
               path: run.file,
               resolve: stdLayerResolve,
               dependencyUnits: DEPENDENCY_UNITS,
-              lints: { stdRoots: ["std"] },
             });
             assert.equal(
               compiled.result?.ok === true && compiled.result.wasm !== undefined,
@@ -5023,7 +5018,6 @@ describe("website in a real browser", () => {
                   path: run.file,
                   resolve: stdLayerResolve,
                   dependencyUnits: DEPENDENCY_UNITS,
-                  lints: { stdRoots: ["std"] },
                 })
               : undefined;
             const env =
@@ -5034,7 +5028,6 @@ describe("website in a real browser", () => {
               path: run.file,
               resolve: stdLayerResolve,
               dependencyUnits: DEPENDENCY_UNITS,
-              lints: { stdRoots: ["std"] },
               ...(env !== undefined ? { imports: env } : {}),
             });
           }

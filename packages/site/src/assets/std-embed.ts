@@ -5,7 +5,7 @@
  * fetched once, on the first std import a program declares, never bundled
  * into the page's engine chunk or the compiler bundle. A std import then
  * resolves in the browser against this data (the project's std layer,
- * `PlaygroundProject.std`), with no file list, no picker and no network
+ * `PlaygroundProject.declaredPackages`), with no file list, no picker and no network
  * fetch per unit: the chunk carries every unit, and the compiler loads
  * only the modules the program actually imports.
  */

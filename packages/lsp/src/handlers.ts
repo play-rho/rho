@@ -699,8 +699,9 @@ interface DocumentState extends AnalysisDoc {
 
 /**
  * One memoized analysis of an open document: the exact text it was computed
- * from, the scopes key it resolved with, and the per-file snapshot of every
- * project file its check served. All three must still hold before the
+ * from, the scopes key it resolved with (the dependency scopes plus the
+ * `[host] target` — see analysisScopesKey), and the per-file snapshot of
+ * every project file its check served. All three must still hold before the
  * snapshot is reusable — so a changed text, a touched import (disk mtime or
  * an open buffer's text), or a manifest edit forces the fresh path, and a
  * cached snapshot can never publish diagnostics for stale text.
@@ -2267,7 +2268,7 @@ export class LspServer {
   private runInlineAnalysis(uri: string, version: number, text: string, generation: number): void {
     const filePath = uriToFilePath(uri);
     const scopes = filePath !== null ? projectScopesFor(filePath) : null;
-    const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+    const scopesKey = this.analysisScopesKey(filePath, scopes);
     const overlayRead = this.overlayReader();
 
     // The per-document memo: the same text over the same served state —
@@ -2414,7 +2415,7 @@ export class LspServer {
       return;
     }
     const scopes = projectScopesFor(filePath);
-    const scopesKey = scopes.length > 0 ? JSON.stringify(scopes) : "";
+    const scopesKey = this.analysisScopesKey(filePath, scopes);
     const overlayRead = this.overlayReader();
 
     // The per-document memo rides the worker dispatch exactly as it rides
@@ -2868,8 +2869,20 @@ export class LspServer {
 
   /** The scopes key a job's root resolved with (the memo's manifest guard). */
   private scopesKeyFor(rootPath: string): string {
-    const scopes = projectScopesFor(rootPath);
-    return scopes.length > 0 ? JSON.stringify(scopes) : "";
+    return this.analysisScopesKey(rootPath, projectScopesFor(rootPath));
+  }
+
+  /**
+   * The manifest state a memo guard keys on: the dependency scopes the walk
+   * answers now, plus the `[host] target` the manifest selects — the two
+   * manifest facts an analysis consumes (the routes the imports resolve
+   * through, the cfg arms the target selects). A manifest edit that moves
+   * either falls through the memo to the fresh path; one that changes
+   * neither (a comment, an unrelated project's table) hits it.
+   */
+  private analysisScopesKey(filePath: string | null, scopes: ProjectScope[] | null): string {
+    const target = filePath !== null ? manifestTarget(filePath) : {};
+    return `${scopes === null ? "" : JSON.stringify(scopes)}|${JSON.stringify(target)}`;
   }
 
   /**
@@ -6335,20 +6348,54 @@ export class LspServer {
    * imported-but-closed file must reach the open importer's problem list. The
    * changed file's own open document (if any) is skipped: its editor buffer
    * owns its diagnostics through the ordinary sync.
+   *
+   * The manifest class (a rho.toml at any depth) is its own path: a manifest
+   * edit re-routes the import law — a dependency added or removed, a source
+   * root moved, an install materialized under node_modules (the installed
+   * packages' own rho.toml files are the package metadata the resolver
+   * reads; rho keeps no lockfile, and no package.json decides rho identity,
+   * routes or dependencies). An authored manifest touches the documents it
+   * governs: the ones whose directory it sits at or above (its own project,
+   * a created manifest above a file that sat outside any project included,
+   * a deleted one alike — the ancestor test reads the walk's shape, not the
+   * file's presence), and the ones whose project currently resolves it under
+   * a dependency root (a path dependency's or vendored tree's own manifest,
+   * whose table routes the imported files' diagnostics). An installed
+   * manifest (under node_modules) touches every open document: which
+   * project depends on it is not readable from the scopes the walk answered
+   * before the install — a declared-but-uninstalled dependency is dropped
+   * from those tables, and the create event is the first sign the route now
+   * resolves. The per-document analysis memo (the same text over the same
+   * manifest state and served snapshot — see runInlineAnalysis) elides every
+   * dispatch the change cannot touch, so an unrelated project's manifest
+   * edit costs the scopes walk and nothing else.
    */
   private onDidChangeWatchedFiles(params: DidChangeWatchedFilesParams | undefined): void {
     if (params?.changes === undefined || !Array.isArray(params.changes)) return;
     const changed = new Set<string>();
+    /** Changed authored manifests: the project-level re-route candidates. */
+    const authoredManifests: string[] = [];
+    /** A changed manifest under node_modules: every open document re-resolves. */
+    let installedManifestChanged = false;
     for (const change of params.changes) {
       if (change === undefined || typeof change.uri !== "string") continue;
       const path = uriToFilePath(change.uri);
-      if (path !== null) changed.add(resolvePath(path));
+      if (path === null) continue;
+      const resolved = resolvePath(path);
+      changed.add(resolved);
+      if (basename(resolved) !== "rho.toml") continue;
+      if (resolved.split("/").includes("node_modules")) installedManifestChanged = true;
+      else authoredManifests.push(resolved);
     }
     if (changed.size === 0) return;
     for (const doc of this.documents.values()) {
       const docPath = uriToFilePath(doc.uri);
       if (docPath === null) continue;
       if (changed.has(resolvePath(docPath))) continue;
+      if (installedManifestChanged || this.manifestTouchesDoc(docPath, authoredManifests)) {
+        this.analyzeAndPublish(doc.uri, doc.version, doc.text);
+        continue;
+      }
       if (doc.project === undefined) continue;
       const imports = this.transitiveImportPaths(doc.project);
       let touches = false;
@@ -6360,6 +6407,27 @@ export class LspServer {
       }
       if (touches) this.analyzeAndPublish(doc.uri, doc.version, doc.text);
     }
+  }
+
+  /**
+   * Whether one of the changed authored manifests re-routes the document's
+   * project: the manifest at or above the document's directory (its own
+   * project's manifest — the ancestor test covers the created and deleted
+   * shapes, whose answer lives in the directory tree, not the file), or
+   * under a dependency root the document's project currently resolves.
+   */
+  private manifestTouchesDoc(docPath: string, manifests: string[]): boolean {
+    const docDir = dirname(docPath);
+    for (const manifest of manifests) {
+      const down = relative(dirname(manifest), docDir);
+      if (down === "" || !down.startsWith("..")) return true;
+      for (const scope of projectScopesFor(docPath)) {
+        for (const dep of scope.dependencies) {
+          if (manifest === dep.root || manifest.startsWith(`${dep.root}/`)) return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** The absolute paths of every module the document's imports reach. */

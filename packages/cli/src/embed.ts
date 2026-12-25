@@ -369,6 +369,36 @@ export function stdRouteDeclared(scopes: ProjectScope[] | undefined): boolean {
 }
 
 /**
+ * Whether the scope the importing file belongs to declares the `std` route.
+ * The file's scope is the one whose directory prefixes it deepest — the
+ * compiler's own scope law (`scopeOfDisplay`), the scope whose table routes
+ * the file's imports. A file inside a TRANSITIVE project whose own manifest
+ * declares std (an installed @rho-libs package's units importing
+ * `std/bytesio`) resolves through that declaration: the wrapper's null on
+ * the as-written candidate is one missed location, not the whole law — the
+ * compiler's dependency-root location answers next. Only a file whose own
+ * scope names no std route turns the miss into the cure.
+ */
+function importingScopeDeclaresStd(
+  scopes: ProjectScope[] | undefined,
+  importingFile: string,
+): boolean {
+  let best: ProjectScope | undefined;
+  let bestLen = -1;
+  for (const scope of scopes ?? []) {
+    const dir = scope.dir;
+    if (importingFile === dir || importingFile.startsWith(`${dir}/`)) {
+      if (dir.length > bestLen) {
+        best = scope;
+        bestLen = dir.length;
+      }
+    }
+  }
+  const scope = best ?? scopes?.[0];
+  return scope?.dependencies.some((dep) => dep.name === STD_ROUTE_NAME) === true;
+}
+
+/**
  * The resolver a host compiles with when the project declares no `std`
  * route: every std-prefixed candidate that the base resolver misses throws
  * the declaration-and-install cure — the standard library is the ordinary
@@ -379,6 +409,12 @@ export function stdRouteDeclared(scopes: ProjectScope[] | undefined): boolean {
  * which names the declared root. A project-local `std/` module (a sibling
  * file or directory beside the importing file) answers through the base
  * resolver before any cure fires — the route is the project's own.
+ *
+ * The cure fires only for a file whose OWN scope names no std route: a
+ * unit inside a transitive package whose manifest declares std (the
+ * installed @rho-libs tree) misses the as-written location lawfully — the
+ * dependency-root location answers next — so its null flows through and
+ * the compiler keeps probing (see importingScopeDeclaresStd).
  */
 export function resolverWithStdCure(
   scopes: ProjectScope[] | undefined,
@@ -395,6 +431,7 @@ export function resolverWithStdCure(
     // the real shape ever probed.
     if (
       answer === null &&
+      !importingScopeDeclaresStd(scopes, importingFile) &&
       (imported === STD_ROUTE_NAME ||
         (imported.startsWith(`${STD_ROUTE_NAME}/`) && !imported.endsWith("/mod.rho")))
     ) {

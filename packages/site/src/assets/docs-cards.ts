@@ -139,7 +139,7 @@ async function runWithStd(source: string, needs: string[], opts: RunOptions = {}
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
   }
-  const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
+  const project = compileProjectProgram(await compiler(), { files, main: "main.rho", declaredPackages: files });
   const compiled = project.outcome;
   if (compiled.ok && overCeiling(compiled as CardRunResult)) {
     return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
@@ -174,7 +174,7 @@ function cardProjectFiles(card: HTMLElement): Map<string, string> | undefined {
 
 /** Compile a multi-file card as one project, `main.rho` the root. */
 async function runProject(files: Map<string, string>, opts: RunOptions = {}): Promise<CardRunResult> {
-  const project = compileProjectProgram(await compiler(), { files, main: "main.rho", std: files });
+  const project = compileProjectProgram(await compiler(), { files, main: "main.rho", declaredPackages: files });
   const compiled = project.outcome;
   if (compiled.ok && overCeiling(compiled as CardRunResult)) {
     return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOverran: true };
