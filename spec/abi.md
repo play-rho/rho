@@ -622,7 +622,7 @@ the trap-entry-live word alone — it holds the trapped call's own baseline,
 which `__rho_trap_leaked()` reads after the trap. A module whose surface
 carries no `fn` value can never be re-entered (`rho_invoke` is not
 exported) and keeps the plain unconditional reset — byte-identical to the
-shape before this law. The re-entrancy rule the whole section serves:
+shape the reset alone spells. The re-entrancy rule the whole section serves:
 **calls that go out to JavaScript and back in run on the host's turn** —
 the outer rho frame is parked inside its extern call while the inner
 entry runs a fresh frame of its own, and rho never interleaves the two.
