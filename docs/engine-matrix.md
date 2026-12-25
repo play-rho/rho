@@ -81,7 +81,7 @@ the published row), so a browser regression is found by CI, not by a user.
 Safari has no row in this FEATURE grid: its CI leg (the `safari-contract`
 job) drives the boundary round-trip contract suites — the value-level half
 of the matrix — through the macOS runner's own `safaridriver`, not the
-feature probes. The landscape table above is where Safari's feature floors
+feature probes. The landscape table below is where Safari's feature floors
 are recorded; when a probe row for Safari is wanted, it joins the
 `safari-contract` job and this grid gets its row.
 
