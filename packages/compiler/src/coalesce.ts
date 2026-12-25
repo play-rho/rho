@@ -51,7 +51,91 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, subLists } from "./irwalk.js";
+import { writerOf, walkInstrs } from "./irwalk.js";
+
+/**
+ * The sub-list sequence of one control instruction — its nested bodies in
+ * list order (if: then-else; while: condition-body; switch: the case bodies
+ * then the fallback; blockScope: the body) — stated directly at this pass's
+ * frame-walk sites. The shared walker builds no per-instruction array
+ * (irwalk's `walkInstrs` pushes its nested bodies element by element), and
+ * this pass's own walks ran the old allocating shape millions of times per
+ * compile on a match-lowered body — one fresh array per control instruction
+ * per walk, all of it young-gen garbage. Each helper pushes (or reads) that
+ * exact order, or its exact reverse where the walk pushes onto a LIFO frame
+ * stack to descend in list order.
+ */
+
+/** Push `instr`'s sub-lists onto `into`, nested bodies in list order. */
+function pushSubLists(instr: IrInstr, into: IrInstr[][]): void {
+  switch (instr.k) {
+    case "if":
+      into.push(instr.then, instr.else);
+      break;
+    case "while":
+      into.push(instr.condInstrs, instr.body);
+      break;
+    case "switch":
+      for (const c of instr.cases) into.push(c.body);
+      into.push(instr.fallback);
+      break;
+    case "blockScope":
+      into.push(instr.body);
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * Push `instr`'s sub-lists onto a frame stack in reverse list order —
+ * the shape a LIFO frame walk needs to descend the sub-lists in list order —
+ * each as a fresh `{ instrs, idx: 0 }` frame (the shape both call sites
+ * build). Returns whether the instruction has sub-lists at all.
+ */
+function pushSubListsReversed(instr: IrInstr, into: { instrs: IrInstr[]; idx: number }[]): boolean {
+  switch (instr.k) {
+    case "if":
+      into.push({ instrs: instr.else, idx: 0 }, { instrs: instr.then, idx: 0 });
+      return true;
+    case "while":
+      into.push({ instrs: instr.body, idx: 0 }, { instrs: instr.condInstrs, idx: 0 });
+      return true;
+    case "switch": {
+      into.push({ instrs: instr.fallback, idx: 0 });
+      for (let i = instr.cases.length - 1; i >= 0; i--) into.push({ instrs: instr.cases[i]!.body, idx: 0 });
+      return true;
+    }
+    case "blockScope":
+      into.push({ instrs: instr.body, idx: 0 });
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Read `instr`'s sub-lists, nested bodies in list order. */
+function forEachSubList(instr: IrInstr, fn: (list: IrInstr[]) => void): void {
+  switch (instr.k) {
+    case "if":
+      fn(instr.then);
+      fn(instr.else);
+      break;
+    case "while":
+      fn(instr.condInstrs);
+      fn(instr.body);
+      break;
+    case "switch":
+      for (const c of instr.cases) fn(c.body);
+      fn(instr.fallback);
+      break;
+    case "blockScope":
+      fn(instr.body);
+      break;
+    default:
+      break;
+  }
+}
 
 
 
@@ -289,7 +373,7 @@ function coalesceFunc(fn: IrFunc): void {
   // sub-lists), so the walk stays linear in the instruction count.
   const lists: IrInstr[][] = [fn.body];
   walkInstrs(fn.body, (instr) => {
-    for (const sub of subLists(instr)) lists.push(sub);
+    pushSubLists(instr, lists);
   });
 
   // Veto queries — "is the source written anywhere inside this subtree?" —
@@ -320,8 +404,7 @@ function coalesceFunc(fn: IrFunc): void {
       fr.idx++;
       pre.set(instr, order.length);
       order.push(instr);
-      const subs = subLists(instr);
-      for (let d = subs.length - 1; d >= 0; d--) frames.push({ instrs: subs[d]!, idx: 0 });
+      pushSubListsReversed(instr, frames);
     }
     // Subtree sizes, computed in reverse pre-order: every descendant is
     // numbered after its parent, so a parent sums its children's known
@@ -330,9 +413,9 @@ function coalesceFunc(fn: IrFunc): void {
     for (let i = order.length - 1; i >= 0; i--) {
       const instr = order[i]!;
       let n = 1;
-      for (const sub of subLists(instr)) {
+      forEachSubList(instr, (sub) => {
         for (const child of sub) n += subtreeSize.get(child) ?? 0;
-      }
+      });
       subtreeSize.set(instr, n);
     }
     // Write ticks per local, ascending by construction (this walk IS the
@@ -416,17 +499,15 @@ function coalesceFunc(fn: IrFunc): void {
           break;
         }
         renamed += renameReads(instr, t, s);
-        const subs = subLists(instr);
-        if (subs.length > 0 && subtreeHasWrite(instr, s)) {
+        // Descend in execution order: sub-lists first, then the outer list
+        // continues (the frame's idx already advanced). The walk only asks
+        // the subtree veto of a control instruction — a flat instruction's
+        // subtree is itself, and its own write is the `w === s` check above.
+        if (pushSubListsReversed(instr, frames) && subtreeHasWrite(instr, s)) {
           // The source changes somewhere inside: reads within (and past)
           // this subtree keep the copy.
           vetoed = true;
           break;
-        }
-        // Descend in execution order: sub-lists first, then the outer list
-        // continues (the frame's idx already advanced).
-        for (let d = subs.length - 1; d >= 0; d--) {
-          frames.push({ instrs: subs[d]!, idx: 0 });
         }
       }
 

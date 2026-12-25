@@ -692,8 +692,13 @@ export function planFunc(fn: IrFunc): FnPlan {
     for (const instr of instrs) {
       note(instr);
       if (instr.k === "if") work.push(instr.then, instr.else);
-      else if (instr.k === "switch") work.push(...instr.cases.map((c) => c.body), instr.fallback);
-      else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
+      else if (instr.k === "switch") {
+        // The case bodies then the fallback, in the mapped spread's order —
+        // no per-switch arrays (a wide match is one switch with thousands
+        // of cases, and this walk re-visits it per function).
+        for (const c of instr.cases) work.push(c.body);
+        work.push(instr.fallback);
+      } else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
       else if (instr.k === "blockScope") work.push(instr.body);
     }
   }

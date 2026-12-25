@@ -1,0 +1,116 @@
+{
+ "record": "allocation-free IR walks A/B (the shared walker and the pass-local frame walks stopped building a sub-list array per visited instruction)",
+ "date": "2026-12-25",
+ "base": "lane-perfaudit at master 116a95d8a (the lever rides the same tree; the emitalloc constprop-pin and plan-container levers are already in)",
+ "candidate": "every IR walk built one fresh array per visited instruction: irwalk.ts's walkInstrs called subLists \u2014 which allocated on EVERY call (a one/two-element nested-body array for a control instruction, a fresh `[]` for every flat instruction) \u2014 and coalesce.ts's own three frame walks called subLists per control instruction per walk; bounds.ts's local walker copy and plan.ts's plan scan allocated two arrays per visited switch (cases.map + concat/spread). The walks now push (or read) each sub-list element by element in the exact same order, and subLists is gone \u2014 8.52M fresh arrays per big-match@20000 compile become zero",
+ "mechanism": {
+  "profile_ground_truth": {
+   "method": "per-pass wall attribution over the full pipeline on the pre-lever dist (a session driver timing parse/check through emitWasm, three compiles per kernel), node --cpu-prof over the same kernels, and a counting instrumented dist copy ranking the walker's call/allocation volume per compile (session tooling, not committed; the numbers below are its output)",
+   "per_pass_wall_ms_big_match_20000": {
+    "emit": "426.8 (24.7%)",
+    "constprop": "335.7 (19.4%)",
+    "hoist_strength_coalesce": "230.8 (13.3%)",
+    "bulk": "180.4 (10.4%)",
+    "unroll": "127.9 (7.4%)",
+    "rc": "127.4 (7.4%)",
+    "inline": "83.3 (4.8%)",
+    "parse_check": "58.8 (3.4%)",
+    "lower": "52.5 (3.0%)",
+    "devirt": "42.3 (2.4%)",
+    "bounds": "39.8 (2.3%)",
+    "tailrec": "23.2 (1.3%)",
+    "whole": "1729.0"
+   },
+   "per_pass_wall_ms_loop_match_20000": {
+    "emit": "416.7 (24.6%)",
+    "constprop": "305.9 (18.1%)",
+    "hoist_strength_coalesce": "295.9 (17.5%)",
+    "devirt": "127.1 (7.5%)",
+    "bounds": "124.1 (7.3%)",
+    "bulk": "121.5 (7.2%)",
+    "rc": "90.1 (5.3%)",
+    "unroll": "68.5 (4.0%)",
+    "inline": "58.6 (3.5%)",
+    "lower": "35.1 (2.1%)",
+    "parse_check": "33.4 (2.0%)",
+    "tailrec": "15.7 (0.9%)",
+    "whole": "1692.7"
+   },
+   "cpu_self_time_big_match_20000": "planFunc 7.9%, GC 6.5%, walkInstrs 6.1% (425 ms of a 6753 ms profile, spread across fourteen passes' rewrite loops with no single caller above 64 ms \u2014 a shared-mechanism cost, not a site), emitWasm 4.7%, constprop get 4.0%, coalesceFunc 2.9%, subLists 2.9% (193 ms, 182 of it under walkInstrs), irwalk writerOf 2.8% \u2014 the walker machinery and its arrays read ~9.0% self time before the GC share their garbage feeds; imgkit's flat profile reads the same trio (walkInstrs 3.2% + writerOf 2.1% + subLists 1.1%) as its biggest single mechanism",
+   "sublists_traffic_per_compile": {
+    "big_match_20000": "8,520,283 subLists calls = 8,520,283 fresh arrays (7,760,255 walkInstrs visits across 56 whole-IR walks + 760,028 coalesce frame-walk calls: 240,009 at the lists-collection walk, 240,009 at the DFS snapshot, 240,009 at the subtree-size walk, 40,001 at the rename scan)",
+    "loop_match_20000": "7,776,890 calls = 7,776,890 arrays (35 walks over 6,836,168 visits; coalesce 940,722)",
+    "imgkit": "1,982,151 calls = 1,982,151 arrays across 22,989 walkInstrs calls (many small functions); coalesce 206,664",
+    "note": "subLists allocated on every call \u2014 the flat-instruction majority's fresh `[]` counted too"
+   }
+  },
+  "law_change": "pure representation change: the same sub-list sequence (if: then-else; while: condition-body; switch: the case bodies then the fallback; blockScope: the body) is pushed element by element instead of materialized, and the LIFO frame walks push the exact reverse sequence to descend in the same list order. Visit order, the (instr, list) callback contract and every pass's decision inputs are unchanged, so every fold, rewrite and emitted byte is unchanged \u2014 asserted per kernel per round and across the differential corpus"
+ },
+ "change": {
+  "surface": "packages/compiler/src/irwalk.ts: walkInstrs pushes each nested body directly (the per-instruction subLists call and its array are gone) and the now-unused subLists export is deleted (its only consumer was coalesce.ts). packages/compiler/src/coalesce.ts: three local helpers state the sub-list order law at this pass's frame walks (pushSubLists, pushSubListsReversed \u2014 returning has-sublists for the rename walk's veto test, forEachSubList for the subtree-size walk); the four subLists call sites read through them. packages/compiler/src/bounds.ts: the local walkInstrs copy's switch case drops the cases.map().concat() pair. packages/compiler/src/wasm/emit/plan.ts: planFunc's work-stack switch case drops the cases.map + spread pair (a wide match is one switch revisited per function walk)"
+ },
+ "gates": {
+  "byte_identity": "the harness lab/perfaudit-ab.mjs (the lane's uncommitted deliverable, modeled on lab/emitalloc-ab.mjs; the base side is a pre-lever packages/compiler/dist snapshot regenerated from the landing commit's parent) compiles both trees in one process and exits 1 on any byte mismatch: the differential corpus (big-match@300, loop-match@300, deep-return@120, many-functions@80, wide-struct@200, imgkit, heart-svg) read ALL EQUAL on every one of three runs, each timing kernel re-asserted identity on its warm pair and on every round before any wall counts",
+  "suites": "pnpm build green end to end on the lever tree (the compiler rebuilt after the lever; the lsp and vscode dists rebuilt beside it \u2014 their startup compiler-identity checks are the designed stale-pairing trip: the vscode leg failed on the stale record and read 176 pass / 0 fail after the rebuild, the lsp leg 922 / 0). Fast-suite evidence on the lever dist: the root tools section 1937 pass / 0 fail; resolver 28, core 2, compiler (both legs of the fast filter, ~7,966 checks), std 25, runtime 315, vscode 176 / 0 / 2 named browser skips, realhw 12, prettier-plugin-rho 116, cli 1102 pass / 0 fail / 1 named skip, esbuild-plugin 17, lsp 922, playground 281, webpack-plugin 19, register 14, vite-plugin 67, site 101 \u2014 every leg 0 fail. ONE file excluded with its bisect: cli's watch.test.mjs wedges on the PRISTINE master tree the same way (a spawned `rho watch` idles forever inside the startup-refusal case's no-timeout spawnSync, and the project-closure case reads 'watched 8 files' against its 2-file pin) \u2014 the gate lane's a76fc2437 put a declareWorkspace rho.toml into every scratch while the refusal case still assumes none; the wedge reproduced on the base dist with the lever files reverted, and a bare `rho watch` in a manifest-less directory refuses correctly on both sides, so the file is master damage outside this lane's surface, named here for whoever owns the cli watch surface",
+  "claimcheck": "the unfiltered run's tally on the lever dist is GREEN=1036 RED=0 (exit 0): every probe compiles, runs and stays leak-free through the lever",
+  "rc_balance": "verifyRcBalance passes on every differential corpus entry and every timing round, both trees"
+ },
+ "ab": {
+  "method": "lab/perfaudit-ab.mjs: both trees in one process, sides alternating per round, the calibration kernel read per round with the 1-minute load beside it, byte identity asserted before any wall counts; the claim per kernel is the min-of-rounds ratio over the part2 window (constprop through emit) and the whole-compile ratio beside it, with median-of-rounds as the churny-kernel context",
+  "session_load_verdict": "the published 11-round session stayed far under the bar (per-kernel 1-minute load max 5.8-6.3 against the 120 saturation bar) with the calibration inside the 2.5x factor on every round (worst 1.051) \u2014 the ratios are claims, measured while sibling lanes idled; two earlier 5-round replicates (loads 4.7-7.1, calibrations 1.007-1.049) agree per kernel except the two churniest, named below",
+  "published_session_11_rounds": {
+   "big-match@20000": {
+    "part2": "1009.63 -> 946.19 ms (0.937)",
+    "whole": "1682.82 -> 1560.85 ms (0.928)",
+    "medians": "part2 0.915, whole 0.901",
+    "load_max_1m": 6.1,
+    "cal_max": 1.042
+   },
+   "big-match@5000": {
+    "part2": "168.42 -> 161.8 ms (0.961)",
+    "whole": "277.77 -> 267.65 ms (0.964)",
+    "medians": "part2 0.957, whole 0.952",
+    "load_max_1m": 6.3,
+    "cal_max": 1.037
+   },
+   "loop-match@20000": {
+    "part2": "1043.57 -> 994.31 ms (0.953)",
+    "whole": "1705.92 -> 1624.06 ms (0.952)",
+    "medians": "part2 0.959, whole 0.951",
+    "load_max_1m": 6.0,
+    "cal_max": 1.051
+   },
+   "many-functions@2000": {
+    "part2": "268.88 -> 255.32 ms (0.950)",
+    "whole": "522.76 -> 498.9 ms (0.954)",
+    "medians": "part2 0.918, whole 0.930",
+    "load_max_1m": 5.8,
+    "cal_max": 1.032
+   },
+   "generic-heavy@2000": {
+    "part2": "125.08 -> 118.2 ms (0.945)",
+    "whole": "276.62 -> 265.77 ms (0.961)",
+    "medians": "part2 1.028, whole 1.031",
+    "load_max_1m": 5.9,
+    "cal_max": 1.039
+   },
+   "wide-struct@4000": {
+    "part2": "7.44 -> 6.92 ms (0.930)",
+    "whole": "17.89 -> 17.41 ms (0.973)",
+    "medians": "part2 0.986, whole 0.990",
+    "load_max_1m": 5.9,
+    "cal_max": 1.045
+   },
+   "imgkit": {
+    "part2": "130.23 -> 128.64 ms (0.988)",
+    "whole": "339.8 -> 333.62 ms (0.982)",
+    "medians": "part2 0.922, whole 0.929",
+    "load_max_1m": 5.8,
+    "cal_max": 1.031
+   }
+  },
+  "replicates_and_churn_honesty": "three runs total. The walker-only first cut (v1 \u2014 irwalk + bounds + plan, no coalesce conversion) read min-of-5 part2 ratios 0.911-0.995 and whole ratios 0.905-1.004 (one churny big-match@20000 round cluster put its min at 1.004; loads 5-7.1). The published extended lever's two 5-round replicates agreed everywhere except one churny round-cluster each: many-functions' min read 1.009 and imgkit's 1.032 in replicate 2, both settling at 0.954 / 0.982 on the 11-round session; generic-heavy's 11-round MEDIAN reads 1.031 while its mins read 0.961-0.977 across all three runs and its per-round ratios swing 0.849-1.200 against a healthy calibration (the side-position split flips sign between kernels, so the swing is churn, not ordering bias). The honest statement: generic-heavy and wide-struct, the two smallest kernels, are churn-bound at this delta size \u2014 the min-of-rounds convention reads them 0.961 / 0.973, and no run of any round-count read a whole-compile min regression on any kernel while its calibration was healthy",
+  "gc_attribution_check": "one side per process at a fixed 16 MiB semi-space (--trace-gc, three compiles per process, sides interleaved over three rounds, the warm compile uncounted): big-match@20000 503.3 -> 460.3 scavenges per 3 compiles (167.8 -> 153.4 per compile, -8.6%), loop-match@20000 672.3 -> 612.3 (224.1 -> 204.1 per compile, -8.9%), imgkit 212.0 -> 196.0 (70.7 -> 65.3 per compile, -7.6%) \u2014 round-to-round spread two counts or fewer on every cell, the load-independent channel, and its magnitude matches the counted array mass (8.5M arrays at ~27 bytes average is ~230 MB of young-gen garbage per big-match compile, ~43 scavenges' worth over three compiles)"
+ },
+ "verdict": "the win concentrates exactly where the census put it: the deep-match kernels read 0.928-0.964 whole, the two flat-container kernels 0.954-0.973, imgkit 0.982, with the walker-window (part2) ratios at 0.930-0.988 on every kernel \u2014 2-7% whole-compile on every kernel, no regression anywhere, output byte-identical on every round of every kernel and across the differential corpus; the lever is allocation-shape-only and its blast radius is four compiler files with no API change beyond deleting an internal helper whose only consumer moved to the local helpers"
+}

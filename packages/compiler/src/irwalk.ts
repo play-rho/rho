@@ -46,15 +46,6 @@ export function writerOf(instr: IrInstr): number | undefined {
   }
 }
 
-/** The sub-lists one control instruction owns (its nested bodies). */
-export function subLists(instr: IrInstr): IrInstr[][] {
-  if (instr.k === "if") return [instr.then, instr.else];
-  if (instr.k === "while") return [instr.condInstrs, instr.body];
-  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
-  if (instr.k === "blockScope") return [instr.body];
-  return [];
-}
-
 /** Walk every instruction with its containing list, nested flow included. */
 export function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[]) => void): void {
   const stack: IrInstr[][] = [instrs];
@@ -62,8 +53,28 @@ export function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrIn
     const list = stack.pop()!;
     for (const instr of list) {
       visit(instr, list);
-      const subs = subLists(instr);
-      for (const sub of subs) stack.push(sub);
+      // Each nested body pushed element by element, in list order — the pop
+      // order (and so the visit order over nested bodies) is the walk's
+      // contract — but no per-instruction array is built: a match-lowered
+      // body meets this walk millions of times per compile, and a fresh
+      // array per control instruction was pure young-gen garbage.
+      switch (instr.k) {
+        case "if":
+          stack.push(instr.then, instr.else);
+          break;
+        case "while":
+          stack.push(instr.condInstrs, instr.body);
+          break;
+        case "switch":
+          for (const c of instr.cases) stack.push(c.body);
+          stack.push(instr.fallback);
+          break;
+        case "blockScope":
+          stack.push(instr.body);
+          break;
+        default:
+          break;
+      }
     }
   }
 }

@@ -334,8 +334,12 @@ function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
       visit(instr);
       if (instr.k === "if") stack.push(instr.then, instr.else);
       else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "switch") for (const sub of instr.cases.map((c) => c.body).concat([instr.fallback])) stack.push(sub);
-      else if (instr.k === "blockScope") stack.push(instr.body);
+      else if (instr.k === "switch") {
+        // The case bodies then the fallback, in the order the mapped-and-
+        // concatenated list held — no per-switch arrays.
+        for (const c of instr.cases) stack.push(c.body);
+        stack.push(instr.fallback);
+      } else if (instr.k === "blockScope") stack.push(instr.body);
     }
   }
 }
