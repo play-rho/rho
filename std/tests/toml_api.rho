@@ -218,6 +218,37 @@ fn main() -> i32 {
   println("m17=${show(toml.asDatetime(dtv).unwrap())}");
   println("m18=${hasSome(toml.asStr(dtv))}");
 
+  // --- the remaining accessors: asBool / asFloat / asArray / findEntry ---
+  // Shape-strict like asInt: only the exact variant answers Some (the
+  // Null stand-in and every other shape answer None), and the payloads
+  // read back.
+  println("m19=${hasSome(toml.asBool(toml.TomlValue.Bool(true)))} ${hasSome(toml.asBool(toml.TomlValue.Int(1)))} ${hasSome(toml.asBool(toml.TomlValue.Null))}");
+  println("m20=${toml.asBool(toml.TomlValue.Bool(false)).unwrapOr(true)} ${toml.asFloat(toml.TomlValue.Float(2.5)).unwrapOr(0.0 - 1.0)} ${hasSome(toml.asFloat(toml.TomlValue.Int(2)))}");
+  // asArray answers an array of tables too (an [[a]] element list is an
+  // Arr of Table values); a table and a scalar answer None, and the
+  // scalar readers stay None on the element tables themselves
+  // (shape-strict, like asInt).
+  let fruitDoc = parseOr(
+    "[[fruit]]\nname = \"apple\"\n[[fruit]]\nname = \"banana\"\n",
+    toml.TomlValue.Null,
+  );
+  match toml.getPath(fruitDoc, "fruit") {
+    Option.Some(fa) => {
+      match toml.asArray(fa) {
+        Option.Some(items) => {
+          println("m21=${items.len()} ${toml.memberCount(items[0])} ${hasSome(toml.asStr(items[0]))} ${hasSome(toml.asBool(items[0]))}");
+        },
+        Option.None => println("m21=notarray"),
+      }
+    },
+    Option.None => println("m21=miss"),
+  }
+  println("m22=${hasSome(toml.asArray(root))} ${hasSome(toml.asArray(toml.TomlValue.Int(3)))}");
+  // findEntry: the Bytes-key scan get() rides — hit, miss, non-table.
+  println(
+    "m23=${hasSome(toml.findEntry(root, "package".intoBytes()))} ${hasSome(toml.findEntry(root, "absent".intoBytes()))} ${hasSome(toml.findEntry(toml.TomlValue.Arr([]), "a".intoBytes()))}",
+  );
+
   // --- structural equality: int/float cross-compare, datetimes by
   // literal, keys by bytes ---
   println("q1=${toml.equal(toml.TomlValue.Int(2), toml.TomlValue.Float(2.0))}");

@@ -398,6 +398,28 @@ fn main() -> i32 {
   println(
     "repRun=${regex.replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex.replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
   );
+  // ------------------------------------- the empty-match replace law --
+  // findAll's advance (one character past an empty match) is what bounds
+  // the replace spellings: x* against "ab" matches empty at 0, 1 and 2,
+  // so replaceAll splices one dash per match with the text's own
+  // characters riding between; b* against "ab" keeps its greedy middle
+  // match ("b" at 1..2) between the two empties that frame it.
+  // replaceFirst answers one splice before the untouched tail, the empty
+  // text answers its one splice, and the termination law at scale: a
+  // 1000-character text under an always-empty pattern comes back after
+  // 1001 advancing matches (identical to the input when the replacement
+  // is empty) — never a loop.
+  println("repEmptyAll=${regex.replaceAll(rx("x*"), "ab", "-").unwrapOr("?")}");
+  println("repEmptyKeep=${regex.replaceAll(rx("b*"), "ab", "-").unwrapOr("?")}");
+  println("repEmptyFirst=${regex.replaceFirst(rx("x*"), "ab", "-").unwrapOr("?")}");
+  println("repEmptyText=${regex.replaceAll(rx("x*"), "", "-").unwrapOr("?")}");
+  let mut loopHay = "";
+  let mut li = 0;
+  while li < 1000 {
+    loopHay += "a";
+    li += 1;
+  }
+  println("repEmptyLoop=${regex.replaceAll(rx(""), loopHay, "").unwrapOr("?") == loopHay}");
 
   // --------------------------------------------- the scratch-reuse pin --
   // One Scratch per Regex (carried from compile, vm.rho): twenty public

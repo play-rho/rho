@@ -2111,6 +2111,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`bigint.divmodBig` answers a zero-magnitude divisor with
+  `(zero, zero)` instead of a nonsense division** — the module header's
+  no-traps law promises every out-of-domain argument a documented
+  result, but the long-division entry carried a `b` nonzero precondition
+  instead of one, and its actual out-of-domain behavior was the absurd
+  `(a, a)`: the quotient equal to the dividend, the remainder right
+  behind it, both violating the `0 <= r < b` law the entry states. The
+  guard answers `divmodSmall`'s documented out-of-domain result, the doc
+  comment states the law, and the std/bigint driver pins it beside the
+  function's first direct pins at all (the q·b+r division law over a
+  2^64-boundary magnitude, the exact, zero-quotient and by-one shapes,
+  and `bitLen`'s bit counts) — every internal caller (fmt, parse,
+  json's bignum) divides by nonzero magnitudes, so no existing printed
+  line moves.
+
 - **One stale call site in the std-docs numeric suite returns to the
   printer's form** — the dogimpl migration's call-site rewrite left
   `numeric.test.rho`'s `decimal.Dec.fmtParts` check hand-wrapped across
