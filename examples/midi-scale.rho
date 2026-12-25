@@ -1,0 +1,69 @@
+// title: MIDI — the message law and a Standard MIDI File
+
+// web/midi carries two pure halves a program meets before any device:
+// the message law — the seven channel voice messages and the SysEx
+// envelope, encoded and decoded with their range laws (nothing clamps;
+// a velocity past 127 is the Range refusal, positioned at the offending
+// byte) — and the Standard MIDI File on top of it: the MThd/MTrk
+// container, delta-time varints, meta events, and the two views of one
+// event (the typed Msg and the body's exact as-spelled bytes), so a
+// well-formed file round-trips byte for byte. The device session itself
+// rides the rho_midi externs a host binds; everything below is bytes
+// in, bytes out, deterministic on every host.
+import "std/hex";
+import "std/io";
+import "web/midi";
+
+fn main() {
+  // The wire spelling of a note: status 0x90 — note on, channel 0 —
+  // then the data bytes, 60 the middle C.
+  let on = midi.encode(midi.Msg.NoteOn(0, 60, 90)).unwrapOr(Bytes.new());
+  println("note on spells ${hex.encode(on, false)}");
+
+  // The byte law reads both ways: decode answers the typed message.
+  match midi.decode(on) {
+    Result.Err(e) => println("decode refused: ${midi.errMsg(e)}"),
+    Result.Ok(m) => match m {
+      midi.Msg.NoteOn(ch, note, vel) => println("decodes to channel ${ch} note ${note} velocity ${vel}"),
+      _ => println("decoded to another shape?!"),
+    },
+  }
+
+  // The ranges ARE the law — nothing clamps, the refusal names where.
+  match midi.encode(midi.Msg.NoteOn(0, 60, 200)) {
+    Result.Ok(_) => println("velocity 200 encoded?!"),
+    Result.Err(e) => println("velocity 200 refused: ${midi.errMsg(e)}"),
+  }
+
+  // The bend rides one 14-bit value, low seven bits first: 8192 is the
+  // center, and the bytes say so.
+  let bend = midi.encode(midi.Msg.PitchBend(0, 8192)).unwrapOr(Bytes.new());
+  println("center bend spells ${hex.encode(bend, false)}");
+
+  // The file: one format-0 track — a name, the tempo, one note held
+  // one quarter (480 ticks), the end-of-track marker — built through
+  // the typed face, each push naming its delta.
+  let mut t = midi.track();
+  let _ = t.push(0, midi.metaTrackName("scale"));
+  let _ = t.push(0, midi.metaTempo(500000));
+  let _ = t.push(0, midi.Kind.Channel(midi.Msg.NoteOn(0, 60, 90)));
+  let _ = t.push(480, midi.Kind.Channel(midi.Msg.NoteOff(0, 60, 0)));
+  let _ = t.push(0, midi.metaEndOfTrack());
+  let mut f = midi.newFile(0, 480);
+  f.addTrack(t);
+  let bytes = midi.write(f).unwrapOr(Bytes.new());
+  println("file is ${bytes.len()} bytes, header ${hex.encode(io.slice(bytes, 0, 14), false)}");
+
+  // Reading it back answers the typed file whole: the header's fields,
+  // the event count, and the writer's twin law — write(read(file)) is
+  // the file, byte for byte.
+  match midi.read(bytes) {
+    Result.Err(e) => println("read refused: ${midi.errMsg(e)}"),
+    Result.Ok(back) => {
+      println("reads back format ${back.format()} division ${back.division()} tracks ${back.trackCount()} events ${back.tracks()[0].len()}");
+      println("write(read(file)) is the file: ${midi.write(back).unwrapOr(Bytes.new()) == bytes}");
+    },
+  }
+
+  println("the file: ${bytes.len()} bytes");
+}

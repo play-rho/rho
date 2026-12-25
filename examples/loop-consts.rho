@@ -1,0 +1,65 @@
+// title: Loops, constants and early exits
+
+// Three syntax surfaces in one small program:
+//
+// - `const NAME: T = VALUE;` names a compile-time value at module scope. The
+//   initializer must be a scalar literal, and the constant is inlined at
+//   every use site — exactly the literal it names, with no runtime presence.
+//   Before this surface, every knob was a zero-argument function.
+// - `loop { ... }` is the loop with no condition: it runs until `break` or
+//   `return`. A body with no `break` is PROVEN diverging — the checker treats
+//   it like a `return`, so a function ending in one owes no tail value.
+// - A match arm may be a bare `return` without braces (`0 => return 0,`):
+//   an early-exit arm's value is never observed, so it rides beside
+//   value-carrying arms.
+
+// The knobs, as constants instead of sixteen zero-arg functions.
+const BASE: i32 = 10;
+
+const BIG: i64 = 987654321;
+
+// The digital root: one `loop` pass per digit sum until a single digit
+// remains. The loop exits only through `return`, so no break-less proof is
+// needed — the value comes back through the early exits.
+fn digitalRoot(n0: i64) -> i64 {
+  let mut n = n0;
+  loop {
+    if n < BASE {
+      return n;
+    }
+    let mut sum: i64 = 0;
+    let mut rest = n;
+    while rest > 0 {
+      sum += rest % BASE;
+      rest /= BASE;
+    }
+    n = sum;
+  }
+}
+
+// Early exits are the point of the shorthand: every arm that answers
+// immediately is a bare `return`, no braces anywhere. (A name written in
+// pattern position is a BINDING, not a constant reference — patterns bind,
+// they never look up.)
+fn classify(n: i32) -> string {
+  match n {
+    0 => return "zero",
+    2 | 3 | 5 | 7 => return "prime-ish",
+    _ => {},
+  }
+  if n % BASE == 0 {
+    return "round";
+  }
+  if n < BASE {
+    return "small";
+  }
+  "composite"
+}
+
+fn main() {
+  let root = digitalRoot(BIG);
+  println("digital root of ${BIG} = ${root}");
+  for c in [0, 7, 200] {
+    println("classify(${c}) = ${classify(c)}");
+  }
+}

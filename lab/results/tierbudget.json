@@ -135,7 +135,7 @@
     "functions": 109,
     "maxBody": 24802
    },
-   "examples/49-case-map.rho": {
+   "examples/case-map.rho": {
     "compiled": true,
     "functions": 29,
     "maxBody": 24630

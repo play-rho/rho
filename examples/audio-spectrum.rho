@@ -1,0 +1,75 @@
+// title: An audio spectrum — wav and dsp together
+
+// Sound a 500 Hz tone for a sixteenth of a second and encode it as a PCM
+// wave, then put the analysis hat on: audio/wav decodes the bytes back,
+// audio/dsp's Hann window and radix-2 FFT take the spectrum, and the tone
+// lands on bin 32 — frequency bin * rate / n names the 500 Hz again —
+// with its mirror bin carrying the conjugate twin.
+import "audio/dsp";
+import "audio/wav";
+import "std/math";
+
+fn main() {
+  let rate = 8000;
+  let n = 512;
+  let hz = 500;
+  // 0.5 of full scale in audio/wav's i32-normalized lane (samples are
+  // left-aligned, so every bit width shares this generator).
+  let halfScale = 1073741824;
+  let twoPi = 2.0 * math.pi();
+
+  let mut samples: Array[i32] = Array.new();
+  for i in 0..n {
+    let t = i as f64 / rate as f64;
+    samples.push((halfScale as f64 * math.sin(twoPi * hz as f64 * t)) as i32);
+  }
+
+  let data = wav.write(rate, 1, 16, samples);
+  println("wrote ${data.len()} bytes for ${n} frames");
+
+  match wav.read(data) {
+    Result.Ok(d) => {
+      println("decoded ${wav.frameCount(d)} frames, fft size ${n}");
+      // The decoded samples ride the same i32 lane; shift down to the
+      // [-1, 1) f64 lane audio/dsp works in, apply the Hann window, and
+      // transform in place.
+      let w = dsp.hann(n);
+      let mut re: Array[f64] = Array.new();
+      let mut im: Array[f64] = Array.new();
+      for k in 0..n {
+        re.push(d.samples[k] as f64 / 2147483648.0 * w[k]);
+        im.push(0.0);
+      }
+      // The transform answers no value (it works in place), so the
+      // failure arm is all an `if let` needs.
+      if let Result.Err(e) = dsp.fft(re, im) {
+        println("fft failed: ${e.msg}");
+        return;
+      }
+      let mags = match dsp.magnitude(re, im) {
+        Result.Ok(m) => m,
+        Result.Err(e) => {
+          println("magnitude failed: ${e.msg}");
+          return;
+        },
+      };
+      let mut peakAt = 0;
+      let mut best = 0.0;
+      for b in 0..n {
+        if mags[b] > best {
+          best = mags[b];
+          peakAt = b;
+        }
+      }
+      let freq = peakAt * rate / n;
+      println("peak bin ${peakAt} at ${freq} Hz, mirror bin ${n - peakAt}");
+      // A Hann-windowed, bin-centered tone of amplitude 0.5 puts
+      // amplitude/2 * window-sum (0.25 * 255.5 = 63.875) on the peak bin.
+      println("peak magnitude ${best as i32} for the half-scale tone");
+    },
+    Result.Err(e) => {
+      println("read failed: ${e.msg} at ${e.pos}");
+      return;
+    },
+  }
+}

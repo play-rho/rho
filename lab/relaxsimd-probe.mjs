@@ -915,7 +915,7 @@ async function main() {
     census: {
       v128_users_in_std: ["packages/std/src/simd.rho (the surface itself; every wrapper is #[cfg(simd)])"],
       v128_users_outside_std: [
-        "examples/53-simd.rho",
+        "examples/simd-lanes.rho",
         "tests/std-docs/numeric.test.rho",
         "tests/examples/numbers-bits.test.rho",
         "tests/syntax/v128.rho",

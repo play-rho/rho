@@ -10,6 +10,7 @@ import { listExamples } from "../../../tools/examples.mjs";
 import { GUIDE_SECTIONS, GUIDE_FACTS, quizAnswers, GUIDE_QUIZ_ANSWERS } from "../src/assets/guide-blocks.ts";
 import { renderGuideSections } from "../src/assets/guide-render.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
+import { EXAMPLE_RUNS } from "../src/assets/example-expects.ts";
 
 /**
  * The guide corpus: every `rho` block on /docs/guide/ compiles and runs
@@ -98,8 +99,8 @@ async function runCard(label, source, { path, needs = [], input } = {}) {
     const groups = hostGroups(wasm);
     const instance = await instantiateRho(
       wasm.slice(),
-      (chunk) => {
-        stdout.text += chunk;
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
       },
       fed,
       Object.keys(groups).length > 0 ? { imports: groups } : undefined,
@@ -202,15 +203,25 @@ describe("the guide corpus (the typed block model)", () => {
     }
   });
 
-  it("every inline card has a unique name and a numeric expectation", () => {
+  it("every inline card has a unique name and a stated expectation", () => {
     const names = new Set();
     for (const { section, card } of allCards()) {
       if (card.shape === "inline") {
         assert.ok(!names.has(card.name), `the guide repeats the inline card name '${card.name}'`);
         names.add(card.name);
+        // A status-returning card (the test-suite lesson) states the value
+        // main() returns; the unit-main cards state the stdout instead.
+        if (card.expect !== undefined) {
+          assert.equal(typeof card.expect, "number", `${section}: the card's expect is not a number`);
+          assert.equal(Number.isFinite(card.expect), true, `${section}: the card's expect is not finite`);
+          assert.match(card.source, /exitCode\(\)/, `${section}: only a suite card carries a numeric expectation`);
+        } else {
+          assert.ok(card.printed !== undefined, `${section}/${card.name}: the card states neither a printed output nor a return value`);
+        }
       }
-      assert.equal(typeof card.expect, "number", `${section}: the card's expect is not a number`);
-      assert.equal(Number.isFinite(card.expect), true, `${section}: the card's expect is not finite`);
+      if (card.shape === "project") {
+        assert.ok(card.printed !== undefined, `${section}/${card.name}: the project card states no printed output`);
+      }
     }
   });
 
@@ -223,14 +234,28 @@ describe("the guide corpus (the typed block model)", () => {
           path: join(EXAMPLES_DIR, card.file),
           needs: card.needs ?? [],
         });
-        assertReturn(`${section}/${card.file}`, run.ret, card.expect);
+        // The card's contract is the catalog's recorded run: the exact
+        // stdout, and the exit status the wasm main answers (0 for the
+        // unit shape, the Ok value for a Result main).
+        assert.equal(
+          run.stdout,
+          EXAMPLE_RUNS[card.file].stdout,
+          `${section}/${card.file}: the run printed ${JSON.stringify(run.stdout)}, the record states ${JSON.stringify(EXAMPLE_RUNS[card.file].stdout)}`,
+        );
+        assert.equal(
+          run.ret === undefined ? 0 : Number(run.ret),
+          EXAMPLE_RUNS[card.file].exit,
+          `${section}/${card.file}: the run's exit status disagrees with the record`,
+        );
         assert.equal(run.live, 0, `${section}/${card.file}: the run leaked ${run.live} objects`);
       } else if (card.shape === "inline") {
         const run = await runCard(card.name, card.source, {
           needs: card.needs ?? [],
           input: card.stdin === undefined ? undefined : Buffer.from(card.stdin, "utf8"),
         });
-        assertReturn(`${section}/${card.name}`, run.ret, card.expect);
+        if (card.expect !== undefined) {
+          assertReturn(`${section}/${card.name}`, run.ret, card.expect);
+        }
         assert.equal(run.live, 0, `${section}/${card.name}: the run leaked ${run.live} objects`);
         if (card.printed !== undefined) {
           assert.equal(
@@ -253,7 +278,11 @@ describe("the guide corpus (the typed block model)", () => {
           const run = await runCard(card.name, source, {
             path: entry,
           });
-          assertReturn(`${section}/${card.name}`, run.ret, card.expect);
+          assert.equal(
+            run.stdout,
+            card.printed,
+            `${section}/${card.name}: the run printed ${JSON.stringify(run.stdout)}, the card states ${JSON.stringify(card.printed)}`,
+          );
           assert.equal(run.live, 0, `${section}/${card.name}: the run leaked ${run.live} objects`);
         } finally {
           rmSync(dir, { recursive: true, force: true });
@@ -380,9 +409,13 @@ describe("the guide corpus (the typed block model)", () => {
   0
 }`);
       assert.equal(run.stdout.trim(), String(fact.want), "one million numbers do not sum to the prose's figure");
-      const card = allCards().find(({ card }) => card.shape === "example" && card.file === "19-tail-recursion.rho");
+      const card = allCards().find(({ card }) => card.shape === "example" && card.file === "tail-recursion.rho");
       assert.ok(card !== undefined, "the deep-recursion card left the guide");
-      assert.equal(card.card.expect, fact.want, "the deep-recursion card's result disagrees with the recomputed sum");
+      assert.equal(
+        EXAMPLE_RUNS["tail-recursion.rho"].stdout.trim(),
+        `sum(1..=1_000_000) = ${fact.want}`,
+        "the deep-recursion card's recorded output disagrees with the recomputed sum",
+      );
     }
 
     // variables: "literals may carry digit separators (8_000_000_000)" —

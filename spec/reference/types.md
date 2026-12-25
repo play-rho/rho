@@ -857,7 +857,7 @@ is the named prerequisite) and `[T; 0]`.
 
 *Landed 2026-12-18 (the data-layout trio's third ship; the compiler suite's
 slice pins and the claimcheck probe `slices/view-no-alloc-outlives` hold the
-laws below, example `75-slices` runs the surface end to end). The
+laws below, example `slices` runs the surface end to end). The
 field-path views, the root's observing reads and the builtin slice `==`
 landed 2026-12-19 — the slice-usability round; the compiler suite's
 field-path pins and the `slice/*` claimcheck probes hold those laws.*

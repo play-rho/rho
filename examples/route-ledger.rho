@@ -1,0 +1,101 @@
+// title: The route ledger — counting reads in one call
+
+// A service's request log, summarized. Every table read here is a
+// counting read — the value a key already has, or the fallback it
+// defaults to — and `Map.getOr(key, fallback)` is that read in one call,
+// the shape every `match m.get(k) { Some(n) => ..., None => ... }` ladder
+// used to spell per line. The hits and millisecond tables GROW through it
+// (the counting idiom: set the key to `getOr(k, 0) + delta`), and the
+// error table stays deliberately SPARSE — only routes that returned a 5xx
+// hold a row — so the report's per-route error read is the fallback doing
+// real work: a clean route reads 0 with no presence test. The builtin
+// Map's pair walk promises no order, so the report sorts the key set
+// once and reads every table per row — all of them through getOr. The
+// fallback is an ordinary argument — always evaluated, on a hit
+// discarded; rho has no lazy arguments.
+
+import "std/fmt";
+import "std/sort";
+import "std/text";
+
+struct Hit {
+  route: string,
+  status: i32,
+  ms: i32,
+}
+
+fn main() {
+  // Twelve requests in arrival order: four routes, two of them 5xx.
+  let log: Array[Hit] = [
+    Hit { route: "items", status: 200, ms: 12 },
+    Hit { route: "health", status: 200, ms: 2 },
+    Hit { route: "orders", status: 200, ms: 45 },
+    Hit { route: "items", status: 200, ms: 9 },
+    Hit { route: "orders", status: 500, ms: 38 },
+    Hit { route: "health", status: 200, ms: 3 },
+    Hit { route: "orders", status: 200, ms: 51 },
+    Hit { route: "items", status: 200, ms: 11 },
+    Hit { route: "orders", status: 500, ms: 40 },
+    Hit { route: "cart", status: 200, ms: 22 },
+    Hit { route: "health", status: 200, ms: 2 },
+    Hit { route: "orders", status: 200, ms: 47 },
+  ];
+
+  // Three tables grown by the same one-call idiom; `errors` only ever
+  // sees a 5xx route, so most routes have no row there at all.
+  let mut hits: Map[string, i32] = Map.new();
+  let mut ms: Map[string, i64] = Map.new();
+  let mut errors: Map[string, i32] = Map.new();
+  for h in log {
+    hits.set(h.route, hits.getOr(h.route, 0) + 1);
+    ms.set(h.route, ms.getOr(h.route, 0i64) + h.ms);
+    if h.status >= 500 {
+      errors.set(h.route, errors.getOr(h.route, 0) + 1);
+    }
+  }
+
+  // The headline is three counting reads over the tables: requests,
+  // distinct routes, server errors (a row that only `orders` has).
+  let mut requests = 0;
+  for (_, n) in hits {
+    requests += n;
+  }
+  println(
+    "${requests} requests over ${hits.len()} routes, ${errors.getOr("orders", 0)} server errors",
+  );
+
+  // The table: the route set sorted once, every column a counting read.
+  // The error column reads the sparse table through the fallback — clean
+  // routes answer 0, no presence test.
+  let routes = sort.sortBy(hits.keys(), fn(a, b) => text.compare(a, b) < 0);
+  let routeCol = fmt.Spec { width: 6, left: true, ..fmt.spec() };
+  let hitsCol = fmt.Spec { width: 4, ..fmt.spec() };
+  let errCol = fmt.Spec { width: 3, ..fmt.spec() };
+  let avgCol = fmt.Spec { width: 4, ..fmt.spec() };
+  println("route   hits err  avg");
+  for route in routes {
+    let n = hits.getOr(route, 0);
+    let errs = errors.getOr(route, 0);
+    let avg = ms.getOr(route, 0i64) / n;
+    println("${fmt.str(route, routeCol)} ${fmt.i32(n, hitsCol)} ${fmt.i32(errs, errCol)} ${fmt.i64(avg, avgCol)}");
+  }
+
+  // The worst average, one walk over the sorted routes: strictly better
+  // replaces, so ties keep the alphabetically first route.
+  let mut worst = "";
+  let mut worstAvg = 0i64;
+  for route in routes {
+    let n = hits.getOr(route, 0);
+    let avg = ms.getOr(route, 0i64) / n;
+    if avg > worstAvg {
+      worstAvg = avg;
+      worst = route;
+    }
+  }
+  println("worst avg: ${worst} at ${worstAvg} ms over ${hits.getOr(worst, 0)} hits");
+
+  // A route the log never saw: every read here is the fallback.
+  println(
+    "echo reads: ${hits.getOr("echo", 0)} hits, ${ms.getOr("echo", 0i64)} ms, ${errors.getOr("echo", 0)} err",
+  );
+}

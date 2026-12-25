@@ -15,6 +15,7 @@
  */
 
 import type { GuideBlock, GuideSection, RhoCard } from "./guide-blocks.js";
+import { EXAMPLE_RUNS } from "./example-expects.ts";
 
 /** Escape text into the pages' HTML. */
 const esc = (text: string): string =>
@@ -34,10 +35,10 @@ const runOutput = `            <div class="run-output" data-state="idle" data-i1
 function renderCard(card: RhoCard): string {
   const head =
     card.shape === "example"
-      ? `data-example="${esc(card.file)}"${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""} data-badge data-expect="${card.expect}"`
+      ? `data-example="${esc(card.file)}"${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""} data-badge data-expect="${esc(EXAMPLE_RUNS[card.file].stdout)}"`
       : card.shape === "inline"
-        ? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""} data-expect="${card.expect}" data-name="${esc(card.name)}"`
-        : `data-project data-expect="${card.expect}" data-name="${esc(card.name)}"`;
+        ? `data-inline${card.needs !== undefined ? ` data-needs="${esc(card.needs.join(" "))}"` : ""}${card.stdin !== undefined ? ` data-stdin="${esc(card.stdin.replace(/\n$/, ""))}"` : ""}${card.expect !== undefined ? ` data-expect="${card.expect}"` : ""} data-name="${esc(card.name)}"`
+        : `data-project data-expect="${esc(card.printed)}" data-name="${esc(card.name)}"`;
   const parts = [`          <figure class="code-card" ${head}>`, cardBar(card.shape === "example" ? card.file : card.name)];
   if (card.shape === "example") {
     parts.push(`            <pre class="code"><code><!-- @code --></code></pre>`);

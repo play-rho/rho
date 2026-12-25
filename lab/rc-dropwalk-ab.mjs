@@ -150,8 +150,8 @@ const DIFF_CORPUS = [
   },
   {
     name: "diff/heart-svg",
-    source: readFileSync(join(ROOT, "examples/64-heart-svg.rho"), "utf8"),
-    opts: { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")), path: join(ROOT, "examples/64-heart-svg.rho") },
+    source: readFileSync(join(ROOT, "examples/heart-svg.rho"), "utf8"),
+    opts: { resolve: diskResolve, scopes: stdScope(join(ROOT, "examples")), path: join(ROOT, "examples/heart-svg.rho") },
   },
 ];
 

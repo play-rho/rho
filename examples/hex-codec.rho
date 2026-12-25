@@ -1,0 +1,54 @@
+// title: Hex — encode bytes, decode strictly
+
+// Two hex digits per byte, most significant nibble first: the wire text
+// any log or protocol dump speaks. Encoding is total; decoding is the
+// strict half — it rejects odd length and any non-hex character, and
+// the error carries the exact character index of the offense.
+import "std/hex";
+
+fn main() {
+  let payload = "rho".intoBytes();
+  let lower = hex.encode(payload, false);
+  let upper = hex.encodeStr("rho", true);
+  println("lower ${lower} upper ${upper}");
+
+  // Decoding accepts either case, mixed freely: the upper-case text
+  // comes back as the same three bytes.
+  let mut back = "".intoBytes();
+  match hex.decode(upper) {
+    Result.Ok(b) => {
+      back = b;
+    },
+    Result.Err(e) => {
+      println("unexpected rejection: ${e.msg}");
+      return;
+    },
+  };
+  println("round trip: ${back.len()} bytes back, byte for byte: ${back == payload}");
+
+  // The encoder is arithmetic all the way down: digitVal maps a
+  // character CODE to its nibble (either case, -1 for anything else),
+  // digitChar maps a nibble back to the exact code encode emits.
+  let aCode = "a".chars()[0] as i32;
+  let gCode = "G".chars()[0] as i32;
+  println("digitVal('a')=${hex.digitVal(aCode)} digitVal('G')=${hex.digitVal(gCode)} digitChar(10,upper)=${hex.digitChar(10, true)} ('A')");
+
+  // The strict half: one bad character fails the whole text, and the
+  // position points at the offender; an odd tail fails at its start.
+  match hex.decode("7r68") {
+    Result.Ok(_) => {
+      println("'7r68' decoded?!");
+      return;
+    },
+    Result.Err(e) => println("rejected \"7r68\": ${e.msg} at ${e.pos}"),
+  }
+  match hex.decode("726") {
+    Result.Ok(_) => {
+      println("'726' decoded?!");
+      return;
+    },
+    Result.Err(e) => println("rejected \"726\": ${e.msg} at ${e.pos}"),
+  }
+
+  println("'r' decodes to ${hex.digitVal(aCode)}, ${back.len()} bytes back");
+}

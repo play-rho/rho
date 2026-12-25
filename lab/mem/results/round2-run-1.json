@@ -300,7 +300,7 @@
       "wallMs": 4.2
     },
     {
-      "label": "25-word-frequency",
+      "label": "word-frequency",
       "moduleBytes": 10404,
       "initialPages": 1,
       "peakPages": 1,
@@ -314,7 +314,7 @@
       "wallMs": 0.4
     },
     {
-      "label": "40-image-pipeline",
+      "label": "image-pipeline",
       "moduleBytes": 82623,
       "initialPages": 1,
       "peakPages": 7,
@@ -328,7 +328,7 @@
       "wallMs": 4.5
     },
     {
-      "label": "48-compress",
+      "label": "compress",
       "moduleBytes": 60366,
       "initialPages": 1,
       "peakPages": 7,
@@ -342,7 +342,7 @@
       "wallMs": 6.3
     },
     {
-      "label": "68-bigint",
+      "label": "bigint",
       "moduleBytes": 17021,
       "initialPages": 1,
       "peakPages": 1,

@@ -161,12 +161,12 @@ describe("rho CLI", () => {
     // spells the way the caller wrote it, and the label answers in kind.
     // The relative spelling is the point — the run happens at the
     // repository root, where the examples live.
-    const proc = spawnSync(process.execPath, [CLI, "check", join("examples", "03-result.rho")], {
+    const proc = spawnSync(process.execPath, [CLI, "check", join("examples", "result.rho")], {
       encoding: "utf8",
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     });
     assert.equal(proc.status, 0);
-    assert.equal(proc.stdout, "examples/03-result.rho: ok\n");
+    assert.equal(proc.stdout, "examples/result.rho: ok\n");
   });
 
   it("check: reports every type error once, with line, source and caret", () =>
@@ -201,12 +201,12 @@ describe("rho CLI", () => {
   it("build: writes a module that runs, to the requested path", () =>
     inScratch(async (dir) => {
       const out = join(dir, "nested", "fib.wasm");
-      const result = rho("build", join(EXAMPLES, "01-fibonacci.rho"), "-o", out);
+      const result = rho("build", join(EXAMPLES, "fibonacci.rho"), "-o", out);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /wrote .*fib\.wasm \(\d+ bytes\)\n$/);
 
       const instance = await instantiateRho(readFileSync(out));
-      assert.equal(instance.exports.main(), 55);
+      assert.equal(instance.exports.main(), undefined, "the unit main answers nothing");
       assert.equal(instance.exports.__rho_live_objects(), 0);
     }));
 
@@ -225,18 +225,20 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       const out = join(dir, "already-a-directory");
       mkdirSync(out);
-      const result = rho("build", join(EXAMPLES, "01-fibonacci.rho"), "-o", out);
+      const result = rho("build", join(EXAMPLES, "fibonacci.rho"), "-o", out);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^error: failed to write '.*already-a-directory': /);
       assert.equal(result.stderr.split("\n").length, 2, "one message, no stack trace");
     }));
 
-  it("run: prints what main() returns and exits with it, truncated to 0..255", () => {
-    // The other command the website shows. The exit status is main's return
-    // value like process.exit semantics (0..255), matching an i32 result.
-    const result = rho("run", join(EXAMPLES, "01-fibonacci.rho"));
-    assert.equal(result.status, 55);
-    assert.equal(result.stdout, "55\n");
+  it("run: prints what the program writes and relays main's return as the status", () => {
+    // The other command the website shows. The showcase's fibonacci is the
+    // modern unit main: it prints its line and exits 0. A status main's
+    // return rides out as the exit status like process.exit semantics
+    // (0..255), matching an i32 result.
+    const result = rho("run", join(EXAMPLES, "fibonacci.rho"));
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, "fib(10) = 55\n");
     assert.equal(rho("run", join(BENCH_KERNELS, "sum-loop.rho")).stdout, "500000500000\n");
   });
 
@@ -610,11 +612,13 @@ describe("rho CLI", () => {
       const scratchDirs = () =>
         readdirSync(basket).filter((name) => name.startsWith("rho-run-")).sort();
       const before = scratchDirs();
-      const result = rhoWithEnv({ TMPDIR: basket }, "run", join(EXAMPLES, "01-fibonacci.rho"), "--wasmtime");
-      // The status is main()'s return; wasmtime executes the module as a WASI
-      // command through its generated `_start`, so nothing is printed.
-      assert.equal(result.status, 55);
-      assert.equal(result.stdout, "");
+      const result = rhoWithEnv({ TMPDIR: basket }, "run", join(EXAMPLES, "fibonacci.rho"), "--wasmtime");
+      // The status is main()'s return — the showcase's fibonacci is the
+      // modern unit main, so the run exits 0; wasmtime executes the module
+      // as a WASI command through its generated `_start`, so the printed
+      // line rides stdout and the exit status stays 0.
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, "fib(10) = 55\n");
       assert.deepEqual(scratchDirs(), before, "the temporary module must be removed on every exit path");
     } finally {
       rmSync(basket, { recursive: true, force: true });
@@ -704,7 +708,7 @@ describe("rho CLI", () => {
     }));
 
   it("fmt: accepts the examples as they are, so they stay canonical", () => {
-    for (const example of ["01-fibonacci.rho", "04-collections.rho", "07-numbers.rho"]) {
+    for (const example of ["fibonacci.rho", "collections.rho", "numbers.rho"]) {
       assert.equal(rho("fmt", join(EXAMPLES, example), "--check").status, 0, example);
     }
   });

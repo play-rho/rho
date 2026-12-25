@@ -1,0 +1,35 @@
+// title: Greeting the command line
+
+// A command-line tool's first input is its argv. `std/env`'s `args()` names
+// the program itself at index 0 and the user's arguments after it, and
+// `env()` reads the environment the host carries. This program greets
+// `args()[1]` when one was typed, falling back to the `GREETING_NAME`
+// variable, then to "world" — and says where the name came from.
+import "std/env";
+
+// The greeting line, pure in the name and its source: the same shape the
+// pins under tests/examples/ replay with fixed inputs.
+fn greetingLine(name: string, fromEnv: bool) -> string {
+  let source = if fromEnv { " (from the environment)" } else { "" };
+  "hello, ${name}${source}"
+}
+
+fn main() {
+  let all = env.args();
+  let mut name = "";
+  let mut fromEnv = false;
+  if all.len() > 1 {
+    name = all[1];
+  } else {
+    match env.env("GREETING_NAME") {
+      Option.Some(v) => {
+        name = v;
+        fromEnv = true;
+      },
+      Option.None => {
+        name = "world";
+      },
+    }
+  }
+  println(greetingLine(name, fromEnv));
+}

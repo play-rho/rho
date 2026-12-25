@@ -8,7 +8,7 @@ import "std/fmt";
 import "std/hex";
 import "std/test";
 
-// --- 02-structs-and-traits.rho: static and dyn dispatch on one trait ---
+// --- structs-and-traits.rho: static and dyn dispatch on one trait ---
 
 struct OrderEx02 {
   id: i32,
@@ -34,7 +34,7 @@ fn structsAndTraitsEx02() -> i32 {
   order.total() + chargeEx02(order)
 }
 
-// --- 16-struct-patterns.rho: field patterns, guards, `..` rests ---
+// --- struct-patterns.rho: field patterns, guards, `..` rests ---
 
 struct ReadingEx16 {
   sensor: string,
@@ -64,7 +64,7 @@ fn structPatternsEx16() -> i32 {
   score
 }
 
-// --- 30-collection-literals.rho: array/map/set literals, if let ---
+// --- collection-literals.rho: array/map/set literals, if let ---
 
 fn collectionLiteralsEx30() -> i32 {
   let stops: Array[i32] = [3, 1, 4];
@@ -92,7 +92,7 @@ fn collectionLiteralsEx30() -> i32 {
   total
 }
 
-// --- 32-constructor-sugar.rho: Array.new/Map.new/Set.new/Bytes.new ---
+// --- constructor-sugar.rho: Array.new/Map.new/Set.new/Bytes.new ---
 
 fn constructorSugarEx32() -> i32 {
   let mut a: Array[i32] = Array.new();
@@ -110,7 +110,7 @@ fn constructorSugarEx32() -> i32 {
   a.len() * 1000 + m.len() * 100 + s.len() * 10 + b.len() / 1000
 }
 
-// --- 65-value-structs.rho: inline structs, field-wise copies ---
+// --- value-structs.rho: inline structs, field-wise copies ---
 
 value struct PointEx65 {
   x: i32,
@@ -182,7 +182,7 @@ fn valueStructsEx65() -> i32 {
   answer
 }
 
-// --- 74-fixed-arrays.rho: [T; N] inline sequences ---
+// --- fixed-arrays.rho: [T; N] inline sequences ---
 
 value struct PixelEx74 {
   r: i32,
@@ -268,7 +268,7 @@ fn fixedArraysEx74() -> i32 {
   t
 }
 
-// --- 75-slices.rho: borrowing views over one owner ---
+// --- slices.rho: borrowing views over one owner ---
 
 fn sumSliceEx75(v: Slice[i32]) -> i32 {
   let mut total = 0;
@@ -324,7 +324,7 @@ fn slicesEx75() -> i32 {
   return acc;
 }
 
-// --- 79-struct-punning.rho: bare identifier fields in a literal ---
+// --- struct-punning.rho: bare identifier fields in a literal ---
 
 struct Vec3Ex79 {
   x: i32,
@@ -376,7 +376,7 @@ fn structPunningLinesEx79() -> string {
   out
 }
 
-// --- 84-load-report.rho: pages and windows over borrowed views ---
+// --- load-report.rho: pages and windows over borrowed views ---
 
 fn pageStatsEx84(v: Slice[f64]) -> (f64, f64, f64) {
   let mut total = 0.0;
@@ -453,6 +453,7 @@ fn loadReportEx84() -> (i32, string) {
   }
   out += "\nbest 6 h window: hours ${best}-${best + 6}, mean ${fmt.fixed(bestMean, 1)}";
   out += "\nempty view: ${all[7..7].len()} readings";
+  out += "\npages: ${pages}, best window starts at hour ${best}";
   (pages * 10 + best, out)
 }
 
@@ -465,7 +466,7 @@ fn structPunningEx79() -> i32 {
   d.x * 100 + d.y * 10 + d.z
 }
 
-// --- 97-packed-frames.rho: layout as a promise, views over raw bytes ---
+// --- packed-frames.rho: layout as a promise, views over raw bytes ---
 
 #[repr(packed)]
 struct FrameEx97 {
@@ -507,10 +508,11 @@ fn packedFramesEx97() -> (i32, string) {
   let gain16 = f16.fromF32(1.5);
   out += "\n1.5 stores as pattern ${gain16.toBits()}, widens back: ${gain16.toF32() == 1.5}";
   out += "\n0.5 stores as pattern ${f16.fromF32(0.5).toBits()}";
+  out += "\nframe gain packed ${firstGain}, after the write ${rereadGain}";
   (firstGain + rereadGain, out)
 }
 
-// --- 99-slice-walks.rho: sectors over one owner ---
+// --- slice-walks.rho: sectors over one owner ---
 
 // The example's walkers: the borrowed-parameter sum and hot-byte scan.
 fn sectorSumEx99(win: Slice[byte]) -> i32 {
@@ -618,30 +620,30 @@ fn sliceWalksEx99() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("02-structs-and-traits: static 2100 + dyn 2100", 4200, structsAndTraitsEx02());
+  s.eqI32("structs-and-traits: static 2100 + dyn 2100", 4200, structsAndTraitsEx02());
 
-  s.eqI32("16-struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
+  s.eqI32("struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
 
-  s.eqI32("30-collection-literals: main()", 86, collectionLiteralsEx30());
+  s.eqI32("collection-literals: main()", 86, collectionLiteralsEx30());
 
-  s.eqI32("32-constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
+  s.eqI32("constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
 
-  s.eqI32("65-value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
+  s.eqI32("value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
 
-  s.eqI32("74-fixed-arrays: main()", 295, fixedArraysEx74());
+  s.eqI32("fixed-arrays: main()", 295, fixedArraysEx74());
 
-  s.eqI32("75-slices: main()", 474, slicesEx75());
+  s.eqI32("slices: main()", 474, slicesEx75());
 
   s.eqStr(
-    "79-struct-punning: printed lines",
+    "struct-punning: printed lines",
     "Vec3(3, 6, 9) span=18 cells=3\nCell(v=7, span=6, tag=seed)",
     structPunningLinesEx79(),
   );
-  s.eqI32("79-struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
+  s.eqI32("struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
 
   let (loadValue, loadLines) = loadReportEx84();
-  s.eqI32("84-load-report: main() (7 pages, best at 34)", 104, loadValue);
-  s.eqStr("84-load-report: printed lines", "50 readings\npage 1: 8 h, mean 40.0, low 38.0, high 42.0\npage 2: 8 h, mean 60.8, low 39.0, high 70.0\npage 3: 8 h, mean 40.1, low 38.0, high 42.0\npage 4: 8 h, mean 39.9, low 38.0, high 42.0\npage 5: 8 h, mean 61.3, low 39.0, high 70.0\npage 6: 8 h, mean 40.0, low 38.0, high 42.0\npage 7: 2 h, mean 40.0, low 39.0, high 41.0\nbest 6 h window: hours 34-40, mean 68.2\nempty view: 0 readings", loadLines);
+  s.eqI32("load-report: main() (7 pages, best at 34)", 104, loadValue);
+  s.eqStr("load-report: printed lines", "50 readings\npage 1: 8 h, mean 40.0, low 38.0, high 42.0\npage 2: 8 h, mean 60.8, low 39.0, high 70.0\npage 3: 8 h, mean 40.1, low 38.0, high 42.0\npage 4: 8 h, mean 39.9, low 38.0, high 42.0\npage 5: 8 h, mean 61.3, low 39.0, high 70.0\npage 6: 8 h, mean 40.0, low 38.0, high 42.0\npage 7: 2 h, mean 40.0, low 39.0, high 41.0\nbest 6 h window: hours 34-40, mean 68.2\nempty view: 0 readings\npages: 7, best window starts at hour 34", loadLines);
   // The view law on the side: a page re-slice reads the very elements the
   // array holds — the borrowed mean equals the hand walk over the same
   // slots, no copy in between.
@@ -652,7 +654,7 @@ fn main() -> i32 {
     direct += ds[i];
   }
   s.approx(
-    "84-load-report: the borrowed page reads the live elements",
+    "load-report: the borrowed page reads the live elements",
     direct / 6.0,
     windowMeanEx84(page),
     8,
@@ -660,13 +662,13 @@ fn main() -> i32 {
   );
 
   let (packedValue, packedLines) = packedFramesEx97();
-  s.eqI32("97-packed-frames: the gains read before and after the write", 232, packedValue);
-  s.eqStr("97-packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336", packedLines);
+  s.eqI32("packed-frames: the gains read before and after the write", 232, packedValue);
+  s.eqStr("packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336\nframe gain packed 32, after the write 200", packedLines);
 
   let (sliceValue, sliceLines) = sliceWalksEx99();
-  s.eqI32("99-slice-walks: main()", 0, sliceValue);
+  s.eqI32("slice-walks: main()", 0, sliceValue);
   s.eqStr(
-    "99-slice-walks: printed lines",
+    "slice-walks: printed lines",
     "sectors: 6 repainted: 3 check: 0\nhots: 249 238 254 253 232 231\ntail: 508 len: 97",
     sliceLines,
   );

@@ -135,16 +135,16 @@ function corpus() {
 
   // The biggest examples.
   for (const ex of [
-    "67-arc-dial",
-    "73-bytesio-format",
-    "70-text-encodings",
-    "64-heart-svg",
-    "74-fixed-arrays",
-    "45-nn-train",
-    "63-video-write",
-    "66-regex-log",
-    "69-json",
-    "25-word-frequency",
+    "arc-dial",
+    "bytesio-format",
+    "text-encodings",
+    "heart-svg",
+    "fixed-arrays",
+    "nn-train",
+    "video-write",
+    "regex-log",
+    "json",
+    "word-frequency",
   ]) {
     const file = join(EXAMPLES_DIR, `${ex}.rho`);
     addFile(`examples/${ex}`, file, {

@@ -1,0 +1,108 @@
+// title: Value structs: small values stored inline
+
+// A `value struct` is a user struct stored inline: no heap allocation, no
+// reference counting, nothing for the leak counter to see. A value rides one
+// wasm local per scalar field, and every copy — assignment, argument pass,
+// method receiver — is those fields' plain copies, so writing a copy never
+// touches the original. Fields must themselves be non-heap (scalars or other
+// value structs), checked at the declaration and at every generic
+// instantiation; the placements where an inline group cannot travel
+// (returns, closure captures, dyn, collection elements, enum payloads, weak,
+// the export/extern boundary) are compile errors naming the workaround.
+value struct Point {
+  x: i32,
+  y: i32,
+}
+
+// Value structs nest: a Seg embeds two Points and one i64, all inline. Its
+// fields land in consecutive slots (a.x, a.y, b.x, b.y, w), which is also
+// the order a function taking a Seg receives them in — each field becomes
+// one wasm parameter.
+value struct Seg {
+  a: Point,
+  b: Point,
+  w: i64,
+}
+
+// Heap structs may hold value structs inline: a Line is ONE heap object (a
+// string field needs the heap) whose Seg lives inside it, and a member
+// write through it stores straight into that storage.
+struct Line {
+  name: string,
+  seg: Seg,
+}
+
+// Methods work exactly as on heap structs: the receiver `self` copies
+// field-wise at the call, so a method reading `self` sees the caller's
+// value without sharing it. A method CANNOT return a value struct (the
+// single-result wasm ABI would box it back onto the heap), so results are
+// written through `let mut` parameters or returned as scalars.
+impl Point {
+  fn dot(self, o: Point) -> i32 {
+    return self.x * o.x + self.y * o.y;
+  }
+
+  fn length2(self) -> i32 {
+    return self.dot(self);
+  }
+}
+
+// A generic value struct instantiates at any non-heap argument; a heap
+// argument (`Wrap[Sensor]` over a heap Sensor) is refused at that
+// instantiation, naming the field.
+value struct Wrap[T] {
+  v: T,
+}
+
+fn unwrap(w: Wrap[i32]) -> i32 {
+  return w.v;
+}
+
+fn main() {
+  // Copies are independent: `b = a` writes fields, not references.
+  let a = Point { x: 10, y: 20 };
+  let mut b = a;
+  b.x = 100;
+  b.y = 140;
+  if a.x != 10 || a.y != 20 {
+    return;
+  }
+
+  // Member writes go through the binding's own locals; `mut` works like on
+  // any binding.
+  b.x += 5;
+  let wrote = b.x * 10 + b.y;
+
+  // Scope end destroys trivially — there is nothing to drop — and the
+  // whole program below allocates nothing: the leak counter stays at 0.
+  {
+    let seg = Seg { a: a, b: b, w: 7 };
+    if seg.a.dot(seg.b) != 3850 {
+      return;
+    }
+    if seg.w != 7 {
+      return;
+    }
+    // A whole field copies member-wise out of the container.
+    let head = seg.a;
+    if head.length2() != a.length2() {
+      return;
+    }
+  }
+
+  let mut line = Line { name: "d", seg: Seg { a: a, b: b, w: 1 } };
+  line.seg.b.x = 40;
+  if line.seg.b.x != 40 {
+    return;
+  }
+
+  let w = Wrap[i32] { v: 6 };
+  let nested = Wrap[Wrap[i32]] { v: w };
+
+  // Every copy along the way was a field-wise copy and nothing was
+  // allocated.
+  let answer = a.length2() + b.length2() + unwrap(w) + nested.v.v + wrote;
+  println("${b.x} ${b.y}");
+  println("${line.seg.b.x} ${line.name.len()}");
+  println("answer: ${answer}");
+}

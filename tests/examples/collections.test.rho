@@ -13,7 +13,7 @@ import "std/sort";
 import "std/test";
 import "std/text";
 
-// --- 04-collections.rho: map lookups through unwrapOr ---
+// --- collections.rho: map lookups through unwrapOr ---
 
 fn collectionsEx04() -> i32 {
   let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
@@ -26,7 +26,7 @@ fn collectionsEx04() -> i32 {
   total
 }
 
-// --- 17-sets-bytes-maps.rho: set dedupe, byte walk, remove/keys ---
+// --- sets-bytes-maps.rho: set dedupe, byte walk, remove/keys ---
 
 fn setsBytesMapsEx17() -> i32 {
   let seen: Set[string] = { "wasm", "rho", "wasm" };
@@ -62,7 +62,7 @@ fn setsBytesMapsEx17() -> i32 {
   unique * 1000 + tag + bytes + inStock + keys.len() * 100 + label.len()
 }
 
-// --- 26-bounds-and-unchecked.rho: proven loops skip the checks ---
+// --- bounds-and-unchecked.rho: proven loops skip the checks ---
 
 fn boundsAndUncheckedEx26() -> i32 {
   let mut a: Array[i32] = Array.new();
@@ -107,7 +107,7 @@ fn boundsAndUncheckedEx26() -> i32 {
   s
 }
 
-// --- 27-indexing.rho: a[i] reads and writes ---
+// --- indexing.rho: a[i] reads and writes ---
 
 fn indexingEx27() -> i32 {
   let mut xs: Array[i32] = Array.new();
@@ -126,7 +126,7 @@ fn indexingEx27() -> i32 {
   total + header[0] + header[1]
 }
 
-// --- 35-print-queue.rho: deque arrivals, heap drain, seq tie-break ---
+// --- print-queue.rho: deque arrivals, heap drain, seq tie-break ---
 
 struct JobEx35 {
   seq: i32,
@@ -192,7 +192,7 @@ fn printQueueRunsEx35() -> (i32, Array[string]) {
   (prioSum, log)
 }
 
-// --- 38-leaderboard.rho: an ordered map, in-place updates, one stable sort ---
+// --- leaderboard.rho: an ordered map, in-place updates, one stable sort ---
 
 struct RowEx38 {
   id: i32,
@@ -282,10 +282,11 @@ fn leaderboardEx38() -> (i32, string) {
     i += 1;
   }
   out += "\ntie    : ${tie}";
+  out += "\ntop of the table: ${ranked[0].name} at ${ranked[0].pts}";
   (ranked[0].pts, out)
 }
 
-// --- 72-sort-once.rho: one sort, then binary search over it ---
+// --- sort-once.rho: one sort, then binary search over it ---
 
 fn sortOnceLinesEx72() -> (i32, string) {
   let pings: Array[i32] = [45, 20, 45, 10, 45, 60, 20, 30];
@@ -319,7 +320,7 @@ fn sortOnceLinesEx72() -> (i32, string) {
   (unique.len(), out)
 }
 
-// --- 85-route-ledger.rho: counting reads through Map.getOr ---
+// --- route-ledger.rho: counting reads through Map.getOr ---
 
 struct HitEx85 {
   route: string,
@@ -397,16 +398,16 @@ fn ledgerEx85() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("04-collections: 42 + 100", 142, collectionsEx04());
+  s.eqI32("collections: 42 + 100", 142, collectionsEx04());
 
-  s.eqI32("17-sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8", 2453, setsBytesMapsEx17());
+  s.eqI32("sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8", 2453, setsBytesMapsEx17());
 
-  s.eqI32("26-bounds-and-unchecked: three walks 84 + mirrored 56", 140, boundsAndUncheckedEx26());
+  s.eqI32("bounds-and-unchecked: three walks 84 + mirrored 56", 140, boundsAndUncheckedEx26());
 
-  s.eqI32("27-indexing: squares 45 + bytes 37", 82, indexingEx27());
+  s.eqI32("indexing: squares 45 + bytes 37", 82, indexingEx27());
 
   let (prioSum, qlog) = printQueueRunsEx35();
-  s.eqI32("35-print-queue: priority sum of all 7 jobs", 37, prioSum);
+  s.eqI32("print-queue: priority sum of all 7 jobs", 37, prioSum);
   let mut wantQ = "queued : backup  prio 3";
   for line in [
     "queued : render  prio 7",
@@ -435,41 +436,41 @@ fn main() -> i32 {
     gotQ += qlog[qi];
     qi += 1;
   }
-  s.eqStr("35-print-queue: every logged line, in run order", wantQ, gotQ);
+  s.eqStr("print-queue: every logged line, in run order", wantQ, gotQ);
   for line in qlog {
     println(line);
   }
 
   let (uniqueCount, sortLines) = sortOnceLinesEx72();
-  s.eqI32("72-sort-once: five distinct timestamps", 5, uniqueCount);
-  s.eqStr("72-sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
+  s.eqI32("sort-once: five distinct timestamps", 5, uniqueCount);
+  s.eqStr("sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
   println(sortLines);
 
   let (lbValue, lbLines) = leaderboardEx38();
-  s.eqI32("38-leaderboard: the winner's total", 27, lbValue);
-  s.eqStr("38-leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)", lbLines);
+  s.eqI32("leaderboard: the winner's total", 27, lbValue);
+  s.eqStr("leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)\ntop of the table: Tess at 27", lbLines);
 
   let (ledgerValue, ledgerLines) = ledgerEx85();
-  s.eqI32("85-route-ledger: the server-error count is main()'s answer", 2, ledgerValue);
-  s.eqStr("85-route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
+  s.eqI32("route-ledger: the server-error count is main()'s answer", 2, ledgerValue);
+  s.eqStr("route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
   // The fallback laws, from both sides: a hit discards the fallback's
   // value, a miss answers it, and the argument ran on both reads.
   let calls: Array[i32] = [0];
   let mut probe: Map[string, i32] = Map.new();
   probe.set("hit", 5);
   s.eqI32(
-    "85-route-ledger: the hit answers the table's value",
+    "route-ledger: the hit answers the table's value",
     5,
     probe.getOr("hit", loudEx85(calls, 99)),
   );
   s.eqI32(
-    "85-route-ledger: the miss answers the fallback",
+    "route-ledger: the miss answers the fallback",
     99,
     probe.getOr("miss", loudEx85(calls, 99)),
   );
-  s.eqI32("85-route-ledger: the fallback was evaluated on both reads", 2, calls.get(0));
+  s.eqI32("route-ledger: the fallback was evaluated on both reads", 2, calls.get(0));
   s.eqI32(
-    "85-route-ledger: an empty table answers the fallback",
+    "route-ledger: an empty table answers the fallback",
     7,
     probe.getOr("anything", 7) - probe.getOr("other", 0),
   );

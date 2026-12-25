@@ -10,12 +10,7 @@ import {
   compile,
   compileProject,
   format,
-  instantiateRho,
-  rhoClockGroupFor,
-  rhoEnvGroupFor,
-  rhoProcessGroupFor,
 } from "../packages/compiler/dist/src/index.js";
-import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import {
   entryPath,
   loadDependencyScopes,
@@ -23,172 +18,18 @@ import {
 } from "../packages/cli/dist/manifest.js";
 import { listExamples, parseExample } from "./examples.mjs";
 import { diskResolver } from "./import-resolver.mjs";
+import {
+  EXAMPLE_FS_INPUT,
+  FILE_EXTERNS,
+  instantiate,
+  exitStatusOf,
+} from "./example-harness.mjs";
+import { EXAMPLE_RUNS } from "../packages/site/src/assets/example-expects.ts";
 
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
 const CLI_PATH = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
 const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../lab/kernels/bench/", import.meta.url)));
-
-/**
- * The host-side extern tables, one function group per namespace, and the
- * per-file registry naming which showcased program declares which namespace
- * itself (rather than through a std unit). The registry is explicit harness
- * code — never a convention inside the example's comments. The rho_clock
- * pair is the same table the compiler ships as the default host clock —
- * `performance` and `Date` are web standards Node also exposes — so the
- * designated example instantiates exactly the way `rho run` would bind it.
- * A file named here whose wasm declares no import from the namespace fails
- * the run loudly, as does a namespace with no table below.
- */
-const HOST_EXTERN_TABLES = {
-  rho_clock: {
-    monotonicMs: () => performance.now(),
-    wallEpochMs: () => Date.now(),
-  },
-  // The recorded net's registry entry: the group itself builds inside
-  // instantiate (the shims read the module's memory, which only exists
-  // once the instance does) — this row just names the namespace served.
-  rho_fetch: {},
-};
-
-const FILE_EXTERNS = new Map([
-  ["62-extern-clock.rho", ["rho_clock"]],
-  ["93-async-timeout.rho", ["rho_fetch", "rho_clock"]],
-]);
-
-/**
- * The recorded net the async examples race against (the playground's
- * `rho_fetch` group): a fixed table of url -> recorded response body. The
- * shim answers a recorded page on a LATER turn — queueMicrotask, never
- * re-entrantly inside the import call, the delivery law — and never
- * answers an unrecorded one, which is exactly how the timeout race's
- * second arm loses its operation and the clock wins.
- */
-const RECORDED_FETCHES = {
-  "https://rho.example/greeting": "hello from the recorded net",
-};
-
-/** The input file the fs-tier examples read, and the doc example's own
- * output pins rebuilt it from: two lines, the first carrying the pattern
- * `rho`, the second not — one hit for grep, two lines for wc, bytes for
- * cat. */
-const EXAMPLE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
-
-/**
- * The harness plays the host: the built-in clock group binds exactly when a
- * program's wasm declares `rho_clock` (the pair std/clock wraps), the
- * per-file registry adds those groups from the tables above, and the
- * built-in program environment binds exactly when a program's wasm declares
- * `rho_env` (std/env's group, answered from the fixed snapshot below — the
- * example's own name leading, one argument and one variable behind it, so
- * an env-reading example runs deterministically exactly the way
- * `rho run examples/86-greet.rho Ada` would). Every other program
- * instantiates exactly as before.
- */
-const ENV_SNAPSHOT_VARS = [["GREETING_NAME", "Grace"]];
-
-async function instantiate(wasm, externs = undefined, file = undefined) {
-  const stdout = { text: "" };
-  const groups = {
-    ...(rhoClockGroupFor(wasm) ?? {}),
-    ...(rhoEnvGroupFor(wasm, {
-      args: [file ?? "program.rho", "Ada"],
-      vars: ENV_SNAPSHOT_VARS,
-    }) ?? {}),
-    // The process surface: the cancellation poll answers false (a host
-    // that never sets it — the law the std/process examples state), exit
-    // ends the run, the interrupt registration refuses by name.
-    ...(rhoProcessGroupFor(wasm) ?? {}),
-  };
-  for (const ns of externs ?? []) {
-    const table = HOST_EXTERN_TABLES[ns];
-    assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
-    groups[ns] = { ...(groups[ns] ?? {}), ...table };
-  }
-  // The fs seam: a program whose wasm declares the preview1 file
-  // functions runs against the CLI's own fs host over a fresh temp dir,
-  // seeded with the input.txt the file tools read, removed when the run
-  // ends — the same shim `rho run` binds, rooted where the program works.
-  const wantsFs = WebAssembly.Module.imports(
-    await WebAssembly.compile(wasm),
-  ).some((imp) => imp.module === "wasi_snapshot_preview1");
-  let fsDir = null;
-  let fsHost = null;
-  if (wantsFs) {
-    fsDir = mkdtempSync(join(tmpdir(), "rho-example-fs-"));
-    writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
-    fsHost = wasiByteImports(
-      (bytes, fd) => {
-        // The fs seam's writer hands over BYTES (the byte host's law); the
-        // helper's stdout is the decoded text the program printed.
-        if (fd === 1) stdout.text += new TextDecoder().decode(bytes);
-      },
-      undefined,
-      { root: fsDir },
-    );
-  }
-  if (fsHost !== null) groups.wasi_snapshot_preview1 = fsHost.imports.wasi_snapshot_preview1;
-  // The recorded net: instance-bound shims (the answers cross as strings
-  // in the module's own memory), resolving on a later turn through the
-  // resolve the asyncHosts wrap appends.
-  let instanceRef = null;
-  if ((externs ?? []).includes("rho_fetch")) {
-    const view = () => new DataView(instanceRef.exports.memory.buffer);
-    const readString = (ptr) => {
-      const len = view().getUint32(ptr + 12, true);
-      return new TextDecoder().decode(new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, len));
-    };
-    const writeString = (text) => {
-      const bytes = new TextEncoder().encode(text);
-      const alloc = instanceRef.exports.rho_abi_alloc;
-      const ptr = alloc(bytes.length, 1);
-      view().setUint32(ptr + 12, bytes.length, true);
-      new Uint8Array(instanceRef.exports.memory.buffer, ptr + 24, bytes.length).set(bytes);
-      return ptr;
-    };
-    const leftovers = [];
-    const fetchGroup = {
-      fetch: (urlPtr, _ticket, resolve) => {
-        const body = RECORDED_FETCHES[readString(urlPtr)];
-        if (body !== undefined) queueMicrotask(() => resolve(1, writeString(body)));
-        else leftovers.push(resolve);
-      },
-      leftovers,
-    };
-    groups.rho_fetch = fetchGroup;
-  }
-  const opts =
-    Object.keys(groups).length > 0 ? { imports: groups, asyncHosts: true } : { asyncHosts: true };
-  const instance = await instantiateRho(
-    wasm.slice(),
-    (chunk, fd) => {
-      if (fd === 1) stdout.text += chunk;
-    },
-    undefined,
-    opts,
-  );
-  fsHost?.attach(instance);
-  instanceRef = instance;
-  const result = instance.exports.main();
-  // An async program's deliveries land after main's frame returned (the
-  // re-entrancy law): give the queued resolves and the clock's timer their
-  // turns before the leak check reads — the poll ends at the deterministic
-  // end state (every recorded example drains to zero) with a generous cap
-  // for a loaded machine's timer lag. A program with no pending async face
-  // reads zero on the first turn and answers exactly as before.
-  for (let turn = 0; turn < 50; turn++) {
-    await new Promise((r) => setTimeout(r, 5));
-    if (instance.exports.__rho_live_objects() === 0) break;
-  }
-  // The recorded host's end-of-run sweep: the run has decided its races;
-  // every ticket still pending settles with a rejection (the losing arm's
-  // decided flag makes the turn a no-op), and one more turn lands it.
-  for (const leftover of (groups.rho_fetch?.leftovers ?? [])) leftover(0);
-  await new Promise((r) => setTimeout(r, 5));
-  const live = instance.exports.__rho_live_objects();
-  if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
-  return { result, live, stdout: stdout.text };
-}
 
 /**
  * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
@@ -233,10 +74,58 @@ describe("showcased examples (examples/)", () => {
     assert.ok(bench.length >= 3, "expected at least 3 benchmark programs");
   });
 
+  // Every showcased program sits in the catalog's record: the run's exact
+  // stdout and stderr and the exit status main answers (0 for the unit
+  // shape, the Ok value for a Result main). The record is GENERATED from
+  // the catalog by tools/gen-example-catalog.mjs — a program whose output
+  // changed regenerates it; a hand edit to either side fails here.
+  it("every example sits in the generated run record", () => {
+    for (const example of playground) {
+      const record = EXAMPLE_RUNS[example.file];
+      assert.ok(record !== undefined, `${example.file}: no recorded run — regenerate with node tools/gen-example-catalog.mjs`);
+    }
+    for (const file of Object.keys(EXAMPLE_RUNS)) {
+      assert.ok(
+        playground.some((e) => e.file === file),
+        `${file}: the record names a program that is not an example`,
+      );
+    }
+  });
+
   for (const example of [...playground, ...bench]) {
-    it(`${example.file}: compiles, runs cleanly, leaks nothing, is formatter-clean`, async () => {
-      const { live } = await run(example.text, example.file);
+    // The catalog's record covers the examples under examples/ proper; the
+    // bench kernels (lab/kernels/bench/) run under the same cleanliness law
+    // without one.
+    const record = EXAMPLE_RUNS[example.file];
+    const suffix = record === undefined
+      ? "compiles, runs cleanly, leaks nothing, is formatter-clean"
+      : "compiles, runs cleanly, leaks nothing, matches its recorded run, is formatter-clean";
+    it(`${example.file}: ${suffix}`, async () => {
+      const { live, stdout, stderr, result } = await run(example.text, example.file);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+      if (record === undefined) {
+        assert.equal(
+          format(example.text),
+          example.text,
+          "showcased programs must already be in canonical format",
+        );
+        return;
+      }
+      assert.equal(
+        stdout,
+        record.stdout,
+        `${example.file}: stdout drifted from the recorded run — regenerate with node tools/gen-example-catalog.mjs`,
+      );
+      assert.equal(
+        stderr,
+        record.stderr,
+        `${example.file}: stderr drifted from the recorded run — regenerate with node tools/gen-example-catalog.mjs`,
+      );
+      assert.equal(
+        exitStatusOf(result),
+        record.exit,
+        `${example.file}: the run's exit status drifted from the recorded run`,
+      );
       assert.equal(
         format(example.text),
         example.text,
@@ -260,10 +149,10 @@ describe("showcased examples (examples/)", () => {
     // An example chaining several units' errors through `?` carries a
     // small local enum — one variant per unit, a `From` bridge apiece —
     // so no crossing spells a `mapErr` and a failure reports through the
-    // synthesized Show on main's one error line. 39 is the showcased
-    // chain (csv, parse and json all refuse into main); a new multi-unit
-    // chain takes the same shape and joins this pin.
-    const ex = playground.find((e) => e.file === "39-csv-to-json.rho");
+    // synthesized Show on main's one error line. csv-to-json is the
+    // showcased chain (csv, parse and json all refuse into main); a new
+    // multi-unit chain takes the same shape and joins this pin.
+    const ex = playground.find((e) => e.file === "csv-to-json.rho");
     assert.ok(ex, "the csv-to-json chain example is on the playground list");
     // The scan judges the code, not the prose: comment lines come out
     // first (the header may name mapErr to say the chain avoids it).
@@ -294,8 +183,8 @@ describe("showcased examples (examples/)", () => {
  * alive fails the run, so status 0 is the clean-and-leak-free verdict).
  * Three rounds per pool size: a flaky verdict says so.
  */
-it("93-async-timeout.rho: the recorded fetch wins the first race, the clock wins the second", async () => {
-  const example = playground.find((e) => e.file === "93-async-timeout.rho");
+it("async-timeout.rho: the recorded fetch wins the first race, the clock wins the second", async () => {
+  const example = playground.find((e) => e.file === "async-timeout.rho");
   assert.ok(example, "the async timeout example is on the playground list");
   const { stdout, live } = await run(example.text, example.file);
   assert.equal(stdout, "got hello from the recorded net\ntimed out\n");
@@ -303,7 +192,7 @@ it("93-async-timeout.rho: the recorded fetch wins the first race, the clock wins
 });
 
 describe("showcased threads examples (the pool legs)", () => {
-  const THREAD_EXAMPLES = ["90-parallel-filter.rho", "91-ring-pipeline.rho", "100-atomic-ledger.rho"];
+  const THREAD_EXAMPLES = ["parallel-filter.rho", "ring-pipeline.rho", "atomic-ledger.rho"];
 
   for (const file of THREAD_EXAMPLES) {
     it(`${file}: the pool answers the serial arm's exact bytes at workers 1 and 4`, async () => {
@@ -322,7 +211,11 @@ describe("showcased threads examples (the pool legs)", () => {
         `serial compile failed:\n${serial.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
       );
       const serialRun = await instantiate(serial.wasm, FILE_EXTERNS.get(file), file);
-      assert.equal(serialRun.result, 0, `${file}: the serial arm must pass`);
+      assert.equal(
+        exitStatusOf(serialRun.result),
+        0,
+        `${file}: the serial arm must pass`,
+      );
       assert.equal(serialRun.live, 0, "the serial arm must leak nothing");
       // The threads build: the pool legs need the tier's shared memory,
       // which the declaration switches on — and the RC balance verifier

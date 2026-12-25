@@ -348,7 +348,7 @@
    }
   },
   {
-   "name": "examples/67-arc-dial",
+   "name": "examples/arc-dial",
    "wasmShaOld": "e2365dbcf7cbef90feae355ad642cd6aabc3c71ea3043298f72c0dfff22ac459",
    "wasmShaNew": "e2365dbcf7cbef90feae355ad642cd6aabc3c71ea3043298f72c0dfff22ac459",
    "byteIdentical": true,
@@ -372,7 +372,7 @@
    }
   },
   {
-   "name": "examples/73-bytesio-format",
+   "name": "examples/bytesio-format",
    "wasmShaOld": "9f2ebd6d58bec3e0ba6230379f69485f44ca8d7b14e57e612d7234f05da582b0",
    "wasmShaNew": "9f2ebd6d58bec3e0ba6230379f69485f44ca8d7b14e57e612d7234f05da582b0",
    "byteIdentical": true,
@@ -396,7 +396,7 @@
    }
   },
   {
-   "name": "examples/70-text-encodings",
+   "name": "examples/text-encodings",
    "wasmShaOld": "4e9b6bf4ea1232d409e9f3cc242eb0fe829ab1739fade2d1035eab3a8d187e89",
    "wasmShaNew": "4e9b6bf4ea1232d409e9f3cc242eb0fe829ab1739fade2d1035eab3a8d187e89",
    "byteIdentical": true,
@@ -420,7 +420,7 @@
    }
   },
   {
-   "name": "examples/64-heart-svg",
+   "name": "examples/heart-svg",
    "wasmShaOld": "bc4cb28047afa0a432f66ba6d358e5c6c5810c321a5ed0cf812159a17ca03cfa",
    "wasmShaNew": "bc4cb28047afa0a432f66ba6d358e5c6c5810c321a5ed0cf812159a17ca03cfa",
    "byteIdentical": true,
@@ -444,7 +444,7 @@
    }
   },
   {
-   "name": "examples/74-fixed-arrays",
+   "name": "examples/fixed-arrays",
    "wasmShaOld": "7c193ad059b17a8ca42bcc42d9e9640ed08723c85b38d7c8c2914048b1cff911",
    "wasmShaNew": "7c193ad059b17a8ca42bcc42d9e9640ed08723c85b38d7c8c2914048b1cff911",
    "byteIdentical": true,
@@ -468,7 +468,7 @@
    }
   },
   {
-   "name": "examples/45-nn-train",
+   "name": "examples/nn-train",
    "wasmShaOld": "ed900c1471855773672ff3e5aba42f888c4bbbdc59e0e6abf5e847b5c327137d",
    "wasmShaNew": "ed900c1471855773672ff3e5aba42f888c4bbbdc59e0e6abf5e847b5c327137d",
    "byteIdentical": true,
@@ -492,7 +492,7 @@
    }
   },
   {
-   "name": "examples/63-video-write",
+   "name": "examples/video-write",
    "wasmShaOld": "c11d8cb5d2a206b83cd88accfcd3e7621d854f3295fd1d19046dc702474fbff7",
    "wasmShaNew": "c11d8cb5d2a206b83cd88accfcd3e7621d854f3295fd1d19046dc702474fbff7",
    "byteIdentical": true,
@@ -516,7 +516,7 @@
    }
   },
   {
-   "name": "examples/66-regex-log",
+   "name": "examples/regex-log",
    "wasmShaOld": "41f3445e3d8f73c326f1e07b83ab962486557cd61d1798aa358449cddc3e7e63",
    "wasmShaNew": "41f3445e3d8f73c326f1e07b83ab962486557cd61d1798aa358449cddc3e7e63",
    "byteIdentical": true,
@@ -540,7 +540,7 @@
    }
   },
   {
-   "name": "examples/69-json",
+   "name": "examples/json-walk",
    "wasmShaOld": "0f213ae9cacccebb3d7275eef340fb2202be61072bca97f9e870be00c35ca2cb",
    "wasmShaNew": "0f213ae9cacccebb3d7275eef340fb2202be61072bca97f9e870be00c35ca2cb",
    "byteIdentical": true,
@@ -564,7 +564,7 @@
    }
   },
   {
-   "name": "examples/25-word-frequency",
+   "name": "examples/word-frequency",
    "wasmShaOld": "18197221627651c6ed6c38843a25f7a85cec710c8b0d8b3d24b6433cc6e8f71d",
    "wasmShaNew": "18197221627651c6ed6c38843a25f7a85cec710c8b0d8b3d24b6433cc6e8f71d",
    "byteIdentical": true,

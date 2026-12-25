@@ -9,7 +9,7 @@ import "std/iter";
 import "std/test";
 import "std/text";
 
-// --- 09-closures.rho: function values, both closure spellings ---
+// --- closures.rho: function values, both closure spellings ---
 
 fn combineEx09(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {
   op(a, b)
@@ -39,7 +39,7 @@ fn closuresEx09() -> i32 {
   direct + viaTyped + viaLight + offset(0) + adderEx09(5)(3)
 }
 
-// --- 10-generics.rho: generic struct, enum, inferred calls ---
+// --- generics.rho: generic struct, enum, inferred calls ---
 
 struct PairEx10[T] {
   a: T,
@@ -82,7 +82,7 @@ fn genericsEx10() -> i32 {
   p.b + q.b + depthEx10(t)
 }
 
-// --- 13-trait-bounds.rho: bounded generics, two traits at once ---
+// --- trait-bounds.rho: bounded generics, two traits at once ---
 
 struct CircleEx13 {
   radius: i32,
@@ -146,7 +146,7 @@ fn traitBoundsEx13() -> i32 {
   c * 100 + s * 10 + tagged.total()
 }
 
-// --- 15-shared-captures.rho: one shared cell, method values ---
+// --- shared-captures.rho: one shared cell, method values ---
 
 struct MeterEx15 {
   base: i32,
@@ -181,7 +181,7 @@ fn sharedCapturesEx15() -> i32 {
   paid + probe
 }
 
-// --- 21-dynamic-dispatch.rho: vtable calls through dyn boxes ---
+// --- dynamic-dispatch.rho: vtable calls through dyn boxes ---
 
 struct CircleEx21 {
   radius: i32,
@@ -245,7 +245,7 @@ fn dynamicDispatchEx21() -> i32 {
   total
 }
 
-// --- 52-function-overloads.rho: one name, compile-time members ---
+// --- function-overloads.rho: one name, compile-time members ---
 
 fn volumeEx52(side: i32) -> i32 {
   side * side * side
@@ -288,7 +288,7 @@ fn overloadsEx52() -> i32 {
   cube * 100 + pack * 10 + short.len() * 2 + long.len() + applied * 1000
 }
 
-// --- 60-test.rho: a green suite and a deliberately broken one ---
+// --- test-suite.rho: a green suite and a deliberately broken one ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn testDemoLinesEx60() -> string {
@@ -314,7 +314,7 @@ fn testDemoExitEx60() -> i32 {
   good.exitCode()
 }
 
-// --- 80-show-trait.rho: user Show impls and the default printer ---
+// --- show-trait.rho: user Show impls and the default printer ---
 
 struct Tree {
   label: string,
@@ -344,6 +344,7 @@ fn showLinesEx80() -> string {
   out += "\n${Temp { c: 2.5 }}";
   let cold = Temp { c: -40.0 } as dyn Show;
   out += "\n${cold}";
+  out += "\nthe root carries ${tree.kids.len()} kids";
   out
 }
 
@@ -352,7 +353,7 @@ fn showTraitEx80() -> i32 {
   tree.kids.len()
 }
 
-// --- 83-word-census.rho: lazy views, one fused pass per question ---
+// --- word-census.rho: lazy views, one fused pass per question ---
 
 // Maximal ASCII-letter runs — the census's corpus, as the example builds it.
 fn wordsEx83(doc: string) -> Array[string] {
@@ -415,39 +416,39 @@ fn censusEx83() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+  s.eqI32("closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
 
-  s.eqI32("10-generics: 20 + 10 + depth 3", 33, genericsEx10());
+  s.eqI32("generics: 20 + 10 + depth 3", 33, genericsEx10());
 
-  s.eqI32("13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+  s.eqI32("trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
 
-  s.eqI32("15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+  s.eqI32("shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
 
-  s.eqI32("21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+  s.eqI32("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
 
-  s.eqI32("52-function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
+  s.eqI32("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
 
-  s.eqStr("60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
-  s.eqI32("60-test: the green suite exits 0", 0, testDemoExitEx60());
+  s.eqStr("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
+  s.eqI32("test-suite: the green suite exits 0", 0, testDemoExitEx60());
 
-  s.eqStr("80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
-  s.eqI32("80-show-trait: main() (two kids)", 2, showTraitEx80());
+  s.eqStr("show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids", showLinesEx80());
+  s.eqI32("show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();
-  s.eqI32("83-word-census: the rare-word count is main()'s answer", 7, censusValue);
-  s.eqStr("83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  s.eqI32("word-census: the rare-word count is main()'s answer", 7, censusValue);
+  s.eqStr("word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two
   // SURVIVORS of the filter, not the first two raw slots, and count
   // answers over the fused loop without a collect.
   s.eqStr(
-    "83-word-census: take bounds the filter's survivors",
+    "word-census: take bounds the filter's survivors",
     "the theory",
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       text.startsWith(w, "th")
     }).take(2).join(" "),
   );
   s.eqI32(
-    "83-word-census: count answers without a collect",
+    "word-census: count answers without a collect",
     3,
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       text.startsWith(w, "th")

@@ -1,0 +1,120 @@
+// title: Log lines — parsing text with std/regex
+
+// A small server log, parsed with std/regex: one anchored pattern per
+// line (timestamp, level, user, path, status, duration as capture
+// groups), a malformed line answering None, std/parse turning the
+// duration digits into the number the slowest-request scan compares,
+// and findAll counting the key=value pairs across the whole log at
+// once. The last two prints are the engine's honest walls: a
+// backreference is refused with the error that names why (the NFA is
+// linear-time, no backtracking), and the pathological `(a+)+$` — the
+// pattern that stalls backtracking engines for hours — is compiled and
+// answered here in the same pass as everything else.
+import "std/parse";
+import "std/regex";
+
+fn main() {
+  let lines: Array[string] = [
+    "2026-12-17T09:00:01Z INFO user=kim request=/api/items status=200 duration=42",
+    "2026-12-17T09:00:05Z INFO user=ana request=/api/items status=200 duration=88",
+    "2026-12-17T09:00:09Z WARN user=max request=/api/search status=429 duration=12",
+    "2026-12-17T09:00:12Z ERROR user=kim request=/api/items status=500 duration=7",
+    "2026-12-17T09:01:00Z INFO user=sue request=/api/search status=200 duration=214",
+    "2026-12-17T09:01:03Z INFO user=max request=/api/items status=200 duration=31",
+    "this line is not a log line at all",
+  ];
+
+  // Compile once; the match's value is the program. A refused pattern is
+  // a rejected run, never a silent zero.
+  let lineRe = match regex.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      println("the line pattern itself was refused: ${e.msg}");
+      return;
+    },
+  };
+
+  let mut parsed = 0;
+  let mut malformed = 0;
+  let mut info = 0;
+  let mut warn = 0;
+  let mut error = 0;
+  let mut slowest = -1;
+  let mut slowPath = "";
+  let mut slowUser = "";
+  let mut items = 0;
+  let mut search = 0;
+  for l in lines {
+    match lineRe.find(l) {
+      Some(m) => {
+        parsed += 1;
+        match m.group(2).unwrapOr("?") {
+          "INFO" => {
+            info += 1;
+          },
+          "WARN" => {
+            warn += 1;
+          },
+          "ERROR" => {
+            error += 1;
+          },
+          _ => {},
+        }
+        let user = m.group(3).unwrapOr("?");
+        let path = m.group(4).unwrapOr("?");
+        let duration = parse.parseI32(m.group(6).unwrapOr("-1")).unwrapOr(-1);
+        if duration > slowest {
+          slowest = duration;
+          slowPath = path;
+          slowUser = user;
+        }
+        if path == "/api/items" {
+          items += 1;
+        } else if path == "/api/search" {
+          search += 1;
+        }
+      },
+      None => {
+        malformed += 1;
+      },
+    }
+  }
+  println("parsed ${parsed} of ${lines.len()} lines (${malformed} malformed)");
+  println("levels INFO=${info} WARN=${warn} ERROR=${error}");
+  println("slowest request ${slowest}ms ${slowPath} by ${slowUser}");
+  println("paths /api/items=${items} /api/search=${search}");
+
+  // findAll over the whole log in one call: three key=value pairs per
+  // parsed line.
+  let whole = lines.join("\n");
+  let pairRe = match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      println("the pair pattern was refused: ${e.msg}");
+      return;
+    },
+  };
+  println("${pairRe.findAll(whole).len()} key=value pairs across the whole log");
+
+  // The refusal wall, on display: group references that replay input
+  // cannot exist in a linear-time engine.
+  match regex.compile("user=\\1") {
+    Result.Ok(_) => {
+      println("a backreference compiled?!");
+      return;
+    },
+    Result.Err(e) => println("a backreference is refused: ${e.msg}"),
+  }
+
+  // The pathological shape for a backtracking engine, compiled and
+  // answered in the same pass everything else takes: the linear-time
+  // law on display.
+  let evil = match regex.compile("(a+)+$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      println("the evil pattern was refused: ${e.msg}");
+      return;
+    },
+  };
+  println("the pathological (a+)+$ answers ${evil.isMatch(whole)} in one linear pass");
+}

@@ -1,0 +1,57 @@
+// title: grep — print the lines of a file that carry the pattern
+
+// The third tool over the file seam: the file reads whole through
+// `io.readAll` (chunked reads assembled into `Bytes`), the lines walk the
+// bytes in place, and the ones carrying the pattern print to stdout with
+// their one-based line numbers. The pattern is a fixed substring — the
+// byte window compares against its own UTF-8 bytes — so the loop
+// assembles no strings by `+`.
+import "std/fs";
+import "std/io";
+import "std/stream";
+import "std/text";
+
+fn main() {
+  let mut f = match fs.openRead("input.txt") {
+    Result.Ok(f) => f,
+    Result.Err(e) => {
+      eprintln("grep: ${io.errMsg(e)}");
+      return;
+    },
+  };
+  let data = match io.readAll[fs.File](f, 1073741824) {
+    Result.Ok(d) => d,
+    Result.Err(e) => {
+      eprintln("grep: ${io.errMsg(e)}");
+      f.close();
+      return;
+    },
+  };
+  f.close();
+  // The whole file as text (the lossy decode, the readLine builtin's own
+  // law), then the lines walk in place: each span runs to its newline, a
+  // trailing \r goes, and the ones carrying the pattern print with their
+  // one-based line numbers. The pattern is a fixed substring —
+  // `text.contains` picks the case — so the loop assembles no strings by
+  // `+`.
+  let whole = string.fromBytesLossy(data);
+  let needle = "rho";
+  let mut no = 1;
+  let mut at = 0;
+  while at < whole.len() {
+    let end = match text.indexOfFrom(whole, "\n", at) {
+      Option.Some(p) => p,
+      Option.None => whole.len(),
+    };
+    let line = text.stripSuffix(string.fromBytesLossy(io.slice(data, at, end - at)), "\r");
+    let line = match line {
+      Option.Some(l) => l,
+      Option.None => string.fromBytesLossy(io.slice(data, at, end - at)),
+    };
+    if text.contains(line, needle) {
+      println("${no}: ${line}");
+    }
+    no += 1;
+    at = end + 1;
+  }
+}

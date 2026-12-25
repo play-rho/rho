@@ -76,7 +76,11 @@ async function run(code, host) {
     host,
   );
   return {
-    value: instance.exports.main ? String(instance.exports.main()) : undefined,
+    value: instance.exports.main
+      ? instance.exports.main() === undefined
+        ? "()" // the unit shape: main returns nothing, the run exits 0
+        : String(instance.exports.main())
+      : undefined,
     liveObjects: instance.exports.__rho_live_objects(),
     stdout: stdout.text,
   };
@@ -95,24 +99,25 @@ const BLOCK_RESULTS = [
   {
     name: "fib",
     marker: "fib(n - 1) + fib(n - 2)",
-    value: "55",
+    value: "()",
+    stdout: "fib(10) = 55\n",
   },
   {
     name: "divide, ? and format specs",
     marker: 'return Result.Err("division by zero");',
-    value: "0",
+    value: "()",
     stdout: "84 / 2 = 42\npi is about 3.14\n",
   },
   {
     name: "the listener crossing",
     marker: 'addEventListener("click", fn(code: i32) -> string {',
-    value: "0",
+    value: "()",
     stdout: "the host fired 42\n",
   },
   {
     name: "the worker export",
     marker: "let total = crunch(1000);",
-    value: "0",
+    value: "()",
     stdout: "crunch(1000) = 499500\n",
   },
 ];
@@ -215,7 +220,7 @@ describe("README", () => {
   it("opens with the first playground example, word for word", () => {
     const first = blocks.find((block) => block.language === "rho");
     const fibonacci = listExamples(fileURLToPath(new URL("../examples/", import.meta.url))).find(
-      (example) => example.file === "01-fibonacci.rho",
+      (example) => example.file === "fibonacci.rho",
     );
     assert.equal(first.code + "\n", fibonacci.program);
   });
@@ -230,7 +235,7 @@ describe("README", () => {
   it("shows a checkout session whose two commands are covered by the CLI tests", () => {
     assert.match(
       markdown,
-      /node packages\/cli\/dist\/cli\.js run examples\/01-fibonacci\.rho\n# 55\nnode packages\/cli\/dist\/cli\.js check examples\/03-result\.rho\n# examples\/03-result\.rho: ok\n/,
+      /node packages\/cli\/dist\/cli\.js run examples\/fibonacci\.rho\n# fib\(10\) = 55\nnode packages\/cli\/dist\/cli\.js check examples\/result\.rho\n# examples\/result\.rho: ok\n/,
     );
   });
 

@@ -1,0 +1,163 @@
+// title: The CAS lock — a guarded balance over the shared region
+
+// The threads tier's coordination shape as a real job: 400 postings hit
+// one shared balance, and every posting is applied under a CAS lock — the
+// mutex built from std/atomic's compare-and-swap, the tier's own spelling
+// of a critical section. The file rides std/atomic alone, both of its
+// faces where each belongs: main carries the `AtomicI32` handles (the
+// ergonomic twin, made before the workers start), the worker body takes
+// raw addresses and the free functions (the worker law — allocation-free,
+// pure arithmetic over the region's words).
+//
+// The run refuses the scheduler a vote on the answer. Each ticket is
+// claimed by exactly one worker no matter who claims when (std/atomic's
+// cas law: the swap lands only when the cursor still holds the value the
+// claimant saw), the lock makes each read-modify-write one transaction —
+// a lost update would show as a balance short of the serial sum — and
+// every posting also lands in its ticket's own log cell, written once by
+// its owner. Main parks until the done counter reaches the ticket count
+// (the workload's own number, so the wait needs no pool size), then
+// replays the log in ticket order — the join the workload chose, not an
+// order the scheduler picked — and holds the balance AND the replay
+// against the serial sum: three paths, one answer, or the run refuses
+// itself.
+//
+// The file is the tier's dual-arm shape: under a default build the
+// threads arm drops and main walks the ledger serially; declare the tier
+// (`[build].features = ["threads"]` in a rho.toml beside the file) and
+// `rho run --workers N` answers the same bytes — tools/examples.test.mjs
+// holds the serial, the one-worker and the four-worker runs byte for
+// byte.
+import "std/atomic";
+
+const TICKETS: i32 = 400;
+
+// The ledger's region layout, from atomic.regionBase(): the start gate,
+// the CAS lock, the claim cursor, the guarded balance, the done counter,
+// then one i32 cell per ticket (the log starts 8-aligned).
+const GATE: i32 = 0;
+
+const LOCK: i32 = 4;
+
+const CURSOR: i32 = 8;
+
+const BALANCE: i32 = 12;
+
+const DONE: i32 = 16;
+
+const LOG: i32 = 24;
+
+// The posting ticket t carries: a pure function of the ticket number, the
+// same arithmetic every arm runs, signed so a lost subtraction would show.
+fn ticketValue(t: i32) -> i32 {
+  (t * 1103515245 + 40503 >> 8 & 1023) - 512
+}
+
+fn serialLedger() -> i32 {
+  let mut sum = 0;
+  let mut t = 0;
+  while t < TICKETS {
+    sum += ticketValue(t);
+    t += 1;
+  }
+  sum
+}
+
+#[cfg(threads)]
+fn run() -> i32 {
+  let db = atomic.regionBase();
+  // The handle face: one handle per protocol cell, made before the
+  // workers start, used below by main only.
+  let gate = atomic.atI32(GATE);
+  let done = atomic.atI32(DONE);
+  let balance = atomic.atI32(BALANCE);
+  // The region is zero-initialized, so every cell is already the protocol
+  // wants it: the lock free, the cursor at the first ticket, the balance
+  // and the log at zero. The gate's store lands before its wake.
+  gate.store(1);
+  gate.notify(64);
+  // Park until every ticket is applied. The park carries the generation
+  // law: the expected value is the count THIS loop read, never a stale
+  // one, so a completion landing between the read and the park unwinds
+  // through the not-equal fast path, and one landing after wakes it.
+  let mut seen = 0;
+  while seen < TICKETS {
+    seen = done.load();
+    if seen >= TICKETS {
+      break;
+    }
+    done.poll(seen);
+  }
+  // The join, in ticket order: the log's cells replayed the way the
+  // tickets were issued — the workload's own order.
+  let mut replay = 0;
+  let mut t = 0;
+  while t < TICKETS {
+    replay += atomic.loadI32(db + LOG + t * 4);
+    t += 1;
+  }
+  let want = serialLedger();
+  let got = balance.load();
+  if got != want || replay != want {
+    println("ledger mismatch: balance ${got} replay ${replay} serial ${want}");
+    return 1;
+  }
+  println("ledger=ok tickets=${TICKETS} balance=${got} replay=${replay}");
+  0
+}
+
+#[cfg(not(threads))]
+fn run() -> i32 {
+  let want = serialLedger();
+  println("ledger=ok tickets=${TICKETS} balance=${want} replay=${want}");
+  0
+}
+
+fn main() {
+  run();
+}
+
+/// The pool's worker arm: claim the next ticket until none is left, post
+/// it under the spin lock, log it once, and count the done counter up.
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = atomic.regionBase();
+  // The gate: the free functions over raw addresses — the worker law. The
+  // poll either answers at once or parks until the wake — never a spin.
+  while atomic.loadI32(db + GATE) == 0 {
+    atomic.pollI32(db + GATE, 0);
+  }
+  // Claim the next ticket until none is left: the swap lands only when
+  // the cursor still holds the value we saw, so two workers reading the
+  // same cursor produce exactly one claimant per ticket.
+  let mut claiming = true;
+  while claiming {
+    let t = atomic.loadI32(db + CURSOR);
+    if t >= TICKETS {
+      claiming = false;
+    } else {
+      let old = atomic.casI32(db + CURSOR, t, t + 1);
+      if old == t {
+        // This worker owns ticket t. Acquire the lock: the swap lands
+        // only when the lock is free. The hold is a few instructions, so
+        // the acquire spins on the CAS instead of parking — a park would
+        // spend a futex round-trip to save nothing.
+        let mut locked = false;
+        while !locked {
+          locked = atomic.casI32(db + LOCK, 0, 1) == 0;
+        }
+        // The critical section: read, modify, write as separate steps —
+        // the lock is what makes the three one transaction. Release is a
+        // plain atomic store; every waiter is spinning, so no wake.
+        let b = atomic.loadI32(db + BALANCE);
+        atomic.storeI32(db + BALANCE, b + ticketValue(t));
+        atomic.storeI32(db + LOCK, 0);
+        // The ticket's own log cell — written once, by its owner.
+        atomic.storeI32(db + LOG + t * 4, ticketValue(t));
+        atomic.addI32(db + DONE, 1);
+        atomic.notifyI32(db + DONE, 1);
+      }
+    }
+  }
+  0
+}

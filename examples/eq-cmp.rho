@@ -1,0 +1,47 @@
+// title: Synthesized Eq and Cmp
+
+// A composite whose members can compare carries `Eq` and `Cmp` without a
+// source impl: the compiler synthesizes the structural walks on demand,
+// exactly as it synthesizes a Show printer. `==` and `!=` compare
+// member-wise; the ordering operators compare lexicographically in
+// declaration order (an enum by tag, then payload). A user `impl Eq` or
+// `impl Cmp` written anywhere in the module overrides the walk.
+
+struct Point {
+  x: i32,
+  y: i32,
+}
+
+enum Shape {
+  Circle(i32),
+  Square(i32, i32),
+  Dot,
+}
+
+fn main() {
+  let a = Point { x: 1, y: 2 };
+  let b = Point { x: 1, y: 2 };
+  let c = Point { x: 1, y: 3 };
+  // Equality is member-wise: same fields, equal values.
+  println(a == b);
+  println(a != c);
+  // The ordering is lexicographic: `x` decides first, then `y`.
+  println(a < c);
+  println(Point { x: 2, y: 0 } > Point { x: 1, y: 9 });
+
+  // Enums order by tag (the declaration order) then payload: Circle
+  // before Square before Dot, equal tags by their payloads.
+  println(Shape.Circle(3) < Shape.Square(0, 0));
+  println(Shape.Circle(1) < Shape.Circle(2));
+  println(Shape.Dot == Shape.Dot);
+
+  // The map key law and `==` agree: a composite whose members are key
+  // types hashes and compares by the same structural walk, so a value
+  // that can key a table is a value `==` can compare.
+  let mut areas: Map[Shape, i32] = Map.new();
+  areas.set(Shape.Circle(5), 75);
+  let probe = Shape.Circle(5);
+  println(areas.get(probe));
+  println(probe == Shape.Circle(5));
+  println("the probed circle's area: ${areas.get(probe).unwrapOr(0)}");
+}

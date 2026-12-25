@@ -2260,13 +2260,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `///` paragraph — the threads tier's three `workerMain` arms, the
   host-face projects' whole pub surface, dyn-walk's four dual-target
   export pairs; the two-arm unwrap matches spell `unwrapOr`
-  (04-collections' Map lookups, 88-cleanup's result fold,
+  (collections' Map lookups, defer-cleanup's result fold,
   parse-results' digit read in the entry and its suite); the
   redundant widening casts and the one identity cast are gone
-  (12-casts-and-bytes teaches the widening law the language's own
+  (casts-and-bytes teaches the widening law the language's own
   way, `5i32 == 5i64`, the value kept where it flows); and the manual
-  index loops pace with `for i in 0..xs.len()` (93-toml-config's
-  zones and valves, 95-device-session's chunk cuts). Every example's
+  index loops pace with `for i in 0..xs.len()` (toml-config's
+  zones and valves, device-session's chunk cuts). Every example's
   printed lines are unchanged — `rho test tests/examples` passes
   byte-identical — and the pins' replications follow the cured
   spellings. Examples carry no lint-keeps.toml and none was added:
@@ -3466,7 +3466,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   row-major flattened and trap out of range naming the index), their
   drivers byte-identical; `string.fromBytes` and the parser's integers
   are reachable as `as` and `as?` in the new example
-  (examples/92-index-and-conversions.rho, pinned in
+  (examples/index-and-conversions.rho, pinned in
   tests/examples/index-conversions.test.rho); the refusals are pinned
   (an `as` with no `From`, a cast-table-pair impl, an `Index` on a
   builtin index, the `Item`-binds-Option law), a user index out of range
@@ -3612,8 +3612,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   claimcheck probes stay green.
 
 - **the file seam's examples run in the browser** — the examples gallery
-  gains the file tools' own group: `87-cat.rho`, `88-wc.rho` and
-  `89-grep.rho`, the three programs std/fs's header names as the seam's
+  gains the file tools' own group: `cat.rho`, `wc.rho` and
+  `grep.rho`, the three programs std/fs's header names as the seam's
   copy-me shapes, each with a Run button that works. A card's run binds an
   in-memory preview1 file root (the playground package's fs shim, the
   page-host answer to `rho run`'s `node:fs` shim and wasmtime's preopen)
@@ -3722,9 +3722,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the site's spec port carry the law.
 - **the threads tier's examples** — `examples/` carries the tier's two
   shapes as real jobs, both on the showcase's law (general capabilities
-  only, no new language surface): `90-parallel-filter.rho` — the pool
+  only, no new language surface): `parallel-filter.rho` — the pool
   box-filters a 20x24 grayscale frame through the shared region and
-  reduces the row-strips to one exact total — and `91-ring-pipeline.rho`
+  reduces the row-strips to one exact total — and `ring-pipeline.rho`
   — a producer/consumer pipeline on the bounded SPSC ring, worker 0
   pushing the mixed readings into the 8-slot ring, main draining it with
   the FIFO law checked in code and the exact i64 total reduced. Each
@@ -4133,7 +4133,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   formatter prints the form back. The law lives in
   spec/reference/statements.md's "Deferred actions: `defer`" section; the
   runnable pins are tests/syntax/defer.rho (compiled, run, leak-checked and
-  formatter-clean by the syntax index), the examples' 88-cleanup.rho with
+  formatter-clean by the syntax index), the examples' defer-cleanup.rho with
   its tests/examples/defer.test.rho suite, and the claimcheck probes for
   reverse order, the exit kinds, per-iteration replay and evaluation at the
   defer.
@@ -5882,7 +5882,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   allocate-then-read shape's removed calls were hiding its store-to-load
   exposure — the stack-allocation design in lab/notes/escape-analysis.md is
   that shape's fix, with the shadow-stack emitter hooks named). Final-IR
-  dup/drop: 40-image-pipeline 1057/1805 -> 486/1234, 48-compress 557/944 ->
+  dup/drop: image-pipeline 1057/1805 -> 486/1234, compress 557/944 ->
   389/776, json 514/1087 -> 452/1025. See lab/notes/escape-analysis.md and
   lab/results/escape-proto.json. The landed lever re-measures through its
   own off switch (`borrowSandwichOpt: false`, one compiler for both sides,
@@ -5999,7 +5999,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   section X bytes` — as a measurement, not a gate: the text-and-json
   fixture's section fell from 623,929 bytes (the JSON era's shape at
   today's std tree; 541 KB on 2026-12-20) to 534, and the kept-heavy
-  examples fell ~50x (69-json 642,254 -> 12,346; 39-csv-to-json
+  examples fell ~50x (json 642,254 -> 12,346; csv-to-json
   1,051,189 -> 18,680).
 - **std's accelerated/baseline pairs land for the linear-algebra and image
   hot paths (todo 34)** — every accelerated kernel in `std/nn` (the
@@ -6038,7 +6038,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   broke the bytes on disk while reporting the file fixed. And the checker's
   redundant-cast recording no longer flags a cast whose removal re-types
   the operator: a pair of casts each redundant only while the other holds
-  the width (`checked.rho`'s `a as i64 + b as i64` overflow forms,
+  the width (`checked-arith.rho`'s `a as i64 + b as i64` overflow forms,
   `font.rho`'s bounds sum, `image.rho`'s blur differences), a shift's
   width-bearing left cast, and a cast the sibling literal's adaptation
   leaned on (`len as i64 * 8`) all stand unflagged — the narrower form the
@@ -6276,7 +6276,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unchanged. The unit moves to 1.1.0; its driver runs the method form
   and pins the generic check character-for-character (the in-place
   count included), and every `tests/examples/*.test.rho` suite plus the
-  examples tree (`examples/60-test.rho`, the example projects' own
+  examples tree (`examples/test-suite.rho`, the example projects' own
   `src/*.test.rho`) spells the method form.
 - **the error convention (todo 30) is closed: the style guide's Errors law
   gains its two tree-true allowances, the std suite pins the string-error
@@ -6300,13 +6300,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the std suite gains the error census (no unit returns a string-error
   `Result` outside a doc fence — the scan strips `///` lines and reads the
   joined remainder, so a formatter-wrapped type cannot hide — and every
-  error type a unit declares is `pub`); and examples/39-csv-to-json, the
+  error type a unit declares is `pub`); and examples/csv-to-json, the
   three-unit chain (csv, parse, json), drops its three `mapErr` adapters
   for a local `AppErr` — one variant per unit, a `From` bridge apiece, a
   `RoundTrip` variant for the fixed-point refusal — whose bare `?`
   crossings fail the compile if a bridge goes missing and whose failure
   line reports through the synthesized Show (`error:
-  Csv(csv.CsvErr { … }) at 39-csv-to-json.rho:24:14`, pinned by hand
+  Csv(csv.CsvErr { … }) at csv-to-json.rho:24:14`, pinned by hand
   through a run of the failing shape); the examples leg pins the chain's
   shape (no `mapErr` in the code, `main` answering `Result[i32, AppErr]`,
   one bridge per lifted unit) and the example's run is byte-identical
@@ -7755,11 +7755,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.
-  `window-stats.rho` cuts the windowed-statistics shape `84-load-report.rho`
+  `window-stats.rho` cuts the windowed-statistics shape `load-report.rho`
   made canonical: one root view over a data table, the borrowed
   `Slice[f64]` mean, every window a re-slice of that root (the empty range
   legal, ties keeping the first window), and no window array ever built.
-  `lazy-census.rho` runs the census shape `83-word-census.rho` teaches: one
+  `lazy-census.rho` runs the census shape `word-census.rho` teaches: one
   eager token array, then every question a lazy view — `lazyMap`'s
   cross-type projection, `filter().count()`, `first()` short-circuiting at
   the hit, `take(2).join(" ")` bounding the survivors — each terminal one
@@ -7777,8 +7777,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `repeat(v, 1)`), `count` of zero or less answering the empty buffer
   (the clamp law `arrays.repeat` states, with `Bytes.new(count)`'s
   capacity floor still riding). The survey that landed it counted the
-  same `fn fill(n, value) -> Bytes` push loop in `42-video-motion.rho`,
-  `63-video-write.rho` and the video unit's own driver — the Y4M chroma
+  same `fn fill(n, value) -> Bytes` push loop in `video-motion.rho`,
+  `video-write.rho` and the video unit's own driver — the Y4M chroma
   planes all three build — and every one of those sites is now one call.
   The unit moves to 1.4.0, the module header's append-only paragraph
   names the new starting point, and the bytesio driver pins the fill,
@@ -7790,9 +7790,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   floor, never a cap — exactly `text.padStart`'s law; the answer is
   never empty, zero encodes as "0"), lower or upper case via `upper`,
   the encoder's selectable case as everywhere else in the unit. THE WHY:
-  the survey counted hand-rolled copies in `70-text-encodings.rho`
+  the survey counted hand-rolled copies in `text-encodings.rho`
   (a UTF-16 unit as four digits, a code point at its minimal width),
-  `73-bytesio-format.rho` (a byte as two), both examples' test pins, and
+  `bytesio-format.rho` (a byte as two), both examples' test pins, and
   the fixed-width digest pair `std/hash.u32Hex`/`u64Hex` spells on the
   same arithmetic — one function now serves them all, the UNSIGNED
   pattern being the law that does it: a negative i32 is its
@@ -7822,7 +7822,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   value — `getOr(doc, "absent", json.Json.Null)` being the spelling
   that turns a path read into a value whose every shape question answers
   None, no match per site. THE WHY: the doc walks kept spelling the same
-  Option-dance helper by hand (`69-json.rho`'s `value()` and its pin are
+  Option-dance helper by hand (`json-walk.rho`'s `value()` and its pin are
   the shape), the same per-line tax `Map.getOr` retired on the builtin
   tables. The fallback is an ordinary argument — always evaluated, on a
   hit discarded. The unit moves to 1.3.0, the header's boundary history
@@ -8680,10 +8680,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   switch; the guarded recipe (`BigInt(x)` in; `Number(y)` out exact while
   |y| ≤ 2^53 − 1) is documented on the interop page in English and Chinese.
 - **examples: the showcase reaches honest std coverage** — six showcases land:
-  `68-bigint` (34-digit exact arithmetic past the i64 wall),
-  `69-json` (strict parse, the Int-vs-Float number law, structural equality),
-  `70-text-encodings`, `71-random-shapes`, `72-sort-once`, and
-  `73-bytesio-format` (a real little container written and read both ways).
+  `big-integer` (34-digit exact arithmetic past the i64 wall),
+  `json-walk` (strict parse, the Int-vs-Float number law, structural equality),
+  `text-encodings`, `random-shapes`, `sort-once`, and
+  `bytesio-format` (a real little container written and read both ways).
 - **std/geom + std/svg: vector geometry and an honest SVG path fill** —
   `std/geom` carries the affine transforms (the SVG `matrix(...)` shape, exact
   algebraic `matInvert` refusing exactly-singular determinants), the bezier
@@ -8733,19 +8733,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unwrapped. The opposite direction — a rho closure crossing OUT as something
   JS can call — remains a design sketch.
 - **Nine showcased programs take `examples/` to full standard-library
-  coverage** — one example per previously unexampled unit: `54-bits.rho`,
-  `55-bitset`, `56-checked`, `57-hex`, `58-ini`, `59-props`, `60-test`, and
-  `61-time`, each with verified `// expect:`/`// expect-print:` headers and a
+  coverage** — one example per previously unexampled unit: `bit-writers.rho`,
+  `bitset`, `checked-arith`, `hex-codec`, `ini`, `property-testing`, `test-suite`, and
+  `civil-time`, each with verified `// expect:`/`// expect-print:` headers and a
   gallery card with bilingual titles.
-- **`examples/62-extern-clock.rho` is the first runnable extern showcase** —
+- **`examples/extern-clock.rho` is the first runnable extern showcase** —
   it declares the two `rho_clock` externs itself and pins only the laws an
   honest host keeps (monotonic ordering, a non-negative span, a finite wall
   reading) — never a raw reading. An example may declare
   `// externs: <namespaces>` in its metadata header, and the test harness
   binds each named namespace from a host-side function table.
 - **Two showcased programs close the last feature-coverage holes** —
-  `52-function-overloads.rho` teaches the overload set as its own topic, and
-  `53-simd.rho` is the first example over `V128` and `std/simd`.
+  `function-overloads.rho` teaches the overload set as its own topic, and
+  `simd-lanes.rho` is the first example over `V128` and `std/simd`.
 - **Compile profiles** — named build configurations in the manifest: a
   `[profiles.<name>]` table spells the same keys as `[build]` plus two new
   ones (`simd`, `debug`), and `rho build --profile <name>` (also `rho run`,
@@ -8815,8 +8815,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   CDF, always positive), `nextBernoulli` (p <= 0 false, p >= 1 true, NaN
   false), and `shuffle` (Fisher-Yates over a copy — the input array is
   untouched — with every one of the n! permutations exactly equally likely).
-- **Two more showcased programs** — `48-compress.rho` (a log corpus compressed
-  three ways) and `49-case-map.rho` (one mixed-script sentence through both
+- **Two more showcased programs** — `compress.rho` (a log corpus compressed
+  three ways) and `case-map.rho` (one mixed-script sentence through both
   case layers), wired into the site gallery.
 - **The language server completes the extern feature's namespace** — inside an
   extern declaration's module string, the completions offer the wasm import
@@ -8908,7 +8908,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   text wrapped at 76 columns per line, because rho 0.1's stdin is a text law —
   and the program decodes the lines back with `std/base64`; files over the
   2 MiB cap refuse with the reason in the status line. Gallery examples
-  `50-image-from-stdin` and `51-audio-from-stdin` close the loop.
+  `image-from-stdin` and `audio-from-stdin` close the loop.
 - **The host clock, and a benchmark harness on it** — `std/clock` wraps the
   two `rho_clock` externs (`monotonicMs`, `wallEpochMs`, both f64
   milliseconds) as typed values: `Instant` (`now`, `atMs`, `betweenMs`/
@@ -9468,7 +9468,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   engine's raw `unreachable` — the out-of-bounds index and length with the
   failing site resolved to line:col, the refused allocation size, the division
   fault's divisor, the depth limit, and assertion failures with their message.
-- **`examples/25-word-frequency.rho` joins the showcase** — a real program
+- **`examples/word-frequency.rho` joins the showcase** — a real program
   walking a text, counting words into a `Map` through `Option` matching, and
   insertion-sorting a struct array through a `Cmp` impl. The site's Chinese
   copy gets three fluency fixes from a native read.
@@ -9591,7 +9591,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test/tasks.test.mjs` drives the two new commands and the gate over real
   folders and a real missing binary, and `test/toolchain.test.mjs` pins the
   cache against traced wrapper scripts.
-- **`83-word-census.rho` — a word census over the lazy view** — the
+- **`word-census.rho` — a word census over the lazy view** — the
   text-analysis pipeline the lazy combinators were built for: one eager
   token array (maximal ASCII-letter runs), then one fused
   `.filter(...)`/`lazyMap(...)` chain per question — the words, the letters
@@ -9602,7 +9602,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   holds the printed census line for line and the view's own law on a side
   corpus (`take` bounds the filter's survivors, `count` answers without a
   collect).
-- **`84-load-report.rho` — paging and windows over borrowed views** — a
+- **`load-report.rho` — paging and windows over borrowed views** — a
   50-hour demand curve read many ways and copied never: one root view
   (`data[0..n]`), fixed-size pages re-sliced from it (the last one runs
   short, the empty range reads as a view of nothing), each page through a
@@ -9611,7 +9611,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tests/examples/structs.test.rho` holds all seven page lines, the best
   window, and the no-copy law (the borrowed mean equals the hand walk over
   the same slots).
-- **`85-route-ledger.rho` — the counting read in one call** — a service's
+- **`route-ledger.rho` — the counting read in one call** — a service's
   request log summarized through `Map.getOr`: the hits and millisecond
   tables grow by the counting idiom (`hits.set(route, hits.getOr(route, 0)
   + 1)`), and the error table stays deliberately sparse, so the report's
@@ -10668,13 +10668,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test:browser`, excluded from the fast gates). The guide's and the std
   page's copy-layer dictionaries still spelled the retired imports
   (`guide.modules.body`'s `import "geometry.rho";`,
-  `std.try.lede`'s `import "json.rho";`) against shipped HTML that had
+  `std.try.lede`'s `import "json-walk.rho";`) against shipped HTML that had
   already moved to the extension-less law — the i18n fallback-drift guard
   names the first and the second hid behind it; both dictionaries (en and
   zh) follow the law now. The examples page's Node-side reference runs
   resolved std units through the pre-law flat-key contract, so
   std/base64's and std/hash's bare sibling imports (`import "text"`,
-  `import "hex"`) refused with E0211 and red `33-transport-checksum.rho` —
+  `import "hex"`) refused with E0211 and red `transport-checksum.rho` —
   the reference `resolve` joins an as-written candidate against the
   importing file's directory and answers located (`{source, display}`),
   the contract the deep-link sweep and the playground's engine already
@@ -11338,9 +11338,9 @@ installed flow end to end.
   tests: every allocation is attempted before the state changes it enables, so no
   half-mutated collection exists when the host throw ends the wasm call; an aborted
   instance keeps no recoverable state — a fresh instantiation is the only response.
-- Two showcased examples: `examples/13-trait-bounds.rho` and
-  `examples/14-match-guards.rho`; five more: `15-shared-captures`, `16-struct-patterns`,
-  `17-sets-bytes-maps`, `18-read-line`, and `19-tail-recursion`.
+- Two showcased examples: `examples/trait-bounds.rho` and
+  `examples/match-guards.rho`; five more: `shared-captures`, `struct-patterns`,
+  `sets-bytes-maps`, `read-line`, and `tail-recursion`.
 
 ### Changed
 
@@ -11370,7 +11370,7 @@ installed flow end to end.
 - `rho run --wasmtime` executes the module as a WASI command through a generated
   `_start` export; both run paths relay `main()`'s return as the process exit status
   (truncated to 0..255; wasmtime refuses to relay statuses of 126..255).
-- The `Structs and traits` showcase (`examples/02`) goes one step past the direct
+- The `Structs and traits` showcase (`examples/structs-and-traits.rho` today) goes one step past the direct
   method call: a `charge(p: dyn Payable)` parameter takes any value that implements
   the trait.
 - The four public packages carry complete npm metadata (MIT license, engines node >=
@@ -11397,7 +11397,7 @@ installed flow end to end.
 - LSP: tuple element access completes its positional fields, hovers as
   `(field) (i32, string).0: i32`, and destructured `let`/`for` bindings appear in
   completions.
-- `examples/21-tuples-and-operators.rho` — tuple destructuring, `for` over a `Map`,
+- The tuples showcase (today's `examples/tuples-and-operators.rho`) — tuple destructuring, `for` over a `Map`,
   and `Add`/`Eq` impls.
 - A full diagnostic census and quality pass — every diagnostic site is enumerated and
   every distinct message exercised and pinned by a test; three drifted wordings were

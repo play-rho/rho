@@ -1,0 +1,51 @@
+// title: An audio chain — from one sine to a level, in audio/audio calls
+
+// One pass through the layer above audio/wav and audio/dsp: a 440 Hz tone,
+// a linear fade-in so it does not click, a feedback echo with clamped
+// taps, a normalize to full scale — and the metering law read off the
+// finished clip in dBFS. Every step answers a Result and every write
+// clamps into [-1, 1]; the length law of the echo (the input plus four
+// delay-length tails) is the line the echo prints. main IS a Result main:
+// `?` hands each refusal to the failed run — one pointed line on stderr,
+// a nonzero exit — while success answers the zero status.
+import "audio/audio";
+
+// The three ways an audio call can refuse, as text for the console.
+fn say(e: audio.AudioErr) -> string {
+  match e {
+    audio.AudioErr.EmptyBuffer => "empty buffer",
+    audio.AudioErr.RateMismatch => "rate mismatch",
+    audio.AudioErr.BadParams => "bad parameters",
+  }
+}
+
+fn main() -> Result[i32, audio.AudioErr] {
+  // 0.25 s at 8000 Hz is exactly 2000 frames.
+  let tone = audio.sine(440.0, 0.25, 8000)?;
+  match audio.peak(tone) {
+    Result.Ok(v) => {
+      println("tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}");
+    },
+    Result.Err(e) => {
+      println("peak failed: ${say(e)}");
+    },
+  }
+
+  // A 0.05 s linear fade-in: frame 0 is exactly silent, frame 400 (the
+  // ramp's end, 0.05 * 8000 frames) rides the tone untouched.
+  let faded = audio.fadeIn(tone, 0.05)?;
+  println("fade-in: frame 0 is ${faded.samples[0]}, frame 400 rides the tone: ${faded.samples[400] == tone.samples[400]}");
+
+  // The echo: 0.1 s of delay is 800 frames, four taps, feedback 0.4 —
+  // the length law hands back 2000 + 4 * 800 frames.
+  let echoed = audio.echo(faded, 0.1, 0.4)?;
+  println("echo: ${echoed.samples.len()} frames (2000 + four taps of 800)");
+
+  // Normalize to full scale, then read the level off it: the rms, and
+  // that rms in dBFS.
+  let normalized = audio.normalize(echoed)?;
+  let rms = audio.rms(normalized)?;
+  let level = audio.dbfs(normalized)?;
+  println("normalized: peak 1, rms ${rms}, level ${level} dBFS");
+  Result.Ok(0)
+}

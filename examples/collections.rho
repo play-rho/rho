@@ -1,0 +1,16 @@
+// title: Collections
+
+fn main() {
+  let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
+
+  let names: Array[string] = ["rho", "wasm"];
+
+  // `for` walks the Array; `unwrapOr` answers the default when a Map
+  // lookup misses.
+  let mut total = 0;
+  for name in names {
+    let score = scores.get(name).unwrapOr(0);
+    total += score;
+  }
+  println("scores looked up, misses at the default: ${total}");
+}

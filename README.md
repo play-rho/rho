@@ -67,12 +67,13 @@ fn fib(n: i32) -> i32 {
   }
 }
 
-fn main() -> i32 {
-  fib(10)
+fn main() {
+  println("fib(10) = ${fib(10)}");
 }
 ```
 
-`fib(10)` answers `55`.
+The run prints `fib(10) = 55` and exits 0 — the program's observable is its
+output, not an exit code.
 
 Errors are values. `?` leaves the enclosing function early with the `Err`, so
 the happy path stays flat, and string templates interpolate with
@@ -95,13 +96,12 @@ fn report(a: i32, b: i32) -> Result[string, string] {
   Result.Ok("${a} / ${b} = ${q}")
 }
 
-fn main() -> i32 {
+fn main() {
   match report(84, 2) {
     Result.Ok(line) => println(line),
     Result.Err(msg) => println("refused: ${msg}"),
   }
   println("pi is about ${3.14159:.2}");
-  0
 }
 ```
 
@@ -157,10 +157,9 @@ pub fn listen() -> i32 {
   hits
 }
 
-fn main() -> i32 {
+fn main() {
   let fired = listen();
   println("the host fired ${fired}");
-  0
 }
 ```
 
@@ -243,10 +242,9 @@ pub fn crunch(n: i32) -> i32 {
   acc
 }
 
-fn main() -> i32 {
+fn main() {
   let total = crunch(1000);
   println("crunch(1000) = ${total}");
-  0
 }
 ```
 
@@ -379,10 +377,10 @@ cd rho
 pnpm install
 pnpm build
 
-node packages/cli/dist/cli.js run examples/01-fibonacci.rho
-# 55
-node packages/cli/dist/cli.js check examples/03-result.rho
-# examples/03-result.rho: ok
+node packages/cli/dist/cli.js run examples/fibonacci.rho
+# fib(10) = 55
+node packages/cli/dist/cli.js check examples/result.rho
+# examples/result.rho: ok
 ```
 
 ## Tools

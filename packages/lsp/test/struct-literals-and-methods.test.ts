@@ -25,9 +25,9 @@ const KEYWORD_TOKEN_INDEX = SEMANTIC_TOKEN_TYPES.indexOf("keyword");
  *   and its doc comment. Every other brace refuses the surface: the
  *   `..base` slot (the base expression goes there), a value slot, a struct
  *   PATTERN's braces (the `Reading { ok: false, .. } =>` match arms of
- *   examples/16), an array or set or map literal, and a struct
+ *   examples/struct-patterns), an array or set or map literal, and a struct
  *   declaration's own body. The qualified head is the corpus's most common
- *   shape — examples/34, 37, 38, 43 and 45 build every column as
+ *   shape — examples/pendulum-table, seeded-darts, leaderboard, mlp-xor and nn-train build every column as
  *   `fmt.Spec { width: 9, prec: 2, ..fmt.spec() }` — pinned with a real
  *   project file so the merged tables resolve it exactly as they resolve
  *   std/fmt.
@@ -35,12 +35,12 @@ const KEYWORD_TOKEN_INDEX = SEMANTIC_TOKEN_TYPES.indexOf("keyword");
  *   then every impl method, an enum receiver its impl methods, the detail
  *   line carries the signature, and the surfaces answer inside impl method
  *   bodies too (`self.`, a parameter receiver) — where the corpus's own
- *   impls (examples/02, 21, 32) do their work. The checker registers each
+ *   impls (examples/structs-and-traits, dynamic-dispatch, constructor-sugar) do their work. The checker registers each
  *   impl method callable (`pub` on methods is inert notation, there is no
  *   private set), so the list filters nothing.
  * - Hover for enum constructors and methods: bare and qualified builtin
  *   ctors (`Some(7)`, `Option.Some`, `Option.None`, `Result.Err` —
- *   examples/03 and 45), bare and qualified user variants, the checker's
+ *   examples/result and nn-train), bare and qualified user variants, the checker's
  *   own shadow gate (a user `Some` hovers the user variant while
  *   `Option.Some` stays builtin), a builtin variant pattern's name, and a
  *   method call's name with the checker's signature and the method's doc
@@ -241,7 +241,7 @@ describe("struct-literal field completions refuse every non-literal brace", () =
   h.open(URI, SOURCE);
 
   it("a match arm's struct pattern braces offer no field completions", () => {
-    // examples/16's shape: the pattern's `{` follows a declared struct's
+    // examples/struct-patterns' shape: the pattern's `{` follows a declared struct's
     // name exactly like a literal head, and the pattern is not a literal.
     const arm = completionsAt(h, URI, SOURCE, "    Reading { ");
     assert.ok(
@@ -526,7 +526,7 @@ describe("hover for enum constructors and variants", () => {
 
   it("a bare builtin constructor names the payload type and the owning enum", () => {
     // No user variant may name itself `Some` here, so the builtin's own
-    // bare spelling resolves by expected type — examples/03's `Some(x)`
+    // bare spelling resolves by expected type — examples/result's `Some(x)`
     // chains. (With a user `Some` in the file the shadow gate below
     // decides, and the bare spelling hovers the user variant instead.)
     const source = [

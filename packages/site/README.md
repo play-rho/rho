@@ -85,7 +85,7 @@ a docs-section page hangs its breadcrumb, TOC and pager through
 
 The rho code shown anywhere comes from the real sources:
 
-- cards carrying `data-example="01-fibonacci.rho"` get the file from
+- cards carrying `data-example="fibonacci.rho"` get the file from
   `examples/` through the build's decoration, so a page can only show
   programs that exist;
 - cards carrying `data-inline` hold their source in an HTML comment, which

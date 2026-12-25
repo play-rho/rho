@@ -1,0 +1,129 @@
+// title: Slice walks: sectors over one owner
+
+// A real pass over one buffer, told the way slices live it. The owner is a
+// 96-byte tape of sector readings; the work is two walks. The scan takes
+// one root view (`buf[0..N]` — the move law: one binding yields one root,
+// and the owner's own name goes silent while it lives) and re-slices it
+// into per-sector windows, borrowing each to a function that sums and
+// scores it — the callee's `Slice[byte]` parameter is a view of the
+// caller's memory, copied words, no data moved. The repaint walk takes a
+// fresh root view over the same owner and fills the over-limit sectors'
+// windows with the quiet byte: a write through a window lands in the
+// owner's memory, so the sector is repainted where it lies, not in a copy.
+//
+// Both views live in blocks, and the owner reads honest again as soon as
+// each block ends — the scope's pop is the root's reset. The final leg
+// reads through `buf` directly (the repaint landed), grows it by one
+// quiet byte, and takes a third root view over the grown region: the
+// owner's header stays the truth about the region, so a view taken after
+// a push covers what the push added.
+const N: i32 = 96;
+
+const SECTOR: i32 = 16;
+
+const SECTORS: i32 = N / SECTOR;
+
+const LIMIT: i32 = 2100;
+
+const QUIET: i32 = 7;
+
+fn sectorSum(win: Slice[byte]) -> i32 {
+  let mut sum = 0;
+  for b in win {
+    sum += b;
+  }
+  sum
+}
+
+fn sectorHot(win: Slice[byte]) -> i32 {
+  let mut hot = 0;
+  for b in win {
+    let v = b as i32;
+    if v > hot {
+      hot = v;
+    }
+  }
+  hot
+}
+
+fn main() {
+  let mut buf = Bytes.new();
+  let mut state = 42;
+  let mut i = 0;
+  while i < N {
+    state = state * 1664525 + 1013904223;
+    buf.push(state >> 16 & 255);
+    i += 1;
+  }
+
+  // The scan: one root view, per-sector windows re-sliced off it, each
+  // borrowed to the two walkers. Nothing allocates but the answer arrays.
+  let mut sums: Array[i32] = Array.new();
+  let mut hots: Array[i32] = Array.new();
+  {
+    let tape = buf[0..N];
+    let mut k = 0;
+    while k < SECTORS {
+      let win = tape[k * SECTOR..(k + 1) * SECTOR];
+      sums.push(sectorSum(win));
+      hots.push(sectorHot(win));
+      k += 1;
+    }
+  }
+
+  // The repaint: a fresh root view over the same owner, the over-limit
+  // sectors' windows filled with the quiet byte — the write goes through
+  // the window into the owner's own memory.
+  let mut repainted = 0;
+  {
+    let tape = buf[0..N];
+    let mut k = 0;
+    while k < SECTORS {
+      if sums.get(k) > LIMIT {
+        let mut win = tape[k * SECTOR..(k + 1) * SECTOR];
+        let mut p = 0;
+        while p < win.len() {
+          win[p] = QUIET;
+          p += 1;
+        }
+        repainted += 1;
+      }
+      k += 1;
+    }
+  }
+
+  // The owner reads again: the repaint landed where it lies, the push
+  // grows the region, and the third root view covers the grown length.
+  let mut check = 0;
+  let mut k = 0;
+  while k < SECTORS {
+    if sums.get(k) > LIMIT {
+      let mut p = k * SECTOR;
+      while p < (k + 1) * SECTOR {
+        check += buf[p] - QUIET;
+        p += 1;
+      }
+    }
+    k += 1;
+  }
+  buf.push(QUIET);
+  let mut tailSum = 0;
+  {
+    let grown = buf[0..buf.len()];
+    let mut p = N - 4;
+    while p < grown.len() {
+      tailSum += grown[p];
+      p += 1;
+    }
+  }
+
+  println("sectors: ${SECTORS} repainted: ${repainted} check: ${check}");
+  let mut hotsLine = "";
+  let mut k = 0;
+  while k < SECTORS {
+    hotsLine = "${hotsLine} ${hots.get(k)}";
+    k += 1;
+  }
+  println("hots:${hotsLine}");
+  println("tail: ${tailSum} len: ${buf.len()}");
+}

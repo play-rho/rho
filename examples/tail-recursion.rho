@@ -1,0 +1,16 @@
+// title: Deep tail recursion
+
+// The self call is the whole result of its `else` arm, so the compiler
+// turns the recursion into a loop: one Wasm stack frame serves all
+// 1,000,000 iterations, where plain recursion overflows near 7,000.
+fn sumUpTo(n: i64, acc: i64) -> i64 {
+  if n == 0i64 {
+    acc
+  } else {
+    sumUpTo(n - 1i64, acc + n)
+  }
+}
+
+fn main() {
+  println("sum(1..=1_000_000) = ${sumUpTo(1_000_000i64, 0i64)}");
+}

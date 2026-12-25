@@ -176,10 +176,10 @@ describe("registerPageTitle", () => {
 
 describe("exampleTitle", () => {
   it("a mapped example answers its localized title", () => {
-    const entry = EXAMPLE_TITLES["01-fibonacci.rho"];
+    const entry = EXAMPLE_TITLES["fibonacci.rho"];
     assert.ok(entry, "the map carries the gallery's first example");
-    assert.equal(exampleTitle("01-fibonacci.rho", "header title", "en"), entry.en);
-    assert.equal(exampleTitle("01-fibonacci.rho", "header title", "zh"), entry.zh);
+    assert.equal(exampleTitle("fibonacci.rho", "header title", "en"), entry.en);
+    assert.equal(exampleTitle("fibonacci.rho", "header title", "zh"), entry.zh);
   });
 
   it("an example the map does not know falls back to the file's own header, verbatim", () => {
@@ -188,8 +188,8 @@ describe("exampleTitle", () => {
   });
 
   it("the default language is the module's current one, English in a fresh process", () => {
-    const entry = EXAMPLE_TITLES["01-fibonacci.rho"];
-    assert.equal(exampleTitle("01-fibonacci.rho", "header title"), entry.en);
+    const entry = EXAMPLE_TITLES["fibonacci.rho"];
+    assert.equal(exampleTitle("fibonacci.rho", "header title"), entry.en);
   });
 });
 

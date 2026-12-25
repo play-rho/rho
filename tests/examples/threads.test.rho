@@ -7,7 +7,7 @@
 
 import "std/test";
 
-// --- 90-parallel-filter.rho: the LCG frame, the clamped 3x3 box filter ---
+// --- parallel-filter.rho: the LCG frame, the clamped 3x3 box filter ---
 
 // The example's exact printed line and main's answer, built the same way:
 // the serial arm's whole job, byte for byte.
@@ -57,7 +57,7 @@ fn parallelFilterEx90() -> (i32, string) {
   (0, "filter=ok ${w}x${h} chunks=${strips} total=${total}")
 }
 
-// --- 91-ring-pipeline.rho: the readings, the mixing stage, the total ---
+// --- ring-pipeline.rho: the readings, the mixing stage, the total ---
 
 // The example's exact printed line and main's answer, built the same way:
 // the serial pipeline's stages, byte for byte.
@@ -75,7 +75,7 @@ fn ringPipelineEx91() -> (i32, string) {
   (0, "pipeline=ok items=${items} cap=${cap} empty=0 total=${total}")
 }
 
-// --- 100-atomic-ledger.rho: the postings, the guarded balance, the replay ---
+// --- atomic-ledger.rho: the postings, the guarded balance, the replay ---
 
 // The example's exact arithmetic, built the same way: the posting value a
 // ticket carries (pure in the ticket number, signed so a lost update or a
@@ -98,27 +98,23 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (f90Exit, f90Line) = parallelFilterEx90();
-  s.eqI32("90-parallel-filter: the serial arm passes", 0, f90Exit);
-  s.eqStr("90-parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
+  s.eqI32("parallel-filter: the serial arm passes", 0, f90Exit);
+  s.eqStr("parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
 
   let (f91Exit, f91Line) = ringPipelineEx91();
-  s.eqI32("91-ring-pipeline: the serial arm passes", 0, f91Exit);
+  s.eqI32("ring-pipeline: the serial arm passes", 0, f91Exit);
   s.eqStr(
-    "91-ring-pipeline: printed line",
+    "ring-pipeline: printed line",
     "pipeline=ok items=64 cap=8 empty=0 total=2690197472",
     f91Line,
   );
 
   // The serial arm's whole job: the balance the lock guards and the
   // ticket-order replay both answer the serial sum, exactly.
-  s.eqI32("100-atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
-  s.eqI32(
-    "100-atomic-ledger: the balance and replay equal the serial sum",
-    -711,
-    serialLedgerEx100(),
-  );
+  s.eqI32("atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
+  s.eqI32("atomic-ledger: the balance and replay equal the serial sum", -711, serialLedgerEx100());
   s.eqStr(
-    "100-atomic-ledger: printed line",
+    "atomic-ledger: printed line",
     "ledger=ok tickets=400 balance=-711 replay=-711",
     "ledger=ok tickets=400 balance=${serialLedgerEx100()} replay=${serialLedgerEx100()}",
   );

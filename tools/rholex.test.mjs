@@ -197,7 +197,7 @@ describe("rholex programs", () => {
   });
 
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
-    // json.rho moved to std/json/; the std suite formatter-checks it.
+    // json-walk.rho moved to std/json/; the std suite formatter-checks it.
     // formatResult, not format: a plain `format(x) === x` holds also when
     // the printer REFUSED the file (unplaced comments), which is the
     // drift this leg exists to catch.
@@ -227,7 +227,7 @@ describe("rholex programs", () => {
     if (wasmtime.error || wasmtime.status !== 0) {
       return; // skipped: no wasmtime on PATH
     }
-    const sample = readFileSync(join(rootDir, "examples", "01-fibonacci.rho"));
+    const sample = readFileSync(join(rootDir, "examples", "fibonacci.rho"));
     const run = spawnSync(
       "node",
       [cliPath, "run", join("demo", "tools", "rholex", "main.rho"), "--wasmtime"],

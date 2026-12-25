@@ -113,6 +113,9 @@ import { renderGuideSections } from "./src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "./src/assets/migration-copy.ts";
 import { CHEATSHEET_COPY } from "./src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
+import { EXAMPLE_CATALOG, GROUP_ORDER } from "../../examples/catalog.ts";
+import { EXAMPLE_RUNS } from "./src/assets/example-expects.ts";
+import { EXAMPLE_FS_INPUT } from "../../tools/example-harness.mjs";
 import {
   SYNTAX_GROUPS,
   SYNTAX_INVENTORY,
@@ -697,15 +700,22 @@ function decorate(html, inlineSources, base) {
       ) {
         return figure;
       }
-      const expect = head.match(/data-expect="([^"]+)"/)?.[1];
-      if (expect === undefined) {
+      const file = head.match(/data-example="([^"]+)"/)?.[1];
+      // An example card's badge is the recorded run's digest (the full
+      // stdout rides data-expect, the run contract the browser and the
+      // Node suite check); every other badge card states its own result
+      // verbatim in `data-expect`.
+      const badge = file !== undefined && EXAMPLE_RUNS[file] !== undefined
+        ? exampleBadge(file)
+        : `→ ${(head.match(/data-expect="([^"]+)"/)?.[1] ?? "")}`;
+      if (badge === undefined) {
         throw new Error(
           `a badge card documents no result:\n${figure.slice(0, 200)}`,
         );
       }
       return figure.replace(
         '<span class="card-expect" data-badge></span>',
-        () => `<span class="card-expect">→ ${expect}</span>`,
+        () => `<span class="card-expect">${esc(badge)}</span>`,
       );
     },
   );
@@ -741,6 +751,81 @@ function decorate(html, inlineSources, base) {
  * without the units would ship a Run button that cannot compile; a stale
  * unit would ride the pages' payload for nothing.
  */
+/**
+ * The std/dependency import closure one example reaches: the example's
+ * own imports plus every unit's own siblings, resolved by the importing
+ * file's tier — a @rho-libs unit's bare imports are its package's
+ * siblings (the package-root tier), everything else spells `std/<name>`
+ * for the builtin std or `<key>/<name>` for a library package. The set
+ * keys std units as `std:<unit>` and library units by the as-written
+ * `<key>/<module>` spelling a card's `data-needs` uses — the same set the
+ * gallery generator writes into each card, so a generated card and this
+ * check can never disagree.
+ */
+function stdImportClosure(file) {
+  const required = new Set();
+  const queue = [{ path: file, dir: "examples" }];
+  // The module law's both shapes name a unit: the file module `x.rho` and
+  // the directory module `x/mod.rho`. A unit's imports are read off its
+  // composite — a file module's own text, a directory module's files
+  // joined the way the compiler joins them.
+  const isStdUnit = (unit) =>
+    unit !== undefined &&
+    (existsSync(join(STD, `${unit}.rho`)) ||
+      existsSync(join(STD, unit, "mod.rho")));
+  const unitSource = (dir, path) => {
+    const stem = path.endsWith(".rho") ? path.slice(0, -".rho".length) : path;
+    if (dir === "std") return unitCompositeText(STD, stem);
+    const libDir = join(REPO, dir);
+    if (existsSync(join(libDir, `${stem}.rho`)))
+      return readFileSync(join(libDir, `${stem}.rho`), "utf8");
+    return unitCompositeText(libDir, stem);
+  };
+  while (queue.length > 0) {
+    const { path, dir } = queue.shift();
+    const source =
+      dir === "examples"
+        ? readFileSync(join(REPO, dir, path), "utf8")
+        : unitSource(dir, path);
+    const nextDir = dirname(join(dir, path));
+    const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(
+      dir.split(sep).join("/"),
+    )?.[1];
+    for (const imported of importsOf(source)) {
+      // The compiler's reserved `core/raw` spelling is answered inside
+      // the compiler itself — no unit ships it, and a card whose Run
+      // needs the vocabulary needs nothing the page must carry.
+      if (imported === "core/raw") continue;
+      const unit = stdUnitName(imported);
+      const isStd = isStdUnit(unit);
+      const lib = libUnitPath(imported);
+      // A bare import inside a library package names that package's own
+      // sibling — `io` in binary is the cursor module, not std's adapter.
+      const ownSibling =
+        ownLib !== undefined &&
+        !imported.includes("/") &&
+        LIB_PKG.get(ownLib)?.includes(imported) === true;
+      const key = ownSibling
+        ? `${ownLib}/${imported}`
+        : isStd
+          ? `std:${unit}`
+          : imported;
+      if (required.has(key)) continue;
+      required.add(key);
+      if (isStd && !ownSibling)
+        queue.push({ path: `${unit}.rho`, dir: "std" });
+      else if (ownSibling) queue.push({ path: `${imported}.rho`, dir });
+      else if (lib !== undefined) {
+        queue.push({
+          path: lib[1],
+          dir: join("packages", "rho-libs", lib[0], "src"),
+        });
+      } else queue.push({ path: imported, dir: nextDir });
+    }
+  }
+  return required;
+}
+
 function checkStdCards(html, pageLabel) {
   for (const match of html.matchAll(
     /<figure class="code-card[^"]*"([^>]*)>/g,
@@ -757,66 +842,7 @@ function checkStdCards(html, pageLabel) {
     // builtin std or `<key>/<name>` for a library package. The required
     // set keys std units as `std:<unit>` and library units by the
     // as-written `<key>/<module>` spelling the card's `data-needs` uses.
-    const required = new Set();
-    const queue = [{ path: file, dir: "examples" }];
-    // The module law's both shapes name a unit: the file module `x.rho` and
-    // the directory module `x/mod.rho`. A unit's imports are read off its
-    // composite — a file module's own text, a directory module's files
-    // joined the way the compiler joins them.
-    const isStdUnit = (unit) =>
-      unit !== undefined &&
-      (existsSync(join(STD, `${unit}.rho`)) ||
-        existsSync(join(STD, unit, "mod.rho")));
-    const unitSource = (dir, path) => {
-      const stem = path.endsWith(".rho") ? path.slice(0, -".rho".length) : path;
-      if (dir === "std") return unitCompositeText(STD, stem);
-      const libDir = join(REPO, dir);
-      if (existsSync(join(libDir, `${stem}.rho`)))
-        return readFileSync(join(libDir, `${stem}.rho`), "utf8");
-      return unitCompositeText(libDir, stem);
-    };
-    while (queue.length > 0) {
-      const { path, dir } = queue.shift();
-      const source =
-        dir === "examples"
-          ? readFileSync(join(REPO, dir, path), "utf8")
-          : unitSource(dir, path);
-      const nextDir = dirname(join(dir, path));
-      const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(
-        dir.split(sep).join("/"),
-      )?.[1];
-      for (const imported of importsOf(source)) {
-        // The compiler's reserved `core/raw` spelling is answered inside
-        // the compiler itself — no unit ships it, and a card whose Run
-        // needs the vocabulary needs nothing the page must carry.
-        if (imported === "core/raw") continue;
-        const unit = stdUnitName(imported);
-        const isStd = isStdUnit(unit);
-        const lib = libUnitPath(imported);
-        // A bare import inside a library package names that package's own
-        // sibling — `io` in binary is the cursor module, not std's adapter.
-        const ownSibling =
-          ownLib !== undefined &&
-          !imported.includes("/") &&
-          LIB_PKG.get(ownLib)?.includes(imported) === true;
-        const key = ownSibling
-          ? `${ownLib}/${imported}`
-          : isStd
-            ? `std:${unit}`
-            : imported;
-        if (required.has(key)) continue;
-        required.add(key);
-        if (isStd && !ownSibling)
-          queue.push({ path: `${unit}.rho`, dir: "std" });
-        else if (ownSibling) queue.push({ path: `${imported}.rho`, dir });
-        else if (lib !== undefined) {
-          queue.push({
-            path: lib[1],
-            dir: join("packages", "rho-libs", lib[0], "src"),
-          });
-        } else queue.push({ path: imported, dir: nextDir });
-      }
-    }
+    const required = stdImportClosure(file);
     const missing = [...required].filter((key) => {
       if (key.startsWith("std:"))
         return !needs.some((need) => stdUnitName(need) === key.slice(4));
@@ -2630,6 +2656,98 @@ const inlineSources = new Map();
   }
   pages.set("guide", { ...data, body });
 }
+/* The examples gallery's cards: GENERATED from the catalog —
+   examples/catalog.ts is the ONE curated list (each example's stable slug,
+   its gallery group and its bilingual title, in presentation order), and
+   the recorded runs (src/assets/example-expects.ts, also generated) carry
+   what each card's Run button checks. Each group's marker fills with the
+   group's cards in curated order; the badge digest and the run contract
+   (`data-expect`, the exact stdout the run must produce) derive from the
+   recorded run, never from hand-kept numbers. */
+const EXAMPLE_CARD_NEEDS = new Map();
+function exampleCardNeeds(file) {
+  const cached = EXAMPLE_CARD_NEEDS.get(file);
+  if (cached !== undefined) return cached;
+  if (examples.get(file) === undefined) {
+    throw new Error(`the catalog names '${file}', which is not a program in examples/`);
+  }
+  // The full import closure the card's run reaches, spelled the way the
+  // pages' std fetcher loads it (std/<unit>, <pkg>/<module>) — the same
+  // walk checkStdCards validates each card against, so a generated card
+  // and the honesty check can never disagree.
+  const needs = [...stdImportClosure(file)].map((key) => {
+    if (key.startsWith("std:")) return `std/${key.slice(4)}`;
+    return key;
+  });
+  needs.sort();
+  EXAMPLE_CARD_NEEDS.set(file, needs);
+  return needs;
+}
+
+/** The badge digest a card bar shows: the documented result, stated
+   compactly. The run's full contract (the exact stdout) rides the card's
+   `data-expect`, which the browser leg and the Node suite both check. */
+function exampleBadge(file) {
+  const run = EXAMPLE_RUNS[file];
+  if (run === undefined) {
+    throw new Error(`the catalog names '${file}', which has no recorded run — regenerate with node tools/gen-example-catalog.mjs`);
+  }
+  if (run.exit !== 0) return `exit ${run.exit}`;
+  const stdout = run.stdout;
+  if (stdout === "") return run.stderr !== "" ? "writes stderr" : "exit 0";
+  const lines = stdout.split("\n");
+  const trailing = lines[lines.length - 1] === "" ? 1 : 0;
+  const count = lines.length - trailing;
+  if (count === 1) return `→ ${lines[0]}`;
+  return `prints ${count} lines`;
+}
+
+function exampleCards(group) {
+  const entries = EXAMPLE_CATALOG.filter((entry) => entry.group === group);
+  if (entries.length === 0) {
+    throw new Error(`the gallery carries no '${group}' cards — the catalog's groups and the page's sections disagree`);
+  }
+  return entries
+    .map((entry) => {
+      const file = entry.file;
+      const needs = exampleCardNeeds(file);
+      const needsAttr = needs.length > 0 ? ` data-needs="${needs.join(" ")}"` : "";
+      // The file-seam examples open input.txt over the host seam: the card
+      // carries the same bytes the harness (`rho run`, tools/examples.test.mjs,
+      // the browser leg) seeds the run's root with, so the card's run
+      // answers byte for byte what the same program answers over the file.
+      const fsAttr = needs.includes("std/fs")
+        ? ` data-fs-input="${EXAMPLE_FS_INPUT.replaceAll("\n", "&#10;")}"`
+        : "";
+      return `        <div class="example-entry">
+          <h3 data-example-title="${file}">${entry.title.en}</h3>
+          <figure class="code-card" data-example="${file}"${needsAttr}${fsAttr} data-badge data-expect="${EXAMPLE_RUNS[file].stdout.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">${file}</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>`;
+    })
+    .join("\n        ");
+}
+
+{
+  const data = pages.get("examples");
+  let body = data.body;
+  for (const group of GROUP_ORDER) {
+    body = body.replace(`<!-- @examples:${group} -->`, () => exampleCards(group));
+  }
+  if (body.includes("<!-- @examples:")) {
+    throw new Error("the examples gallery still carries an unexpanded @examples marker — the catalog's groups and the page's sections disagree");
+  }
+  pages.set("examples", { ...data, body });
+}
+
 // The docs section's pages: two directories under the site root
 // (/docs/<page>/), so their affordances reach the playground through
 // ../../. (The hub carries no cards; the depth is uniform across the
@@ -4485,13 +4603,21 @@ writeFileSync(
 
 /* The playground's example payload: the dropdown's entries, the same files
    tools/examples.test.mjs compiles and runs. */
-const playgroundExamples = [...listExamples(join(REPO, "examples"))].map(
-  (example) => ({
+// The dropdown rides the catalog's curated order — the same order the
+// gallery presents — with the bench kernels (named by file on the landing)
+// after the examples.
+const catalogOrder = new Map(EXAMPLE_CATALOG.map((entry, i) => [entry.file, i]));
+const playgroundExamples = [...listExamples(join(REPO, "examples"))]
+  .map((example) => ({
     file: example.file,
     program: example.program,
     title: example.title,
-  }),
-);
+  }))
+  .sort(
+    (a, b) =>
+      (catalogOrder.get(a.file) ?? Number.MAX_SAFE_INTEGER) -
+      (catalogOrder.get(b.file) ?? Number.MAX_SAFE_INTEGER),
+  );
 
 /* The playground's example projects: every directory under
    examples/projects/ with a rho.toml, loaded through the CLI's real

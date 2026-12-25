@@ -268,7 +268,7 @@ const LITERALS = ["0", "1", "7", "-3", "42", "255", "0xFF", "1.5", "-2.0", "true
   // interpolation format specs (`${expr:spec}`): well-formed knob spellings
   // plus the malformed shapes the parser must refuse with a pointed E0100
   // (never a throw) — the grammar and the mutation corpus both exercise them
-  // once examples/80 sits in the corpus.
+  // once show-trait sits in the corpus.
   '"${1+2:.2}"', '"${255:x} ${255:X} ${255:o} ${255:b}"', '"${7:08}"', '"${7:<6}"',
   '"${7:+5}"', '"hi${s:5}"', '"${1:z}"', '"${1:}"', '"${1:3<}"', '"${1:.}"'];
 
@@ -4804,7 +4804,7 @@ function mutateTargeted(r, src) {
 
 function collectSources() {
   const out = [];
-  // FUZZ_MUT_SKIP_V128=1 drops the V128-heavy corpus files (examples/53 and
+  // FUZZ_MUT_SKIP_V128=1 drops the V128-heavy corpus files (simd and
   // the video drivers) from the mutation corpus. Legitimate for a SECOND mut
   // leg only: the known compiler throw (seeds/bug2) fires whenever a mutant
   // of those files touches a SIMD window method's error recovery, and it
@@ -5321,7 +5321,7 @@ function runCompiledWorker(wasm, label, seed, mode, src) {
  * was worker-isolated (mut mode).
  */
 // A mutated corpus source can keep the clock externs its original declared
-// (examples/62-extern-clock.rho sits in the corpus). Those modules still
+// (examples/extern-clock.rho sits in the corpus). Those modules still
 // run, and stay deterministic: the runner binds CONSTANTS for the clock —
 // the same reading every run, so the nondeterminism oracle (same stdout,
 // same main()) keeps its meaning and no run depends on the wall clock.

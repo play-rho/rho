@@ -8,7 +8,7 @@ import "std/parse";
 import "std/test";
 import "std/text";
 
-// --- 92-index-and-conversions.rho: the index surface, `as` and `as?` ----
+// --- index-and-conversions.rho: the index surface, `as` and `as?` ----
 
 // The example's Window: index reads and writes through the impl, the
 // non-trapping tryGet beside it.

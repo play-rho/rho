@@ -28,10 +28,8 @@
 export type RhoCard =
   | {
       shape: "example";
-      /** The example file's name under `examples/`. */
+      /** The example file's name under `examples/` (a catalog entry). */
       file: string;
-      /** The documented result: the value `main()` returns. */
-      expect: number;
       /** The std (or @rho-libs) units the card's imports reach. */
       needs?: string[];
     }
@@ -41,8 +39,10 @@ export type RhoCard =
       name: string;
       /** The card's own program, verbatim — exactly what runs. */
       source: string;
-      /** The documented result: the value `main()` returns. */
-      expect: number;
+      /** The documented result: the value `main()` returns. Present only
+       * on a card whose main returns a status — the test-suite card; the
+       * ordinary unit-main card states `printed` instead. */
+      expect?: number;
       needs?: string[];
       /**
        * The stdin the lesson runs against, as the exact bytes (a trailing
@@ -60,8 +60,8 @@ export type RhoCard =
       name: string;
       /** The project's files; `main.rho` is the root, as the CLI compiles. */
       files: { name: string; source: string }[];
-      /** The documented result: the value `main()` returns. */
-      expect: number;
+      /** The stdout the card's run produces, stated in code. */
+      printed: string;
     };
 
 /** The eight block kinds a guide section renders. */
@@ -107,8 +107,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             card: {
               shape: "inline",
               name: "variables.rho",
-              expect: 73,
-              source: `fn main() -> i32 {
+              printed: "total 8, first letter A\n",
+              source: `fn main() {
   let count = 3;              // inferred i32
   let mut total = 0;          // \`mut\` allows assignment
   let label: string = "boxes";
@@ -119,17 +119,16 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   if flag && scale > 1.0 {
     total += label.len();
   }
-  total + initial as i32      // \`as\` is the only conversion
+  println("total \${total}, first letter \${initial}"); // \`as\` is the only conversion
 }`,
             },
           },
-          { kind: "rho", card: { shape: "example", file: "07-numbers.rho", expect: 1015 } },
+          { kind: "rho", card: { shape: "example", file: "numbers.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "consts.rho",
-              expect: 36,
               printed: "crates: 3\n",
               source: `// A top-level \`const\` names one compile-time value: the annotation is
 // part of the grammar — no inference — and the initializer must be a
@@ -169,10 +168,10 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "06-loops.rho", expect: 61412 } },
-          { kind: "rho", card: { shape: "example", file: "08-for-and-patterns.rho", expect: 359 } },
-          { kind: "rho", card: { shape: "example", file: "28-loop-labels.rho", expect: 37 } },
-          { kind: "rho", card: { shape: "example", file: "19-tail-recursion.rho", expect: 500000500000 } },
+          { kind: "rho", card: { shape: "example", file: "loops.rho" } },
+          { kind: "rho", card: { shape: "example", file: "for-and-patterns.rho" } },
+          { kind: "rho", card: { shape: "example", file: "loop-labels.rho" } },
+          { kind: "rho", card: { shape: "example", file: "tail-recursion.rho" } },
         ],
       },
     ],
@@ -185,9 +184,9 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "14-match-guards.rho", expect: 172 } },
-          { kind: "rho", card: { shape: "example", file: "16-struct-patterns.rho", expect: 7 } },
-          { kind: "rho", card: { shape: "example", file: "23-patterns-strings.rho", expect: 1435 } },
+          { kind: "rho", card: { shape: "example", file: "match-guards.rho" } },
+          { kind: "rho", card: { shape: "example", file: "struct-patterns.rho" } },
+          { kind: "rho", card: { shape: "example", file: "patterns-strings.rho" } },
         ],
       },
     ],
@@ -210,7 +209,7 @@ fn main() -> i32 {
             card: {
               shape: "inline",
               name: "enums.rho",
-              expect: 247,
+              printed: "areas 24, the Some payload 7\n",
               source: `// A variant carries zero, one or several payloads; constructors
 // are spelled through the enum's name.
 enum Shape {
@@ -228,7 +227,7 @@ fn area(s: Shape) -> i32 {
   }
 }
 
-fn main() -> i32 {
+fn main() {
   let total = area(Shape.Circle(2)) + area(Shape.Rect(3, 4)) + area(Shape.Empty);
 
   // Option and Result are the two enums the language predefines;
@@ -245,7 +244,7 @@ fn main() -> i32 {
       seven = 0;
     },
   }
-  total * 10 + seven
+  println("areas \${total}, the Some payload \${seven}");
 }`,
             },
           },
@@ -267,14 +266,14 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "02-structs-and-traits.rho", expect: 4200 } },
-          { kind: "rho", card: { shape: "example", file: "21-dynamic-dispatch.rho", expect: 125 } },
+          { kind: "rho", card: { shape: "example", file: "structs-and-traits.rho" } },
+          { kind: "rho", card: { shape: "example", file: "dynamic-dispatch.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "dyn-shapes.rho",
-              expect: 49,
+              printed: "dispatched areas: 49\n",
               source: `// One element type holds every impl: each element boxes its value behind
 // a vtable, and a call through the box dispatches to the impl of the
 // value inside — the loop below calls Circle's area, then Square's, then
@@ -316,7 +315,7 @@ impl Area for Triangle {
   }
 }
 
-fn main() -> i32 {
+fn main() {
   let shapes: Array[dyn Area] = [
     Circle { r: 2 } as dyn Area,
     Square { side: 5 },
@@ -327,12 +326,12 @@ fn main() -> i32 {
   for s in shapes {
     total += s.area();
   }
-  total
+  println("dispatched areas: \${total}");
 }`,
             },
           },
-          { kind: "rho", card: { shape: "example", file: "77-counter.rho", expect: 101 } },
-          { kind: "rho", card: { shape: "example", file: "79-struct-punning.rho", expect: 369 } },
+          { kind: "rho", card: { shape: "example", file: "mutating-methods.rho" } },
+          { kind: "rho", card: { shape: "example", file: "struct-punning.rho" } },
         ],
       },
     ],
@@ -350,7 +349,7 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "65-value-structs.rho", expect: 32327 } },
+          { kind: "rho", card: { shape: "example", file: "value-structs.rho" } },
         ],
       },
     ],
@@ -363,7 +362,7 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "22-tuples-and-operators.rho", expect: 385 } },
+          { kind: "rho", card: { shape: "example", file: "tuples-and-operators.rho" } },
         ],
       },
     ],
@@ -376,8 +375,8 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "10-generics.rho", expect: 33 } },
-          { kind: "rho", card: { shape: "example", file: "13-trait-bounds.rho", expect: 2144 } },
+          { kind: "rho", card: { shape: "example", file: "generics.rho" } },
+          { kind: "rho", card: { shape: "example", file: "trait-bounds.rho" } },
         ],
       },
     ],
@@ -390,8 +389,8 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "09-closures.rho", expect: 173 } },
-          { kind: "rho", card: { shape: "example", file: "15-shared-captures.rho", expect: 276 } },
+          { kind: "rho", card: { shape: "example", file: "closures.rho" } },
+          { kind: "rho", card: { shape: "example", file: "shared-captures.rho" } },
         ],
       },
     ],
@@ -410,14 +409,13 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "04-collections.rho", expect: 142 } },
-          { kind: "rho", card: { shape: "example", file: "17-sets-bytes-maps.rho", expect: 2453 } },
+          { kind: "rho", card: { shape: "example", file: "collections.rho" } },
+          { kind: "rho", card: { shape: "example", file: "sets-bytes-maps.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "lazy-census.rho",
-              expect: 26,
               needs: ["std/iter"],
               printed: "letters 46, rare 2\ndeterministic: vocabulary deterministic\n",
               source: `// The census shape: one eager array — the corpus — and every question
@@ -475,13 +473,13 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "75-slices.rho", expect: 474 } },
+          { kind: "rho", card: { shape: "example", file: "slices.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "fieldpath-rows.rho",
-              expect: 24,
+              printed: "matching rows scored: 24\n",
               source: `// img.data[a..b] slices through a struct field: the view roots at the
 // owner object — no owning snapshot, no copy — and the path freezes
 // while the view lives (rewriting img.data refuses; reads and sibling
@@ -489,7 +487,7 @@ fn main() -> i32 {
 // fresh row view, and views compare with == — region equality, no
 // hand-rolled walk.
 struct Image { w: i32, h: i32, data: Array[i32] }
-fn main() -> i32 {
+fn main() {
   let img = Image { w: 3, h: 2, data: [1, 2, 3, 7, 8, 9] };
   let mask = Image { w: 3, h: 2, data: [4, 5, 6, 7, 8, 9] };
   let mut score = 0;
@@ -500,7 +498,7 @@ fn main() -> i32 {
     for px in row { sum += px; }
     if row == want { score += sum; }
   }
-  score
+  println("matching rows scored: \${score}");
 }`,
             },
           },
@@ -509,7 +507,6 @@ fn main() -> i32 {
             card: {
               shape: "inline",
               name: "window-stats.rho",
-              expect: 10,
               printed: "best window: hour 1, mean 40.5\n",
               source: `// One dataset, read many ways, copied never: \`all\` is the root view —
 // three scalar words over the table — and every window is a re-slice of
@@ -576,7 +573,7 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "03-result.rho", expect: 20 } },
+          { kind: "rho", card: { shape: "example", file: "result.rho" } },
           { kind: "quiz", id: "errors", options: 3, answer: 1 },
         ],
       },
@@ -596,14 +593,14 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "20-strings.rho", expect: 660 } },
+          { kind: "rho", card: { shape: "example", file: "strings.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "text-sugar.rho",
-              expect: 10,
               needs: ["std/text", "std/iter"],
+              printed: "hasCrew true, parts 3, letters 14, at 7, starts cargo true\n",
               source: `// std/text's functions answer to a dot: a call the receiver's own
 // surface cannot resolve falls to an imported unit's free fn whose
 // first parameter takes the receiver — s.contains(n) here calls
@@ -611,7 +608,7 @@ fn main() -> i32 {
 import "std/text";
 import "std/iter";
 
-fn main() -> i32 {
+fn main() {
   let s = "cargo, crate, crew";
 
   // contains answers bool; indexOf answers Option[i32].
@@ -632,13 +629,15 @@ fn main() -> i32 {
   let count = parts.len();
   let letters = iter.map(parts, fn(w) => w.len()).sum();
 
-  if same && hasCrew && letters == 14 && parts[0].startsWith("cargo") { at + count } else { -1 }
+  println(
+    "hasCrew \${hasCrew}, parts \${count}, letters \${letters}, at \${at}, starts cargo \${parts[0].startsWith(\"cargo\")}",
+  );
 }`,
             },
           },
-          { kind: "rho", card: { shape: "example", file: "11-printing.rho", expect: 9 } },
-          { kind: "rho", card: { shape: "example", file: "80-show-trait.rho", expect: 2 } },
-          { kind: "rho", card: { shape: "example", file: "81-format-specs.rho", expect: 0 } },
+          { kind: "rho", card: { shape: "example", file: "printing.rho" } },
+          { kind: "rho", card: { shape: "example", file: "show-trait.rho" } },
+          { kind: "rho", card: { shape: "example", file: "format-specs.rho" } },
         ],
       },
     ],
@@ -651,29 +650,25 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "12-casts-and-bytes.rho", expect: 350 } },
+          { kind: "rho", card: { shape: "example", file: "casts-and-bytes.rho" } },
           {
             kind: "rho",
             card: {
               shape: "inline",
               name: "bytes-compare.rho",
-              expect: 6,
+              printed: "equal true, different true, array true, ordered true, prefix true\n",
               source: `// == is the comparison: Bytes compare bytewise after a length
 // gate, arrays element-wise — and the orderings are operators
 // too: <, <=, >, >= order Bytes lexicographically, the first
 // differing byte by its unsigned value, a prefix tie orders the
 // shorter first. No hand-rolled walk anywhere.
-fn main() -> i32 {
+fn main() {
   let tag = "RHO".intoBytes();
   let sent = "RHO".intoBytes();
   let flipped = "RXO".intoBytes();
-  let mut score = 0;
-  if tag == sent { score += 1; }
-  if tag != flipped { score += 1; }
-  if [1, 2, 3] == [1, 2, 3] { score += 2; }
-  if tag < flipped { score += 1; }
-  if sent >= tag { score += 1; }
-  score
+  println(
+    "equal \${tag == sent}, different \${tag != flipped}, array \${[1, 2, 3] == [1, 2, 3]}, ordered \${tag < flipped}, prefix \${sent >= tag}",
+  );
 }`,
             },
           },
@@ -694,8 +689,8 @@ fn main() -> i32 {
       {
         cls: "guide-cards",
         blocks: [
-          { kind: "rho", card: { shape: "example", file: "05-weak.rho", expect: 2099 } },
-          { kind: "rho", card: { shape: "example", file: "26-bounds-and-unchecked.rho", expect: 140 } },
+          { kind: "rho", card: { shape: "example", file: "weak.rho" } },
+          { kind: "rho", card: { shape: "example", file: "bounds-and-unchecked.rho" } },
         ],
       },
     ],
@@ -723,26 +718,24 @@ fn main() -> i32 {
             card: {
               shape: "inline",
               name: "hello-input.rho",
-              expect: 0,
               stdin: LESSON_STDIN,
               printed: "What is your name?\nHello, Ada!\n",
               source: `// The lesson asks, then waits: \`readLine()\` suspends the run where the
 // engine can (the WebAssembly JSPI pair), and is answered from the
 // pre-filled form where it cannot. Both doors feed the program the
 // same bytes — the program cannot tell them apart.
-fn main() -> i32 {
+fn main() {
   println("What is your name?");
   let name = match readLine() {
     Option.Some(n) => n,
     Option.None => "friend",
   };
   println("Hello, \${name}!");
-  0
 }`,
             },
           },
-          { kind: "rho", card: { shape: "example", file: "18-read-line.rho", expect: 0 } },
-          { kind: "rho", card: { shape: "example", file: "24-stderr.rho", expect: 3 } },
+          { kind: "rho", card: { shape: "example", file: "read-line.rho" } },
+          { kind: "rho", card: { shape: "example", file: "stderr.rho" } },
         ],
       },
     ],
@@ -766,7 +759,7 @@ fn main() -> i32 {
             card: {
               shape: "project",
               name: "modules.rho",
-              expect: 36,
+              printed: "triangle 6x4 scaled 3x: 36\n",
               files: [
                 {
                   name: "main.rho",
@@ -780,8 +773,8 @@ fn main() -> i32 {
 // geometry.scaled, whose first parameter takes the receiver.
 import "geometry";
 
-fn main() -> i32 {
-  geometry.triangle(6, 4).scaled(3)
+fn main() {
+  println("triangle 6x4 scaled 3x: \${geometry.triangle(6, 4).scaled(3)}");
 }`,
                 },
                 {
@@ -894,8 +887,7 @@ fn main() -> i32 {
             kind: "rho",
             card: {
               shape: "example",
-              file: "25-word-frequency.rho",
-              expect: 1,
+              file: "word-frequency.rho",
               needs: ["std/iter", "std/sort"],
             },
           },

@@ -1,0 +1,240 @@
+// title: Parallel filter — the pool maps the frame
+
+// The threads tier's data-parallel shape as a real job: a grayscale frame
+// is box-filtered (a 3x3 mean, edges clamped) by the worker pool, and the
+// per-strip sums reduce to one exact total. The file is the tier's dual-arm
+// shape: under a default build the threads arm drops and main filters the
+// frame serially; declare the tier (`[build].features = ["threads"]` in a
+// rho.toml beside the file) and `rho run --workers N` answers the same
+// bytes through the shared region — tools/examples.test.mjs holds the
+// serial, the one-worker and the four-worker runs byte for byte.
+//
+// The frame lives in the shared region whole (the region is 4 KiB, so a
+// 20x24 frame fits with room for the output plane and the cells). The
+// workload's split is std/parallel's chunk geometry over the rows: six
+// strips of four rows, `chunkCount` / `chunkLen` answering the range each
+// strip owns. The strips distribute through the exactly-once claim —
+// std/atomic's cas law (each strip is claimed by precisely one worker no
+// matter who claims when) — because the pool's size is the run's choice,
+// not the program's: the claim needs no count, and a bigger or smaller
+// pool only changes who computes which strip, never what any strip
+// computes. Each worker is allocation-free (the worker law): pure
+// arithmetic over the region's raw words, one partial per strip stored
+// into that strip's own cell.
+//
+// The deterministic reduction: main parks until the done counter reaches
+// the strip count (the workload's own number — the one count the protocol
+// needs, and the one it can name), then folds the cells left to right in
+// strip order through `foldI64`. The cells' contents are the strips' sums
+// and the order is the strips' order — both the workload's, neither the
+// scheduler's — so the total is bit-identical at every pool size. Main
+// then filters the same frame serially and holds the pooled plane and the
+// folded total against the serial answers: a lost, doubled or reordered
+// strip shows up as a mismatch, and the run refuses itself.
+import "std/atomic";
+import "std/parallel";
+
+const W: i32 = 20;
+
+const H: i32 = 24;
+
+const ROWS: i32 = 4;
+
+const STRIPS: i32 = (H + ROWS - 1) / ROWS;
+
+// The frame's region layout, from parallel.dataBase(): the gate flag, the
+// strips' claim cursor, the done counter, the input plane, the output
+// plane, then one i64 partial cell per strip (the planes' byte sizes are
+// 8-multiples, so the cells sit 8-aligned).
+const GATE: i32 = 0;
+
+const CURSOR: i32 = 4;
+
+const DONE: i32 = 8;
+
+const IN: i32 = 16;
+
+const OUT: i32 = IN + W * H * 4;
+
+const CELLS: i32 = OUT + W * H * 4;
+
+fn clamped(v: i32, lo: i32, hi: i32) -> i32 {
+  if v < lo { lo } else { if v > hi { hi } else { v } }
+}
+
+// The frame: an LCG's bytes, the tier's convention for a workload that is
+// the same on every run.
+fn fillFrame() -> Array[i32] {
+  let mut frame: Array[i32] = Array.new();
+  let mut state = 123456789;
+  let mut i = 0;
+  while i < W * H {
+    state = state * 1664525 + 1013904223;
+    frame.push((state & 16777215) / 65536);
+    i += 1;
+  }
+  frame
+}
+
+// The 3x3 box filter at one pixel of a heap frame, edges clamped.
+fn blurAt(frame: Array[i32], x: i32, y: i32) -> i32 {
+  let mut sum = 0;
+  let mut dy = -1;
+  while dy <= 1 {
+    let yy = clamped(y + dy, 0, H - 1);
+    let mut dx = -1;
+    while dx <= 1 {
+      let xx = clamped(x + dx, 0, W - 1);
+      sum += frame[yy * W + xx];
+      dx += 1;
+    }
+    dy += 1;
+  }
+  sum / 9
+}
+
+// The serial whole-frame filter, in row order, with its exact total.
+fn blurSerial(frame: Array[i32]) -> (Array[i32], i64) {
+  let mut out: Array[i32] = Array.new();
+  let mut total: i64 = 0;
+  let mut y = 0;
+  while y < H {
+    let mut x = 0;
+    while x < W {
+      let v = blurAt(frame, x, y);
+      out.push(v);
+      total += v;
+      x += 1;
+    }
+    y += 1;
+  }
+  (out, total)
+}
+
+fn main() {
+  run();
+}
+
+#[cfg(threads)]
+fn run() -> i32 {
+  let db = parallel.dataBase();
+  let frame = fillFrame();
+  // The gate, the claim cursor, the done counter and the cells all read
+  // zero on the fresh region — only the frame needs staging. The staged
+  // plane lands before the gate's store, and the store before the wake.
+  parallel.copyInI32(db + IN, frame, 0, W * H);
+  atomic.storeI32(db + GATE, 1);
+  atomic.notifyI32(db + GATE, 64);
+  // Park until every strip is done: the count is the workload's own, so
+  // this wait needs no pool size. The park carries the generation law the
+  // ring's docs state — the expected value is the count THIS loop read,
+  // never a stale one — so a completion landing between the read and the
+  // park unwinds through the not-equal fast path, and one that lands
+  // after wakes the park with its notify. Either way the loop re-reads.
+  let mut seen = 0;
+  while seen < STRIPS {
+    seen = atomic.loadI32(db + DONE);
+    if seen >= STRIPS {
+      break;
+    }
+    atomic.pollI32(db + DONE, seen);
+  }
+  let mut got: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < W * H {
+    got.push(0);
+    i += 1;
+  }
+  parallel.copyOutI32(got, 0, db + OUT, W * H);
+  // The deterministic reduction: the strips' cells fold in strip order.
+  let total = parallel.foldI64(db + CELLS, STRIPS, fn(acc, v) => acc + v);
+  // The serial reference: the pooled plane and the folded total must both
+  // equal it, element for element and bit for bit.
+  let (want, serialTotal) = blurSerial(frame);
+  let mut y = 0;
+  while y < H {
+    let mut x = 0;
+    while x < W {
+      if got[y * W + x] != want[y * W + x] {
+        println("filter mismatch at ${x},${y}: ${got[y * W + x]} vs ${want[y * W + x]}");
+        return 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  if total != serialTotal {
+    println("filter total ${total} but the serial order says ${serialTotal}");
+    return 1;
+  }
+  println("filter=ok ${W}x${H} chunks=${STRIPS} total=${total}");
+  0
+}
+
+#[cfg(not(threads))]
+fn run() -> i32 {
+  let frame = fillFrame();
+  let (_, total) = blurSerial(frame);
+  println("filter=ok ${W}x${H} chunks=${STRIPS} total=${total}");
+  0
+}
+
+/// The pool's worker arm: claim the next strip until none is left, filter
+/// its rows into the output plane, and store the strip's exact sum into
+/// its own cell.
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = parallel.dataBase();
+  // The gate: the plane is staged before main stores the flag, so this
+  // poll either answers at once or parks until the wake — never a spin.
+  while atomic.loadI32(db + GATE) == 0 {
+    atomic.pollI32(db + GATE, 0);
+  }
+  // Claim the next strip until none is left: the swap lands only when the
+  // cursor still holds the value we saw, so two workers reading the same
+  // cursor produce exactly one claimant per strip.
+  let mut claiming = true;
+  while claiming {
+    let s = atomic.loadI32(db + CURSOR);
+    if s >= STRIPS {
+      claiming = false;
+    } else {
+      let old = atomic.casI32(db + CURSOR, s, s + 1);
+      if old == s {
+        // This worker owns strip s: the rows the chunk geometry answers,
+        // filtered in place into the output plane, the strip's exact sum
+        // stored into the strip's own cell.
+        let r0 = s * ROWS;
+        let r1 = r0 + parallel.chunkLen(H, ROWS, s);
+        let mut acc: i64 = 0;
+        let mut r = r0;
+        while r < r1 {
+          let mut c = 0;
+          while c < W {
+            let mut sum = 0;
+            let mut dy = -1;
+            while dy <= 1 {
+              let yy = clamped(r + dy, 0, H - 1);
+              let mut dx = -1;
+              while dx <= 1 {
+                let xx = clamped(c + dx, 0, W - 1);
+                sum += atomic.loadI32(db + IN + (yy * W + xx) * 4);
+                dx += 1;
+              }
+              dy += 1;
+            }
+            let v = sum / 9;
+            atomic.storeI32(db + OUT + (r * W + c) * 4, v);
+            acc += v as i64;
+            c += 1;
+          }
+          r += 1;
+        }
+        atomic.storeI64(db + CELLS + s * 8, acc);
+        atomic.addI32(db + DONE, 1);
+        atomic.notifyI32(db + DONE, 1);
+      }
+    }
+  }
+  0
+}

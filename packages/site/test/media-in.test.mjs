@@ -176,12 +176,12 @@ describe("stdin file transport (the input half of the media view)", () => {
   });
 
   it("example 50 grays the fixture PNG and PPM to one identical PPM", async () => {
-    const { wasm, text } = compileExample("50-image-from-stdin.rho");
+    const { wasm, text } = compileExample("image-from-stdin.rho");
     const fromPng = await runWithTransport(wasm, fixtures.png, text);
     const fromPpm = await runWithTransport(wasm, fixtures.ppm, text);
     for (const run of [fromPng, fromPpm]) {
       assert.equal(run.ok, true);
-      assert.equal(run.value, "0");
+      assert.equal(run.value, "()");
       assert.equal(run.liveObjects, 0);
       assert.match(run.printed ?? "", /gray 16x16 as PPM \(781 bytes\)\n$/);
     }
@@ -200,21 +200,21 @@ describe("stdin file transport (the input half of the media view)", () => {
   });
 
   it("example 50 names the no-input law and a non-image honestly", async () => {
-    const { wasm, text } = compileExample("50-image-from-stdin.rho");
+    const { wasm, text } = compileExample("image-from-stdin.rho");
     const empty = await executeProgram(new Uint8Array(wasm), undefined, text);
     assert.equal(empty.ok, true);
     assert.equal(empty.printed, "no file loaded: use the playground's Load file control to feed one\n");
-    assert.equal(empty.value, "0");
+    assert.equal(empty.value, "()");
     const notAnImage = await runWithTransport(wasm, new TextEncoder().encode("hello"), text);
     assert.equal(notAnImage.ok, true);
     assert.match(notAnImage.printed ?? "", /not a picture this example reads/);
   });
 
   it("example 51 halves the fixture WAV and answers a canonical 16-bit file", async () => {
-    const { wasm, text } = compileExample("51-audio-from-stdin.rho");
+    const { wasm, text } = compileExample("audio-from-stdin.rho");
     const run = await runWithTransport(wasm, fixtures.wav, text);
     assert.equal(run.ok, true);
-    assert.equal(run.value, "0");
+    assert.equal(run.value, "()");
     assert.equal(run.liveObjects, 0);
     const printed = run.printed ?? "";
     assert.match(printed, /half-volume WAV: 8000 Hz, 1 ch, 2044 bytes\n$/);
@@ -238,11 +238,11 @@ describe("stdin file transport (the input half of the media view)", () => {
   });
 
   it("example 51 names the no-input law and a non-WAV honestly", async () => {
-    const { wasm, text } = compileExample("51-audio-from-stdin.rho");
+    const { wasm, text } = compileExample("audio-from-stdin.rho");
     const empty = await executeProgram(new Uint8Array(wasm), undefined, text);
     assert.equal(empty.ok, true);
     assert.equal(empty.printed, "no file loaded: use the playground's Load file control to feed one\n");
-    assert.equal(empty.value, "0");
+    assert.equal(empty.value, "()");
     const notWav = await runWithTransport(wasm, new TextEncoder().encode("hello"), text);
     assert.equal(notWav.ok, true);
     assert.match(notWav.printed ?? "", /not a WAV this example reads/);

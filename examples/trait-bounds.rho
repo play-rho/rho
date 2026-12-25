@@ -1,0 +1,67 @@
+// title: Trait bounds on generics
+
+struct Circle {
+  radius: i32,
+}
+
+struct Square {
+  side: i32,
+}
+
+trait Area {
+  fn area(self) -> i32;
+}
+
+impl Area for Circle {
+  fn area(self) -> i32 {
+    // A coarse pi: 3 keeps the math exact in i32.
+    3 * self.radius * self.radius
+  }
+}
+
+impl Area for Square {
+  fn area(self) -> i32 {
+    self.side * self.side
+  }
+}
+
+trait Described {
+  fn describe(self) -> string;
+}
+
+impl Described for Circle {
+  fn describe(self) -> string {
+    "circle"
+  }
+}
+
+impl Described for Square {
+  fn describe(self) -> string {
+    "square"
+  }
+}
+
+// One bounded generic dispatches statically per instantiation, and one
+// parameter may require several traits at once.
+fn score[T: Area + Described](shape: T) -> i32 {
+  shape.area() + shape.describe().len()
+}
+
+// A generic struct bounds its own parameter the same way.
+struct Tagged[T: Area] {
+  shape: T,
+  weight: i32,
+}
+
+impl Tagged[T] {
+  fn total(self) -> i32 {
+    self.shape.area() + self.weight
+  }
+}
+
+fn main() {
+  let c = score(Circle { radius: 2 });
+  let s = score(Square { side: 5 });
+  let tagged = Tagged[Circle] { shape: Circle { radius: 3 }, weight: 7 };
+  println("circle ${c}, square ${s}, tagged ${tagged.total()}");
+}

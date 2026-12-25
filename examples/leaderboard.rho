@@ -1,0 +1,122 @@
+// title: The club leaderboard — stable sort over an ordered map
+
+// A club championship: the roster lives in an ordered map keyed by member
+// number (kept in key order however the members joined), round results
+// update the totals in place, and the final table is one stable sort —
+// ties stay in roster order, which the sort's left-half-first merge
+// guarantees and the printed tie line shows.
+import "std/fmt";
+import "std/omap";
+import "std/sort";
+import "std/text";
+
+struct Row {
+  id: i32,
+  name: string,
+  pts: i32,
+}
+
+// The roster is small, so a linear scan answers the name question; the
+// map answers the totals question, in key order.
+fn nameOf(roster: Array[Row], id: i32) -> string {
+  for r in roster {
+    if r.id == id {
+      return r.name;
+    }
+  }
+  ""
+}
+
+fn main() {
+  // The roster, in the order members joined: ids arrive out of order,
+  // the map files them by key.
+  let roster: Array[Row] = [
+    Row { id: 7, name: "Mara", pts: 0 },
+    Row { id: 2, name: "Jules", pts: 0 },
+    Row { id: 11, name: "Tess", pts: 0 },
+    Row { id: 5, name: "Ansel", pts: 0 },
+    Row { id: 3, name: "Petr", pts: 0 },
+    Row { id: 9, name: "Lena", pts: 0 },
+  ];
+  let mut totals = omap.new[i32, i32](0, fn(a, b) => a < b);
+  for r in roster {
+    totals = totals.insert(r.id, 0);
+  }
+
+  // Three rounds of results, in the order they were reported.
+  let results: Array[(i32, i32)] = [
+    (2, 10),
+    (7, 8),
+    (5, 6),
+    (11, 12),
+    (3, 4),
+    (9, 9),
+    (7, 10),
+    (11, 6),
+    (2, 8),
+    (9, 7),
+    (5, 9),
+    (3, 8),
+    (11, 9),
+    (5, 10),
+    (7, 7),
+    (3, 9),
+    (9, 5),
+    (2, 6),
+  ];
+  for rp in results {
+    if let Some(cur) = totals.get(rp.0) {
+      totals = totals.insert(rp.0, cur + rp.1);
+    }
+  }
+
+  // The map iterates in key order, whatever order the members joined.
+  let mut labels: Array[string] = Array.new();
+  for (id, pts) in totals.pairs() {
+    labels.push("${id} ${nameOf(roster, id)}");
+  }
+  println("roster  : ${labels.join(", ")}");
+
+  // Collect the final rows: each roster entry's total comes from one
+  // ordered-map lookup (log-time, the map stays in key order).
+  let mut table: Array[Row] = Array.new();
+  for r in roster {
+    if let Some(pts) = totals.get(r.id) {
+      table.push(Row { id: r.id, name: r.name, pts: pts });
+    }
+  }
+
+  // One sort, biggest total first. The comparator ties on equal totals
+  // (it answers false both ways), and stability keeps them in roster
+  // order — Mara registered before Ansel, so she stays ahead of him.
+  let ranked = sort.sortBy(table, fn(a, b) => a.pts > b.pts);
+
+  // Each column is one immutable binding over `fmt.spec()`'s defaults.
+  let posCol = fmt.Spec { width: 3, left: true, ..fmt.spec() };
+  let ptsCol = fmt.Spec { width: 3, ..fmt.spec() };
+  let nameCol = fmt.Spec { width: 9, left: true, ..fmt.spec() };
+
+  println("pos name       pts");
+  let top = 4;
+  let mut i = 0;
+  while i < top {
+    let r = ranked[i];
+    println("${fmt.i32(i + 1, posCol)} ${fmt.str(r.name, nameCol)} ${fmt.i32(r.pts, ptsCol)}");
+    i += 1;
+  }
+
+  // The first tie in the table, printed as the law kept it: the earlier
+  // roster entry stays ahead.
+  let mut tie = "";
+  i = 1;
+  while i < top && tie == "" {
+    let a = ranked[i - 1];
+    let b = ranked[i];
+    if a.pts == b.pts {
+      tie = "${a.name} stays ahead of ${b.name} (both ${a.pts})";
+    }
+    i += 1;
+  }
+  println("tie    : ${tie}");
+  println("top of the table: ${ranked[0].name} at ${ranked[0].pts}");
+}

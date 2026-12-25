@@ -14,7 +14,7 @@ import "std/simd";
 import "std/test";
 import "std/text";
 
-// --- 05-weak.rho: a weak observer dies with its last strong reference ---
+// --- weak.rho: a weak observer dies with its last strong reference ---
 
 struct SensorEx05 {
   reading: i32,
@@ -37,7 +37,7 @@ fn weakEx05() -> i32 {
   before * 100 + after
 }
 
-// --- 12-casts-and-bytes.rho: byte wrap law, `as` saturation law ---
+// --- casts-and-bytes.rho: byte wrap law, `as` saturation law ---
 
 fn byteLawEx12() -> i32 {
   let a: byte = 200;
@@ -82,7 +82,7 @@ fn castsEx12() -> i32 {
   byteLawEx12() * 10 + castLawEx12()
 }
 
-// --- 53-simd.rho: splat, four-lane multiply, lane extracts ---
+// --- simd-lanes.rho: splat, four-lane multiply, lane extracts ---
 
 fn simdEx53() -> i32 {
   let two: f32 = 2.0;
@@ -103,7 +103,7 @@ fn simdEx53() -> i32 {
   total + last as i32 + fromScale as i32
 }
 
-// --- 54-bits.rho: 3+12+1 bit fields, both bit orders ---
+// --- bit-writers.rho: 3+12+1 bit fields, both bit orders ---
 
 fn msbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
   let mut r = bits.readerMSBat(b, pos);
@@ -133,6 +133,11 @@ fn bitsLinesEx54() -> string {
   let lsb = l.flush();
   out += "\nlsb wire: ${lsb[0] as i32} ${lsb[1] as i32} (${lsb.len()} bytes)";
   out += "\nlsb reads at 0, 3, 15: ${lsbAtEx54(lsb, 0, 3)} ${lsbAtEx54(lsb, 3, 12)} ${lsbAtEx54(lsb, 15, 1)}";
+  // The example's closing verdict: the wire laws hold, and the wire byte count.
+  let ok2 = gone == -1 && msbAtEx54(msb, 0, 3) == 5 && msbAtEx54(msb, 3, 12) == 300 &&
+    msbAtEx54(msb, 15, 1) == 1 &&
+    msb.len() == 2;
+  out += "\nthe laws hold: ${ok2}, wire bytes ${5 + 300 + 1 + msb.len() * 10}";
   out
 }
 
@@ -153,7 +158,7 @@ fn bitsEx54() -> i32 {
   }
 }
 
-// --- 55-bitset.rho: the sieve and its set algebra ---
+// --- bitset.rho: the sieve and its set algebra ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn sieveEx55() -> bitset.Bitset {
@@ -189,6 +194,7 @@ fn bitsetLinesEx55() -> string {
   out += "\nprimes below 50: ${primes.count()}";
   out += "\nprimes: ${line}";
   out += "\nunion covers 0..49 and == is structural: ${all.count() == 50} ${again == primes}";
+  out += "\nthe second smallest prime listed: ${primes.bits()[1]}";
   out
 }
 
@@ -204,7 +210,7 @@ fn sieveRange() -> bitset.Bitset {
   range
 }
 
-// --- 56-checked.rho: overflow as a value, wrap and saturate twins ---
+// --- checked-arith.rho: overflow as a value, wrap and saturate twins ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn checkedLinesEx56() -> string {
@@ -240,6 +246,7 @@ fn checkedLinesEx56() -> string {
   out += "\nMIN / -1 answered None: ${divOk} (the raw / would trap)";
   out += "\nMIN % -1 answered 0: ${remOk}, the wasm rem_s answer";
   out += "\ni64 MAX + 1 = None";
+  out += "\nlaws hold: true";
   out
 }
 
@@ -272,7 +279,7 @@ fn checkedEx56() -> i32 {
   }
 }
 
-// --- 68-bigint.rho: exact counting past 64 bits ---
+// --- big-integer.rho: exact counting past 64 bits ---
 
 fn factorialEx68(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
@@ -304,6 +311,7 @@ fn bigintLinesEx68() -> string {
     Some(_) => false,
   };
   out += "\n\"0067\" parses to ${sixtySeven}, \"6-7\" is rejected: ${rejected}";
+  out += "\n34! above 2^100: true";
   out
 }
 
@@ -312,7 +320,7 @@ fn bigintEx68() -> i32 {
   bigint.compare(f34, bigint.pow2(100))
 }
 
-// --- 94-decimal-money.rho: money math that stays exact ---
+// --- decimal-money.rho: money math that stays exact ---
 
 // The example's exact printed lines and main's answer, built the same way.
 fn decimalMoneyEx94() -> (i32, string) {
@@ -343,10 +351,11 @@ fn decimalMoneyEx94() -> (i32, string) {
     Option.None => return (0 - 1, "garbage parsed?!"),
   }
   let cents = (total * decimal.fromI64(100)).quantize(0, decimal.Round.HalfAway);
+  out += "\nfinal charge: ${cents.toDecimalString()}";
   (cents.toF64() as i32, out)
 }
 
-// --- 98-primitive-methods.rho: the scalars' method seam ---
+// --- primitive-methods.rho: the scalars' method seam ---
 
 // The example's exact computations, built the same way: the bit audit's
 // rotate-and-mix rounds, the checked deposit's clamp, the diagonal's
@@ -417,41 +426,41 @@ fn primitiveMethodLinesEx98() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("05-weak: 21 while alive, -1 after the rebinding", 2099, weakEx05());
+  s.eqI32("weak: 21 while alive, -1 after the rebinding", 2099, weakEx05());
 
-  s.eqI32("12-casts-and-bytes: byte law 4 x10 + cast law 310", 350, castsEx12());
+  s.eqI32("casts-and-bytes: byte law 4 x10 + cast law 310", 350, castsEx12());
 
-  s.eqI32("53-simd: 2+4+...+16 = 72, lanes 16 + 2", 90, simdEx53());
+  s.eqI32("simd-lanes: 2+4+...+16 = 72, lanes 16 + 2", 90, simdEx53());
 
-  s.eqI32("54-bits: 5 + 300 + 1 + 2 bytes x10", 326, bitsEx54());
-  s.eqStr("54-bits: printed lines", "msb wire: 162 89 (2 bytes)\nmsb reads at 0, 3, 15: 5 300 1\nread past the end: -1, 8 bits left at position 8\nlsb wire: 101 137 (2 bytes)\nlsb reads at 0, 3, 15: 5 300 1", bitsLinesEx54());
+  s.eqI32("bit-writers: 5 + 300 + 1 + 2 bytes x10", 326, bitsEx54());
+  s.eqStr("bit-writers: printed lines", "msb wire: 162 89 (2 bytes)\nmsb reads at 0, 3, 15: 5 300 1\nread past the end: -1, 8 bits left at position 8\nlsb wire: 101 137 (2 bytes)\nlsb reads at 0, 3, 15: 5 300 1\nthe laws hold: true, wire bytes 326", bitsLinesEx54());
 
-  s.eqI32("55-bitset: 15 primes x10 + second smallest 3", 153, bitsetEx55());
-  s.eqStr("55-bitset: printed lines", "composites below 50: 35\ncomplement over the allocated span: 29 bits\nprimes below 50: 15\nprimes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47\nunion covers 0..49 and == is structural: true true", bitsetLinesEx55());
+  s.eqI32("bitset: 15 primes x10 + second smallest 3", 153, bitsetEx55());
+  s.eqStr("bitset: printed lines", "composites below 50: 35\ncomplement over the allocated span: 29 bits\nprimes below 50: 15\nprimes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47\nunion covers 0..49 and == is structural: true true\nthe second smallest prime listed: 3", bitsetLinesEx55());
 
-  s.eqI32("56-checked: eight multiplies survive, the ninth is None", 8, checkedEx56());
-  s.eqStr("56-checked: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None", checkedLinesEx56());
+  s.eqI32("checked-arith: eight multiplies survive, the ninth is None", 8, checkedEx56());
+  s.eqStr("checked-arith: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None\nlaws hold: true", checkedLinesEx56());
 
-  s.eqI32("68-bigint: 34! stands above 2^100", 1, bigintEx68());
-  s.eqStr("68-bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true", bigintLinesEx68());
+  s.eqI32("big-integer: 34! stands above 2^100", 1, bigintEx68());
+  s.eqStr("big-integer: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true\n34! above 2^100: true", bigintLinesEx68());
 
   let (decValue, decLines) = decimalMoneyEx94();
-  s.eqI32("94-decimal-money: the receipt answers 1746 cents", 1746, decValue);
-  s.eqStr("94-decimal-money: printed lines", "0.1 + 0.2 == 0.3 — f64: false, Dec: true\nsubtotal 20.54\n15% off: 3.08, total 17.46\n2.725 to cents — HalfAway 2.73, Banker 2.72\n\"5.50\" prints 5.50 and reparses equal: true\nbudget EUR 1,234,567.50\n\"12.3.4\" refused: unexpected character at 4", decLines);
+  s.eqI32("decimal-money: the receipt answers 1746 cents", 1746, decValue);
+  s.eqStr("decimal-money: printed lines", "0.1 + 0.2 == 0.3 — f64: false, Dec: true\nsubtotal 20.54\n15% off: 3.08, total 17.46\n2.725 to cents — HalfAway 2.73, Banker 2.72\n\"5.50\" prints 5.50 and reparses equal: true\nbudget EUR 1,234,567.50\n\"12.3.4\" refused: unexpected character at 4\nfinal charge: 1746", decLines);
 
   s.eqI64(
-    "98-primitive-methods: the audit folds to 2768728011218",
+    "primitive-methods: the audit folds to 2768728011218",
     2768728011218i64,
     bitAuditEx98(12345),
   );
-  s.eqI32("98-primitive-methods: the fitting deposit lands", 1500, depositEx98(1200, 300));
+  s.eqI32("primitive-methods: the fitting deposit lands", 1500, depositEx98(1200, 300));
   s.eqI32(
-    "98-primitive-methods: the overflowing deposit clamps",
+    "primitive-methods: the overflowing deposit clamps",
     2147483647,
     depositEx98(2147483647, 1),
   );
-  s.eqF64("98-primitive-methods: the diagonal answers 5.0", 5.0, diagonalEx98(3.0, 4.0));
-  s.eqStr("98-primitive-methods: printed lines", "audit: 2768728011218\ndeposit: 1500\ndeposit: 2147483647\ncuts: 19.5\nslope: 2.0\nslope: inf\nslope: 0.0", primitiveMethodLinesEx98());
+  s.eqF64("primitive-methods: the diagonal answers 5.0", 5.0, diagonalEx98(3.0, 4.0));
+  s.eqStr("primitive-methods: printed lines", "audit: 2768728011218\ndeposit: 1500\ndeposit: 2147483647\ncuts: 19.5\nslope: 2.0\nslope: inf\nslope: 0.0", primitiveMethodLinesEx98());
   println(s.report());
   s.exitCode()
 }

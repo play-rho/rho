@@ -1,0 +1,122 @@
+// title: Video write — a generated animation into a y4m stream
+
+// A bright 6x6 block walks two columns per frame across a dark 24x18
+// field, six frames of it, and audio/video's writer assembles the whole
+// y4m stream: the header line (the container law — W H F Ip C, the
+// parameter order ffmpeg writes, C420mpeg2 for the 4:2:0 plane layout),
+// then one bare FRAME line and the planar bytes per frame. The reader
+// takes the stream back apart: the facts, the luma mean (the block is
+// the same size every frame, so every frame's mean is exactly 55), and
+// the motion score (24 border pixels move by 180 per pair over 432, so
+// exactly 10). The checksum pins the bytes themselves: std/hash's
+// FNV-1a-32 over the whole stream the writer produced.
+import "audio/video";
+import "std/hash";
+
+fn main() {
+  let w = 24;
+  let h = 18;
+  let frames = 6;
+  let base = 40;
+  let bright = 220;
+
+  // The frames: a walking block, deterministic integer math only.
+  let mut clip: Array[video.Y4mFrame] = Array.new();
+  let mut k = 0;
+  while k < frames {
+    let bx = k * 2;
+    let mut y = Bytes.new(w * h);
+    let mut r = 0;
+    while r < h {
+      let mut c = 0;
+      while c < w {
+        if r >= 6 && r < 12 && c >= bx && c < bx + 6 {
+          y.push(bright);
+        } else {
+          y.push(base);
+        }
+        c += 1;
+      }
+      r += 1;
+    }
+    // Neutral 4:2:0 chroma: gray sits at 128.
+    clip.push(
+      video.Y4mFrame {
+        y: y,
+        u: fill(video.chromaSize(w, h), 128),
+        v: fill(video.chromaSize(w, h), 128),
+      },
+    );
+    k += 1;
+  }
+
+  match video.write(
+    video.Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
+    clip,
+  ) {
+    Result.Ok(stream) => {
+      println("wrote ${frames} frames into ${stream.len()} bytes");
+      println("header ${headerOf(stream)}");
+      match video.read(stream) {
+        Result.Ok(clipIn) => {
+          println(
+            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video.frameCount(clipIn)} frames, ${if clipIn.mono {
+              "mono"
+            } else {
+              "4:2:0"
+            }}",
+          );
+          match video.yPlane(clipIn, 3) {
+            Result.Ok(plane) => {
+              println("frame 3 mean luma ${video.meanLuma(plane)}");
+            },
+            Result.Err(e) => {
+              println("plane read failed: ${e.msg}");
+              return;
+            },
+          }
+          println("motion score ${video.motionScore(clipIn)}");
+          println("checksum ${checksum(stream)}");
+        },
+        Result.Err(e) => {
+          println("read failed: ${e.msg} at ${e.pos}");
+          return;
+        },
+      }
+    },
+    Result.Err(e) => {
+      println("write failed: ${e.msg} at ${e.pos}");
+      return;
+    },
+  }
+}
+
+// n Bytes all set to `value`.
+fn fill(n: i32, value: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(value);
+    i += 1;
+  }
+  out
+}
+
+// The stream's first line (the header law, on display as text).
+fn headerOf(stream: Bytes) -> string {
+  let mut nl = 0;
+  while nl < stream.len() && stream[nl] != 10 {
+    nl += 1;
+  }
+  let mut head = Bytes.new(nl);
+  for v in stream[0..nl] {
+    head.push(v);
+  }
+  string.fromBytes(head).unwrapOr("?")
+}
+
+// FNV-1a-32 over the stream, masked to 31 bits at the print: the pin
+// that says the bytes are what they say.
+fn checksum(stream: Bytes) -> i32 {
+  hash.fnv1a32Bytes(stream) & 2147483647
+}

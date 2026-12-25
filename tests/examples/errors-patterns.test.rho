@@ -6,7 +6,7 @@
 
 import "std/test";
 
-// --- 03-result.rho: `?` returns early with the Err value ---
+// --- result.rho: `?` returns early with the Err value ---
 
 fn divideEx03(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
@@ -20,7 +20,7 @@ fn quarterEx03(a: i32, b: i32) -> Result[i32, string] {
   divideEx03(half, b)
 }
 
-// --- 14-match-guards.rho: literal, or, range and guarded arms ---
+// --- match-guards.rho: literal, or, range and guarded arms ---
 
 enum StrokeEx14 {
   Dot,
@@ -55,7 +55,7 @@ fn matchGuardsEx14() -> i32 {
     strengthEx14(StrokeEx14.Dot)
 }
 
-// --- 22-tuples-and-operators.rho: positional tuples, + and == impls ---
+// --- tuples-and-operators.rho: positional tuples, + and == impls ---
 
 struct Vec2Ex22 {
   x: i32,
@@ -90,7 +90,7 @@ fn tuplesAndOperatorsEx22() -> i32 {
   return units * 100 + label.len() + total + moved.x + moved.y;
 }
 
-// --- 23-patterns-strings.rho: string literals and char ranges in match ---
+// --- patterns-strings.rho: string literals and char ranges in match ---
 
 fn classifyTokenEx23(tok: string) -> i32 {
   match tok {
@@ -122,16 +122,16 @@ fn patternsStringsEx23() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
+  s.eqI32("result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
     Result.Ok(v) => v,
     Result.Err(_) => -1,
   });
 
-  s.eqI32("14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
+  s.eqI32("match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
 
-  s.eqI32("22-tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
+  s.eqI32("tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
 
-  s.eqI32("23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
+  s.eqI32("patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
 
   println(s.report());
   s.exitCode()

@@ -1,0 +1,51 @@
+// title: Externs — the imports a host must supply
+
+// An extern declaration names a function the HOST supplies: the compiled
+// module carries a typed import under ("rho_clock", name), and a host
+// that cannot bind it refuses the module loudly at instantiate — the
+// same loud refusal every extern gives. This program declares the two
+// clock externs std/clock wraps, with no std import at all, so its only
+// imports are this pair plus the WASI calls printing needs; `rho run`
+// and the site's run paths bind exactly this pair by default, and
+// `--extern rho_clock=<module>` replaces it wholesale. Both readings are
+// f64 milliseconds whose ABSOLUTE value is the host's arbitrary origin,
+// so the pinned facts below are the laws every honest host keeps —
+// never a raw reading.
+extern "rho_clock" fn monotonicMs() -> f64;
+
+extern "rho_clock" fn wallEpochMs() -> f64;
+
+fn main() {
+  let mut laws = 0;
+
+  // A monotonic clock only moves forward: two reads are ordered, and
+  // the f64 difference between them is a non-negative span — the shape
+  // every timing loop is built on. Its origin means nothing.
+  let t0 = monotonicMs();
+  let t1 = monotonicMs();
+  if t1 >= t0 {
+    laws += 1;
+  }
+  println("monotonic moved forward: ${t1 >= t0}");
+  if t1 - t0 >= 0.0 {
+    laws += 1;
+  }
+  println("span not negative: ${t1 - t0 >= 0.0}");
+
+  // The wall clock reads whole milliseconds since the Unix epoch. It
+  // CAN jump when the machine's clock does, so the honest pin is only
+  // that we live after a fixed moment — never an ordering law.
+  let wall = wallEpochMs();
+  let finite = wall == wall; // NaN is the one f64 that is not itself
+  let recent = wall > 1577836800000.0; // 2020-01-01, in epoch ms
+  if finite && recent {
+    laws += 1;
+  }
+  println("wall reading is finite and past 2020: ${finite && recent}");
+
+  // The laws a host pair must keep, counted; the line names the count.
+  if t1 >= t0 && t1 - t0 >= 0.0 && finite && recent {
+    laws += 1;
+  }
+  println("laws held: ${laws} of 4");
+}

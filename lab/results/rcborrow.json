@@ -76,7 +76,7 @@
         "off_module_bytes": 57982,
         "on_module_bytes": 57234
       },
-      "40-image-pipeline": {
+      "image-pipeline": {
         "lever": "readOnlyCallOpt",
         "off": {
           "dup": 330,
@@ -91,7 +91,7 @@
         "off_module_bytes": 79208,
         "on_module_bytes": 78662
       },
-      "48-compress": {
+      "compress": {
         "lever": "readOnlyCallOpt",
         "off": {
           "dup": 231,

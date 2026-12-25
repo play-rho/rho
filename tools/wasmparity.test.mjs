@@ -61,31 +61,31 @@ const SUBSET = [
   // examples/: the status relay, stdin EOF, stderr bytes, SIMD, i64/BigInt,
   // checked arithmetic, seeded RNG, JSON, the std/test harness, collections,
   // closures, loops, the Show trait, fixed arrays, binary stdin at EOF.
-  "examples/01-fibonacci.rho",
-  "examples/03-result.rho",
-  "examples/11-printing.rho",
-  "examples/15-shared-captures.rho",
-  "examples/18-read-line.rho",
-  "examples/24-stderr.rho",
-  "examples/29-for-with-index.rho",
-  "examples/30-collection-literals.rho",
-  "examples/37-seeded-darts.rho",
-  "examples/50-image-from-stdin.rho",
-  "examples/53-simd.rho",
-  "examples/56-checked.rho",
-  "examples/60-test.rho",
-  "examples/68-bigint.rho",
-  "examples/69-json.rho",
-  "examples/74-fixed-arrays.rho",
-  "examples/76-loop-consts.rho",
-  "examples/80-show-trait.rho",
+  "examples/fibonacci.rho",
+  "examples/result.rho",
+  "examples/printing.rho",
+  "examples/shared-captures.rho",
+  "examples/read-line.rho",
+  "examples/stderr.rho",
+  "examples/for-with-index.rho",
+  "examples/collection-literals.rho",
+  "examples/seeded-darts.rho",
+  "examples/image-from-stdin.rho",
+  "examples/simd-lanes.rho",
+  "examples/checked-arith.rho",
+  "examples/test-suite.rho",
+  "examples/big-integer.rho",
+  "examples/json-walk.rho",
+  "examples/fixed-arrays.rho",
+  "examples/loop-consts.rho",
+  "examples/show-trait.rho",
   // The file tools: the fs tier's import set — the
   // sweep binds a seeded temp root on both legs, and the same compiled
   // module must print byte-identical bytes under wasmtime's native preview1
   // and the Node shim.
-  "examples/87-cat.rho",
-  "examples/88-wc.rho",
-  "examples/89-grep.rho",
+  "examples/cat.rho",
+  "examples/wc.rho",
+  "examples/grep.rho",
   // The std/fs driver: the whole file seam — round trip, seek, append,
   // listDir's dirent walk, every positioned refusal — under both engines.
   "std/tests/fs_api.rho",
@@ -195,7 +195,7 @@ describe("wasm engine parity (engine boundary pins)", () => {
   });
 
   it("a host-clock module is classified out of the wasmtime leg, the way rho run --wasmtime refuses it", () => {
-    const entry = collectCorpus().find((p) => p.label === "examples/62-extern-clock.rho");
+    const entry = collectCorpus().find((p) => p.label === "examples/extern-clock.rho");
     assert.ok(entry !== undefined, "the extern-clock example must stay in the corpus");
     assert.equal(engineClass(entry.compile().wasm), "host-clock");
   });

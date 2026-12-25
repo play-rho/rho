@@ -1,0 +1,51 @@
+// title: For loops and match patterns
+
+enum Tree {
+  Tip,
+  Fork(Tree, i32, Tree),
+}
+
+// `match` takes the variants apart; the arms must cover every variant.
+fn sum(t: Tree) -> i32 {
+  match t {
+    Tree.Tip => 0,
+    Tree.Fork(left, value, right) => sum(left) + value + sum(right),
+  }
+}
+
+fn main() {
+  let left: Tree = Tree.Fork(Tree.Tip, 2, Tree.Tip);
+  let right: Tree = Tree.Fork(Tree.Tip, 4, Tree.Tip);
+  let tree: Tree = Tree.Fork(left, 3, right);
+  let mut total = sum(tree);
+
+  // `1..5` counts 1, 2, 3, 4; `1..=5` would include the end as well.
+  for n in 1..5 {
+    total += n;
+  }
+
+  // `for` also walks an Array[T]; the loop variable is immutable.
+  let words: Array[string] = ["ab", "cdef"];
+  for w in words {
+    total += w.len();
+  }
+
+  // `match` compares literals too; a catch-all `_` arm is required.
+  total += match words.len() {
+    1 => 10,
+    2 => 5,
+    _ => 0,
+  };
+
+  // Patterns drive loops too: `while let` runs its body only while the
+  // pattern matches, re-evaluating the expression at the top of every
+  // pass — a non-match ends the loop, no `break` needed. Walking a string
+  // one character at a time, the None past the end is the loop's exit.
+  let mut i = 0;
+  while let Some(c) = "rho".charAt(i) {
+    total += c as i32;
+    i += 1;
+  }
+
+  println("tree, range, lengths, match and rho characters: ${total}");
+}
