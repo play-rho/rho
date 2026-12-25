@@ -6307,6 +6307,22 @@ export class LspServer {
               containerName: container,
             });
           }
+          // The unit's pub impl methods ride the same grouping: a method is
+          // the unit's pub surface (what an imported value answers through
+          // the dot), findable by name before any file imports the unit,
+          // under the unit stem, at the method's own file and position.
+          for (const method of parsed.methods) {
+            if (!symbolQueryMatches(query, method.name)) continue;
+            const key = `dep:${resolved}:${method.span.start}:${method.span.end}:${method.name}`;
+            if (listed.has(key)) continue;
+            listed.add(key);
+            results.push({
+              name: method.name,
+              kind: SymbolKind.Method,
+              location: { uri, range: spanToRange(parsed.source, method.span) },
+              containerName: container,
+            });
+          }
         }
       }
     }
@@ -6739,21 +6755,35 @@ interface SymbolEntry {
 }
 
 /**
+ * One pub impl method of a project file, as workspace symbols name it: the
+ * unit's method surface. A method rides no import (it needs a receiver), so
+ * completions' auto-imports never list it — this list is workspace symbols'
+ * alone.
+ */
+interface MethodEntry {
+  name: string;
+  /** The method name's span in the file's own coordinates. */
+  span: { start: number; end: number };
+}
+
+/**
  * The parsed surface of one project file: its pub exports (completions'
- * auto-imports) and every top-level declaration (workspace symbols), from
- * one parse. An unparseable file exports nothing and declares nothing.
+ * auto-imports), every top-level declaration (workspace symbols), and its
+ * pub impl methods (workspace symbols' dependency half), from one parse. An
+ * unparseable file exports nothing and declares nothing.
  */
 interface ParsedFile {
   source: string;
   exports: ExportEntry[];
   symbols: SymbolEntry[];
+  methods: MethodEntry[];
 }
 
 const symbolKindOfDecl = (kind: string): number =>
   kind === "fn" ? SymbolKind.Function : kind === "const" ? SymbolKind.Constant : kind === "struct" ? SymbolKind.Struct : kind === "enum" ? SymbolKind.Enum : SymbolKind.Interface;
 
 function parseFileSurface(source: string): ParsedFile {
-  const parsed: ParsedFile = { source, exports: [], symbols: [] };
+  const parsed: ParsedFile = { source, exports: [], symbols: [], methods: [] };
   let module;
   try {
     module = parse(source).module;
@@ -6761,6 +6791,21 @@ function parseFileSurface(source: string): ParsedFile {
     return parsed;
   }
   for (const item of module.items) {
+    // The impl blocks' pub methods: the file's method surface. An impl block
+    // itself names a trait and a type, not one identifier, so it lists no
+    // export and no top-level symbol — only its pub methods do (and they
+    // stay out of `exports`: a method needs a receiver, so no import can
+    // name it).
+    if (item.kind === "ImplDecl") {
+      for (const method of item.methods) {
+        if (!method.isPub || method.name === "<error>") continue;
+        parsed.methods.push({
+          name: method.name,
+          span: { start: method.nameSpan.start, end: method.nameSpan.end },
+        });
+      }
+      continue;
+    }
     if (
       item.kind !== "FnDecl" &&
       item.kind !== "ConstDecl" &&
