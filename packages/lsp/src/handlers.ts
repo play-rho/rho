@@ -2729,6 +2729,13 @@ export class LspServer {
         const seq = this.workerThread!.nextSeq++;
         needJob.seq = seq;
         needJob.attempts += 1;
+        // The map holds the runs a worker message can still answer. The need
+        // being handled is that message: the run moves to the new seq, so the
+        // old seq's entry can never hear from the worker again — leaving it
+        // would keep the job handle (its dispatch text, its universe seeds,
+        // its promise) alive for the rest of the session, one entry per need
+        // round. Every other exit path deletes its seq; this one does too.
+        this.workerJobs.delete(msg.seq);
         this.workerJobs.set(seq, needJob);
         Atomics.store(cells, CELL_CANCEL, 0);
         worker.postMessage({
@@ -3209,6 +3216,12 @@ export class LspServer {
     // The analysis memo lives exactly as long as the document is open: a
     // reopened document re-analyzes once, and no closed file's AST lingers.
     this.analysisMemo.delete(uri);
+    // The generation counter goes with it: its only readers are the
+    // in-flight publish guards, and against a missing entry every guard
+    // suppresses — a closed document's straggler dispatch cannot publish.
+    // Without this the map holds one entry per uri ever dispatched, for the
+    // session's whole life.
+    this.analysisGenerations.delete(uri);
     // The imported files this document published diagnostics for go dark
     // with it: their findings came from this document's project walk, and
     // no open analysis holds them anymore (the same law the failure

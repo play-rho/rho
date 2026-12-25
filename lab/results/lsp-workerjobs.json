@@ -1,0 +1,116 @@
+{
+ "date": "2026-12-25",
+ "old_ref": "a14f509ec",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "Darwin arm64",
+  "cores": 12,
+  "load_1m_start": 131.8,
+  "load_1m_end": 168.0
+ },
+ "loadNote": "the A/B ran inside a saturated working-day window (the 1-minute load average 131.8 -> 168.0 over the bar 120 = 10x12 cores) while the fixed-kernel calibration read its quiet band (8.03 ms against its 8.0 ms reference, ratio 1.0) \u2014 the darwin corner the walls-ledger names. The verdict fields are the load-insensitive ones: gc'd heap retention (heapUsed after gc with every document closed), the in-flight table's own size, and the publishes fingerprint. The paired session walls are recorded as context and claimed nowhere. The 50-document before/after series below ran its before leg at load ~17 and its after leg at ~130-155 \u2014 heap retention does not read the load, and the two legs' fixtures are identical.",
+ "method": "The worker analysis round's run table: a worker `need` round moved the job to a new seq and re-registered it under the new number without dropping the old entry \u2014 though no worker message can ever answer the old seq again (the map's own law: it holds the runs a worker message can still answer). Every first dispatch of a document takes at least one need round (the root's disk imports are never in the seeded universe), so one job handle per dispatch accrued in `workerJobs` for the worker thread's whole life, each carrying the dispatch text, the universe seeds and the promise. The cure is the delete the other exits already perform: the superseded seq drops at the moment the run moves on (the ok, failed, cancelled and timeout paths deleted their seqs all along). Legs, both real code in one process: master's handlers.ts (git show a14f509ec, transpiled beside the built dist \u2014 the lsp-documents-ab pattern) against the built handlers.js, each driving its own fresh real worker servers through the same open-edit-close session over one fixture (K roots of one project, each importing util.rho \u2014 a disk file no client opens, the need round's trigger \u2014 over the 31-file std closure); the publishes fingerprint holds the legs identical before anything is measured, and the direct pin is the server's own in-flight table read after every settle.",
+ "fixture": {
+  "docs": 50,
+  "cycles": 8,
+  "std_closure": 31,
+  "ab_docs": 24,
+  "ab_cycles": 4,
+  "ab_rounds": 3
+ },
+ "before_series_heap_mb": {
+  "shape": "one server, 8 open-edit-close cycles of 50 documents, heapUsed after gc at every close (everything closed, nothing in flight)",
+  "cycle_0": 39.82,
+  "cycle_1": 40.83,
+  "cycle_2": 43.02,
+  "cycle_3": 45.18,
+  "cycle_4": 47.33,
+  "cycle_5": 49.46,
+  "cycle_6": 51.57,
+  "cycle_7": 53.69,
+  "slope_mb_per_cycle": 1.98
+ },
+ "after_series_heap_mb": {
+  "cycle_0": 37.72,
+  "cycle_1": 37.74,
+  "cycle_2": 37.81,
+  "cycle_3": 37.84,
+  "cycle_4": 36.7,
+  "cycle_5": 36.72,
+  "cycle_6": 36.72,
+  "cycle_7": 36.72,
+  "slope_mb_per_cycle": 0.0
+ },
+ "in_flight_table": {
+  "pin": "the analysis-worker suite's new test drives open-change-change through a real need round and asserts the table empty after every settle; against the pre-fix tree the same assertion reads 1 after the open's settle (the red-before-cure run)",
+  "ab_max_over_all_settles_old": 292,
+  "ab_max_over_all_settles_new": 1
+ },
+ "ab": {
+  "fixture_note": "24 documents, 4 cycles, 3 interleaved rounds, fresh real worker servers per round; the publishes fingerprint held the legs identical before measurement",
+  "retained_first_cycle_median_bytes": {
+   "old": 53105160,
+   "new": 52221512
+  },
+  "retained_last_cycle_median_bytes": {
+   "old": 55701880,
+   "new": 52236616
+  },
+  "retained_slope_from_medians_bytes_per_cycle": {
+   "old": 865573,
+   "new": 5035
+  },
+  "retained_series_old": [
+   [
+    55895336,
+    56770912,
+    55406088,
+    55493224
+   ],
+   [
+    53105160,
+    53956016,
+    54852664,
+    55701880
+   ],
+   [
+    53093752,
+    53960056,
+    54888976,
+    55736568
+   ]
+  ],
+  "retained_series_new": [
+   [
+    52124912,
+    52127200,
+    52161880,
+    52166336
+   ],
+   [
+    52221512,
+    52207432,
+    52238968,
+    52236616
+   ],
+   [
+    52287392,
+    52253216,
+    52276048,
+    52263488
+   ]
+  ],
+  "in_flight_max_over_all_settles": {
+   "old": 292,
+   "new": 1
+  },
+  "session_wall_median_ms": {
+   "old": 19044.333791500005,
+   "new": 12590.766728999995
+  },
+  "session_wall_median_pair_ratio": 0.7852273482873975,
+  "wall_note": "saturated window (loadNote): walls are context \u2014 the retention fields and the in-flight table are the verdicts"
+ },
+ "verdict": "the retention a fully closed session holds falls from a linear climb (50 documents: 39.8 -> 53.7 MB over eight cycles, ~1.98 MB per open-edit-close cycle, no plateau) to flat (37.7 -> 36.7 MB over the same shape); the interleaved A/B agrees (24 documents: old 50.65 -> 53.12 MB climbing, new 49.8 -> 49.82 MB flat across every round), and the run table itself \u2014 the law's own text \u2014 reads max 292 entries per settle on the old leg (every dispatch's need round retained) against 1 on the new (the one run actually in flight). The publishes the legs produce stay identical, fingerprinted per cycle before anything is measured."
+}

@@ -2120,6 +2120,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the suite's own character-exact run pins that the rewrite carried
   no behavior.
 
+- **The LSP's worker run table stops holding every need round's entry
+  for the session's whole life** — a worker `need` round moved the run
+  to a new seq and re-registered it without dropping the old entry,
+  though no worker message can ever answer the old seq again: one
+  handle per need round (carrying the dispatch text, the universe
+  seeds and the promise) stayed in `workerJobs` until shutdown, and
+  every first dispatch of a document takes a need round, so an
+  open-edit-close session accrued entries without bound — a
+  50-document probe climbing ~1.98 MB of js heap per open-edit-close
+  cycle with every document closed, the heap snapshot's retainer walk
+  naming the table. The cure is the delete the other exits already do:
+  the superseded seq drops the moment the run moves on, and a settled
+  analysis leaves the table empty (the pin drives open-change-change
+  through a real need round and asserts zero entries after every
+  settle; the interleaved A/B's publishes stay identical leg to leg —
+  the record `lab/results/lsp-workerjobs.json`). Beside it the per-uri
+  generation counter dies with the document's close: its only readers
+  are the in-flight publish guards, and against a missing entry every
+  guard suppresses, so a closed document's straggler dispatch cannot
+  publish and a thousands-of-files session no longer holds one entry
+  per uri ever dispatched.
+- **The esbuild plugin parses each compile's source map once** — the
+  glue offset table called `parseWasmSourceMap` twice per module (once
+  for `sources`, again for `frames`), two full JSON parses of the same
+  map per compile; the parsed map is now read twice instead, the
+  generated glue bytes identical (the plugin's fast suite pins them).
 - **`rho build` answers the shared region's orphan build shape with the
   E0256 diagnostic instead of a raw stack** — the manifest loader accepts
   `[build].shared-region-bytes` without the `threads` tier on purpose (a
