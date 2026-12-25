@@ -107,11 +107,16 @@ Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6`, then
 The arithmetic reads like the math it spells: `dense.add(a, b)` is the
 readable convenience that answers a new array; `dense.addInto(c, a, b)`
 writes the same cells into `c`, the caller's own array, allocating
-nothing. The fused form composes both worlds: `mulAddInto(c, a, b, c)` is
-the `c = a * b + c` hot-loop line, one multiply then one add per cell,
-no temporary in sight. Comparisons answer masks — arrays of the operands'
-own width whose cells are exactly 1 (true) or 0 (false) — and a mask
-composes with the arithmetic: `dense.mul(a, m)` zeroes the masked cells.
+nothing. The names mirror the kernels' surface beneath them, one layer
+down — and they are names by design, not operator spellings: the
+operator traits pin every impl's return to the type itself, so an
+arithmetic that answers a typed shape error cannot spell `+` without
+trapping instead. The fused form composes both registers:
+`mulAddInto(c, a, b, c)` is the `c = a * b + c` hot-loop line, one
+multiply then one add per cell, no temporary in sight. Comparisons
+answer masks — arrays of the operands' own width whose cells are
+exactly 1 (true) or 0 (false) — and a mask composes with the arithmetic:
+`dense.mul(a, m)` zeroes the masked cells.
 
 ```rho
 import "ndarray/dense";
