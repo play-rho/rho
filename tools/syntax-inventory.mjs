@@ -572,7 +572,7 @@ export const SYNTAX_INVENTORY = [
     file: "indexing.rho",
     group: "collections",
     spellings: ["a[i]", "a[i] = v", "impl Index for Grid"],
-    spec: ["a[i] = v", "indexed place", "impl Index for Grid", "the trapping read"],
+    spec: ["a[i] = v", "index path", "impl Index for Grid", "the trapping read"],
     sections: ["Indexing sugar"],
   },
   {

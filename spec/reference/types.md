@@ -381,10 +381,9 @@ section) —
 
 ### The deep copy: `x.clone()`
 
-*Landed 2026-12-22 (the compiler suite's clone-synthesis
-pins and the `tests/examples` clone suite hold the laws below. The companion
-Eq and Cmp synthesis landed with the statements section's operator law and
-the generics section's operator traits.)*
+The compiler suite's clone-synthesis pins and the `tests/examples` clone
+suite hold the laws below. The companion Eq and Cmp synthesis rides the
+statements section's operator law and the generics section's operator traits.
 
 Assignment is the retain: `let y = x` binds the same object and raises its
 count, so a composite value has no way to answer an independent copy on its
@@ -551,9 +550,9 @@ accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for.
 `s.charAt(i)` for one character or `s.byteAt(i)` for one byte), and indexing any other
 type is rejected outright.
 
-*Landed 2026-12-18 (the indexed place): a field write through an index path
-compiles. `items[0].n = 5` over a `let mut items: Array[Item]` is a real
-assignment: the index expression over a mutable, place-addressable base — a
+A field write through an index path compiles. `items[0].n = 5` over a
+`let mut items: Array[Item]` is a real assignment: the index expression
+over a mutable, place-addressable base — a
 `let mut` Array-of-struct binding, a field chain over one (`grid.rows[i]`
 with the root `let mut`), or another index (`outer[0][0].v`) — yields a
 PLACE, and the write mutates the shared element object itself: load the
@@ -573,8 +572,8 @@ Genuinely value-shaped chains stay refused with the cause named (E0200, the
 assignment family): a call result (`make()[0].n = 5`), a literal, and every
 element read that comes back by value — a slice view's element, a scalar or
 string element, a Map lookup. Mut-*method* calls through an index step stay
-refused (E0218's receiver law is unchanged — the borrowed-receiver surface
-does not yet traverse collections).*
+refused (E0218's receiver law: the borrowed-receiver surface does not
+traverse collections).
 
 A user type joins the surface with the `Index` trait, a compiler-provided
 declaration (a user `trait Index` is rejected as a duplicate) the impl needs no
@@ -628,17 +627,11 @@ checks.
 
 ### Value types: `value struct`
 
-*Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
-suite's value-struct pins and the claimcheck probe
-`valuestruct/copy-and-scope-law` hold the laws below). The second ship —
-fixed-size arrays — and the third — slices — reuse this design's
-group-local representation and parameter-ABI expansion: both landed as
-anonymous value structs with a marker (fixed arrays `[T; N]` with N
-element members, slices `Slice[T]` with the three view words).*
+The compiler suite's value-struct pins and the claimcheck probe
+`valuestruct/copy-and-scope-law` hold the laws below.
 
 A `value struct Name { ... }` is a user struct stored inline — no heap
-allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
-it is what makes pixel and vector work competitive" carried into a type rule.
+allocation, no RC header, no drop-stack entry.
 The grammar is one leading modifier on the struct declaration — `value`
 before `struct` (a contextual keyword: `value` stays an ordinary identifier
 in every other position), fields and methods spelled exactly as in a plain struct — so
@@ -649,9 +642,9 @@ generic instantiation (a `value struct Wrap[T]` instantiated at a heap `T` is
 refused at that instantiation, naming the field). A value struct cannot
 contain itself, directly or through other value structs — an inline group
 needs a finite layout — and a field-less value struct is allowed (it is the
-zero-width group, with the plain struct's no-fields warning). `V128` keeps
-its present refusal inside struct fields until field layout admits 16-byte
-fields; that extension is registered, not assumed.
+zero-width group, with the plain struct's no-fields warning). `V128` stays
+refused inside struct fields until field layout admits 16-byte fields;
+that extension is registered, not assumed.
 
 Lowering is exactly the one thing the design named: the struct literal emits
 no allocation — the fields land in consecutive wasm locals (one per scalar
@@ -677,15 +670,15 @@ function parameters (the ABI is the flattened members — each field becomes
 one wasm parameter in the member order above; instantiations are
 monomorphic, so the expansion stays local to the signature), method
 receivers (`self` copies field-wise), function, method and closure returns
-(landed 2026-12-20, the multi-value return ABI: the callee's `return`
+(the multi-value return ABI: the callee's `return`
 pushes one wasm value per member in the member order above — member 0
 lands at the operand stack's bottom — and the caller's call collects the
 answers into the destination group's consecutive locals, popping top-down,
 with ZERO RC operations on both sides; pinned by the compiler suite's IR
 scan and the `vsret/return-zero-rc-law` probe), `Array` and fixed-array
 elements (one packed group per slot, no header, no RC word per element —
-written type and inferred literal alike; landed with the inline-array
-milestone), enum payloads (a qualifying enum carries the struct's members
+written type and inferred literal alike), enum payloads (a qualifying enum
+carries the struct's members
 beside the tag, a boxed one embeds them member-wise in the payload slot's
 span — the slot model is group-aware), closure captures and method values
 (the capture-span law: the env object's capture span
@@ -716,22 +709,19 @@ section below states). Out of scope
 for 0.1.x, each named follow-up rather than a commitment: slice returns
 over an owner other than a parameter, and `V128` fields (awaiting field
 layout's 16-byte admission).
-The third named follow-up — inline enums — LANDED 2026-12-20 as the
-section below; their element, capture and flat-boundary lifts are the
-section's own law.
+Inline enums are their own section below; their element, capture and
+flat-boundary lifts are the section's own law.
 
 ### Fixed-size arrays: `[T; N]`
 
-*Landed 2026-12-18 (the second ship of the data-layout trio; the compiler
-suite's fixed-arrays pins and the claimcheck probe
-`fixarr/inline-copy-and-index-law` hold the laws below. Slices, the third
-ship, complete the trio. The runtime index and the Show printer extended
-the ship 2026-12-23 — the probe `fixarr/runtime-index-and-show` and the
-compiler suite's runtime-index pins hold those laws.)*
+The compiler suite's fixed-arrays pins and the claimcheck probes
+`fixarr/inline-copy-and-index-law` and `fixarr/runtime-index-and-show` —
+with the compiler suite's runtime-index pins beside them — hold the laws
+below.
 
 `[T; N]` is an inline, unboxed sequence of exactly `N` elements — the value
-struct's law over `N` same-typed members, so no new representation was built:
-the type system interns every `[T; N]` as an anonymous value struct with
+struct's law over `N` same-typed members: the type system interns every
+`[T; N]` as an anonymous value struct with
 positional fields `0..N-1` (two occurrences of the same spelling share one
 interned def, and `typesEqual` stays nominal), and the ONE shared member
 order — the group's wasm locals, the byte offsets when the array is a field
@@ -831,7 +821,7 @@ the binding's own members or the containing object's inline words),
 inline fields of containing objects (a heap struct's fixed-array field
 embeds its members; exactly one object allocates), parameters (the ABI
 is the flattened element members, depth-first in element order), and —
-since the multi-value return ABI landed (2026-12-20) — function, method and
+over the multi-value return ABI again — function, method and
 closure returns: one flattened wasm result per element, the value-struct
 return law with `N` same-typed members, zero RC ops on the move. Refused,
 each with a pointed E0214 diagnostic naming the carrier and the workaround:
@@ -865,17 +855,15 @@ is the named prerequisite) and `[T; 0]`.
 
 ### Slices
 
-*Landed 2026-12-18 (the data-layout trio's third ship; the compiler suite's
-slice pins and the claimcheck probe `slices/view-no-alloc-outlives` hold the
-laws below, example `slices` runs the surface end to end). The
-field-path views, the root's observing reads and the builtin slice `==`
-landed 2026-12-19 — the slice-usability round; the compiler suite's
-field-path pins and the `slice/*` claimcheck probes hold those laws.*
+The compiler suite's slice pins, the claimcheck probe
+`slices/view-no-alloc-outlives`, the compiler suite's field-path pins and
+the `slice/*` claimcheck probes hold the laws below; example `slices` runs
+the surface end to end.
 
 A slice is a borrowing view over an `Array[T]` or `Bytes` region:
 `xs[start..end]` yields a `Slice[T]` (a slice of `Bytes` is `Slice[byte]`) at
 no per-element cost and no allocation. The representation is three `i32`
-words — (owner, start, len) — built exactly like the trio's other two
+words — (owner, start, len) — built exactly like the other two inline group
 shapes: an anonymous VALUE struct with the marker (`slice: { elem }`,
 `Slice[T]` interned by its printed spelling), so every group mechanism is
 the value struct's own — one local per word, the parameter ABI flattening to
@@ -886,8 +874,9 @@ false, the RC pass sees nothing, and the leak counter counts nothing new.
 The surface is the minimum the representation supports: creation, `len()`
 (the view's own word — a group read, no call), element access `s[i]` /
 `s[i] = v`, re-slicing `s[a..b]`, `for v in s` (and `for i, v in s`), and
-the `getUnchecked`/`setUnchecked` spellings with their present meaning
-(they skip the slice's own check and nothing else). Equality is builtin:
+the `getUnchecked`/`setUnchecked` spellings with the meaning they carry on
+`Array` and `Bytes` (they skip the slice's own check and nothing else).
+Equality is builtin:
 `==` / `!=` on `Slice[T]` compares the two WINDOWS structurally — a length
 gate (unequal lengths answer false without touching an element), then the
 element walk through each view's own bounds check — under the same
@@ -912,8 +901,7 @@ the same reason. The bounds evaluate first, in written order
 (`xs[xs.len() - 2..xs.len()]` reads `xs` before the move), then the
 source's words are taken.
 
-Safety is move-based, per the recorded decision "Move-based, using the
-existing move rules" — not a borrow checker. Slicing an `Array`/`Bytes`
+Safety is move-based — not a borrow checker. Slicing an `Array`/`Bytes`
 binding moves it: `let s = xs[a..b];` silences `xs` against every
 mutating or moving use — `xs.push`, `xs.set`, element writes,
 reassignment and a second root view through `xs` are compile errors (the
@@ -1014,7 +1002,7 @@ pointer each time — the view's own window is fixed at creation), and
 mutation through another alias made before the slice is visible — the
 documented mutable-collection aliasing law.
 
-Refusals, family E0216 (the trio's third code): a slice return whose view
+Refusals, family E0216: a slice return whose view
 roots at anything but one of the returning function's PARAMETERS — the
 parameter law (module functions, inherent methods and overloads
 return a view over a parameter, the caller's argument owning the region;
@@ -1042,8 +1030,8 @@ Slice[T]) -> T` instantiates per use like any composite). Lowering adds
 one optional IR field — `loadLocal borrow` for the owner word — and no
 new shapes or runtime functions.
 
-What changed after the first slice, and what waits: the range analysis
-now keys on slice receivers too — a view's len word is a value-struct
+The range analysis keys on slice receivers too — a view's len word is a
+value-struct
 member no alias can reach, so the counting-loop proof accepts it as a
 bound and DELETES the inline check group for bare-counter, pre-step sites
 (`for v in s` included), and the interval analysis runs on the same
@@ -1068,7 +1056,7 @@ copy loop over two windows becomes ONE `memory.copy` — the same
 proofs as the collections (the counting law's deleted check groups, or
 the explicit `*Unchecked` names), with the loop-invariant view words
 materialized where the rewrite's splice needs them; a rebind of the
-view inside the loop keeps the scalar spelling. The SIMD windows joined
+view inside the loop keeps the scalar spelling. The SIMD windows are on
 the surface: a `Slice[f32]`/`Slice[i32]` element view's
 `loadF32x4(i)`/`loadI32x4(i)` index 4-element windows and a byte view's
 index 16-byte windows, checked against the view's own length with the
@@ -1077,17 +1065,15 @@ view's owner word (no new runtime functions) — a byte view carries both
 lane families (its elements are bytes), an element view wants its own
 (E0206 names the family), stores refuse through a `let` view (E0218)
 and through a view whose root is moved (E0200), and the pinned bytes
-match the array twin's. And the move itself learned to end: the
-scope-end un-move above is the reset the first slice lacked — the root
-is usable again after the view's scope, and still refused inside it.
+match the array twin's. The scope-end un-move above is the reset: the
+root is usable again after the view's scope, and still refused inside it.
 Outside a proven loop every slice access keeps its check, and the
 explicit `*Unchecked` hatch is unchanged.
 
 ### Inline enums: the two-layout law
 
-*Landed 2026-12-20 (the data-layout trio's named follow-up; the compiler
-suite's `inline-enums.test.ts` pins, the claimcheck `enum/` probes and
-`docs/status.md`'s `## enum` section hold the laws below).*
+The compiler suite's `inline-enums.test.ts` pins, the claimcheck `enum/`
+probes and `docs/status.md`'s `## enum` section hold the laws below.
 
 An enum whose every payload is a non-heap type and whose widest variant's
 flattened payload fits a tag word plus TWO payload words is represented
@@ -1102,9 +1088,9 @@ value structs and tuples, fixed arrays, other INLINE enums — `V128`
 excepted (it stays out of every embedding), and the widest variant's flat
 word count must be two or fewer. A payload-less enum qualifies trivially.
 ONE heap payload anywhere — a `string`, a `Bytes`, a heap struct, a boxed
-enum — keeps the whole enum on the boxed layout, byte-for-byte the bytes the
-pre-inline compiler emitted (pinned: a fully boxed program's module is
-byte-identical across the landing).
+enum — keeps the whole enum on the boxed layout, byte-for-byte the boxed
+encoding (pinned: a fully boxed program's module is byte-identical under
+the inline pass).
 
 The member layout is one order the whole pipeline shares, exactly the value
 struct's law: the group's wasm locals, the byte offsets when the enum
@@ -1165,11 +1151,11 @@ record does not spell yet).
 
 ### Packed structs: `#[repr(packed)]`, their zero-copy views, and the 16-bit float storage types
 
-*Landed 2026-12-23 (the compiler suite's `packed-structs.test.ts`
-and `halffloats.test.ts` pins and the boundary leg's 1,000-entry acceptance
-hold the laws below. The two zero-copy extras — the byte-total constants and
-the views — share the packed struct's record; the float storage types share
-its two-byte member law.)*
+The compiler suite's `packed-structs.test.ts` and `halffloats.test.ts` pins
+and the boundary leg's 1,000-entry acceptance hold the laws below. The two
+zero-copy extras — the byte-total constants and the views — share the
+packed struct's record; the float storage types share its two-byte member
+law.
 
 `#[repr(packed)] struct Vertex { x: f32, y: f32, u: u16, v: u16 }` is a
 value type whose layout is the compiler's promise, not the platform's
@@ -1189,8 +1175,8 @@ itself. E0214 names each refusal, the family's own code.
 Three compile-time constants read the layout — `sizeOf(T)`,
 `alignOf(T)` and `offsetOf(T, "field")` — each folding to one `i32` at the
 call (the constant pool carries packed tables): a packed struct answers its
-packed byte total and 1; `offsetOf(Vertex, "u")` is 8 in the item's
-example, the packed offsets running from 0 with no header and no padding. A
+packed byte total and 1; `offsetOf(Vertex, "u")` is 8 in the section's
+example above, the packed offsets running from 0 with no header and no padding. A
 heap struct answers its object size (the 12-byte header included) and its
 recorded absolute offsets; a primitive its byte width. A refused shape — a
 type argument that is not a type name, an arity off the law, a field name
@@ -1241,22 +1227,18 @@ conversion is software, scalar or four lanes at a time through
 half-packed array) so the disposal walk recycles the buffer at cap * 2;
 a packed struct's `f16`/`bf16` field is a two-byte member at its packed
 offset, read and written through the packed 16-bit forms. Bit fields are
-not in this item. A packed struct crosses to JavaScript field by field
+out of scope here. A packed struct crosses to JavaScript field by field
 like any struct; the views are rho's own.
 
 ### Mutating methods: `mut self`
-
-*Designed 2026-12-17; LANDED — everything in this section compiles and runs.
-This section is the design the shipped implementation follows.*
 
 A mut method is a method whose receiver binding is mutable, spelled
 `fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
 of `mut` the grammar already has (`let mut`, the
 statements section). A method's receiver IS a
 binding: every parameter, `self` included, is declared immutable by
-`checkFnBody` (`checker.ts`), so before this shipped, `self.n = self.n + 1;`
-failed with `cannot assign to field of immutable variable 'self'`, and
-`mut self` declares that one binding mutable. The alternatives argue
+`checkFnBody` (`checker.ts`), and `mut self` declares that one binding
+mutable. The alternatives argue
 themselves off. `self: mut` or a `mut Counter` type would invent
 type-level mutability, which rho does not have: mutability is a binding
 property (`checkAssignStmt` reads the binding's `mutable` flag, never a
@@ -1422,14 +1404,12 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, family E0218 (allocated to the one-mutability-law family — the
-next code after the constants landed: E0214 is the value-struct
-refusal set, E0215 the fixed-array indexing family, E0216 the slice
-laws family and E0217 the top-level-constant family; and since
-fixed arrays landed, a fixed array of
-value structs as a receiver is likewise outside, the same wording: the
-borrowed-receiver convention rides the pointer ABI and an inline group
-of scalars has no pointer):
+Refusals, family E0218 (allocated to the one-mutability-law family —
+E0214 is the value-struct refusal set, E0215 the fixed-array indexing
+family, E0216 the slice laws family and E0217 the top-level-constant
+family; and a fixed array of value structs as a receiver is likewise
+outside, the same wording: the borrowed-receiver convention rides the
+pointer ABI and an inline group of scalars has no pointer):
 a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); under the one
 mutability law (the next section) the same refusal covers every write
@@ -1438,7 +1418,7 @@ with the method named; a receiver path
 through a non-field step (the message names the aliasing workaround,
 `let mut it = arr.get(0); it.bump();` — the write lands in the object the
 array still references); `mut self` in a trait impl (trait requirements
-cannot spell receiver mutability in the first slice, and the dyn path's
+cannot spell receiver mutability, and the dyn path's
 by-value payload forwarding has no borrowed slot); `mut self` on an
 operator-trait method (the operator laws pin by-value `self`); a mut
 method on an enum (no payload-write surface — no payload store exists in
@@ -1461,15 +1441,13 @@ value structs; borrowed element reads (index-step receiver paths); a
 general borrow surface over user types (mut self is the ONE borrowed slot
 this design adds — no `&`-style immutable borrows are designed); and the
 method-value form of mut methods. The statements section's
-method-value sentence "`self` is an
-immutable binding, so a method never mutates its receiver" carries its
-exception since this landed.
+method-value law carries the same exception.
 
-The open questions the design left, answered as
-shipped: the IR spelling of the borrowed parameter is a flag on `IrLocal`
+The implementation, as spelled: the IR spelling of the borrowed parameter
+is a flag on `IrLocal`
 (`borrowedRecv`, on the receiver parameter only) and the slot state the
-verifier sees is `"borrowed"`; rc-insert's borrow-elision scan did NOT learn
-the immutable calls a mut body makes on its own receiver (`self.report()`
+verifier sees is `"borrowed"`; rc-insert's borrow-elision scan does not
+cover the immutable calls a mut body makes on its own receiver (`self.report()`
 still retains and drops — correct, and the `findBorrowTarget`-style rewrite
 for user calls is the named follow-up); the doc and LSP signature spellings
 carry the modifier (`rho doc` lists `mut self`, the LSP's resolved branch
@@ -1479,9 +1457,7 @@ list prints `mut self,` as the first line, modifier included.
 
 ### The one mutability law
 
-*Landed 2026-12-20; breaking — the migration flipped every declaration the
-mutators reach, and the `mut self` receiver law above is one case of this
-one law.*
+The `mut self` receiver law above is one case of this one law.
 
 Mutability is a property of the BINDING, and every write through a binding
 requires a mutable root. The write surface: a field write (`p.x = v`),
@@ -1498,11 +1474,10 @@ with the method named: `receiver of a mut call must be a mutable place:
 'xs' is immutable, and 'push' writes through the caller's object — change
 its declaration to 'let mut xs'`. A write through a fresh temporary the
 value would die in (`Array.new().push(v)`) refuses the same way with the
-bind-first fix. Field writes through a `let` root were already the
-assignment law's refusal; the builtin mutators and index writes joined
-them so "immutable by default" is true for collections the way it has
-always been true for structs. Before this landed, `let xs = Array.new();
-xs.push(1)` compiled — the one place the law did not reach.
+bind-first fix. Field writes through a `let` root are the assignment
+law's refusal; the builtin mutators and index writes take the same voice,
+so "immutable by default" is true for collections exactly as it is true
+for structs.
 
 Readers stay free on `let`: `get`, `getUnchecked`, `len`, `has`, `keys()`,
 `values()`, `getOr`, `contains`, `indexOf`, `first`/`last`, `chars()`, the

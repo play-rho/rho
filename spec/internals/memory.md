@@ -130,7 +130,7 @@ below).
 ## Unwinding traps: the `panic = "unwind"` build's pads
 
 The default panic mode is `abort` — the section above, byte-identical to
-the pre-item emitter (pinned). An unwind build is an explicit opt-in
+the plain emitter (pinned). An unwind build is an explicit opt-in
 (`[build] panic = "unwind"`, the compiler API's `EmitOptions.panic`),
 legal because the default follows the build's browser floors and a
 measured target engine (wasmtime 40) refuses the exception-handling
