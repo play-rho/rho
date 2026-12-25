@@ -635,14 +635,322 @@ fn main() -> i32 {
     );
   });
 
-  it("building a string refuses: concatenation is a runtime form", () => {
-    expectDiags(
-      `fn bang(s: string) -> string {
-  s + "!"
+  it("a comptime callee concatenates strings, and the constant equals the same build at runtime", async () => {
+    // The concatenation law: `+` over two string values is a pure op (the
+    // runtime's rho_str_concat over the same contents), so the comptime
+    // form answers the joined string — and the `+=` spelling rides the
+    // same op through the compound assignment.
+    await expectMain(
+      `fn banner(word: string) -> string {
+  let mut out = "[" + word;
+  out += "!";
+  out + "]"
 }
-const S: string = comptime bang("hi");
+const S: string = comptime banner("hi");
+fn main() -> i32 {
+  if S == banner("hi") {
+    1
+  } else {
+    0
+  }
+}`,
+      1,
+    );
+  });
+
+  it("the byte surface reads the UTF-8 bytes the string value holds, byte for byte", async () => {
+    // len()/byteLen() answer the BYTE length, byteAt(i) the ONE UTF-8 byte
+    // at the byte offset — the same answers the runtime reads off the
+    // pooled bytes ("é" is two bytes, 0xC3 0xA9).
+    await expectMain(
+      `fn byteSum(s: string) -> i32 {
+  let mut acc = s.len() * 1000 + s.byteLen();
+  for i in 0..s.len() {
+    acc += s.byteAt(i) as i32;
+  }
+  acc
+}
+const T: i32 = comptime byteSum("é");
+fn main() -> i32 { if T == byteSum("é") { T } else { -1 } }`,
+      2002 + 0xc3 + 0xa9,
+    );
+  });
+
+  it("a byteAt past the end refuses at compile time, naming the bounds", () => {
+    expectDiags(
+      `fn boom(s: string) -> i32 { s.byteAt(9) as i32 }
+const T: i32 = comptime boom("abc");
 fn main() -> i32 { 0 }`,
-      [{ code: "E0240", fragment: "applied '+' to a pair the compile-time evaluator does not carry" }],
+      [{ code: "E0240", fragment: "indexed out of bounds (index 9, length 3)" }],
+    );
+  });
+
+  it("charAt answers its Option at compile time like the runtime's total read", async () => {
+    await expectMain(
+      `fn probe(s: string) -> i32 {
+  let mut acc = 0;
+  if s.charAt(1) == Option.Some('é') { acc += 1; }
+  if s.charAt(2).isNone() { acc += 10; }
+  if s.charAt(-1).isNone() { acc += 100; }
+  acc
+}
+const T: i32 = comptime probe("aé");
+fn main() -> i32 { if T == probe("aé") { T } else { -1 } }`,
+      111,
+    );
+  });
+
+  it("chars, charsCount and for-in decode the scalars, one char per iteration", async () => {
+    // "aé" is three BYTES but two CHARACTERS — the char law the loop and
+    // the snapshot answer, identical to the runtime's walk.
+    await expectMain(
+      `fn charSum(s: string) -> i32 {
+  let mut acc = s.charsCount();
+  for c in s {
+    acc += c as i32;
+  }
+  let cs = s.chars();
+  acc += cs.len();
+  acc
+}
+const T: i32 = comptime charSum("aé");
+fn main() -> i32 { if T == charSum("aé") { T } else { -1 } }`,
+      2 + 97 + 0xe9 + 2,
+    );
+  });
+
+  it("intoBytes moves the UTF-8 bytes and the Bytes constant reads back byte-identical", async () => {
+    await expectMain(
+      `fn mk() -> Bytes { "héllo".intoBytes() }
+const B: Bytes = comptime mk();
+fn main() -> i32 {
+  let mut acc = 0;
+  if B == "héllo".intoBytes() { acc += 1; }
+  for x in B { acc += x as i32; }
+  acc + B.len() + B.get(1) as i32
+}`,
+      1 + (104 + 0xc3 + 0xa9 + 108 + 108 + 111) + 6 + 0xc3,
+    );
+  });
+
+  it("the strict decode is total both sides: well-formed answers Some, ill-formed None", async () => {
+    // RFC 3629 strictness: a multi-byte scalar decodes to the same text the
+    // runtime answers; a stray 0xFF (never legal) answers None — and the
+    // comptime constant and the runtime call agree on both.
+    await expectMain(
+      `fn pick(raw: bool) -> i32 {
+  let b = if raw { b"h\\xc3\\xa9llo" } else { b"\\xff" };
+  let s = string.fromBytes(b);
+  if s == Option.None { return 7; }
+  if s.unwrap() == "h\\u{e9}llo" { return 1; }
+  0
+}
+const GOOD: i32 = comptime pick(true);
+const BAD: i32 = comptime pick(false);
+fn main() -> i32 {
+  let mut acc = GOOD * 10 + (if BAD == pick(false) { BAD } else { -1 });
+  if string.fromBytes(Bytes.new()) == Option.Some("") {
+    acc += 100;
+  }
+  acc
+}`,
+      117,
+    );
+  });
+
+  it("a bytes literal is a comptime Bytes value, and its constant pools", async () => {
+    await expectMain(
+      `fn mk() -> Bytes { b"\\x00\\xfe\\xff" }
+const B: Bytes = comptime mk();
+fn main() -> i32 { B.len() * 1000 + B.get(2) as i32 }`,
+      3255,
+    );
+  });
+});
+
+describe("comptime: the Bytes family", () => {
+  it("a buffer builds byte by byte; the capacity form answers the same empty buffer", async () => {
+    // Capacity is a growth hint no rho read observes (the runtime clamps
+    // it), so Bytes.new(n) and Bytes.new() carry the same compile-time
+    // value: an empty buffer. push stores the value's LOW EIGHT BITS (the
+    // runtime's byte law), and the fill form is a LENGTH.
+    await expectMain(
+      `fn probe() -> i32 {
+  let mut b = Bytes.new();
+  b.push(300);
+  let hinted = Bytes.new(512);
+  let mut filled = Bytes.new(3, 7);
+  filled.set(1, 0x141);
+  b.len() * 100000 + hinted.len() * 10000 + filled.len() * 1000 + filled.get(0) as i32 * 10 + filled.get(1) as i32
+}
+const T: i32 = comptime probe();
+fn main() -> i32 { T }`,
+      103135,
+    );
+  });
+
+  it("a get or set past the buffer refuses at compile time, naming the bounds", () => {
+    expectDiags(
+      `fn boom() -> i32 { Bytes.new(2, 1).get(5) as i32 }
+const T: i32 = comptime boom();
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "indexed out of bounds (index 5, length 2)" }],
+    );
+    expectDiags(
+      `fn boom() -> Bytes {
+  let mut b = Bytes.new(2, 1);
+  b.setUnchecked(9, 0);
+  b
+}
+const T: Bytes = comptime boom();
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "indexed out of bounds (index 9, length 2)" }],
+    );
+  });
+
+  it("a negative fill count refuses — the fill is a length, and lengths do not go below zero", () => {
+    expectDiags(
+      `fn boom() -> Bytes { Bytes.new(-1, 0) }
+const T: Bytes = comptime boom();
+fn main() -> i32 { 0 }`,
+      [{ code: "E0240", fragment: "negative count" }],
+    );
+  });
+
+  it("Bytes compare bytewise: equality, difference, and the lexicographic order with the prefix tie", async () => {
+    // The shorter operand orders first on a prefix tie ("ab" < "b") — the
+    // standard byte-string order the runtime's collection compare answers.
+    await expectMain(
+      `fn probe() -> i32 {
+  let a = b"ab";
+  let c = b"ac";
+  let mut r = 0;
+  if a == b"ab" { r += 1; }
+  if a != c { r += 10; }
+  if a < c { r += 100; }
+  if a < b"b" { r += 1000; }
+  if c > a { r += 10000; }
+  r
+}
+const T: i32 = comptime probe();
+fn main() -> i32 { T }`,
+      11111,
+    );
+  });
+
+  it("for-in over Bytes binds each byte, and b[i] reads the same slot", async () => {
+    await expectMain(
+      `fn probe() -> i32 {
+  let src = b"ABC";
+  let mut acc = src[1] as i32;
+  for x in src {
+    acc += x as i32;
+  }
+  acc
+}
+const T: i32 = comptime probe();
+fn main() -> i32 { T }`,
+      66 + 65 + 66 + 67,
+    );
+  });
+
+  it("a comptime Bytes lands in the pool and every runtime surface reads it", async () => {
+    await expectMain(
+      `fn mk() -> Bytes {
+  let mut b = Bytes.new(2, 200);
+  b.set(1, 201);
+  b
+}
+const B: Bytes = comptime mk();
+fn main() -> i32 {
+  let mut acc = 0;
+  if B == b"\\xc8\\xc9" { acc += 1; }
+  for x in B { acc += x as i32; }
+  acc
+}`,
+      402,
+    );
+  });
+});
+
+describe("comptime: string and Bytes tables", () => {
+  // The table shapes a comptime build exists for: words as strings, rows as
+  // arrays, each landing in the static pool and reading back at runtime
+  // with zero per-mention allocation (the leak law rides every runMain).
+  it("an Array[string] constant pools its words and iterates", async () => {
+    await expectMain(
+      `fn words() -> Array[string] {
+  let mut w: Array[string] = Array.new();
+  w.push("abc");
+  w.push("de");
+  w
+}
+const W: Array[string] = comptime words();
+fn main() -> i32 {
+  let mut acc = 0;
+  for s in W {
+    acc += s.len();
+  }
+  if W[0] == "abc" && W[1] == "de" {
+    acc + 100
+  } else {
+    -1
+  }
+}`,
+      105,
+    );
+  });
+
+  it("an Array[Array[i32]] constant pools the nested rows", async () => {
+    await expectMain(
+      `fn tab() -> Array[Array[i32]] {
+  let mut t: Array[Array[i32]] = Array.new();
+  let mut a: Array[i32] = Array.new();
+  a.push(1);
+  a.push(2);
+  t.push(a);
+  let mut b: Array[i32] = Array.new();
+  t.push(b);
+  let mut c: Array[i32] = Array.new();
+  c.push(7);
+  t.push(c);
+  t
+}
+const T: Array[Array[i32]] = comptime tab();
+fn main() -> i32 {
+  let mut acc = T.len() * 100;
+  acc += T[0][0] + T[0][1];
+  acc += T[1].len();
+  acc += T[2][0];
+  acc
+}`,
+      310,
+    );
+  });
+
+  it("a comptime word table with break points reads back through its structs", async () => {
+    await expectMain(
+      `struct Exc {
+  word: string,
+  pts: Array[i32],
+}
+fn table() -> Array[Exc] {
+  let mut t: Array[Exc] = Array.new();
+  let mut p: Array[i32] = Array.new();
+  p.push(2);
+  t.push(Exc { word: "table", pts: p });
+  t.push(Exc { word: "as", pts: Array.new() });
+  t
+}
+const T: Array[Exc] = comptime table();
+fn main() -> i32 {
+  let mut acc = 0;
+  for e in T {
+    acc += e.word.len() + e.pts.len();
+  }
+  acc
+}`,
+      8,
     );
   });
 });

@@ -39,6 +39,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   response and on the console instead of offering breakpoints that cannot
   bind. Two shipped static-data windows that overlap refuse at launch,
   the build's own window law.
+- **comptime carries the string and Bytes surfaces** — the evaluator's
+  value domain grows the Bytes value (the buffer's bytes verbatim; the
+  static pool emits it as one Bytes-tagged object beside the pooled
+  arrays) and the operations a compile-time table build needs: string
+  concatenation (`+` and the `+=` spelling, the runtime's
+  `rho_str_concat` law), the byte and character reads (`len`/`byteLen`,
+  `byteAt`, `charAt`, `charsCount`, `chars`), `intoBytes`, the strict
+  `string.fromBytes` (well-formed RFC 3629 answers Some, anything
+  ill-formed answers None — the exact answer the runtime's Option
+  carries), a bytes literal as a comptime value, the Bytes constructors
+  and accessors (`Bytes.new`/`new(n)`/`new(n, v)`, `push` storing the
+  value's low eight bits, `get`/`getUnchecked`/`set`/`setUnchecked`,
+  `len`), `b[i]`, for-in over a string (characters) and over Bytes
+  (bytes), and the bytewise `==`/`!=` plus the lexicographic byte
+  ordering with the prefix tie. Every op is pure and total on the shapes
+  the checker admits, and a failure the runtime would trap on — an
+  out-of-range `byteAt`/`get`/index, a negative fill count — refuses at
+  compile time naming the bounds; the byte-window spellings that stay
+  runtime forms (`sliceBytes`, `charIndexAt`, `fromBytesLossy`) refuse
+  by name. The evaluator unit suite holds the family's laws
+  (packages/compiler/test/comptime.test.ts: per-op happy and edge paths,
+  the comptime-constant-equals-the-runtime-build law both sides, and the
+  pooled table shapes — `Array[string]`, `Array[Array[i32]]`, structs
+  with string and array fields). The surface's first lever lands with
+  it: graphics/hyphen's exception tables parse DEK's list once at
+  compile time (the letters, their offsets and their break points build
+  under `comptime` and land in the static pool — the flat-pack lookup
+  walks one contiguous static string behind a length gate) instead of
+  re-parsing the list on every hyphenate call; the doc-example suite and
+  the TeX oracle pin the answers byte for byte, and the A/B record
+  (lab/results/comptime-hyphen-tables.json, the harness
+  lab/comptime-hyphen-tables-ab.mjs) holds the compile-time cost and the
+  call-wall windows with the calibration verdict.
 
 - **`math.pow10` — the float parsers' one exact power-of-ten table** —
   the literal match table 10^0..10^22 beside `pow2`, every entry a

@@ -15,6 +15,7 @@
 // never shifted ones.
 
 import {
+  BYTES_TYPE_TAG,
   PrimType,
   RhoType,
   alignTo,
@@ -161,6 +162,7 @@ class ConstPoolBuilder {
       return this.lowerer.poolBase + this.lowerer.addString(value.value).offset;
     }
     if (value.k === "array") return this.emitArray(parent, value);
+    if (value.k === "bytes") return this.emitBytes(parent, value);
     if (value.k === "struct") return this.emitStruct(parent, value);
     if (value.k === "enum") return this.emitEnum(parent, value);
     // Scalars are never addressed; a root of scalar type takes the group
@@ -220,6 +222,31 @@ class ConstPoolBuilder {
       } else {
         this.writeLeaf(self, elemAt, elem, elemType);
       }
+    }
+    return addr;
+  }
+
+  /**
+   * The static Bytes object: the exact shape `rho_bytes_new` allocates
+   * (header, tag BYTES_TYPE_TAG, len, cap, data pointer) with the buffer's
+   * bytes inline behind the data pointer, the way a pooled array lays its
+   * elements out. Cap rides the exact length (the buffer is full — a static
+   * object never grows), and the immortal rc makes every dup/drop through a
+   * mention a no-op like any pooled object's.
+   */
+  private emitBytes(parent: ConstPoolObject, value: Extract<ConstValue, { k: "bytes" }>): number {
+    const n = value.bytes.length;
+    const { addr, offset } = this.place(8, ARRAY_OBJ_WORDS + n);
+    const self: ConstPoolObject = { offset, deps: [], bytes: [] };
+    parent.deps.push(this.objects.push(self) - 1);
+    this.writeWord(self, addr, IMMORTAL_RC | 0);
+    this.writeWord(self, addr + 4, 0); // weak_rc
+    this.writeWord(self, addr + 8, BYTES_TYPE_TAG);
+    this.writeWord(self, addr + 12, n); // len
+    this.writeWord(self, addr + 16, n); // cap
+    this.writeWord(self, addr + 20, addr + ARRAY_OBJ_WORDS); // data
+    for (let i = 0; i < n; i++) {
+      this.writeN(self, addr + ARRAY_OBJ_WORDS + i, [value.bytes[i]!]);
     }
     return addr;
   }
