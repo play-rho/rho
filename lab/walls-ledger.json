@@ -2628,6 +2628,34 @@
         ]
       },
       "note": "the kernels155a lane's elementwise/copy/fill/reduction window-arm record (every op the lane touched at the 4096 bulk plus the 16/37/100/1000/4095 sweep sizes, both engines): the interleave-carried ratios are the claims - the window arm over the features:[] scalar arm is the declared minimum (gated on the fast suite by tools/kernels-perf.test.mjs), the naive-loop and hand-arm readings the parity context - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers. The record was assembled chunk-wise (--only passes spliced back with --merge-into, a foreground-pass affair on quiet windows: a several-minutes background run reads the machine's background-QoS throttle as ~20x calibration and every round poisons), so a quiet re-take rides the same chunked spelling rather than one foreground monolith"
+    },
+    {
+      "record": "lsp-documents-verify.json",
+      "kind": "ab-eras",
+      "harness": "lab/lsp-documents-ab.mjs",
+      "retake": {
+        "command": [
+          "node",
+          "--expose-gc",
+          "lab/lsp-documents-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/lsp-documents-verify.json",
+        "headlines": [
+          "retained_old_bytes",
+          "retained_new_bytes",
+          "composition_old.exclusive_per_doc_bytes",
+          "composition_new.exclusive_per_doc_bytes",
+          "marginal_old.per_doc_marginal_bytes",
+          "marginal_new.per_doc_marginal_bytes",
+          "composition_old.wire_state_bytes",
+          "composition_new.wire_state_bytes",
+          "open_settle_median_pair_ratio"
+        ]
+      },
+      "note": "the prune gate's post-landing verification (the lsp-documents-prune.json row's law re-run on the merged tree, same fixture and query corpus, one fresh record): the prune toggles between the legs (old leg unpruned, new leg pruned), the toggle gate held with retained at 70.1% and the wire at 40.9% of the old leg, the rounds' min reading -29.92% retained, the open-to-settled paired wall beside it under the same corrected per-doc basis (the drop-ladder exclusive mass and the one-at-a-time marginal slope, never the whole-heap division). A post-merge retake reads both eras as the same code - the retention delta collapses toward zero and the paired ratio stays the canary, exactly the family rows' law"
     }
   ]
 }
