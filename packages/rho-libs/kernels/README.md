@@ -5,8 +5,9 @@ scale/axpy, elementwise add/sub/mul/div with scalar-operand forms, exact
 reductions, dot and row-major dense matmul — as safe, typed operations over
 contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage, the
 convolution kernels (`kernels/conv`: the 2-D valid and same convolutions
-over f32 matrices with the same padding's skip-tap zero-sign law, and the
-FIR full convolution over f64 with its taps-in-`a` shape law), plus the
+over f32 matrices — the same padding's out-of-range taps are skipped, never
+added, so the zero answers keep their sign — and the FIR full convolution
+over f64 with the taps-in-`a` shape its walk is built around), plus the
 byte-string window kernels over `Bytes` and `Slice[byte]` (`kernels/bytes`):
 the row fill/copy, the mod-256 row add behind the PNG defilter's Up filter,
 the RGB plane interleave/deinterleave pair and the saturating i32-to-byte
@@ -113,7 +114,7 @@ Per operation the contract is:
 | `kernels/vectorf32` | `f32` | the same set, f32 accumulation order |
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
 | `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32`; the cores' gated vector walk beside the scalar twin |
-| `kernels/conv` | `f32` / `f64` | the 2-D valid and same convolutions (`conv2dValidF32`, `conv2dSameF32` and their `*Into` forms) and the FIR full convolution (`convolveF64`); the gated vector walks beside the scalar twins, the same padding's taps skipped per the zero-sign law |
+| `kernels/conv` | `f32` / `f64` | the 2-D valid and same convolutions (`conv2dValidF32`, `conv2dSameF32` and their `*Into` forms) and the FIR full convolution (`convolveF64`); the gated vector walks beside the scalar twins, the same padding's taps skipped so the zero answers keep their sign |
 
 ## Example
 

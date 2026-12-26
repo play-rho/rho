@@ -1,0 +1,201 @@
+{
+  "lane": "kernelsconv159",
+  "date": "2026-12-26",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "method": "lab/kernelsconv159-ab.mjs — @rho-libs/kernels' convolution kernels (conv2dValidIntoF32 / conv2dSameIntoF32 / convolveF64 under the default build) against nn's hand-written F32x4 conv2d walks (spelled verbatim from nn/conv.rho pre-migration, their #[cfg(not(simd))] twins beside them as the pair law), audio's hand-written F64x2 FIR arm (spelled verbatim from dsp.rho pre-migration, its scalar twin beside it), the plain scalar loops, and kernels' own SIMD-off baselines (the same conv calls compiled under features: [], which run the #[cfg(not(simd))] arms) — plus audio's resample pair (spelled verbatim from audio.rho) as the decision evidence for the resample exception this record owns. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured two-pass spawn wall subtracted from every wall, the empty-driver wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm takes the same ascending tap chains — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
+  "loadAverageAtStart": "10.10 15.76 17.93",
+  "loadCaveat": "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  "kernelDesign": {
+    "validAndSame": "the 2-D walks cover sixteen output cells per step on four F32x4 register accumulators (one kernel splat per tap feeds all four, the four input windows ride unchecked loads), fall to one accumulator for the four-column remainder and to the plain scalar cell for the last w % 4; the same convolution partitions every row into the scalar skip-tap rim and the interior band (all taps in bounds) the vector walk covers",
+    "fir": "the padded-signal walk: eight output cells per step on four F64x2 accumulators over a zero-padded signal (one tap splat feeds all four, four sliding windows per tap), the last outLen % 8 cells scalar; the features=[] arm is the direct skipping walk",
+    "lanes": "128-bit wasm v128: F32x4 for the f32 conv2d cores, F64x2 for the f64 FIR core",
+    "bitExactness": "every output cell is written once by a register accumulator that started at +0.0 and took the cell's taps in ascending order, one IEEE multiply then one IEEE add each — the scalar walk's exact chain, so both arms answer identical bits by construction; the same padding's out-of-range taps are SKIPPED, never added (the zero-sign law: a padded-then-valid reimplementation answers -0.0 on the rim where the skipped chain answers +0.0), and the FIR's padded ±0.0 terms are bit-invisible from a +0.0 start",
+    "source": "packages/rho-libs/kernels/src/conv.rho (the core pairs' comments carry the walk arithmetic and the in-bounds proofs)"
+  },
+  "gates": {
+    "beatsNnHandArm": "the valid and same configs' kern/on over nn/on ratios at the shapes with a 16-column-block interior (valid-64, valid-128; same-40, same-128) — every such row must answer under 1.0 on both engines to beat the hand arm the migration replaces; the tail, k == 1 and rim-heavy rows carry the walk's finer partition (nn's four-wide groups fit narrower interiors) and name their readings beside the gate; the tiny rows are wrapper-bound readings, not gate rows",
+    "beatsAudioFirArm": "the fir config's kern/on over audio/on ratios where the walk dominates (fir-32x4096, fir-tail, fir-reversed) — every such row must answer under 1.0 on both engines to beat the hand arm the migration replaces; the small-taps row names its allocation-dominated reading and the tiny row is the wrapper-bound reading (the cross-unit call boundary the migrated audio pays)",
+    "parityOrBetterVsPlain": "the kern/on over plain ratios at the bulk shapes (valid-128, same-128, fir-32x4096) — under 1.0 expected at bulk, within the 1.05 noise band acceptable at the small shapes",
+    "declaredMinimumOverSimdOff": {
+      "statement": "the vector walks answer at least 2.5x over kernels' own SIMD-off baselines (the same calls under features: []) at valid-64, valid-128, same-128 and fir-32x4096, on both engines; the rim-heavy and tiny rows read their own smaller factors beside the gate (the scalar rim dominates a 12-column interior at 1.5-1.7x; the wrapper-bound rows ~1.0x)",
+      "gate": "tools/kernelsconv159.test.mjs holds the valid-64 f32 and fir-32x4096 V8 legs of this line on the fast suite"
+    },
+    "resampleDecision": "the resample row holds audio's existing pair (its F64x2 arm over its own scalar twin): the measured gap names the exception decision this record owns — see the resampleDecision block"
+  },
+  "v8": {
+    "configs": {
+      "conv159-valid-tiny-1x1k1": {
+        "reason": "tiny: 1x1 input, k = 1 -> a 1x1 output; the wrapper and the guard are the whole cost",
+        "checksum": "-0.55572677",
+        "reps": 40000,
+        "minMs": {
+          "kern/on": 1.9612,
+          "kern/off": 1.8614,
+          "nn/on": 0.9295,
+          "nn/off": 0.9348,
+          "plain/on": 0.9143,
+          "plain/off": 0.8922
+        },
+        "rounds": [
+          {
+            "ms": {
+              "kern/off": 1.9519579999999905,
+              "nn/on": 0.98762499999998,
+              "nn/off": 0.9464169999999967,
+              "plain/on": 0.9142910000000484,
+              "plain/off": 0.9515420000000177,
+              "kern/on": 2.1284580000000233
+            },
+            "cal": 1.094,
+            "counted": true
+          },
+          {
+            "ms": {
+              "nn/on": 0.9295410000000288,
+              "nn/off": 0.9347920000000158,
+              "plain/on": 0.9556249999999977,
+              "plain/off": 0.89224999999999,
+              "kern/on": 1.9611659999999915,
+              "kern/off": 1.8614170000000172
+            },
+            "cal": 1.052,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 2,
+        "attempts": 2,
+        "calibrationRatios": [
+          {
+            "ratio": 1.094,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.052,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "kern over simdOff (v8)": 1.0536,
+          "kern over nn (default build, v8)": 2.11,
+          "plain over nn scalar twin (pair build, v8)": 0.9544,
+          "kern over plain (default build, v8)": 2.145
+        }
+      },
+      "conv159-fir-tiny-2x3": {
+        "reason": "tiny: 2 taps, 3 samples, a 4-sample answer — the allocation-and-call boundary is the whole cost; the wrapper-bound reading the migration gate names beside it",
+        "checksum": "-0.20164639502763748",
+        "reps": 40000,
+        "minMs": {
+          "kern/on": 2.4527,
+          "kern/off": 2.3985,
+          "audio/on": 1.468,
+          "audio/off": 1.1366,
+          "plain/on": 0.9513,
+          "plain/off": 1.0084
+        },
+        "rounds": [
+          {
+            "ms": {
+              "kern/off": 2.3985420000000204,
+              "audio/on": 1.556874999999991,
+              "audio/off": 1.1365829999999733,
+              "plain/on": 1.0946249999999509,
+              "plain/off": 1.048208999999929,
+              "kern/on": 2.4527499999999236
+            },
+            "cal": 1.038,
+            "counted": true
+          },
+          {
+            "ms": {
+              "audio/on": 1.4680419999999685,
+              "audio/off": 1.149665999999911,
+              "plain/on": 0.9512920000000804,
+              "plain/off": 1.008416000000011,
+              "kern/on": 2.463083000000097,
+              "kern/off": 2.6038330000000087
+            },
+            "cal": 1.011,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 2,
+        "attempts": 2,
+        "calibrationRatios": [
+          {
+            "ratio": 1.038,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.011,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "kern over simdOff (v8)": 1.0226,
+          "kern over audio (default build, v8)": 1.6708,
+          "plain over audio scalar twin (pair build, v8)": 0.8872,
+          "kern over plain (default build, v8)": 2.5783
+        }
+      },
+      "conv159-resample": {
+        "reason": "the resample decision: 4096 stereo frames 48000 -> 44100 — audio's F64x2 arm against its own scalar twin (the 1.4x-class gap the exception record cites)",
+        "checksum": "-0.1878631",
+        "reps": 40,
+        "minMs": {
+          "audio/on": 0.6607,
+          "audio/off": 1.2369
+        },
+        "rounds": [
+          {
+            "ms": {
+              "audio/off": 1.2409999999999854,
+              "audio/on": 0.660665999999992
+            },
+            "cal": 0.989,
+            "counted": true
+          },
+          {
+            "ms": {
+              "audio/on": 0.6939579999999523,
+              "audio/off": 1.2369169999999485
+            },
+            "cal": 0.996,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 2,
+        "attempts": 2,
+        "calibrationRatios": [
+          {
+            "ratio": 0.989,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.996,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "audio over its own scalar twin (pair build, v8)": 0.5342
+        }
+      }
+    }
+  },
+  "wasmtime": {
+    "configs": {},
+    "skipped": "no wasmtime binary on PATH"
+  },
+  "chunk": "a foreground chunk of the full run: only conv159-valid-tiny, conv159-fir-tiny, conv159-resample timed here (3 of 16 configs)"
+}
