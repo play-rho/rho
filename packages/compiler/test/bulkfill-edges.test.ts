@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
+import type { ProjectOptions } from "../src/index.js";
 
 /**
  * The bulk-fill rewrite's recognition edges (bulkfill.ts), the branches the
@@ -37,8 +38,8 @@ function callsOf(ir: { funcs: Array<{ body: unknown[] }> }): string[] {
   return out;
 }
 
-function compileOk(source: string) {
-  const result = compile(source);
+function compileOk(source: string, opts?: ProjectOptions) {
+  const result = compile(source, opts);
   assert.equal(
     result.ok,
     true,
@@ -49,13 +50,13 @@ function compileOk(source: string) {
 }
 
 /** The module carries a fill_new helper call iff the rewrite fired. */
-function fired(source: string): string | undefined {
-  return callsOf(compileOk(source).ir!).find((name) => name.includes("fill_new"));
+function fired(source: string, opts?: ProjectOptions): string | undefined {
+  return callsOf(compileOk(source, opts).ir!).find((name) => name.includes("fill_new"));
 }
 
 /** Compile, run main(), return its value and the live-object count. */
-async function runMain(source: string): Promise<{ value: number; live: number }> {
-  const result = compileOk(source);
+async function runMain(source: string, opts?: ProjectOptions): Promise<{ value: number; live: number }> {
+  const result = compileOk(source, opts);
   const instance = await instantiateRho(result.wasm!.slice(), () => {});
   const value = (instance.exports["main"] as () => number)();
   const live = (instance.exports["__rho_live_objects"] as () => number)();
@@ -232,5 +233,46 @@ describe("bulkfill: the dead-counter walk covers every instruction kind", () => 
     const { value, live } = await runMain(source);
     assert.equal(value, 0, "13 == 13: every surrounding value survived the rewrite");
     assert.equal(live, 0);
+  });
+});
+
+describe("bulkfill: the off build", () => {
+  it("opt: none keeps the scalar push loop the on build fills, balanced and leak-free", () => {
+    // The pass has no A/B switch of its own — the level gate stands it
+    // down (`opt: "none"`, the lever every optimizing pass rides, named in
+    // the pipeline's registry beside the switch-driven peers), so the off
+    // build is the level. The firing shapes' programs compile without the
+    // rewrite: the fill_new helper never appears, the push loop keeps its
+    // one push per element, and the RC balance still verifies — the
+    // rewrite moves allocation strategy and nothing else.
+    for (const src of [fillOf("i64", "0i64"), fillOf("byte", "7", { want: 35 })]) {
+      assert.ok(fired(src), "the on build fills this shape (the control's premise)");
+      assert.equal(fired(src, { opt: "none" }), undefined, "the off build never carries the fill helper");
+      const off = compileOk(src, { opt: "none" });
+      assert.ok(off.rcVerify?.ok, `RC verify failed on the off build: ${JSON.stringify(off.rcVerify)}`);
+      const calls = callsOf(off.ir!);
+      assert.equal(calls.filter((n) => n.includes("fill_new")).length, 0, "no fill helper anywhere");
+      assert.equal(calls.filter((n) => n.includes("rho_array_push")).length, 1, "the scalar loop keeps its push");
+    }
+  });
+
+  it("the off build answers the same values, leak-free", async () => {
+    // The same programs, pass off: every answer is the scalar loop's own —
+    // the firing shapes' checksums agree with the on-build runs above, and
+    // so do the refusal shapes' (the answers the negative side pins are
+    // the push loop's, not artifacts of the rewrite standing down beside
+    // them).
+    const programs = [
+      fillOf("i64", "0i64"), // the on build fills: five zeros
+      fillOf("i64", "1i64", { want: 5 }), // refused: five 1s
+      fillOf("f64", "1.5", { want: 5 }), // refused: five 1.5s
+      fillOf("byte", "7", { want: 35 }), // the on build fills: five 7s
+      fillOf("i32", "0", { step: "i + 2" }), // refused: three 0s
+    ];
+    for (const src of programs) {
+      const { value, live } = await runMain(src, { opt: "none" });
+      assert.equal(value, 0, "the scalar loop answers exactly what the on build answered");
+      assert.equal(live, 0);
+    }
   });
 });
