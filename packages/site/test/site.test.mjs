@@ -996,12 +996,16 @@ describe("built website", () => {
     // total re-measures 627 after the examples reorg, 628 after
     // std/future's door, and 616 when the spec overview's six hand-ported
     // cards left the page (the registry-render conversion: six payloads ×
-    // the page's two routes), the ?std= doors standing at 87 and the
-    // multi-file arrivals at 90 — each ?std= door one synthesized main.rho
-    // plus the unit's own file.
-    assert.equal(stdPayloads, 87, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 616, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 90, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // the page's two routes). The kernels package's bytes and conv modules
+    // joining moved every total by their own shape: the ?std= doors stand
+    // at 89 (41 std units + 48 importable library modules — each new module
+    // page carries one door), the unique total at 620 (each new module page
+    // also carries its demo card's ?code= link, single-file) and the
+    // multi-file arrivals at 92 (each ?std= door one synthesized main.rho
+    // plus the unit's own file; the demo cards ride single-file).
+    assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 620, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3096,7 +3100,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 56, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
