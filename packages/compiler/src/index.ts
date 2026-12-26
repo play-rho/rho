@@ -1577,6 +1577,7 @@ export {
   makeWarning,
   offsetToLineCol,
   formatDiagnostic,
+  MAX_SNIPPET_LINE,
 } from "./span.js";
 export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit, DiagnosticNote, DiagnosticData, DiagnosticExtra } from "./span.js";
 export {
