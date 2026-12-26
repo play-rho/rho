@@ -66,6 +66,8 @@ const args = parseArgs({
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
     "skip-wasmtime": { type: "boolean", default: false },
+    only: { type: "string", default: "" },
+    "merge-into": { type: "string", default: "" },
   },
 });
 
@@ -692,7 +694,13 @@ function runWasmtime(wasmBytes, slug) {
 // (measured on this machine class: a scalar 4096-cell pass at ~1-2ns per
 // cell, so 500x200 passes is tens to hundreds of milliseconds against a
 // ~40-80ms spawn; the ON side pays the same spawn).
-const WASMTIME_REP_MULTIPLIER = 300;
+// 100 passes-per-measurement multiple: the reading is the module's own
+// clock delta (ns-precision WASI monotonic), so the multiple only needs
+// to lift the delta well above the clock's noise — 100x400 passes at
+// 4096 cells is tens of microseconds-to-milliseconds, still far from
+// the quantization floor, and it keeps the wasmtime leg 3x cheaper on a
+// loaded machine than the 500 the first take used.
+const WASMTIME_REP_MULTIPLIER = 100;
 const BULK = 4096;
 const CONFIGS = [];
 for (const op of OPS) {
@@ -735,6 +743,7 @@ const record = {
     "the floors (`declaredMinSpeedup`) and parity bounds (`declaredParity`) are the DECLARED minimums the lane states for its Accelerated classes — the perf gate (tools/kernels-perf.test.mjs) pins the two headline floors against regressions — and every measured ratio sits beside its declaration as the reading, whatever it lands at. The hand arm (C) is spelled from the same lane-family surfaces the package's arms use, so (C) is the what-an-expert-writes baseline, not a different algorithm. The sub-4095 rows exist to show the wrapper-dominated small-size shape: at 16/37 cells the wrapper's shape checks and the call dominate, so an accelerated row's on/off reading decays toward parity and its vs-naive and vs-hand columns name the wrapper's own cost against those wrapper-free in-driver walks — the bulk rows are where the classes pay",
   loadCaveat: `the machine carries ~9 concurrent lanes right now — the A/B arms run interleaved in one process (V8) or back-to-back per round (wasmtime) so both sides sample the same load window, and the ratios are the reading, never the absolute walls. Load average at start ${loadStart.map((v) => v.toFixed(2)).join(" ")} against the saturation bar ${osMod.cpus().length * 10} (calibration.ts's SATURATION_LOADAVG_PER_CORE x cores); each config carries its per-round calibration ratios beside the numbers`,
   wasmtimeVersion: null,
+  burstNotes: [],
   configs: {},
 };
 
@@ -745,7 +754,22 @@ if (!wasmtimeBin) {
     "no wasmtime on PATH (or --skip-wasmtime): the wasmtime legs are skipped, the V8 legs carry the record — the sweep's skip law, named";
 }
 
-for (const config of CONFIGS) {
+// The re-take filter: `--only copy-i32-4096,copy-i32-16` runs a subset of
+  // the configs (comma-separated name substrings) so a load window that
+  // poisoned some rows can be re-taken without re-measuring the rest. With
+  // `--merge-into <record>` the subset's entries splice back into the taken
+  // record — every number in the merged file remains this harness's own
+  // output, and the merged record names the rows that were re-taken.
+  const onlyParts = args.values.only ? args.values.only.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const runConfigs = onlyParts.length
+    ? CONFIGS.filter((c) => onlyParts.some((s) => c.name.includes(s)))
+    : CONFIGS;
+  const mergePath = args.values["merge-into"];
+  if (onlyParts.length && !runConfigs.length) {
+    throw new Error(`--only matched no configs: ${args.values.only}`);
+  }
+
+for (const config of runConfigs) {
   const { op, size, reps } = config;
   const sideNames = ["kernels", "naive"];
   if (op.class === "Accelerated") sideNames.push("hand");
@@ -812,7 +836,9 @@ for (const config of CONFIGS) {
     }
   }
   if (healthy < ROUNDS) {
-    record.burstNote = `${config.name}: only ${healthy} of ${ROUNDS} wanted rounds survived the burst guard in ${attempts} attempts — its mins ride the healthy rounds alone`;
+    record.burstNotes.push(
+      `${config.name}: only ${healthy} of ${ROUNDS} wanted rounds survived the burst guard in ${attempts} attempts — its mins ride the healthy rounds alone`,
+    );
   }
 
   for (const [name, a] of Object.entries(arms)) {
@@ -902,7 +928,9 @@ for (const config of CONFIGS) {
       }
     }
     if (wHealthy < WASMTIME_ROUNDS) {
-      record.burstNote = `${config.name} (wasmtime): only ${wHealthy} of ${WASMTIME_ROUNDS} healthy rounds in ${wAttempts} attempts`;
+      record.burstNotes.push(
+        `${config.name} (wasmtime): only ${wHealthy} of ${WASMTIME_ROUNDS} healthy rounds in ${wAttempts} attempts`,
+      );
     }
     const wratios = {};
     for (const s of ["kernels", "naive"]) {
@@ -944,5 +972,42 @@ const loadEnd = osMod.loadavg();
 record.loadAverageAtEnd = loadEnd.map((v) => v.toFixed(2)).join(" ");
 
 const outPath = join(args.values.outDir, "kernels155.json");
-writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
-console.log(`wrote ${outPath}`);
+if (mergePath) {
+  // Splice this subset run's entries back into the taken record. Every
+  // number in the merged file is this harness's own output; the merged
+  // record names the re-taken rows beside the load window that poisoned
+  // their first take. A NaN row left uncovered is refused: the operator
+  // widens --only instead of shipping an unreadable ratio.
+  const { readFileSync: readFs } = await import("node:fs");
+  const old = JSON.parse(readFs(mergePath, "utf8"));
+  const nanRows = Object.entries(old.configs)
+    .filter(([, c]) => Object.values(c.v8?.ratios ?? {}).some((r) => Number.isNaN(r)))
+    .map(([n]) => n);
+  const covered = new Set(Object.keys(record.configs));
+  const uncovered = nanRows.filter((n) => !covered.has(n));
+  if (uncovered.length) {
+    throw new Error(
+      `--merge-into: the taken record still carries NaN rows this run did not re-take: ${uncovered.join(", ")} — widen --only`,
+    );
+  }
+  for (const [name, entry] of Object.entries(record.configs)) {
+    old.configs[name] = entry;
+  }
+  old.burstNotes = [
+    ...(old.burstNotes ?? []).filter((n) => !(n.split(":")[0] in record.configs)),
+    ...record.burstNotes,
+  ];
+  old.retaken = {
+    date: new Date().toISOString().slice(0, 10),
+    rows: Object.keys(record.configs),
+    note: "these rows' first take read no healthy round — the burst guard exhausted its attempt budget inside that load window — and were re-taken by a --only pass against a quieter window; every ratio in this file remains lab/kernels155-ab.mjs's own output",
+    loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
+    loadAverageAtRetakeEnd: record.loadAverageAtEnd,
+  };
+  old.loadAverageAtEnd = record.loadAverageAtEnd;
+  writeFileSync(outPath, `${JSON.stringify(old, null, 2)}\n`);
+  console.log(`wrote ${outPath} (merged ${Object.keys(record.configs).length} re-taken rows)`);
+} else {
+  writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`wrote ${outPath}`);
+}
