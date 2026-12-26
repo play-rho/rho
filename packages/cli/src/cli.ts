@@ -1205,7 +1205,7 @@ export function stdinSource(): () => Uint8Array | null {
 /** What calling a compiled module's `main()` in-process did. `instance`
  * rides every variant that reached instantiation — the leak report walks the
  * module's memory and live counter after `main` is done with them (an
- * `imports` failure never instantiated, so it carries none). */
+ * `imports` or `engine` failure never instantiated, so those carry none). */
 /**
  * The time-to-first-result sink the bench's start-up columns read: the wall
  * time the engine spent instantiating the module and the wall time the
@@ -1287,6 +1287,20 @@ export type MainRun =
       /** The kind-7 record, for the caller's site resolution. */
       trap: TrapRecord;
       instance?: WebAssembly.Instance;
+    }
+  | {
+      ok: false;
+      kind: "engine";
+      /**
+       * The engine's own validation refused the module at instantiate — a
+       * wasm-valid, rho_abi-valid module whose functions pass the compiler
+       * (which imposes no size budget) but not the engine's local budget,
+       * say. The reason is the CLI's voice over the engine's own complaint,
+       * so the caller renders a named `error:` line and exits 1 instead of
+       * the raw Node stack an uncaught CompileError printed. Nothing
+       * instantiated, so no instance rides.
+       */
+      reason: string;
     };
 
 /**
@@ -2162,6 +2176,8 @@ export async function runMainText(
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
+    const engine = engineValidationRefusal(err);
+    if (engine !== undefined) return engine;
     throw err;
   }
   return callModuleMain(instance, () => printed, undefined, timings);
@@ -2342,6 +2358,8 @@ export async function runMainBytes(
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
+    const engine = engineValidationRefusal(err);
+    if (engine !== undefined) return engine;
     throw err;
   }
   host.attach(instance);
@@ -2476,6 +2494,28 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
     .map((imp) => `${imp.module}.${imp.name}`);
   if (needs.length === 0) return undefined;
   return `needs host imports (${needs.join(", ")}) — 'rho run' provides none; instantiate the module with an import object that supplies them`;
+}
+
+/**
+ * The structured failure for an instantiation the engine's own validation
+ * refused — the `WebAssembly.CompileError` class. The compiler imposes no
+ * size budget (the pinned engine-voice design: no rho diagnostic names a
+ * size), so a module past the engine's own limit — its local budget, say —
+ * compiles green and dies at instantiate. The refusal keeps the CLI's
+ * named-voice law over that death: the reason carries the engine's own
+ * complaint (which function, which failure, at which offset) and the caller
+ * renders it under the module's label at exit 1 — never the raw Node stack
+ * an uncaught CompileError printed. Anything else is not this class and
+ * stays an unexpected throw.
+ */
+function engineValidationRefusal(err: unknown): { ok: false; kind: "engine"; reason: string } | undefined {
+  if (!(err instanceof WebAssembly.CompileError)) return undefined;
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    ok: false,
+    kind: "engine",
+    reason: `fails the WebAssembly engine's own validation: ${message}`,
+  };
 }
 
 /** The namespaces `rho run` itself provides; `--extern` cannot name them. */

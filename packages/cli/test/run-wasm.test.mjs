@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi } from "@play-rho/compiler";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -189,6 +189,30 @@ describe("rho run on a compiled module", () => {
       assert.equal(proc.status, 1);
       assert.match(proc.stderr, /^error: '.*bare\.wasm' is not a rho module/);
       assert.match(proc.stderr, /no rho_abi section/);
+    });
+  });
+
+  it("refuses a module the engine's own validation rejects, in the CLI's voice — no raw stack", async () => {
+    await inScratch((dir) => {
+      // A wasm-valid, rho_abi-valid module whose functions pass the
+      // compiler (which imposes no size budget) and fail the engine's own
+      // local budget at instantiate — the class every other refusal family
+      // answers with a named `error:` line, so the engine's death speaks
+      // in the CLI's voice too, exit 1.
+      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
+      const compiled = compile(
+        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
+        { path: join(dir, "wide.rho") },
+      );
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      const out = join(dir, "wide.wasm");
+      writeFileSync(out, compiled.wasm);
+      const proc = rho("run", out);
+      assert.equal(proc.status, 1);
+      assert.match(proc.stderr, /^error: /);
+      assert.match(proc.stderr, /fails the WebAssembly engine's own validation/);
+      assert.match(proc.stderr, /local count too large/);
+      assert.doesNotMatch(proc.stderr, /node:internal/);
     });
   });
 

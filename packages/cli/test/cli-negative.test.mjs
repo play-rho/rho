@@ -523,5 +523,26 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       assert.equal(plain.status, 1);
       assert.equal(plain.stderr, `error: integer division fault (divisor 0) at ${file}:7:10\n`);
     }));
+
+  // A wasm-valid, rho_abi-valid source whose functions pass the compiler
+  // (which imposes no size budget) and fail the engine's own local budget
+  // at instantiate: the run is the CLI's named refusal over the engine's
+  // complaint, exit 1 — never the raw Node stack the uncaught CompileError
+  // used to print.
+  it("run: an over-ceiling source is a named engine-voice refusal, not a raw stack", () =>
+    inScratch((dir) => {
+      const file = join(dir, "wide.rho");
+      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
+      writeFileSync(
+        file,
+        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^error: /);
+      assert.match(result.stderr, /fails the WebAssembly engine's own validation/);
+      assert.match(result.stderr, /local count too large/);
+      assert.doesNotMatch(result.stderr, /node:internal/);
+    }));
 });
 
