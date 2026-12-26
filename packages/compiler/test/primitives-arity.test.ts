@@ -1,0 +1,351 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, CORE_RAW_MOD_RHO } from "../src/index.js";
+import {
+  RHO_BUILTIN_FUNCTIONS,
+  RHO_BUILTIN_METHODS,
+  builtinSignatureArgCount,
+} from "../src/builtins-doc.js";
+import type { Diagnostic } from "../src/span.js";
+
+/**
+ * The primitive/intrinsic arity family, swept. The registries
+ * (`builtins-doc.ts` — the method surfaces, the user-visible builtin
+ * functions; and the carried `core/raw` module, the intrinsic vocabulary's
+ * only home) enumerate every callable the language answers to; this file
+ * drives each entry with a WRONG argument count — one under, one over —
+ * and holds the refusal to its exact message and code, per gaps-negative's
+ * idiom. A diagnostic whose refusal shape is unpinned is one refactor away
+ * from silently changing what it tells the programmer, and the arity
+ * family's wording differs by route (the method voices say
+ * `argument(s)`, the bare-function route pluralizes), so the sweep pins
+ * the wording the route actually speaks.
+ *
+ * THE NEVER-AGAIN LAW underneath the method sweep: a miscounted call to a
+ * method the receiver's surface carries names the expected count (`method
+ * 'Array[i32].push' expects 1 argument(s), found 2`) — the method exists,
+ * the count is what refuses. The checker's fallthrough once answered these
+ * with the no-method line (claiming `push` was not there, did-you-mean
+ * and all); `builtinArityRefusal` (env.ts, reading builtins-doc's
+ * signatures — the same arity truth the docs render) answers first now,
+ * and every fallthrough-routed method below pins that.
+ */
+
+/** The expected diagnostic: exact message and code, located by message. */
+function expectArityDiag(source: string, expected: { message: string; code: string }, label: string): void {
+  const result = check(source);
+  const hit = result.diagnostics.find((d) => d.message === expected.message);
+  assert.ok(
+    hit !== undefined,
+    `${label}: expected diagnostic '${expected.message}' in: ${JSON.stringify(
+      result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+    )}`,
+  );
+  assert.equal(hit.code, expected.code, `${label}: wrong code for '${expected.message}'`);
+}
+
+interface Receiver {
+  /** Declarations that produce the receiver binding `r`. */
+  decls: string;
+  /** The receiver type's spelling in the fallthrough refusals. */
+  tname: string;
+}
+
+/** One receiver per surface, instantiated at the simplest legal element types. */
+const RECEIVERS: Record<string, Receiver> = {
+  string: { decls: `let r = "abc";`, tname: "string" },
+  "Array[T]": { decls: `let mut r: Array[i32] = Array.new();`, tname: "Array[i32]" },
+  "[T; N]": { decls: `let r: [i32; 3] = [1, 2, 3];`, tname: "[i32; 3]" },
+  "Slice[T]": { decls: `let a: Array[i32] = Array.new(); let mut r = a[0..0];`, tname: "Slice[i32]" },
+  Bytes: { decls: `let mut r: Bytes = Bytes.new();`, tname: "Bytes" },
+  "Map[K, V]": { decls: `let mut r: Map[i32, i32] = Map.new();`, tname: "Map[i32, i32]" },
+  "Set[T]": { decls: `let mut r: Set[i32] = Set.new();`, tname: "Set[i32]" },
+  "Weak[T]": {
+    decls: `let w0: Array[i32] = Array.new(); let r = Weak.new(w0);`,
+    tname: "Weak[Array[i32]]",
+  },
+  "Option[T]": { decls: `let r = Some(1);`, tname: "Option[i32]" },
+  "Result[T, E]": { decls: `let r = Ok(1);`, tname: "Result[i32, i32]" },
+  i32: { decls: `let r: i32 = 5;`, tname: "i32" },
+  i64: { decls: `let r: i64 = 5;`, tname: "i64" },
+  f32: { decls: `let r: f32 = 5.0;`, tname: "f32" },
+  f64: { decls: `let r: f64 = 5.0;`, tname: "f64" },
+};
+
+/**
+ * The voice each wrong-arity route speaks. Most surfaces answer through
+ * the registry voice (env.ts's `builtinArityRefusal`); the Option/Result,
+ * numeric and float sections answer in their own dispatch with the bare
+ * method name, and `toBits` is the float section's one fallthrough member
+ * (the registry answers it).
+ */
+function expectedMethodArity(
+  surface: string,
+  method: string,
+  want: number,
+  got: number,
+): { message: string; code: string } {
+  const tail = `argument(s), found ${got}`;
+  switch (surface) {
+    case "Option[T]":
+    case "Result[T, E]":
+      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0206" };
+    case "i32":
+    case "i64":
+      if (method.startsWith("checked_")) {
+        return { message: `checked method '${method}' expects ${want} ${tail}`, code: "E0206" };
+      }
+      return { message: `int method '${method}' expects ${want} ${tail}`, code: "E0206" };
+    case "f32":
+    case "f64":
+      if (method === "toBits") {
+        return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0206" };
+      }
+      return { message: `float method '${method}' expects ${want} ${tail}`, code: "E0206" };
+    default:
+      return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0206" };
+  }
+}
+
+describe("primitives: the builtin method surface's arity sweep", () => {
+  // Every (surface, method) pair the registry spells, called one argument
+  // under and one over its spelled arity, each refusal pinned to the exact
+  // message and code. Zero-arity methods get only the over side (there is
+  // no under).
+  it("every registry method refuses a miscounted call with the exact arity message", () => {
+    let probed = 0;
+    for (const surface of RHO_BUILTIN_METHODS) {
+      const r = RECEIVERS[surface.type]!;
+      assert.ok(r !== undefined, `surface '${surface.type}' has no receiver fixture`);
+      for (const spec of surface.methods) {
+        const want = builtinSignatureArgCount(spec.signature);
+        for (const got of [want - 1, want + 1]) {
+          if (got < 0) continue;
+          const args = Array(got).fill("0").join(", ");
+          const source = [
+            "fn main() -> i32 {",
+            `  ${r.decls}`,
+            `  let _ = r.${spec.name}(${args});`,
+            "  return 0;",
+            "}",
+          ].join("\n");
+          expectArityDiag(source, expectedMethodArity(surface.type, spec.name, want, got), `${surface.type}.${spec.name}`);
+          probed++;
+        }
+      }
+    }
+    // The sweep covers the whole registry, both sides — the count is
+    // asserted in code so a table shrink cannot silently hollow this leg.
+    assert.ok(probed >= 150, `the method sweep probed only ${probed} miscounted calls`);
+  });
+
+  it("a representative correct-arity call per surface still compiles clean", () => {
+    const clean = [
+      `fn main() -> i32 { let mut r: Array[i32] = Array.new(); r.push(1); return r.len(); }`,
+      `fn main() -> i32 { let r = "abc"; if r.charAt(0).isSome() { return 1; } return 0; }`,
+      `fn main() -> i32 { let mut r: Map[i32, i32] = Map.new(); r.set(1, 2); return r.getOr(1, 0) + r.len(); }`,
+      `fn main() -> i32 { let mut r: Set[i32] = Set.new(); r.add(1); return r.len(); }`,
+      `fn main() -> i32 { let mut r: Bytes = Bytes.new(); r.push(65); return r.get(0) + r.len(); }`,
+      `fn main() -> i32 { let r: [i32; 3] = [1, 2, 3]; return r.toArray().len(); }`,
+      `fn main() -> i32 { let a: Array[i32] = Array.new(); let mut r = a[0..0]; r.setUnchecked(0, 1); return r.len(); }`,
+      `fn main() -> i32 { let w0: Array[i32] = Array.new(); let r = Weak.new(w0); if r.upgrade().isNone() { return 1; } return 0; }`,
+      `fn main() -> i32 { let r = Some(1); return r.unwrapOr(0); }`,
+      `fn main() -> i32 { let r = Ok(1); return r.unwrapOr(0) + r.mapErr(fn(e: i32) -> i32 { return e; }).unwrapOr(0); }`,
+      `fn main() -> i32 { let r: i32 = 5; return r.checked_add(1).unwrapOr(0) + r.rotl(1) + r.clz(); }`,
+      `fn main() -> i64 { let x = 2.0.sqrt() + 2.0.min(3.0); return x.toBits(); }`,
+    ];
+    for (const source of clean) {
+      const result = check(source);
+      assert.equal(
+        result.ok,
+        true,
+        `correct-arity call refused: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+      );
+    }
+  });
+
+  it("a genuinely unknown method name still answers the no-method line, did-you-mean and all", () => {
+    // The registry consult must never swallow the generic refusal: these
+    // names are on NO surface the receiver carries.
+    const result = check(
+      `fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.pushh(1); return 0; }`,
+    );
+    const hit = result.diagnostics.find((d) => d.message === "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(hit.code, "E0206");
+  });
+});
+
+describe("primitives: the user-visible builtin functions' arity sweep", () => {
+  // The fixed-arity entries of RHO_BUILTIN_FUNCTIONS, called bare, one
+  // under and one over: the refusal names the primitive and its count
+  // (E0205). The variadic render family (`...values`) has no arity law to
+  // pin and is skipped by its own detail line.
+  it("every fixed-arity builtin function refuses a miscounted call, naming its count", () => {
+    let probed = 0;
+    for (const fn of RHO_BUILTIN_FUNCTIONS) {
+      if (fn.detail.includes("...")) continue; // variadic: every arity is the law
+      const want = builtinSignatureArgCount(fn.detail);
+      for (const got of [want - 1, want + 1]) {
+        if (got < 0) continue;
+        const args = Array(got)
+          .fill(got === want + 1 ? '"x"' : "0")
+          .join(", ");
+        const source = [
+          fn.name === "setPanicHook" ? `import "core/raw";` : "",
+          "fn main() -> i32 {",
+          `  let _ = ${fn.name}(${args});`,
+          "  return 0;",
+          "}",
+        ]
+          .filter((l) => l !== "")
+          .join("\n");
+        const plural = want === 1 ? "argument" : "arguments";
+        // The atomic family is gated on the build's `threads` feature
+        // before its arity law answers, so its probes ride a threads-on
+        // build; everything else checks under the default.
+        const isAtomic = fn.name.startsWith("atomic_");
+        const result = isAtomic ? check(source, { build: { features: ["threads"] } }) : check(source);
+        const hit = result.diagnostics.find(
+          (d) => d.message === `${fn.name} expects ${want} ${plural}, found ${got}`,
+        );
+        assert.ok(
+          hit !== undefined,
+          `${fn.name}: expected '${fn.name} expects ${want} ${plural}, found ${got}' in: ${JSON.stringify(
+            result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+          )}`,
+        );
+        assert.equal(hit.code, "E0205", `${fn.name}: wrong code`);
+        probed++;
+      }
+    }
+    assert.ok(probed >= 50, `the builtin-function sweep probed only ${probed} miscounted calls`);
+  });
+});
+
+describe("primitives: the constructor sugar and static twins' arity laws", () => {
+  // The `Type.new()` sugars accept arity RANGES (their own refusal spells
+  // the range); the static twins route into the raw vocabulary and name
+  // the spelling the route resolves — `f64.fromBits` names its raw
+  // primitive, `string.fromBytes` names the qualified surface. Pinned as
+  // each route speaks.
+  it("the Type.new() sugars refuse past their ranges", () => {
+    const cases: Array<[string, string, string]> = [
+      [
+        "fn main() -> i32 { let a: Array[i32] = Array.new(1, 2, 3, 4); return 0; }",
+        "Array.new expects 0, 1 or 2 argument(s), found 4",
+        "E0205",
+      ],
+      [
+        "fn main() -> i32 { let m: Map[i32, i32] = Map.new(1, 2); return 0; }",
+        "Map.new expects 0 or 1 argument, found 2",
+        "E0205",
+      ],
+      [
+        "fn main() -> i32 { let s: Set[i32] = Set.new(1, 2); return 0; }",
+        "Set.new expects 0 or 1 argument, found 2",
+        "E0205",
+      ],
+      [
+        "fn main() -> i32 { let b: Bytes = Bytes.new(1, 2, 3); return 0; }",
+        "Bytes.new expects 0, 1 or 2 argument(s), found 3",
+        "E0205",
+      ],
+    ];
+    for (const [source, message, code] of cases) {
+      expectArityDiag(source, { message, code }, message);
+    }
+  });
+
+  it("the static twins refuse with the route's own naming", () => {
+    const cases: Array<[string, string]> = [
+      ["fn main() -> i32 { let x = f64.fromBits(); return 0; }", "f64_from_bits expects 1 argument, found 0"],
+      ["fn main() -> i32 { let x = f64.fromBits(1, 2); return 0; }", "f64_from_bits expects 1 argument, found 2"],
+      ["fn main() -> i32 { let x = f32.fromBits(); return 0; }", "f32_from_bits expects 1 argument, found 0"],
+      [
+        "fn main() -> i32 { let b: Bytes = Bytes.new(); let s = string.fromBytes(); return 0; }",
+        "string.fromBytes expects 1 argument, found 0",
+      ],
+      [
+        "fn main() -> i32 { let b: Bytes = Bytes.new(); let s = string.fromBytes(b, b); return 0; }",
+        "string.fromBytes expects 1 argument, found 2",
+      ],
+      [
+        "fn main() -> i32 { let b: Bytes = Bytes.new(); let s = string.fromBytesLossy(); return 0; }",
+        "string.fromBytesLossy expects 1 argument, found 0",
+      ],
+      [
+        "fn main() -> i32 { let s = \"x\"; let b = string.intoBytes(); return 0; }",
+        "string.intoBytes expects 1 argument, found 0",
+      ],
+      ["fn main() -> i32 { let w = Weak.new(); return 0; }", "Weak.new expects 1 argument, found 0"],
+      [
+        "fn main() -> i32 { let x = 1; let w = Weak.new(x, x); return 0; }",
+        "Weak.new expects 1 argument, found 2",
+      ],
+    ];
+    for (const [source, message] of cases) {
+      expectArityDiag(source, { message, code: "E0205" }, message);
+    }
+  });
+});
+
+describe("primitives: the core/raw intrinsic surface's arity sweep", () => {
+  // The carried intrinsic module is the raw vocabulary's only home; its
+  // `pub fn`s are the registry the qualified `raw.*` calls resolve through.
+  // The sweep parses the module's own signatures and drives each with a
+  // miscounted call: the ordinary function-call arity law names the
+  // qualified spelling (`function 'raw.load32' expects 1 argument(s),
+  // found 2`, E0205).
+  interface RawFn {
+    name: string;
+    params: number;
+  }
+
+  function rawSurface(): RawFn[] {
+    const fns: RawFn[] = [];
+    for (const m of CORE_RAW_MOD_RHO.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\(([^)]*)\)/gm)) {
+      const params = m[2]!.trim();
+      let count = 0;
+      if (params.length > 0) {
+        let nested = 0;
+        count = 1;
+        for (const c of params) {
+          if (c === "[" || c === "(") nested++;
+          else if (c === "]" || c === ")") nested--;
+          else if (c === "," && nested === 0) count++;
+        }
+      }
+      fns.push({ name: m[1]!, params: count });
+    }
+    return fns;
+  }
+
+  it("every intrinsic module function refuses a miscounted call through the qualified spelling", () => {
+    const fns = rawSurface();
+    assert.ok(fns.length >= 40, `the carried core/raw module parsed only ${fns.length} pub fns`);
+    let probed = 0;
+    for (const fn of fns) {
+      for (const got of [fn.params - 1, fn.params + 1]) {
+        if (got < 0) continue;
+        const source = [
+          `import "core/raw";`,
+          "fn main() -> i32 {",
+          `  let _ = raw.${fn.name}(${Array(got).fill("0").join(", ")});`,
+          "  return 0;",
+          "}",
+        ].join("\n");
+        expectArityDiag(
+          source,
+          {
+            message: `function 'raw.${fn.name}' expects ${fn.params} argument(s), found ${got}`,
+            code: "E0205",
+          },
+          `raw.${fn.name}`,
+        );
+        probed++;
+      }
+    }
+    assert.ok(probed >= 80, `the core/raw sweep probed only ${probed} miscounted calls`);
+  });
+});

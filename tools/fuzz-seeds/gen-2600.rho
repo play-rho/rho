@@ -1,0 +1,20 @@
+fn main() -> i32 {
+  let mut x0 = 0;
+  let t0 = "v0=|${7.0:+}|";
+  if t0 != "v0=|+7|" {
+    return 1;
+  }
+  x0 += t0.len();
+  let t1 = "v1=|${-2.5:.4}|";
+  if t1 != "v1=|-2.5000|" {
+    return 2;
+  }
+  x0 += t1.len();
+  let t2 = "${2.5:3.4}";
+  if t2 != "2.5000" {
+    return 3;
+  }
+  x0 += t2.len();
+  // note
+  return x0;
+}

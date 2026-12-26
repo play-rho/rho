@@ -868,7 +868,9 @@ describe("strings: string <-> bytes conversions", () => {
         let s = "x";
         return s.intoBytes(1).len();
       }`,
-      "type 'string' has no method 'intoBytes'",
+      // `intoBytes` IS on the string surface; the miscounted call names
+      // the count instead of claiming the method is missing.
+      "method 'string.intoBytes' expects 0 argument(s), found 1",
     );
   });
 });

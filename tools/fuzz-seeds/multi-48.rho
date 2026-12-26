@@ -1,0 +1,66 @@
+import "box.rho";
+import "store.rho";
+
+enum Own {
+  V(Option[i32]),
+  W,
+}
+
+fn main() -> i32 {
+  let mut x0 = 0;
+  let b = box.Box { label: Some("l"), n: Some(5) };
+  x0 += b.label.unwrapOr("").len() * 50 + b.n.unwrapOr(0);
+  x0 += box.lift(Some("l"), None) / 100;
+  let c = box.Cell.Full(Some(8));
+  let h = box.Cell.Half(Ok(7));
+  x0 += match c {
+    box.Cell.Full(o) => o.unwrapOr(0) * 10,
+    box.Cell.Half(_) => 1,
+    box.Cell.Empty => 100,
+  };
+  x0 += match h {
+    box.Cell.Full(o) => o.unwrapOr(0),
+    box.Cell.Half(rr) => rr.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(4),
+    box.Cell.Empty => 1000,
+  };
+  x0 += match box.Cell.Empty {
+    box.Cell.Full(_) => 1,
+    box.Cell.Half(_) => 2,
+    box.Cell.Empty => 3,
+  };
+  x0 += store.weigh(Ok(false), Some(6));
+  let sl = store.Slot { flag: Ok(false), n: Some(6) };
+  let _ = sl;
+  let it = store.Item.Nested(Some(Some(5i64)));
+  if let store.Item.Nested(oo) = it {
+    if let Some(inner) = oo {
+      if let Some(v) = inner {
+        x0 += v as i32;
+      } else {
+        x0 += 1;
+      }
+    } else {
+      x0 += 2;
+    }
+  } else {
+    x0 += 4;
+  }
+  let it2 = store.Item.Two(Ok("t2"));
+  x0 += match it2 {
+    store.Item.One(bv) => if bv.unwrapOr(true) { 1 } else { 2 },
+    store.Item.Nested(_) => 3,
+  // fuzz
+    store.Item.Two(rr) => rr.unwrapOr("zzz").len(),
+  };
+  let own = V(Some(2));
+  x0 += match own {
+    Own.V(o) => o.unwrapOr(0),
+    Own.W => 500,
+  };
+  x0 += match Own.W {
+    Own.V(_) => 1,
+    Own.W => 4,
+  };
+  x0 += store.shadowPick(false);
+  return x0;
+}

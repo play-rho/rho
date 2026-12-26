@@ -1,0 +1,30 @@
+enum Fail {
+  Bad,
+  Worse(i32),
+}
+fn step(n: i32) -> Result[i32, Fail] {
+  if n > 40 {
+    return Result.Err(Fail.Bad);
+  }
+  if n < 0 {
+    return Result.Err(Fail.Worse(n));
+  }
+  Result.Ok(n * 5 + 1)
+}
+fn run(n: i32) -> Result[i32, Fail] {
+  let a = step(n)?;
+  let b = step(a)?;
+  let c = step(b)?;
+  Result.Ok(a + b + c)
+}
+fn main() -> i32 {
+  let v = match run(9) {
+    Result.Ok(v) => v % 1000,
+    Result.Err(_) => -1,
+  };
+  let v2 = match run(9) {
+    Result.Ok(v) => v % 1000,
+    Result.Err(_) => -2,
+  };
+  return v + v2;
+}

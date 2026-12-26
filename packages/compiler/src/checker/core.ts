@@ -1451,6 +1451,7 @@ export interface Checker {
     variants: readonly { name: string }[],
   ): string;
   builtinMethodSurfaceKey(recvType: RhoType): string | undefined;
+  builtinArityRefusal(recvType: RhoType, tName: string, methodName: string, found: number): string | undefined;
   isAggregateType(type: RhoType): boolean;
   noteLocalUse(binding: LocalVar, name: string, span: Span): void;
   recordInto(active: CaptureRecorder[], binding: LocalVar, capture: ClosureCapture): void;

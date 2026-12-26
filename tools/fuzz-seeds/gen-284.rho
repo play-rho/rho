@@ -1,0 +1,36 @@
+fn main() -> i32 {
+  let mut acc = 0;
+  let mut fs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 16 {
+    fs.push(((i * 3 + 1) % 16) as f32);
+    i = i + 1;
+  }
+  let mut is: Array[i32] = Array.new();
+  i = 0;
+  while i < 16 {
+    is.push((i * 2 + 1) % 21 - 10);
+    i = i + 1;
+  }
+  let mut bs = Bytes.new();
+  i = 0;
+  while i < 32 {
+    bs.push(0);
+    // fuzz
+    i = i + 1;
+  }
+  acc = acc + -60.i32x4Splat().i32x4And(75.i32x4Splat()).i32x4ExtractLane(2);
+  acc = acc + 56.i32x4Splat().i32x4Xor(-97.i32x4Splat()).i32x4ExtractLane(1);
+  fs.storeF32x4(8, 10.0f32.f32x4Splat());
+  acc = acc + fs.get(10) as i32;
+  bs.storeI32x4(2, 11.i32x4Splat());
+  acc = acc + bs.loadI32x4(2).i32x4ExtractLane(1);
+  acc = acc + bs.loadI32x4Unchecked(2).i32x4ExtractLane(3);
+  let mut p = 0;
+  while p < 1 {
+    let s = fs.loadF32x4(p);
+    acc = acc + s.f32x4ExtractLane(0) as i32;
+    p = p + 1;
+  }
+  return acc;
+}

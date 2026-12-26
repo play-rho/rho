@@ -658,6 +658,43 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
 ];
 
 /**
+ * The argument count a spec's signature declares: the top-level comma count
+ * of its parameter list, bracket-aware — a `fn(T) -> U` inside a parameter,
+ * a generic argument with its own commas, never adds to the count. The
+ * registry is the arity truth the checker's wrong-count refusal reads (a
+ * miscounted call to a method the surface carries names this count), so
+ * the doc tables and the diagnostic can never disagree.
+ */
+export function builtinSignatureArgCount(signature: string): number {
+  const open = signature.indexOf("(");
+  if (open < 0) return 0;
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < signature.length; i++) {
+    const c = signature[i];
+    if (c === "(" || c === "[" || c === "<") depth++;
+    else if (c === ")" || c === "]" || c === ">") {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) return 0;
+  const params = signature.slice(open + 1, end).trim();
+  if (params.length === 0) return 0;
+  let nested = 0;
+  let count = 1;
+  for (const c of params) {
+    if (c === "(" || c === "[" || c === "<") nested++;
+    else if (c === ")" || c === "]" || c === ">") nested--;
+    else if (c === "," && nested === 0) count++;
+  }
+  return count;
+}
+
+/**
  * One builtin method of a builtin type's surface: `x.push(v)` on an
  * `Array[T]` receiver, `x.sqrt()` on an f64 receiver.
  */

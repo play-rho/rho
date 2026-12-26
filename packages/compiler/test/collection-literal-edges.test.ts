@@ -490,3 +490,79 @@ describe("literals: malformed shapes", () => {
     );
   });
 });
+
+describe("literals: the fixed-array literal type laws, pinned exactly", () => {
+  // The repeat spelling's count is part of the type: under a `[T; N]`
+  // expectation the wrong count refuses on the literal, the zero and the
+  // heap-typed fill refuse with the E0214 law, and every pin here holds the
+  // exact message, code and span so a reword or a widened range fails.
+  interface Expected {
+    message: string;
+    code: string;
+    start: number;
+    end: number;
+  }
+
+  function expectDiag(source: string, expected: Expected): void {
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.message === expected.message);
+    assert.ok(
+      hit !== undefined,
+      `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+        result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+      )}`,
+    );
+    assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+    assert.equal(
+      spanText(source, hit as Rejection),
+      source.slice(expected.start, expected.end),
+      "the pinned range is the span the checker reported",
+    );
+  }
+
+  it("a repeat literal for the wrong count names the count to write", () => {
+    const src = `fn main() -> i32 { let fa: [i32; 3] = [7; 4]; return fa.0; }`;
+    expectDiag(src, {
+      message:
+        "a '[v; 4]' literal for '[i32; 3]' repeats the wrong count: the element count is part of the type — write '[v; 3]'",
+      code: "E0200",
+      start: 38,
+      end: 44,
+    });
+  });
+
+  it("a fixed-array expectation on a plain literal needs exactly N elements", () => {
+    const src = `fn main() -> i32 { let fa: [i32; 3] = [1, 2, 3, 4]; return fa.0; }`;
+    expectDiag(src, {
+      message:
+        "a fixed-array literal for '[i32; 3]' needs exactly 3 element(s), found 4 — the element count is part of the type",
+      code: "E0200",
+      start: 38,
+      end: 50,
+    });
+  });
+
+  it("'[v; 0]' refuses with the zero-length law (E0214)", () => {
+    const src = `fn main() -> i32 { let fa: [i32; 3] = [7; 0]; return 0; }`;
+    expectDiag(src, {
+      message:
+        "'[v; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or repeat at least once",
+      code: "E0214",
+      start: 38,
+      end: 44,
+    });
+  });
+
+  it("a heap-typed fill refuses with the element-type law (E0214)", () => {
+    const src = `fn main() -> i32 { let fa = ["a"; 2]; return 0; }`;
+    expectDiag(src, {
+      message:
+        "'[string; 2]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array.new(2, v)' for heap-typed fills",
+      code: "E0214",
+      start: 29,
+      end: 32,
+    });
+  });
+});

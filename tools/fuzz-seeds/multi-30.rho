@@ -1,0 +1,9 @@
+import "beta.rho";
+import "gamma.rho";
+import "delta.rho";
+fn main() -> i32 {
+  let _ = beta.v0();
+  let _ = gamma.v1();
+  let _ = delta.v2();
+  return 0;
+}
