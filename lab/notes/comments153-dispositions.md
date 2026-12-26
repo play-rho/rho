@@ -1,4 +1,4 @@
-# Item 153 — source comments and public module docs: dispositions
+# The source comments and public module docs audit — dispositions
 
 The audit's two instruments, run over `packages/compiler/src`, `packages/std/src`,
 `packages/rho-libs/*/src`, `packages/lsp/src`, `packages/cli/src`:

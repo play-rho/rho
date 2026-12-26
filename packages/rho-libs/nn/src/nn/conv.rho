@@ -1,13 +1,26 @@
-// The convolution and pooling: the valid and same convolutions with
-// their simd arms, and the 2x2 maxpool.
+// The convolution and pooling: the valid and same convolutions on the
+// shared kernels conv core, and the 2x2 maxpool.
 
-// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
-// builtin methods, operators and collection windows) — no import: the
-// family values are builtin surface. Under a build whose features list
-// omits `simd` the gated arms drop out (the unit compiles pure — every
-// accelerated kernel below carries its baseline arm) and a family value
-// refuses by name through the feature gate. Identical results under both
-// arms are pinned in tools/capabilities.test.mjs.
+// Both convolutions ride @rho-libs/kernels' public conv API
+// (`kconv.conv2dValidF32` / `kconv.conv2dSameF32`, the shared row-strided
+// window kernels over flat arrays) — no lane-typed vector surface and no
+// `#[cfg]` pair lives in this unit any more. The capability pair moved
+// into the substrate: kernels/conv's cores are vector walks under
+// `#[cfg(simd)]` beside plain scalar walks under `#[cfg(not(simd))]`, so
+// the same call answers the vector walk under the default build and the
+// scalar walk under a build whose features list omits `simd` — identical
+// bits either way. Every output cell still takes exactly one
+// ky-then-kx ascending f32 multiply-add chain from an accumulator that
+// started at `+0.0` (the same-padding's out-of-range taps stay skipped
+// in the substrate, never added — the zero-sign law the kernels conv
+// module states), so the answer is one fixed bit pattern for one input
+// under every build, engine and vectorizer. The identical-results pins
+// run under both builds (tools/capabilities.test.mjs and
+// tools/std-tests-nn.test.mjs), and the consumer record that holds the
+// migrated paths against the hand arms they replaced — call boundary,
+// shape checks and all — is lab/results/kernelsconv159.json.
+
+import "kernels/conv" as kconv;
 
 // ------------------------------------------------------------- layers --
 
@@ -48,17 +61,16 @@ impl Matrix {
   /// accumulation runs ky then kx ascending, so a naive double loop
   /// reproduces it bit for bit.
   ///
-  /// The x loop walks FOUR output cells per step: lane t of the register
-  /// accumulator sums cell (y, x + t) over the same ky-then-kx ascending
-  /// taps, one f32 multiply and one f32 add per tap, so every lane lands the
-  /// scalar order and the answer is bit-identical to the plain loop. The
-  /// last w % 4 cells of each row stay scalar. The Unchecked window
-  /// spellings carry the walk: x + 4 <= w keeps every tap's window inside
-  /// its self row (x + kx + 3 <= cols - 1) and every accumulator window
-  /// inside out.data, so the width checks the stride-4 loop keeps are dead.
-  /// The body is one call into the private `conv2dValidImpl` pair: the
-  /// build's features list picks the arm, the baseline the plain scalar
-  /// double loop for every cell.
+  /// The body is one call into @rho-libs/kernels' shared conv f32 core
+  /// (`kconv.conv2dValidF32`): the substrate's sixteen-cells-per-step
+  /// F32x4 register-accumulator walk under the default build, its plain
+  /// scalar double loop under `features = []` — the capability pair
+  /// lives in the kernel, not here. Every cell's chain is the same
+  /// ky-then-kx ascending multiply-add from a `+0.0` accumulator under
+  /// both arms, so the answer is one fixed bit pattern under every
+  /// build. The measured consumer record against the hand F32x4 walk
+  /// this call replaced (wrapper, shape checks and all) is
+  /// lab/results/kernelsconv159.json.
   pub fn conv2dValid(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dValidImpl(self, kernel)
   }
@@ -69,17 +81,16 @@ impl Matrix {
   /// fit the self (`BadKernel`); the accumulation order matches
   /// conv2dValid's, bit for bit against a naive zero-padding loop.
   ///
-  /// The rows whose every window sits inside the self and the columns left
-  /// of w - k + 1 walk FOUR output cells per step (every lane of every tap
-  /// reads in bounds there, so each lane lands exactly the scalar tap set in
-  /// exactly the scalar order). The padded rim — the zero-padding decisions
-  /// that differ per lane — stays scalar: a masked add would cost more than
-  /// the rim's cells. The walk uses the Unchecked window spellings: x + 4
-  /// <= w - k + 1 keeps every lane's column below w and every accumulator
-  /// window inside out.data, so the width checks the stride-4 loop keeps
-  /// are dead. The body is one call into the private `conv2dSameImpl` pair
-  /// — the build's features list picks the arm, the baseline `sameCell` for
-  /// every cell.
+  /// The body is one call into @rho-libs/kernels' shared conv f32 core
+  /// (`kconv.conv2dSameF32`). The substrate carries the zero-sign law:
+  /// the out-of-range taps stay SKIPPED, never added (a padded-then-valid
+  /// reimplementation would answer `-0.0` on the rim where the skipped
+  /// chain answers `+0.0`) — the interior walks sixteen cells per step on
+  /// F32x4 register accumulators under the default build and the padded
+  /// rim stays the scalar skip-tap cell, while `features = []` answers
+  /// with the scalar skip-tap walk for every cell. Identical bits under
+  /// every build. The measured consumer record is
+  /// lab/results/kernelsconv159.json.
   pub fn conv2dSame(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dSameImpl(self, kernel)
   }
@@ -144,208 +155,31 @@ fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
   Ok(kernel.rows)
 }
 
-// The accelerated/baseline pair behind `conv2dValid` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `conv2dValid`: one call into the shared conv f32 core
+// over the operands' flat row-major storage. The shape law stays nn's
+// own: the square-and-fits guard answers before anything is built, and
+// the core's refusals (a negative dimension or short buffer on a
+// hand-built Matrix — every builder-pinned matrix carries positive dims
+// and exactly rows*cols storage, so they cannot fire) map to
+// `BadKernel` without touching the operands.
 fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
-  let h = input.rows - k + 1;
-  let w = input.cols - k + 1;
-  let mut out = built(h, w);
-  let mut y = 0;
-  while y < h {
-    let oBase = y * w;
-    let mut x = 0;
-    while x + 4 <= w {
-      let mut acc = F32x4.splat(0.0);
-      let mut ky = 0;
-      while ky < k {
-        let iBase = (y + ky) * input.cols + x;
-        let kBase = ky * k;
-        let mut kx = 0;
-        while kx < k {
-          acc = acc +
-            F32x4.splat(kernel.data[kBase + kx]) * input.data.loadF32x4Unchecked(iBase + kx);
-          kx += 1;
-        }
-        ky += 1;
-      }
-      out.data.storeF32x4Unchecked(oBase + x, acc);
-      x += 4;
-    }
-    while x < w {
-      let mut acc: f32 = 0.0;
-      let mut ky = 0;
-      while ky < k {
-        let iBase = (y + ky) * input.cols + x;
-        let kBase = ky * k;
-        let mut kx = 0;
-        while kx < k {
-          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
-          kx += 1;
-        }
-        ky += 1;
-      }
-      out.data[oBase + x] = acc;
-      x += 1;
-    }
-    y += 1;
+  match kconv.conv2dValidF32(input.data, input.rows, input.cols, kernel.data, k) {
+    Ok(data) => Ok(Matrix { rows: input.rows - k + 1, cols: input.cols - k + 1, data: data }),
+    Err(_) => kernelM("the kernel window does not fit the input"),
   }
-  Ok(out)
 }
 
-// The baseline arm of the `conv2dValid` pair: under a build whose features
-// list omits `simd` this is the `conv2dValid` the unit offers — the plain
-// scalar double loop for every cell, the same ky-then-kx ascending
-// multiply-add chain the accelerated arm's lanes take.
-#[cfg(not(simd))]
-fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
-  let k = checkKernel(input, kernel)?;
-  let h = input.rows - k + 1;
-  let w = input.cols - k + 1;
-  let mut out = built(h, w);
-  let mut y = 0;
-  while y < h {
-    let oBase = y * w;
-    let mut x = 0;
-    while x < w {
-      let mut acc: f32 = 0.0;
-      let mut ky = 0;
-      while ky < k {
-        let iBase = (y + ky) * input.cols + x;
-        let kBase = ky * k;
-        let mut kx = 0;
-        while kx < k {
-          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
-          kx += 1;
-        }
-        ky += 1;
-      }
-      out.data[oBase + x] = acc;
-      x += 1;
-    }
-    y += 1;
-  }
-  Ok(out)
-}
-
-// The accelerated/baseline pair behind `conv2dSame` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `conv2dSame`: the same one call, the odd-kernel law
+// answered before it (the substrate's pad leans top-left for an even
+// kernel — nn's surface admits only the centered odd one).
 fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
   if k % 2 != 1 {
     return kernelM("kernel must be odd for same padding");
   }
-  let pad = (k - 1) / 2;
-  let h = input.rows;
-  let w = input.cols;
-  let mut out = built(h, w);
-  // A window wholly inside: rows pad..h-k+pad, columns ..w-k (each lane of
-  // every tap then reads in bounds and the tap set per lane is the full
-  // kernel — no skipped tap, no per-lane zero decision).
-  let vecY1 = h - k + pad + 1;
-  let vecX1 = w - k + 1;
-  let mut y = 0;
-  while y < h {
-    let oBase = y * w;
-    let vecRow = y >= pad && y < vecY1;
-    let vecStart = if vecRow {
-      pad
-    } else {
-      w
-    };
-    let mut x = 0;
-    while x < vecStart {
-      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
-      x += 1;
-    }
-    if vecRow {
-      while x + 4 <= vecX1 {
-        let mut acc = F32x4.splat(0.0);
-        let mut ky = 0;
-        while ky < k {
-          // The lanes' columns are x - pad + kx .. x - pad + kx + 3: the
-          // tap's window starts pad columns left of the output column,
-          // and x - pad >= 0 with x + kx + 3 <= w - 1 keeps it inside the
-          // row (the row sy = y + ky - pad sits in 0..h on a vecRow).
-          let iBase = (y + ky - pad) * w + x - pad;
-          let kBase = ky * k;
-          let mut kx = 0;
-          while kx < k {
-            acc = acc +
-              F32x4.splat(kernel.data[kBase + kx]) * input.data.loadF32x4Unchecked(iBase + kx);
-            kx += 1;
-          }
-          ky += 1;
-        }
-        out.data.storeF32x4Unchecked(oBase + x, acc);
-        x += 4;
-      }
-    }
-    while x < w {
-      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
-      x += 1;
-    }
-    y += 1;
+  match kconv.conv2dSameF32(input.data, input.rows, input.cols, kernel.data, k) {
+    Ok(data) => Ok(Matrix { rows: input.rows, cols: input.cols, data: data }),
+    Err(_) => kernelM("the kernel window does not fit the input"),
   }
-  Ok(out)
-}
-
-// The baseline arm of the `conv2dSame` pair: under a build whose features
-// list omits `simd` this is the `conv2dSame` the unit offers — `sameCell`
-// for every cell, the same ky-then-kx ascending multiply-add chain (the
-// zero-padding skips included) the accelerated arm's lanes take on the
-// interior cells.
-#[cfg(not(simd))]
-fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
-  let k = checkKernel(input, kernel)?;
-  if k % 2 != 1 {
-    return kernelM("kernel must be odd for same padding");
-  }
-  let pad = (k - 1) / 2;
-  let h = input.rows;
-  let w = input.cols;
-  let mut out = built(h, w);
-  let mut y = 0;
-  while y < h {
-    let oBase = y * w;
-    let mut x = 0;
-    while x < w {
-      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
-      x += 1;
-    }
-    y += 1;
-  }
-  Ok(out)
-}
-
-// One same-padding cell the scalar way — the padded rim and the rows whose
-// windows overhang vertically. The bounds checks are the zero-padding law.
-fn sameCell(input: Matrix, kernel: Matrix, k: i32, pad: i32, y: i32, x: i32) -> f32 {
-  let h = input.rows;
-  let w = input.cols;
-  let mut acc: f32 = 0.0;
-  let mut ky = 0;
-  while ky < k {
-    let sy = y + ky - pad;
-    if sy >= 0 && sy < h {
-      let iBase = sy * w;
-      let kBase = ky * k;
-      let mut kx = 0;
-      while kx < k {
-        let sx = x + kx - pad;
-        if sx >= 0 && sx < w {
-          acc += kernel.data[kBase + kx] * input.data[iBase + sx];
-        }
-        kx += 1;
-      }
-    }
-    ky += 1;
-  }
-  acc
 }

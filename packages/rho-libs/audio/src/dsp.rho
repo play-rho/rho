@@ -21,12 +21,12 @@
 /// stride n/len — so bin k's phase error stays at the trigonometry's own
 /// few-ulp bound instead of accumulating along a recurrence.
 ///
-/// THE SIMD WALKS. The direct convolution — the FIR — is the walk the
-/// f64x2 lanes spell whole: four output cells move per step, each lane
-/// accumulating its cell's taps in the scalar walk's own ascending order
-/// over a zero-padded signal (`convolve`'s doc carries the exactness
-/// law, and the bit-exactness pin holds both walks to identical bytes).
-/// The FFT stays scalar for a different reason than it once stated: its
+/// THE SIMD WALKS. The direct convolution — the FIR — rides the shared
+/// kernels conv core now (the migration note above `convolve` and its
+/// doc spell the call; the kernel's own doc carries the walk and the
+/// zero-sign law, and the bit-exactness pin holds the migrated call to
+/// the naive walk's bytes). The FFT stays scalar for a different reason
+/// than it once stated: its
 /// butterflies gather each complex operand from TWO arrays (re[b] and
 /// im[b] are separate Array[f64] elements), so no window load feeds a
 /// butterfly — building the lane pair per operand is the extract/replace
@@ -71,15 +71,19 @@
 /// }
 /// ```
 
-// The unit's capability, selected (the nn law): the accelerated arm rides
-// the lane-typed SIMD primitives (`F64x2`, the builtin operators and
-// collection windows — no import, the family values are builtin surface).
-// Under a build whose features list omits `simd` the gated arm drops out
-// (the unit compiles pure — the FIR's accelerated arm carries its
-// baseline twin) and a family value refuses by name through the feature
-// gate. Identical results under both arms are pinned by the driver under
-// std/tests and by tools/capabilities.test.mjs's identical-results law.
+// The FIR rides @rho-libs/kernels' public conv API (`conv.convolveF64`,
+// the shared direct convolution over flat arrays) — no lane-typed vector
+// surface and no `#[cfg]` pair lives in this unit any more. The
+// capability pair moved into the substrate: kernels/conv's FIR core is a
+// vector walk under `#[cfg(simd)]` beside the direct scalar walk under
+// `#[cfg(not(simd))]`, identical bits either way (the zero-sign law keeps
+// the padded walk's ±0.0 terms bit-invisible). The identical-results
+// pins run under both builds (the driver under std/tests and
+// tools/capabilities.test.mjs's identical-results law), and the consumer
+// record that holds the migrated path against the hand arm it replaced
+// is lab/results/kernelsconv159.json.
 
+import "kernels/conv";
 import "std/math";
 
 /// A dsp failure: a short message naming it (the arguments are values, so
@@ -243,26 +247,27 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// length a.len() + b.len() - 1. Either argument empty answers an empty
 /// array. O(n*m) — the honest baseline the FFT route must beat.
 ///
-/// THE SIMD TWIN. The accelerated arm (the build's `simd` feature; the
-/// baseline under a build without it) walks FOUR output cells per step on
-/// the f64x2 lanes — two accumulators of two lanes each — over a
-/// zero-padded signal, and it is BIT-IDENTICAL to this scalar walk on
-/// every input, not approximately: cell n's scalar terms arrive in
-/// ascending `a` index (the outer loop), and the twin's lane n sums the
-/// same products in the same ascending order, padded with out-of-range
-/// taps that contribute the padded zero — and adding a +0.0 or -0.0 term
-/// moves no bit of a partial sum that can never be -0.0 (the walk starts
-/// at +0.0, and round-to-nearest answers +0.0 for every exact zero sum of
-/// a +0.0 start). The same law covers the tails and the empty arguments:
+/// THE SHARED KERNEL. The body is one call into @rho-libs/kernels'
+/// convolveF64 — the capability pair lives in the kernel (its `#[cfg(simd)]`
+/// arm walks EIGHT output cells per step on four F64x2 register
+/// accumulators over a zero-padded signal; `features = []` answers with
+/// the direct scalar walk), and the answer is BIT-IDENTICAL to the naive
+/// skipping walk on every input, not approximately: cell n's terms
+/// arrive in ascending `a` index, and the padded walk's out-of-range
+/// reads contribute the padded zero — adding a +0.0 or -0.0 term moves
+/// no bit of a partial sum that can never be -0.0 (the walk starts at
+/// +0.0, and round-to-nearest answers +0.0 for every exact zero sum of a
+/// +0.0 start). The same law covers the tails and the empty arguments:
 /// the arms agree bit for bit, and the pins hold it (std/tests, plus the
 /// identical-results law under both builds in tools/capabilities.test.mjs).
 /// THE SHAPE LAW: the accelerated arm walks `a` as the taps (one splat
-/// and two windows per tap, sliding through the padded `b`), so the FIR
-/// shape — taps in `a`, the long signal in `b` — is where it wins (4.3x
-/// in the A/B record); a call whose `a` is the longer array walks the
-/// long array per output block and pays the padded traffic — the same
-/// bits, several times the scalar's wall (the record's fir-reversed row
-/// is the honest no-go).
+/// and four windows per tap, sliding through the padded `b`), so the FIR
+/// shape — taps in `a`, the long signal in `b` — is where it wins; a call
+/// whose `a` is the longer array walks the long array per output block
+/// and pays the padded traffic — the same bits, several times the
+/// scalar's wall (the consumer record's fir-reversed row is the honest
+/// no-go). The measured record against the hand F64x2 arm this call
+/// replaced is lab/results/kernelsconv159.json.
 ///
 /// # Example
 ///
@@ -284,92 +289,11 @@ pub fn convolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
   convolveImpl(a, b)
 }
 
-// The accelerated/baseline pair behind `convolve` (the capability pair
-// law): one private kernel, the build's features list picks the arm, and
-// the results are bit-identical — the driver under std/tests pins each
-// arm against the same naive in-driver reference, and
-// tools/capabilities.test.mjs runs the driver under both builds.
-#[cfg(simd)]
+// The kernel behind `convolve`: one call into the shared FIR core over
+// the caller's arrays (the pair law lives in kernels/conv — see the
+// header's note).
 fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
-  let na = a.len();
-  let nb = b.len();
-  if na == 0 || nb == 0 {
-    return Array.new();
-  }
-  let outLen = na + nb - 1;
-  // The padded signal: na + nb - 2 zeros, then b — cell n reads
-  // xp[n + front - t] for tap t in 0..na-1 (front = na + nb - 2), and the
-  // reads landing on b are exactly the taps 0 <= n - t < nb; every other
-  // read lands on a padded zero. The one trailing zero keeps the last
-  // window load inside xp.
-  let front = na + nb - 2;
-  let xLen = front + outLen + 1;
-  let mut xp: Array[f64] = Array.new(xLen, 0.0);
-  let mut i = 0;
-  while i + 2 <= nb {
-    xp.storeF64x2Unchecked(front + i, b.loadF64x2Unchecked(i));
-    i += 2;
-  }
-  if i < nb {
-    xp[front + i] = b[i];
-  }
-  let mut out: Array[f64] = Array.new(outLen, 0.0);
-  let zeros = F64x2.splat(0.0);
-  // The block walk: every load and store below is in bounds by the loop
-  // guards, so the Unchecked windows pay no check — min load index
-  // base - (na - 1) = k + nb - 1 >= nb - 1 >= 0, max load index
-  // base + 3 <= front + outLen - 1 = xLen - 2, max store index k + 3 <=
-  // outLen - 1. Each lane accumulates its cell's taps in the ascending
-  // order the scalar walk spells, the padded ±0.0 terms moving no bit.
-  let mut k = 0;
-  while k + 4 <= outLen {
-    let base = front + k;
-    let mut accLo = zeros;
-    let mut accHi = zeros;
-    let mut t = 0;
-    while t < na {
-      let w = F64x2.splat(a[t]);
-      accLo = accLo + w * xp.loadF64x2Unchecked(base - t);
-      accHi = accHi + w * xp.loadF64x2Unchecked(base + 2 - t);
-      t += 1;
-    }
-    out.storeF64x2Unchecked(k, accLo);
-    out.storeF64x2Unchecked(k + 2, accHi);
-    k += 4;
-  }
-  while k < outLen {
-    let mut acc = 0.0;
-    let mut t = 0;
-    while t < na {
-      acc += a[t] * xp[front + k - t];
-      t += 1;
-    }
-    out[k] = acc;
-    k += 1;
-  }
-  out
-}
-
-// The baseline arm of the `convolve` pair: the scalar walk this module has
-// always shipped — the same ascending-`a` accumulation order the
-// accelerated arm's lanes take.
-#[cfg(not(simd))]
-fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
-  let mut out: Array[f64] = Array.new();
-  let na = a.len();
-  let nb = b.len();
-  if na == 0 || nb == 0 {
-    return out;
-  }
-  for _ in 0..na + nb - 1 {
-    out.push(0.0);
-  }
-  for i2, ai in a {
-    for j, bv in b {
-      out.set(i2 + j, out[i2 + j] + ai * bv);
-    }
-  }
-  out
+  conv.convolveF64(a, b)
 }
 
 /// One normalized biquad: y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] -
