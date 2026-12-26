@@ -194,7 +194,14 @@ const RUNNER = `(async (modulesB64, ops) => {
       report.push({
         op: "inst",
         key,
-        imports: WebAssembly.Module.imports(module),
+        // The stable triple the contract names, projected (the same law the
+        // corpus's runner states): the JS API's function-import type
+        // reflection is engine-private in presence and shape — JavaScriptCore
+        // reports {parameters, results} where V8 omits the field — so the
+        // recorded shape must not depend on it.
+        imports: WebAssembly.Module.imports(module).map(
+          ({ module: namespace, name, kind }) => ({ module: namespace, name, kind }),
+        ),
         exports: WebAssembly.Module.exports(module).map((e) => e.kind + ":" + e.name),
       });
     } else if (op.op === "instExpectFail") {
