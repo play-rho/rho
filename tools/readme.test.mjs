@@ -186,10 +186,13 @@ describe("README", () => {
 
   it("opens the front door with the install line and the single-file quick start", () => {
     // The install block tells the truth: the packages are not on a registry
-    // yet, so the command builds the CLI from this repository. The quick
-    // start is one file, one run command, its printed line in the prose.
-    assert.match(markdown, /```sh\npnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```/);
+    // yet, so the command builds the CLI from this repository, and the link
+    // puts `rho` on PATH where npm scripts see it too (an alias does not
+    // reach the shell npm spawns). The quick start is one file, one run
+    // command, its printed line in the prose.
+    assert.match(markdown, /```sh\npnpm install && pnpm build\ncd packages\/cli && npm link && cd \.\.\/\.\.\n```/);
     assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — the front door must not recommend installing it");
+    assert.ok(!markdown.includes("alias rho="), "a shell alias never reaches the shell npm scripts run — the front door teaches the link");
     assert.match(markdown, /```sh\nrho run temps\.rho\n# 3 readings, average 12\.3 C\n```/);
   });
 

@@ -19,7 +19,7 @@ export const START_COPY: Copy = {
 
     "start.install.title": "Install the command",
     "start.install.body":
-      "The packages are not on a registry yet, so the <code>rho</code> command builds from the repository — Node.js 24 and pnpm 10 are the only requirements. The alias keeps the command on your <code>PATH</code>; point it at your checkout.",
+      "The packages are not on a registry yet, so the <code>rho</code> command builds from the repository — Node.js 24 and pnpm 10 are the only requirements. One <code>npm link</code> (run inside <code>packages/cli</code>) puts the command on your <code>PATH</code> — your shell and your npm scripts see the same <code>rho</code>.",
 
     "start.first.title": "Your first program",
     "start.first.body":
@@ -57,7 +57,7 @@ export const START_COPY: Copy = {
 
     "start.install.title": "安装命令",
     "start.install.body":
-      "各包还未发布到 registry，所以 <code>rho</code> 命令要从仓库构建——只需要 Node.js 24 和 pnpm 10。用别名把命令放进 <code>PATH</code>；路径指向你的检出即可。",
+      "各包还未发布到 registry，所以 <code>rho</code> 命令要从仓库构建——只需要 Node.js 24 和 pnpm 10。在 <code>packages/cli</code> 里跑一次 <code>npm link</code>，命令就上了 <code>PATH</code>——shell 和 npm 脚本看到的是同一个 <code>rho</code>。",
 
     "start.first.title": "第一个程序",
     "start.first.body":

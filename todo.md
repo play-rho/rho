@@ -671,52 +671,6 @@ are follow-ups and do not gate acceptance here.
   carrying no libraries, and std as an ordinary replaceable package with
   no compiler privilege.
 
-## Examples, documentation and cleanup
-
-### 146. Public documentation rewrite and terminology cleanup
-
-**Why.** User-facing prose currently borrows the repository's internal
-vocabulary — law, seat, door, lane, phase, wave, pinned, landed, cure —
-and often explains why a change was made rather than what a user does.
-README examples still show qualified constructors and scaffolds still
-end every `main` with a trailing `0`.
-
-**Change.** Write a contributor-facing style standard (extend
-`spec/style.md` or add a writing guide) that separates three registers:
-user documentation (README, site guide/cookbook/FAQ, user docs, package
-READMEs, CLI help, scaffolds) teaches tasks in plain language to a
-JS/TS developer; normative reference states rules and signatures without
-development narration; internal design notes may stay dense for
-implementers. In user documentation ban item numbers, commit hashes,
-lane/phase/wave development-stage names and the internal metaphors above;
-the ban targets those internal senses only, so ordinary domain uses
-(audio phase, wave files, pinned memory, a mathematical law) stay and the
-audit carries context-specific allowlists instead of blanket word bans.
-Define every rho term a newcomer meets (host, boundary, handle, receiver,
-view, dynamic, package projection) once in a glossary and use the plain
-replacement elsewhere. Reorganize the user docs around: getting started; a short
-language guide; errors; modules, `rho.toml` and packages; JS/TS interop;
-publishing and hosts; CLI reference; FAQ and troubleshooting. Rewrite
-README's front door around the real first-stage job (write a rho
-library, publish it to npm, call it from TS/JS), with current syntax and
-short comments; update every public `packages/*/README.md`, CLI help,
-scaffold text and generated site page. Keep English and Chinese copy in
-lockstep and make the bilingual parity tests cover the rewritten pages.
-Add a prose-audit script/test over the user-facing scope that flags the
-banned internal vocabulary, commit-like hashes and stale `main -> i32`
-scaffold snippets, with `spec/internals`, `lab/notes` and this file
-allowlisted. Do not rewrite internal design records just to satisfy the
-public audit.
-
-**Acceptance.** The writing standard and glossary exist; the published
-information architecture above is present with working links in both
-languages; README, guide, cookbook, FAQ, package READMEs and CLI help
-pass the prose audit with no banned jargon or development narration;
-all documented code fences compile/run under their existing tests;
-English/Chinese parity and site tests pass; a fresh reader can follow
-README and guide from an empty directory to a tested, built and
-JS-consumed rho library without opening `spec/internals` or `lab/notes`.
-
 ## Numeric computing
 
 ### 148. SIMD for users: compiler vectorization, typed vectors, raw intrinsics last

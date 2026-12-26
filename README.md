@@ -26,11 +26,13 @@ the FAQ · [Language overview](spec/overview.md) · [Changelog](CHANGELOG.md)
 ## Quick start
 
 The packages are not on a registry yet, so the `rho` command builds from this
-repository (Node.js 24 and pnpm 10 are the only requirements):
+repository (Node.js 24 and pnpm 10 are the only requirements). One `npm link`
+puts the command on your PATH — your shell and your npm scripts see the same
+`rho`:
 
 ```sh
 pnpm install && pnpm build
-alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
+cd packages/cli && npm link && cd ../..
 ```
 
 Save `temps.rho` — one file is a whole program:
@@ -70,7 +72,7 @@ alive at the end fails with a report naming each one. A project —
 `rho init hello` — wraps the same code with a manifest, a test scaffold and
 the build pipeline; `rho run` inside it prints `hello, world`.
 
-Without the alias, call the built CLI from the repository root:
+Without the link, call the built CLI from the repository root:
 
 ```sh
 node packages/cli/dist/cli.js run examples/fibonacci.rho

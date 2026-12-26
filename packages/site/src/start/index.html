@@ -38,12 +38,16 @@
           <h2 data-i18n="start.install.title">Install the command</h2>
           <p data-i18n-html="start.install.body">
             The packages are not on a registry yet, so the <code>rho</code> command builds
-            from the repository — Node.js 24 and pnpm 10 are the only requirements. The
-            alias keeps the command on your <code>PATH</code>; point it at your checkout.
+            from the repository — Node.js 24 and pnpm 10 are the only requirements. One
+            <code>npm link</code> (run inside <code>packages/cli</code>) puts the command
+            on your <code>PATH</code> — your shell and your npm scripts see the same
+            <code>rho</code>.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> pnpm install &amp;&amp; pnpm build
-<span class="prompt">$</span> alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'</pre>
+<span class="prompt">$</span> cd packages/cli &amp;&amp; npm link &amp;&amp; cd ../..
+<span class="prompt">$</span> rho --version
+<span class="out">rho 0.1.0</span></pre>
       </section>
 
       <section class="guide-stop" id="first-project">
