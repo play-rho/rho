@@ -198,7 +198,17 @@ export function lowerModule(
      * stamps are in-memory only.
      */
     sourcemap?: boolean;
+    /** The root source's text, for the site suffix's line:col computation. */
     source?: string;
+    /**
+     * The root file's DISPLAY IDENTITY — `modulePath ?? path` as the driver
+     * resolved it (`compileChecked` threads it) — that every baked string
+     * spells. The Result-main Err epilogue's ` at <file>:<line>:<col>` suffix
+     * is the consumer: the bytes carry the module's chosen artifact identity,
+     * never a checkout path the driver did not choose for the artifact.
+     * Compile diagnostics are not this option's concern; they stay on the
+     * real path the checker carries and never enter the bytes.
+     */
     path?: string;
     poolBase?: number;
     /**
@@ -231,6 +241,13 @@ export function lowerModule(
           ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
           ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
           ...(opts?.panic === true ? { panic: true } : {}),
+          // The baked strings spell this option's value (the display
+          // identity): the session marks the units whose recorded strings
+          // spell it and refuses exactly those on a changed identity, so a
+          // replay never resurrects a stale suffix (see
+          // ReuseLowerOptions.displayPath — deliberately not in the key,
+          // a moved checkout keeps the cache warm).
+          ...(opts?.path !== undefined ? { displayPath: opts.path } : {}),
         } satisfies ReuseLowerOptions)
       : null;
   const lowerer = new LowererFull(

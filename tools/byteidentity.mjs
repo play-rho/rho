@@ -158,6 +158,22 @@ export function compileExample(example, opts) {
   return compileAt(example, source, join(ROOT, "examples", `${example}.rho`), opts);
 }
 
+/**
+ * One example compiled through an ARBITRARY display path spelling, the
+ * modulePath held fixed — the byte-identity law's own lever. The law: the
+ * bytes carry the module's display identity (`modulePath` when the driver
+ * supplies one), never the checkout layout the compile ran in, so two
+ * spellings of different length must compile to identical bytes. The pin
+ * (tools/byteidentity.test.mjs's law leg) holds `examples/result.rho` —
+ * whose Result-main Err epilogue bakes an ` at <file>:<line>:<col>` suffix —
+ * to that, which is what makes this header's checkout-independence claim
+ * true: a fixture generated at one root verifies at any other.
+ */
+export function compileExampleAt(example, path, opts) {
+  const source = readFileSync(join(ROOT, "examples", `${example}.rho`), "utf8");
+  return compileAt(example, source, path, opts);
+}
+
 /** The vectorizer-active shape compiled with `opts` (plus the fixed module path). */
 export function compileVecZip(opts) {
   return compileAt("vec-zip", VEC_ZIP_SOURCE, join(ROOT, "examples", "vec-zip.rho"), opts);

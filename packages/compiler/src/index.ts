@@ -520,6 +520,14 @@ function compileChecked(
     path?: string;
     modulePath?: string;
     /**
+     * The module's display identity, resolved once below: `modulePath` when
+     * the driver supplies one, the real `path` otherwise. Everything that
+     * enters the bytes — the trap record's source name AND every baked
+     * string the lowering composes from a path (the Result-main Err site
+     * suffix) — spells this identity, never a checkout path the driver did
+     * not choose for the artifact; see the law beside its uses.
+     */
+    /**
      * The base the source map's `"paths"` spelling (`build.sourcemapSources`)
      * makes `sources` relative to; absent, the root path's own directory.
      * See ProjectOptions.sourcemapSourcesRoot.
@@ -565,6 +573,15 @@ function compileChecked(
   // (off: the call compiles to nothing, its condition never evaluated). The
   // instrumented `"full"` spelling implies the plain debug instruments and
   // adds the step hook (the lowering inserts the rho_debug.step sites).
+  // The module's display identity (the doc block above): `modulePath` when
+  // the driver supplies one, the real path otherwise. The lowering's baked
+  // strings and the emitter's source-name region both read it, so the bytes
+  // carry one identity — the driver's chosen artifact identity — no matter
+  // what checkout layout the compile ran in. Compile diagnostics stay on the
+  // real path (`checked.diagnostics` already carry it; they never enter the
+  // bytes), and the source map's `sources` spelling stays on the real files
+  // (the map is a side file, not the module's bytes).
+  const moduleDisplayPath = opts?.modulePath ?? opts?.path;
   const lowerOpts = {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
@@ -583,7 +600,11 @@ function compileChecked(
       ? { strengthDivRem: opts.switches.strengthDivRemOpt }
       : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
-    ...(opts?.path !== undefined ? { path: opts.path } : {}),
+    // The lowering's `path` is the display identity the baked strings spell
+    // (lowerModule threads it to the lowering context's displayPath; the
+    // Result-main Err epilogue's ` at <file>:<line>:<col>` suffix is the one
+    // consumer today) — never the real path when a modulePath was supplied.
+    ...(moduleDisplayPath !== undefined ? { path: moduleDisplayPath } : {}),
     ...(opts?.reuse !== undefined && opts?.sourceFiles !== undefined
       ? { reuse: opts.reuse, files: opts.sourceFiles }
       : {}),
@@ -696,7 +717,9 @@ function compileChecked(
       },
     };
   }
-  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, build);
+  // The same display identity the lowering baked with (see lowerOpts): the
+  // trap record's source-name region spells it too.
+  const wasm = emitWasm(ir, moduleDisplayPath, build);
   return {
     ok: true,
     wasm,
