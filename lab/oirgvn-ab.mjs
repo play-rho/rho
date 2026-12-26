@@ -24,12 +24,17 @@
  * the legacy/oir gap being judged); where they disagree, the record says
  * "unstable" and the number is a fact, not a verdict.
  *
- * Acceptance (the ADR's step-2 gate, the perf leg): equal-or-better
- * measured runtime where the pass fires, no regression where it bails —
- * where it bails the bytes are the legacy bytes and the runtime is the
- * legacy runtime by construction, so the honest no-regression evidence
- * is the compile wall (the attempted construction's cost) plus the
- * differential gate's own parity on the bailed programs.
+ * Acceptance (the ADR's step-2 gate, the perf leg, after the round-2
+ * surface law): where the pass fires — straight-line, `if` and
+ * `blockScope` bodies; a `while`-bearing function is declined before the
+ * conversion is attempted — equal-or-better measured runtime; where it
+ * declines, the bytes are the legacy bytes and the runtime is the legacy
+ * runtime by construction, so the honest evidence on this loop-heavy set
+ * is bytes_differ === false everywhere, the run ratios at 1.0, and the
+ * compile wall naming the decline's cost (the pre-conversion scan). The
+ * round-1 record (lab/results/oirgvn-round1.json) is the counterfactual:
+ * the same set with loops converting, measured under saturation, where
+ * the declined functions lost their loop passes' optimizations outright.
  */
 
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
@@ -327,4 +332,7 @@ if (COMPARE !== undefined) {
 }
 
 writeFileSync(OUT, `${JSON.stringify(record, null, 2)}\n`);
-console.log(`wrote ${OUT} (${record.programs.length} programs, loadavg ${record.machine.loadavg_start.map((x) => x.toFixed(1)).join("/")} -> ${record.machine.loadavg_end.map((x) => x.toFixed(1)).join("/")})`);
+const byteIdentical = record.programs.filter((p) => !p.bytes_differ).length;
+console.log(
+  `wrote ${OUT} (${record.programs.length} programs, byte-identical on ${byteIdentical}, loadavg ${record.machine.loadavg_start.map((x) => x.toFixed(1)).join("/")} -> ${record.machine.loadavg_end.map((x) => x.toFixed(1)).join("/")})`,
+);
