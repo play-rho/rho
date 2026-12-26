@@ -75,6 +75,7 @@ import {
   wideningTarget, HandleType } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { implMethodShellOf } from "./impl-sig.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
@@ -464,33 +465,18 @@ return class extends Base {
     let clone: FnDecl;
     let sig: FnSignature;
     try {
-      const params: FnSignature["params"] = method.params.map((param) => ({
-        name: param.name,
-        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
-        nameSpan: param.nameSpan,
-        ...(param.mutBinding === true ? { mutBinding: true } : {}),
-      }));
-      const returnType = method.returnType
-        ? this.resolveTypeExpr(method.returnType)
-        : this.ctx.unit;
       // A slice-returning inherent method signature is legal since the
       // slice-return law — the body enforces the parameter rule at every
       // `return` and the body tail (`enforceSliceReturnLaw`).
-      sig = {
-        name: mangled,
-        nameSpan: method.nameSpan,
-        params,
-        returnType,
-        declSpan: method.span,
-        isImplMethod: true,
-      };
+      const shell = implMethodShellOf(this, instance, method, mangled);
+      sig = shell.sig;
       if (method.params[0]?.mutSelf === true) {
         // Every carrier the concrete collector registers materializes the
         // same surface per instance: an enum's borrowed receiver with the
         // whole-variant replace, a value struct's field-wise in-and-out.
         sig.mutSelf = true;
       }
-      clone = deepCloneAst(method);
+      clone = shell.clone;
       // The method body reads the TYPE's const parameters as plain
       // immutable locals, exactly like a generic fn instance's.
       this.prependConstParamLets(clone, methodConstBindings, genericDecl.constParams);
@@ -566,24 +552,9 @@ return class extends Base {
     let sig: FnSignature;
     let reqRet: RhoType;
     try {
-      const params: FnSignature["params"] = method.params.map((param) => ({
-        name: param.name,
-        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
-        nameSpan: param.nameSpan,
-        ...(param.mutBinding === true ? { mutBinding: true } : {}),
-      }));
-      const returnType = method.returnType
-        ? this.resolveTypeExpr(method.returnType)
-        : this.ctx.unit;
-      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan, traitName);
-      sig = {
-        name: mangled,
-        nameSpan: method.nameSpan,
-        params,
-        returnType,
-        declSpan: method.span,
-        isImplMethod: true,
-      };
+      const shell = implMethodShellOf(this, instance, method, mangled);
+      this.refuseSliceReturnType(shell.returnType, method.returnType?.span ?? method.nameSpan, traitName);
+      sig = shell.sig;
       sig.traitName = traitName;
       // The receiver's mutability rides the template's spelling to every
       // instance (the same marking the inherent materializer applies): a
@@ -601,7 +572,7 @@ return class extends Base {
         req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
       );
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
-      clone = deepCloneAst(method);
+      clone = shell.clone;
       this.prependConstParamLets(clone, traitConstBindings, genericDecl.constParams);
     } finally {
       this.currentSelfType = prevSelf;
