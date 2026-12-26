@@ -32,6 +32,10 @@ lab/.methodold-dist/
 lab/.packcrc-old-dist/
 lab/.perfhot-old-dist/
 
+# The pre-change csv/ini sources the csvsize writer A/B's before-side compiles
+# (lab/csvsize-writer-ab.mjs's header carries the rebuild recipe)
+lab/.csvsize-old/
+
 # The canvas interop probe generated artifacts (the test writes them fresh per run)
 demo/interop/canvas-host/bad-call.mjs
 demo/interop/canvas-host/tsconfig.bad.json

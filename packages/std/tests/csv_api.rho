@@ -7,6 +7,7 @@
 import "csv/csv";
 import "std/hex";
 import "std/json";
+import "std/memory";
 
 // Build document bytes from a source string (scalars pushed as values;
 // fixtures are ASCII except where a case needs UTF-8).
@@ -220,6 +221,77 @@ fn main() -> i32 {
       println("w3=ERR ${e.msg}");
       println("w4=ERR");
     },
+  }
+
+  // --- the writers' allocation shape -------------------------------------
+  // Both writers presize their output once, straight off the plan (the
+  // O(1) outCapHint: the source's length, three per field, one per
+  // record), so one write answers one counted object — the output Bytes
+  // itself — flat in the document's size; the hint's arithmetic
+  // allocates nothing.
+  // The numbers are std/memory's allocator counters (allocation counts,
+  // not walls): deterministic, engine-independent. The growth reallocs
+  // the presize saves ride BELOW these counters (a Bytes' element
+  // storage is a raw block without an RC header — std/memory's
+  // counted-set law), so that record lives in
+  // lab/results/csvsize-writers.json; what this pin holds is the object
+  // shape: a writer that ever allocated per record or per field, or
+  // lost its presize to a per-append buffer, would break it.
+  let allocSmall = doc("h1,h2\n1,\"a,b\"\n1,\"a,b\"\n1,\"a,b\"\n");
+  let mut allocBig = Bytes.new();
+  let mut bi = 0;
+  while bi < 400 {
+    allocBig.push(0x31);
+    allocBig.push(0x2C);
+    allocBig.push(0x22);
+    allocBig.push(0x61);
+    allocBig.push(0x2C);
+    allocBig.push(0x62);
+    allocBig.push(0x22);
+    allocBig.push(0x0A);
+    bi += 1;
+  }
+  match csv.parse(allocSmall) {
+    Ok(pSmall) => {
+      match csv.parse(allocBig) {
+        Ok(pBig) => {
+          let s0 = memory.allocations();
+          let smallOut = csv.writeCsv(allocSmall, pSmall);
+          let s1 = memory.allocations();
+          println("alloc csvWrite=${s1 - s0} len=${smallOut.len()}");
+          let b0 = memory.allocations();
+          let bigOut = csv.writeCsv(allocBig, pBig);
+          let b1 = memory.allocations();
+          println("alloc csvWriteBig=${b1 - b0} len=${bigOut.len()}");
+          let s2 = memory.allocations();
+          let mut ci = 0;
+          let mut sum = 0;
+          while ci < 20 {
+            let o = csv.writeCsv(allocBig, pBig);
+            sum += o.len();
+            ci += 1;
+          }
+          let s3 = memory.allocations();
+          println("alloc csvWrite20=${s3 - s2} sum=${sum}");
+          let j0 = memory.allocations();
+          let jsonOut = csv.writeJson(allocSmall, pSmall);
+          let j1 = memory.allocations();
+          println("alloc jsonWrite=${j1 - j0} len=${jsonOut.len()}");
+          let j2 = memory.allocations();
+          let mut ji = 0;
+          let mut jsum = 0;
+          while ji < 20 {
+            let o = csv.writeJson(allocBig, pBig);
+            jsum += o.len();
+            ji += 1;
+          }
+          let j3 = memory.allocations();
+          println("alloc jsonWrite20=${j3 - j2} sum=${jsum}");
+        },
+        Err(e) => println("alloc ERR ${e.msg}"),
+      }
+    },
+    Err(e) => println("alloc ERR ${e.msg}"),
   }
   0
 }
