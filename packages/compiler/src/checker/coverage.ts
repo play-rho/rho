@@ -580,7 +580,7 @@ export function matrixCovers(
  * the columns after this one — carried through unchanged, which is what
  * keeps the cross-column correlations alive.
  */
-export function specializeVariant(
+function specializeVariant(
   head: PatternInfo | undefined,
   index: number,
   def: EnumDef,
@@ -612,7 +612,7 @@ export function specializeVariant(
  * literal matches or not, ors expand per alternative, ats ride their inner
  * shape, and every other head matches no bool and contributes none.
  */
-export function specializeBool(
+function specializeBool(
   head: PatternInfo | undefined,
   v: boolean,
   tail: PatternInfo[],
@@ -643,7 +643,7 @@ export function specializeBool(
  * ats ride their inner shape, and every other head matches no value of this
  * struct and contributes none.
  */
-export function specializeProduct(
+function specializeProduct(
   head: PatternInfo | undefined,
   def: StructDef,
   tail: PatternInfo[],
@@ -685,7 +685,7 @@ export function specializeProduct(
  * row contributes nothing and coverage stands only if what remains covers
  * the rest.
  */
-export function specializeDefault(head: PatternInfo | undefined, tail: PatternInfo[]): MatrixRow[] {
+function specializeDefault(head: PatternInfo | undefined, tail: PatternInfo[]): MatrixRow[] {
   if (head === undefined || head.kind === "wildcard" || head.kind === "bind") return [tail];
   switch (head.kind) {
     case "at":

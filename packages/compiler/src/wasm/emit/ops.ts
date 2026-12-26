@@ -10,7 +10,7 @@ export const OP_BLOCK = 0x02;
 /** `ref.is_null`: 1 when the popped funcref is the null reference (reference-types proposal). */
 export const OP_REF_IS_NULL = 0xd1;
 export const OP_LOOP = 0x03;
-export const OP_NOP = 0x01;
+const OP_NOP = 0x01;
 export const OP_IF = 0x04;
 export const OP_ELSE = 0x05;
 export const OP_END = 0x0b;
@@ -281,11 +281,11 @@ export const SUB_V128_STORE = 11;
  */
 export const SUB_V128_CONST = 12;
 export const SUB_I8X16_SHUFFLE = 13;
-export const SUB_I8X16_SWIZZLE = 14;
-export const SUB_F32X4_DEMOTE_F64X2_ZERO = 94;
-export const SUB_F64X2_PROMOTE_LOW_F32X4 = 95;
-export const SUB_I8X16_SPLAT = 15;
-export const SUB_I16X8_SPLAT = 16;
+const SUB_I8X16_SWIZZLE = 14;
+const SUB_F32X4_DEMOTE_F64X2_ZERO = 94;
+const SUB_F64X2_PROMOTE_LOW_F32X4 = 95;
+const SUB_I8X16_SPLAT = 15;
+const SUB_I16X8_SPLAT = 16;
 export const SUB_I32X4_SPLAT = 17;
 export const SUB_I64X2_SPLAT = 18;
 export const SUB_F32X4_SPLAT = 19;

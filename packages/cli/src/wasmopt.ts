@@ -57,7 +57,7 @@ const LEVELS: Record<"1" | "2" | "3", `-O1` | `-O2` | `-O3`> = {
 };
 
 /** Where the resolved binary came from, named in the applied line and errors. */
-export interface ResolvedWasmOpt {
+interface ResolvedWasmOpt {
   /** The binary path as it will be spawned. */
   path: string;
   /** The resolution source: the env override, `$PATH`, or the Homebrew locations. */
@@ -71,7 +71,7 @@ export interface ResolvedWasmOpt {
  * nothing — the skip-cleanly shape), or a broken env override (the variable
  * is set but does not name a usable binary — always refused, never skipped).
  */
-export type WasmOptResolution =
+type WasmOptResolution =
   | { kind: "resolved"; bin: ResolvedWasmOpt }
   | { kind: "absent" }
   | { kind: "broken"; why: string };
@@ -93,7 +93,7 @@ function versionOf(path: string): string | undefined {
  * then `$PATH`, then the Homebrew locations (Apple silicon and Intel
  * layouts). `absent` means none of the probes found anything.
  */
-export function resolveWasmOptBinary(): WasmOptResolution {
+function resolveWasmOptBinary(): WasmOptResolution {
   const env = process.env.RHO_WASM_OPT?.trim();
   if (env !== undefined && env !== "") {
     if (!existsSync(env) || !statSync(env).isFile()) {
@@ -157,7 +157,7 @@ const REPORT_TAIL_LINES = 8;
  * is refused the same way, so a broken module can never pass through
  * silently as the artifact.
  */
-export function optimizeModule(wasm: Uint8Array, bin: ResolvedWasmOpt, level: "1" | "2" | "3"): Uint8Array<ArrayBufferLike> {
+function optimizeModule(wasm: Uint8Array, bin: ResolvedWasmOpt, level: "1" | "2" | "3"): Uint8Array<ArrayBufferLike> {
   const dir = mkdtempSync(join(tmpdir(), "rho-wasm-opt-"));
   try {
     const input = join(dir, "in.wasm");
@@ -199,7 +199,7 @@ export function optimizeModule(wasm: Uint8Array, bin: ResolvedWasmOpt, level: "1
 }
 
 /** What applying the pass did, for the caller to print and use. */
-export interface WasmOptOutcome {
+interface WasmOptOutcome {
   /** The module to build with: the optimized bytes, or the input untouched. */
   wasm: Uint8Array<ArrayBufferLike>;
   /** One stderr line naming what ran (the applied pass, or the clean skip). */

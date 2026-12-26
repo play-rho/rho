@@ -50,7 +50,7 @@ export function libRuntimeBundle(): string {
 }
 
 /** The inputs the standalone tails are generated from. */
-export interface StandaloneTailInput {
+interface StandaloneTailInput {
   /** The TS names of the module (prefix-carrying load/compile/module). */
   names: RhoTsNames;
   /** The wasm file name the glue reads (`<name>.wasm`). */
@@ -71,7 +71,7 @@ export interface StandaloneTailInput {
  * the file — deterministic, and collision-free against the module surface,
  * the load/compile entries and the generated type names.
  */
-export function packageObjectName(input: StandaloneTailInput): string {
+function packageObjectName(input: StandaloneTailInput): string {
   const taken = new Set<string>([
     ...input.members,
     input.names.load,

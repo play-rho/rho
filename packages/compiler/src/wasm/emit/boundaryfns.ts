@@ -63,12 +63,12 @@ function region(offset: number): number {
  * (they cannot import a body helper's writer), so this function is the
  * comment that keeps the two spellings honest.
  */
-export function saveSlotAddress(base: number, index: number): number {
+function saveSlotAddress(base: number, index: number): number {
   return base + BOUNDARY_SAVE_STACK + index * 8;
 }
 
 /** The save depth cell's address for one region base. */
-export function saveDepthAddress(base: number): number {
+function saveDepthAddress(base: number): number {
   return base + BOUNDARY_SAVE_DEPTH;
 }
 

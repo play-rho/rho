@@ -251,7 +251,7 @@ export function buildWasmSourceMap(
  * sections are legal anywhere, and appending keeps every earlier byte — the
  * code section's offsets the map was built from — in place.
  */
-export function appendSourceMappingUrlSection(wasm: Uint8Array, url: string): Uint8Array {
+function appendSourceMappingUrlSection(wasm: Uint8Array, url: string): Uint8Array {
   const payload = new TextEncoder().encode(url);
   const name = new TextEncoder().encode("sourceMappingURL");
   const section = new ByteWriter();

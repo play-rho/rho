@@ -57,18 +57,18 @@ export function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * type). The old i32 window that accepted 0..4294967295 and wrapped
  * `2147483648` into `-2147483648` silently is gone.
  */
-export const I32_MIN = -2147483648n;
+const I32_MIN = -2147483648n;
 export const I32_MAX = 2147483647n;
-export const I64_MIN = -9223372036854775808n;
-export const I64_MAX = 9223372036854775807n;
+const I64_MIN = -9223372036854775808n;
+const I64_MAX = 9223372036854775807n;
 export const BYTE_MAX = 255n;
-export const U32_MAX = 4294967295n;
-export const U16_MAX = 65535n;
-export const I8_MIN = -128n;
-export const I8_MAX = 127n;
-export const I16_MIN = -32768n;
-export const I16_MAX = 32767n;
-export const U64_MAX = 18446744073709551615n;
+const U32_MAX = 4294967295n;
+const U16_MAX = 65535n;
+const I8_MIN = -128n;
+const I8_MAX = 127n;
+const I16_MIN = -32768n;
+const I16_MAX = 32767n;
+const U64_MAX = 18446744073709551615n;
 export const I32_RANGE_TEXT = "-2147483648..2147483647";
 export const I64_RANGE_TEXT = "-9223372036854775808..9223372036854775807";
 export const U32_RANGE_TEXT = "0..4294967295";

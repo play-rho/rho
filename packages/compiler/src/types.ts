@@ -849,7 +849,7 @@ export function isPackedView(type: RhoType): boolean {
 export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
 
 /** The six lane families, in their canonical order. */
-export const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
+const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
 
 /** Whether this prim name is one of the six lane families' internal names. */
 export function isSimdLanesName(name: string): name is SimdLanes {
