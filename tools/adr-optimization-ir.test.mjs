@@ -59,13 +59,14 @@ describe("the optimizer ADR's discovery and structure", () => {
 describe("the optimizer ADR's names are the tree's", () => {
   it("every compiler module the record cites exists", () => {
     // Every `*.ts` span in the record resolves under packages/compiler/
-    // — a pass module of src/, or the test tree's dev-only spike — so a
-    // rename that leaves the record behind fails here.
+    // — a pass module of src/ or src/oir/, or the test tree's dev-only
+    // spike — so a rename that leaves the record behind fails here.
     const cited = [...adr.matchAll(/`([a-z][a-z0-9-]*\.ts)`/g)].map((m) => m[1]);
     assert.ok(cited.length >= 5, `the record must cite its pass modules (found ${cited.length})`);
     const missing = cited.filter(
       (name) =>
         !existsSync(join(ROOT, "packages", "compiler", "src", name)) &&
+        !existsSync(join(ROOT, "packages", "compiler", "src", "oir", name)) &&
         !existsSync(join(ROOT, "packages", "compiler", "test", name)),
     );
     assert.deepEqual(missing, [], "the record cites compiler modules that do not exist");
@@ -109,20 +110,51 @@ describe("the spike the record cites as step 1's evidence", () => {
   const SPIKE = "packages/compiler/test/ssair.ts";
   const SPIKE_TEST = "packages/compiler/test/ssair.test.ts";
 
-  it("exists in the test tree with the surface the record claims, and the record names it", () => {
+  it("the production substrate carries the surface the record claims, and the record names both", () => {
+    // Step 2 productionized the spike's substance under src/oir/: the
+    // production modules carry the surface the record's decisions name,
+    // the test-tree spike is their compatibility spell (its suite, the
+    // lab driver and this pin keep addressing the one implementation),
+    // and the record cites both by name. A rename that leaves the
+    // record behind fails here.
+    const form = read("packages/compiler/src/oir/form.ts");
+    for (const name of ["lowerToOir", "dominates", "usesOf", "immediateDominator"]) {
+      assert.ok(form.includes(`export function ${name}`), `src/oir/form.ts must export ${name}`);
+    }
+    assert.ok(form.includes("export class OirBail"), "src/oir/form.ts must export OirBail");
+    assert.ok(
+      read("packages/compiler/src/oir/fold.ts").includes("export function foldAndGvn"),
+      "src/oir/fold.ts must export foldAndGvn (the record's step-2 rewrite)",
+    );
+    assert.ok(
+      read("packages/compiler/src/oir/legalize.ts").includes("export function legalizeOir"),
+      "src/oir/legalize.ts must export legalizeOir",
+    );
+    assert.ok(
+      read("packages/compiler/src/oir/constprop.ts").includes("export function oirConstprop"),
+      "src/oir/constprop.ts must export the pass driver",
+    );
     assert.ok(existsSync(`${ROOT}/${SPIKE}`), "the spike module must exist in the compiler test tree");
     assert.ok(existsSync(`${ROOT}/${SPIKE_TEST}`), "the spike's tests must exist");
     const spike = read(SPIKE);
     for (const name of ["toSsa", "legalize", "foldAndGvn", "dominates", "usesOf", "immediateDominator", "Bail"]) {
-      assert.ok(spike.includes(`export ${name === "Bail" ? "class" : "function"} ${name}`) || spike.includes(`export function ${name}`), `the spike must export ${name} (the record's evidence names it)`);
+      assert.ok(spike.includes(name), `the spike's compatibility surface must spell ${name}`);
     }
     assert.ok(adr.includes("ssair.ts") && adr.includes("ssair.test.ts"), "the record must cite the spike by name");
+    assert.ok(adr.includes("src/oir/"), "the record must name the production substrate");
   });
 
-  it("is not wired into the production pipeline (the record's not-wired law)", () => {
-    // No module under packages/compiler/src may import the spike: the
-    // conversion reaches the pipeline only through the gated migration
-    // steps, never through a hidden hook.
+  it("the production pipeline imports the substrate only through the registry (the record's wiring law)", () => {
+    // The wire from the structured-SSA form to the pipeline is the
+    // descriptor registry — the pipeline imports the pass driver, the
+    // configuration names the engine — never a hidden hook, and never
+    // the test-tree spike (a src module that spells the spike's name is
+    // reaching into the dev tree).
+    const pipeline = read("packages/compiler/src/pipeline.ts");
+    assert.ok(
+      pipeline.includes('from "./oir/constprop.js"') && pipeline.includes('"oir-constprop"'),
+      "the pipeline must carry the OIR step as a registered descriptor",
+    );
     const offenders = [];
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -135,7 +167,7 @@ describe("the spike the record cites as step 1's evidence", () => {
       }
     };
     walk(join(ROOT, "packages", "compiler", "src"));
-    assert.deepEqual(offenders, [], "the production pipeline must not import the spike");
+    assert.deepEqual(offenders, [], "the production pipeline must not import the test-tree spike");
   });
 
   it("answers the record's round-trip claim through the real emitter", async () => {

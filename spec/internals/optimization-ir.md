@@ -167,20 +167,48 @@ side until the gate clears:
    arguments, the dominator tree, use-def chains, the loop tree, and the
    range/effect/ownership declarations of Decision 3 — demonstrated on
    the numeric-loop regions the later passes target. The dev spike
-   (the compiler test tree's `ssair.ts`, its `ssair.test.ts`) is this
+   (the compiler test tree's `ssair.ts`, its `ssair.test.ts`) was this
    step's evidence of shape: construction, dominance and use-def queries,
    a GVN-and-fold rewrite, and a legalized round-trip through the real
-   emitter on a post-RC body. It lives outside the production pipeline
-   by design; wiring it to a pass-manager hook is the next step's first
-   change, made through the pipeline builder (whose extraction is its
-   own record), not by editing the compile tail.
+   emitter on a post-RC body. It lived outside the production pipeline
+   by design; wiring it to a pass-manager hook was the next step's first
+   change, made through the pipeline builder's registry, not by editing
+   the compile tail.
 2. **Constant propagation and GVN** (today `constprop.ts`). The
    highest-payoff, lowest-risk pass, and the one whose MIR twin already
    states the fold tables this record defers to. The OIR version
    replaces the per-region binding tables and the block-local GVN-lite
    with global value numbering over the def-use graph, with the
    join-merge law (a binding either arm killed joins as killed) falling
-   out of block arguments instead of a special-case merge rule.
+   out of block arguments instead of a special-case merge rule. *Landed
+   behind the gate:* the substrate is productionized under `src/oir/`
+   (`form.ts`, `fold.ts`, `legalize.ts`, `constprop.ts` — the test-tree
+   spike is that surface's compatibility spell), the pipeline carries
+   the step as the `oir-constprop` descriptor registered directly after
+   the MIR `constprop` (which stands down under `optPipeline: "oir"` —
+   exactly one constprop path touches any one function; a function the
+   conversion bails on takes the MIR pass's own per-function treatment
+   inside the OIR step), the internal configuration
+   (`ProjectOptions.optPipeline`, carried in the pipeline overrides bag)
+   selects the engine, and `tools/oir-parity.mjs` is the differential
+   gate. The modeled surface is straight-line + `if` + `while` +
+   `blockScope` over the declared-pure leaves; the OIR fold table is the
+   conservative subset (integers wrap and fold, comparisons fold, floats
+   never fold or common — the NaN/-0 law) until a widening carries its
+   own gate evidence. The gate forced two materialization laws the
+   legalize owns, both pre-RC spelling contracts rc-insert already reads
+   elsewhere: a brk-bearing loop's exit takes no block arguments — its
+   values route through the loop's carrier slots (the header's arguments,
+   whose rows the enter/latch stores maintain), each brk edge spilling
+   its own value into the carrier before the brk, because the
+   instructions after a `while` run on brk exits too and a false-edge
+   hand-off placed there would clobber them; and every heap
+   block-argument row carries a function-entry uninitialized
+   `declareLocal` homing record, because a first store inside a branch
+   frame would home the slot in that frame and rc-insert's frame-end
+   drop would release the carried value while the join still reads it
+   (the contract the inliner obeys by declaring its region carriers
+   before the region).
 3. **Bounds and range elision** (today `bounds.ts`). The range analysis
    produces facts once; elision consumes them. The compound-condition
    proofs the MIR pass re-scans per shape become ordinary
@@ -233,10 +261,12 @@ scalar oracle both pipelines are debugged against.
 ## Decision 5 — ownership, surface, and what this record forbids
 
 - **OIR lives in the compiler package**, under `src/oir/`, and obeys the
-  browser-compatibility law — no Node-only APIs, bundleable like the
-  rest of `@play-rho/compiler`. Until a production pass ships on it, its
-  only consumer is the test tree (the spike), so nothing is exported
-  from the package's public barrel and nothing ships in the npm surface.
+  browser-compatibility law — no Node-only APIs, bundleable like the rest
+  of `@play-rho/compiler`. The first production pass ships on it at
+  migration step 2 (behind the gated configuration); nothing is exported
+  from the package's public barrel and nothing ships in the npm surface,
+  and the test-tree spike (`ssair.ts`) is the production modules'
+  compatibility spell, never an import of src/.
 - **The old pipeline is a semantic oracle, permanently for `none`, for
   the migration's length for `speed`/`size`.** Differential evidence is
   the acceptance bar of every step; a step whose gate has not cleared
@@ -253,7 +283,12 @@ scalar oracle both pipelines are debugged against.
 
 ## Status
 
-Accepted for the 0.1.x development cycle. Steps 2 and later are planned
-work gated by the differential harness; step 1's evidence of shape is
-the compiler test tree's spike, and no production-pipeline behavior
-changed on the strength of this record alone.
+Accepted for the 0.1.x development cycle. Step 1's evidence of shape was
+the compiler test tree's spike; step 2's substrate and pass are
+productionized under `src/oir/` and registered in the pipeline behind the
+internal `optPipeline` configuration, with the differential gate
+(`tools/oir-parity.mjs`, fast leg `tools/oir-parity.test.mjs`) comparing
+the corpus under both engines — `legacy` stays the default and the
+byte-identity baseline until a gate clears. Steps 3 and later are planned
+work gated the same way; `--opt none` remains the scalar oracle both
+engines are debugged against.
