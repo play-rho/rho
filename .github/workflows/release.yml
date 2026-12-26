@@ -288,7 +288,12 @@ jobs:
 
       - name: Install the VSIX into a clean profile and activate it
         env:
-          RHO_VSIX_PATH: packages/vscode/dist/rho.vsix
+          # Absolute on purpose: the smoke test resolves RHO_VSIX_PATH
+          # against its own cwd (packages/vscode, where pnpm --filter runs
+          # it), and a repo-root-relative spelling would name a path that
+          # does not exist there (the first rehearsal run's red,
+          # 51930909963's vsix job).
+          RHO_VSIX_PATH: ${{ github.workspace }}/packages/vscode/dist/rho.vsix
           RHO_VSIX_SMOKE: "1"
           # A release leg must not pass on a skipped activation proof.
           RHO_VSIX_SMOKE_STRICT: "1"
