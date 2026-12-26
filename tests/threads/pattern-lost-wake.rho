@@ -66,6 +66,8 @@ fn main() -> i32 {
     eprintln("watchdog lost-wake answers=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)},${atomic.loadI32(base + 24)} epoch=${atomic.loadI32(base + 0)} done=${atomic.loadI32(base + 12)}");
     unreachable("watchdog: the reversed order spent the only notify before the store");
   }
-  print("reached=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)},${atomic.loadI32(base + 24)}");
+  print(
+    "reached=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)},${atomic.loadI32(base + 24)}",
+  );
   0
 }

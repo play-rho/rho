@@ -365,6 +365,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "raw64=true load64=42",
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
+      "spin=1,0 spinW=1,0",
       "",
     ].join("\n"));
   });

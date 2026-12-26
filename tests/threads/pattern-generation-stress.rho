@@ -54,7 +54,7 @@ pub fn workerMain(workerId: i32) -> i32 {
     atomic.storeI32(base + 40 + workerId * 4, epoch);
     // The diagnostic trace (best-effort plain stores): the last 64
     // answers, so a watchdog dump names the actual draw sequence.
-    let slot = trace + (round % 64) * 8;
+    let slot = trace + round % 64 * 8;
     atomic.storeI32(slot, round);
     atomic.storeI32(slot + 4, epoch);
     atomic.storeI32(base + 80 + workerId * 4, round + 1);
@@ -86,14 +86,14 @@ fn dump(tag: i32, base: i32, epoch: i32, round: i32) {
   let mut i = 8;
   while i > 0 {
     let k = if h0 >= i { h0 - i } else { 0 };
-    let slot = base + 96 + (k % 64) * 8;
+    let slot = base + 96 + k % 64 * 8;
     eprintln("trace0[${k}] = ${atomic.loadI32(slot)},${atomic.loadI32(slot + 4)}");
     i -= 1;
   }
   let mut i = 8;
   while i > 0 {
     let k = if h1 >= i { h1 - i } else { 0 };
-    let slot = base + 96 + 64 * 8 + (k % 64) * 8;
+    let slot = base + 96 + 64 * 8 + k % 64 * 8;
     eprintln("trace1[${k}] = ${atomic.loadI32(slot)},${atomic.loadI32(slot + 4)}");
     i -= 1;
   }
@@ -138,7 +138,7 @@ fn main() -> i32 {
   let wide0 = atomic.loadI64(base + 48);
   let wide1 = atomic.loadI64(base + 56);
   // The rounds' arithmetic, per worker: 10 + 20 + ... over ROUNDS rounds.
-  let expect = (ROUNDS as i64 * (ROUNDS as i64 + 1) / 2) * 10;
+  let expect = ROUNDS as i64 * (ROUNDS as i64 + 1) / 2 * 10;
   print("sum0=${sum0} sum1=${sum1} last0=${last0} last1=${last1} wide=${wide0},${wide1}");
   if sum0 != expect || sum1 != expect {
     return 1;
