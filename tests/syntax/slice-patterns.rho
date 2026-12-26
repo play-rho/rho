@@ -79,36 +79,36 @@ fn gated() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("the prefix binds and the rest counts its view", 1200, parts([1, 2]));
-  s.eqI32("the rest view sees everything past the prefix", 1220, parts([1, 2, 5, 6]));
-  s.eqI32("a one-element array answers the single arm", 9, parts([9]));
-  s.eqI32("the empty array answers the empty pattern", 0 - 1, parts([]));
-  s.eqI32("four elements still answer the prefix arm", 3420, parts([3, 4, 5, 6]));
+  s.eq("the prefix binds and the rest counts its view", 1200, parts([1, 2]));
+  s.eq("the rest view sees everything past the prefix", 1220, parts([1, 2, 5, 6]));
+  s.eq("a one-element array answers the single arm", 9, parts([9]));
+  s.eq("the empty array answers the empty pattern", 0 - 1, parts([]));
+  s.eq("four elements still answer the prefix arm", 3420, parts([3, 4, 5, 6]));
 
-  s.eqI32("a bound tail re-slices and reads", 728, tailRead([7, 8, 9]));
-  s.eqI32("at-least-the-prefix holds one past it too", 414, tailRead([4, 4]));
+  s.eq("a bound tail re-slices and reads", 728, tailRead([7, 8, 9]));
+  s.eq("at-least-the-prefix holds one past it too", 414, tailRead([4, 4]));
 
   let long: Array[i32] = [2, 4, 6, 8];
   let mid: Array[i32] = [3, 5];
   let tail: Array[i32] = [9, 1, 7, 3];
-  s.eqI32("an exact view matches without a rest", 35, view(mid[0..2]));
-  s.eqI32("the rest re-bases over the same window", 2426, view(long[0..4]));
-  s.eqI32("a re-based window answers the rest arm", 1713, view(tail[1..4]));
+  s.eq("an exact view matches without a rest", 35, view(mid[0..2]));
+  s.eq("the rest re-bases over the same window", 2426, view(long[0..4]));
+  s.eq("a re-based window answers the rest arm", 1713, view(tail[1..4]));
 
-  s.eqI32("a fixed array matches exactly, no run-time check", 123, exact([1, 2, 3]));
-  s.eqI32("the bare .. absorbs what no pattern names", 72, absorb([7, 2, 0, 0]));
+  s.eq("a fixed array matches exactly, no run-time check", 123, exact([1, 2, 3]));
+  s.eq("the bare .. absorbs what no pattern names", 72, absorb([7, 2, 0, 0]));
 
-  s.eqI32("an at-element checks the head and binds both", 15, headOne([1, 5]));
-  s.eqI32("the failed alternative rebinds the shared slots", 25, headOne([2, 5]));
-  s.eqI32("a third element answers neither alternative", 0 - 1, headOne([1, 2, 3]));
+  s.eq("an at-element checks the head and binds both", 15, headOne([1, 5]));
+  s.eq("the failed alternative rebinds the shared slots", 25, headOne([2, 5]));
+  s.eq("a third element answers neither alternative", 0 - 1, headOne([1, 2, 3]));
 
-  s.eqI32("the guard reads the slice bindings", 43, guarded([4, 3]));
-  s.eqI32("a failed guard falls through, never re-runs", 0 - 1, guarded([3, 4]));
+  s.eq("the guard reads the slice bindings", 43, guarded([4, 3]));
+  s.eq("a failed guard falls through, never re-runs", 0 - 1, guarded([3, 4]));
 
-  s.eqI32("heap elements ride out of the matched array", 3201, heaps(["abc", "de", "fghij"]));
-  s.eqI32("a single heap element answers its own arm", 4, heaps(["solo"]));
+  s.eq("heap elements ride out of the matched array", 3201, heaps(["abc", "de", "fghij"]));
+  s.eq("a single heap element answers its own arm", 4, heaps(["solo"]));
 
-  s.eqI32("a run-time length question rides if let and while let", 106, gated());
+  s.eq("a run-time length question rides if let and while let", 106, gated());
 
   println(s.report());
   s.exitCode()

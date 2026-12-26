@@ -81,47 +81,39 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let m = eye[3, 4]();
-  s.eqI32("a const-generic function instantiates at [3, 4]", 4, m.cols());
-  s.eqI32("the body reads the const parameters as values", 3, m.rows());
+  s.eq("a const-generic function instantiates at [3, 4]", 4, m.cols());
+  s.eq("the body reads the const parameters as values", 3, m.rows());
 
   let t = m.transpose();
-  s.eqI32("the impl's transpose spells Mat[C, R]", 4, t.rows());
-  s.eqF64("the transpose moves the diagonal", 1.0, t.at(0, 0));
+  s.eq("the impl's transpose spells Mat[C, R]", 4, t.rows());
+  s.eq("the transpose moves the diagonal", 1.0, t.at(0, 0));
 
   let a = eye[3, 3]();
   let b = eye[3, 1]();
   let p = mul(a, b);
-  s.eqBool(
+  s.eq(
     "Mat[R, C] with Mat[C, K] chains: mul gives Mat[3, 1]",
     true,
     p.rows() == 3 && p.cols() == 1,
   );
 
   let big: [f64; 4096] = [1.0; 4096];
-  s.eqF64(
-    "a [f64; N] sum instantiates at 4,096 — one loop, no unrolling",
-    4096.0,
-    sumTo[4096](big),
-  );
+  s.eq("a [f64; N] sum instantiates at 4,096 — one loop, no unrolling", 4096.0, sumTo[4096](big));
 
   let sized: [f64; SIZE * 2] = [1.0; SIZE * 2];
-  s.eqF64(
-    "a const item folds in the length slot: [f64; SIZE * 2] sums to 16",
-    16.0,
-    sumTo[16](sized),
-  );
+  s.eq("a const item folds in the length slot: [f64; SIZE * 2] sums to 16", 16.0, sumTo[16](sized));
 
-  s.eqI32("the outer const parameter fills an inner call's const slot", 36, outerThree());
+  s.eq("the outer const parameter fills an inner call's const slot", 36, outerThree());
 
   let t8 = Tile[8] { v: 1 };
   let t5 = Tile[5] { v: 2 };
-  s.eqI32(
+  s.eq(
     "a fixed const impl pattern wins at its value; the free pattern carries the rest",
     101,
     t8.tag(),
   );
-  s.eqI32("the free const pattern reads its parameter", 7, t5.tag());
-  s.eqI32("an ext block's const parameter reads N in its body", 9, t5.doubled());
+  s.eq("the free const pattern reads its parameter", 7, t5.tag());
+  s.eq("an ext block's const parameter reads N in its body", 9, t5.doubled());
 
   println(s.report());
   s.exitCode()

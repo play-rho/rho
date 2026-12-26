@@ -6,22 +6,22 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let withNewline = "a\nb";
-  s.eqI32("\\n is one byte", 3, withNewline.len());
-  s.eqBool("the escapes spell their controls", true, withNewline.charAt(1).unwrapOr(' ') == '\n');
-  s.eqI32("\\t and \\r are one byte each", 2, "\t\r".len());
-  s.eqStr("quote and backslash escape themselves", "a\"b\\", "a\"b\\");
+  s.eq("\\n is one byte", 3, withNewline.len());
+  s.eq("the escapes spell their controls", true, withNewline.charAt(1).unwrapOr(' ') == '\n');
+  s.eq("\\t and \\r are one byte each", 2, "\t\r".len());
+  s.eq("quote and backslash escape themselves", "a\"b\\", "a\"b\\");
 
   let latin = "ÿ";
-  s.eqI32("\\xNN is the Latin-1 scalar re-encoded as UTF-8", 2, latin.len());
-  s.eqBool("the two bytes equal the spelled scalar", true, latin == "ÿ");
+  s.eq("\\xNN is the Latin-1 scalar re-encoded as UTF-8", 2, latin.len());
+  s.eq("the two bytes equal the spelled scalar", true, latin == "ÿ");
 
   let u4 = "é";
-  s.eqStr("\\uXXXX spells a scalar in four hex digits", "é", u4);
+  s.eq("\\uXXXX spells a scalar in four hex digits", "é", u4);
   let braced = "😀";
-  s.eqI32("\\u{...} spells one to six hex digits", 4, braced.len());
+  s.eq("\\u{...} spells one to six hex digits", 4, braced.len());
 
   let nul = "a\0b";
-  s.eqI32("\\0 is the zero byte's spelling", 3, nul.len());
+  s.eq("\\0 is the zero byte's spelling", 3, nul.len());
 
   println(s.report());
   s.exitCode()

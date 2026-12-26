@@ -263,8 +263,8 @@ fn main() -> i32 {
       s.isTrue("fftconvolve refused", false);
     },
     Ok(fast) => {
-      s.eqI64("convolve length law", 128 + 7 - 1, fast.len());
-      s.eqI64("direct length agrees", fast.len(), direct.len());
+      s.eq("convolve length law", 128 + 7 - 1, fast.len());
+      s.eq("direct length agrees", fast.len(), direct.len());
       let mut worst = 0.0;
       for j in 0..fast.len() {
         let d = fast[j] - direct[j];
@@ -281,7 +281,7 @@ fn main() -> i32 {
       s.isTrue("fftconvolve empty refused", false);
     },
     Ok(out) => {
-      s.eqI64("fftconvolve empty answers empty", 0i64, out.len());
+      s.eq("fftconvolve empty answers empty", 0i64, out.len());
     },
   }
   match dsp.fftConvolve(a, Array.new()) {
@@ -289,7 +289,7 @@ fn main() -> i32 {
       s.isTrue("fftconvolve empty b refused", false);
     },
     Ok(out) => {
-      s.eqI64("fftconvolve empty b answers empty", 0i64, out.len());
+      s.eq("fftconvolve empty b answers empty", 0i64, out.len());
     },
   }
 
@@ -315,7 +315,7 @@ fn main() -> i32 {
         s.isTrue("stft inverse refused", false);
       },
       Ok(back) => {
-        s.eqI64("stft round trip length", x.len(), back.len());
+        s.eq("stft round trip length", x.len(), back.len());
         // The covered interior (frames 1..27's overlap, window energy
         // materially nonzero) reconstructs within the transforms' f64
         // rounding — the probe saw 1.1e-16 worst.
@@ -333,8 +333,8 @@ fn main() -> i32 {
         // The boundary law: where the only covering frame's window is
         // exactly zero — the first and last samples here — the answer
         // is 0.0 (the documented zero-energy rule).
-        s.eqF64("stft boundary start is silent", 0.0, back[0]);
-        s.eqF64("stft boundary end is silent", 0.0, back[255]);
+        s.eq("stft boundary start is silent", 0.0, back[0]);
+        s.eq("stft boundary end is silent", 0.0, back[255]);
       },
     },
   }
@@ -362,7 +362,7 @@ fn main() -> i32 {
             allZero = false;
           }
         }
-        s.eqI64("stft stub length", 31i64, back.len());
+        s.eq("stft stub length", 31i64, back.len());
         s.isTrue("stft empty analysis answers zeros", allZero);
       },
     },

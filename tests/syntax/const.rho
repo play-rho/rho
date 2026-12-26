@@ -16,11 +16,11 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let attempts = MAX_RETRY * 2;
-  s.eqI32("the annotation is the contract every use site sees", 6, attempts);
-  s.eqStr("a string const rides the static pool", "hei", GREETING);
-  s.eqF64("a float const inlines like the literal", 0.5, RATIO);
-  s.eqBool("a char and a bool const are scalar literals", true, TICK == '*' && ON);
-  s.eqBool("the initializer must honor the annotation", true, RATIO > 0.0);
+  s.eq("the annotation is the contract every use site sees", 6, attempts);
+  s.eq("a string const rides the static pool", "hei", GREETING);
+  s.eq("a float const inlines like the literal", 0.5, RATIO);
+  s.eq("a char and a bool const are scalar literals", true, TICK == '*' && ON);
+  s.eq("the initializer must honor the annotation", true, RATIO > 0.0);
 
   println(s.report());
   s.exitCode()

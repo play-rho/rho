@@ -1803,7 +1803,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       "dcup=48 49 50 51 52 53 54 55 56 57 65 66 67 68 69 70 ",
       "dcrt=true",
       "dcx=103 47 65",
-      // encodeI32: the single-word spellings — the byte/unit/code-point
+      // encodeInt, the word spellings (the value rides the widening): the byte/unit/code-point
       // widths, zero at and beyond its width (and under a negative,
       // never-padded request), the floor law, the unsigned pattern of a
       // negative value and of INT_MIN, both cases of one word.
@@ -1812,7 +1812,7 @@ gatedDescribe("std/base64 and std/hex", () => {
       "eifloor=abc 00000abc",
       "eineg=ffffffff ffffffff 80000000",
       "eicase=dead DEAD",
-      // encodeI64: the sixteen-digit digest view of all ones, the minimal
+      // encodeInt, the digest width: the sixteen-digit view of all ones, the minimal
       // and padded spellings of a small value, and the unsigned pattern
       // of i64's most negative value and of -1 under a two-digit floor.
       "e16=ffffffffffffffff 1234 00001234",

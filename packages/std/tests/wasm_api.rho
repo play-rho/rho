@@ -724,22 +724,22 @@ fn main() -> i32 {
   // The positive: the empty section reads, exact identity fields.
   let empty = moduleHeader();
   section(empty, "rho_abi", payloadEmpty(1));
-  s.eqI32("empty section accepted", 0, refused(empty));
+  s.eq("empty section accepted", 0, refused(empty));
   match wasm.readAbi(empty) {
     Some(abi) => {
-      s.eqI32("empty: version", 1, abi.version as i32);
-      s.eqStr("empty: compiler", "", abi.compiler);
-      s.eqI32("empty: features", 0, abi.features.len());
-      s.eqI32("empty: capabilities", 0, abi.capabilities.len());
-      s.eqI32("empty: exports", 0, abi.exports.len());
-      s.eqI32("empty: imports", 0, abi.imports.len());
-      s.eqI32("empty: types", 0, abi.types.len());
-      s.eqI32("empty: core major", 1, abi.coreMajor as i32);
-      s.eqI32("empty: core minor", 0, abi.coreMinor as i32);
-      s.eqI32("empty: pool", 0, abi.values.len());
+      s.eq("empty: version", 1, abi.version as i32);
+      s.eq("empty: compiler", "", abi.compiler);
+      s.eq("empty: features", 0, abi.features.len());
+      s.eq("empty: capabilities", 0, abi.capabilities.len());
+      s.eq("empty: exports", 0, abi.exports.len());
+      s.eq("empty: imports", 0, abi.imports.len());
+      s.eq("empty: types", 0, abi.types.len());
+      s.eq("empty: core major", 1, abi.coreMajor as i32);
+      s.eq("empty: core minor", 0, abi.coreMinor as i32);
+      s.eq("empty: pool", 0, abi.values.len());
     },
     None => {
-      s.eqI32("empty: the section must read", 0, 1);
+      s.eq("empty: the section must read", 0, 1);
     },
   }
 
@@ -749,21 +749,21 @@ fn main() -> i32 {
   section(identified, "rho_abi", payloadIdentity("9.9.9", "build-42"));
   match wasm.readAbi(identified) {
     Some(abi) => {
-      s.eqStr("identity: compiler", "9.9.9", abi.compiler);
-      s.eqStr("identity: build id", "build-42", abi.buildId);
+      s.eq("identity: compiler", "9.9.9", abi.compiler);
+      s.eq("identity: build id", "build-42", abi.buildId);
     },
     None => {
-      s.eqI32("identity: the section must read", 0, 1);
+      s.eq("identity: the section must read", 0, 1);
     },
   }
 
   // The fast path answers the same module's version.
   match wasm.abiVersion(empty) {
     Some(v) => {
-      s.eqI32("abiVersion: the abiMajor", 1, v as i32);
+      s.eq("abiVersion: the abiMajor", 1, v as i32);
     },
     None => {
-      s.eqI32("abiVersion: the module carries a section", 0, 1);
+      s.eq("abiVersion: the module carries a section", 0, 1);
     },
   }
 
@@ -778,16 +778,16 @@ fn main() -> i32 {
     },
     None => {},
   }
-  s.eqI32("abiSection: the payload's length", payload.len(), sectionBytes);
+  s.eq("abiSection: the payload's length", payload.len(), sectionBytes);
 
   // The one-export module: exact rows.
-  s.eqI32("one export accepted", 0, refused(oneExport));
+  s.eq("one export accepted", 0, refused(oneExport));
   match wasm.readAbi(oneExport) {
     Some(abi) => {
-      s.eqStr("one export: compiler", "9.9.9", abi.compiler);
-      s.eqI32("one export: count", 1, abi.exports.len());
+      s.eq("one export: compiler", "9.9.9", abi.compiler);
+      s.eq("one export: count", 1, abi.exports.len());
       let e = abi.exports[0];
-      s.eqStr("one export: name", "add", e.name);
+      s.eq("one export: name", "add", e.name);
       let mut kind = 0;
       match e.kind {
         wasm.ExportKind.Fn => {
@@ -800,9 +800,9 @@ fn main() -> i32 {
           kind = 3;
         },
       }
-      s.eqI32("one export: kind fn", 1, kind);
-      s.eqI32("one export: params", 2, e.params.len());
-      s.eqStr("one export: param name", "a", e.params[0].name);
+      s.eq("one export: kind fn", 1, kind);
+      s.eq("one export: params", 2, e.params.len());
+      s.eq("one export: param name", "a", e.params[0].name);
       let p0 = abi.values[e.params[0].typeIndex];
       let mut p0Kind = 0;
       match p0.kind {
@@ -811,19 +811,19 @@ fn main() -> i32 {
         },
         _ => {},
       }
-      s.eqI32("one export: param value is a scalar", 1, p0Kind);
-      s.eqStr("one export: param prim", "i32", p0.name);
-      s.eqI32("one export: pool holds the signature's three values", 3, abi.values.len());
+      s.eq("one export: param value is a scalar", 1, p0Kind);
+      s.eq("one export: param prim", "i32", p0.name);
+      s.eq("one export: pool holds the signature's three values", 3, abi.values.len());
       let mut hasResultWord = 0;
       if e.hasResult {
         hasResultWord = 1;
       }
-      s.eqI32("one export: has result", 1, hasResultWord);
+      s.eq("one export: has result", 1, hasResultWord);
       let r0 = abi.values[e.resultIndex];
-      s.eqStr("one export: result prim", "i32", r0.name);
+      s.eq("one export: result prim", "i32", r0.name);
     },
     None => {
-      s.eqI32("one export: the section must read", 0, 1);
+      s.eq("one export: the section must read", 0, 1);
     },
   }
 
@@ -841,10 +841,10 @@ fn main() -> i32 {
         },
         None => {},
       }
-      s.eqI32("scalar default: 640", 640, width);
+      s.eq("scalar default: 640", 640, width);
     },
     None => {
-      s.eqI32("scalar default: the section must read", 0, 1);
+      s.eq("scalar default: the section must read", 0, 1);
     },
   }
 
@@ -860,10 +860,10 @@ fn main() -> i32 {
         },
         None => {},
       }
-      s.eqI64("u32 default: the unsigned reading", 4294967295, limit);
+      s.eq("u32 default: the unsigned reading", 4294967295i64, limit);
     },
     None => {
-      s.eqI32("u32 default: the section must read", 0, 1);
+      s.eq("u32 default: the section must read", 0, 1);
     },
   }
 
@@ -879,10 +879,10 @@ fn main() -> i32 {
         },
         None => {},
       }
-      s.eqStr("string default: world", "world", who);
+      s.eq("string default: world", "world", who);
     },
     None => {
-      s.eqI32("string default: the section must read", 0, 1);
+      s.eq("string default: the section must read", 0, 1);
     },
   }
 
@@ -903,15 +903,15 @@ fn main() -> i32 {
           kind = 3;
         },
       }
-      s.eqI32("memory export: kind", 2, kind);
-      s.eqI32("import count", 1, abi.imports.len());
-      s.eqStr("import: module", "rho_clock", abi.imports[0].module);
-      s.eqStr("import: field", "now", abi.imports[0].field);
-      s.eqI32("import: params", 1, abi.imports[0].params.len());
+      s.eq("memory export: kind", 2, kind);
+      s.eq("import count", 1, abi.imports.len());
+      s.eq("import: module", "rho_clock", abi.imports[0].module);
+      s.eq("import: field", "now", abi.imports[0].field);
+      s.eq("import: params", 1, abi.imports[0].params.len());
       let r = abi.values[abi.imports[0].resultIndex];
-      s.eqStr("import: result prim", "f64", r.name);
+      s.eq("import: result prim", "f64", r.name);
       let prm = abi.values[abi.imports[0].params[0].typeIndex];
-      s.eqStr("import: param prim", "i32", prm.name);
+      s.eq("import: param prim", "i32", prm.name);
       // An import refuses defaults: every row answers None.
       let mut importDefault = 0;
       match abi.imports[0].params[0].defaultValue {
@@ -920,18 +920,18 @@ fn main() -> i32 {
         },
         Some(_) => {},
       }
-      s.eqI32("import: no defaults", 1, importDefault);
+      s.eq("import: no defaults", 1, importDefault);
       // The row's trailing optional cell: the ordinary spelling reads -1.
-      s.eqI32("import: ordinary slot", -1, abi.imports[0].optionalSlot);
+      s.eq("import: ordinary slot", -1, abi.imports[0].optionalSlot);
       // The row's trailing throws cell: the ordinary spelling reads false.
       let mut ordinaryThrows = 0;
       if abi.imports[0].throws {
         ordinaryThrows = 1;
       }
-      s.eqI32("import: ordinary throws", 0, ordinaryThrows);
+      s.eq("import: ordinary throws", 0, ordinaryThrows);
     },
     None => {
-      s.eqI32("memory/import: the section must read", 0, 1);
+      s.eq("memory/import: the section must read", 0, 1);
     },
   }
 
@@ -942,18 +942,18 @@ fn main() -> i32 {
   section(thrown, "rho_abi", payloadThrowsImport());
   match wasm.readAbi(thrown) {
     Some(abi) => {
-      s.eqI32("throws import: count", 1, abi.imports.len());
-      s.eqStr("throws import: module", "dom", abi.imports[0].module);
-      s.eqStr("throws import: field", "parse", abi.imports[0].field);
-      s.eqI32("throws import: no optional slot", -1, abi.imports[0].optionalSlot);
+      s.eq("throws import: count", 1, abi.imports.len());
+      s.eq("throws import: module", "dom", abi.imports[0].module);
+      s.eq("throws import: field", "parse", abi.imports[0].field);
+      s.eq("throws import: no optional slot", -1, abi.imports[0].optionalSlot);
       let mut markedThrows = 0;
       if abi.imports[0].throws {
         markedThrows = 1;
       }
-      s.eqI32("throws import: throws", 1, markedThrows);
+      s.eq("throws import: throws", 1, markedThrows);
     },
     None => {
-      s.eqI32("throws import: the section must read", 0, 1);
+      s.eq("throws import: the section must read", 0, 1);
     },
   }
 
@@ -963,15 +963,15 @@ fn main() -> i32 {
   section(optmod, "rho_abi", payloadOptionalImport());
   match wasm.readAbi(optmod) {
     Some(abi) => {
-      s.eqI32("optional import: count", 1, abi.imports.len());
-      s.eqStr("optional import: module", "rho_timer", abi.imports[0].module);
-      s.eqStr("optional import: field", "wake", abi.imports[0].field);
-      s.eqI32("optional import: params", 0, abi.imports[0].params.len());
-      s.eqI32("optional import: no result", -1, abi.imports[0].resultIndex);
-      s.eqI32("optional import: slot", 2, abi.imports[0].optionalSlot);
+      s.eq("optional import: count", 1, abi.imports.len());
+      s.eq("optional import: module", "rho_timer", abi.imports[0].module);
+      s.eq("optional import: field", "wake", abi.imports[0].field);
+      s.eq("optional import: params", 0, abi.imports[0].params.len());
+      s.eq("optional import: no result", -1, abi.imports[0].resultIndex);
+      s.eq("optional import: slot", 2, abi.imports[0].optionalSlot);
     },
     None => {
-      s.eqI32("optional import: the section must read", 0, 1);
+      s.eq("optional import: the section must read", 0, 1);
     },
   }
 
@@ -980,29 +980,29 @@ fn main() -> i32 {
   section(typed, "rho_abi", payloadTypes());
   match wasm.readAbi(typed) {
     Some(abi) => {
-      s.eqI32("types: count", 2, abi.types.len());
-      s.eqI32("types: no handle faces", 0, abi.handles.len());
-      s.eqI32("pool: five records", 5, abi.values.len());
-      s.eqI32("types: the struct is pool row 2", 2, abi.types[0]);
-      s.eqI32("types: the enum is pool row 4", 4, abi.types[1]);
+      s.eq("types: count", 2, abi.types.len());
+      s.eq("types: no handle faces", 0, abi.handles.len());
+      s.eq("pool: five records", 5, abi.values.len());
+      s.eq("types: the struct is pool row 2", 2, abi.types[0]);
+      s.eq("types: the enum is pool row 4", 4, abi.types[1]);
       let px = abi.values[2];
-      s.eqStr("struct: name", "Pixel", px.name);
-      s.eqI32("struct: size", 20, px.size as i32);
-      s.eqI32("struct: tag", 16, px.tag as i32);
-      s.eqI32("struct: fields", 2, px.fields.len());
-      s.eqStr("struct: field name", "x", px.fields[0].name);
-      s.eqI32("struct: field offset", 12, px.fields[0].offset as i32);
-      s.eqI32("struct: field type is row 0", 0, px.fields[0].typeIndex);
+      s.eq("struct: name", "Pixel", px.name);
+      s.eq("struct: size", 20, px.size as i32);
+      s.eq("struct: tag", 16, px.tag as i32);
+      s.eq("struct: fields", 2, px.fields.len());
+      s.eq("struct: field name", "x", px.fields[0].name);
+      s.eq("struct: field offset", 12, px.fields[0].offset as i32);
+      s.eq("struct: field type is row 0", 0, px.fields[0].typeIndex);
       let mode = abi.values[4];
-      s.eqStr("enum: name", "Mode", mode.name);
-      s.eqI32("enum: variants", 2, mode.variants.len());
-      s.eqStr("enum: variant name", "Tag", mode.variants[1].name);
-      s.eqI32("enum: payload slots", 1, mode.variants[1].slots.len());
-      s.eqI32("enum: slot offset", 12, mode.variants[1].slots[0].offset as i32);
-      s.eqI32("enum: slot type is row 3", 3, mode.variants[1].slots[0].typeIndex);
+      s.eq("enum: name", "Mode", mode.name);
+      s.eq("enum: variants", 2, mode.variants.len());
+      s.eq("enum: variant name", "Tag", mode.variants[1].name);
+      s.eq("enum: payload slots", 1, mode.variants[1].slots.len());
+      s.eq("enum: slot offset", 12, mode.variants[1].slots[0].offset as i32);
+      s.eq("enum: slot type is row 3", 3, mode.variants[1].slots[0].typeIndex);
     },
     None => {
-      s.eqI32("types: the section must read", 0, 1);
+      s.eq("types: the section must read", 0, 1);
     },
   }
 
@@ -1012,25 +1012,25 @@ fn main() -> i32 {
   section(faced, "rho_abi", payloadHandleFace());
   match wasm.readAbi(faced) {
     Some(abi) => {
-      s.eqI32("handle face: types", 1, abi.types.len());
-      s.eqI32("handle face: one face", 1, abi.handles.len());
-      s.eqI32("handle face: the face's type row", abi.types[0], abi.handles[0].typeIndex);
-      s.eqI32("handle face: methods", 1, abi.handles[0].methods.len());
-      s.eqStr("handle face: method", "bump", abi.handles[0].methods[0]);
+      s.eq("handle face: types", 1, abi.types.len());
+      s.eq("handle face: one face", 1, abi.handles.len());
+      s.eq("handle face: the face's type row", abi.types[0], abi.handles[0].typeIndex);
+      s.eq("handle face: methods", 1, abi.handles[0].methods.len());
+      s.eq("handle face: method", "bump", abi.handles[0].methods[0]);
     },
     None => {
-      s.eqI32("handle face: the section must read", 0, 1);
+      s.eq("handle face: the section must read", 0, 1);
     },
   }
   // The row's face byte refuses anything but the two faces.
   let badface = moduleHeader();
   section(badface, "rho_abi", payloadFaceUnknown());
-  s.eqI32("face byte 2 refused", 1, refused(badface));
+  s.eq("face byte 2 refused", 1, refused(badface));
   // The handle face's pairing law: a method name whose export row the
   // section does not carry refuses.
   let orphan = moduleHeader();
   section(orphan, "rho_abi", payloadHandleMissing());
-  s.eqI32("handle face without its export row refused", 1, refused(orphan));
+  s.eq("handle face without its export row refused", 1, refused(orphan));
 
   // The walk steps over non-custom sections and names every custom one.
   let noisy = moduleHeader();
@@ -1043,12 +1043,12 @@ fn main() -> i32 {
   let mut tail = Bytes.new();
   nameBytes(tail, "linking");
   section(noisy, "linking", tail);
-  s.eqI32("noisy module accepted", 0, refused(noisy));
+  s.eq("noisy module accepted", 0, refused(noisy));
   let names = wasm.sectionNames(noisy);
-  s.eqI32("section names: count", 3, names.len());
-  s.eqStr("section names: first", "producers", names[0]);
-  s.eqStr("section names: middle", "rho_abi", names[1]);
-  s.eqStr("section names: last", "linking", names[2]);
+  s.eq("section names: count", 3, names.len());
+  s.eq("section names: first", "producers", names[0]);
+  s.eq("section names: middle", "rho_abi", names[1]);
+  s.eq("section names: last", "linking", names[2]);
 
   // The first section decides: a valid-but-empty rho_abi before a richer
   // one answers the empty one.
@@ -1057,10 +1057,10 @@ fn main() -> i32 {
   section(twins, "rho_abi", payloadOneExport());
   match wasm.readAbi(twins) {
     Some(abi) => {
-      s.eqI32("twins: the first decides", 0, abi.exports.len());
+      s.eq("twins: the first decides", 0, abi.exports.len());
     },
     None => {
-      s.eqI32("twins: the module must read", 0, 1);
+      s.eq("twins: the module must read", 0, 1);
     },
   }
 
@@ -1070,24 +1070,24 @@ fn main() -> i32 {
   // pair; the fast path names what it found.
   let foreign = moduleHeader();
   section(foreign, "rho_abi", payloadEmpty(7));
-  s.eqI32("foreign version refused", 1, refused(foreign));
+  s.eq("foreign version refused", 1, refused(foreign));
   match wasm.abiVersion(foreign) {
     Some(v) => {
-      s.eqI32("foreign version: the fast path reports 7", 7, v as i32);
+      s.eq("foreign version: the fast path reports 7", 7, v as i32);
     },
     None => {
-      s.eqI32("foreign version: the fast path reports", 0, 1);
+      s.eq("foreign version: the fast path reports", 0, 1);
     },
   }
   let foreigner = moduleHeader();
   section(foreigner, "rho_abi", payloadEmpty(10));
-  s.eqI32("future version refused", 1, refused(foreigner));
+  s.eq("future version refused", 1, refused(foreigner));
   match wasm.abiVersion(foreigner) {
     Some(v) => {
-      s.eqI32("future version: the fast path reports 10", 10, v as i32);
+      s.eq("future version: the fast path reports 10", 10, v as i32);
     },
     None => {
-      s.eqI32("future version: the fast path reports", 0, 1);
+      s.eq("future version: the fast path reports", 0, 1);
     },
   }
 
@@ -1099,13 +1099,13 @@ fn main() -> i32 {
   stub.push(1);
   stub.push(0);
   section(stubby, "rho_abi", stub);
-  s.eqI32("stubby payload refused", 1, refused(stubby));
+  s.eq("stubby payload refused", 1, refused(stubby));
   match wasm.abiVersion(stubby) {
     Some(v) => {
-      s.eqI32("stubby: the version still reads", 1, v as i32);
+      s.eq("stubby: the version still reads", 1, v as i32);
     },
     None => {
-      s.eqI32("stubby: the version must read", 0, 1);
+      s.eq("stubby: the version must read", 0, 1);
     },
   }
 
@@ -1123,7 +1123,7 @@ fn main() -> i32 {
   // minus its last length byte — the frame itself is cut mid-field.
   let truncated = moduleHeader();
   section(truncated, "rho_abi", cut);
-  s.eqI32("truncated payload refused", 1, refused(truncated));
+  s.eq("truncated payload refused", 1, refused(truncated));
 
   // A lying size: the section claims more bytes than the module has.
   let mut liar = moduleHeader();
@@ -1134,8 +1134,8 @@ fn main() -> i32 {
   liar.push(255);
   liar.push(15);
   nameBytes(liar, "rho_abi");
-  s.eqI32("lying size refused", 1, refused(liar));
-  s.eqI32("lying size: no section", 0, match wasm.abiSection(liar) {
+  s.eq("lying size refused", 1, refused(liar));
+  s.eq("lying size: no section", 0, match wasm.abiSection(liar) {
     None => 0,
     Some(_) => 1,
   });
@@ -1145,7 +1145,7 @@ fn main() -> i32 {
   // edge cannot be skipped, so the reader refuses.
   let alien = moduleHeader();
   section(alien, "rho_abi", payloadUnknownEdge());
-  s.eqI32("unknown edge kind refused", 1, refused(alien));
+  s.eq("unknown edge kind refused", 1, refused(alien));
 
   // An unknown POOL NODE kind: the node's frame makes it skippable, so
   // the module reads and nothing is recorded for it — never the module,
@@ -1153,14 +1153,14 @@ fn main() -> i32 {
   // uncallable instead).
   let skipt = moduleHeader();
   section(skipt, "rho_abi", payloadUnknownNode());
-  s.eqI32("unknown node kind accepted", 0, refused(skipt));
+  s.eq("unknown node kind accepted", 0, refused(skipt));
   match wasm.readAbi(skipt) {
     Some(abi) => {
-      s.eqI32("unknown node: pool stays empty", 0, abi.values.len());
-      s.eqI32("unknown node: exports stay", 0, abi.exports.len());
+      s.eq("unknown node: pool stays empty", 0, abi.values.len());
+      s.eq("unknown node: exports stay", 0, abi.exports.len());
     },
     None => {
-      s.eqI32("unknown node: the section must read", 0, 1);
+      s.eq("unknown node: the section must read", 0, 1);
     },
   }
 
@@ -1170,35 +1170,35 @@ fn main() -> i32 {
   // refuses; a missing, duplicated or out-of-order required record refuses.
   let clearReq = moduleHeader();
   section(clearReq, "rho_abi", payloadClearRequired());
-  s.eqI32("clear-bit required record refused", 1, refused(clearReq));
+  s.eq("clear-bit required record refused", 1, refused(clearReq));
 
   let rider = moduleHeader();
   section(rider, "rho_abi", payloadUnknownRecordRider(42));
-  s.eqI32("unknown clear-bit record skipped", 0, refused(rider));
+  s.eq("unknown clear-bit record skipped", 0, refused(rider));
   match wasm.readAbi(rider) {
     Some(abi) => {
-      s.eqI32("rider: the tables still read", 0, abi.exports.len());
+      s.eq("rider: the tables still read", 0, abi.exports.len());
     },
     None => {
-      s.eqI32("rider: the section must read", 0, 1);
+      s.eq("rider: the section must read", 0, 1);
     },
   }
 
   let setRider = moduleHeader();
   section(setRider, "rho_abi", payloadUnknownRecordRider(42 | 128));
-  s.eqI32("must-understand unknown refused", 1, refused(setRider));
+  s.eq("must-understand unknown refused", 1, refused(setRider));
 
   let missing = moduleHeader();
   section(missing, "rho_abi", payloadMissingRecord());
-  s.eqI32("missing record refused", 1, refused(missing));
+  s.eq("missing record refused", 1, refused(missing));
 
   let dup = moduleHeader();
   section(dup, "rho_abi", payloadDuplicateRecord());
-  s.eqI32("duplicate record refused", 1, refused(dup));
+  s.eq("duplicate record refused", 1, refused(dup));
 
   let swapped = moduleHeader();
   section(swapped, "rho_abi", payloadSwappedTables());
-  s.eqI32("out-of-order records refused", 1, refused(swapped));
+  s.eq("out-of-order records refused", 1, refused(swapped));
 
   // Trailing bytes after the last record: the lone byte is a record
   // header cut before its length completes — the walk refuses.
@@ -1206,7 +1206,7 @@ fn main() -> i32 {
   let mut trailingPayload = payloadEmpty(1);
   trailingPayload.push(0);
   section(trailing, "rho_abi", trailingPayload);
-  s.eqI32("trailing bytes refused", 1, refused(trailing));
+  s.eq("trailing bytes refused", 1, refused(trailing));
 
   // A bool-position byte that is neither 0 nor 1: the export row's
   // has-result byte.
@@ -1223,7 +1223,7 @@ fn main() -> i32 {
   ex.push(2);
   record(boolyPayload, 6, ex);
   section(booly, "rho_abi", boolyPayload);
-  s.eqI32("bad bool byte refused", 1, refused(booly));
+  s.eq("bad bool byte refused", 1, refused(booly));
 
   // A name length that runs past the section: the identity record's
   // compiler-version name claims 200 bytes; one byte follows.
@@ -1239,14 +1239,14 @@ fn main() -> i32 {
   longPayload.push(1);
   longPayload.push(104);
   section(longName, "rho_abi", longPayload);
-  s.eqI32("overlong name refused", 1, refused(longName));
+  s.eq("overlong name refused", 1, refused(longName));
 
   // No rho_abi section at all; another custom section does not answer.
   let absent = moduleHeader();
   let mut other = Bytes.new();
   nameBytes(other, "linking");
   section(absent, "linking", other);
-  s.eqI32("no section refused", 1, refused(absent));
+  s.eq("no section refused", 1, refused(absent));
   let mut absentVersion = 0;
   match wasm.abiVersion(absent) {
     None => {
@@ -1254,7 +1254,7 @@ fn main() -> i32 {
     },
     Some(_) => {},
   }
-  s.eqI32("no section: no version", 1, absentVersion);
+  s.eq("no section: no version", 1, absentVersion);
 
   // A foreign header: bad magic and bad version byte.
   let mut magic = Bytes.new();
@@ -1267,7 +1267,7 @@ fn main() -> i32 {
   magic.push(0);
   magic.push(0);
   section(magic, "rho_abi", payloadEmpty(1));
-  s.eqI32("bad magic refused", 1, refused(magic));
+  s.eq("bad magic refused", 1, refused(magic));
 
   // A truncated module: the header alone.
   let mut bare = Bytes.new();
@@ -1275,8 +1275,8 @@ fn main() -> i32 {
   bare.push(0x61);
   bare.push(0x73);
   bare.push(0x6D);
-  s.eqI32("bare header refused", 1, refused(bare));
-  s.eqI32("bare header: no names", 0, wasm.sectionNames(bare).len());
+  s.eq("bare header refused", 1, refused(bare));
+  s.eq("bare header: no names", 0, wasm.sectionNames(bare).len());
 
   // A Bytes-payload double check: abiSection over a hand-built module
   // answers bytes equal to the payload it was built from.
@@ -1298,7 +1298,7 @@ fn main() -> i32 {
       same = 0;
     },
   }
-  s.eqI32("abiSection: bytes verbatim", 1, same);
+  s.eq("abiSection: bytes verbatim", 1, same);
 
   println("wasm_api ${s.checked()} checks");
   let failures = s.report();

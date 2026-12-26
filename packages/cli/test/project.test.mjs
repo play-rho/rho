@@ -867,7 +867,7 @@ describe("[features]: the project's own selection vocabulary", () => {
       const project = scaffoldFeatureProject(dir, true);
       writeFileSync(
         join(project, "src", "main.test.rho"),
-        'import "std/test";\nimport "png";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32("version", png.version(), 1);\n  s.exitCode()\n}\n',
+        'import "std/test";\nimport "png";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eq("version", png.version(), 1);\n  s.exitCode()\n}\n',
       );
       const run = rhoIn(project, "test");
       assert.equal(run.status, 0, run.stderr);

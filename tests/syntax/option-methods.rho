@@ -21,9 +21,9 @@ fn main() -> i32 {
 
   let some: Option[i32] = Some(5);
   let none: Option[i32] = None;
-  s.eqI32("unwrapOr answers the payload on the carrying variant", 5, some.unwrapOr(0));
-  s.eqI32("unwrapOr answers the fallback on the other", 0, none.unwrapOr(0));
-  s.eqI32(
+  s.eq("unwrapOr answers the payload on the carrying variant", 5, some.unwrapOr(0));
+  s.eq("unwrapOr answers the fallback on the other", 0, none.unwrapOr(0));
+  s.eq(
     "the receiver keeps its value, so it can be asked twice",
     10,
     some.unwrapOr(0) + some.unwrapOr(0),
@@ -32,40 +32,36 @@ fn main() -> i32 {
   let doubled = some.map(fn(v: i32) -> i32 {
     v * 2
   });
-  s.eqI32("map rebuilds the enum around the answer", 10, doubled.unwrapOr(0));
-  s.eqI32("map on the empty side stays empty", 7, none.map(fn(v: i32) -> i32 {
+  s.eq("map rebuilds the enum around the answer", 10, doubled.unwrapOr(0));
+  s.eq("map on the empty side stays empty", 7, none.map(fn(v: i32) -> i32 {
     v * 2
   }).unwrapOr(7));
 
   let ok: Result[i32, string] = Ok(4);
   let bad: Result[i32, string] = Err("nope");
-  s.eqI32("map on Result rebuilds the ok payload", 8, ok.map(fn(v: i32) -> i32 {
+  s.eq("map on Result rebuilds the ok payload", 8, ok.map(fn(v: i32) -> i32 {
     v * 2
   }).unwrapOr(0));
   let rendered = bad.mapErr(fn(e: string) -> string {
     e + "!"
   });
-  s.eqStr("mapErr re-renders the error and keeps the tag", "nope!", errText(rendered));
+  s.eq("mapErr re-renders the error and keeps the tag", "nope!", errText(rendered));
 
   let chained = some.andThen(fn(v: i32) -> Option[i32] {
     if v > 3 { Some(v + 1) } else { None }
   });
-  s.eqI32("andThen chains a function answering the same enum", 6, chained.unwrapOr(0));
+  s.eq("andThen chains a function answering the same enum", 6, chained.unwrapOr(0));
   let stopped = none.andThen(fn(v: i32) -> Option[i32] {
     Some(v + 1)
   });
-  s.eqI32("the absent arm's payload propagates unchanged", -2, stopped.unwrapOr(-2));
+  s.eq("the absent arm's payload propagates unchanged", -2, stopped.unwrapOr(-2));
 
   let bridged = none.okOr("absent");
-  s.eqStr(
-    "okOr answers Err on the empty side, the argument the payload",
-    "absent",
-    errText(bridged),
-  );
+  s.eq("okOr answers Err on the empty side, the argument the payload", "absent", errText(bridged));
   let kept = some.okOr("absent");
-  s.eqI32("okOr answers Ok on the carrying side", 5, kept.unwrapOr(0));
-  s.eqI32("okOr feeds ? in a Result-returning function", 6, bridge(Some(3)).unwrapOr(0));
-  s.eqStr("the bridged absence rides ? out as the error", "absent", errText(bridge(None)));
+  s.eq("okOr answers Ok on the carrying side", 5, kept.unwrapOr(0));
+  s.eq("okOr feeds ? in a Result-returning function", 6, bridge(Some(3)).unwrapOr(0));
+  s.eq("the bridged absence rides ? out as the error", "absent", errText(bridge(None)));
 
   println(s.report());
   s.exitCode()

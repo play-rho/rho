@@ -1,18 +1,19 @@
 // std/test test driver: the Suite laws — every check's recorded failure
-// message character-for-character, the f64 equality law (zeros unite, NaNs
-// pass together, infinities answer only themselves), the sign-magnitude ulp
-// distances at the boundary pairs (adjacent, decade, zeros, the smallest
-// subnormal across the sign, saturated +-max, NaN), the approxF64 escape
-// hatches, the report/exit-code verdicts, and the skip law (the named
-// line, the untouched counter, the still-0 exit). JS asserts every line and
-// mirrors ulpDiff64/approxF64 on DataView bits for the seeded grid.
-// The checks spell the mut self method form (`let mut s = test.suite();
-// s.eqI32(...)`, the unit's preferred shape); eq[T] pins the generic ==
+// message character-for-character, the f64 equality law (IEEE ==: the
+// zeros unite, NaN equals nothing, infinities answer only themselves),
+// the sign-magnitude ulp distances at the boundary pairs (adjacent,
+// decade, zeros, the smallest subnormal across the sign, saturated
+// +-max, NaN), the approxF64 escape hatches, the report/exit-code
+// verdicts, and the skip law (the named line, the untouched counter,
+// the still-0 exit). JS asserts every line and mirrors
+// ulpDiff64/approxF64 on DataView bits for the seeded grid. The checks
+// spell the mut self method form (`let mut s = test.suite();
+// s.eq(...)`, the unit's preferred shape); eq[T] pins the generic ==
 // check over the builtin structural equality and a user Eq impl.
 import "std/test";
 
-// The composite checks compare: two distinct instances render identically
-// through Show when their fields do, and the user Eq impl compares by fields.
+// The composite checks compare through the user Eq impl (by fields); the
+// failure lines render both sides through Show.
 struct Point {
   x: i32,
   y: i32,
@@ -70,46 +71,49 @@ fn main() -> i32 {
   );
 
   // The passing checks leave no trace but the counter.
-  s.eqI32("i32 ok", 3, 3);
-  s.eqI64("i64 ok", 9223372036854775807i64, 9223372036854775807i64);
+  s.eq("i32 ok", 3, 3);
+  s.eq("i64 ok", 9223372036854775807i64, 9223372036854775807i64);
   s.isTrue("true ok", 1 < 2);
-  s.eqBool("bool ok", true, true);
-  s.eqStr("str ok", "ab", "ab");
+  s.eq("bool ok", true, true);
+  s.eq("str ok", "ab", "ab");
   let mut w = Bytes.new();
   w.push(1);
   w.push(2);
-  s.eqBytes("bytes ok", w, w);
+  s.eq("bytes ok", w, w);
   println("ok-so-far failed=${s.failed()} checked=${s.checked()}");
 
-  // eqShow: composites render through Show on both sides — equal renders
-  // leave no trace but the counter (the failing side pins the message below).
-  // The generic pair is Suite methods like every check: `mut self`, the
-  // record lands in the receiver, no rebinding.
-  s.eqShow("show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  // The composite checks: a struct rides eq[T] like every check — the
+  // user Eq impl compares by fields (the failing side pins the message
+  // below). Every check is a Suite method: `mut self`, the record lands
+  // in the receiver, no rebinding.
+  s.eq("show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
   println("show ok-so-far failed=${s.failed()} checked=${s.checked()}");
 
-  // The f64 equality law: zeros unite, NaNs pass together, infinities
-  // answer only themselves (the split case records a failure below).
-  s.eqF64("zeros", 0.0, -0.0);
-  s.eqF64("nans", 0.0 / 0.0, 1.0 / 0.0 * 0.0);
-  s.eqF64("inf ok", 1.0 / 0.0, 1.0 / 0.0);
-  s.eqF64("inf split", 1.0 / 0.0, -1.0 / 0.0);
+  // The f64 law of eq: plain IEEE == — the zeros unite, each infinity
+  // answers only itself (the split case records a failure below), and a
+  // NaN equals nothing: a pin that must answer on a NaN spells the
+  // is-NaN idiom through isTrue.
+  let nan = 0.0 / 0.0;
+  s.eq("zeros", 0.0, -0.0);
+  s.isTrue("nan is nan", nan != nan);
+  s.eq("inf ok", 1.0 / 0.0, 1.0 / 0.0);
+  s.eq("inf split", 1.0 / 0.0, -1.0 / 0.0);
 
-  // The failure messages, one per check kind, character-for-character.
+  // The failure messages, one per rendered shape, character-for-character.
   let mut f = test.suite();
-  f.eqShow("show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
-  f.eqI32("i32 bad", 5, 4);
-  f.eqI64("i64 bad", -9223372036854775807i64 - 1, 1i64);
+  f.eq("show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+  f.eq("i32 bad", 5, 4);
+  f.eq("i64 bad", -9223372036854775807i64 - 1, 1i64);
   f.isTrue("cond bad", 2 < 1);
-  f.eqBool("bool bad", true, false);
-  f.eqStr("str bad", "ab", "cd");
+  f.eq("bool bad", true, false);
+  f.eq("str bad", "ab", "cd");
   let mut g = Bytes.new();
   g.push(1);
   g.push(2);
   g.push(3);
-  f.eqBytes("bytes bad", w, g);
-  f.eqF64("f64 bad", 2.5, 2.75);
-  f.eqF64("inf split", 1.0 / 0.0, -1.0 / 0.0);
+  f.eq("bytes bad", w, g);
+  f.eq("f64 bad", 2.5, 2.75);
+  f.eq("inf split", 1.0 / 0.0, -1.0 / 0.0);
   println(f.report());
   println("bad exit=${f.exitCode()} checked=${f.checked()}");
 
@@ -171,7 +175,8 @@ fn main() -> i32 {
 
   // The generic failure lines: both sides in their Show renderings, the
   // struct in source shape, the enum in variant shape — and the plain
-  // IEEE `==` for f64 (the NaN pair fails here, where eqF64 passes it).
+  // IEEE `==` for f64 (the NaN pair fails: NaN equals nothing, so a pin
+  // that must answer on a NaN spells isTrue(got != got) instead).
   let mut zd = Array.new[i32]();
   zd.push(9);
   let mut genb = test.suite();
@@ -197,10 +202,10 @@ fn main() -> i32 {
   k.skip("device pin", "no such device");
   println("skip-only failed=${k.failed()} checked=${k.checked()} exit=${k.exitCode()}");
   println(k.report());
-  k.eqStr("still checks", "ab", "ab");
+  k.eq("still checks", "ab", "ab");
   println("after-skip failed=${k.failed()} checked=${k.checked()} exit=${k.exitCode()}");
   let mut m = test.suite();
-  m.eqI64("broken", 1, 2);
+  m.eq("broken", 1, 2);
   m.skip("device pin", "no such device");
   println(m.report());
   println("mixed exit=${m.exitCode()} checked=${m.checked()}");

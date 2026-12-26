@@ -63,21 +63,21 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let outcome = work();
-  s.eqBool("the ? crossing converts the error through the impl", true, outcome.isErr());
-  s.eqStr("the early return carries the converted value", "Wrapped(shovel)", outcomeText(outcome));
+  s.eq("the ? crossing converts the error through the impl", true, outcome.isErr());
+  s.eq("the early return carries the converted value", "Wrapped(shovel)", outcomeText(outcome));
 
   let direct = Ok(2);
-  s.eqI32("the ok path crosses with no conversion", 2, direct.unwrapOr(0));
+  s.eq("the ok path crosses with no conversion", 2, direct.unwrapOr(0));
 
   // `as` through the From impl where the cast table names no pair.
   let seeded = 7 as Seed;
-  s.eqI32("as converts through the From impl", 7, seeded.n);
+  s.eq("as converts through the From impl", 7, seeded.n);
 
   // `as?` answers the TryFrom impl's Result: the parse shape, both arms.
   let good = "41" as? Seed;
-  s.eqI32("as? converts through the TryFrom impl", 41, good.unwrapOr(Seed { n: 0 }).n);
+  s.eq("as? converts through the TryFrom impl", 41, good.unwrapOr(Seed { n: 0 }).n);
   let bad = "9x" as? Seed;
-  s.eqBool("as? answers the Err arm on a non-number", true, bad.isErr());
+  s.eq("as? answers the Err arm on a non-number", true, bad.isErr());
 
   println(s.report());
   s.exitCode()

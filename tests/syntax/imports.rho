@@ -7,16 +7,16 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let items = [syntaxlib.Item { name: "a", amount: 4 }, syntaxlib.Item { name: "b", amount: 5 }];
-  s.eqI32("every imported item is used qualified", 9, syntaxlib.total(items));
+  s.eq("every imported item is used qualified", 9, syntaxlib.total(items));
 
   let level = syntaxlib.Level.High(7);
-  s.eqI32("an enum's variants qualify through the module's name", 7, match level {
+  s.eq("an enum's variants qualify through the module's name", 7, match level {
     syntaxlib.Level.Low => 0,
     syntaxlib.Level.High(n) => n,
   });
 
-  s.eqI32("a module const resolves under the module's name", 10, syntaxlib.LIB_SCALE);
-  s.eqStr("a pub fn is the module's surface", "rho!", syntaxlib.shouted("rho"));
+  s.eq("a module const resolves under the module's name", 10, syntaxlib.LIB_SCALE);
+  s.eq("a pub fn is the module's surface", "rho!", syntaxlib.shouted("rho"));
 
   println(s.report());
   s.exitCode()

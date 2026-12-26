@@ -3,7 +3,7 @@
 // The std doc-comment examples' real checks for the time units (and the
 // async face's Timed shape, whose deliveries are the host's but whose
 // outcome is plain data). Each `ex*` function rebuilds one doc example's
-// exact stdout in code, the suite pins it with eqStr, and the line prints
+// exact stdout in code, the suite pins it with eq, and the line prints
 // after the check — the expectation lives in code, never in a comment
 // header.
 
@@ -14,7 +14,7 @@ import "std/time";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 

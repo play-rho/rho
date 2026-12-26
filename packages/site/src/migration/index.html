@@ -481,8 +481,8 @@ fn meanEven(xs: Array[i32]) -> i32 {
 
 fn main() -> i32 {
   let mut s = test.suite();
-  s.eqI32( "evens average by integer division", 6, meanEven([2, 4, 14]));
-  s.eqI32( "no evens answers 0", 0, meanEven([1, 3, 5]));
+  s.eq("evens average by integer division", 6, meanEven([2, 4, 14]));
+  s.eq("no evens answers 0", 0, meanEven([1, 3, 5]));
   println(s.report());
   s.exitCode()
 }

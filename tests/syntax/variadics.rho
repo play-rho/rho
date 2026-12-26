@@ -47,16 +47,16 @@ fn tag(a: i32, rest: i32...) -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("sum gathers three", 6, sum(1, 2, 3));
-  s.eqI32("the elements infer one homogeneous T", 15, sum(1, 2, 3, 4, 5));
-  s.eqI32("an empty tail is an empty rest", 0, count());
+  s.eq("sum gathers three", 6, sum(1, 2, 3));
+  s.eq("the elements infer one homogeneous T", 15, sum(1, 2, 3, 4, 5));
+  s.eq("an empty tail is an empty rest", 0, count());
   let xs: Array[i32] = [5, 9, 2];
-  s.eqI32("a spread rides the source's own region", 9, maxOf(xs...));
-  s.eqI32("prefix and spread gather into one array", 17, join(1, xs...));
+  s.eq("a spread rides the source's own region", 9, maxOf(xs...));
+  s.eq("prefix and spread gather into one array", 17, join(1, xs...));
   // Slicing a binding moves it: the slice spread is xs's last use.
-  s.eqI32("a slice spreads too", 9, maxOf(xs[0..3]...));
-  s.eqI32("the fixed member wins at its own arity", 700, tag(7));
-  s.eqI32("the variadic member takes the wider window", 106, tag(100, 2, 4));
+  s.eq("a slice spreads too", 9, maxOf(xs[0..3]...));
+  s.eq("the fixed member wins at its own arity", 700, tag(7));
+  s.eq("the variadic member takes the wider window", 106, tag(100, 2, 4));
 
   println(s.report());
   s.exitCode()

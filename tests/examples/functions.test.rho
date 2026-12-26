@@ -293,13 +293,13 @@ fn overloadsEx52() -> i32 {
 // The example's exact printed lines, built the same way its main builds them.
 fn testDemoLinesEx60() -> string {
   let mut good = test.suite();
-  good.eqI32("floor of 7/2", 3, 7 / 2);
-  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.eq("floor of 7/2", 3, 7 / 2);
+  good.eq("wide sum", 5000000000i64, 2500000000i64 + 2500000000i64);
   good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
   let mut out = "green: checked=${good.checked()} failed=${good.failed()} report empty=${good.report() == ""}";
   let mut bad = test.suite();
-  bad.eqI32("floor of 7/2", 4, 7 / 2);
-  bad.eqStr("greeting", "hello", "hullo");
+  bad.eq("floor of 7/2", 4, 7 / 2);
+  bad.eq("greeting", "hello", "hullo");
   out += "\na failing suite records instead of stopping:";
   out += "\n${bad.report()}";
   out += "\nso its exit code would be ${bad.exitCode()}";
@@ -308,8 +308,8 @@ fn testDemoLinesEx60() -> string {
 
 fn testDemoExitEx60() -> i32 {
   let mut good = test.suite();
-  good.eqI32("floor of 7/2", 3, 7 / 2);
-  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.eq("floor of 7/2", 3, 7 / 2);
+  good.eq("wide sum", 5000000000i64, 2500000000i64 + 2500000000i64);
   good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
   good.exitCode()
 }
@@ -416,38 +416,38 @@ fn censusEx83() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+  s.eq("closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
 
-  s.eqI32("generics: 20 + 10 + depth 3", 33, genericsEx10());
+  s.eq("generics: 20 + 10 + depth 3", 33, genericsEx10());
 
-  s.eqI32("trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+  s.eq("trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
 
-  s.eqI32("shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+  s.eq("shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
 
-  s.eqI32("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+  s.eq("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
 
-  s.eqI32("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
+  s.eq("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
 
-  s.eqStr("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
-  s.eqI32("test-suite: the green suite exits 0", 0, testDemoExitEx60());
+  s.eq("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want hello, got hullo\nso its exit code would be 1", testDemoLinesEx60());
+  s.eq("test-suite: the green suite exits 0", 0, testDemoExitEx60());
 
-  s.eqStr("show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids", showLinesEx80());
-  s.eqI32("show-trait: main() (two kids)", 2, showTraitEx80());
+  s.eq("show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids", showLinesEx80());
+  s.eq("show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();
-  s.eqI32("lazy-views: the rare-word count is main()'s answer", 7, censusValue);
-  s.eqStr("lazy-views: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  s.eq("lazy-views: the rare-word count is main()'s answer", 7, censusValue);
+  s.eq("lazy-views: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two
   // SURVIVORS of the filter, not the first two raw slots, and count
   // answers over the fused loop without a collect.
-  s.eqStr(
+  s.eq(
     "lazy-views: take bounds the filter's survivors",
     "the theory",
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       w.startsWith("th")
     }).take(2).join(" "),
   );
-  s.eqI32(
+  s.eq(
     "lazy-views: count answers without a collect",
     3,
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {

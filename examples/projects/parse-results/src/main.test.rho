@@ -45,23 +45,23 @@ fn parseSetting(raw: string) -> Result[i32, SettingErr] {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("the digits parse", 8080, parseSetting("8080").unwrapOr(-1));
-  s.eqI32("the boundary port parses", 65535, parseSetting("65535").unwrapOr(-1));
-  s.eqStr("a stray letter refuses with the raw input", "8a", match parseSetting("8a") {
+  s.eq("the digits parse", 8080, parseSetting("8080").unwrapOr(-1));
+  s.eq("the boundary port parses", 65535, parseSetting("65535").unwrapOr(-1));
+  s.eq("a stray letter refuses with the raw input", "8a", match parseSetting("8a") {
     Ok(_) => "unreachable",
     Err(e) => match e {
       SettingErr.NotANumber(raw) => raw,
       SettingErr.OutOfRange(_) => "unreachable",
     },
   });
-  s.eqI32("a port past the range refuses with the number", 99999, match parseSetting("99999") {
+  s.eq("a port past the range refuses with the number", 99999, match parseSetting("99999") {
     Ok(_) => -1,
     Err(e) => match e {
       SettingErr.NotANumber(_) => -1,
       SettingErr.OutOfRange(n) => n,
     },
   });
-  s.eqStr("the empty input refuses as a NotANumber", "not-a-number", match parseSetting("") {
+  s.eq("the empty input refuses as a NotANumber", "not-a-number", match parseSetting("") {
     Ok(_) => "unreachable",
     Err(e) => match e {
       SettingErr.NotANumber(_) => "not-a-number",

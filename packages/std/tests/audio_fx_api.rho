@@ -55,15 +55,15 @@ fn main() -> i32 {
       s.isTrue("saw bl refused", false);
     },
     Ok(c) => {
-      s.eqI64("saw bl length", 96i64, c.samples.len());
-      s.eqI32("saw bl rate", 48000, c.rate);
-      s.eqI32("saw bl channels", 1, c.channels);
-      s.eqF64("saw bl k0 (leading correction full step)", 0.0, c.samples[0]);
-      s.eqF64("saw bl k1", 0.0 - 0.9583333134651184, c.samples[1]);
-      s.eqF64("saw bl k3", 0.0 - 0.875, c.samples[3]);
-      s.eqF64("saw bl k47 (edge ramp top)", 0.9583333134651184, c.samples[47]);
-      s.eqF64("saw bl k48 (corrected edge)", 0.0, c.samples[48]);
-      s.eqF64("saw bl k49", 0.0 - 0.9583333134651184, c.samples[49]);
+      s.eq("saw bl length", 96i64, c.samples.len());
+      s.eq("saw bl rate", 48000, c.rate);
+      s.eq("saw bl channels", 1, c.channels);
+      s.eq("saw bl k0 (leading correction full step)", 0.0, c.samples[0]);
+      s.eq("saw bl k1", 0.0 - 0.9583333134651184, c.samples[1]);
+      s.eq("saw bl k3", 0.0 - 0.875, c.samples[3]);
+      s.eq("saw bl k47 (edge ramp top)", 0.9583333134651184, c.samples[47]);
+      s.eq("saw bl k48 (corrected edge)", 0.0, c.samples[48]);
+      s.eq("saw bl k49", 0.0 - 0.9583333134651184, c.samples[49]);
     },
   }
   match audio.squareBandLimited(1000.0, 0.002, 48000) {
@@ -74,9 +74,9 @@ fn main() -> i32 {
       // The difference of two band-limited saws a half cycle apart: the
       // first half-cycle rides -0.5 (the leading corrections cancel in
       // the difference), and the range stays inside [-1, 1].
-      s.eqF64("square bl k0", 0.0, c.samples[0]);
-      s.eqF64("square bl k1", 0.0 - 0.5, c.samples[1]);
-      s.eqF64("square bl k3", 0.0 - 0.5, c.samples[3]);
+      s.eq("square bl k0", 0.0, c.samples[0]);
+      s.eq("square bl k1", 0.0 - 0.5, c.samples[1]);
+      s.eq("square bl k3", 0.0 - 0.5, c.samples[3]);
       let mut inRange = true;
       let mut k = 0;
       while k < c.samples.len() {
@@ -99,8 +99,8 @@ fn main() -> i32 {
       // the answers agree bit for bit (the k0 and k3 exact cells
       // beside: the walk's start, and the exact quarter-way point the
       // -0.5 ride accumulates to).
-      s.eqF64("triangle bl k0", 0.0, c.samples[0]);
-      s.eqF64("triangle bl k3", 0.0 - 0.125, c.samples[3]);
+      s.eq("triangle bl k0", 0.0, c.samples[0]);
+      s.eq("triangle bl k3", 0.0 - 0.125, c.samples[3]);
       match audio.squareBandLimited(1000.0, 0.002, 48000) {
         Err(_) => {
           s.isTrue("triangle source refused", false);
@@ -168,10 +168,10 @@ fn main() -> i32 {
       s.isTrue("chorus refused", false);
     },
     Ok(c) => {
-      s.eqI64("chorus keeps the length", 2000i64, c.samples.len());
-      s.eqI32("chorus keeps the rate", 48000, c.rate);
-      s.eqF64("chorus head stays dry", 0.25, c.samples[0]);
-      s.eqF64("chorus settled mixes the wobble copy", 0.375, c.samples[1000]);
+      s.eq("chorus keeps the length", 2000i64, c.samples.len());
+      s.eq("chorus keeps the rate", 48000, c.rate);
+      s.eq("chorus head stays dry", 0.25, c.samples[0]);
+      s.eq("chorus settled mixes the wobble copy", 0.375, c.samples[1000]);
     },
   }
   // Silence stays silence (every read of the zero line is zero).
@@ -242,7 +242,7 @@ fn main() -> i32 {
       s.isTrue("reverb refused", false);
     },
     Ok(c) => {
-      s.eqI64("reverb length carries the tail", 64 + 8 - 1, c.samples.len());
+      s.eq("reverb length carries the tail", 64 + 8 - 1, c.samples.len());
       let mut worst = 0.0;
       for j in 0..wet.len() {
         let d = c.samples[j] - wet[j];
@@ -318,7 +318,7 @@ fn main() -> i32 {
       s.isTrue("compress loud refused", false);
     },
     Ok(c) => {
-      s.eqI64("compress keeps the length", 480i64, c.samples.len());
+      s.eq("compress keeps the length", 480i64, c.samples.len());
       let over = 20.0 * math.log10(0.9) + 6.0;
       let want = 0.9 * math.pow(10.0, (0.0 - over * (1.0 - 1.0 / 4.0)) / 20.0);
       s.approx("compress loud rides the ratio law", want, c.samples[479], 0, 0.01);

@@ -155,7 +155,7 @@ describe("build --set and [build.define]", () => {
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
           '  s.isTrue("hash from the manifest", GIT_HASH == "manifest-hash");',
-          '  s.eqI32("scale default", 1, SCALE);',
+          '  s.eq("scale default", 1, SCALE);',
           "  println(s.report());",
           "  s.exitCode()",
           "}",

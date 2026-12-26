@@ -39,12 +39,12 @@ fn main() -> i32 {
   let mut byPair: Map[(i32, string), i32] = Map.new();
   byPair.set((1, "a"), 10);
   byPair.set((2, "b"), 20);
-  s.eqI32("a tuple key hits", 10, byPair.getOr((1, "a"), -1));
-  s.eqI32("a distinct tuple key hits its own entry", 20, byPair.getOr((2, "b"), -1));
-  s.eqI32("a tuple key differing in one member misses", -1, byPair.getOr((1, "b"), -1));
-  s.eqBool("removing a tuple key reports it found", true, byPair.remove((1, "a")));
-  s.eqI32("the removed entry is gone", -1, byPair.getOr((1, "a"), -1));
-  s.eqI32("its mate survives the removal", 20, byPair.getOr((2, "b"), -1));
+  s.eq("a tuple key hits", 10, byPair.getOr((1, "a"), -1));
+  s.eq("a distinct tuple key hits its own entry", 20, byPair.getOr((2, "b"), -1));
+  s.eq("a tuple key differing in one member misses", -1, byPair.getOr((1, "b"), -1));
+  s.eq("removing a tuple key reports it found", true, byPair.remove((1, "a")));
+  s.eq("the removed entry is gone", -1, byPair.getOr((1, "a"), -1));
+  s.eq("its mate survives the removal", 20, byPair.getOr((2, "b"), -1));
 
   let mut walked = 0;
   let mut count = 0;
@@ -52,26 +52,26 @@ fn main() -> i32 {
     count += 1;
     walked += kv.1;
   }
-  s.eqI32("iterating a tuple-keyed map yields every surviving entry once", 1, count);
-  s.eqI32("the iteration yields the stored value", 20, walked);
+  s.eq("iterating a tuple-keyed map yields every surviving entry once", 1, count);
+  s.eq("the iteration yields the stored value", 20, walked);
 
   // ---- struct keys ----
   let mut byPoint: Map[Point, string] = Map.new();
   byPoint.set(Point { x: 3, y: 4 }, "ne");
   byPoint.set(Point { x: 3, y: 5 }, "almost");
-  s.eqStr("a struct key hits by its fields", "ne", byPoint.getOr(Point { x: 3, y: 4 }, ""));
-  s.eqStr("a struct key distinguishes members", "almost", byPoint.getOr(Point { x: 3, y: 5 }, ""));
+  s.eq("a struct key hits by its fields", "ne", byPoint.getOr(Point { x: 3, y: 4 }, ""));
+  s.eq("a struct key distinguishes members", "almost", byPoint.getOr(Point { x: 3, y: 5 }, ""));
 
   // ---- the mutation law: the table owns a deep copy ----
   let mut p = Point { x: 1, y: 2 };
   byPoint.set(p, "kept");
   p.x = 99;
-  s.eqStr(
+  s.eq(
     "the caller's mutation cannot corrupt the entry",
     "kept",
     byPoint.getOr(Point { x: 1, y: 2 }, ""),
   );
-  s.eqStr("the mutated object no longer equals the stored copy", "", byPoint.getOr(p, ""));
+  s.eq("the mutated object no longer equals the stored copy", "", byPoint.getOr(p, ""));
 
   // ---- a Bytes member copies deep: content mutation through the caller ----
   let mut byRecord: Map[Record, i32] = Map.new();
@@ -83,12 +83,12 @@ fn main() -> i32 {
   let mut probe = Bytes.new();
   probe.push(1);
   probe.push(2);
-  s.eqI32(
+  s.eq(
     "the stored key kept its old Bytes content",
     5,
     byRecord.getOr(Record { name: "tag", blob: probe, n: 7i64 }, -1),
   );
-  s.eqI32(
+  s.eq(
     "the mutated Bytes content no longer matches",
     -1,
     byRecord.getOr(Record { name: "tag", blob: blob, n: 7i64 }, -1),
@@ -100,35 +100,35 @@ fn main() -> i32 {
   byShape.set(Shape.Pt(2, 1), 2);
   byShape.set(Shape.Ring(9), 3);
   byShape.set(Shape.Unit, 4);
-  s.eqI32("an enum key with payloads hits", 1, byShape.getOr(Shape.Pt(1, 2), 0));
-  s.eqI32("an enum key distinguishes member order", 2, byShape.getOr(Shape.Pt(2, 1), 0));
-  s.eqI32(
+  s.eq("an enum key with payloads hits", 1, byShape.getOr(Shape.Pt(1, 2), 0));
+  s.eq("an enum key distinguishes member order", 2, byShape.getOr(Shape.Pt(2, 1), 0));
+  s.eq(
     "a different variant never equals an equal-shape payload",
     0,
     byShape.getOr(Shape.Ring(2), 0),
   );
-  s.eqI32("a fieldless variant keys", 4, byShape.getOr(Shape.Unit, 0));
+  s.eq("a fieldless variant keys", 4, byShape.getOr(Shape.Unit, 0));
 
   let mut byOpt: Map[Option[i32], i32] = Map.new();
   byOpt.set(None, 1);
   byOpt.set(Some(5), 2);
-  s.eqI32("None keys distinctly", 1, byOpt.getOr(None, 0));
-  s.eqI32("Some carries its payload into the key", 2, byOpt.getOr(Some(5), 0));
-  s.eqI32("a different payload misses", 0, byOpt.getOr(Some(6), 0));
+  s.eq("None keys distinctly", 1, byOpt.getOr(None, 0));
+  s.eq("Some carries its payload into the key", 2, byOpt.getOr(Some(5), 0));
+  s.eq("a different payload misses", 0, byOpt.getOr(Some(6), 0));
 
   let mut byResult: Map[Result[i32, string], i32] = Map.new();
   byResult.set(Ok(1), 10);
   byResult.set(Err("boom"), 20);
-  s.eqI32("Ok keys by the payload", 10, byResult.getOr(Ok(1), 0));
-  s.eqI32("Err keys by the payload", 20, byResult.getOr(Err("boom"), 0));
+  s.eq("Ok keys by the payload", 10, byResult.getOr(Ok(1), 0));
+  s.eq("Err keys by the payload", 20, byResult.getOr(Err("boom"), 0));
 
   // ---- a value struct keys member-wise, through the same ops ----
   let mut bySize: Map[Size, i32] = Map.new();
   let mut size = Size { w: 10, h: 20 };
   bySize.set(size, 50);
   size.w = 99;
-  s.eqI32("a value struct key answers member-wise", 50, bySize.getOr(Size { w: 10, h: 20 }, -1));
-  s.eqI32("the caller's members mutated after insertion miss", -1, bySize.getOr(size, -1));
+  s.eq("a value struct key answers member-wise", 50, bySize.getOr(Size { w: 10, h: 20 }, -1));
+  s.eq("the caller's members mutated after insertion miss", -1, bySize.getOr(size, -1));
 
   let mut walkedVs = 0;
   let mut vsCount = 0;
@@ -136,26 +136,26 @@ fn main() -> i32 {
     vsCount += 1;
     walkedVs += kv.0.w + kv.0.h + kv.1;
   }
-  s.eqI32("the whole-pair binding unboxes the value struct key", 80, walkedVs);
-  s.eqI32("the value-struct table yields its one entry", 1, vsCount);
+  s.eq("the whole-pair binding unboxes the value struct key", 80, walkedVs);
+  s.eq("the value-struct table yields its one entry", 1, vsCount);
 
   let mut flatVs = 0;
   for (k, v) in bySize {
     flatVs += k.w + k.h + v;
   }
-  s.eqI32("the flat pair binding unboxes the value struct key", 80, flatVs);
+  s.eq("the flat pair binding unboxes the value struct key", 80, flatVs);
 
   let mut vset: Set[Size] = Set.new();
   vset.add(Size { w: 1, h: 2 });
   vset.add(Size { w: 1, h: 2 });
-  s.eqI32("a value-struct set dedups member-wise", 1, vset.len());
-  s.eqBool("removing by member value works", true, vset.remove(Size { w: 1, h: 2 }));
+  s.eq("a value-struct set dedups member-wise", 1, vset.len());
+  s.eq("removing by member value works", true, vset.remove(Size { w: 1, h: 2 }));
 
   let mut seen = 0;
   for v in vset {
     seen += v.w;
   }
-  s.eqI32("iterating a value-struct set binds the members", 0, seen);
+  s.eq("iterating a value-struct set binds the members", 0, seen);
 
   println(s.report());
   s.exitCode()

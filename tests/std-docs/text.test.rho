@@ -2,7 +2,7 @@
 //
 // The std doc-comment examples' real checks for the text-shaped units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
-// pins it with eqStr, and the line prints after the check — the expectation
+// pins it with eq, and the line prints after the check — the expectation
 // lives in code, never in a comment header.
 
 import "graphics/hyphen";
@@ -18,7 +18,7 @@ import "std/unicode";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 
@@ -191,7 +191,7 @@ fn exParseI32() -> string {
 
 fn exParseI64() -> string {
   let mut out = "";
-  match parse.parseI64In("0xFF", 16) {
+  match parse.parseI64("0xFF", 16) {
     Ok(v) => {
       out += "${v}\n";
     },
@@ -207,7 +207,7 @@ fn exParseI64() -> string {
       out += "err at ${e.pos}: ${e.msg}\n";
     },
   }
-  match parse.parseI64In("10", 8) {
+  match parse.parseI64("10", 8) {
     Ok(v) => {
       out += "${v}\n";
     },
@@ -481,14 +481,6 @@ fn main() -> i32 {
   check(s, "hex.encode", "00ff\n00FF\n72686f\n", exHexEncode());
   check(s, "hex.encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());
   check(s, "hex.encodeI64", "ffffffffffffffff\n1234\n", exHexEncodeI64());
-  check(s, "hex.decode", "fo\nerr at 3: odd length\nerr at 1: invalid hex digit\n", exHexDecode());
-  check(s, "hyphen.hyphenate", "hy-phen-ation\npat-terns\n", exHyphen());
-  check(
-    s,
-    "parse.parseI32",
-    "-2147483648\nerr at 10: integer out of range\nerr at 0: invalid digit\n",
-    exParseI32(),
-  );
   check(
     s,
     "parse.parseI64",

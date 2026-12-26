@@ -20,14 +20,14 @@ fn main() -> i32 {
 
   let x = 10;
   let x = x + 1;
-  s.eqI32("a shadowing redeclaration reads the old binding", 11, x);
+  s.eq("a shadowing redeclaration reads the old binding", 11, x);
 
   let mut total = 0;
   total = total + 5;
   total += 2;
-  s.eqI32("let mut takes plain and compound assignment", 7, total);
+  s.eq("let mut takes plain and compound assignment", 7, total);
 
-  s.eqI32("a closure in the initializer captures the shadowed value", 110, shadowedCapture());
+  s.eq("a closure in the initializer captures the shadowed value", 110, shadowedCapture());
 
   println(s.report());
   s.exitCode()

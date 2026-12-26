@@ -27,17 +27,17 @@ fn main() -> i32 {
   let hit = m.getOr("a", 99);
   let miss = m.getOr("z", 42);
   let again = m.getOr("a", -1);
-  s.eqI32("a hit answers the stored value", 1, hit);
-  s.eqI32("a miss answers the fallback", 42, miss);
-  s.eqI32("the receiver keeps its value: a second ask still hits", 1, again);
+  s.eq("a hit answers the stored value", 1, hit);
+  s.eq("a miss answers the fallback", 42, miss);
+  s.eq("the receiver keeps its value: a second ask still hits", 1, again);
 
   let e: Map[string, i32] = Map.new();
   let f1 = e.getOr("gone", 41);
   let size = e.len();
   let f2 = e.getOr("gone", 7);
-  s.eqI32("an empty map's miss answers the fallback", 41, f1);
-  s.eqI32("the miss inserted nothing: the map is still empty", 0, size);
-  s.eqI32("the same absent key misses again, to the new fallback", 4107, f1 * 100 + size * 10 + f2);
+  s.eq("an empty map's miss answers the fallback", 41, f1);
+  s.eq("the miss inserted nothing: the map is still empty", 0, size);
+  s.eq("the same absent key misses again, to the new fallback", 4107, f1 * 100 + size * 10 + f2);
 
   let mut count = 0;
   let bump = fn() -> i32 {
@@ -48,14 +48,14 @@ fn main() -> i32 {
   m2.set("k", 5);
   let eagerHit = m2.getOr("k", bump());
   let eagerMiss = m2.getOr("nope", bump());
-  s.eqI32("the fallback is an ordinary argument: it ran on the hit too", 2, count);
-  s.eqI32("the hit keeps the stored value beside the eager fallback", 5, eagerHit);
-  s.eqI32("the miss answers the eagerly computed fallback", 2, eagerMiss);
+  s.eq("the fallback is an ordinary argument: it ran on the hit too", 2, count);
+  s.eq("the hit keeps the stored value beside the eager fallback", 5, eagerHit);
+  s.eq("the miss answers the eagerly computed fallback", 2, eagerMiss);
 
   let mut wide: Map[i64, i64] = Map.new();
   wide.set(4294967297i64, 7i64);
-  s.eqI64("an i64 key and value answer whole", 7i64, wide.getOr(4294967297i64, 0i64));
-  s.eqI64("an i64 miss answers the fallback whole", 5000000000i64, wide.getOr(1i64, 5000000000i64));
+  s.eq("an i64 key and value answer whole", 7i64, wide.getOr(4294967297i64, 0i64));
+  s.eq("an i64 miss answers the fallback whole", 5000000000i64, wide.getOr(1i64, 5000000000i64));
   let mut fr: Map[string, f64] = Map.new();
   fr.set("x", 2.5);
   s.approx("an f64 value answers exact", 2.5, fr.getOr("x", 0.0));
@@ -71,10 +71,10 @@ fn main() -> i32 {
   probe.push(2);
   let bytesHit = bm.getOr(probe, 0);
   let bytesMiss = bm.getOr(Bytes.new(), 3);
-  s.eqI32("a content-equal Bytes key hits", 9, bytesHit);
-  s.eqI32("distinct Bytes content misses", 3, bytesMiss);
+  s.eq("a content-equal Bytes key hits", 9, bytesHit);
+  s.eq("distinct Bytes content misses", 3, bytesMiss);
 
-  s.eqI32("the counting idiom collapses to getOr", 209, counterMain());
+  s.eq("the counting idiom collapses to getOr", 209, counterMain());
 
   // getOrInit — the lazy twin: the closure runs only on a miss, its answer
   // is STORED under the key, and every later read (a plain get, a later
@@ -87,22 +87,22 @@ fn main() -> i32 {
     runs += 1;
     return 99;
   });
-  s.eqI32("getOrInit's hit answers the stored value", 42, initHit);
-  s.eqI32("getOrInit's hit never runs the build: the counter stayed put", 0, runs);
+  s.eq("getOrInit's hit answers the stored value", 42, initHit);
+  s.eq("getOrInit's hit never runs the build: the counter stayed put", 0, runs);
   let initMiss = im.getOrInit(8, fn() -> i32 {
     runs += 1;
     return 99;
   });
-  s.eqI32("getOrInit's miss runs the build exactly once", 1, runs);
-  s.eqI32("getOrInit's miss answers the built value", 99, initMiss);
-  s.eqI32("the built value was STORED under its key", 99, im.get(8).unwrapOr(0));
+  s.eq("getOrInit's miss runs the build exactly once", 1, runs);
+  s.eq("getOrInit's miss answers the built value", 99, initMiss);
+  s.eq("the built value was STORED under its key", 99, im.get(8).unwrapOr(0));
   let initAgain = im.getOrInit(8, fn() -> i32 {
     runs += 1;
     return -1;
   });
-  s.eqI32("a later getOrInit over the stored key hits without building again", 1, runs);
-  s.eqI32("the stored answer is what the later call reads", 99, initAgain);
-  s.eqI32("the hit key and the built key are both live entries", 2, im.len());
+  s.eq("a later getOrInit over the stored key hits without building again", 1, runs);
+  s.eq("the stored answer is what the later call reads", 99, initAgain);
+  s.eq("the hit key and the built key are both live entries", 2, im.len());
 
   let mut struns = 0;
   let mut sm: Map[string, string] = Map.new();
@@ -118,11 +118,11 @@ fn main() -> i32 {
     struns += 1;
     return "third";
   });
-  s.eqStr("the string-typed build stores and answers", "first", sHit);
-  s.eqStr("a second key builds its own entry", "second", sMiss);
-  s.eqStr("the stored entry answers the third call", "first", sAgain);
-  s.eqI32("each miss built once: two runs for three calls", 2, struns);
-  s.eqI32("both entries live in the map", 2, sm.len());
+  s.eq("the string-typed build stores and answers", "first", sHit);
+  s.eq("a second key builds its own entry", "second", sMiss);
+  s.eq("the stored entry answers the third call", "first", sAgain);
+  s.eq("each miss built once: two runs for three calls", 2, struns);
+  s.eq("both entries live in the map", 2, sm.len());
 
   let mut cm: Map[i32, i64] = Map.new();
   let cHit = cm.getOrInit(1, fn() -> i64 {
@@ -131,8 +131,8 @@ fn main() -> i32 {
   let cAgain = cm.getOrInit(1, fn() -> i64 {
     return 1i64;
   });
-  s.eqI64("the wide slot builds, stores and answers whole", 5000000000i64, cHit);
-  s.eqI64("the wide stored entry answers the hit", 5000000000i64, cAgain);
+  s.eq("the wide slot builds, stores and answers whole", 5000000000i64, cHit);
+  s.eq("the wide stored entry answers the hit", 5000000000i64, cAgain);
 
   println(s.report());
   s.exitCode()

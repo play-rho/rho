@@ -290,30 +290,30 @@ fn counterEx77() -> i64 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("fibonacci: fib(10)", 55, fibEx01(10));
+  s.eq("fibonacci: fib(10)", 55, fibEx01(10));
 
-  s.eqI32("loops: main() (evens to 10, the loop's value, the zip)", 61412, loopsEx06());
+  s.eq("loops: main() (evens to 10, the loop's value, the zip)", 61412, loopsEx06());
 
-  s.eqI32("numbers: main() (geometry + grading + people + len)", 1015, numbersEx07());
+  s.eq("numbers: main() (geometry + grading + people + len)", 1015, numbersEx07());
 
-  s.eqI32(
+  s.eq(
     "for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
     359,
     forAndPatternsEx08(),
   );
 
-  s.eqI64("tail-recursion: sumUpTo(1_000_000)", 500000500000i64, sumUpToEx19(1_000_000i64, 0i64));
+  s.eq("tail-recursion: sumUpTo(1_000_000)", 500000500000i64, sumUpToEx19(1_000_000i64, 0i64));
 
-  s.eqI32("loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
+  s.eq("loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
 
-  s.eqI32("loops: for-with-index section (chars 12 + pairs 4)", 16, forWithIndexEx29());
+  s.eq("loops: for-with-index section (chars 12 + pairs 4)", 16, forWithIndexEx29());
 
-  s.eqI32("deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInitEx31());
+  s.eq("deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInitEx31());
 
-  s.eqStr("loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
-  s.eqI32("loop-consts: main() (root 9 -> 91)", 91, (digitalRootEx76(BIG_EX76) * 10 + 1) as i32);
+  s.eq("loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
+  s.eq("loop-consts: main() (root 9 -> 91)", 91, (digitalRootEx76(BIG_EX76) * 10 + 1) as i32);
 
-  s.eqI64("mutating-methods: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
+  s.eq("mutating-methods: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
 
   println(s.report());
   s.exitCode()

@@ -1298,13 +1298,14 @@ fn main() -> i32 {
 `, "", 0],
 
   // std/test's Suite law: checks thread the suite value and count up
-  // without ever stopping the run; eqF64 is IEEE equality plus the NaN
-  // clause (the two NaN spellings must not fail an equality check, +0
-  // == -0, infinity equals itself); a failing check records ONE line
-  // naming the label with want and got spelled; the failures array is
-  // ONE shared storage (a suite value taken BEFORE the failing check
-  // the failure line spells the label, want and got in the shortest
-  // floats); and the exit status is 0 clean, 1 failed.
+  // without ever stopping the run; eq is the one equality check, generic
+  // == over every type (f64 keeps plain IEEE ==: the zeros unite, a NaN
+  // equals nothing — the pin that must answer on a NaN spells the is-NaN
+  // idiom through isTrue — and infinity equals itself); a failing check
+  // records ONE line naming the label with want and got spelled; the
+  // failures array is ONE shared storage (a suite value taken BEFORE the
+  // failing check the failure line spells the label, want and got in the
+  // shortest floats); and the exit status is 0 clean, 1 failed.
   ["std-law/test-suite-nan-alias", "STDDEP " + `import "std/test";
 
 fn main() -> i32 {
@@ -1312,31 +1313,33 @@ fn main() -> i32 {
   let mut s = test.suite();
   if s.failed() || s.exitCode() != 0 { return 1; }
   // The checks record through the receiver; passing answers stay silent.
-  s.eqI32("add", 4, 2 + 2);
-  s.eqStr("text", "abc", "a" + "bc");
+  s.eq("add", 4, 2 + 2);
+  s.eq("text", "abc", "a" + "bc");
   if s.failed() || s.checked() != 2 || s.report() != "" { return 2; }
-  // THE F64 LAWS: +0 == -0 as IEEE says; the two NaN spellings pass the
-  // equality check; infinity equals itself.
-  s.eqF64("zero signs", 0.0, -0.0);
-  s.eqF64("nan==nan", nan, nan);
-  s.eqF64("inf", 1.0 / 0.0, 1.0 / 0.0);
+  // THE F64 LAWS: +0 == -0 as IEEE says; a NaN equals nothing, so the
+  // is-NaN idiom carries the NaN pin; infinity equals itself.
+  s.eq("zero signs", 0.0, -0.0);
+  s.isTrue("nan is nan", nan != nan);
+  s.eq("inf", 1.0 / 0.0, 1.0 / 0.0);
   if s.failed() || s.checked() != 5 { return 3; }
   // THE ALIASING LAW: one suite, one counter — the failures array is the
   // shared storage every read sees, and the count advances in place.
-  s.eqF64("off by two", 1.0, 2.0);
+  s.eq("off by two", 1.0, 2.0);
   if !s.failed() || s.exitCode() != 1 { return 4; }
   if s.checked() != 6 { return 5; }
   // The failure line spells the label, want and got (shortest floats).
   if s.report() != "off by two: want 1.0, got 2.0" { return 8; }
   // The suite composes: both failures sit in one run, newline-joined,
   // and the run never stopped.
-  s.eqI32("still counting", 2, 2);
+  s.eq("still counting", 2, 2);
   s.isTrue("cond", false);
   if s.checked() != 8 { return 9; }
   if s.report() != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
-  // eqF64 still refuses genuinely different values.
-  s.eqF64("distinct", 1.5, 2.5);
+  // eq still refuses genuinely different values, NaN pairs included.
+  s.eq("distinct", 1.5, 2.5);
   if !s.failed() { return 11; }
+  s.eq("nan pair", nan, nan);
+  if s.checked() != 10 { return 12; }
   0
 }
 `, "", 0],
@@ -1347,7 +1350,7 @@ fn main() -> i32 {
   // the builtin structural equality over the primitives, tuples and
   // arrays, a user Eq impl over a struct and an enum, no Show anywhere,
   // both failure sides rendered through Show, f64 kept on plain IEEE ==
-  // (the NaN pair fails, where eqF64's clause passes it). The receiver
+  // (the NaN pair fails: NaN equals nothing). The receiver
   // spelling s.eq(...) is the language's receiver-first ride onto the
   // module function and counts exactly like a method call.
   ["std-law/test-suite-method-eq", "STDDEP " + `import "std/test";
@@ -1387,8 +1390,8 @@ fn main() -> i32 {
   // The method form: every check counts on the one suite object.
   let mut s = test.suite();
   if s.failed() || s.exitCode() != 0 { return 1; }
-  s.eqI32("add", 4, 2 + 2);
-  s.eqStr("text", "abc", "a" + "bc");
+  s.eq("add", 4, 2 + 2);
+  s.eq("text", "abc", "a" + "bc");
   if s.failed() || s.checked() != 2 || s.report() != "" { return 2; }
   // The generic eq[T]: builtin structural equality over the value shapes.
   s.eq("gen i32", 3, 3);
@@ -1414,7 +1417,7 @@ fn main() -> i32 {
   f.eq("struct bad", P { x: 1, y: 2 }, P { x: 3, y: 4 });
   f.eq("enum bad", Sh.Dot(1.5), Sh.Dot(2.5));
   f.eq("tuple bad", (1, "x"), (1, "y"));
-  // f64 stays on plain IEEE == here: the NaN pair fails where eqF64 passes.
+  // f64 stays on plain IEEE == here: the NaN pair fails — NaN equals nothing.
   f.eq("nan bad", 0.0 / 0.0, 0.0 / 0.0);
   if f.checked() != 4 || !f.failed() { return 6; }
   if f.report() != "struct bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }\\nenum bad: want Dot(1.5), got Dot(2.5)\\ntuple bad: want (1, \\"x\\"), got (1, \\"y\\")\\nnan bad: want nan, got nan" { return 7; }

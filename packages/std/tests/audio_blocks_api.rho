@@ -43,7 +43,7 @@ fn main() -> i32 {
       s.isTrue("stream pulls the whole block", false);
     },
     Some(b) => {
-      s.eqI64("stream block size", 4i64, b.len());
+      s.eq("stream block size", 4i64, b.len());
       let mut ok = true;
       let mut i = 0;
       while i < 4 {
@@ -55,7 +55,7 @@ fn main() -> i32 {
       s.isTrue("stream keeps the order", ok);
     },
   }
-  s.eqI64("stream keeps the leftover", 1i64, st.pending());
+  s.eq("stream keeps the leftover", 1i64, st.pending());
   match st.pull() {
     None => {
       s.isTrue("stream holds the incomplete block", true);
@@ -70,9 +70,9 @@ fn main() -> i32 {
       s.isTrue("stream finish answers the tail", false);
     },
     Some(b) => {
-      s.eqI64("stream finish pads to the size", 4i64, b.len());
-      s.eqF64("stream finish keeps the frame", 5.0, b[0]);
-      s.eqF64("stream finish pads silence", 0.0, b[3]);
+      s.eq("stream finish pads to the size", 4i64, b.len());
+      s.eq("stream finish keeps the frame", 5.0, b[0]);
+      s.eq("stream finish pads silence", 0.0, b[3]);
     },
   }
   match st.finish() {
@@ -100,7 +100,7 @@ fn main() -> i32 {
       match st2.pull() {
         Some(b) => {
           expected += 1;
-          s.eqI64("stream chunked block size", 3i64, b.len());
+          s.eq("stream chunked block size", 3i64, b.len());
         },
         None => {
           break;
@@ -109,8 +109,8 @@ fn main() -> i32 {
     }
     c += 1;
   }
-  s.eqI64("stream chunked blocks", 2i64, expected);
-  s.eqI64("stream chunked leftover", 0i64, st2.pending());
+  s.eq("stream chunked blocks", 2i64, expected);
+  s.eq("stream chunked leftover", 0i64, st2.pending());
 
   // --- the streaming biquad: bit-exact against the whole-clip walk ---
   // A 300-sample signal cut into blocks of 37 (the ragged cut the
@@ -155,7 +155,7 @@ fn main() -> i32 {
           joined.push(out[i]);
         }
       }
-      s.eqI64("stream biquad length", whole.len(), joined.len());
+      s.eq("stream biquad length", whole.len(), joined.len());
       let mut same = true;
       let mut i = 0;
       while i < joined.len() {
@@ -174,10 +174,10 @@ fn main() -> i32 {
       hot.push(0.6);
       let mut g = blocks.gainBlock(2.0);
       let loud = g.process(hot);
-      s.eqF64("gain clamps at the ceiling", 1.0, loud[0]);
+      s.eq("gain clamps at the ceiling", 1.0, loud[0]);
       let mut quiet = blocks.gainBlock(0.0);
       let silence = quiet.process(hot);
-      s.eqF64("gain 0 silences", 0.0, silence[0]);
+      s.eq("gain 0 silences", 0.0, silence[0]);
       // The chain answers the two-stage walk bit for bit — both sides
       // from their own fresh state (copies share the ONE processor, so
       // the chain's stages and the staged pair are distinct builds).
@@ -199,22 +199,22 @@ fn main() -> i32 {
   // --- the envelope: the ADSR state machine's segment laws ---
   // Rate 1000: attack 2 frames, decay 1, sustain 0.5, release 3.
   let mut env = blocks.envelope(1000, 0.002, 0.001, 0.5, 0.003);
-  s.eqF64("envelope idle is silent", 0.0, env.next());
+  s.eq("envelope idle is silent", 0.0, env.next());
   s.isTrue("envelope idle ended", env.ended());
   env.noteOn();
   // Attack walks from the level the voice sits at (0.0 here): the first
   // step is 0 + (1 - 0) * 1/2, the second reaches 1.0.
   s.approx("envelope attack step 1", 0.5, env.next(), 0, 1e-12);
-  s.eqF64("envelope attack lands at 1", 1.0, env.next());
+  s.eq("envelope attack lands at 1", 1.0, env.next());
   // Decay (one frame) lands on the sustain level.
-  s.eqF64("envelope decay lands on sustain", 0.5, env.next());
-  s.eqF64("envelope sustain holds", 0.5, env.next());
+  s.eq("envelope decay lands on sustain", 0.5, env.next());
+  s.eq("envelope sustain holds", 0.5, env.next());
   // The retrigger mid-note restarts the attack FROM the level: the first
   // retrigger step is 0.5 + (1 - 0.5) * 1/2 (no click — the curve is
   // continuous at the restart).
   env.noteOn();
   s.approx("envelope retrigger starts from the level", 0.75, env.next(), 0, 1e-12);
-  s.eqF64("envelope retrigger attack lands at 1", 1.0, env.next());
+  s.eq("envelope retrigger attack lands at 1", 1.0, env.next());
   // noteOff mid-note releases from the current level: the release walk
   // is from * (1 - step / frames) — three frames from wherever it stood
   // (the f32 store's rounding in the 1e-6 room the store's precision
@@ -223,9 +223,9 @@ fn main() -> i32 {
   let level = 1.0;
   s.approx("envelope release step 1", level * (1.0 - 1.0 / 3.0), env.next(), 0, 1e-06);
   s.approx("envelope release step 2", level * (1.0 - 2.0 / 3.0), env.next(), 0, 1e-06);
-  s.eqF64("envelope release lands silent", 0.0, env.next());
+  s.eq("envelope release lands silent", 0.0, env.next());
   s.isTrue("envelope released ended", env.ended());
-  s.eqF64("envelope post-release silence", 0.0, env.next());
+  s.eq("envelope post-release silence", 0.0, env.next());
   // fill matches next, sample for sample: one envelope fills the buffer
   // in place, its twin walks next() beside it — the same state machine
   // step, the same f32 bytes.
@@ -291,7 +291,7 @@ fn main() -> i32 {
       s.approx("pair attack step 2 (frame 2)", 1.0, env4.next(), 0, 1e-12);
       s.approx("pair attack agrees at frame 2", 1.0, shaped.samples[2], 0, 1e-12);
       // The one-frame decay lands on the sustain (both shapes at 3).
-      s.eqF64("pair decay lands on sustain", 0.5, env4.next());
+      s.eq("pair decay lands on sustain", 0.5, env4.next());
       s.approx("pair decay agrees at frame 3", 0.5, shaped.samples[3], 0, 1e-12);
       // The sustain holds on both (frames 4..12).
       let mut holds = true;
@@ -303,7 +303,7 @@ fn main() -> i32 {
         f += 1;
       }
       s.isTrue("pair sustain holds", holds);
-      s.eqF64("pair envelope sustain agrees", 0.5, env4.next());
+      s.eq("pair envelope sustain agrees", 0.5, env4.next());
     },
   }
 

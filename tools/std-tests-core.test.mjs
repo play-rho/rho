@@ -731,7 +731,7 @@ gatedDescribe("std/test", () => {
     assert.deepEqual(out.split("\n"), [
       "fresh failed=false checked=0 exit=0 report=[]",
       "ok-so-far failed=false checked=6",
-      // eqShow: composite operands render through Show on both sides.
+      // The struct check: composite operands in their Show renderings.
       "show ok-so-far failed=false checked=7",
       // The failure messages, character for character.
       "show bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
@@ -739,8 +739,8 @@ gatedDescribe("std/test", () => {
       "i64 bad: want -9223372036854775808, got 1",
       "cond bad: want true, got false",
       "bool bad: want true, got false",
-      'str bad: want "ab", got "cd"',
-      "bytes bad: want 2 bytes, got 3 bytes",
+      "str bad: want ab, got cd",
+      "bytes bad: want 0x0102, got 0x010203",
       "f64 bad: want 2.5, got 2.75",
       "inf split: want inf, got -inf",
       "bad exit=1 checked=9",
@@ -777,7 +777,7 @@ gatedDescribe("std/test", () => {
       // in-place record (the method-form mutation law over the one suite
       // object); the failure lines carry both sides in their Show
       // renderings, and the f64 pair pins the plain IEEE == (the NaN pair
-      // fails here, where eqF64 passes it).
+      // fails here — NaN equals nothing, so a NaN pin spells isTrue instead).
       "generic ok failed=false checked=11",
       "gen i32 bad: want 3, got 4",
       'gen tuple bad: want (1, "x"), got (1, "y")',

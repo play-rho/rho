@@ -89,12 +89,12 @@ fn main() -> i32 {
     active: true,
   };
   let sensorJson = sensor.toJson().serializeText();
-  s.eqStr(
+  s.eq(
     "a struct writes its fields as keys in key order",
     "{\"active\":true,\"label\":\"attic\",\"ratio\":2.5,\"raw\":\"bytes!\",\"reading\":42}",
     sensorJson,
   );
-  s.eqStr(
+  s.eq(
     "a struct round trip is a fixed point",
     sensorJson,
     roundTrips[Sensor](sensorJson).unwrapOr("?"),
@@ -102,34 +102,34 @@ fn main() -> i32 {
 
   let chain = Chain { val: 1, next: Some(Chain { val: 2, next: None }) };
   let chainJson = chain.toJson().serializeText();
-  s.eqStr(
+  s.eq(
     "Option is nullable and a recursive chain terminates",
     "{\"next\":{\"next\":null,\"val\":2},\"val\":1}",
     chainJson,
   );
-  s.eqStr(
+  s.eq(
     "the chain round trip is a fixed point",
     chainJson,
     roundTrips[Chain](chainJson).unwrapOr("?"),
   );
 
-  s.eqStr(
+  s.eq(
     "a payload-less variant is the string of its name",
     "\"Boot\"",
     Event.Boot.toJson().serializeText(),
   );
   let moveJson = Event.Move(3, 4).toJson().serializeText();
-  s.eqStr(
+  s.eq(
     "a payload variant is a tag plus its values",
     "{\"tag\":\"Move\",\"values\":[3,4]}",
     moveJson,
   );
-  s.eqStr(
+  s.eq(
     "the bare variant round trip is a fixed point",
     "\"Boot\"",
     roundTrips[Event]("\"Boot\"").unwrapOr("?"),
   );
-  s.eqStr(
+  s.eq(
     "the payload variant round trip is a fixed point",
     moveJson,
     roundTrips[Event](moveJson).unwrapOr("?"),
@@ -138,66 +138,66 @@ fn main() -> i32 {
   // dyn ToJson: the synthesized impl registers like a user impl, so the
   // upcast and the vtable dispatch carry it (Show's dyn law).
   let boxed: dyn json.ToJson = Event.Key("esc");
-  s.eqStr(
+  s.eq(
     "dyn ToJson dispatches the synthesized impl",
     "{\"tag\":\"Key\",\"values\":[\"esc\"]}",
     boxed.toJson().serializeText(),
   );
 
-  s.eqStr("None writes null", "null", Option.None.toJson().serializeText());
-  s.eqStr("Some writes the payload's own form", "7", Some(7).toJson().serializeText());
-  s.eqStr("Ok writes the ok member", "{\"ok\":1}", Ok(1).toJson().serializeText());
-  s.eqStr("Err writes the err member", "{\"err\":\"bad\"}", Err("bad").toJson().serializeText());
-  s.eqStr("a tuple writes an array", "[1,\"two\"]", (1, "two").toJson().serializeText());
-  s.eqStr("an array writes an array", "[2,3]", [2, 3].toJson().serializeText());
+  s.eq("None writes null", "null", Option.None.toJson().serializeText());
+  s.eq("Some writes the payload's own form", "7", Some(7).toJson().serializeText());
+  s.eq("Ok writes the ok member", "{\"ok\":1}", Ok(1).toJson().serializeText());
+  s.eq("Err writes the err member", "{\"err\":\"bad\"}", Err("bad").toJson().serializeText());
+  s.eq("a tuple writes an array", "[1,\"two\"]", (1, "two").toJson().serializeText());
+  s.eq("an array writes an array", "[2,3]", [2, 3].toJson().serializeText());
 
   // The user impl wins in both directions (the synthesized forms never run).
   let overridden = Overridden { n: 1 };
-  s.eqStr("a user toJson wins", "\"custom\"", overridden.toJson().serializeText());
+  s.eq("a user toJson wins", "\"custom\"", overridden.toJson().serializeText());
   let overriddenBack: Overridden = json.parseAs[Overridden]("\"custom\"".intoBytes()).mapErr(fn(e) => e.msg).unwrapOr(
     Overridden { n: 0 - 1 },
   );
-  s.eqI32("a user fromJson wins", 99, overriddenBack.n);
+  s.eq("a user fromJson wins", 99, overriddenBack.n);
 
   // Every decode failure names the member that failed, at the tree law's
   // pos -1; a syntax error keeps the parse's own document offset.
-  s.eqStr(
+  s.eq(
     "a missing member is named",
     "field 'reading': missing @ -1",
     decodeErr[Sensor]("{\"label\":\"a\"}"),
   );
-  s.eqStr(
+  s.eq(
     "an ill-shaped member is named",
     "field 'reading': expected an integer @ -1",
     decodeErr[Sensor]("{\"label\":\"a\",\"reading\":\"x\"}"),
   );
-  s.eqStr(
+  s.eq(
     "an out-of-range i32 is refused, at the tree's own Int spelling",
     "field 'val': value out of range for i32 @ -1",
     decodeErr[Chain]("{\"val\":99999999999,\"next\":null}"),
   );
-  s.eqStr(
+  s.eq(
     "a non-object document is refused for a struct",
     "expected an object for 'Sensor' @ -1",
     decodeErr[Sensor]("[]"),
   );
-  s.eqStr(
+  s.eq(
     "a member the type does not name is ignored",
     "{\"active\":true,\"label\":\"a\",\"ratio\":1,\"raw\":\"\",\"reading\":9}",
     json.parseAs[Sensor]("{\"label\":\"a\",\"reading\":9,\"ratio\":1,\"raw\":\"\",\"active\":true,\"extra\":0}".intoBytes()).unwrapOr(sensor).toJson().serializeText(
     ),
   );
-  s.eqStr(
+  s.eq(
     "an unknown variant tag is refused",
     "unknown variant of 'Event' @ -1",
     decodeErr[Event]("\"Sleep\""),
   );
-  s.eqStr(
+  s.eq(
     "a wrong-shape variant tree is refused",
     "expected a string or object for 'Event' @ -1",
     decodeErr[Event]("7"),
   );
-  s.eqStr(
+  s.eq(
     "a nested failure carries one path step per level",
     "field 'next': field 'val': missing @ -1",
     decodeErr[Chain]("{\"val\":1,\"next\":{\"next\":null}}"),

@@ -154,45 +154,45 @@ function replayDriver(hex, abi, poolSize) {
   add(`};`);
   add(`match wasm.readAbi(bytes) {`);
   add(`  Some(abi) => {`);
-  add(`    s.eqI32("replay: version", ${abi.abiVersion.major}, abi.version as i32);`);
-  add(`    s.eqStr("replay: compiler", ${rhoString(abi.compilerVersion ?? "")}, abi.compiler);`);
-  add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId ?? "")}, abi.buildId);`);
-  add(`    s.eqI32("replay: features", ${abi.features.length}, abi.features.len());`);
+  add(`    s.eq("replay: version", ${abi.abiVersion.major}, abi.version as i32);`);
+  add(`    s.eq("replay: compiler", ${rhoString(abi.compilerVersion ?? "")}, abi.compiler);`);
+  add(`    s.eq("replay: build id", ${rhoString(abi.buildId ?? "")}, abi.buildId);`);
+  add(`    s.eq("replay: features", ${abi.features.length}, abi.features.len());`);
   for (let i = 0; i < abi.features.length; i++) {
-    add(`    s.eqStr("replay: feature ${i}", ${rhoString(abi.features[i])}, abi.features[${i}]);`);
+    add(`    s.eq("replay: feature ${i}", ${rhoString(abi.features[i])}, abi.features[${i}]);`);
   }
-  add(`    s.eqI32("replay: capabilities", ${abi.capabilities.length}, abi.capabilities.len());`);
+  add(`    s.eq("replay: capabilities", ${abi.capabilities.length}, abi.capabilities.len());`);
   for (let i = 0; i < abi.capabilities.length; i++) {
-    add(`    s.eqStr("replay: capability ${i}", ${rhoString(abi.capabilities[i])}, abi.capabilities[${i}]);`);
+    add(`    s.eq("replay: capability ${i}", ${rhoString(abi.capabilities[i])}, abi.capabilities[${i}]);`);
   }
-  add(`    s.eqI32("replay: exports", ${abi.exports.length}, abi.exports.len());`);
+  add(`    s.eq("replay: exports", ${abi.exports.length}, abi.exports.len());`);
   for (let i = 0; i < abi.exports.length; i++) {
     const e = abi.exports[i];
-    add(`    s.eqStr("replay: export ${i} name", ${rhoString(e.name)}, abi.exports[${i}].name);`);
-    add(`    s.eqI32("replay: export ${i} kind", ${kindWord(e.kind)}, match abi.exports[${i}].kind { wasm.ExportKind.Memory => 2, wasm.ExportKind.Global => 3, _ => 1 });`);
-    add(`    s.eqI32("replay: export ${i} params", ${e.params.length}, abi.exports[${i}].params.len());`);
+    add(`    s.eq("replay: export ${i} name", ${rhoString(e.name)}, abi.exports[${i}].name);`);
+    add(`    s.eq("replay: export ${i} kind", ${kindWord(e.kind)}, match abi.exports[${i}].kind { wasm.ExportKind.Memory => 2, wasm.ExportKind.Global => 3, _ => 1 });`);
+    add(`    s.eq("replay: export ${i} params", ${e.params.length}, abi.exports[${i}].params.len());`);
     for (let j = 0; j < e.params.length; j++) {
-      add(`      s.eqStr("replay: export ${i} param ${j} name", ${rhoString(e.paramNames[j])}, abi.exports[${i}].params[${j}].name);`);
+      add(`      s.eq("replay: export ${i} param ${j} name", ${rhoString(e.paramNames[j])}, abi.exports[${i}].params[${j}].name);`);
       const d = e.paramDefaults?.[j];
       if (d !== undefined) {
         add(`      match abi.exports[${i}].params[${j}].defaultValue {`);
         if (d.kind === "scalar") {
           add(`        Some(row) => {`);
           if (typeof d.value === "bigint") {
-            add(`          s.eqI64("replay: export ${i} param ${j} default", ${d.value}, row.intValue);`);
+            add(`          s.eq("replay: export ${i} param ${j} default", ${d.value}, row.intValue);`);
           } else if (typeof d.value === "number") {
-            add(`          s.eqI64("replay: export ${i} param ${j} default", ${Math.trunc(d.value)}, row.intValue as i64);`);
+            add(`          s.eq("replay: export ${i} param ${j} default", ${Math.trunc(d.value)}, row.intValue as i64);`);
           } else {
-            add(`          s.eqI32("replay: export ${i} param ${j} default", ${d.value ? 1 : 0}, row.intValue as i32);`);
+            add(`          s.eq("replay: export ${i} param ${j} default", ${d.value ? 1 : 0}, row.intValue as i32);`);
           }
           add(`        },`);
         } else {
           add(`        Some(row) => {`);
-          add(`          s.eqStr("replay: export ${i} param ${j} default", ${rhoString(d.value)}, row.strValue);`);
+          add(`          s.eq("replay: export ${i} param ${j} default", ${rhoString(d.value)}, row.strValue);`);
           add(`        },`);
         }
         add(`        None => {`);
-        add(`          s.eqI32("replay: export ${i} param ${j} default present", 0, 1);`);
+        add(`          s.eq("replay: export ${i} param ${j} default present", 0, 1);`);
         add(`        },`);
         add(`      }`);
       }
@@ -200,21 +200,21 @@ function replayDriver(hex, abi, poolSize) {
     const primAt = (v, path) => (v.kind === "scalar" ? v.name : null);
     const spot = (v, path) => {
       if (v.kind === "scalar") {
-        add(`      s.eqStr("replay: ${path} prim", ${rhoString(v.name)}, abi.values[abi.${path}].name);`);
+        add(`      s.eq("replay: ${path} prim", ${rhoString(v.name)}, abi.values[abi.${path}].name);`);
       } else if (v.kind === "struct" || v.kind === "enum") {
-        add(`      s.eqStr("replay: ${path} name", ${rhoString(v.name)}, abi.values[abi.${path}].name);`);
-        add(`      s.eqI32("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
+        add(`      s.eq("replay: ${path} name", ${rhoString(v.name)}, abi.values[abi.${path}].name);`);
+        add(`      s.eq("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
         if (v.kind === "struct") {
-          add(`      s.eqI32("replay: ${path} fields", ${v.fields.length}, abi.values[abi.${path}].fields.len());`);
+          add(`      s.eq("replay: ${path} fields", ${v.fields.length}, abi.values[abi.${path}].fields.len());`);
         } else {
-          add(`      s.eqI32("replay: ${path} variants", ${v.variants.length}, abi.values[abi.${path}].variants.len());`);
+          add(`      s.eq("replay: ${path} variants", ${v.variants.length}, abi.values[abi.${path}].variants.len());`);
         }
       } else if (v.kind === "option") {
-        add(`      s.eqI32("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
+        add(`      s.eq("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
       } else if (v.kind === "result") {
-        add(`      s.eqI32("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
+        add(`      s.eq("replay: ${path} size", ${v.size}, abi.values[abi.${path}].size as i32);`);
       } else {
-        add(`      s.eqI32("replay: ${path} kind byte", ${{ string: 1, bytes: 2, "array-byte": 3, "array-i32": 8, "array-i64": 9, "array-f32": 10, "array-f64": 11, "array-bool": 12, "array-char": 13 }[v.kind]}, 0 + 0);`);
+        add(`      s.eq("replay: ${path} kind byte", ${{ string: 1, bytes: 2, "array-byte": 3, "array-i32": 8, "array-i64": 9, "array-f32": 10, "array-f64": 11, "array-bool": 12, "array-char": 13 }[v.kind]}, 0 + 0);`);
       }
     };
     if (e.result !== undefined) {
@@ -224,35 +224,35 @@ function replayDriver(hex, abi, poolSize) {
       add(`    };`);
     }
   }
-  add(`    s.eqI32("replay: imports", ${abi.imports.length}, abi.imports.len());`);
+  add(`    s.eq("replay: imports", ${abi.imports.length}, abi.imports.len());`);
   for (let i = 0; i < abi.imports.length; i++) {
     const imp = abi.imports[i];
-    add(`    s.eqStr("replay: import ${i} module", ${rhoString(imp.module)}, abi.imports[${i}].module);`);
-    add(`    s.eqStr("replay: import ${i} field", ${rhoString(imp.name)}, abi.imports[${i}].field);`);
-    add(`    s.eqI32("replay: import ${i} params", ${imp.params.length}, abi.imports[${i}].params.len());`);
+    add(`    s.eq("replay: import ${i} module", ${rhoString(imp.module)}, abi.imports[${i}].module);`);
+    add(`    s.eq("replay: import ${i} field", ${rhoString(imp.name)}, abi.imports[${i}].field);`);
+    add(`    s.eq("replay: import ${i} params", ${imp.params.length}, abi.imports[${i}].params.len());`);
     if (imp.result !== undefined) {
       if (imp.result.kind === "scalar") {
-        add(`    s.eqStr("replay: import ${i} result prim", ${rhoString(imp.result.name)}, abi.values[abi.imports[${i}].resultIndex].name);`);
+        add(`    s.eq("replay: import ${i} result prim", ${rhoString(imp.result.name)}, abi.values[abi.imports[${i}].resultIndex].name);`);
       }
     }
   }
-  add(`    s.eqI32("replay: core major", ${abi.coreVersion.major}, abi.coreMajor as i32);`);
-  add(`    s.eqI32("replay: core minor", ${abi.coreVersion.minor}, abi.coreMinor as i32);`);
-  add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId)}, abi.buildId);`);
-  add(`    s.eqI32("replay: types", ${abi.types.length}, abi.types.len());`);
+  add(`    s.eq("replay: core major", ${abi.coreVersion.major}, abi.coreMajor as i32);`);
+  add(`    s.eq("replay: core minor", ${abi.coreVersion.minor}, abi.coreMinor as i32);`);
+  add(`    s.eq("replay: build id", ${rhoString(abi.buildId)}, abi.buildId);`);
+  add(`    s.eq("replay: types", ${abi.types.length}, abi.types.len());`);
   for (let i = 0; i < abi.types.length; i++) {
     const t = abi.types[i];
-    add(`    s.eqStr("replay: type ${i} name", ${rhoString(t.name)}, abi.values[abi.types[${i}]].name);`);
-    add(`    s.eqI32("replay: type ${i} size", ${t.size}, abi.values[abi.types[${i}]].size as i32);`);
+    add(`    s.eq("replay: type ${i} name", ${rhoString(t.name)}, abi.values[abi.types[${i}]].name);`);
+    add(`    s.eq("replay: type ${i} size", ${t.size}, abi.values[abi.types[${i}]].size as i32);`);
     const shapeCount = t.kind === "struct" ? t.fields.length : t.variants.length;
     const shapeWord = t.kind === "struct" ? `abi.values[abi.types[${i}]].fields.len()` : `abi.values[abi.types[${i}]].variants.len()`;
-    add(`    s.eqI32("replay: type ${i} shape", ${shapeCount}, ${shapeWord});`);
+    add(`    s.eq("replay: type ${i} shape", ${shapeCount}, ${shapeWord});`);
   }
-  add(`    s.eqI32("replay: pool size", ${poolSize}, abi.values.len());`);
-  add(`    s.eqI32("replay: handle faces", ${abi.handles.length}, abi.handles.len());`);
+  add(`    s.eq("replay: pool size", ${poolSize}, abi.values.len());`);
+  add(`    s.eq("replay: handle faces", ${abi.handles.length}, abi.handles.len());`);
   add(`  },`);
   add(`  None => {`);
-  add(`    s.eqI32("replay: the artifact's section must read", 0, 1);`);
+  add(`    s.eq("replay: the artifact's section must read", 0, 1);`);
   add(`  },`);
   add(`};`);
   return `

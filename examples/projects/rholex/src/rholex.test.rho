@@ -58,7 +58,7 @@ fn dumpAll(lines: Array[string]) -> string {
 // Check one section's rendered tokens against the exact expected text and
 // print it.
 fn section(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 
@@ -148,7 +148,7 @@ fn main() -> i32 {
     escOk = v.equal(want);
   }
   let fLine = "escape round-trip: ${escOk}";
-  s.eqStr("F escape round-trip", "escape round-trip: true", fLine);
+  s.eq("F escape round-trip", "escape round-trip: true", fLine);
   println(fLine);
 
   // G. The JSONL shape: exactly the line the tool prints for the
@@ -167,7 +167,7 @@ fn main() -> i32 {
     rtOk = json.bytesEqual(back, l1.intoBytes());
   }
   let gLine = "jsonl: ${l1}\njsonl reparses and round-trips: ${rtOk}\n";
-  s.eqStr("G jsonl", "jsonl: {\"col\":1,\"kind\":\"Ident\",\"lexeme\":\"n\",\"line\":1}\njsonl reparses and round-trips: true\n", gLine);
+  s.eq("G jsonl", "jsonl: {\"col\":1,\"kind\":\"Ident\",\"lexeme\":\"n\",\"line\":1}\njsonl reparses and round-trips: true\n", gLine);
   print(gLine);
 
   // The failure lines name the broken section and both sides of it; `rho

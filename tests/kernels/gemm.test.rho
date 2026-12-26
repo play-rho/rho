@@ -34,7 +34,7 @@ fn sameBits(a: f64, b: f64) -> bool {
 
 fn checkCells(mut s: test.Suite, label: string, want: Array[f64], got: Array[f64]) {
   if want.len() != got.len() {
-    s.eqI32("${label}: len", want.len(), got.len());
+    s.eq("${label}: len", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -231,7 +231,7 @@ fn main() -> i32 {
   // is written.
   match gemm.matmul(hA, hB, -1, 2, 2) {
     Ok(_) => s.isTrue("negative m answered Ok", false),
-    Err(vector.KerErr.NegativeDim(d)) => s.eqI32("negative m payload", -1, d),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative m payload", -1, d),
     Err(_) => s.isTrue("negative m: wrong variant", false),
   }
   match gemm.matmul(hA, hB, 2, -2, 2) {
@@ -244,8 +244,8 @@ fn main() -> i32 {
   match gemm.matmulInto(out2, shortA, hB, 2, 2, 2) {
     Ok(_) => s.isTrue("short a answered Ok", false),
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short a need", 4, need);
-      s.eqI32("short a have", 3, have);
+      s.eq("short a need", 4, need);
+      s.eq("short a have", 3, have);
     },
     Err(_) => s.isTrue("short a: wrong variant", false),
   }
@@ -253,8 +253,8 @@ fn main() -> i32 {
   match gemm.matmulInto(out2, hA, shortB, 2, 2, 2) {
     Ok(_) => s.isTrue("short b answered Ok", false),
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short b need", 4, need);
-      s.eqI32("short b have", 3, have);
+      s.eq("short b need", 4, need);
+      s.eq("short b have", 3, have);
     },
     Err(_) => s.isTrue("short b: wrong variant", false),
   }

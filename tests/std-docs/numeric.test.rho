@@ -2,7 +2,7 @@
 //
 // The std doc-comment examples' real checks for the numeric units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
-// pins it with eqStr, and the line prints after the check — the expectation
+// pins it with eq, and the line prints after the check — the expectation
 // lives in code, never in a comment header. fmt rides along only because
 // decimal's fmtParts example assembles its currency line through
 // fmt.text's spec.
@@ -21,7 +21,7 @@ import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 

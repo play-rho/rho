@@ -63,29 +63,29 @@ fn main() -> i32 {
   let texts = ints.project(fn(v: i32) -> string {
     "${v}!"
   });
-  s.eqStr("the cross-type projection rides the method", texts.last().unwrapOr("?"), "3!");
+  s.eq("the cross-type projection rides the method", texts.last().unwrapOr("?"), "3!");
   // The explicit list pins the parameter (`xs.project[string](...)`).
   let pinned = ints.project[string](fn(v: i32) -> string {
     "${v}?"
   });
-  s.eqStr("the explicit list pins the method's parameter", pinned.last().unwrapOr("?"), "3?");
+  s.eq("the explicit list pins the method's parameter", pinned.last().unwrapOr("?"), "3?");
 
   // The most-specific law: the fixed-parameter impl's `sum` answers on
   // View[i32, i32]; the all-parameter impl's methods answer everywhere.
-  s.eqI32("the fixed impl's method resolves", 6, ints.sum());
+  s.eq("the fixed impl's method resolves", 6, ints.sum());
   let flags = View[i32, bool] { data: [1, 1], f: fn(x: i32) -> bool {
     x > 0
   } };
-  s.eqBool("the all-parameter impl answers beside it", true, flags.last().unwrapOr(false));
+  s.eq("the all-parameter impl answers beside it", true, flags.last().unwrapOr(false));
 
   // A generic function named with its type arguments is a fn value.
   let f = idOf[i32];
-  s.eqI32("id[i32] passes as fn(i32) -> i32", 7, f(7));
-  s.eqI32("the value dispatches through a fn parameter", 3, applyTwice(idOf[i32], 3));
+  s.eq("id[i32] passes as fn(i32) -> i32", 7, f(7));
+  s.eq("the value dispatches through a fn parameter", 3, applyTwice(idOf[i32], 3));
   // The expected fn type infers the instantiation where it binds every
   // parameter.
   let g: (string) -> string = idOf;
-  s.eqStr("the expected fn type infers the instantiation", g("ok"), "ok");
+  s.eq("the expected fn type infers the instantiation", g("ok"), "ok");
 
   println(s.report());
   s.exitCode()

@@ -6,23 +6,23 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let bits = 3.5.toBits();
-  s.eqI64("toBits answers the i64 bit pattern", 4615063718147915776i64, bits);
+  s.eq("toBits answers the i64 bit pattern", 4615063718147915776i64, bits);
   let rebuilt = f64.fromBits(bits);
-  s.eqF64("from bits rebuilds the float exactly", 3.5, rebuilt);
+  s.eq("from bits rebuilds the float exactly", 3.5, rebuilt);
 
   let nan = 0.0 / 0.0;
   let nanBits = nan.toBits();
-  s.eqBool(
+  s.eq(
     "a NaN payload round-trips bit-exactly",
     true,
     f64.fromBits(nanBits) != f64.fromBits(nanBits),
   );
 
   let f32Bits = 0.5f32.toBits();
-  s.eqI32("f32's bits fit an i32", 1056964608, f32Bits);
-  s.eqF64("the f32 constructor answers the same half", 0.5, f32.fromBits(f32Bits) as f64);
+  s.eq("f32's bits fit an i32", 1056964608, f32Bits);
+  s.eq("the f32 constructor answers the same half", 0.5, f32.fromBits(f32Bits) as f64);
 
-  s.eqF64("i64's minimum crosses through bits unchanged", -1.5, f64.fromBits((-1.5).toBits()));
+  s.eq("i64's minimum crosses through bits unchanged", -1.5, f64.fromBits((-1.5).toBits()));
 
   println(s.report());
   s.exitCode()

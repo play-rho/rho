@@ -32,15 +32,15 @@ fn main() -> i32 {
   let mut c = Counter { n: 0 };
   c.bump();
   c.bump();
-  s.eqI32("the call site adds no spelling: c.bump() either way", 2, c.value());
+  s.eq("the call site adds no spelling: c.bump() either way", 2, c.value());
 
   let alias = c;
   c.bump();
-  s.eqI32("mutations are visible through every alias", 3, alias.value());
+  s.eq("mutations are visible through every alias", 3, alias.value());
 
   let mut dial = Dial { inner: Counter { n: 10 } };
   dial.grow();
-  s.eqI32("a field chain over a let mut root borrows in place", 11, dial.inner.value());
+  s.eq("a field chain over a let mut root borrows in place", 11, dial.inner.value());
 
   println(s.report());
   s.exitCode()

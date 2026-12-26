@@ -72,9 +72,9 @@ fn main() -> i32 {
   w[1] = 860;
   w[2] = 860;
   w[2] += 50;
-  s.eqI32("92-index: the compound index write computes", 910, w[2]);
-  s.eqBool("92-index: tryGet answers None past the window", true, w.tryGet(3).isNone());
-  s.eqI32("92-index: tryGet answers Some in range", 900, w.tryGet(0).unwrapOr(-1));
+  s.eq("92-index: the compound index write computes", 910, w[2]);
+  s.eq("92-index: tryGet answers None past the window", true, w.tryGet(3).isNone());
+  s.eq("92-index: tryGet answers Some in range", 900, w.tryGet(0).unwrapOr(-1));
 
   // The decode: lossy is `as`, strict is `as?` — ASCII wire bytes both.
   let mut wire = Bytes.new();
@@ -82,16 +82,16 @@ fn main() -> i32 {
     wire.push(c as i32);
   }
   let body = wire as string;
-  s.eqStr("92-index: bytes as string through the impl", "900\n860\n910", body);
+  s.eq("92-index: bytes as string through the impl", "900\n860\n910", body);
   let strict = "900\n860\n910".intoBytes() as? string;
-  s.eqStr("92-index: bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
+  s.eq("92-index: bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
 
   // The parse: the line value comes out through `as?`; a non-number is the
   // Err arm.
   let first = body.split("\n")[0] as? i32;
-  s.eqI32("92-index: the first reading parses through as?", 900, first.unwrapOr(0));
+  s.eq("92-index: the first reading parses through as?", 900, first.unwrapOr(0));
   let bad = "9xx" as? i32;
-  s.eqBool("92-index: a non-number is the Err arm", true, bad.isErr());
+  s.eq("92-index: a non-number is the Err arm", true, bad.isErr());
 
   println(s.report());
   s.exitCode()

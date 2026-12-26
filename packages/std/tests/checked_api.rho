@@ -154,7 +154,7 @@ fn main() -> i32 {
 
   // i64: the same boundary set at the 64-bit corners.
   let mut d1 = 0;
-  match checked.add64(iMax, 1i64) {
+  match checked.add(iMax, 1i64) {
     Some(v) => {
       d1 = v as i32;
     },
@@ -163,7 +163,7 @@ fn main() -> i32 {
     },
   }
   let mut d2 = 0;
-  match checked.sub64(iMin, 1i64) {
+  match checked.sub(iMin, 1i64) {
     Some(v) => {
       d2 = v as i32;
     },
@@ -172,7 +172,7 @@ fn main() -> i32 {
     },
   }
   let mut d3 = 0;
-  match checked.mul64(iMin, -1i64) {
+  match checked.mul(iMin, -1i64) {
     Some(v) => {
       d3 = v as i32;
     },
@@ -181,7 +181,7 @@ fn main() -> i32 {
     },
   }
   let mut d4 = 0;
-  match checked.mul64(123456789i64, -1i64) {
+  match checked.mul(123456789i64, -1i64) {
     Some(v) => {
       if v == -123456789i64 {
         d4 = 1;
@@ -190,7 +190,7 @@ fn main() -> i32 {
     None => {},
   }
   let mut d5 = 0;
-  match checked.div64(iMin, -1i64) {
+  match checked.div(iMin, -1i64) {
     Some(v) => {
       d5 = v as i32;
     },
@@ -199,7 +199,7 @@ fn main() -> i32 {
     },
   }
   let mut d6 = 0;
-  match checked.div64(iMin, 2i64) {
+  match checked.div(iMin, 2i64) {
     Some(v) => {
       if v == -4611686018427387904i64 {
         d6 = 1;
@@ -208,7 +208,7 @@ fn main() -> i32 {
     None => {},
   }
   let mut d7 = 0;
-  match checked.rem64(iMax, 0i64) {
+  match checked.rem(iMax, 0i64) {
     Some(v) => {
       d7 = v as i32;
     },
@@ -217,7 +217,7 @@ fn main() -> i32 {
     },
   }
   let mut d8 = 0;
-  match checked.rem64(iMin, -1i64) {
+  match checked.rem(iMin, -1i64) {
     Some(v) => {
       if v == 0i64 {
         d8 = 1;

@@ -105,8 +105,8 @@ fn pinClip(mut s: test.Suite, label: string, c: audio.Clip, toRate: i32) {
       Array.new[f32]()
     },
   };
-  s.eqI32("${label} length", want.len(), got.len());
-  s.eqI32("${label} bits", -1, firstDiff(want, got));
+  s.eq("${label} length", want.len(), got.len());
+  s.eq("${label} bits", -1, firstDiff(want, got));
 }
 
 // The positive-zero probe: v is +0.0 exactly (the reciprocal's sign
@@ -161,7 +161,7 @@ fn main() -> i32 {
   let hot = audio.Clip { samples: hotSamples, rate: 8000, channels: 1 };
   match hot.resample(8000) {
     Ok(r) => {
-      s.eqF64("clamp top", 1.0, r.samples[0]);
+      s.eq("clamp top", 1.0, r.samples[0]);
     },
     Err(_) => {
       s.isTrue("clamp top refused", false);
@@ -171,7 +171,7 @@ fn main() -> i32 {
   let cold = audio.Clip { samples: coldClip, rate: 8000, channels: 1 };
   match cold.resample(8000) {
     Ok(r) => {
-      s.eqF64("clamp bottom", 0.0 - 1.0, r.samples[0]);
+      s.eq("clamp bottom", 0.0 - 1.0, r.samples[0]);
     },
     Err(_) => {
       s.isTrue("clamp bottom refused", false);
