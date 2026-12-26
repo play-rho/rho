@@ -2,7 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, compile, compileProject, format, lowerModule, insertRc, verifyRcBalance, instantiateRho } from "../src/index.js";
+import { check, compile, compileProject, format, lowerModule, verifyRcBalance, instantiateRho } from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import type { IrInstr } from "../src/ir.js";
 import type { IrModule } from "../src/ir.js";
 import { diskModuleResolver } from "./disk-module-resolver.js";
@@ -237,6 +238,15 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
     return lowerModule(res);
   }
 
+  /** The module through the manager's rc-insert selection — the registered
+   * pass the full compile runs, never a hand-rolled call list. */
+  function rcInserted(ir: IrModule): IrModule {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
+    return ir;
+  }
+
   function walk(instrs: { k: string }[], fn: (ins: never) => void): void {
     for (const ins of instrs as unknown as { k: string; then?: unknown[]; else?: unknown[]; body?: unknown[]; condInstrs?: unknown[] }[]) {
       fn(ins as never);
@@ -264,8 +274,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
       impl Counter { fn bumpDup(mut self) -> Counter { return self; } }
       fn main() -> i32 { let mut c = Counter { n: 0, step: 1 }; c.bump(); let _ = c.peek(); return c.n; }
     `);
-    const after = structuredClone(ir);
-    insertRc(after);
+    const after = rcInserted(structuredClone(ir));
     const bump = after.funcs.find((f) => f.name === "Counter__bump")!;
     // The body's field accesses ride the ordinary write-temp pairs (the same
     // machinery any `let mut` field write lowers to — dup into a temp, write
@@ -300,8 +309,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
     // the loadLocal flag's name), not an
     // ordinary one (which rc-insert would turn into a dup), and the call
     // carries borrowRecv with the borrowed temp as its first argument.
-    const pre = lowerModule(checked);
-    insertRc(pre);
+    const pre = rcInserted(lowerModule(checked));
     const main = pre.funcs.find((f) => f.name === "main")!;
     let sawBorrowedLoad = false;
     let sawBorrowedCall = false;
@@ -327,8 +335,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
       fn main() -> i32 { let mut c = Counter { n: 0, step: 1 }; let v = c.peek(); return v + c.n; }
     `);
     assert.equal(checked.ok, true);
-    const ir = lowerModule(checked);
-    insertRc(ir);
+    const ir = rcInserted(lowerModule(checked));
     const main = ir.funcs.find((f) => f.name === "main")!;
     const collect: { k: string; src?: number; dst?: number; func?: string; args?: number[] }[] = [];
     walk(main.body, (raw: unknown) => {

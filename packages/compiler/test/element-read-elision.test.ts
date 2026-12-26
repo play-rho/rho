@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, lowerModule, insertRc, verifyRcBalance } from "../src/index.js";
+import { check, compile, instantiateRho, lowerModule, verifyRcBalance } from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import { elideIndexedElementRetains } from "../src/rcborrow.js";
 import type { IrInstr, IrModule } from "../src/ir.js";
 
@@ -466,12 +467,28 @@ describe("indexed-element read elision: the refusals are byte-identical", () => 
 });
 
 describe("indexed-element read elision: the window law on raw IR", () => {
-  function lowerChecked(source: string): IrModule {
+  function loweredOf(source: string): IrModule {
     const res = check(source);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    const ir = lowerModule(res);
-    insertRc(ir);
+    return lowerModule(res);
+  }
+
+  /** The lowered module through the manager's rc-insert selection — the
+   * registered pass the full compile runs, never a hand-rolled call list. */
+  function lowerChecked(source: string): IrModule {
+    const ir = loweredOf(source);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
     return ir;
+  }
+
+  /** The elision pass through its own manager selection (the module arrives
+   * rc-inserted; the pass is the next registered one the compile runs). */
+  function elidedThroughManager(ir: IrModule): void {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["element-get-borrow"],
+    });
   }
 
   function findRead(main: NonNullable<IrModule["funcs"][number]>): {
@@ -536,6 +553,9 @@ describe("indexed-element read elision: the window law on raw IR", () => {
     const refusedGet = read.list[read.callIndex]!;
     assert.equal(refusedGet.k, "call");
     const refusedDst = refusedGet.k === "call" ? refusedGet.dst : -1;
+    // The pass call is direct here because the test plants its mutation
+    // BETWEEN the manager's rc-insert selection above and the pass — a
+    // window state no source shape can produce, which is the pin's point.
     elideIndexedElementRetains(ir);
     // The injected window itself is untouched; its sibling (a second read in
     // the same body, no call inside) may still rewrite.
@@ -554,7 +574,7 @@ describe("indexed-element read elision: the window law on raw IR", () => {
     const ir = lowerChecked(CENSUS_PARTICLES);
     const main = ir.funcs.find((f) => f.name === "main")!;
     const read = findRead(main);
-    elideIndexedElementRetains(ir);
+    elidedThroughManager(ir);
     const open = read.list[read.callIndex]!;
     assert.equal(open.k, "call");
     if (open.k === "call") {

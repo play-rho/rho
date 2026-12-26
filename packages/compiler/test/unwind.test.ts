@@ -19,7 +19,6 @@ import {
   check,
   compile,
   instantiateRho,
-  insertRc,
   lowerModule,
   readRhoAbi,
   RhoExit,
@@ -28,6 +27,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   trapState,
 } from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import { buildUnwindPads } from "../src/unwind.js";
 import type { IrFunc, IrModule } from "../src/index.js";
 
@@ -907,7 +907,11 @@ describe("unwind: the landing-pad refusal ladder (E0901)", () => {
     ].join("\n"));
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const ir = lowerModule(res, { panic: true });
-    insertRc(ir);
+    // The insertion through the manager's rc-insert selection — the
+    // registered pass the full compile runs, never a hand-rolled call list.
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
     const main = ir.funcs.find((f) => f.name === "main");
     assert.ok(main !== undefined);
     const heap = main.locals.find((l) => l.heap === true);

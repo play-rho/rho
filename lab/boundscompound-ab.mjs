@@ -115,12 +115,21 @@ for (const f of readdirSync(KERNELS_DIR)) {
     units.push({ name: `lab/kernels/${f}`, source: readFileSync(p, "utf8"), dir: KERNELS_DIR, path: p });
   }
 }
-for (const d of ["", "text", "iter", "json", "regex", "toml"]) {
-  const dir = join(REPO, "std", d);
+// The std corpus: the package's own source tree, root units and every
+// sub-module the tree carries, enumerated — never a hardcoded subdir list.
+const STD_DIR = join(REPO, "packages", "std", "src");
+for (const f of readdirSync(STD_DIR)) {
+  if (!f.endsWith(".rho") || f.endsWith(".test.rho")) continue;
+  const p = join(STD_DIR, f);
+  units.push({ name: `std/${f}`, source: readFileSync(p, "utf8"), dir: STD_DIR, path: p });
+}
+for (const d of readdirSync(STD_DIR, { withFileTypes: true })) {
+  if (!d.isDirectory()) continue;
+  const dir = join(STD_DIR, d.name);
   for (const f of readdirSync(dir)) {
     if (!f.endsWith(".rho") || f.endsWith(".test.rho")) continue;
     const p = join(dir, f);
-    units.push({ name: `std/${d ? d + "/" : ""}${f}`, source: readFileSync(p, "utf8"), dir, path: p });
+    units.push({ name: `std/${d.name}/${f}`, source: readFileSync(p, "utf8"), dir, path: p });
   }
 }
 
