@@ -74,14 +74,14 @@ version (spec/versions.md).
   layout, no input copy (at the widths the kernels ship none — i64 dot,
   the integer gemms — the plain loop is the honest answer), and every
   refuser checks its shape before any work.
-- **A window copies; a broadcast writes its own cells.** The same law
+- **A window copies; a broadcast writes its own cells.** The same rule
   shapes the windows and the broadcasting: a rho slice is a borrowed
   flat window that cannot live inside a struct or an `Option`, so no
   array type can carry a view — and a strided view (a sub-matrix, a
   transposing view) has no representation at all. `window`, `row` and
   `col` therefore answer NEW arrays in one documented pass, and a set
   through either side never reaches the other. Broadcasting follows
-  NumPy's law — ranks align from the right, a dimension of 1 stretches,
+  NumPy's rule — ranks align from the right, a dimension of 1 stretches,
   anything else is a typed shape refusal: `broadcastShape` names the
   joined shape, `broadcastTo` answers a stretched copy, the four
   broadcast zips answer joined-shape arrays, and the `*BroadcastInto`
@@ -406,10 +406,10 @@ Prints `[4.0, 5.0, 6.0]` — the row as its own rank-1 array; then
 naming dimension 1, the last cell it asked for (3), and the dimension's
 size (3).
 
-Broadcasting is the shape law that lets a (3, 1) meet a (1, 4). The
+Broadcasting is the shape rule that lets a (3, 1) meet a (1, 4). The
 ranks align from the right, a dimension of 1 stretches to its partner's
 size, equal dimensions hold, and anything else is a typed shape
-refusal — the same law NumPy spells. `broadcastShape(aShape, bShape)`
+refusal — the same rule NumPy spells. `broadcastShape(aShape, bShape)`
 names the joined shape; the four broadcast zips `addBroadcast`/
 `subBroadcast`/`mulBroadcast`/`divBroadcast` answer the joined-shape
 array, each stretched cell computing from the operand cells it follows
@@ -418,7 +418,7 @@ array read at a bigger shape. And the no-temporary register carries
 over: `addBroadcastInto(out, a, b)` and its twins write the same cells
 into `out` — the caller's own array — allocating nothing, with the
 whole join gate checked before the first write. Division keeps each
-width's own law: the floats answer infinities per IEEE at a zero
+width's own rule: the floats answer infinities per IEEE at a zero
 divisor, the integers run the divisor pre-pass and refuse naming the
 first zero divisor's cell.
 
@@ -459,7 +459,7 @@ Prints `[[11.0, 21.0, 31.0, 41.0], [12.0, 22.0, 32.0, 42.0],
 twelve cells, each one add; then `[[10.0, 20.0, 30.0, 40.0],
 [20.0, 40.0, 60.0, 80.0], [30.0, 60.0, 90.0, 120.0]] 12` — the outer
 product written straight into `out`, no new array anywhere on the Into
-path; then `3 4` — the joined shape the law names. Same-shape operands
+path; then `3 4` — the joined shape the rule above names. Same-shape operands
 work too: the broadcast zips then answer what the plain `add` answers,
 and the plain forms stay the faster spelling, riding the kernels'
 widened cores.
@@ -471,7 +471,7 @@ joins and stretches cell by cell, every refusal matched by variant and
 payload with the nothing-written proofs, the wrap and NaN corners, and
 the Into walk held to a rank-shaped cost — the tools leg's IR walker
 pins every `*BroadcastInto` form and every broadcast core to the same
-zero-real-allocation law the rest of the family carries.
+zero-real-allocation contract the rest of the family carries.
 
 ## License
 

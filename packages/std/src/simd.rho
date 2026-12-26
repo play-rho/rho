@@ -1,5 +1,6 @@
-/// simd — the 128-bit SIMD family's front door: the map of the three modules
-/// the family lives in. This file defines no functions.
+/// simd — the 128-bit SIMD family's map: the three modules the family
+/// lives in, typed faces above the raw escape hatch. This file defines no
+/// functions.
 ///
 /// THE API IS THE TYPED LAYER. The six lane-typed primitives — `F32x4`,
 /// `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16` — are builtin, like `f32`:

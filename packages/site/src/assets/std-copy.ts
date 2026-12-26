@@ -161,7 +161,7 @@ export const STD_COPY: Copy = {
     "std.unit.sort":
       "stable merge sort and ordered-array helpers, written in rho.",
     "std.unit.simd":
-      "the 128-bit SIMD family's front door: the map of the three modules the family lives in.",
+      "the 128-bit SIMD family's map: the three modules the family lives in, typed faces above the raw escape hatch.",
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
     "std.unit.text":
       "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
