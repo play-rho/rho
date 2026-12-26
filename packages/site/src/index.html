@@ -287,9 +287,10 @@
           <p class="eyebrow" data-i18n="install.eyebrow">Get started</p>
           <h2 data-i18n="install.title">Install</h2>
           <p data-i18n-html="install.lede">
-            Install the <code>rho</code> command from npm — Node.js 24 or later is the only
-            requirement. <code>rho init</code> scaffolds a project, and <code>rho run</code> inside
-            it compiles and runs it.
+            The packages are not on a registry yet, so build the <code>rho</code> command from
+            the repository — Node.js 24 and pnpm 10 are the only requirements. <code>rho
+            init</code> scaffolds a project, and <code>rho run</code> inside it compiles and
+            runs it.
           </p>
           <p class="install-alt" data-i18n-html="install.playground">
             Prefer to skip the terminal? The <a href="./playground/">playground</a> runs the same
@@ -297,7 +298,7 @@
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> pnpm install &amp;&amp; pnpm build
-<span class="prompt">$</span> alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
+<span class="prompt">$</span> cd packages/cli &amp;&amp; npm link &amp;&amp; cd ../..
 <span class="prompt">$</span> rho init hello
 <span class="out">created hello/rho.toml</span>
 <span class="out">created hello/README.md</span>
