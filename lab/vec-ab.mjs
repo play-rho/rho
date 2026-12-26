@@ -60,7 +60,7 @@ const args = parseArgs({
   },
 });
 
-const MODE = args.values.mode === "autovec" ? "autovec" : "hand";
+const MODE = args.values.mode === "autovec" ? "autovec" : args.values.mode === "offset" ? "offset" : "hand";
 
 const ROUNDS = Number(args.values.rounds);
 const GUARD_ROUNDS = 8;
@@ -264,8 +264,206 @@ ${sums}
 
 const kernelSource = MODE === "autovec" ? autovecKernelSource : handKernelSource;
 
+// The offset spelling (the perfwin lane's recognizer legs + A/B): ONE scalar
+// source per config — the windowed walk the offset admission widens
+// (`c[b0 + j] = ...` over a loop-invariant base) — compiled twice by this
+// compiler: the default build (the pass fires) is the "simd" arm, the
+// `features: []` build (the tier off, the plain scalar loop) is the "scalar"
+// arm. That is the kernels149 differential, so the bit-identity law is the
+// pass's own: same source, same semantics, and the two arms must print the
+// same bytes or the widening broke. The compile-side recognizer legs assert
+// the differential: the default build's IR carries window calls, the off
+// build's carries none, and the refusal shapes (a provably misaligned
+// constant pair; a base the loop rebinds) compile with no window call.
+const OFFSET_OFF = 8;
+
+const fillOff = (a, count, ty) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${count} {
+    state = state * 1664525 + 1013904223;
+    ${a}.set(i, ${
+      ty === "f32"
+        ? "(((state >> 8) & 65535) as f32) / 32768.0 - 1.0"
+        : ty === "i32"
+          ? "state"
+          : "(((state >> 8) & 65535) as f64) / 32768.0 - 1.0"
+    });
+    i += 1;
+  }`;
+
+const offsetKernelSource = (shape, n, reps) => {
+  const suffix = `n + ${OFFSET_OFF}`;
+  const zeroOf = (ty) => (ty === "i32" ? "0" : "0.0");
+  const wide = (name, ty, ops, perElem) => `// vec offset: ${name}, n=${n}, reps=${reps}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[${ty}] = Array.new(${suffix}, ${zeroOf(ty)});
+  let mut y: Array[${ty}] = Array.new(${suffix}, ${zeroOf(ty)});
+  let mut c: Array[${ty}] = Array.new(${suffix}, ${zeroOf(ty)});
+${fillOff("a", suffix, ty)}
+${fillOff("y", suffix, ty)}
+  let m = a.len() - ${OFFSET_OFF};
+  let b0 = ${OFFSET_OFF};
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut j = 0;
+    while j < m {
+      ${ops}
+      j += 1;
+    }
+    rep += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < ${suffix} {
+    sum += ${perElem};
+    k += 1;
+  }
+  println("\${sum}");
+  0
+}`;
+  if (shape === "axpyf64") {
+    return wide("axpyf64", "f64", "c[b0 + j] = 1.25 * a[b0 + j] + y[b0 + j];", "c.get(k).toBits() as i64");
+  }
+  if (shape === "axpyf32") {
+    return wide("axpyf32", "f32", "c[b0 + j] = 1.5 * a[b0 + j] + y[b0 + j];", "c.get(k).toBits() as i64");
+  }
+  if (shape === "i32add") {
+    return wide("i32add", "i32", "c[b0 + j] = a[b0 + j] + y[b0 + j];", "c.get(k) as i64");
+  }
+  if (shape === "dotf64") {
+    return `// vec offset: dotf64, n=${n}, reps=${reps}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[f64] = Array.new(${suffix}, 0.0);
+  let mut y: Array[f64] = Array.new(${suffix}, 0.0);
+${fillOff("a", suffix, "f64")}
+${fillOff("y", suffix, "f64")}
+  let m = a.len() - ${OFFSET_OFF};
+  let b0 = ${OFFSET_OFF};
+  let mut rep = 0;
+  let mut acc: f64 = 0.0;
+  while rep < ${reps} {
+    let mut total: f64 = 0.0;
+    let mut j = 0;
+    while j < m {
+      total += a[b0 + j] * y[b0 + j];
+      j += 1;
+    }
+    acc += total;
+    rep += 1;
+  }
+  println("\${acc.toBits() as i64}");
+  0
+}`;
+  }
+  // gemm-inner: the i-k-j walk's inner loop is the shape that widened —
+  // c[oBase + j] += v * b[bBase + j] over a parameter bound, two offset
+  // receivers, the runtime alignment guard `(oBase - bBase) mod 2 == 0`
+  // riding the main condition.
+  return `// vec offset: gemmf64, n=${n}, reps=${reps}
+fn mmut(mut c: Array[f64], a: Array[f64], b: Array[f64], nn: i32) {
+  let mut i = 0;
+  while i < nn {
+    let oBase = i * nn;
+    let mut p = 0;
+    while p < nn {
+      let v = a[oBase + p];
+      let bBase = p * nn;
+      let mut j = 0;
+      while j < nn {
+        c[oBase + j] = c[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
+}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[f64] = Array.new(n * n, 0.0);
+  let mut b: Array[f64] = Array.new(n * n, 0.0);
+  let mut c: Array[f64] = Array.new(n * n, 0.0);
+${fillOff("a", "n * n", "f64")}
+  let mut state: i32 = 987654321;
+  let mut i = 0;
+  while i < n * n {
+    state = state * 1664525 + 1013904223;
+    b.set(i, ((state >> 12) & 65535) as f64 / 65536.0);
+    i += 1;
+  }
+  let mut rep = 0;
+  while rep < ${reps} {
+    mmut(c, a, b, n);
+    rep += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < n * n {
+    sum += c.get(k).toBits() as i64;
+    k += 1;
+  }
+  println("\${sum}");
+  0
+}`;
+};
+
+// The refusal shapes: the compile-side recognizer legs (compile checks only,
+// no timing — each must carry no window call).
+const OFFSET_REFUSALS = [
+  {
+    name: "misaligned-const-pair",
+    reason: "offset alignment",
+    src: `fn main() -> i32 {
+  let n = 65536;
+  let mut a: Array[f64] = Array.new(n + 8, 0.0);
+  let mut c: Array[f64] = Array.new(n + 8, 0.0);
+  let m = a.len() - 8;
+  let b0 = 8;
+  let mut j = 0;
+  while j < m {
+    c[b0 + j] = a[1 + j];
+    j += 1;
+  }
+  0
+}
+`,
+  },
+  {
+    name: "rebound-base",
+    reason: "offset base is not invariant",
+    src: `fn main() -> i32 {
+  let n = 65536;
+  let mut a: Array[f64] = Array.new(n + 8, 0.0);
+  let mut c: Array[f64] = Array.new(n + 8, 0.0);
+  let m = a.len() - 8;
+  let mut b0 = 8;
+  let mut j = 0;
+  while j < m {
+    c[b0 + j] = a[b0 + j] + 1.0;
+    b0 = b0 + 1;
+    j += 1;
+  }
+  0
+}
+`,
+  },
+];
+
+const BIG_OFFSET = 2_097_152;
+const OFFSET_CONFIGS = [
+  { name: "axpyf64-2m", shape: "axpyf64", n: BIG_OFFSET, reps: 24 },
+  { name: "axpyf32-2m", shape: "axpyf32", n: BIG_OFFSET, reps: 24 },
+  { name: "i32add-2m", shape: "i32add", n: BIG_OFFSET, reps: 24 },
+  { name: "dotf64-2m", shape: "dotf64", n: BIG_OFFSET, reps: 24 },
+  { name: "gemmf64-512", shape: "gemmf64", n: 512, reps: 12 },
+];
+
 const BIG_N = 4_194_304;
-const CONFIGS = MODE === "autovec"
+const CONFIGS = MODE === "offset"
+  ? OFFSET_CONFIGS
+  : MODE === "autovec"
   ? [
       { name: "f32add-4m", shape: "f32add", n: BIG_N, reps: 48 },
       { name: "f32wide-4m", shape: "f32wide", n: BIG_N, reps: 24 },
@@ -299,7 +497,9 @@ const CONFIGS = MODE === "autovec"
 // wall leaves the element-wise pass alone. That subtraction is the record's
 // kernel-only ratio — measured de-dilution, not arithmetic assumption (the
 // whole-spawn ratios stay in the record as the conservative lower bound).
-const BASE_PAIRS = (MODE === "autovec"
+const BASE_PAIRS = (MODE === "offset"
+  ? OFFSET_CONFIGS.map((c) => [c.shape, c.n])
+  : MODE === "autovec"
   ? [["f32add", BIG_N], ["f32add", 256], ["f32add", 16], ["f32add", 257],
     ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
     ["f32scale", BIG_N], ["f32scale", 256]]
@@ -332,6 +532,57 @@ function compileAll() {
     return n;
   };
   const vecVariant = MODE === "autovec" ? "vec" : "simd";
+  if (MODE === "offset") {
+    // The offset differential: the SAME source under both builds — the
+    // default build's arm must carry window calls, the off build's none,
+    // and each refusal shape must compile to a module with no window call
+    // at all (the recognizer legs).
+    for (const cfg of CONFIGS) {
+      const src = offsetKernelSource(cfg.shape, cfg.n, cfg.reps);
+      const on = compiler.compile(src);
+      if (!on.ok) {
+        throw new Error(`[${cfg.name}/on] failed to compile: ${on.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      if (!on.rcVerify?.ok) throw new Error(`[${cfg.name}/on] failed the RC balance check`);
+      const off = compiler.compile(src, { build: { features: [] } });
+      if (!off.ok) {
+        throw new Error(`[${cfg.name}/off] failed to compile: ${off.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      const onSimd = simdNameCount(on.ir);
+      if (onSimd === 0) {
+        throw new Error(`[${cfg.name}/on] did not produce any window calls (the offset shape did not fire)`);
+      }
+      if (simdNameCount(off.ir) !== 0) {
+        throw new Error(`[${cfg.name}/off] unexpectedly carries window calls`);
+      }
+      out.set(`${cfg.name}/simd`, { wasm: on.wasm, bytes: on.wasm.length, src });
+      out.set(`${cfg.name}/scalar`, { wasm: off.wasm, bytes: off.wasm.length, src });
+    }
+    for (const refusal of OFFSET_REFUSALS) {
+      const r = compiler.compile(refusal.src, { vectorizeReport: true });
+      if (!r.ok) {
+        throw new Error(`[refusal ${refusal.name}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      const named = (r.vectorizeReport?.remarks ?? []).filter((m) => m.reason === refusal.reason);
+      if (named.length === 0) {
+        throw new Error(`[refusal ${refusal.name}] did not refuse with "${refusal.reason}": ${JSON.stringify(r.vectorizeReport?.remarks)}`);
+      }
+      if (simdNameCount(r.ir) !== 0) {
+        throw new Error(`[refusal ${refusal.name}] unexpectedly carries window calls`);
+      }
+    }
+    for (const base of BASE_PAIRS) {
+      const src = offsetKernelSource(base.shape, base.n, 0);
+      const r = compiler.compile(src, { build: { features: [] } });
+      if (!r.ok) {
+        throw new Error(
+          `[base ${base.shape}/${base.n}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`,
+        );
+      }
+      out.set(`${base.shape}-base-${base.n}`, { wasm: r.wasm, bytes: r.wasm.length, base: true, src });
+    }
+    return out;
+  }
   for (const cfg of CONFIGS) {
     for (const variant of ["scalar", vecVariant]) {
       const src = kernelSource(cfg.shape, variant, cfg.n, cfg.reps);
@@ -563,7 +814,9 @@ const record = {
   node: process.version,
   wasmtime: typeof wt === "object" && wt.wasmtime ? wt.wasmtime : undefined,
   wasmtime_startup_ms: record_startup,
-  method: MODE === "autovec"
+  method: MODE === "offset"
+    ? `lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B (the perfwin lane): ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
+    : MODE === "autovec"
     ? `lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`
     : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (typed window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
   load_note: `loadavg start ${load0.map((x) => x.toFixed(2)).join("/")} end ${load1.map((x) => x.toFixed(2)).join("/")}`,
@@ -617,7 +870,7 @@ record.summary = {
   big_wasmtime_verdict: bigWorstWtK <= 0.667 ? "meets bar" : "below bar",
 };
 
-const outPath = join(args.values.outDir, MODE === "autovec" ? "vec-autovec.json" : "vec-prize.json");
+const outPath = join(args.values.outDir, MODE === "offset" ? "vec-offset.json" : MODE === "autovec" ? "vec-autovec.json" : "vec-prize.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
 
 console.log("\nconfig             n         V8 whole/kernel     wt whole/kernel      churn");

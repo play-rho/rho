@@ -42,10 +42,12 @@
  *
  * The honest no-gos are rows too: the f64 reductions (the reduction
  * widening's lane-extract chain was spelled for the four-lane families —
- * the f64 sum/dot stayed scalar when the record was first taken), the
- * closure map (a call in the body refuses), and gemm (strided window
- * indexes refuse) — each carrying its measured ratio and its reason. One
- * measured surprise the record keeps: on V8 the widened core does not beat
+ * the f64 sum/dot stayed scalar when the record was first taken) and the
+ * closure map (a call in the body refuses) — each carrying its measured
+ * ratio and its reason. gemm was the record's strided-offset no-go; the
+ * offset windows (the perfwin lane) widened matmulInto's inner j walk and
+ * the config is a go now. One measured surprise the record keeps: on V8
+ * the widened core does not beat
  * the scalar arm or the unguarded naive loop at these sizes — V8's own
  * SLP over the plain scalar loop outruns the emitted windowed walk, so
  * several accelerated ratios land at or under 1.0x. That is the compiler's
@@ -562,7 +564,7 @@ const CONFIGS = [
   },
   {
     name: "gemm-24x24x24",
-    reason: "NO-GO: gemm's windows carry strided offsets (out[o + j], b[b + j]) — every access must index EXACTLY the counter, so the walks stay scalar under today's recognizer; the order law (k ascending per cell) is why they are still deterministic",
+    reason: "GO (the offset windows, the perfwin lane): matmulInto's inner j walk carries offset windows (out[oBase + j] += v * b[bBase + j]) over the parameter bound n — the offset admission widened it: loop-invariant bases, the per-receiver widened conjuncts (i + step <= len(Y) - base, gated by base >= 0), the runtime alignment guard ((oBase - bBase) mod 2 == 0 — true at every (i, p) here since n = 24 is even), and the stretch's dimension and product-form length guards now skipping their exit arms; the naive side's inner walk keeps its stride-24 p access (p * 24 + j — a counter multiple, refused this slice) so it stays scalar",
     reps: 60,
     sides: {
       kernels: [
@@ -664,7 +666,7 @@ const record = {
   methodDependency:
     "the accelerated arm's numbers are the vectorizer's (item 148's moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run after vec148 lands re-takes the same record",
   residuals:
-    "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect kernels149 named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), gemm keeps its strided-offset refusal, and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size",
+    "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect kernels149 named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size. gemm's strided-offset refusal is gone: the offset windows (the perfwin lane) widened matmulInto's inner j walk (see the config's reason)",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the parallel-agent loaded machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
