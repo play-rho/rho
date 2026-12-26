@@ -108,16 +108,19 @@ describe("fn signature drift: rho doc vs the language server", () => {
     // law spells it `mut dst` — and both printers carry the modifier.
     assert.equal(fnSignature(extendFrom), "pub fn extendFrom(mut dst: Bytes, src: Bytes)");
     assert.equal(formatFnSignature(extendFrom), "pub fn extendFrom(mut dst: Bytes, src: Bytes)");
-    // A generic fn: the written `[K, V]` list is kept.
+    // A generic fn: the written `[K, V]` list is kept. omap.new takes no
+    // witness value today — the constructor's own header states it — so
+    // the exemplar's exact written shape is the one the source spells,
+    // and both printers must carry it byte-identically.
     const omapNew = byName.get("omap#new");
     assert.ok(omapNew !== undefined, "std/omap lost fn new");
     assert.equal(
       fnSignature(omapNew),
-      "pub fn new[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V]",
+      "pub fn new[K, V](less: (K, K) -> bool) -> Omap[K, V]",
     );
     assert.equal(
       formatFnSignature(omapNew),
-      "pub fn new[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V]",
+      "pub fn new[K, V](less: (K, K) -> bool) -> Omap[K, V]",
     );
   });
 });

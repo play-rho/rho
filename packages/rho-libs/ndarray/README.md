@@ -146,8 +146,8 @@ the chain), `densei32.norm` answers f64; everything else answers the
 module's own element type.
 
 The four element faces share one spine: `ndarray/core` carries the
-element-type-independent machinery once — the checked construction law
-(`validate`, `broadcastShape`, the join gates), the flat product
+element-type-independent machinery once — the checked construction
+rules (`validate`, `broadcastShape`, the join gates), the flat product
 arithmetic (`joinedCells`, `reversedShape`), the row-major walks
 (`transposeCore`, `windowCore`, `broadcastCopyCore`, `broadcastZipCore`)
 and the cell half-reads (`cellsEq`, `showFrom`) — written over shapes
@@ -156,10 +156,10 @@ each face maps onto its `NdErr` variant for variant at the boundary.
 The generic walks monomorphize per width: the body a face instantiates
 is the per-type body the package has always run, so the layout, the
 walk order and the allocation shape of every documented path are
-unchanged. The type laws stay in the faces: the arithmetic and its
-per-function orders, the division law (IEEE at the float widths,
-`Err(NdErr.DivZero)` at the integer widths), the kernels delegations
-and the widths the kernels do not ship.
+unchanged. The type-specific rules stay in the faces: the arithmetic
+and its per-function orders, the division rule (IEEE at the float
+widths, `Err(NdErr.DivZero)` at the integer widths), the kernels
+delegations and the widths the kernels do not ship.
 
 ## Example
 

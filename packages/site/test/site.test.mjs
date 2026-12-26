@@ -996,10 +996,14 @@ describe("built website", () => {
     // cards left the link set (their programs now ride the guide's
     // collections and loops pages, whose cards share the examples'
     // payloads), the docs IA's new pages added theirs, and the kernels and
-    // the ndarray modules joined the ?std= doors.
-    assert.equal(stdPayloads, 86, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 627, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 89, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // the ndarray modules joined the ?std= doors — ndarray/core's spine
+    // page among them (the shared-spine module the element faces
+    // delegate to, 87 doors total, its arrival payload unique at 628, the
+    // multi-file arrivals at 90 — its door is one synthesized main.rho
+    // plus the module's own file).
+    assert.equal(stdPayloads, 87, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 628, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 90, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2979,12 +2983,15 @@ describe("built website", () => {
     // source gained measured it at 14.86) — the chunk carries no toml
     // bytes.
     assert.ok(gzipKb("spec-style") < 16, "spec-style grew past its budget");
-    // The docs hub: five cards and their copy, no engine work. The /spec
+    // The docs hub: the reading path's cards and their copy, no engine
+    // work — the hub grew from the five destinations this ceiling was set
+    // at to the IA's seventeen (the glossary and performance pages among
+    // them), and the copy now measures 4.00; 5 records it. The /spec
     // alias ships its own payload chunks beside the canonical ones (each
     // alias page's body at its own depth; the URL map keeps /spec
     // prerendered as an alias of /docs/spec). The guide's sidebar TOC,
     // breadcrumb and pager ride the guide chunk above.
-    assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
+    assert.ok(gzipKb("docs") < 5, "docs hub grew past its budget");
     // The alias pages' overview body (the data-layout trio, the slices
     // field-path law, the format-specs knob table, the Show-trait and
     // Result-main laws, the builtin slice `==` and the escapes list, the
@@ -3100,9 +3107,10 @@ describe("built website", () => {
     // the std unit chunks: a union over all of them (the packages' reference
     // costs what publishing it costs), per-chunk ceilings for the
     // heaviest, and the small frames' own pins. The kernels and ndarray
-    // the kernels and ndarray packages carried the count from 45 to 53 modules and the
-    // union to 1005.93; 1015 records it. Raise when the libraries' docs or
-    // sources grow.
+    // packages carried the count from 45 to 53 modules and the
+    // union to 1005.93; 1015 records it; ndarray/core (the element faces'
+    // shared-spine module) carried the count to 54. Raise when the
+    // libraries' docs or sources grow.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3112,7 +3120,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 53, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 1015,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
@@ -6652,11 +6660,15 @@ describe("website in a real browser", () => {
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('vec.rho:')",
       );
-      // The entry leads with its muted family code chip (E0205: the general
-      // types & bindings voice) before the where span.
+      // The entry leads with its code chip (E0205 — the checker's
+      // type-error voice under the renumbered registry, the mismatch
+      // family's home since the E02 recluster) before the where span; the
+      // button's textContent concatenates chip, span and severity with no
+      // separators, so the chip reads E0205 + 1:1. The checker's message
+      // names the binding the mismatch initializes.
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
-        /^E02001:1\s*error:\s*vec\.rho: .*expected 'i32', found 'string'/,
+        /^E02051:1\s*error:\s*vec\.rho: initializing 'bad': expected 'i32', found 'string'/,
       );
 
       // Fixing the tab makes the whole project compile again: the debounced
