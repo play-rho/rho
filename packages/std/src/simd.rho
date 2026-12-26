@@ -19,7 +19,8 @@
 /// spelling the instruction it lowers to — for tuned kernels, the
 /// compiler's own probes and the instruction-coverage tests. It is not
 /// the recommended spelling of anything; the bitcast bridges
-/// (`v.asF32x4()`, `bits.v128()` — pure typing, no instruction) compose it
+/// (`v.asF32x4()`, and each family value's `.bits()` back — pure typing,
+/// no instruction) compose it
 /// with the typed layer where a hand-tuned kernel mixes the two.
 ///
 /// THE VECTORIZER. Ordinary scalar loops over the array families are the
