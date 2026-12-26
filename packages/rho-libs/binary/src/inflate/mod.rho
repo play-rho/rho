@@ -207,10 +207,8 @@ struct Huff {
 
 fn emptyCount() -> Array[i32] {
   let mut a: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < 16 {
+  for _ in 0..16 {
     a.push(0);
-    i += 1;
   }
   a
 }
@@ -230,21 +228,17 @@ fn buildHuff(
 ) -> Result[Huff, InflateErr] {
   let mut count = emptyCount();
   let mut total = 0;
-  let mut i = 0;
-  while i < n {
-    let l = lengths[i];
+  for l in lengths {
     if l > 0 {
       count[l] += 1;
       total += 1;
     }
-    i += 1;
   }
   // Kraft check: over-subscribed is always an error; incomplete is an
   // error except zlib's one-code escape hatch.
   let mut left = 1;
   let mut maxLen = 0;
-  let mut len = 1;
-  while len <= 15 {
+  for len in 1..16 {
     left = left << 1;
     left = left - count[len];
     if left < 0 {
@@ -253,7 +247,6 @@ fn buildHuff(
     if count[len] > 0 {
       maxLen = len;
     }
-    len += 1;
   }
   if left > 0 {
     let singleEscape = !isCodeTable && maxLen == 1 && count[1] == 1 && total == 1;
@@ -263,32 +256,23 @@ fn buildHuff(
   }
   // First code offset per length.
   let mut offs: Array[i32] = Array.new();
-  let mut k = 0;
-  while k < 16 {
+  for _ in 0..16 {
     offs.push(0);
-    k += 1;
   }
   offs[1] = 0;
-  len = 1;
-  while len < 15 {
+  for len in 1..15 {
     offs[len + 1] = offs[len] + count[len];
-    len += 1;
   }
   // Symbols in (length, symbol) order.
   let mut symbol: Array[i32] = Array.new();
-  let mut j = 0;
-  while j < total {
+  for _ in 0..total {
     symbol.push(0);
-    j += 1;
   }
-  i = 0;
-  while i < n {
-    let l = lengths[i];
+  for i, l in lengths {
     if l > 0 {
       symbol[offs[l]] = i;
       offs[l] += 1;
     }
-    i += 1;
   }
   Ok(Huff { count: count, symbol: symbol })
 }
@@ -297,22 +281,17 @@ fn buildHuff(
 // 144..255 are 9, 256..279 are 7, 280..287 are 8.
 fn fixedLit() -> Huff {
   let mut lengths: Array[i32] = Array.new();
-  let mut s = 0;
-  while s < 144 {
+  for _ in 0..144 {
     lengths.push(8);
-    s += 1;
   }
-  while s < 256 {
+  for _ in 144..256 {
     lengths.push(9);
-    s += 1;
   }
-  while s < 280 {
+  for _ in 256..280 {
     lengths.push(7);
-    s += 1;
   }
-  while s < 288 {
+  for _ in 280..288 {
     lengths.push(8);
-    s += 1;
   }
   let built = buildHuff(lengths, 288, false, "", "", 0);
   match built {
@@ -325,10 +304,8 @@ fn fixedLit() -> Huff {
 // occur in valid data and decode to the "invalid distance code" error).
 fn fixedDist() -> Huff {
   let mut lengths: Array[i32] = Array.new();
-  let mut s = 0;
-  while s < 32 {
+  for _ in 0..32 {
     lengths.push(5);
-    s += 1;
   }
   let built = buildHuff(lengths, 32, false, "", "", 0);
   match built {

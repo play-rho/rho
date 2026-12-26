@@ -84,10 +84,8 @@ pub fn deflateStoreRaw(data: Bytes) -> Bytes {
     let nl = chunk ^ 0xFFFF;
     out.push(nl & 0xFF);
     out.push((nl as u32 >> 8) as i32);
-    let mut i = 0;
-    while i < chunk {
+    for i in 0..chunk {
       out.push(data[off + i]);
-      i += 1;
     }
     off += chunk;
   }
@@ -194,16 +192,12 @@ fn lzScan(data: Bytes) -> Lz {
   let mut dists: Array[i32] = Array.new();
   let mut lens: Array[i32] = Array.new();
   let mut head: Array[i32] = Array.new();
-  let mut k = 0;
-  while k < 32768 {
+  for _ in 0..32768 {
     head.push(-1);
-    k += 1;
   }
   let mut prev: Array[i32] = Array.new();
-  k = 0;
-  while k < n {
+  for _ in 0..n {
     prev.push(-1);
-    k += 1;
   }
   let lb = lenBase();
   let window = lzWindow();
@@ -323,10 +317,8 @@ fn wFinish(w: BitW) -> Bytes {
 // most-significant-bit first through the LSB-first packer.
 fn revBits(c: i32, n: i32) -> i32 {
   let mut r = 0;
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     r = r << 1 | c >> k & 1;
-    k += 1;
   }
   r
 }
@@ -337,46 +329,32 @@ fn revBits(c: i32, n: i32) -> i32 {
 // from zero, codes of the same length in symbol order.
 fn canonCodes(lengths: Array[i32], n: i32) -> Array[i32] {
   let mut codes: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     codes.push(0);
-    i += 1;
   }
   let mut bl: Array[i32] = Array.new();
-  let mut len = 0;
-  while len <= 15 {
+  for _ in 0..16 {
     bl.push(0);
-    len += 1;
   }
-  i = 0;
-  while i < n {
-    let l = lengths[i];
+  for l in lengths {
     if l != 0 {
       bl[l] += 1;
     }
-    i += 1;
   }
   let mut next: Array[i32] = Array.new();
-  len = 0;
-  while len <= 15 {
+  for _ in 0..16 {
     next.push(0);
-    len += 1;
   }
   let mut code = 0;
-  let mut bits = 1;
-  while bits <= 15 {
+  for bits in 1..16 {
     code = code + bl[bits - 1] << 1;
     next[bits] = code;
-    bits += 1;
   }
-  i = 0;
-  while i < n {
-    let l = lengths[i];
+  for i, l in lengths {
     if l != 0 {
       codes[i] = next[l];
       next[l] += 1;
     }
-    i += 1;
   }
   codes
 }

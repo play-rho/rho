@@ -119,16 +119,13 @@ fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
   let step = sign as f64 * -2.0 * math.acos(-1.0) / n as f64;
   let mut twRe: Array[f64] = Array.new();
   let mut twIm: Array[f64] = Array.new();
-  let mut k = 0;
-  while k < half {
+  for k in 0..half {
     let ang = step * k as f64;
     twRe.push(math.cos(ang));
     twIm.push(math.sin(ang));
-    k += 1;
   }
   let mut j = 0;
-  let mut i = 1;
-  while i < n {
+  for i in 1..n {
     let mut bit = n >> 1;
     while j & bit != 0 {
       j ^= bit;
@@ -143,7 +140,6 @@ fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
       im.set(i, im[j]);
       im.set(j, ti);
     }
-    i += 1;
   }
   let mut len = 2;
   while len <= n {
@@ -151,8 +147,7 @@ fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
     let halfLen = len / 2;
     let mut start = 0;
     while start < n {
-      let mut k2 = 0;
-      while k2 < halfLen {
+      for k2 in 0..halfLen {
         let t = k2 * stride;
         let wr = twRe[t];
         let wi = twIm[t];
@@ -164,7 +159,6 @@ fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
         im.set(b, im[a] - ti);
         re.set(a, re[a] + tr);
         im.set(a, im[a] + ti);
-        k2 += 1;
       }
       start += len;
     }
@@ -205,11 +199,9 @@ pub fn ifft(mut re: Array[f64], mut im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, -1);
   let n = re.len() as f64;
-  let mut i = 0;
-  while i < re.len() {
+  for i, _ in re {
     re.set(i, re[i] / n);
     im.set(i, im[i] / n);
-    i += 1;
   }
   Ok(())
 }
@@ -228,10 +220,8 @@ pub fn hann(n: i32) -> Array[f64] {
   }
   let denom = n as f64 - 1.0;
   let twoPi = 2.0 * math.acos(-1.0);
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     out.push(0.5 * (1.0 - math.cos(twoPi * k as f64 / denom)));
-    k += 1;
   }
   out
 }
@@ -243,8 +233,8 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
     return failF("re and im lengths differ");
   }
   let mut out: Array[f64] = Array.new();
-  for i in 0..re.len() {
-    out.push(math.sqrt(re[i] * re[i] + im[i] * im[i]));
+  for rv, iv in re, im {
+    out.push(math.sqrt(rv * rv + iv * iv));
   }
   Ok(out)
 }
@@ -371,20 +361,13 @@ fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
   if na == 0 || nb == 0 {
     return out;
   }
-  let mut i = 0;
-  while i < na + nb - 1 {
+  for _ in 0..na + nb - 1 {
     out.push(0.0);
-    i += 1;
   }
-  let mut i2 = 0;
-  while i2 < na {
-    let ai = a[i2];
-    let mut j = 0;
-    while j < nb {
-      out.set(i2 + j, out[i2 + j] + ai * b[j]);
-      j += 1;
+  for i2, ai in a {
+    for j, bv in b {
+      out.set(i2 + j, out[i2 + j] + ai * bv);
     }
-    i2 += 1;
   }
   out
 }
@@ -644,36 +627,28 @@ pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
   let n = nextPow2(outLen);
   let mut re: Array[f64] = Array.new();
   let mut im: Array[f64] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     re.push(if i < na { a[i] } else { 0.0 });
     im.push(0.0);
-    i += 1;
   }
   let mut re2: Array[f64] = Array.new();
   let mut im2: Array[f64] = Array.new();
-  i = 0;
-  while i < n {
+  for i in 0..n {
     re2.push(if i < nb { b[i] } else { 0.0 });
     im2.push(0.0);
-    i += 1;
   }
   fft(re, im)?;
   fft(re2, im2)?;
-  i = 0;
-  while i < n {
+  for i, _ in re {
     let tr = re[i] * re2[i] - im[i] * im2[i];
     let ti = re[i] * im2[i] + im[i] * re2[i];
     re.set(i, tr);
     im.set(i, ti);
-    i += 1;
   }
   ifft(re, im)?;
   let mut out: Array[f64] = Array.new();
-  i = 0;
-  while i < outLen {
+  for i in 0..outLen {
     out.push(re[i]);
-    i += 1;
   }
   Ok(out)
 }
@@ -714,25 +689,19 @@ pub fn stftForward(x: Array[f64], win: i32, hop: i32) -> Result[Stft, DspErr] {
   };
   let window = hann(win);
   let mut out = Stft { frames, bins: win, re: Array.new(), im: Array.new() };
-  let mut f = 0;
-  while f < frames {
+  for f in 0..frames {
     let at = f * hop;
     let mut re: Array[f64] = Array.new();
     let mut im: Array[f64] = Array.new();
-    let mut k = 0;
-    while k < win {
-      re.push(x[at + k] * window[k]);
+    for k, wv in window {
+      re.push(x[at + k] * wv);
       im.push(0.0);
-      k += 1;
     }
     fft(re, im)?;
-    let mut k2 = 0;
-    while k2 < win {
-      out.re.push(re[k2]);
-      out.im.push(im[k2]);
-      k2 += 1;
+    for rv, iv in re, im {
+      out.re.push(rv);
+      out.im.push(iv);
     }
-    f += 1;
   }
   Ok(out)
 }
@@ -769,40 +738,29 @@ impl Stft {
     let window = hann(win);
     let mut acc: Array[f64] = Array.new();
     let mut energy: Array[f64] = Array.new();
-    let mut i = 0;
-    while i < outLen {
+    for _ in 0..outLen {
       acc.push(0.0);
       energy.push(0.0);
-      i += 1;
     }
-    let mut f = 0;
-    while f < self.frames {
+    for f in 0..self.frames {
       let mut re: Array[f64] = Array.new();
       let mut im: Array[f64] = Array.new();
-      let mut k = 0;
-      while k < win {
+      for k in 0..win {
         re.push(self.re[f * win + k]);
         im.push(self.im[f * win + k]);
-        k += 1;
       }
       ifft(re, im)?;
       let at = f * hop;
-      let mut k2 = 0;
-      while k2 < win {
+      for k2 in 0..win {
         if at + k2 < outLen {
           acc.set(at + k2, acc[at + k2] + re[k2] * window[k2]);
           energy.set(at + k2, energy[at + k2] + window[k2] * window[k2]);
         }
-        k2 += 1;
       }
-      f += 1;
     }
     let mut out: Array[f64] = Array.new();
-    let mut i2 = 0;
-    while i2 < outLen {
-      let e = energy[i2];
+    for i2, e in energy {
       out.push(if e > 0.0 { acc[i2] / e } else { 0.0 });
-      i2 += 1;
     }
     Ok(out)
   }

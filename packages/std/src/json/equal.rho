@@ -67,15 +67,13 @@ impl Json {
         (Str(sa), Str(sb)) if sa == sb => {},
         (Int(n), Float(x)) | (Float(x), Int(n)) if x == n as f64 => {},
         (Arr(items), Arr(other)) if items.len() == other.len() => {
-          for i in 0..items.len() {
-            work.push(EqTask { x: items[i], y: other[i] });
+          for xv, yv in items, other {
+            work.push(EqTask { x: xv, y: yv });
           }
         },
         (Obj(members), Obj(other)) if members.len() == other.len() => {
           // Both member lists are sorted by key bytes: positional.
-          for i in 0..members.len() {
-            let m = members[i];
-            let o = other[i];
+          for m, o in members, other {
             if m.key != o.key {
               ok = false;
             } else {

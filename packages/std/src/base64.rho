@@ -274,8 +274,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
 pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
   let b = decode(s)?;
   let mut out = "";
-  for i in 0..b.len() {
-    let byte = b[i];
+  for i, byte in b {
     if byte >= 0x80 {
       return Err(Base64Err { msg: "non-ascii content", pos: i });
     }

@@ -111,17 +111,13 @@ impl BlockStream {
       return None;
     }
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.size {
+    for i in 0..self.size {
       out.push(self.buf[i]);
-      i += 1;
     }
     let rest = self.buf.len() - self.size;
     let mut kept: Array[f32] = Array.new();
-    let mut j = 0;
-    while j < rest {
+    for j in 0..rest {
       kept.push(self.buf[self.size + j]);
-      j += 1;
     }
     self.buf = kept;
     Some(out)
@@ -143,10 +139,8 @@ impl BlockStream {
     }
     let mut out: Array[f32] = Array.new();
     let n = self.buf.len();
-    let mut i = 0;
-    while i < self.size {
+    for i in 0..self.size {
       out.push(if i < n { self.buf[i] } else { 0.0 });
-      i += 1;
     }
     self.buf = Array.new();
     Some(out)
@@ -438,10 +432,8 @@ impl Envelope {
   /// Fill `out` in place — every frame overwritten with the next curve
   /// sample (`next`'s law, len(out) times).
   pub fn fill(mut self, mut out: Array[f32]) {
-    let mut i = 0;
-    while i < out.len() {
+    for i, _ in out {
       out.set(i, self.next());
-      i += 1;
     }
   }
 

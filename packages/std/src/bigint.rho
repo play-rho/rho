@@ -175,12 +175,12 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   };
   let mut out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
-  for i in 0..long.len() {
+  for i, lv in long {
     let mut other: i64 = 0;
     if i < short.len() {
       other = short[i];
     }
-    let cur = long[i] + other + carry;
+    let cur = lv + other + carry;
     out.push(cur & 0x3FFFFFFF);
     carry = cur >> 30;
   }
@@ -215,12 +215,12 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   }
   let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
-  for i in 0..a.len() {
+  for i, av in a {
     let mut other: i64 = 0;
     if i < b.len() {
       other = b[i];
     }
-    let diff = a[i] - other - borrow;
+    let diff = av - other - borrow;
     if diff < 0 {
       out.push(diff + (1i64 << 30));
       borrow = 1;
@@ -247,10 +247,10 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     out.push(0);
     z += 1;
   }
-  for i in 0..a.len() {
+  for i, av in a {
     let mut carry: i64 = 0;
-    for k in 0..b.len() {
-      let cur = out[i + k] + a[i] * b[k] + carry;
+    for k, bv in b {
+      let cur = out[i + k] + av * bv + carry;
       out[i + k] = cur & 0x3FFFFFFF;
       carry = cur >> 30;
     }

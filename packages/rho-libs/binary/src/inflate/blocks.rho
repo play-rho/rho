@@ -112,10 +112,8 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
                           err = "distance too far back";
                         } else {
                           let start = out.len() - d;
-                          let mut k = 0;
-                          while k < ml {
+                          for k in 0..ml {
                             out.push(out[start + k]);
-                            k += 1;
                           }
                         }
                       }
@@ -151,10 +149,8 @@ fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
   if r.pos + ln > r.b.len() {
     return Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
   }
-  let mut i = 0;
-  while i < ln {
+  for i in 0..ln {
     out.push(r.b[r.pos + i]);
-    i += 1;
   }
   r.pos += ln;
   Ok(r)
@@ -187,17 +183,13 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   // The code-length code's own lengths, in the fixed transmission order.
   let order = clcOrder();
   let mut clens: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < 19 {
+  for _ in 0..19 {
     clens.push(0);
-    i += 1;
   }
-  i = 0;
-  while i < hclen {
+  for i in 0..hclen {
     let lv = take(r, 3);
     r = lv.1;
     clens[order[i]] = lv.0;
-    i += 1;
   }
   if r.bad {
     return Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
@@ -237,10 +229,8 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
                 err = "unexpected end of input";
               } else {
                 let prev = lengths[lengths.len() - 1];
-                let mut k = 0;
-                while k < 3 + rp.0 {
+                for _ in 0..3 + rp.0 {
                   lengths.push(prev);
-                  k += 1;
                 }
               }
             }
@@ -251,10 +241,8 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
               if r.bad {
                 err = "unexpected end of input";
               } else {
-                let mut k = 0;
-                while k < 3 + rp.0 {
+                for _ in 0..3 + rp.0 {
                   lengths.push(0);
-                  k += 1;
                 }
               }
             } else {
@@ -263,10 +251,8 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
               if r.bad {
                 err = "unexpected end of input";
               } else {
-                let mut k = 0;
-                while k < 11 + rp.0 {
+                for _ in 0..11 + rp.0 {
                   lengths.push(0);
-                  k += 1;
                 }
               }
             }
@@ -284,14 +270,12 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   // Split into the literal/length and distance tables and build them.
   let mut litLens: Array[i32] = Array.new();
   let mut distLens: Array[i32] = Array.new();
-  let mut j = 0;
-  while j < n {
+  for j in 0..n {
     if j < hlit {
       litLens.push(lengths[j]);
     } else {
       distLens.push(lengths[j]);
     }
-    j += 1;
   }
   let lit = buildHuff(
     litLens,

@@ -336,8 +336,9 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   let mut cw: Array[i64] = Array.new(asciiCount());
   let mut ch: Array[i64] = Array.new(asciiCount());
   let mut cd: Array[i64] = Array.new(asciiCount());
-  let mut cp = asciiBase();
-  while cp < asciiBase() + asciiCount() {
+  let cpBase = asciiBase();
+  let cpEnd = cpBase + asciiCount();
+  for cp in cpBase..cpEnd {
     let wUnits = face.advance(cp);
     let wSp: i64 = if wUnits > 0.0 {
       spOfUnits(sizePts, face.unitsPerEm, wUnits)
@@ -388,7 +389,6 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
     cw.push(wSp);
     ch.push(hSp);
     cd.push(dSp);
-    cp += 1;
   }
   Ok(
     TexFont {
@@ -457,11 +457,10 @@ impl Typeset {
     pushNode(nodes, ndHbox(), self.parindent, 0, 0, 0, 0, 0);
     let cs = text.chars();
     let n = cs.len();
-    let mut i = 0;
     let mut wordStart = 0;
     let mut prevSf = 1000;
     let mut haveWord = false;
-    while i <= n {
+    for i in 0..n + 1 {
       let atSpace = i == n || cs[i] as i32 == 32;
       if atSpace {
         if haveWord {
@@ -486,7 +485,6 @@ impl Typeset {
         }
         prevSf = sfOf(cs[i] as i32);
       }
-      i += 1;
     }
     // TeX's tail: nothing may break inside the last word, the parfill
     // glue absorbs the last line, the eject forces the final break.
@@ -536,8 +534,7 @@ impl Typeset {
       let mut k: i64 = 0;
       // The window law (windowStart): the previous line's breaking node is
       // no line's content, so this line's walk starts past it.
-      let mut i = windowStart(start);
-      while i < step {
+      for i in windowStart(start)..step {
         // A disc mid-line contributes its replacement; the end disc's
         // replacement is replaced by its pre (already counted above).
         let kk = fld(nodes, i, 0);
@@ -552,7 +549,6 @@ impl Typeset {
           s3 += after.s3;
           k += after.k;
         }
-        i += 1;
       }
       let short = self.measure - w;
       let mut b = 0;
@@ -629,10 +625,8 @@ impl Typeset {
     let mut prevDepth: i64 = 0;
     let mut y: i64 = 0;
     let mut first = true;
-    let mut k = 0;
     let mut bottom: i64 = 0;
-    while k < b.at.len() {
-      let step = b.at[k];
+    for k, step in b.at {
       let nat = measureLine(self, nodes, start, step);
       let realY: i64 = if first {
         if self.topSkip > nat.1 {
@@ -663,7 +657,6 @@ impl Typeset {
       }
       start = step;
       first = false;
-      k += 1;
     }
     out.height = ptOf(bottom);
     Ok(out)
@@ -689,9 +682,7 @@ impl Typeset {
 
       let mut start = 0;
       let mut firstOfPara = true;
-      let mut k = 0;
-      while k < b.at.len() {
-        let step = b.at[k];
+      for k, step in b.at {
         let nat = measureLine(self, nodes, start, step);
 
         let yHere: i64 = if firstOfPage {
@@ -751,18 +742,15 @@ impl Typeset {
         firstOfPage = false;
         firstOfPara = false;
         start = step;
-        k += 1;
       }
     }
     // The content height: the fullest page's last baseline + depth.
     let mut maxBottom = 0.0;
-    let mut k2 = 0;
-    while k2 < out.lineY.len() {
-      let bottom = out.lineY[k2] + out.lineDepth[k2];
+    for yv, dv in out.lineY, out.lineDepth {
+      let bottom = yv + dv;
       if bottom > maxBottom {
         maxBottom = bottom;
       }
-      k2 += 1;
     }
     out.height = maxBottom;
     Ok(out)
@@ -784,11 +772,8 @@ impl Typeset {
     };
     let s = self.font.sizePts / self.font.upem as f64;
     let mut d = "";
-    let rings = p.ringEnds.len();
     let mut seg = 0;
-    let mut ring = 0;
-    while ring < rings {
-      let ringEnd = p.ringEnds[ring];
+    for ringEnd in p.ringEnds {
       if seg < ringEnd {
         let x0 = x + p.segs[seg * 6] * s;
         let y0 = y - p.segs[seg * 6 + 1] * s;
@@ -802,7 +787,6 @@ impl Typeset {
         d += "Q${fmt.fixed(cx, 2)} ${fmt.fixed(cy, 2)} ${fmt.fixed(x1, 2)} ${fmt.fixed(y1, 2)}";
         seg += 1;
       }
-      ring += 1;
     }
     Ok(d)
   }
@@ -816,37 +800,29 @@ impl Typeset {
     // The page's extent: the widest line (the measure) and the deepest
     // bottom of its lines.
     let mut bottom = 0.0;
-    let mut k = 0;
-    while k < laid.lineY.len() {
+    for k, yv in laid.lineY {
       if laid.linePage[k] == page {
-        let b = laid.lineY[k] + laid.lineDepth[k];
+        let b = yv + laid.lineDepth[k];
         if b > bottom {
           bottom = b;
         }
       }
-      k += 1;
     }
     let w = laid.width + 2.0 * margin;
     let h = bottom + 2.0 * margin;
     let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt.fixed(w, 2)} ${fmt.fixed(h, 2)}\" width=\"${fmt.fixed(w, 2)}\" height=\"${fmt.fixed(h, 2)}\">";
     out += "<g fill=\"#000000\" stroke=\"none\">";
-    let lines = laid.lineStart.len();
     let mut start = 0;
-    k = 0;
-    while k < lines {
+    for k, st in laid.lineStart {
       if laid.linePage[k] == page {
-        let end = laid.lineStart[k];
-        let mut gi = start;
-        while gi < end {
+        for gi in start..st {
           let d = self.glyphD(laid.cp[gi], margin + laid.x[gi], laid.lineY[k]).unwrapOr("");
           if d.len() > 0 {
             out += "<path d=\"" + d + "\"/>";
           }
-          gi += 1;
         }
       }
-      start = laid.lineStart[k];
-      k += 1;
+      start = st;
     }
     out += "</g></svg>";
     out
@@ -982,10 +958,8 @@ fn pushNode(mut nodes: Array[i64], kind: i64, x1: i64, x2: i64, x3: i64, x4: i64
 
 fn sliceText(cs: Array[char], from: i32, to: i32) -> string {
   let mut out = "";
-  let mut i = from;
-  while i < to {
+  for i in from..to {
     out += "${cs[i]}";
-    i += 1;
   }
   out
 }
@@ -1022,9 +996,8 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
     Array.new()
   };
   let mut bi = 0;
-  let mut i = 0;
-  while i < n {
-    let c = cs[i] as i32;
+  for i, ch in cs {
+    let c = ch as i32;
     // The hyphen disc goes before this char when the pattern law says
     // so. A disc at an explicit '-' would double the hyphen; the
     // penalty below owns that break instead.
@@ -1042,9 +1015,8 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
     if c == 45 && w > 0 {
       pushNode(nodes, ndPen(), t.exHyphenPen, 1, 0, 0, 0, 0);
     }
-    i += 1;
-    if i < n {
-      let nk = cs[i] as i32;
+    if i + 1 < n {
+      let nk = cs[i + 1] as i32;
       let kUnits = f.face.kern(c, nk);
       if kUnits != 0.0 {
         let amt = spOfUnits(f.sizePts, f.upem, kUnits);
@@ -1181,8 +1153,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
   let mut chain: Array[i32] = Array.new();
   let mut running = walkZero();
   let mut prevKind: i64 = -1;
-  let mut i = 0;
-  while i <= n {
+  for i in 0..n + 1 {
     let kind = fld(nodes, i, 0);
     if breakableAt(nodes, i, prevKind) {
       let pi: i64 = if kind == ndPen() {
@@ -1210,10 +1181,8 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
       // Minimal totals per fitness class (tex.web's four slots).
       let mut minD: Array[i64] = [-1, -1, -1, -1];
       let mut bestA = [-1, -1, -1, -1];
-      let mut a = 0;
       let mut live = 0;
-      while a < actives.len() {
-        let r = actives[a];
+      for a, r in actives {
         if !r.dead {
           live += 1;
           let lineW = running.w - r.snap.w + preW;
@@ -1311,7 +1280,6 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
             }
           }
         }
-        a += 1;
       }
       // Record one active per improved fitness class. The snapshot is
       // the accumulated stream at the next line's start: the breaking
@@ -1319,8 +1287,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
       // vanishes — TeX's law — and a broken-at disc swaps its
       // replacement for pre + post), so they join the stream here and
       // every line's measure is the DIFFERENCE of two snapshots.
-      let mut fit = 0;
-      while fit < 4 {
+      for fit in 0..4 {
         if minD[fit] >= 0 {
           let src = bestA[fit];
           let mut snap = running;
@@ -1365,7 +1332,6 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
             },
           );
         }
-        fit += 1;
       }
       // The eject ends the paragraph: pick the champion, rebuild the
       // chain, done.
@@ -1407,7 +1373,6 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
     }
     running = walkAdd(running, nodes, i);
     prevKind = kind;
-    i += 1;
   }
   Array.new()
 }
@@ -1501,8 +1466,7 @@ fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i
   let mut wk = walkZero();
   let mut hMax: i64 = 0;
   let mut dMax: i64 = 0;
-  let mut i = windowStart(start);
-  while i < step {
+  for i in windowStart(start)..step {
     let kind = fld(nodes, i, 0);
     if kind == ndChar() {
       wk = walkAdd(wk, nodes, i);
@@ -1529,7 +1493,6 @@ fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i
         wk = walkAdd(wk, nodes, i);
       }
     }
-    i += 1;
   }
   if hangsPre(nodes, start, step) {
     let hy = t.font.charBox(fld(nodes, step, 1) as i32);
@@ -1619,8 +1582,7 @@ fn layoutLine(
     }
   }
   let mut pen: i64 = 0;
-  let mut i = windowStart(start);
-  while i < step {
+  for i in windowStart(start)..step {
     let kind = fld(nodes, i, 0);
     let delta = glueDelta(nodes, i, r1, r2, r3, rk);
     if kind == ndChar() {
@@ -1645,7 +1607,6 @@ fn layoutLine(
         }
       }
     }
-    i += 1;
   }
   if hangsPre(nodes, start, step) {
     let hy = t.font.charBox(fld(nodes, step, 1) as i32);

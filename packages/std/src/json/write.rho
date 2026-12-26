@@ -251,8 +251,8 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
   let intCount = d.len() + e10;
   if intCount > 0 {
     // Point inside the digits: 1.5, 12.345, ...
-    for i in 0..d.len() {
-      pushChar(out, (d[i] + 0x30) as byte as char);
+    for i, dv in d {
+      pushChar(out, (dv + 0x30) as byte as char);
       if i + 1 == intCount {
         pushChar(out, '.');
       }
