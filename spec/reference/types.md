@@ -173,7 +173,10 @@ loop). The guarantees the rewrite keeps: a widening that would trap earlier,
 change overflow behavior, drop an element's ownership or reorder observable
 effects refuses; integer division and remainder stay scalar (no per-lane trap
 parity); a build without the `simd` feature compiles byte for byte the scalar
-shape. A loop that stayed scalar is never a mystery: `rho build
+shape. The recording follows the bytes, not the source's spelling: a default
+build whose loop the rewrite widens carries v128 bytes, so its `rho_abi`
+section records the `simd` tier even though the source named no SIMD type.
+A loop that stayed scalar is never a mystery: `rho build
 --vectorize-report` (or the `[build] vectorize-report` key) prints one line per
 candidate loop — the vectorized ones with their window width and lane family,
 the refused ones with the reason. The report is diagnostic only; the compiled
