@@ -41,9 +41,16 @@
 /// limit and He's sigma are f64 math for the same reason, rounded once per
 /// weight.
 ///
-/// THE SIMD WALK. matmul, matmulBlocked, the conv2d pair, the elementwise
-/// family, the two SGD steps and denseBackward's db walk FOUR output cells
-/// (or four elements) per step through the lane-typed F32x4 windows: each
+/// THE SIMD WALK. matmul and matmulBlocked ride the shared numeric
+/// substrate: the body of each is one call into @rho-libs/kernels' gemm
+/// f32 core (kernels/gemm's own `#[cfg(simd)]` register-tiled vector walk
+/// beside its `#[cfg(not(simd))]` scalar twin — the capability pair lives
+/// in the kernel, this unit carries no lane-typed vector surface on the
+/// product path, and the consumer record lab/results/nnmig159.json holds
+/// the migrated paths against the hand arms they replaced). The conv2d
+/// pair, the elementwise family, the two SGD steps and denseBackward's db
+/// still walk FOUR output cells (or four elements) per step through the
+/// lane-typed F32x4 windows in this unit: each
 /// lane carries its own
 /// output through the same f32 operations in the same order as the scalar
 /// loop — one IEEE op per lane for the elementwise family and the steps,
