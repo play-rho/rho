@@ -49,7 +49,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "typed-args.rho": { stdout: "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2, omitted's: 0\n", stderr: "", exit: 0 },
   "index-and-conversions.rho": { stdout: "\nchecks green: 7, report empty: true\n", stderr: "", exit: 0 },
   "casts-and-bytes.rho": { stdout: "byte law: 4, cast law: 310\n", stderr: "", exit: 0 },
-  "for-and-patterns.rho": { stdout: "tree, range, lengths, match and rho characters: 359\n", stderr: "", exit: 0 },
+  "for-and-patterns.rho": { stdout: "tree, range, lengths, match and rho characters: 359\nheads: 114, -1; fork depth 1, tip depth 0; first glyph 97\n", stderr: "", exit: 0 },
   "match-guards.rho": { stdout: "bucket sum: 7\nstrengths: 100, 2, 0\nanchors: 209, -3, 0\npaired: 40, 40, 7, -1\n", stderr: "", exit: 0 },
   "struct-patterns.rho": { stdout: "classified feed score: 7\n", stderr: "", exit: 0 },
   "patterns-strings.rho": { stdout: "fn=2 let=1 whitespace=0\nq=1 R=2 7=3 space=4\n", stderr: "", exit: 0 },

@@ -1,4 +1,4 @@
-// title: For loops and match patterns
+// title: For loops, match patterns and let-else
 
 enum Tree {
   Tip,
@@ -11,6 +11,21 @@ fn sum(t: Tree) -> i32 {
     Tree.Tip => 0,
     Tree.Fork(left, value, right) => sum(left) + value + sum(right),
   }
+}
+
+// `let ... else` is the statement-shaped unwrap: a match binds the
+// pattern into the enclosing block, a miss runs the else block, and the
+// else must leave — here through an early return.
+fn headCode(word: string) -> i32 {
+  let Some(c) = word.charAt(0) else { return 0 - 1; };
+  c as i32
+}
+
+// The same form over the tree's variants: the miss path answers its own
+// value, a Tip is depth 0.
+fn depth(t: Tree) -> i32 {
+  let Tree.Fork(_, _, _) = t else { return 0; };
+  1
 }
 
 fn main() {
@@ -48,4 +63,10 @@ fn main() {
   }
 
   println("tree, range, lengths, match and rho characters: ${total}");
+
+  // The statement-shaped unwrap beside the loop form: the match binds
+  // the payload into this block (the binding lives on below), and the
+  // miss paths answer through their own else blocks.
+  let Some(first) = words.get(0).charAt(0) else { return; };
+  println("heads: ${headCode("rho")}, ${headCode("")}; fork depth ${depth(Tree.Fork(Tree.Tip, 9, Tree.Tip))}, tip depth ${depth(Tree.Tip)}; first glyph ${first as i32}");
 }
