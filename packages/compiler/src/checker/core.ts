@@ -169,16 +169,19 @@ export interface LocalVar {
    */
   sliceOwnerScope?: number;
   /**
-   * For a slice-typed binding: the ROOT OWNER binding the view chain was
-   * taken over — the `Array`/`Bytes`/struct binding a direct or field-path
-   * view roots at, inherited through re-slices and copies. The
-   * slice-return law reads this at `return`: the view a function returns
-   * must root at one of the function's PARAMETERS (the caller's argument
-   * owns the region); a view over a local refuses (E0216). Undefined when
-   * the root owner is unknown (a call result whose callee had no recorded
-   * owner law — recovery paths only).
+   * For a slice-typed binding: the ROOT OWNER bindings the view chain was
+   * taken over — the `Array`/`Bytes`/struct bindings a direct or field-path
+   * view roots at, inherited through re-slices and copies. The set holds
+   * every possible root: a view bound from an `if` value unites its arms'
+   * roots exactly as the expression itself does, so the slice-return law
+   * judges a binding spelling by the same facts as the expression spelling.
+   * The law reads this at `return`: the view a function returns must root
+   * at one of the function's PARAMETERS (the caller's argument owns the
+   * region); a view over a local refuses (E0216). Undefined when the root
+   * owner is unknown (a call result whose callee had no recorded owner law
+   * — recovery paths only).
    */
-  sliceRootOwner?: LocalVar;
+  sliceRootOwners?: LocalVar[];
   /**
    * The live field-path slice views over this struct binding's fields, keyed
    * by the field path (`"data"`, `"inner.data"`) with a live-view count each.
@@ -375,13 +378,15 @@ export class Checker {
    */
   readonly sliceOwnerScopes = new Map<SliceExpr, number>();
   /**
-   * The ROOT OWNER binding of each slice view expression — the
+   * The ROOT OWNER bindings of each slice view expression — the
    * `Array`/`Bytes` binding a direct view was taken of, the struct binding a
-   * field-path view roots at, inherited through every re-slice. The
-   * slice-return law reads this at `return`: a returned view must root at
-   * one of the returning function's parameters (E0216 names a local root).
+   * field-path view roots at, inherited through every re-slice. A re-slice
+   * of a view with several possible roots (an `if` value's united arms)
+   * carries the whole set. The slice-return law reads this at `return`: a
+   * returned view must root at one of the returning function's parameters
+   * (E0216 names a local root).
    */
-  readonly sliceRootOwners = new Map<SliceExpr, LocalVar>();
+  readonly sliceRootOwners = new Map<SliceExpr, LocalVar[]>();
   /**
    * The owner facts of a slice-valued CALL result: the most restrictive of
    * the owner arguments' scopes (the caller-scope law: the returned view's

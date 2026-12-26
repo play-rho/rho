@@ -1,8 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, formatResult, TRAP_RECORD_ADDR } from "../src/index.js";
+import { fileURLToPath } from "node:url";
+import { check, checkProject, compile, instantiateRho, formatResult, TRAP_RECORD_ADDR } from "../src/index.js";
 import { flattenWasmParams } from "../src/types.js";
+import { diskModuleResolver } from "./disk-module-resolver.js";
 import type { IrInstr, IrModule } from "../src/ir.js";
+
+// The toolchain std the FromJson contract probe compiles against (the
+// trait lives in std/json; single-file checks never see it). The four
+// ups read from dist/test, where this file runs.
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/[/\\]+$/, "");
+const STD_DIR = fileURLToPath(new URL("../../../../packages/std/src/", import.meta.url)).replace(/[/\\]+$/, "");
+const resolveImport = diskModuleResolver();
 
 function errorsOf(source: string): { code: string; message: string }[] {
   return check(source)
@@ -26,6 +35,23 @@ function expectError(source: string, code: string, fragment: string): void {
     hit !== undefined,
     `expected a ${code} naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
+}
+
+/**
+ * Pin one refusal exactly: the whole message, the code, and — where the
+ * audit flagged span accuracy — the span as a [start, end] pair the caller
+ * computes from the fixture (a unique fragment's indexOf, so the offsets
+ * stay honest when the fixture moves).
+ */
+function expectExactDiag(source: string, code: string, message: string, span?: [number, number]): void {
+  const diags = check(source).diagnostics.filter((d) => d.severity === "error");
+  const hit = diags.find((d) => d.message === message);
+  assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(diags)}`);
+  assert.equal(hit.code, code, `wrong code for '${message}'`);
+  if (span !== undefined) {
+    assert.equal(hit.start, span[0], `wrong span start for '${message}'`);
+    assert.equal(hit.end, span[1], `wrong span end for '${message}'`);
+  }
 }
 
 /** Compile with a display path and run main through the text host. */
@@ -2324,5 +2350,253 @@ describe("slices: the unchecked hatch keeps the owner alive through a rolled loo
 }`);
     assert.equal(ret, 80, `the view read back ${ret}, not sixteen 5s`);
     assert.equal(liveObjects, 0);
+  });
+});
+
+// The coverage-audit pins (2026-12-26): slice-law raise sites whose exact
+// refusal wording no other test held — several of these fired nowhere at
+// all. Each pin holds the raiser's whole message, the code, and the span
+// the diagnostic points at; a wording no test pins is one refactor away
+// from quietly changing what it tells the programmer.
+describe("slices: the law's exact refusal voices (audit pins)", () => {
+  it("slicing an ownerless expression names the statement-death law exactly", () => {
+    const callSrc =
+      "fn make() -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  return a;\n}\nfn main() -> i32 {\n  let s = make()[0..1];\n  return 0;\n}";
+    const at = callSrc.indexOf("= make()") + 2;
+    expectExactDiag(
+      callSrc,
+      "E0216",
+      "cannot slice this expression: a call result dies at the end of the statement; bind the region to a name and slice the binding — the view borrows the binding's scope",
+      [at, at + "make()".length],
+    );
+    const litSrc = "fn main() -> i32 {\n  let s = [1, 2][0..1];\n  return 0;\n}";
+    const litAt = litSrc.indexOf("= [1, 2]") + 2;
+    expectExactDiag(
+      litSrc,
+      "E0216",
+      "cannot slice this expression: only a named binding has a scope the view can live inside; bind the region to a name and slice the binding — the view borrows the binding's scope",
+      [litAt, litAt + "[1, 2]".length],
+    );
+  });
+
+  it("the field-path root law names the named-binding cure exactly", () => {
+    const src =
+      "struct Box { data: Array[i32] }\nfn make() -> Box {\n  return Box { data: Array.new() };\n}\nfn main() -> i32 {\n  let s = make().data[0..1];\n  return 0;\n}";
+    const at = src.indexOf("= make().data") + 2;
+    expectExactDiag(
+      src,
+      "E0216",
+      "cannot slice this expression: the field path must root at a named struct binding ('root.field[a..b]') — a call result or indexed value has no owner this scope protects; bind the region to a name and slice the binding",
+      [at, at + "make().data".length],
+    );
+  });
+
+  it("a runtime index on a long local fixed array refuses with the honest workarounds, exactly", () => {
+    const message =
+      "a runtime index on '[i32; 100]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to 16 elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'";
+    const read = "fn main() -> i32 { let a: [i32; 100] = [0; 100]; let i = 3; a[i] }";
+    const readAt = read.indexOf("a[i]");
+    expectExactDiag(read, "E0215", message, [readAt + 2, readAt + 3]);
+    const write = "fn main() -> i32 { let mut a: [i32; 100] = [0; 100]; let i = 3; a[i] = 1; 0 }";
+    const writeAt = write.indexOf("a[i]");
+    expectExactDiag(write, "E0215", message, [writeAt + 2, writeAt + 3]);
+  });
+
+  it("a slice exposes no fields: the surface law names every spelling the view carries", () => {
+    const src =
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let x = s.ghost;\n  return 0;\n}";
+    const at = src.indexOf(".ghost");
+    expectExactDiag(
+      src,
+      "E0200",
+      "a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'",
+      [at + 1, at + 1 + "ghost".length],
+    );
+    // The method spellings the view DOES carry report through the builtin
+    // method-value voice instead: `len` must be called, never referenced.
+    const mval =
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let m = s.len;\n  return 0;\n}";
+    const mAt = mval.indexOf(".len");
+    expectExactDiag(
+      mval,
+      "E0206",
+      "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value",
+      [mAt + 1, mAt + 1 + "len".length],
+    );
+  });
+
+  it("the slice cannot-impl law: concrete, trait and parameterized spellings each get their voice", () => {
+    const concrete = "impl Slice[i32] {\n  fn get2(self) -> i32 { return 2; }\n}\nfn main() -> i32 { return 0; }";
+    expectExactDiag(
+      concrete,
+      "E0216",
+      "cannot impl for 'Slice[i32]': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
+      ["impl ".length, "impl ".length + "Slice[i32]".length],
+    );
+    const traitImpl =
+      "trait Eq2 { fn eq2(self, other: Self) -> bool }\nfn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  return 0;\n}\nimpl Eq2 for Slice[i32] {\n  fn eq2(self, other: Slice[i32]) -> bool { return true; }\n}";
+    const tAt = traitImpl.indexOf("for Slice[i32]") + "for ".length;
+    expectExactDiag(
+      traitImpl,
+      "E0216",
+      "cannot impl for 'Slice[i32]': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
+      [tAt, tAt + "Slice[i32]".length],
+    );
+    // The parameterized spelling never resolves (`Slice` registers no
+    // generic template), and it used to answer "unknown type 'T'" — the
+    // law now speaks at the header, for every spelling that names the view.
+    const parameterized = "impl Slice[T] {\n  fn get2(self) -> i32 { return 2; }\n}\nfn main() -> i32 { return 0; }";
+    expectExactDiag(
+      parameterized,
+      "E0216",
+      "cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
+      ["impl ".length, "impl ".length + "Slice[T]".length],
+    );
+
+    // The FromJson contract's own collector refuses before its method-shape
+    // laws: a slice joins no tree decoding. The trait lives in std/json, so
+    // the probe compiles as a project over the toolchain std.
+    const fromJson = [
+      'import "std/json";',
+      "",
+      "fn main() -> i32 {",
+      "  return 0;",
+      "}",
+      "",
+      "impl json.FromJson for Slice[i32] {",
+      "  fn fromJson(v: json.Json) -> Result[Slice[i32], json.JErr] {",
+      '    Err(json.JErr { msg: "no", pos: 0 - 1 })',
+      "  }",
+      "}",
+    ].join("\n");
+    const result = checkProject(fromJson, {
+      path: REPO_ROOT + "/slices-fromjson-probe.rho",
+      resolve: resolveImport,
+      scopes: [
+        {
+          dir: REPO_ROOT,
+          dependencies: [{ name: "std", root: STD_DIR }],
+        },
+      ],
+    });
+    const hit = result.diagnostics.find(
+      (d) => d.message === "cannot impl for 'Slice[i32]': a slice exposes no user-method surface",
+    );
+    assert.ok(
+      hit !== undefined,
+      `expected the FromJson slice refusal in: ${JSON.stringify(result.diagnostics)}`,
+    );
+    assert.equal(hit.code, "E0216", "wrong code for the FromJson slice refusal");
+    const fAt = fromJson.indexOf("for Slice[i32]") + "for ".length;
+    assert.equal(hit.start, fAt, "wrong span start for the FromJson slice refusal");
+    assert.equal(hit.end, fAt + "Slice[i32]".length, "wrong span end for the FromJson slice refusal");
+  });
+
+  it("the packed-view creation laws refuse with the borrowing voice, exactly", () => {
+    const pre = "#[repr(packed)] struct V { a: byte }\n";
+    const arity = pre + "fn main() -> i32 {\n  let hdr = Bytes.new();\n  let v = V.view(hdr);\n  return 0;\n}";
+    const arityAt = arity.indexOf("V.view");
+    expectExactDiag(
+      arity,
+      "E0216",
+      "'V.view' takes the Bytes it borrows and the byte offset — V.view(hdr, 0); the view reads and writes the struct's fields at their packed offsets over that region",
+      [arityAt, arityAt + "V.view".length],
+    );
+    const nonIdent = pre + "fn main() -> i32 {\n  let v = V.view(Bytes.new(), 0);\n  return 0;\n}";
+    const niAt = nonIdent.indexOf("Bytes.new(), 0");
+    expectExactDiag(
+      nonIdent,
+      "E0216",
+      "'V.view' borrows a named Bytes binding — the view holds no reference of its own, so the region needs an owner this scope protects; bind the bytes first ('let hdr = Bytes...;') and view the binding",
+      [niAt, niAt + "Bytes.new()".length],
+    );
+    const nonBytes = pre + "fn main() -> i32 {\n  let n = 1;\n  let v = V.view(n, 0);\n  return 0;\n}";
+    const nbAt = nonBytes.indexOf("V.view(") + "V.view(".length;
+    expectExactDiag(
+      nonBytes,
+      "E0216",
+      "'V.view' borrows a Bytes binding, and 'n' is a 'i32' — a view over raw bytes takes 'Bytes'; the packed struct's fields read and write the region's bytes in place",
+      [nbAt, nbAt + 1],
+    );
+    const boxed =
+      pre +
+      "fn main() -> i32 {\n  let mut hdr = Bytes.new();\n  let f = fn() -> i32 {\n    hdr.push(1);\n    return 0;\n  };\n  let v = V.view(hdr, 0);\n  return f() + v.a as i32;\n}";
+    const bxAt = boxed.indexOf("V.view(") + "V.view(".length;
+    expectExactDiag(
+      boxed,
+      "E0216",
+      "cannot view 'hdr' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = hdr;' and view 'snap'",
+      [bxAt, bxAt + "hdr".length],
+    );
+    const captured =
+      pre +
+      "fn main() -> i32 {\n  let hdr = Bytes.new();\n  let f = fn() -> i32 {\n    let v = V.view(hdr, 0);\n    return v.a as i32;\n  };\n  return f();\n}";
+    const cpAt = captured.indexOf("V.view(") + "V.view(".length;
+    expectExactDiag(
+      captured,
+      "E0216",
+      "cannot view 'hdr' here: the view would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = hdr;' and view 'snap'",
+      [cpAt, cpAt + "hdr".length],
+    );
+    const looped =
+      pre +
+      "fn main() -> i32 {\n  let hdr = Bytes.new();\n  let mut n = 0;\n  while n < 3 {\n    let v = V.view(hdr, 0);\n    n += v.a as i32;\n  }\n  return n;\n}";
+    const lpAt = looped.indexOf("V.view(") + "V.view(".length;
+    expectExactDiag(
+      looped,
+      "E0216",
+      "cannot view 'hdr' inside a loop; 'hdr' is declared outside the loop body and would be read again after being moved — make one root view before the loop and copy it per iteration (a view is two words, freely copied)",
+      [lpAt, lpAt + "hdr".length],
+    );
+  });
+
+  it("a view's field surface names the elem's fields exactly", () => {
+    const src =
+      "#[repr(packed)] struct V { a: byte }\nfn main() -> i32 {\n  let hdr = Bytes.new();\n  let v = V.view(hdr, 0);\n  let x = v.ghost;\n  return 0;\n}";
+    const at = src.indexOf(".ghost");
+    expectExactDiag(
+      src,
+      "E0216",
+      "a 'View[V]' view exposes the 'V' fields only (its fields are 'a') — the view's own words are the representation, never surface",
+      [at + 1, at + 1 + "ghost".length],
+    );
+  });
+
+  it("the root's post-view refusal is exact: reads observe, mutations and moves refuse", () => {
+    const src =
+      "fn main() -> i32 {\n  let mut xs = Array.new[i32]();\n  xs.push(1);\n  let s = xs[0..1];\n  xs.push(2);\n  return s.len();\n}";
+    const at = src.indexOf("xs.push(2)");
+    expectExactDiag(
+      src,
+      "E0200",
+      "cannot use 'xs': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('xs.len()', 'xs[i]') observe it; re-slice the view ('s[a..b]') instead",
+      [at, at + "xs".length],
+    );
+  });
+
+  it("a multi-root binding answers the return law with its whole root set", async () => {
+    // The union flows: a view bound from an `if` value carries BOTH arms'
+    // roots, so a return over the binding is judged by the same facts as
+    // the expression spelling — legal when every root is a parameter. The
+    // caller's owner freeze covers both arguments, exactly as the direct
+    // if-return spelling's does (the reads below observe; no mutation).
+    const pick =
+      "fn pick(c: bool, a: Array[i32], b: Array[i32]) -> Slice[i32] {\n  let s = if c { a[0..1] } else { b[0..1] };\n  return s;\n}\n";
+    const { ret, liveObjects } = await run(
+      pick + "fn main() -> i32 {\n  let a = [10, 20];\n  let b = [30, 40];\n  let r = pick(true, a, b);\n  return r[0] * 10 + r.len();\n}",
+    );
+    assert.equal(ret, 101);
+    assert.equal(liveObjects, 0);
+    // A root set with a local in it refuses naming that local — the same
+    // voice the single-root spelling uses.
+    const mixed =
+      "fn pick(c: bool, a: Array[i32], b: Array[i32]) -> Slice[i32] {\n  let mut b2 = b;\n  let s = if c { a[0..1] } else { b2[0..1] };\n  return s;\n}\nfn main() -> i32 { return 0; }";
+    const mAt = mixed.indexOf("return s;") + "return ".length;
+    expectExactDiag(
+      mixed,
+      "E0216",
+      "cannot return 'Slice[i32]' over the local 'b2': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here",
+      [mAt, mAt + 1],
+    );
   });
 });

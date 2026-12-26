@@ -279,8 +279,12 @@ return class extends Base {
       const info = this.sliceViewInfo(stmt.init);
       if (declared !== undefined && info !== undefined) {
         declared.sliceOwnerScope = info.scope;
-        const root = info.roots.length === 1 ? info.roots[0] : undefined;
-        if (root !== undefined) declared.sliceRootOwner = root;
+        // The whole root set, unions included: an `if` value's arms may
+        // root at different owners, and the slice-return law must see the
+        // same facts the expression spelling shows it (a view rooted at
+        // any of this function's parameters is returnable whichever arm
+        // produced it).
+        if (info.roots.length > 0) declared.sliceRootOwners = [...info.roots];
       }
     }
     return this.ctx.unit;
@@ -1075,8 +1079,10 @@ return class extends Base {
             local.sliceOwnerScope = ownerScope;
           }
           if (info !== undefined) {
-            const root = info.roots.length === 1 ? info.roots[0] : undefined;
-            if (root !== undefined) local.sliceRootOwner = root;
+            // The whole root set, unions included (the `let` initializer
+            // records the same way): the slice-return law judges the
+            // binding spelling by the expression spelling's facts.
+            if (info.roots.length > 0) local.sliceRootOwners = [...info.roots];
           }
         }
         // The initializing assignment of a deferred binding: from here on the
