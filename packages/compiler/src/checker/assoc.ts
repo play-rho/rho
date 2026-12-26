@@ -611,6 +611,28 @@ return class extends Base {
       this.typeBindings = prevBindings;
     }
     if (bindingType.kind === "error") return undefined;
+    // The binding must spell the trait's declared type exactly — the same
+    // law the concrete collection enforces at the impl (E0236) — and the
+    // initializer must be expression-checked before the fold reads it: the
+    // fold's literal arms answer through the checked per-expression types,
+    // so an unchecked initializer would refuse every read with the fold's
+    // own refusal instead of folding.
+    const traitConst = this.traits.get(traitName!)?.assocConsts?.find((m) => m.name === member);
+    if (traitConst !== undefined) {
+      const traitDeclared = this.resolveTypeExpr(traitConst.type);
+      if (traitDeclared.kind !== "error" && !typesEqual(bindingType, traitDeclared)) {
+        this.error(
+          `the binding of associated const '${member}' declares '${typeName(bindingType)}', but trait '${traitName}' declares '${typeName(traitDeclared)}' — the impl must spell the trait's type`,
+          binding.type.span,
+          "E0236",
+        );
+        return undefined;
+      }
+    }
+    const initType = this.checkExpr(binding.init, bindingType);
+    if (initType.kind !== "error") {
+      this.unify(initType, bindingType, binding.init.span, `associated const '${member}'`);
+    }
     const entry = { type: bindingType, init: binding.init };
     const table = this.assocConstBindings.get(traitName!) ?? new Map();
     this.assocConstBindings.set(traitName!, table);
