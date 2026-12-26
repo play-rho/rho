@@ -72,8 +72,17 @@ function projectSource(i: number): string {
 }
 
 /** The child's script: compile the projects one at a time, gc between,
- * and print the heaps as one RESULT line. */
-function childScript(compilerUrl: string, sources: string[]): string {
+ * and print the heaps as one RESULT line. The sources arrive on stdin as
+ * one JSON array — argv carries only this script, whose size no longer
+ * grows with the compile count. The argv transport the pin shipped with
+ * embedded every source in the `-e` string, and Linux caps a single
+ * execve argument at MAX_ARG_STRLEN (32 pages, 128KB): at 24 compiles the
+ * embedded sources cross 200KB and the spawn fails with E2BIG before node
+ * starts — every Linux runner, both node majors, deterministically (the
+ * darwin reference machine has no such per-string cap, which is why the
+ * pin was green locally and red only in CI). Stdin is a stream and has no
+ * size cliff, so the measurement can grow with the pin's needs. */
+function childScript(compilerUrl: string): string {
   return `
 import { compile } from ${JSON.stringify(compilerUrl)};
 const gc = globalThis.gc;
@@ -81,7 +90,9 @@ if (typeof gc !== "function") {
   console.error("child needs --expose-gc");
   process.exit(1);
 }
-const sources = ${JSON.stringify(sources)};
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const sources = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 const settle = () => {
   gc(); gc();
   return new Promise((r) => setTimeout(r, 10)).then(() => { gc(); });
@@ -120,9 +131,14 @@ describe("layout memo retention: per-def layout memos die with their defs", () =
     for (let i = 0; i < N_COMPILES; i++) sources.push(projectSource(i));
 
     const stdout = await new Promise<string>((resolve, reject) => {
-      const child = spawn(process.execPath, ["--expose-gc", "-e", childScript(compilerUrl, sources)], {
-        stdio: ["ignore", "pipe", "pipe"],
+      const child = spawn(process.execPath, ["--expose-gc", "-e", childScript(compilerUrl)], {
+        stdio: ["pipe", "pipe", "pipe"],
       });
+      // The sources ride stdin; a write after an early child exit may EPIPE
+      // — the close handler below reports the child's own failure text, so
+      // the transport's error event must not surface as an unhandled one.
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify(sources));
       let out = "";
       let err = "";
       child.stdout.on("data", (chunk: Buffer) => {

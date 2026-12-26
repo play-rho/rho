@@ -97,17 +97,17 @@ function groupLayoutAligned(layout: GroupArrayLayout, member: GroupArrayMember):
 }
 
 /** Emit `rho_array_newg<sig>(tag: i32) -> i32` — the scalar object law at the group stride. */
-export function emitGroupArrayNewBody(layout: GroupArrayLayout): Uint8Array {
+function emitGroupArrayNewBody(layout: GroupArrayLayout): Uint8Array {
   return emitRhoArrayNewBody({ size: layout.stride, wasm: "i32" } as SlotWidth);
 }
 
 /** Emit `rho_array_new_capg<sig>(tag: i32, n: i32) -> i32` — the scalar cap law at the group stride. */
-export function emitGroupArrayNewCapBody(layout: GroupArrayLayout): Uint8Array {
+function emitGroupArrayNewCapBody(layout: GroupArrayLayout): Uint8Array {
   return emitRhoArrayNewCapBody({ size: layout.stride, wasm: "i32" } as SlotWidth);
 }
 
 /** Emit `rho_array_pushg<sig>(a: i32, <members>)` — the growth law, then a member-wise store. */
-export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
+function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1..n = members; locals: len, cap, data, newCap, newData, i, base
   const LEN = n + 1;
@@ -183,7 +183,7 @@ export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
 }
 
 /** Emit `rho_array_popg<sig>(a: i32) -> <members>` — the last element, member-wise. */
-export function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true): Uint8Array {
+function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true): Uint8Array {
   const n = layout.members.length;
   // param: 0 = a; locals: 1 = newLen, 2 = base
   const w = new ByteWriter();
@@ -214,7 +214,7 @@ export function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true):
  * site, so n arrives non-negative; len = max(0, n) keeps the guard's law
  * regardless.
  */
-export function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
+function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   const n = layout.members.length;
   // params: 0 = tag, 1..n = members, n+1 = len; locals: ptr, len, cap, data, i, base
   const LEN = n + 1;
@@ -257,7 +257,7 @@ export function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array 
 }
 
 /** Emit `rho_array_getg<sig>(a: i32, i: i32) -> <members>` — one element, member-wise. */
-export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver: boolean): Uint8Array {
+function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver: boolean): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
   // param: 0 = a, 1 = idx; local: 2 = base
@@ -281,7 +281,7 @@ export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean
 }
 
 /** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>)` — one element write, member-wise. */
-export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
+function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1 = idx, 2..2+n = members; local: 2+n = base
   const BASE = n + 2;
@@ -301,7 +301,7 @@ export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean
 }
 
 /** Valtype byte the group-family signatures speak (module level: the builder runs per module). */
-export const GROUP_I32 = ValType.I32;
+const GROUP_I32 = ValType.I32;
 
 // ---------------------------------------------------------------------------
 // The fixed-array access family (`rho_fix_getg<sig>` / `rho_fix_setg<sig>`).
@@ -318,7 +318,7 @@ export const GROUP_I32 = ValType.I32;
 // ---------------------------------------------------------------------------
 
 /** Emit `rho_fix_getg<sig>(obj, off, idx, len, stride) -> <members>` (the `_b` twin skips the release). */
-export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
+function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
   const w = new ByteWriter();
   // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride; local: 5 = base
   w.raw(encodeLocals([ValType.I32]));
@@ -345,7 +345,7 @@ export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: bool
 }
 
 /** Emit `rho_fix_setg<sig>(obj, off, idx, len, stride, <members>)` (the `_b` twin skips the release). */
-export function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
+function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: boolean, safe = false): Uint8Array {
   const n = layout.members.length;
   // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride, 5..5+n = members; local: 5+n = base
   const BASE = n + 5;

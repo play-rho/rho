@@ -11,7 +11,7 @@
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
  *    `lane-type`, `lane-family`, `lane-combining`, `lane-op`, `lane-run`,
- *    `lane-wise`, `lane-typed`) and any `Xlane-` word the lookbehind already excludes
+ *    `lane-wise`, `lane-typed`, `lane-face`) and any `Xlane-` word the lookbehind already excludes
  *    (`plane-index`) name vectors, not work — a new lawful compound goes
  *    on this list in the same change that spells it.
  *  - The law's own words (`legacy`, `backward`, `deprecat`, `fallback`)
@@ -97,6 +97,7 @@ const SKIP_FILES = new Set([
 // SIMD lane compound.
 const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
+  "lane-face",
   "lane-exact",
   "lane-exactly",
   "lane-face",

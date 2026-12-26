@@ -32,7 +32,7 @@ import { valTypeByte } from "../encoder.js";
 import { TRAP_KIND_EXTERN_BOUND } from "../../ir.js";
 
 /** The emitted facts the compiler knows about one kept optional extern. */
-export interface OptionalExternEntry {
+interface OptionalExternEntry {
   /** The slot in the module's exported optional-extern table (table 1). */
   slot: number;
   /** The namespace literal's absolute pool address (an immortal string object). */
@@ -88,7 +88,7 @@ export function emitOptionalExternGuard(
  * all died with dead code cannot exist — the reachability walk keeps the
  * probed group whole) still drops and answers 0, so the body stays total.
  */
-export function emitExternBoundBody(
+function emitExternBoundBody(
   externs: readonly OptionalExternEntry[],
   indexOf: (name: string) => number,
 ): Uint8Array {
@@ -172,7 +172,7 @@ export function moduleProbesExternBound(module: IrModule, reachable: Set<string>
  * shape the import would have carried — before the type section
  * serializes, exactly like an import's own type would be interned.
  */
-export function assignOptionalExternSlots(
+function assignOptionalExternSlots(
   externs: readonly IrFunc[],
   internType: (params: number[], results: number[]) => number,
   paramBytesOf: (fn: IrFunc) => { params: number[]; results: number[] },
@@ -193,7 +193,7 @@ export function assignOptionalExternSlots(
  * writes the bound host functions after instantiation; every in-module
  * read guards the null first).
  */
-export function writeOptionalExternTable(w: { byte: (b: number) => unknown; u32: (v: number) => unknown }, count: number): void {
+function writeOptionalExternTable(w: { byte: (b: number) => unknown; u32: (v: number) => unknown }, count: number): void {
   w.byte(REFTYPE_FUNCREF);
   w.byte(0x00); // limits: minimum only
   w.u32(count);

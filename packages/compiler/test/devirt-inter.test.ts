@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
 import type { IrInstr } from "../src/index.js";
+import { instrCount } from "../src/inline.js";
+import { SPECIALIZE_GLOBAL_INSTR_BUDGET } from "../src/devirt-inter.js";
 
 async function runMain(source: string, opts?: { devirtInterOpt?: boolean; opt?: "none" | "size" | "speed" }): Promise<{
   value: number | bigint;
@@ -368,5 +370,155 @@ describe("devirt-inter: the specialization law", () => {
       answers.add(String(value));
     }
     assert.deepEqual([...answers], ["1179642"], "every level answers the specialized law's value");
+  });
+
+  it("the per-module budget: one spent instance refuses the second big site, and a later cheap site still specializes", async () => {
+    // The budget is per-module: one pool of SPECIALIZE_GLOBAL_INSTR_BUDGET
+    // instructions the whole pass draws from, spent by landed clones in
+    // module order (functions walk in module order, sites in body walk
+    // order). The premise here: `big`'s body is affordable ONCE but not
+    // twice, and the remainder still affords `slow` — measured with the
+    // pass's own metric on the none build (whose bodies are the pass-time
+    // bodies; every shrinking pass runs later). The second site's refusal
+    // is the budget's alone: the instance cap (MAX_INSTANCES_PER_FUNCTION
+    // = 4) and the depth cap both leave it room, and its seed key differs
+    // from the first site's — the cheap site landing AFTER the refusal
+    // pins that a spent budget starves only what no longer fits.
+    const steps: string[] = [];
+    for (let i = 0; i < 3000; i++) steps.push("    s += s + 1;");
+    const source = `
+      fn big(f: (i32) -> i32, v: i32) -> i32 {
+        let mut s = v;
+${steps.join("\n")}
+        let mut w = 0;
+        let mut t = 0;
+        while t < 3 { w += f(s + t); t += 1; }
+        w
+      }
+      fn slow(f: (i32) -> i32, v: i32) -> i32 {
+        let mut p = v;
+        p += p + 1; p += p + 1; p += p + 1; p += p + 1;
+        p += p + 1; p += p + 1; p += p + 1; p += p + 1;
+        let mut acc = f(p);
+        acc += f(v);
+        acc
+      }
+      fn twice(x: i32) -> i32 { return x * 2; }
+      fn thrice(x: i32) -> i32 { return x * 3; }
+      fn main() -> i32 {
+        let a = big(twice, 1);
+        let b = big(thrice, 1);
+        let c = slow(twice, 1);
+        a + b + c
+      }
+    `;
+    const none = compiledIr(source, { opt: "none" });
+    const bigFn = none.ir.funcs.find((f) => f.name === "big");
+    const slowFn = none.ir.funcs.find((f) => f.name === "slow");
+    assert.ok(bigFn && slowFn, "expected big and slow");
+    const bigSize = instrCount(bigFn.body);
+    const slowSize = instrCount(slowFn.body);
+    assert.ok(
+      bigSize <= SPECIALIZE_GLOBAL_INSTR_BUDGET,
+      `the first clone of big must be affordable: ${bigSize} vs ${SPECIALIZE_GLOBAL_INSTR_BUDGET}`,
+    );
+    assert.ok(
+      2 * bigSize > SPECIALIZE_GLOBAL_INSTR_BUDGET,
+      `a second instance of big must be unaffordable: 2 * ${bigSize} vs ${SPECIALIZE_GLOBAL_INSTR_BUDGET}`,
+    );
+    assert.ok(
+      SPECIALIZE_GLOBAL_INSTR_BUDGET - bigSize >= slowSize,
+      `the spent remainder must still afford slow: ${SPECIALIZE_GLOBAL_INSTR_BUDGET - bigSize} vs ${slowSize}`,
+    );
+
+    const { ir } = compiledIr(source);
+    const bigClones = ir.funcs.filter((f) => f.name.startsWith("big$d"));
+    assert.equal(bigClones.length, 1, "exactly one instance of big landed");
+    const main = ir.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected main");
+    const targets = callsOf(main)
+      .map((c) => c.func)
+      .filter((n) => n.startsWith("big") || n.startsWith("slow"));
+    assert.deepEqual(
+      targets,
+      ["big$d0", "big", "slow$d1"],
+      "body-walk order: the first site redirects, the spent budget keeps the second on the original, the later cheap site still specializes",
+    );
+    const original = ir.funcs.find((f) => f.name === "big");
+    assert.ok(original && indirectCount(original) > 0, "the refused site's callee keeps the indirect form");
+    const slowClone = ir.funcs.find((f) => f.name === "slow$d1");
+    assert.ok(slowClone && indirectCount(slowClone) === 0, "the cheap site's clone dispatches direct");
+    const { value } = await runMain(source);
+    // 3000 `s += s + 1` steps wrap i32 into the -1 fixed point, so each big
+    // site answers f(-1) + f(0) + f(1) = 0 (the second through the original's
+    // indirect form, the same math); slow's pad reaches 511 and answers
+    // 2 * 511 + 2 = 1024 through its specialized dispatch.
+    assert.equal(value, 1024);
+  });
+
+  it("a mutating call kills the object fact: the post-call field read's dispatch stays indirect while the identities ride", async () => {
+    // The callee-updated-after-analysis law (the mutating-call kill): a
+    // direct call whose callee carries a borrowed receiver that writes
+    // through the object (`mut self`, with `writesThroughParam` confirming
+    // the write is real) invalidates the construction the caller's facts
+    // named. Inside the specialized clone: the field read taken BEFORE the
+    // call keeps its identity (the funcref slot is written once at
+    // creation — the object it names is that object whatever the write
+    // does to the field word), the plain fn parameter rides, and the read
+    // taken AFTER the call carries no fact — its dispatch stays for the
+    // dynamic path, where it reads the field's new content.
+    const source = `
+      struct Handler { f: (i32) -> i32 }
+      fn twice(x: i32) -> i32 { return x * 2; }
+      fn thrice(x: i32) -> i32 { return x * 3; }
+      impl Handler {
+        fn overwrite(mut self) -> i32 {
+          let mut pad = 1;
+          pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+          pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+          pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+          pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+          self.f = thrice;
+          pad / (pad / 2 + 1)
+        }
+      }
+      fn driver(mut h: Handler, g: (i32) -> i32, v: i32) -> i32 {
+        let stale = h.f;
+        let mut pad = v;
+        pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+        pad += pad + 1; pad += pad + 1; pad += pad + 1; pad += pad + 1;
+        let mark = h.overwrite();
+        let fresh = h.f;
+        let mixed = pad / (pad / 2 + 1);
+        stale(v) + fresh(v) + g(v) + mark + mixed
+      }
+      fn main() -> i32 {
+        driver(Handler { f: twice }, thrice, 3)
+      }
+    `;
+    const { ir } = compiledIr(source);
+    const original = ir.funcs.find((f) => f.name === "driver");
+    assert.ok(original && indirectCount(original) === 3, "the unspecialized body dispatches all three reads");
+    const clone = ir.funcs.find((f) => f.name.startsWith("driver$d"));
+    assert.ok(clone, "the driver specializes on its seeded facts");
+    assert.equal(indirectCount(clone), 1, "exactly the post-call field read's dispatch stays indirect");
+    // The surviving indirect is the read taken after the mutating call: it
+    // walks after `call Handler__overwrite` in the clone's body order.
+    const ops: string[] = [];
+    walk(clone.body, (instr) => {
+      if (instr.k === "call") ops.push(`call:${instr.func}`);
+      if (instr.k === "callIndirect") ops.push("callIndirect");
+    });
+    const overwriteAt = ops.indexOf("call:Handler__overwrite");
+    const indirectAt = ops.indexOf("callIndirect");
+    assert.ok(
+      overwriteAt !== -1 && indirectAt > overwriteAt,
+      `the surviving dispatch must follow the write: ${ops.join(", ")}`,
+    );
+    const { value } = await runMain(source);
+    // stale dispatches the pre-call object (twice: 6), fresh reads the
+    // field the write replaced (thrice: 9 — through the kept indirect),
+    // g rides its parameter fact (thrice: 9); pad 511 and mark each add 1.
+    assert.equal(value, 26);
   });
 });

@@ -11,10 +11,8 @@ change arrived — the per-landing history lives in the commit log.
 
 ## [0.1.0] - Unreleased
 
-The first language release. rho was restarted from scratch — the two earlier
-lines of the project are kept on the branches `backup/first-pass` and
-`backup/second-pass` — and this entry describes the language and its tools as
-they stand after that restart: a statically typed language compiled to standard
+The first language release. This entry describes the language and its tools
+as they stand: a statically typed language compiled to standard
 WebAssembly, a standard library written in rho, npm-first packaging, and a full
 editor and debugging surface around them. One version covers every package;
 the toolchain packages are prepared for npm, with a pack-level release gate
@@ -135,5 +133,5 @@ proving the installed flow end to end.
 
 ### Known limitations
 
-See the README's Status section (`README.md#status`). In short: guards, range
+See the generated status page (`docs/status.md`). In short: guards, range
 patterns and float literals never satisfy exhaustiveness.

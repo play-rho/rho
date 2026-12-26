@@ -633,6 +633,51 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
   });
 });
 
+// ------------------------------------------------------------ the soak --
+
+// The proofs drive each timing-sensitive program three times; the audit's
+// gap is that the park/wake shapes (where a lost wake hangs instead of
+// answering) ride CI's single pass per run. This leg re-runs the two most
+// timing-sensitive drivers five times each and holds every iteration to
+// iteration 0's exact output — a flaky verdict, a torn print, or a wake
+// that lands late says so in the diff. Deliberately NOT pinned to exact
+// expected text (the proofs' own legs pin that): this leg pins the drivers'
+// self-consistency across repeated runs, so a protocol change upstream
+// moves this leg's expectations nowhere. Each iteration carries a hard
+// per-iteration timeout: a hung protocol fails its leg at the cap with the
+// timeout named, never a stuck suite.
+describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {
+  it("the two park/wake drivers answer identical output across five iterations each", () => {
+    // pattern-generation advances a generation only past both ready flags
+    // (a lost wake parks a worker and the sums never close); orderings
+    // rides 500 publish-then-flag rounds (a reordered word answers bad=N).
+    const drivers = ["pattern-generation.rho", "orderings.rho"];
+    const iterations = 5;
+    const perIterationMs = 15000;
+    for (const driver of drivers) {
+      let first;
+      for (let i = 0; i < iterations; i++) {
+        const run = spawnSync(
+          process.execPath,
+          [cliPath, "run", "--workers", "2", join(proofsDir, driver)],
+          { encoding: "utf8", timeout: perIterationMs },
+        );
+        assert.equal(
+          run.error,
+          undefined,
+          `${driver} iteration ${i} did not finish inside ${perIterationMs}ms: ${run.error}`,
+        );
+        assert.equal(run.status, 0, `${driver} iteration ${i} failed: ${run.stderr}`);
+        if (first === undefined) {
+          first = run.stdout;
+        } else {
+          assert.equal(run.stdout, first, `${driver} iteration ${i}'s output differs from iteration 0`);
+        }
+      }
+    }
+  });
+});
+
 // ------------------------------------------------- the coverage tier --
 
 // The coverage counters under the threads tier: the laws the coverage

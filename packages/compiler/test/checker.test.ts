@@ -2039,3 +2039,306 @@ describe("checker: diagnostic spans are pinned", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Per-module law pins for four checker modules the audit found carried only
+// by the aggregate suite. Each describe pins the module's core law through
+// compiled programs, at the depth the module's own source states it.
+// ---------------------------------------------------------------------------
+
+/** Compile, run and leak-check a program, asserting main's exact value. */
+async function runLawMain(source: string, expected: number): Promise<void> {
+  const result = compile(source);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const instance = await instantiateRho(result.wasm!.slice());
+  const main = instance.exports.main as () => number | bigint;
+  assert.equal(main(), expected);
+  const live = instance.exports.__rho_live_objects as () => number;
+  assert.equal(live(), 0);
+}
+
+describe("checker: int-literals module — radix spellings and the narrow domains", () => {
+  // The range law (checker/int-literals.ts): a literal — the leading '-'
+  // folded in — must fit its type's signed domain, and a radix spelling
+  // range-checks IDENTICALLY to decimal: the raw text rides the refusal,
+  // the value rides the acceptance.
+  it("accepts the boundary values in every radix spelling, and the answers are exact", async () => {
+    const src = `
+      fn main() -> i32 {
+        let h: i32 = 0x7FFFFFFF;
+        let n: i32 = -0x80000000;
+        let b: byte = 0b11111111;
+        let sep = 1_000_000;
+        if h == 2147483647 && n == -2147483648 && b == 255 && sep == 1000000 {
+          return 0;
+        }
+        return -1;
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    await runLawMain(src, 0);
+  });
+
+  it("refuses one past the boundary with the range named, whatever the radix", () => {
+    // u32's top is i32's first refusal — the module header's own example:
+    // 0xFFFFFFFF spells legally as a u32, and the same value under a
+    // signed type refuses instead of reading as a bit pattern. The message
+    // quotes the raw spelling and the exact range text.
+    const refusals: [string, string][] = [
+      ["let a: i32 = 0x80000000;", "integer literal 0x80000000 is out of range for i32 (-2147483648..2147483647)"],
+      ["let a: i32 = 0xFFFFFFFF;", "integer literal 0xFFFFFFFF is out of range for i32 (-2147483648..2147483647)"],
+      ["let a: byte = 0b100000000;", "integer literal 0b100000000 is out of range for byte (0..255)"],
+      ["let a: i8 = 128i8;", "integer literal 128i8 is out of range for i8 (-128..127)"],
+      ["let a: u16 = 65536u16;", "integer literal 65536u16 is out of range for u16 (0..65535)"],
+    ];
+    for (const [line, message] of refusals) {
+      expectCheckerError(`fn main() -> i32 { ${line} return 0; }`, message);
+    }
+  });
+
+  it("the narrow domains answer their exact largest and smallest values", async () => {
+    const src = `
+      fn main() -> i32 {
+        let lo: i8 = -128i8;
+        let hi: i8 = 127i8;
+        let t: u16 = 65535u16;
+        let z: u32 = 0u32;
+        let diff: i32 = hi as i32 - lo as i32;
+        let mut acc = diff + t as i32 % 100;
+        if z == 0u32 { return acc; }
+        return -1;
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    // 127 - (-128) = 255, 65535 % 100 = 35, the u32 domain's bottom holds.
+    await runLawMain(src, 290);
+  });
+});
+
+describe("checker: const-fold module — the constant initializer fold and the NaN operand law", () => {
+  // The fold (checker/const-fold.ts) evaluates a constant initializer once:
+  // the arithmetic and bitwise operators, the leading '-', and the numeric
+  // `as` cast over constants of scalar type, nested to any depth. What it
+  // folds composes with the constprop law (src/constprop.ts:78): floats
+  // fold only when every operand and the result are finite — an operation
+  // that would answer NaN or +-Infinity keeps the instruction, and a
+  // NaN/Infinity constant operand is never folded through.
+  it("folds fire through nested constant expressions and the computed value answers", async () => {
+    const src = `
+      const A: i32 = 2 + 3;
+      const B: i32 = A * 4 - 1;
+      const N: i32 = -A;
+      const C: i32 = B / (A - 3) + (1 << 4) + N;
+      fn main() -> i32 { C }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    // A = 5, B = 19, C = 19 / 2 + 16 + (-5) = 20.
+    await runLawMain(src, 20);
+  });
+
+  it("a NaN answer folds to the constant, and nothing folds through it; the finite twin folds clean", async () => {
+    // The initializer fold computes 0.0/0.0 once and inlines the value at
+    // every use (the source-inlining law), so `BAD` rides as a NaN constant
+    // OPERAND — and constprop's law refuses to fold any operation through
+    // it: the add stays for the hardware. The finite twin (every operand
+    // and the result finite) folds through to 1.25, no operation left.
+    const src = `
+      const BAD: f64 = 0.0 / 0.0;
+      const OK: f64 = 1.0 / 4.0;
+      fn main() -> i32 {
+        let t = BAD + 1.0;
+        let u = OK + 1.0;
+        let mut acc = 0;
+        if t != t { acc += 1; }
+        if u == 1.25 { acc += 2; }
+        return acc;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    const ops: string[] = [];
+    const walkOps = (list: import("../src/ir.js").IrInstr[]): void => {
+      for (const instr of list) {
+        if (instr.k === "binop") ops.push(`${instr.op}:${instr.wasm}`);
+        if (instr.k === "const") ops.push(`const(${String(instr.value)})`);
+        if (instr.k === "if") {
+          walkOps(instr.then);
+          walkOps(instr.else);
+        } else if (instr.k === "while") {
+          walkOps(instr.condInstrs);
+          walkOps(instr.body);
+        }
+      }
+    };
+    const main = result.ir!.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected main");
+    walkOps(main.body);
+    assert.ok(
+      ops.includes("const(NaN)") && ops.includes("add:f64"),
+      `the NaN operand keeps its add: ${ops.join(" ")}`,
+    );
+    assert.equal(ops.filter((o) => o === "add:f64").length, 1, "exactly one f64 add survives: the NaN operand's");
+    assert.ok(ops.includes("const(1.25)"), `the finite twin folded through to 1.25: ${ops.join(" ")}`);
+    await runLawMain(src, 3);
+  });
+});
+
+describe("checker: diverges module — proven divergence and the never-observed joins", () => {
+  // The divergence walks (checker/diverges.ts): a statement-position `loop`
+  // with no `break` anywhere in its body (closures excluded — a closure's
+  // breaks target its own loops) is PROVEN divergence; everything after it
+  // in the block is unreachable, and the unreachable suffix checks against
+  // a copy of the flow at the point control left.
+  it("a break-free loop makes the code after it unreachable, and the dead suffix still checks", () => {
+    // The dead code is checked, not skipped: a real type error inside the
+    // unreachable suffix reports with its exact message...
+    expectCheckerError(
+      `fn main() -> i32 {
+        loop {}
+        let x: i32 = true;
+        x
+      }`,
+      "initializing 'x': expected 'i32', found 'bool'",
+    );
+    // ...while the suffix's reads see exactly what the live path saw — no
+    // spurious unassigned or undefined errors ride the dead flow.
+    const reads = check(`fn main() -> i32 { let y = 5; loop {} y }`);
+    assert.equal(reads.ok, true, JSON.stringify(reads.diagnostics));
+  });
+
+  it("a proven-diverging arm contributes no value type: the join answers the other branch", () => {
+    // The never-observed law at the branch join: an arm whose block always
+    // transfers control has no observable value, so the if/else answers
+    // the surviving arm's type — and contributes vacuous truth to the
+    // definite-assignment join (control never reaches it from that arm).
+    const join = check(`fn main() -> i32 { let y: i32; if 1 > 0 { y = 1; } else { loop {} } y }`);
+    assert.equal(join.ok, true, JSON.stringify(join.diagnostics));
+    // The counter-shape: a plain (non-diverging) else loses the assignment
+    // at the intersection, with the exact refusal.
+    expectCheckerError(
+      `fn main() -> i32 { let y: i32; if 1 > 0 { y = 1; } else { println("no"); } y }`,
+      "cannot use 'y': it is not assigned yet — a 'let y: ...' binding starts unassigned and reads only after its first assignment",
+      "E0209",
+    );
+    // A match whose every arm provably diverges answers the expected type.
+    const match = check(`
+      enum E { A, B }
+      fn pick(e: E) -> i32 {
+        match e {
+          E.A => loop {},
+          E.B => loop {},
+        }
+      }
+    `);
+    assert.equal(match.ok, true, JSON.stringify(match.diagnostics));
+  });
+
+  it("a loop with a break is not divergence: the reachable tail must type", () => {
+    expectCheckerError(
+      `fn main() -> i32 {
+        loop { break; }
+        0.5
+      }`,
+      "function body: expected 'i32', found 'f64'",
+    );
+  });
+
+  it("a closure's break belongs to the closure's own loops, never the enclosing divergence decision", () => {
+    // containsBreak excludes closures: the inner loop's break targets the
+    // closure's loop, so the OUTER loop still carries no break of its own
+    // and stays proven divergence — the dead `0` after it checks clean.
+    const src = `
+      fn main() -> i32 {
+        loop {
+          let f = fn() -> i32 {
+            loop { break; }
+            7
+          };
+          let _ = f;
+        }
+        0
+      }
+    `;
+    const res = check(src);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+});
+
+describe("checker: genmethods module — per-call-site monomorphization and the bound law", () => {
+  // The generic-method call path (checker/genmethods.ts): a method with
+  // type parameters of its own re-binds them fresh per call site, each
+  // distinct binding materializes its own instance, and the method's own
+  // bounds re-check per call — an unsatisfiable bound stops the call
+  // before any instance forms.
+  it("one generic method at two call sites mono-morphizes per type argument, both answering", async () => {
+    const src = `
+      struct Holder { n: i32 }
+      impl Holder {
+        fn pair[T](self, x: T, g: (T) -> T) -> T { return g(x); }
+      }
+      fn dbl(x: i32) -> i32 { return x * 2; }
+      fn shout(s: string) -> string { let t = s; return t; }
+      fn main() -> i32 {
+        let h = Holder { n: 3 };
+        let a: i32 = h.pair(21, dbl);
+        let s = h.pair("ab", shout);
+        return a + s.len() as i32;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    // Two instances, one per distinct type argument: the mangled names say
+    // the call sites did not share a body.
+    const instances = result.ir!.funcs.map((f) => f.name).filter((n) => n.startsWith("Holder__pair__"));
+    assert.deepEqual(instances.sort(), ["Holder__pair__i32", "Holder__pair__string"]);
+    await runLawMain(src, 44);
+  });
+
+  it("an unsatisfiable bound refuses the call naming the type, the trait and the method; the impl satisfies it", async () => {
+    const refused = `
+      struct P { n: i32 }
+      trait Greet {
+        fn hello(self) -> string;
+      }
+      struct Box2 { v: i32 }
+      impl Box2 {
+        fn greet[T: Greet](self, v: T) -> string { return "x"; }
+      }
+      fn main() -> i32 {
+        let b = Box2 { v: 1 };
+        let s = b.greet(P { n: 2 });
+        return 0;
+      }
+    `;
+    expectCheckerError(
+      refused,
+      "'P' does not implement 'Greet' (bound of parameter 'T' in 'greet')",
+      "E0225",
+    );
+
+    const satisfied = `
+      struct P { n: i32 }
+      trait Greet {
+        fn hello(self) -> string;
+      }
+      impl Greet for P {
+        fn hello(self) -> string { return "hi"; }
+      }
+      struct Box2 { v: i32 }
+      impl Box2 {
+        fn greet[T: Greet](self, v: T) -> string { return v.hello(); }
+      }
+      fn main() -> i32 {
+        let b = Box2 { v: 1 };
+        let s = b.greet(P { n: 2 });
+        return s.len() as i32;
+      }
+    `;
+    const res = check(satisfied);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    await runLawMain(satisfied, 2);
+  });
+});

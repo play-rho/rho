@@ -37,7 +37,7 @@ import { I32_MAX, I32_RANGE_TEXT, intFits, intRangeMessage } from "./int-literal
  * in a decimal spelling, `p`/`P` in a hex one). A hex spelling answers on
  * its mantissa digits too (a-f are digits there).
  */
-export function floatLiteralSpellsNonZero(raw: string): boolean {
+function floatLiteralSpellsNonZero(raw: string): boolean {
   let s = raw;
   for (const suffix of ["f32", "f64"]) {
     if (s.endsWith(suffix)) {

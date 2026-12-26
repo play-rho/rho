@@ -13,8 +13,10 @@
  * 2. a manifest project that depends on nothing but std compiles and runs
  *    arrays, a map, clock and log — the declared dependency's units, and
  *    nothing a program did not declare;
- * 3. @rho-libs/graphics' dependency metadata names std and binary alone —
- *    the install footprint the acceptance pins.
+ * 3. @rho-libs/graphics' dependency metadata names std, binary and
+ *    kernels — the install footprint the acceptance pins (the item-159
+ *    consumers' png row pair and YUV converts ride kernels/bytes, so the
+ *    catalog's sibling row grew the kernels route beside binary).
  *
  * The compile legs run the real pipeline (multi-file projects through the
  * catalog's dependency table, wasm instantiate, the leak gate) exactly as
@@ -151,9 +153,10 @@ describe("the packages law: every unit in exactly one package", () => {
   it("the npm metadata installs std plus the catalog's sibling dependencies and nothing else", () => {
     // The acceptance's install-footprint law: `npm install
     // @rho-libs/graphics` resolves through package.json's dependencies —
-    // exactly @play-rho/std and @rho-libs/binary for graphics, exactly
-    // @play-rho/std and @rho-libs/kernels for ndarray, exactly
-    // @play-rho/std for every other package.
+    // exactly @play-rho/std, @rho-libs/binary and @rho-libs/kernels for
+    // graphics (the item-159 byte-window stages), exactly @play-rho/std
+    // and @rho-libs/kernels for ndarray, exactly @play-rho/std for every
+    // other package.
     for (const lib of LIBRARIES) {
       const manifest = JSON.parse(readFileSync(join(libPackageDir(lib.pkg), "package.json"), "utf8"));
       const expected = { "@play-rho/std": "workspace:^" };
@@ -421,8 +424,8 @@ describe("the acceptance projects", () => {
     );
     assert.deepEqual(
       [...loaded].sort(),
-      ["binary", "graphics"],
-      `a graphics program must load graphics and binary only, loaded: ${[...loaded].join(", ")}`,
+      ["binary", "graphics", "kernels"],
+      `a graphics program must load graphics, binary and kernels only, loaded: ${[...loaded].join(", ")}`,
     );
   });
 });
