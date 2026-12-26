@@ -15,10 +15,6 @@
  * package). The no-options call is the standalone shape's acceptance:
  * while the built glue still demands a core the leg skips, named, and
  * the current shape's bare-call refusal is pinned instead.
- *
- * docs/libraries.md is pinned to the scaffold: its rho fences are the
- * scaffold's own emitted sources, byte for byte, so the guide can never
- * drift from what `rho init --lib` writes.
  */
 
 import { describe, it, before, after } from "node:test";
@@ -33,7 +29,6 @@ import { loadGateSkip } from "../../../tools/load-gate.mjs";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
-const GUIDE = fileURLToPath(new URL("../../../docs/libraries.md", import.meta.url));
 
 /** Run the CLI from inside `dir`, the way a user does. */
 function rhoIn(dir, ...args) {
@@ -57,17 +52,8 @@ function fencedBlocks(markdown, language) {
   return [...markdown.matchAll(new RegExp("```" + language + "\\n([\\s\\S]*?)\\n```", "g"))].map((m) => m[1]);
 }
 
-/** The manifest's non-comment lines: the structural form of a rho.toml. */
-function manifestKeys(text) {
-  return text
-    .split("\n")
-    .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"))
-    .join("\n");
-}
-
 // The scaffold's emitted bytes for the sample project: the pin the tests
-// assert against the files on disk, and docs/libraries.md's rho fences
-// are held to the same strings.
+// assert against the files on disk.
 const RHO_TOML = [
   "[package]",
   'name = "sample"',
@@ -78,7 +64,7 @@ const RHO_TOML = [
   "# exports functions, it does not run; 'rho test' runs the *.test.rho",
   "# files beside the module. The manifest's full key reference ([build],",
   "# [profiles], [dependencies]) is documented in the program scaffold",
-  "# ('rho init') and in docs/libraries.md.",
+  "# ('rho init').",
   'entry = "src/sample.rho"',
   "",
 ].join("\n");
@@ -177,7 +163,8 @@ describe("the library scaffold's files", () => {
         "- `npm run pack` — build it and pack the npm tarball into `dist/`",
         "Run it with `rho run src/try.rho`.",
         "npm install ../dist/sample-<version>.tgz",
-        "`docs/libraries.md` in the toolchain checkout.",
+        "the site's",
+        "publishing page: https://play-rho.github.io/rho/docs/publishing/.",
       ]) {
         assert.ok(readme.includes(line), `the scaffold README should carry: ${line}`);
       }
@@ -269,24 +256,15 @@ describe("the library scaffold's files", () => {
       rmSync(join(project, "src", "try.rho"));
     }));
 
-  it("docs/libraries.md is pinned to the scaffold: its fences are the emitted sources", () =>
+  it("the vendored-consumer flow runs as it stands: the library copied under vendor/, the dependency named, the program saved and run", () =>
     inScratch((dir) => {
       assert.equal(rhoIn(dir, "init", "--lib", "sample").status, 0);
       const project = join(dir, "sample");
-      const guide = readFileSync(GUIDE, "utf8");
 
-      const rhoFences = fencedBlocks(guide, "rho");
-      assert.equal(rhoFences[0], readFileSync(join(project, "src", "sample.rho"), "utf8").replace(/\n$/, ""), "the guide's module fence is the scaffold's source");
-      assert.equal(rhoFences[1], readFileSync(join(project, "src", "sample.test.rho"), "utf8").replace(/\n$/, ""), "the guide's suite fence is the scaffold's source");
-
-      // The vendored-consumer fence runs as it stands (the unit main —
-      // a status main is the test suite's verdict, not a demo's): the
-      // library copied under vendor/, the dependency named, the fence
-      // saved and run.
-      assert.equal(
-        rhoFences[2],
-        ['import "sample/sample";', "", "fn main() {", '  println(sample.greet("rho"));', "}"].join("\n"),
-      );
+      // The vendored consumer's program (the unit main — a status main is
+      // the test suite's verdict, not a demo's): the import spells the
+      // dependency's name with the module's path under it.
+      const vendoredMain = ['import "sample/sample";', "", "fn main() {", '  println(sample.greet("rho"));', "}"].join("\n");
       const vendored = join(dir, "rhoconsumer");
       mkdirSync(join(vendored, "vendor", "sample"), { recursive: true });
       cpSync(join(project, "rho.toml"), join(vendored, "vendor", "sample", "rho.toml"));
@@ -295,23 +273,10 @@ describe("the library scaffold's files", () => {
         join(vendored, "rho.toml"),
         ['[package]', 'name = "rhoconsumer"', 'version = "0.1.0"', "", "[dependencies]", 'sample = "vendor/sample"', ""].join("\n"),
       );
-      writeFileSync(join(vendored, "try.rho"), `${rhoFences[2]}\n`);
+      writeFileSync(join(vendored, "try.rho"), `${vendoredMain}\n`);
       const run = rhoIn(vendored, "run", "try.rho");
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "hello, rho!\n");
-
-      // The manifest fence carries the scaffold manifest's own keys.
-      const [tomlFence] = fencedBlocks(guide, "toml");
-      assert.equal(manifestKeys(tomlFence), manifestKeys(RHO_TOML));
-
-      // The consumer fences spell the per-flavor story: the standalone
-      // default import takes the direct named exports and the module
-      // object, and the loader the generated declarations name answers
-      // the no-options call for a fresh instance.
-      assert.match(guide, /import sample, \{ twice \} from "sample";/);
-      assert.match(guide, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);
-      assert.match(guide, /await loadSample\(\)/);
-      assert.match(guide, /const n: number = sample\.twice\(21\);/);
     }));
 });
 
@@ -573,6 +538,6 @@ describe("the library scaffold's help surface", () => {
     }
     const init = rhoIn(process.cwd(), "help", "init");
     assert.match(init.stdout, /rho init --lib sample/);
-    assert.match(init.stdout, /docs\/libraries\.md/);
+    assert.match(init.stdout, /the site's publishing page/);
   });
 });
