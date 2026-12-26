@@ -2,6 +2,15 @@
 /// rho — the wide-integer twin (its copy walks an ordinary loop: the
 /// kernels package ships no i64 copy kernel today).
 ///
+/// THE SHARED SPINE. The element-type-independent half — the shape law's
+/// checks, the join gates, the row-major walks (the transposing pass,
+/// the window gather, the broadcast stretch and zip) and the equality
+/// and display passes — lives once in `ndarray/core`, written over
+/// shapes and generic cells. This file is the element face: it maps the
+/// spine's `ShapeErr` onto its own `NdErr` at the boundary, variant for
+/// variant and payload for payload, and keeps the type laws — nothing a
+/// caller sees moves.
+///
 /// AN ARRAY IS ITS SHAPE PLUS ITS CELLS. An `NdArray` owns one flat
 /// `Array[i64]` and one shape, row-major: the last dimension steps by one
 /// cell and dimension `d` steps by the product of the dimensions after it
@@ -89,6 +98,8 @@
 /// Prints `[[1, 2, 3], [4, 5, 6]]`, then `9 6` — cell
 /// (1, 2), the last of six, set through its row-major index.
 
+import "core";
+
 // ------------------------------------------------------------ errors --
 
 /// One refused shape: the numbers the caller needs to recover, matched by
@@ -131,6 +142,18 @@ pub fn errMsg(e: NdErr) -> string {
     NdErr.OutOfBounds(_, _, _) => "index out of shape",
     NdErr.SizeMismatch(_, _) => "size mismatch",
     NdErr.DivZero(_) => "division by zero",
+  }
+}
+
+/// The face's shape-error mapping: the spine's `ShapeErr` onto this
+/// module's `NdErr`, variant for variant and payload for payload —
+/// the boundary the shared spine's refusals cross.
+fn shapeErr(e: core.ShapeErr) -> NdErr {
+  match e {
+    core.ShapeErr.RankMismatch(want, got) => NdErr.RankMismatch(want, got),
+    core.ShapeErr.BadShape(dim, value) => NdErr.BadShape(dim, value),
+    core.ShapeErr.OutOfBounds(dim, index, size) => NdErr.OutOfBounds(dim, index, size),
+    core.ShapeErr.SizeMismatch(want, got) => NdErr.SizeMismatch(want, got),
   }
 }
 
@@ -224,25 +247,16 @@ pub fn filled(shape: Array[i32], v: i64) -> Result[NdArray, NdErr] {
 /// The shape gate every constructor and reshape shares: rank at least 1,
 /// every dimension at least 1, the running cell count within i32.
 /// Answers the cell count, or the refusal naming the first offender.
+/// The shape gate every constructor and reshape shares: rank at least 1,
+/// every dimension at least 1, the running cell count within i32 — the
+/// shared law in `ndarray/core`, mapped onto this face's `NdErr`, the
+/// variant and payload the caller matches. Answers the cell count, or
+/// the refusal naming the first offender.
 fn validate(shape: Array[i32]) -> Result[i32, NdErr] {
-  let rank = shape.len();
-  if rank == 0 {
-    return Err(NdErr.RankMismatch(1, 0));
+  match core.validate(shape) {
+    Ok(cells) => Ok(cells),
+    Err(e) => Err(shapeErr(e)),
   }
-  let mut cells = 1;
-  for d in 0..rank {
-    let dim = shape[d];
-    if dim < 1 {
-      return Err(NdErr.BadShape(d, dim));
-    }
-    match cells.checked_mul(dim) {
-      Some(next) => {
-        cells = next;
-      },
-      None => return Err(NdErr.BadShape(d, dim)),
-    }
-  }
-  Ok(cells)
 }
 
 /// The ndarray surface: reads borrow, `set` records through `mut self`
@@ -460,17 +474,11 @@ fn flatOf(shape: Array[i32], idx: Array[i32]) -> Result[i32, NdErr] {
 /// The elementwise shape gate: same rank, same every dimension. Equal
 /// cell counts alone never pass — `[2, 3]` and `[3, 2]` both hold six
 /// cells and refuse.
+/// The elementwise shape gate: same rank, same every dimension — the
+/// shared walk in `ndarray/core` at this face's name. Equal cell
+/// counts alone never pass.
 fn sameShape(x: Array[i32], y: Array[i32]) -> bool {
-  if x.len() != y.len() {
-    return false;
-  }
-  let mut same = true;
-  for d in 0..x.len() {
-    if x[d] != y[d] {
-      same = false;
-    }
-  }
-  same
+  core.sameShape(x, y)
 }
 
 /// The divisor pre-pass the integer division law runs before any write:
@@ -1695,13 +1703,7 @@ pub fn normInf(a: NdArray) -> i64 {
 ///
 /// - never
 pub fn transpose(a: NdArray) -> NdArray {
-  let rank = a.shape.len();
-  let mut outShape: Array[i32] = Array.new(rank, 0);
-  let mut k = 0;
-  while k < rank {
-    outShape[k] = a.shape[rank - 1 - k];
-    k += 1;
-  }
+  let outShape = core.reversedShape(a.shape);
   let mut out: Array[i64] = Array.new(a.data.len(), 0);
   transposeCore(out, a.data, a.shape);
   NdArray { data: out, shape: outShape }
@@ -1715,44 +1717,11 @@ pub fn transpose(a: NdArray) -> NdArray {
 /// the product of the dimensions before it in the reversed order), so
 /// the walk is one pass over the cells, the index arithmetic the rank's.
 /// Private; allocates nothing.
+/// The transpose pass at this face's width — the shared walk in
+/// `ndarray/core` monomorphized to i64, the name the transposing
+/// copy calls. Private; allocates nothing but its stride arrays.
 fn transposeCore(mut out: Array[i64], src: Array[i64], shape: Array[i32]) -> unit {
-  let rank = shape.len();
-  // The source's row-major strides: dimension d steps by the product of
-  // the dimensions after it.
-  let mut srcStride: Array[i32] = Array.new(rank, 1);
-  let mut run = 1;
-  let mut d = rank;
-  while d > 0 {
-    d -= 1;
-    srcStride[d] = run;
-    run *= shape[d];
-  }
-  // The destination strides: source dimension d is the answer's
-  // dimension rank-1-d, which steps by the product of the source
-  // dimensions before d (they follow it in the reversed shape).
-  let mut dstStride: Array[i32] = Array.new(rank, 1);
-  run = 1;
-  d = 0;
-  while d < rank {
-    dstStride[d] = run;
-    run *= shape[d];
-    d += 1;
-  }
-  let n = src.len();
-  let mut f = 0;
-  while f < n {
-    let mut rem = f;
-    let mut g = 0;
-    let mut k = 0;
-    while k < rank {
-      let i = rem / srcStride[k];
-      rem -= i * srcStride[k];
-      g += i * dstStride[k];
-      k += 1;
-    }
-    out[g] = src[f];
-    f += 1;
-  }
+  core.transposeCore(out, src, shape)
 }
 
 // ------------------------------------------ windows and broadcasting --
@@ -1804,40 +1773,15 @@ fn transposeCore(mut out: Array[i64], src: Array[i64], shape: Array[i32]) -> uni
 ///
 /// - never
 pub fn broadcastShape(x: Array[i32], y: Array[i32]) -> Result[Array[i32], NdErr] {
-  match validate(x) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
+  match core.broadcastShape(x, y) {
+    Ok(shape) => Ok(shape),
+    Err(e) => Err(match e {
+      core.ShapeErr.RankMismatch(want, got) => NdErr.RankMismatch(want, got),
+      core.ShapeErr.BadShape(dim, value) => NdErr.BadShape(dim, value),
+      core.ShapeErr.OutOfBounds(dim, index, size) => NdErr.OutOfBounds(dim, index, size),
+      core.ShapeErr.SizeMismatch(want, got) => NdErr.SizeMismatch(want, got),
+    }),
   }
-  match validate(y) {
-    Ok(_) => {},
-    Err(e) => return Err(e),
-  }
-  let rank = if x.len() > y.len() { x.len() } else { y.len() };
-  let mut out: Array[i32] = Array.new(rank, 1);
-  let mut cells = 1;
-  let mut k = 0;
-  while k < rank {
-    let xo = k - (rank - x.len());
-    let yo = k - (rank - y.len());
-    let xd = if xo >= 0 { x[xo] } else { 1 };
-    let yd = if yo >= 0 { y[yo] } else { 1 };
-    let joined = if xd > yd { xd } else { yd };
-    if xd != joined && xd != 1 {
-      return Err(NdErr.SizeMismatch(xd, yd));
-    }
-    if yd != joined && yd != 1 {
-      return Err(NdErr.SizeMismatch(xd, yd));
-    }
-    match cells.checked_mul(joined) {
-      Some(next) => {
-        cells = next;
-      },
-      None => return Err(NdErr.BadShape(k, joined)),
-    }
-    out[k] = joined;
-    k += 1;
-  }
-  Ok(out)
 }
 
 /// The sub-array window: the cells of `a` whose per-dimension indices
@@ -2008,19 +1952,14 @@ pub fn col(a: NdArray, j: i32) -> Result[NdArray, NdErr] {
 pub fn broadcastTo(a: NdArray, shape: Array[i32]) -> Result[NdArray, NdErr] {
   match validate(shape) {
     Ok(cells) => {
-      let srcRank = a.shape.len();
-      if shape.len() < srcRank {
-        return Err(NdErr.RankMismatch(srcRank, shape.len()));
-      }
-      let mut k = 0;
-      while k < shape.len() {
-        let off = k - (shape.len() - srcRank);
-        let srcDim = if off >= 0 { a.shape[off] } else { 1 };
-        let tgtDim = shape[k];
-        if srcDim != tgtDim && srcDim != 1 {
-          return Err(NdErr.SizeMismatch(srcDim, tgtDim));
-        }
-        k += 1;
+      match core.broadcastJoinGate(a.shape, shape) {
+        Ok(_) => {},
+        Err(e) => return Err(match e {
+          core.ShapeErr.RankMismatch(want, got) => NdErr.RankMismatch(want, got),
+          core.ShapeErr.BadShape(dim, value) => NdErr.BadShape(dim, value),
+          core.ShapeErr.OutOfBounds(dim, index, size) => NdErr.OutOfBounds(dim, index, size),
+          core.ShapeErr.SizeMismatch(want, got) => NdErr.SizeMismatch(want, got),
+        }),
       }
       let mut out: Array[i64] = Array.new(cells, 0);
       broadcastCopyCore(out, shape, a.data, a.shape);
@@ -2306,6 +2245,10 @@ pub fn divBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit
 /// and every destination cell is written once, in the flat order.
 /// Private; the walk's working set is its O(rank) stride arrays, and it
 /// allocates nothing.
+/// The broadcast zip pass at this face's width — the shared walk in
+/// `ndarray/core` monomorphized to i64, the name the broadcast
+/// zips and their Into twins call. Private; allocates nothing but
+/// its stride arrays.
 fn broadcastZipCore(
   mut out: Array[i64],
   outShape: Array[i32],
@@ -2315,60 +2258,7 @@ fn broadcastZipCore(
   bShape: Array[i32],
   f: (i64, i64) -> i64,
 ) -> unit {
-  let rank = outShape.len();
-  let aRank = aShape.len();
-  let bRank = bShape.len();
-  let mut dstStride: Array[i32] = Array.new(rank, 1);
-  let mut run = 1;
-  let mut d = rank;
-  while d > 0 {
-    d -= 1;
-    dstStride[d] = run;
-    run *= outShape[d];
-  }
-  let mut aStride: Array[i32] = Array.new(aRank, 1);
-  run = 1;
-  d = aRank;
-  while d > 0 {
-    d -= 1;
-    aStride[d] = run;
-    run *= aShape[d];
-  }
-  let mut bStride: Array[i32] = Array.new(bRank, 1);
-  run = 1;
-  d = bRank;
-  while d > 0 {
-    d -= 1;
-    bStride[d] = run;
-    run *= bShape[d];
-  }
-  let n = out.len();
-  let mut flat = 0;
-  while flat < n {
-    let mut rem = flat;
-    let mut ga = 0;
-    let mut gb = 0;
-    let mut k = 0;
-    while k < rank {
-      let i = rem / dstStride[k];
-      rem -= i * dstStride[k];
-      let ao = k - (rank - aRank);
-      if ao >= 0 {
-        let sd = aShape[ao];
-        let si = if sd == 1 { 0 } else { i };
-        ga += si * aStride[ao];
-      }
-      let bo = k - (rank - bRank);
-      if bo >= 0 {
-        let sd = bShape[bo];
-        let si = if sd == 1 { 0 } else { i };
-        gb += si * bStride[bo];
-      }
-      k += 1;
-    }
-    out[flat] = f(a[ga], b[gb]);
-    flat += 1;
-  }
+  core.broadcastZipCore(out, outShape, a, aShape, b, bShape, f)
 }
 
 /// The broadcast stretch pass: `out` — the flat of the target shape —
@@ -2377,50 +2267,16 @@ fn broadcastZipCore(
 /// dimension. One pass over the answer's cells, written in the flat
 /// order; the working set and the allocation law are the zip core's.
 /// Private.
+/// The broadcast stretch pass at this face's width — the shared walk
+/// in `ndarray/core` monomorphized to i64, the name the stretch
+/// copy calls. Private; allocates nothing but its stride arrays.
 fn broadcastCopyCore(
   mut out: Array[i64],
   outShape: Array[i32],
   src: Array[i64],
   srcShape: Array[i32],
 ) -> unit {
-  let rank = outShape.len();
-  let srcRank = srcShape.len();
-  let mut dstStride: Array[i32] = Array.new(rank, 1);
-  let mut run = 1;
-  let mut d = rank;
-  while d > 0 {
-    d -= 1;
-    dstStride[d] = run;
-    run *= outShape[d];
-  }
-  let mut srcStride: Array[i32] = Array.new(srcRank, 1);
-  run = 1;
-  d = srcRank;
-  while d > 0 {
-    d -= 1;
-    srcStride[d] = run;
-    run *= srcShape[d];
-  }
-  let n = out.len();
-  let mut flat = 0;
-  while flat < n {
-    let mut rem = flat;
-    let mut g = 0;
-    let mut k = 0;
-    while k < rank {
-      let i = rem / dstStride[k];
-      rem -= i * dstStride[k];
-      let so = k - (rank - srcRank);
-      if so >= 0 {
-        let sd = srcShape[so];
-        let si = if sd == 1 { 0 } else { i };
-        g += si * srcStride[so];
-      }
-      k += 1;
-    }
-    out[flat] = src[g];
-    flat += 1;
-  }
+  core.broadcastCopyCore(out, outShape, src, srcShape)
 }
 
 /// The window gather pass: `out` — the flat of the `size` shape — reads
@@ -2428,6 +2284,9 @@ fn broadcastCopyCore(
 /// `[start_0 + i_0, …]`. One pass over the window's cells, written in
 /// the flat order; the working set and the allocation law are the zip
 /// core's. Private.
+/// The window gather pass at this face's width — the shared walk in
+/// `ndarray/core` monomorphized to i64, the name the window read
+/// calls. Private; allocates nothing but its stride arrays.
 fn windowCore(
   mut out: Array[i64],
   size: Array[i32],
@@ -2435,38 +2294,7 @@ fn windowCore(
   srcShape: Array[i32],
   start: Array[i32],
 ) -> unit {
-  let rank = size.len();
-  let mut dstStride: Array[i32] = Array.new(rank, 1);
-  let mut run = 1;
-  let mut d = rank;
-  while d > 0 {
-    d -= 1;
-    dstStride[d] = run;
-    run *= size[d];
-  }
-  let mut srcStride: Array[i32] = Array.new(rank, 1);
-  run = 1;
-  d = rank;
-  while d > 0 {
-    d -= 1;
-    srcStride[d] = run;
-    run *= srcShape[d];
-  }
-  let n = out.len();
-  let mut flat = 0;
-  while flat < n {
-    let mut rem = flat;
-    let mut g = 0;
-    let mut k = 0;
-    while k < rank {
-      let i = rem / dstStride[k];
-      rem -= i * dstStride[k];
-      g += (i + start[k]) * srcStride[k];
-      k += 1;
-    }
-    out[flat] = src[g];
-    flat += 1;
-  }
+  core.windowCore(out, size, src, srcShape, start)
 }
 
 /// The Into join gate: `out`'s shape must BE the two operands' joined
@@ -2475,48 +2303,27 @@ fn windowCore(
 /// naming the first offender in dimension order, the payloads the Into
 /// family's docs spell. Private; the enumerations are the Some/Err
 /// answer boxes alone.
+/// The Into join gate: `out`'s shape must BE the two operands'
+/// joined shape — the shared law in `ndarray/core`, mapped onto
+/// `NdErr` here, the payloads the Into family's docs spell. `None`
+/// when the law holds; `Some(err)` naming the first offender in
+/// dimension order. Private; the enumerations are the Some/Err
+/// answer boxes alone.
 fn intoJoinErr(outShape: Array[i32], x: Array[i32], y: Array[i32]) -> Option[NdErr] {
-  let rank = outShape.len();
-  if x.len() > rank {
-    return Some(NdErr.RankMismatch(rank, x.len()));
+  match core.intoJoinErr(outShape, x, y) {
+    Some(e) => Some(shapeErr(e)),
+    None => None,
   }
-  if y.len() > rank {
-    return Some(NdErr.RankMismatch(rank, y.len()));
-  }
-  let mut k = 0;
-  while k < rank {
-    let xo = k - (rank - x.len());
-    let yo = k - (rank - y.len());
-    let xd = if xo >= 0 { x[xo] } else { 1 };
-    let yd = if yo >= 0 { y[yo] } else { 1 };
-    let joined = if xd > yd { xd } else { yd };
-    if outShape[k] != joined {
-      if xd != 1 && xd != outShape[k] {
-        return Some(NdErr.SizeMismatch(outShape[k], xd));
-      }
-      if yd != 1 && yd != outShape[k] {
-        return Some(NdErr.SizeMismatch(outShape[k], yd));
-      }
-      return Some(NdErr.SizeMismatch(outShape[k], joined));
-    }
-    k += 1;
-  }
-  None
 }
 
 /// A validated shape's cell count — the product of the dimensions. The
 /// caller's shape passed `broadcastShape` or the `window` gates, so the
 /// product cannot overflow: every dimension is at least 1 and the
 /// running count was checked. Private.
+/// A validated shape's cell count — the product of the dimensions,
+/// the shared arithmetic in `ndarray/core` at this face's name.
 fn joinedCells(shape: Array[i32]) -> i32 {
-  let rank = shape.len();
-  let mut cells = 1;
-  let mut d = 0;
-  while d < rank {
-    cells *= shape[d];
-    d += 1;
-  }
-  cells
+  core.joinedCells(shape)
 }
 
 /// The broadcast zip's per-cell add — the language's own i64 add.
@@ -2707,67 +2514,26 @@ impl Clone for NdArray {
 /// mismatch answers false without touching a cell.
 impl Eq for NdArray {
   fn eq(self, other: NdArray) -> bool {
-    if self.shape.len() != other.shape.len() {
+    if !core.sameShape(self.shape, other.shape) {
       return false;
     }
-    let rank = self.shape.len();
-    let mut same = true;
-    for d in 0..rank {
-      if self.shape[d] != other.shape[d] {
-        same = false;
-      }
-    }
-    if !same {
-      return false;
-    }
-    let n = self.data.len();
-    let mut eq = true;
-    for i in 0..n {
-      if !(self.data[i] == other.data[i]) {
-        eq = false;
-      }
-    }
-    eq
+    core.cellsEq(self.data, other.data)
   }
+}
+
+/// The display walk's per-cell renderer — the language's own number
+/// law, the interpolation's rendering, at this face's width.
+fn showCell(x: i64) -> string {
+  "${x}"
 }
 
 /// The nested row-major display — one bracket per dimension,
 /// outermost-first: `[1, 2]` at rank 1, `[[1, 2], [3, 4]]` at rank 2,
 /// each cell in decimal.
-/// Deterministic and fixed by this source; display only (match on
+/// Deterministic and fixed by the package's sources; display only (match on
 /// `get`, not on text).
 impl Show for NdArray {
   fn show(self) -> string {
-    showFrom(self.data, self.shape, 0, 0)
+    core.showFrom(self.data, self.shape, 0, 0, showCell)
   }
-}
-
-/// The cells of one dimension as text: a leaf renders its run of cells
-/// flat, an inner dimension renders its `shape[dim]` children separated
-/// by the row-major stride — the recursion depth is the rank.
-fn showFrom(data: Array[i64], shape: Array[i32], dim: i32, flat: i32) -> string {
-  let mut out = "[";
-  if dim == shape.len() - 1 {
-    let n = shape[dim];
-    for j in 0..n {
-      if j > 0 {
-        out += ", ";
-      }
-      out += "${data[flat + j]}";
-    }
-  } else {
-    let mut stride = 1;
-    for k in dim + 1..shape.len() {
-      stride *= shape[k];
-    }
-    let n = shape[dim];
-    for j in 0..n {
-      if j > 0 {
-        out += ", ";
-      }
-      out += showFrom(data, shape, dim + 1, flat + j * stride);
-    }
-  }
-  out += "]";
-  out
 }
