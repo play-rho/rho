@@ -601,6 +601,59 @@ describe("@play-rho/cli README", () => {
   });
 });
 
+describe("the root README's library session, run for real", () => {
+  // The front door's walkthrough — scaffold, test, build, pack — is the
+  // session a fresh user types, so it runs here exactly as documented,
+  // `rho` served by a shim over the repo's own CLI. The publish step
+  // itself is the owner's action and stays out of the gates; the session
+  // is proven up to the tarball it would publish.
+  const rootMarkdown = readFileSync(join(ROOT, "README.md"), "utf8");
+  const s = scratch("root-lib-session");
+  after(() => s.clean());
+
+  it("the documented session block scaffolds, tests, builds and packs the tarball", () => {
+    const block = fencedBlocks(rootMarkdown).find((b) => b.code.startsWith("rho init --lib sample"));
+    assert.ok(block, "the README carries no library session block — rewrite the check");
+    // The session's last line is `npm publish` — the author's own action
+    // against the real registry, which a gate never performs. The run
+    // here is everything up to it: the steps whose products this gate
+    // can verify honestly.
+    assert.ok(
+      block.code.includes("npm publish"),
+      "the session no longer ends in the publish step — rewrite the check",
+    );
+    const session = block.code
+      .split("\n")
+      .filter((line) => !line.startsWith("npm publish"))
+      .join("\n");
+    const bin = join(s.dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const shim = join(bin, "rho");
+    writeFileSync(shim, `#!/bin/sh\nexec node ${JSON.stringify(CLI)} "$@"\n`);
+    chmodSync(shim, 0o755);
+    const run = spawnSync("sh", ["-c", session], {
+      cwd: s.dir,
+      encoding: "utf8",
+      // Hermetic like the std release check's run: npm keeps its cache
+      // under this test's scratch dir, so the session never needs a
+      // writable ~/.npm.
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        npm_config_cache: join(s.dir, "npm-cache"),
+      },
+    });
+    assert.equal(run.status, 0, `the documented session failed:\n${run.stdout}\n${run.stderr}`);
+    const version = sourceVersion();
+    const tarball = join(s.dir, "sample", "dist", `sample-${version}.tgz`);
+    assert.ok(
+      existsSync(tarball),
+      `the session's pack step did not land dist/sample-${version}.tgz — the README's tarball name drifted`,
+    );
+    assert.match(run.stdout, /1 passed/, "the scaffold's own test suite passes before a line is written");
+  });
+});
+
 describe("@play-rho/std README", () => {
   const markdown = readme("std");
   const s = scratch("std");
