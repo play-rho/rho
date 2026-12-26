@@ -2603,6 +2603,52 @@
         ]
       },
       "note": "the kernelsbytes155 lane's two-way gate for the byte-string window kernels (kernels/bytes - fill/copy, the SWAR mod-256 row add, the RGB plane pair, the saturating pack): the interleave-carried ratios are the claims - the window walk over the SIMD-off scalar arm (the declared minimum, gated on the fast suite by tools/kernelsbytes155.test.mjs) and over the plain naive byte loop (parity-or-better) - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers"
+    },
+    {
+      "record": "kernelsconv159.json",
+      "kind": "absolute",
+      "harness": "lab/kernelsconv159-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per conv2d config the kernels call (conv2dValidIntoF32 / conv2dSameIntoF32) against nn's hand F32x4 walks spelled verbatim from the pre-migration nn/conv.rho and the plain scalar loops, per FIR config the kernels convolveF64 against audio's hand F64x2 arm spelled verbatim from the pre-migration dsp.rho, and the resample row holds audio's own pair; both builds, byte-identical checksums asserted across every arm and build before any timing counts",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernelsconv159-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8.configs.conv159-valid-64.ratios.\"kern over nn (default build, v8)\"",
+          "v8.configs.conv159-valid-64.ratios.\"kern over simdOff (v8)\"",
+          "wasmtime.configs.conv159-valid-64.ratios.\"kern over nn (default build, wasmtime)\"",
+          "v8.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, v8)\"",
+          "wasmtime.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, wasmtime)\"",
+          "resampleDecision.verdict"
+        ]
+      },
+      "note": "the conv lane's consumer record (the consumers migration's conv slice): the kernels conv2d walks beat nn's hand arms at every 16-column-block-interior shape on both engines, the FIR walk beats audio's hand arm where the walk dominates (the reversed taps row re-names the FIR shape-law no-go both arms share), the same padding's skip-tap zero-sign law holds by construction, and the resampleDecision block carries the KEPT EXCEPTION verdict for audio's Clip.resample with its measured gap; the interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
+    },
+    {
+      "record": "kernels155a.json",
+      "kind": "absolute",
+      "harness": "lab/kernels155-ab.mjs",
+      "engines": "rho on V8 and wasmtime when on PATH \u2014 per config three arms (the package call under the default build, the same call under features:[] running the scalar arm, and the plain naive loop spelled in-driver), byte-identical checksums asserted across every arm and build before any timing counts, min over interleaved rounds with per-round calibration readings; the record's configs carry their declaredMinSpeedup and declaredParity statements beside the v8/wasmtime arms",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernels155-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "configs.fill-f64-4096.v8",
+          "configs.add-f64-4096.v8",
+          "configs.countEq-f64-4096.v8",
+          "configs.fill-f64-4096.wasmtime"
+        ]
+      },
+      "note": "the kernels155 lane's whole-package three-way re-take (elementwise/copy/fill/reduction ops over the SIMD-off scalar arms and the naive loops, both engines) \u2014 the declared minimums its calibrated gates hold live in tools/kernels-tests.test.mjs's calibrated legs; the interleave-carried ratios are the claims, every absolute wall provisional under the per-round calibrations named beside the numbers"
     }
   ]
 }
