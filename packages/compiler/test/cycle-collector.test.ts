@@ -257,8 +257,14 @@ describe("cycle collector: rho_gc_collect", () => {
   it("a self-reference through an Array is collected", async () => {
     // The builtin-collection walk: the array's element buffer is a strong
     // edge, the array points at itself, and the island's rank is one cycle.
+    // The struct-array lever moved the count: H qualifies, so `h.items.push(h)`
+    // MOVES h's fields inline into the element slot (the value law — the
+    // boxed law dup'd the pointer and kept h alive beside the array). One
+    // object remains: the array shell itself, whose inline element's items
+    // word closes the cycle; the gc walk's per-shape branch traces it, and
+    // the island still collects as one cycle.
     const run1 = await run(ARRAY_SELF, { cycleCollector: true });
-    assert.equal(run1.live, 2);
+    assert.equal(run1.live, 1);
     assert.equal(run1.collect!(), 1);
     assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
   });

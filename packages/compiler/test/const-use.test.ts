@@ -180,7 +180,10 @@ describe("const-at-use: the refused shapes keep today's exact behavior", () => {
 
 describe("const-at-use: the measured size pin", () => {
   it("the luma-fill-shaped probe compiles to exactly its measured byte count", () => {
-    // 6155 bytes. Each re-materialized const round-trip
+    // 6155 bytes — 6191 after the buffer grow-to-class cap fill joined the
+    // byte-array push body this program rides (the class-fill code adds one
+    // ladder pair to every growth branch, the string lever's law
+    // generalized to array buffers). Each re-materialized const round-trip
     // (const + local.set + local.get) costs ~6-8 bytes here, so a
     // regression that loses the fold jumps the number loudly. The program
     // is the luma fill loop's exact shape: one LCG state, four byte
@@ -233,7 +236,7 @@ describe("const-at-use: the measured size pin", () => {
     // native division; see lab/results/i64-div-strength.json), so this
     // probe's non-power-of-two constant divisors ride the plain `div_s`
     // — one instruction where the magic sequence had ten.
-    assert.equal(wasm.length, 6155);
+    assert.equal(wasm.length, 6191);
   });
 });
 

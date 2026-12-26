@@ -17,7 +17,7 @@ import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { emitPackedLoadInto, emitPackedStoreFrom, packedOffsetAligned } from "./collections.js";
 import { groupMemberSlot } from "./groups.js";
-import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
+import { parseFixArrayHelper, parseGroupArrayHelper, parseUnboxedArrayHelper } from "../../grouparray.js";
 
 /**
  * Clamp the i32 sitting on the operand stack into 0..255, using `dst` as
@@ -1496,7 +1496,14 @@ return class extends Base {
           !groupHelper.unchecked &&
           (groupHelper.kind === "get" || groupHelper.kind === "set" || groupHelper.kind === "pop");
         const fixTrapStaged = parseFixArrayHelper(instr.func) !== undefined;
-        if (TRAP_STAGE_FUNCS.has(instr.func) || groupTrapStaged || fixTrapStaged) {
+        // The struct-array lever's checked s get/set/pop stage the same way
+        // (their bodies carry the staged bounds check; an unchecked twin
+        // stages nothing).
+        const unboxedHelper = parseUnboxedArrayHelper(instr.func);
+        const unboxedTrapStaged =
+          unboxedHelper !== undefined &&
+          !unboxedHelper.unchecked;
+        if (TRAP_STAGE_FUNCS.has(instr.func) || groupTrapStaged || fixTrapStaged || unboxedTrapStaged) {
           w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
           w.byte(OP_GLOBAL_SET).u32(GLOBAL_TRAP_OFFSET);
         }

@@ -39,6 +39,7 @@ import {
   packedFieldTypeLegal,
   typeName,
 } from "../types.js";
+import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -1343,6 +1344,13 @@ return class extends Base {
         // group kinds keep their refusals: a slice cannot ride a slot it
         // would outlive, an inline enum keeps its collection-element refusal.
         if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
+        // A qualifying heap struct mints its unboxed-element tag here — the
+        // one choke point every spelled `Array[S]` resolves through, so the
+        // tag exists before any lowering site asks for it and the module's
+        // shape rows collect every shape the program uses.
+        if (unboxedStructLayout(elem) !== undefined) {
+          this.ctx.unboxedArrayTagFor((elem as StructType).def);
+        }
         return { kind: "array", elem };
       }
       if (typeExpr.name === "Map") {

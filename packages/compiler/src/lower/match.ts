@@ -25,6 +25,8 @@ import {
   MatchValue,
   arrayElemSuffix,
   irOpForCompare,
+  unboxedArrayElem,
+  unboxedHelperName,
   isByteType,
   isStringType,
   isUnitType,
@@ -736,6 +738,23 @@ return class extends Base {
             // fresh — the same one-dup-per-access shape `a[i]` lowers to.
             const arr = this.readMatchValue(value, "slicePatArr");
             if (arr === undefined) return;
+            // An unboxed element boxes per read (the `s` get): the pattern's
+            // element local owns a fresh struct — the receiver word rides
+            // borrowed (the body never drops it; the read's dup is released
+            // at the temp's end).
+            const ubMatch = unboxedArrayElem(elem);
+            if (ubMatch !== undefined) {
+              const tagM = this.emitConstI32(ubMatch.structTypeId, "elemTag");
+              this.emit({
+                k: "call",
+                dst: dst.index,
+                func: unboxedHelperName("get", ubMatch.layout, false),
+                args: [arr.index, idxT.index, tagM.index],
+                borrowRecv: true,
+                resultConv: this.f32ResultConv(elem),
+              });
+              return;
+            }
             this.emit({
               k: "call",
               dst: dst.index,

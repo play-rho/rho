@@ -361,8 +361,12 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // Array[f16]/Array[bf16] recycling at cap * 2). The wide-array
     // strand's heal added its +82 (the same compare-and-push shape, the
     // wide tag recycling Array[i64]/Array[u64]/Array[f64] buffers at
-    // cap * 8).
-    assert.equal(wasm.length, 5774);
+    // cap * 8). The buffer grow-to-class cap fill added its +36 (the
+    // push body's growth computes class_index/class_size above the fine
+    // band instead of doubling unconditionally — the string lever's law
+    // generalized to array buffers; this module's three pushes pull the
+    // word-slot push body).
+    assert.equal(wasm.length, 5810);
 
   });
 

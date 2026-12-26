@@ -39,7 +39,7 @@
  * member words are variant-independent by construction.
  */
 
-import { alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type WasmVal } from "./types.js";
+import { TYPE_TAG_OFFSET, alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type WasmVal } from "./types.js";
 
 /** One flattened member of a group element: its width and byte offset. */
 export interface GroupArrayMember {
@@ -291,12 +291,20 @@ function packedLetterMember(letter: string): { wasm: WasmVal; bytes: number; sig
   }
 }
 
-/** Parse a group-family helper suffix (`g` + width letters) back to widths. */
+/**
+ * Parse a group-family helper suffix (`g` + width letters) back to widths.
+ * The unboxed-struct family shares the construction bodies (new/new_cap/
+ * fill — the object law is the value-struct law at the stride), so its
+ * letters ride the same parse: `o` (a handle word) and `h` (a half-float
+ * storage span) are i32 lanes. The `s`-family bodies parse their own
+ * letters through parseUnboxedArrayHelper — the op name's `s` marker keeps
+ * the two families' names disjoint.
+ */
 function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
   if (!suffix.startsWith("g") || suffix.length < 2) return undefined;
   const widths: WasmVal[] = [];
   for (const letter of suffix.slice(1)) {
-    if (!"ijfdv".includes(letter)) return undefined;
+    if (!"ijfdvoh".includes(letter)) return undefined;
     widths.push(letterWidth(letter));
   }
   return widths;
@@ -468,4 +476,269 @@ export function parseFixArrayHelper(
   const packed = family.startsWith("p") && family.length >= 2 ? packedLayoutFromLetters(family.slice(1)) : undefined;
   if (packed === undefined) return undefined;
   return { kind, widths: packed.members.map((m) => m.wasm), borrowed, safe, layout: packed };
+}
+
+// ---------------------------------------------------------------------------
+// The unboxed heap-struct array layout (the struct-array lever's law).
+//
+// An `Array[T]` whose T is a HEAP struct whose every field has a
+// fixed-size flat form stores elements INLINE in the array's own data
+// buffer, one strided member group per element, no header and no RC word
+// per element — the value-struct group law above, extended to the struct
+// types rho boxes today. A field qualifies as:
+//
+// - a non-heap scalar (i32/i64/f32/f64/bool/byte/char/u16/i8/i16/u32/u64
+//   and the SIMD vector values) — one member at the scalar's slot;
+// - a fully-inline group (a value struct, a fixed array, an inline enum) —
+//   flattens to its own members, spliced at the field's offset;
+// - a heap-typed value (string, Array, Map, Set, Bytes, another heap
+//   struct, a boxed enum, dyn, fn, a host handle) — ONE handle word, whose
+//   RC the element-level field law manages exactly like struct-field RC:
+//   a boxed read dups the handle, an overwrite releases the old word.
+//
+// Everything else refuses (the boxed pointer-array law keeps the element):
+// a struct carrying an `impl Drop` hook (the hook runs per OBJECT; an
+// inline element has none to call), a `weak[T]` field (the weak-retire law
+// rides boxed words). The ELEMENT layout is `layoutFromWidths`' law — word
+// slots at their natural alignment, the stride the aligned total never
+// below one word. The BOXED layout is a pure function of the same member
+// sequence: every boxed field occupies its lane's width at its natural
+// alignment from +12 (the integer narrow widths keep the word slot —
+// sizeOfType answers 4 for byte/i8/i16/bool/char/u16/u32 — and the two
+// half-float storage types keep their 2-byte span), so the helper suffix
+// below fully determines BOTH layouts and the bodies need nothing else.
+//
+// The runtime family is keyed by name suffixes like the group family's —
+// `rho_array_pushs<sig>` and friends, the `s` marker separating them from
+// the member-flat group bodies. The suffix letters spell each member's
+// element slot and boxed width together (`i`/`j`/`f`/`d`/`v` the word-slot
+// lanes, `o` a HANDLE word (an i32 slot the RC law reads), `h` a half-float
+// storage span — element slot 4, boxed 2); the suffix IS the layout, the
+// same single-source law both sides parse.
+// ---------------------------------------------------------------------------
+
+/** One flat member of an unboxed-struct element: its two homes' facts. */
+export interface UnboxedMember {
+  /** The member's wasm lane ("i32" for a handle or half word, the scalar's own otherwise). */
+  wasm: WasmVal;
+  /** The member's byte offset inside ONE element (the word-slot layout). */
+  offset: number;
+  /** The element slot's byte width (4, or 8 for the wide scalars, 16 for a vector). */
+  slotBytes: number;
+  /** True when the word is a heap handle (the element-level RC law reads it). */
+  handle: boolean;
+  /** The member's byte offset in the BOXED struct object (fields from +12). */
+  boxedOffset: number;
+  /** The boxed field's byte width (the boxing store's width). */
+  boxedBytes: number;
+}
+
+/** The unboxed element layout of one qualifying heap struct. */
+export interface UnboxedStructLayout {
+  /** The helper-name suffix: `g` + one letter per member (`o` marks a handle). */
+  suffix: string;
+  /** Byte stride between elements: the aligned member total, never below one word. */
+  stride: number;
+  /** The flat members in field order. */
+  members: UnboxedMember[];
+  /** The member indexes whose words are heap handles (the RC law's member list). */
+  handleMembers: number[];
+}
+
+/** The element slot width one wasm lane speaks (the layoutFromWidths law). */
+function unboxedSlotBytes(wasm: WasmVal): number {
+  if (wasm === "v128") return 16;
+  return wasm === "i64" || wasm === "f64" ? 8 : 4;
+}
+
+/**
+ * The boxed-field law one member lane speaks: the width and alignment the
+ * field occupies inside the boxed struct object (fields from +12, natural
+ * alignment; the integer narrow widths keep the word slot — sizeOfType
+ * answers 4 for byte/i8/i16/bool/char/u16/u32 — and the half-float storage
+ * types keep their 2-byte span at alignment 2).
+ */
+function boxedFieldLaw(wasm: WasmVal): { bytes: number; align: number } {
+  if (wasm === "v128") return { bytes: 16, align: 16 };
+  if (wasm === "i64" || wasm === "f64") return { bytes: 8, align: 8 };
+  return { bytes: 4, align: 4 };
+}
+
+/**
+ * The unboxed element layout of `elem`, or undefined for every type the
+ * boxed pointer-array law keeps. Pure per def — the checker mints the
+ * element tag beside this answer and memoizes both on the def, so every
+ * later caller reads the same answer.
+ */
+export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefined {
+  // A TUPLE keeps the group law: its def carries `isTuple`, not `value` —
+  // the value-struct guard above misses it, and an unboxed tuple would
+  // re-lay every tuple array out at the element stride (the fill, the get
+  // family and the group reads all miscompile — the comb3 corruption).
+  if (elem.kind !== "struct" || elem.def.value === true || elem.def.isTuple === true) return undefined;
+  const def = elem.def;
+  if (def.slice !== undefined || def.view !== undefined) return undefined;
+  if (def.dropFunc !== undefined) return undefined;
+  const members: UnboxedMember[] = [];
+  let elementCursor = 0;
+  let boxedCursor = TYPE_TAG_OFFSET + 4;
+  const pushMember = (wasm: WasmVal, boxedOverride?: { bytes: number; align: number }, handle = false): void => {
+    const slot = unboxedSlotBytes(wasm);
+    const offset = alignTo(elementCursor, slot);
+    elementCursor = offset + slot;
+    const law = boxedOverride ?? boxedFieldLaw(wasm);
+    const boxedOffset = alignTo(boxedCursor, law.align);
+    boxedCursor = boxedOffset + law.bytes;
+    members.push({ wasm, offset, slotBytes: slot, handle, boxedOffset, boxedBytes: law.bytes });
+  };
+  for (const f of def.fields) {
+    if (f.weak === true) return undefined;
+    const nested = groupTypeMembers(f.type);
+    if (nested !== undefined) {
+      // A nested inline group flattens: its own member list splices in, each
+      // member's boxed home at the field's offset plus the member's own.
+      for (const m of nested) {
+        const slot = unboxedSlotBytes(m.wasm);
+        const offset = alignTo(elementCursor, slot);
+        elementCursor = offset + slot;
+        members.push({
+          wasm: m.wasm,
+          offset,
+          slotBytes: slot,
+          handle: false,
+          boxedOffset: f.offset + m.offset,
+          boxedBytes: m.size,
+        });
+      }
+      continue;
+    }
+    const wasm = wasmOf(f.type);
+    if (wasm === "none") continue; // a zero-width field contributes nothing
+    if (f.heap) {
+      pushMember("i32", undefined, true); // the handle word (letter `o`): boxed 4 at the field's own offset law
+      continue;
+    }
+    // A half-float storage field keeps its 2-byte boxed span (the storage
+    // law); its element slot is the plain word (the raw bits ride it).
+    if (f.type.kind === "prim" && (f.type.name === "f16" || f.type.name === "bf16")) {
+      pushMember(wasm, { bytes: 2, align: 2 });
+      continue;
+    }
+    pushMember(wasm);
+  }
+  if (members.length === 0) return undefined;
+  const align = members.some((m) => m.wasm === "v128") ? 16 : members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4;
+  const stride = Math.max(4, alignTo(elementCursor, align));
+  const handleMembers: number[] = [];
+  const letters = members.map((m, i) => {
+    if (m.handle) {
+      handleMembers.push(i);
+      return "o";
+    }
+    if (m.boxedBytes === 2) return "h"; // the half-float storage span
+    return widthLetter(m.wasm);
+  });
+  // The twin-home guard: the runtime family derives every member's boxed
+  // home from the suffix letters alone (the boxed-field law from +12 —
+  // parseUnboxedArrayHelper's walk), while this walk derives them from the
+  // checker's field embedding (f.offset + m.offset). They agree exactly
+  // when no field needed a wider alignment than its first member's letter
+  // carries — a wide-payload inline enum's field rides an 8-aligned base
+  // the letters cannot spell, so its twin words would land at different
+  // addresses than the reads expect (the multi-value probe's silent
+  // no-arm match). Any divergence refuses the unboxing: the array keeps
+  // the boxed pointer law, which is correct for every shape — the
+  // unboxed lever only claims the shapes the name can state.
+  let derivedCursor = TYPE_TAG_OFFSET + 4;
+  for (let k = 0; k < members.length; k++) {
+    const m = members[k]!;
+    const letter = letters[k]!;
+    const law = letter === "h" ? { bytes: 2, align: 2 } : boxedFieldLaw(m.wasm);
+    const derivedOffset = alignTo(derivedCursor, law.align);
+    if (derivedOffset !== m.boxedOffset || law.bytes !== m.boxedBytes) return undefined;
+    derivedCursor = derivedOffset + law.bytes;
+  }
+  return { suffix: "g" + letters.join(""), stride, members, handleMembers };
+}
+
+/**
+ * The `s`-family helper kind an unboxed-array runtime name carries: the
+ * suffix after the `s` marker spells the member layout — the letters'
+ * element slots AND boxed widths together (the boxed walk re-derives from
+ * +12 through the boxed-field law), so the name the lowering emitted fully
+ * determines the signature and the body. The `_unchecked` marker rides the
+ * get/set families (the bounds check is the only difference); there are no
+ * `_b` twins — every unboxed get/set site borrows its receiver by law.
+ */
+type UnboxedArrayHelperKind = "push" | "pop" | "get" | "set";
+
+export interface ParsedUnboxedArrayHelper {
+  kind: UnboxedArrayHelperKind;
+  unchecked: boolean;
+  layout: UnboxedStructLayout;
+  /** The boxed struct's aligned byte size (the boxing allocation's request). */
+  boxedSize: number;
+}
+
+/** One suffix letter's member lane; `o` marks the handle word. */
+function unboxedLetterWidth(letter: string): WasmVal | undefined {
+  switch (letter) {
+    case "i":
+    case "o":
+    case "h":
+      return "i32";
+    case "j":
+      return "i64";
+    case "f":
+      return "f32";
+    case "d":
+      return "f64";
+    case "v":
+      return "v128";
+    default:
+      return undefined;
+  }
+}
+
+export function parseUnboxedArrayHelper(name: string): ParsedUnboxedArrayHelper | undefined {
+  const rest = name.startsWith("rho_array_") ? name.slice("rho_array_".length) : undefined;
+  if (rest === undefined) return undefined;
+  let body = rest;
+  const unchecked = body.endsWith("_unchecked");
+  if (unchecked) body = body.slice(0, -"_unchecked".length);
+  const matched: { kind: UnboxedArrayHelperKind; spelling: string } | undefined =
+    body.startsWith("pushs") ? { kind: "push", spelling: "pushs" }
+    : body.startsWith("pops") ? { kind: "pop", spelling: "pops" }
+    : body.startsWith("gets") ? { kind: "get", spelling: "gets" }
+    : body.startsWith("sets") ? { kind: "set", spelling: "sets" }
+    : undefined;
+  if (matched === undefined) return undefined;
+  const sig = body.slice(matched.spelling.length);
+  if (sig.length < 2 || !sig.startsWith("g")) return undefined;
+  const letters = sig.slice(1);
+  const members: UnboxedMember[] = [];
+  const handleMembers: number[] = [];
+  let elementCursor = 0;
+  let boxedCursor = TYPE_TAG_OFFSET + 4;
+  for (const letter of letters) {
+    const wasm = unboxedLetterWidth(letter);
+    if (wasm === undefined) return undefined;
+    const slot = unboxedSlotBytes(wasm);
+    const offset = alignTo(elementCursor, slot);
+    elementCursor = offset + slot;
+    const law = letter === "h" ? { bytes: 2, align: 2 } : boxedFieldLaw(wasm);
+    const boxedOffset = alignTo(boxedCursor, law.align);
+    boxedCursor = boxedOffset + law.bytes;
+    if (letter === "o") handleMembers.push(members.length);
+    members.push({ wasm, offset, slotBytes: slot, handle: letter === "o", boxedOffset, boxedBytes: law.bytes });
+  }
+  if (members.length === 0) return undefined;
+  const align = members.some((m) => m.wasm === "v128") ? 16 : members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4;
+  const stride = Math.max(4, alignTo(elementCursor, align));
+  return {
+    kind: matched.kind,
+    unchecked,
+    layout: { suffix: sig, stride, members, handleMembers },
+    boxedSize: alignTo(boxedCursor, 8),
+  };
 }

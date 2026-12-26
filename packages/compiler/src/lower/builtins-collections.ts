@@ -20,6 +20,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
+import { unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import {
   BOOL_TYPE,
   I32_TYPE,
@@ -33,6 +34,20 @@ import type { LowererCtor } from "./core.js";
 
 export function WithBuiltinsCollections<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
+  /** The `s` pop helper name for an unboxed element, or undefined. */
+  unboxedPopName(elem: RhoType | undefined): string | undefined {
+    const ub = unboxedArrayElem(elem);
+    return ub === undefined ? undefined : unboxedHelperName("pop", ub.layout, false);
+  }
+
+  /** The `s` pop call's argument list: the receiver plus the boxed twin's type tag. */
+  unboxedPopArgs(elem: RhoType | undefined, recvIndex: number): number[] {
+    const ub = unboxedArrayElem(elem);
+    if (ub === undefined) return [recvIndex];
+    const tag = this.emitConstI32(ub.structTypeId, "popTag");
+    return [recvIndex, tag.index];
+  }
+
   lowerBuiltinArrays(
     expr: CallExpr,
     info: BuiltinCallInfo,
@@ -156,11 +171,12 @@ return class extends Base {
           const env = this.borrowedRead(closure, "tab.env")!;
           const item = this.newTemp(elem ?? I32_TYPE, "tab.item");
           this.emitCallIndirect(env, [counter.index], [I32_TYPE], elem ?? I32_TYPE, item, 0, undefined, true);
+          const ubTab = unboxedArrayElem(elem);
           this.emitLiteralCall(
             undefined,
-            `rho_array_push${arrayElemSuffix(elem)}`,
-            [recv.index, item.index],
-            [undefined, this.f32ArgConv(elem)],
+            ubTab !== undefined ? unboxedHelperName("push", ubTab.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
+            ubTab !== undefined ? [recv.index, item.index] : [recv.index, item.index],
+            ubTab !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
           );
           const step = this.newTemp(I32_TYPE, "tab.step");
           const one = this.emitConstI32(1, "tab.one");
@@ -172,15 +188,28 @@ return class extends Base {
       }
       case "array_push": {
         const args = evalArgs();
+        const ubPush = unboxedArrayElem(info.typeArgs?.[0]);
         emitCall(
-          `rho_array_push${arrayElemSuffix(info.typeArgs?.[0])}`,
+          ubPush !== undefined ? unboxedHelperName("push", ubPush.layout, false) : `rho_array_push${arrayElemSuffix(info.typeArgs?.[0])}`,
           args.map((a) => a.index),
-          [undefined, this.f32ArgConv(info.typeArgs?.[0])],
+          ubPush !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(info.typeArgs?.[0])],
         );
         return;
       }
       case "array_pop": {
         const args = evalArgs();
+        const ubPop = unboxedArrayElem(info.typeArgs?.[0]);
+        if (ubPop !== undefined) {
+          const tagArg = this.emitConstI32(ubPop.structTypeId, "popTag");
+          emitCall(
+            unboxedHelperName("pop", ubPop.layout, false),
+            [...args.map((a) => a.index), tagArg.index],
+            undefined,
+            this.f32ResultConv(info.typeArgs?.[0]),
+            expr.span,
+          );
+          return;
+        }
         emitCall(
           `rho_array_pop${arrayElemSuffix(info.typeArgs?.[0])}`,
           args.map((a) => a.index),
@@ -200,6 +229,19 @@ return class extends Base {
         // callee — the first read freed it (the audit's use-after-free).
         // Scalars keep the owned name (their sites always inline-expand).
         const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
+        const ubGet = unboxedArrayElem(elem);
+        if (ubGet !== undefined) {
+          const tagArg = this.emitConstI32(ubGet.structTypeId, "getTag");
+          emitCall(
+            unboxedHelperName("get", ubGet.layout, false),
+            [...args.map((a) => a.index), tagArg.index],
+            undefined,
+            undefined,
+            expr.span,
+            true,
+          );
+          return;
+        }
         emitCall(
           `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
@@ -219,6 +261,19 @@ return class extends Base {
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
+        const ubGetU = unboxedArrayElem(elem);
+        if (ubGetU !== undefined) {
+          const tagArg = this.emitConstI32(ubGetU.structTypeId, "getTag");
+          emitCall(
+            unboxedHelperName("get", ubGetU.layout, true),
+            [...args.map((a) => a.index), tagArg.index],
+            undefined,
+            undefined,
+            expr.span,
+            true,
+          );
+          return;
+        }
         emitCall(
           `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
           [...args.map((a) => a.index), heapFlag.index],
@@ -232,6 +287,18 @@ return class extends Base {
       case "array_set": {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
+        const ubSet = unboxedArrayElem(elem);
+        if (ubSet !== undefined) {
+          emitCall(
+            unboxedHelperName("set", ubSet.layout, false),
+            args.map((a) => a.index),
+            [undefined, undefined, undefined],
+            undefined,
+            expr.span,
+            true,
+          );
+          return;
+        }
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
           `rho_array_set${arrayElemSuffix(elem)}`,
@@ -245,6 +312,18 @@ return class extends Base {
       case "array_set_unchecked": {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
+        const ubSetU = unboxedArrayElem(elem);
+        if (ubSetU !== undefined) {
+          emitCall(
+            unboxedHelperName("set", ubSetU.layout, true),
+            args.map((a) => a.index),
+            [undefined, undefined, undefined],
+            undefined,
+            expr.span,
+            true,
+          );
+          return;
+        }
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
           `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
@@ -362,10 +441,11 @@ return class extends Base {
         if (pushVal.wasm !== "none") {
           this.emit({ k: "loadLocal", dst: pushVal.index, src: v.index, wasm: wasmOf(elem ?? BOOL_TYPE) as WasmVal });
         }
+        const ubIns = unboxedArrayElem(elem);
         emitCall(
-          `rho_array_push${arrayElemSuffix(elem)}`,
+          ubIns !== undefined ? unboxedHelperName("push", ubIns.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
           [pushRecv.index, pushVal.index],
-          [undefined, this.f32ArgConv(elem)],
+          ubIns !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
         );
         // The new length, read once; the slide cursor runs from len-1 down
         // to at+1 moving each element up one slot.
@@ -464,12 +544,12 @@ return class extends Base {
             ? {
                 k: "call",
                 dst: popped.index,
-                func: `rho_array_pop${arrayElemSuffix(elem)}`,
-                args: [popRecv.index],
+                func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`,
+                args: this.unboxedPopArgs(elem, popRecv.index),
                 resultConv: this.f32ResultConv(elem),
                 span: expr.span,
               }
-            : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+            : { k: "call", func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`, args: this.unboxedPopArgs(elem, popRecv.index), span: expr.span };
         this.emit(popCall);
         return;
       }
@@ -582,12 +662,12 @@ return class extends Base {
               ? {
                   k: "call",
                   dst: popped.index,
-                  func: `rho_array_pop${arrayElemSuffix(elem)}`,
-                  args: [popRecv.index],
+                  func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`,
+                  args: this.unboxedPopArgs(elem, popRecv.index),
                   resultConv: this.f32ResultConv(elem),
                   span: expr.span,
                 }
-              : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+              : { k: "call", func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`, args: this.unboxedPopArgs(elem, popRecv.index), span: expr.span };
           this.emit(popCall);
         });
         this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
@@ -644,12 +724,12 @@ return class extends Base {
               ? {
                   k: "call",
                   dst: popped.index,
-                  func: `rho_array_pop${arrayElemSuffix(elem)}`,
-                  args: [popRecv.index],
+                  func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`,
+                  args: this.unboxedPopArgs(elem, popRecv.index),
                   resultConv: this.f32ResultConv(elem),
                   span: expr.span,
                 }
-              : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+              : { k: "call", func: this.unboxedPopName(elem) ?? `rho_array_pop${arrayElemSuffix(elem)}`, args: this.unboxedPopArgs(elem, popRecv.index), span: expr.span };
           this.emit(popCall);
         });
         this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
@@ -687,6 +767,16 @@ return class extends Base {
               : { k: "call", func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
           this.emit(call);
         } else {
+          const ubSg = unboxedArrayElem(elem);
+          if (ubSg !== undefined) {
+            const tagSg = this.emitConstI32(ubSg.structTypeId, "elemTag");
+            const callU: IrInstr =
+              dst !== undefined && dst.wasm !== "none"
+                ? { k: "call", dst: dst.index, func: unboxedHelperName("get", ubSg.layout, true), args: [owner.index, addr.index, tagSg.index], borrowRecv: true, span: expr.span }
+                : { k: "call", func: unboxedHelperName("get", ubSg.layout, true), args: [owner.index, addr.index, tagSg.index], borrowRecv: true, span: expr.span };
+            this.emit(callU);
+            return;
+          }
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
           const call: IrInstr =
             dst !== undefined && dst.wasm !== "none"
@@ -706,6 +796,11 @@ return class extends Base {
         if (isByteType(elem)) {
           this.emit({ k: "call", func: "rho_bytes_set_unchecked", args: [owner.index, addr.index, value.index], borrowRecv: true, span: expr.span });
         } else {
+          const ubSs = unboxedArrayElem(elem);
+          if (ubSs !== undefined) {
+            this.emit({ k: "call", func: unboxedHelperName("set", ubSs.layout, true), args: [owner.index, addr.index, value.index], borrowRecv: true, span: expr.span });
+            return;
+          }
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
           this.emit({
             k: "call",

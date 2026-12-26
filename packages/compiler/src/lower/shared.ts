@@ -38,7 +38,7 @@ import {
   simdFamilyOf,
 } from "../types.js";
 import { SIMD_FAMILY_OPERATORS } from "../checker/surfaces.js";
-import { groupArrayLayout } from "../grouparray.js";
+import { UnboxedStructLayout, groupArrayLayout, unboxedStructLayout } from "../grouparray.js";
 
 /**
  * The byte stride between consecutive elements of a fixed array's def — the
@@ -318,6 +318,13 @@ export function slotSuffix(type: RhoType | undefined): string {
 export function arrayElemSuffix(type: RhoType | undefined): string {
   if (type !== undefined) {
     if (isHalfFloat(type)) return "2";
+    // An unboxed-struct element spells the `s` family's suffix: the
+    // construction helpers (new/new_cap/fill) share the GROUP family's
+    // bodies at the same stride (the object law is the value-struct law),
+    // while push/pop/get/set take the `s` markers the sites name beside
+    // this suffix.
+    const ub = unboxedArrayElem(type);
+    if (ub !== undefined) return ub.layout.suffix;
     const layout = groupArrayLayout(type);
     if (layout !== undefined) return layout.suffix;
   }
@@ -341,6 +348,15 @@ export function arrayElemSuffix(type: RhoType | undefined): string {
  * (see grouparray.ts).
  */
 export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): number {
+  // An unboxed-struct element carries its own minted tag: the disposal
+  // walk's per-shape branch releases the elements' heap-field handles and
+  // recycles the buffer at cap * stride (the true statement -- the walk
+  // reads the stride off the shape the tag names). The tag is minted at
+  // the checker's Array choke point, so every site that resolves the
+  // element type sees it.
+  if (elem !== undefined && elemHeap && unboxedArrayElem(elem) !== undefined) {
+    return unboxedArrayElem(elem)!.tag;
+  }
   if (elem !== undefined && elemHeap) return ARRAY_HEAP_TYPE_TAG;
   if (elem !== undefined) {
     if (isWideSlotElem(elem)) return ARRAY_WIDE_TYPE_TAG;
@@ -695,4 +711,40 @@ export const IMMORTAL_RC = 0x7fffffff;
 /** Four little-endian bytes of one i32 value. */
 export function i32LeBytes(value: number): number[] {
   return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
+
+// ---------------------------------------------------------------------------
+// The unboxed heap-struct array element (the struct-array lever): the one
+// resolver every lowering site shares. `unboxedArrayElem` answers the
+// element's layout, its minted array tag and the boxed twin's identity --
+// the facts the `s` runtime family's call sites spell -- and `undefined`
+// keeps the element on the boxed pointer-array law. The tag is minted at
+// the checker's Array choke point (items.ts), so a qualifying struct's
+// first `Array[S]` mention registers the shape before any site asks.
+// ---------------------------------------------------------------------------
+
+export interface UnboxedElemInfo {
+  layout: UnboxedStructLayout;
+  /** The Array[S] object's runtime tag (the walk's per-shape branch key). */
+  tag: number;
+  /** The boxed twin's type tag (get/pop allocate it). */
+  structTypeId: number;
+  /** The boxed twin's aligned byte size. */
+  structSize: number;
+}
+
+/** The unboxed element facts for one Array element type, or undefined. */
+export function unboxedArrayElem(elem: RhoType | undefined): UnboxedElemInfo | undefined {
+  if (elem === undefined || elem.kind !== "struct") return undefined;
+  const tag = elem.def.unboxedArrayTag;
+  if (tag === undefined) return undefined;
+  const layout = unboxedStructLayout(elem);
+  if (layout === undefined) return undefined;
+  return { layout, tag, structTypeId: elem.def.typeId, structSize: elem.def.size };
+}
+
+/** The `s`-family helper name one operation and layout spell. */
+export function unboxedHelperName(kind: "push" | "pop" | "get" | "set", layout: UnboxedStructLayout, unchecked: boolean): string {
+  const op = kind === "push" ? "pushs" : kind === "pop" ? "pops" : kind === "get" ? "gets" : "sets";
+  return "rho_array_" + op + layout.suffix + (unchecked ? "_unchecked" : "");
 }

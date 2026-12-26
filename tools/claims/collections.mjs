@@ -529,6 +529,29 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let mut s = "a";\n  let mut i = 0;\n  while i < 65537 {\n    s += "b";\n    i += 1;\n  }\n  (s.len() - 65538) + (s.len() - s.len())\n}\n',
     "PAGECAP",
     { ret: 0, maxPages: 7 }],
+  // The array-buffer twin (mem enabler #2): the same grow-to-class law at a
+  // non-pow2 stride. A push-built inline-group array (three i32 members, the
+  // 12-byte stride) grown to 65537 elements: the doubling law's last step
+  // asked 1,572,864 B (the 2 MiB class) and every earlier step straddled the
+  // same way (89 pages measured); the cap fill's request lands ON the class
+  // boundary it names (the final buffer rides the 1 MiB class, 46 pages).
+  // A red here means the array growth regressed to straddling pow2 classes.
+  ["mem/arr-grow-to-class-straddle",
+    'value struct S3 { a: i32, b: i32, c: i32 }\nfn main() -> i32 {\n  let mut xs: Array[S3] = Array.new();\n  let mut i = 0;\n  while i < 65537 {\n    xs.push(S3 { a: i, b: 1, c: 2 });\n    i += 1;\n  }\n  let mut s = 0;\n  let mut k = 0;\n  while k < 65537 {\n    let e = xs.get(k);\n    s += e.a + e.b + e.c;\n    k += 1;\n  }\n  let want = 65537 * 32768 + 3 * 65537;\n  if s == want { 0 } else { 1 }\n}\n',
+    "PAGECAP",
+    { ret: 0, maxPages: 46 }],
+  // The struct-array lever's twin: the SAME flat shape as the S3 probe but a
+  // plain (heap) struct, whose Array the unboxed-element law stores INLINE at
+  // the same 12-byte stride. The boxed pointer-array law this lane retired
+  // would pay one boxed object per element (65,537 of them, ~24 B each) on
+  // top of the buffer chain — far over the cap; the unboxed law pays the
+  // buffer chain alone, so the page law is the S3 probe's own 46. A red here
+  // means the unboxing regressed to the pointer array or the cap fill
+  // regressed to straddling pow2 classes.
+  ["mem/arr-unboxed-struct-straddle",
+    'struct S3h { a: i32, b: i32, c: i32 }\nfn main() -> i32 {\n  let mut xs: Array[S3h] = Array.new();\n  let mut i = 0;\n  while i < 65537 {\n    xs.push(S3h { a: i, b: 1, c: 2 });\n    i += 1;\n  }\n  let mut s = 0;\n  let mut k = 0;\n  while k < 65537 {\n    let e = xs.get(k);\n    s += e.a + e.b + e.c;\n    k += 1;\n  }\n  let want = 65537 * 32768 + 3 * 65537;\n  if s == want { 0 } else { 1 }\n}\n',
+    "PAGECAP",
+    { ret: 0, maxPages: 46 }],
   // The packed enum variant tag's law: the variant rides the type-tag
   // word's high half, an Option[i32] wrapper is a 16-byte object, and every
   // tag reader (match discrimination, isSome/isNone, the disposal walk's

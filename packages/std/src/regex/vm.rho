@@ -145,8 +145,7 @@ fn route(
   pushThread(gen, caps, stack, nslots, startPc, srcBase, -1, -1, stamp);
   while stack.len() > 0 && sc.cell[1] == 0 {
     let pc = stack.pop();
-    let cell = prog[pc];
-    match cell.inst {
+    match prog[pc].inst {
       Inst.Split(x, y) => {
         // Push y first: the stack pops x before y, so the first arm's
         // whole subtree is explored before the second — the priority
@@ -194,11 +193,15 @@ fn route(
 
 // Does the consuming instruction at pc match character `c`?
 fn instMatches(prog: Array[Cell], classes: Array[ClassDef], pc: i32, c: char) -> bool {
-  let cell = prog[pc];
-  match cell.inst {
+  // The scrutinee reads the instruction's words straight out of the
+  // element slot (the direct strided load), and the class check takes the
+  // def's pieces through the same direct reads — a hot loop pays no
+  // per-visit boxed twin, the array stays as flat per visit as the boxed
+  // pointer law was per element.
+  match prog[pc].inst {
     Inst.Char(x) => c == x,
     Inst.Any => c != '\n',
-    Inst.Class(k) => classMatches(classes[k], c as i32),
+    Inst.Class(k) => classMatches(classes[k].ranges, classes[k].negated, c as i32),
     _ => false,
   }
 }

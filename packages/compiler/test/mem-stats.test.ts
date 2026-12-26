@@ -122,15 +122,20 @@ fn main() -> i32 {
   keep.len()
 }`;
     const stats = await runAndRead(src);
-    // k struct allocations + the array object (24 B → class 1). main's
-    // return drops its own locals, so the exit reading is the clean one:
-    // the exactness lives in the total, the peak and the leak test's
-    // mid-run histogram.
+    // k struct allocations + the array object (24 B → class 1) — the SAME
+    // count the pointer-array law answered: under the struct-array lever the
+    // elements ride the buffer INLINE, so the six per-push literals are the
+    // only per-element objects and each dies inside its own push body (one
+    // 16-byte literal outstanding at a time). The peak is therefore the
+    // shell plus one literal (40), not the boxed law's whole loop-end
+    // residency (120). main's return drops its own locals, so the exit
+    // reading is the clean one: the exactness lives in the total, the peak
+    // and the leak test's mid-run histogram.
     assert.equal(stats.allocs, k + 1);
     assert.equal(stats.frees, k + 1, "main's return drops its locals");
     assert.equal(stats.liveObjects, 0);
     assert.equal(stats.liveBytes, 0);
-    assert.equal(stats.highWater, k * classSize(0) + classSize(1), "the loop-end state was the peak");
+    assert.equal(stats.highWater, classSize(1) + classSize(0), "the shell plus one push literal was the peak");
     assert.equal(stats.ret, k);
   });
 
@@ -151,7 +156,11 @@ fn drop_ok(p: P) -> i32 { p.x }`;
     const stats = await runAndRead(src);
     assert.equal(stats.liveObjects, 0);
     assert.equal(stats.liveBytes, 0);
-    assert.equal(stats.highWater, 6 * classSize(0) + classSize(1), "the peak the run held");
+    // The lever moved the peak: the inline elements ride the buffer, so the
+    // run's high water is the shell plus one push literal (40), not the
+    // boxed law's six-object residency (120). The clear still empties the
+    // histogram.
+    assert.equal(stats.highWater, classSize(1) + classSize(0), "the peak the run held");
     assert.equal(stats.allocs, stats.frees, "the exit check's law, read through the counters");
     assert.deepEqual(stats.hist, new Array(32).fill(0));
   });

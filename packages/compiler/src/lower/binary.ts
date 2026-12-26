@@ -14,7 +14,7 @@ import {
   IrLocal,
   TRAP_KIND_NEG_LEN,
 } from "../ir.js";
-import {
+import { groupTypeMembers, 
   RhoType,
   StructDef,
   ValueStructMember,
@@ -27,6 +27,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
+import { unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import {
   BINARY_IR_OP,
   BOOL_TYPE,
@@ -359,6 +360,104 @@ return class extends Base {
    * together into `dst`. Elements the checker rejected for equality never
    * reach here.
    */
+  /**
+   * Structural equality of two boxed copies of one unboxed-element struct
+   * (the Array[unboxed S] element law): every field compares at its boxed
+   * offset — a scalar by value, a string by content (rho_str_eq), a
+   * heap-typed field by identity (the word compare — two handles are equal
+   * exactly when they name the same object, the boxed struct == law), a
+   * nested inline group member-wise (its own words, recursively).
+   */
+  emitUnboxedStructCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
+    let started = false;
+    const emitFieldCompare = (
+      lLocal: IrLocal,
+      rLocal: IrLocal,
+      fType: RhoType,
+      offset: number,
+      target: IrLocal,
+    ): void => {
+      const nested = groupTypeMembers(fType);
+      if (nested !== undefined) {
+        // A nested inline group: member words pairwise at their own widths.
+        let subStarted = false;
+        for (const m of nested) {
+          const ml = this.newTemp(I32_TYPE, "eqNmL");
+          this.emit({ k: "loadField", dst: ml.index, local: lLocal.index, offset: offset + m.offset, wasm: m.wasm === "v128" ? "v128" : (m.wasm as WasmVal), heap: false });
+          const mr = this.newTemp(I32_TYPE, "eqNmR");
+          this.emit({ k: "loadField", dst: mr.index, local: rLocal.index, offset: offset + m.offset, wasm: m.wasm === "v128" ? "v128" : (m.wasm as WasmVal), heap: false });
+          const mTarget = subStarted ? this.newTemp(BOOL_TYPE, "eqNmCmp") : target;
+          this.emit({
+            k: "binop",
+            dst: mTarget.index,
+            op: "eq",
+            wasm: m.wasm,
+            lhs: ml.index,
+            rhs: mr.index,
+          });
+          if (subStarted) {
+            const mBoth = this.newTemp(BOOL_TYPE, "eqNmAll");
+            this.emit({ k: "binop", dst: mBoth.index, op: "and", wasm: "i32", lhs: target.index, rhs: mTarget.index });
+            this.emit({ k: "loadLocal", dst: target.index, src: mBoth.index, wasm: "i32" });
+          }
+          subStarted = true;
+        }
+        if (!subStarted) this.emit({ k: "const", dst: target.index, wasm: "i32", value: 1 });
+        return;
+      }
+      if (isStringType(fType)) {
+        this.emit({ k: "call", dst: target.index, func: "rho_str_eq", args: [lLocal.index, rLocal.index] });
+        return;
+      }
+      const wasm = wasmOf(fType);
+      this.emit({
+        k: "binop",
+        dst: target.index,
+        op: "eq",
+        wasm: (wasm === "none" ? "i32" : wasm) as WasmVal,
+        lhs: lLocal.index,
+        rhs: rLocal.index,
+      });
+    };
+    const walk = (fields: { type: RhoType; offset: number; heap: boolean }[]): void => {
+      for (const f of fields) {
+        const wasm = wasmOf(f.type);
+        if (wasm === "none") continue; // unit field: compares as nothing
+        const l = this.newTemp(f.type, "eqUL");
+        this.emit({
+          k: "loadField",
+          dst: l.index,
+          local: lhs.index,
+          offset: f.offset,
+          wasm: wasm as WasmVal,
+          heap: f.heap,
+        });
+        const r = this.newTemp(f.type, "eqUR");
+        this.emit({
+          k: "loadField",
+          dst: r.index,
+          local: rhs.index,
+          offset: f.offset,
+          wasm: wasm as WasmVal,
+          heap: f.heap,
+        });
+        const target = started ? this.newTemp(BOOL_TYPE, "eqUCmp") : dst;
+        emitFieldCompare(l, r, f.type, f.offset, target);
+        if (!started) {
+          started = true;
+          continue;
+        }
+        const both = this.newTemp(BOOL_TYPE, "eqUAll");
+        this.emit({ k: "binop", dst: both.index, op: "and", wasm: "i32", lhs: dst.index, rhs: target.index });
+        this.emit({ k: "loadLocal", dst: dst.index, src: both.index, wasm: "i32" });
+      }
+    };
+    walk(def.fields);
+    if (!started) {
+      this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
+    }
+  }
+
   emitTupleCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
     let started = false;
     for (const field of def.fields) {
@@ -509,6 +608,16 @@ return class extends Base {
       // value struct, so every pair is a plain scalar compare folded with
       // the and-chain.
       this.emitGroupCompare(l, r, valueStructMembers(t.def), dst);
+      return;
+    }
+    if (t.kind === "struct" && unboxedArrayElem(t) !== undefined) {
+      // An unboxed-struct element compares STRUCTURALLY (the value-struct
+      // element law): the members at their boxed offsets — scalars by
+      // value, a string field by content (the tuple compare's own law),
+      // a heap-typed field by identity (the word compare), a nested
+      // inline group member-wise. The boxed pointers arrived as fresh
+      // element copies (the get law), so no aliasing question arises.
+      this.emitUnboxedStructCompare(l, r, t.def, dst);
       return;
     }
     if (t.kind === "enum" && t.def.inline === true) {
@@ -790,6 +899,36 @@ return class extends Base {
    */
   emitMethodElemRead(arr: IrLocal, idx: IrLocal, elem: RhoType | undefined, hint: string): IrLocal | undefined {
     const t = elem ?? BOOL_TYPE;
+    // An unboxed-struct element boxes on read: the `s` get allocates the
+    // boxed twin (the element's members copied in, handle fields dup'd) and
+    // answers its pointer — the caller owns a fresh struct exactly like the
+    // scalar read owns its scalar. The receiver rides borrowed.
+    const ubRead = unboxedArrayElem(elem);
+    if (ubRead !== undefined) {
+      const recvU = this.newTemp(arr.type, `${hint}Recv`);
+      this.emit({ k: "loadLocal", dst: recvU.index, src: arr.index, wasm: "i32" });
+      const idxU = this.newTemp(I32_TYPE, `${hint}Idx`);
+      this.emit({ k: "loadLocal", dst: idxU.index, src: idx.index, wasm: "i32" });
+      const tagU = this.emitConstI32(ubRead.structTypeId, `${hint}Tag`);
+      const outU = this.newTemp(t, hint);
+      if (outU.wasm === "none") {
+        this.emit({
+          k: "call",
+          func: unboxedHelperName("get", ubRead.layout, false),
+          args: [recvU.index, idxU.index, tagU.index],
+          borrowRecv: true,
+        });
+        return undefined;
+      }
+      this.emit({
+        k: "call",
+        dst: outU.index,
+        func: unboxedHelperName("get", ubRead.layout, false),
+        args: [recvU.index, idxU.index, tagU.index],
+        borrowRecv: true,
+      });
+      return outU;
+    }
     const recv = this.newTemp(arr.type, `${hint}Recv`);
     this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
     const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);
@@ -828,6 +967,24 @@ return class extends Base {
     hint: string,
   ): void {
     const t = elem ?? BOOL_TYPE;
+    // An unboxed-struct element decomposes on write: the `s` set releases
+    // the old element's handle words, copies the boxed struct's fields in
+    // (handles dup'd) and releases the struct — the receiver rides borrowed.
+    const ubWrite = unboxedArrayElem(elem);
+    if (ubWrite !== undefined) {
+      const recvW = this.newTemp(arr.type, `${hint}Recv`);
+      this.emit({ k: "loadLocal", dst: recvW.index, src: arr.index, wasm: "i32" });
+      const idxW = this.newTemp(I32_TYPE, `${hint}Idx`);
+      this.emit({ k: "loadLocal", dst: idxW.index, src: idx.index, wasm: "i32" });
+      const valW = value ?? idxW; // zero-width element: any i32 word fills the slot
+      this.emit({
+        k: "call",
+        func: unboxedHelperName("set", ubWrite.layout, false),
+        args: [recvW.index, idxW.index, valW.index],
+        borrowRecv: true,
+      });
+      return;
+    }
     const recv = this.newTemp(arr.type, `${hint}Recv`);
     this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
     const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);

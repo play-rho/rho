@@ -1,5 +1,19 @@
 import "std/sort";
-import "std/text";
+
+// The key builder is the probe's own (the std/text padStart it was written
+// against moved into a module-internal file, and modules re-export nothing):
+// the SAME 7-zero-padded decimal spelling, built in place.
+fn pad7(i: i32) -> string {
+  let s = "${i}";
+  let mut out = "";
+  let mut need = if 7 > s.charsCount() { 7 - s.charsCount() } else { 0 };
+  while need > 0 {
+    out += "0";
+    need -= 1;
+  }
+  out += s;
+  out
+}
 
 // BYTES ORDERING (round three): 100k distinct 8-byte keys ("k" + 7
 // zero-padded digits) sorted with the new total order — `a < b` on two
@@ -17,7 +31,7 @@ fn main() -> i32 {
   let mut keys: Array[Bytes] = Array.new();
   let mut i = 0;
   while i < 100000 {
-    keys.push(("k" + text.padStart("${i}", 7, '0')).intoBytes());
+    keys.push(("k" + pad7(i)).intoBytes());
     i += 1;
   }
   let sorted = sort.sortBy(keys, fn(a, b) => a < b);

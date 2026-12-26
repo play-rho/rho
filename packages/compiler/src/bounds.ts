@@ -83,6 +83,7 @@
 import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
 import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
 import { walkInstrs } from "./irwalk.js";
+import { parseUnboxedArrayHelper } from "./grouparray.js";
 
 /** Element-access helpers the pass may rename to their `_unchecked` twins. */
 const ELIDABLE: ReadonlySet<string> = new Set([
@@ -127,6 +128,19 @@ function simdWindowWidth(func: string): number | undefined {
   if (base.includes("bytes_")) return 16;
   if (base.includes("f64x2") || base.includes("i64x2")) return 2;
   return base.includes("i16x8") ? 8 : 4;
+}
+
+/**
+ * Whether an element-access helper may rename to its `_unchecked` twin — the
+ * ELIDABLE set plus the struct-array lever's `s` family: an unboxed get/set
+ * (rho_array_gets<sig>) carries the same bounds check and the same argument
+ * list as the scalar families, so the counting-loop proof renames it the
+ * same way. The plain set stays exact-name; the s family is prefix-keyed
+ * because the layout suffix rides the name.
+ */
+function elidable(func: string): boolean {
+  if (ELIDABLE.has(func)) return true;
+  return parseUnboxedArrayHelper(func) !== undefined;
 }
 
 /** Strip the rc/bounds twins' suffixes (`_b`, then `_unchecked`). */
@@ -1151,7 +1165,7 @@ function analyzeLoop(
         // argument could be X's object through any chain this pass does not
         // track — an element of X's own array among them).
         if (SAFE_CALLS.has(instr.func)) {
-          if (rootInBody && tracesTo(instr.args[0]!, x, ctx) && ELIDABLE.has(instr.func) && instr.args.length >= 2) {
+          if (rootInBody && tracesTo(instr.args[0]!, x, ctx) && elidable(instr.func) && instr.args.length >= 2) {
             sites.push({ instr, top: fr.top, path: pathOf(fr, pos), inCond: inCondition });
           }
         } else if (instr.args === undefined || instr.args.every((a) => !isHeap(a))) {
@@ -2979,7 +2993,7 @@ function analyzeLoopInterval(
       // into a user function sharing the helper's name (that call is an
       // unknown foreign call and refuses the loop, the rename gate's own
       // guard).
-      if (bare !== instr.func && ELIDABLE.has(bare)) {
+      if (bare !== instr.func && elidable(bare)) {
         if (userFns.has(instr.func)) {
           unsafe = true;
           break drive;
@@ -2994,7 +3008,7 @@ function analyzeLoopInterval(
           unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
           break drive;
         }
-        if (ELIDABLE.has(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
+        if (elidable(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
           if (instr.args.length >= 2) {
             sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
           }

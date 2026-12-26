@@ -592,15 +592,23 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     const off = compile(src, { borrowSandwichOpt: false });
     assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
     const offLoop = loopCounts(off.ir!, "main");
-    assert.equal(offLoop.dup, 6);
-    assert.equal(offLoop.drop, 6);
+    // The struct-array lever moved the shapes: P qualifies, so the get boxes
+    // a twin per iteration and the field writes ride the twin's
+    // struct-def'd slots — nine pairs on the elision-off build (the
+    // pointer-law shapes answered six). The sandwich still strips the
+    // loop-carried traffic: one pair survives on the on build (the tabulate
+    // push's receiver idiom, not this loop's), and the drop side elides
+    // whole.
+    assert.equal(offLoop.dup, 9);
+    assert.equal(offLoop.drop, 8);
     const on = compile(src, { borrowSandwichOpt: true });
     assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
     const onLoop = loopCounts(on.ir!, "main");
-    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.dup ?? 0, 1);
     assert.equal(onLoop.dupReg ?? 0, 0);
     assert.equal(onLoop.drop ?? 0, 0);
-    // the two borrowed element calls per iteration are not RC traffic
+    // the element machinery's calls (the s get/set round-trip) are not RC
+    // traffic
     assert.equal(onLoop.call, offLoop.call);
   });
 
