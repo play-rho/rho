@@ -174,6 +174,19 @@ export interface StructDef {
    */
   view?: { elem: RhoType };
   /**
+   * The future marker: an async fn's call value — the state-machine frame
+   * the async lowering allocates (`Future$<fnName>` internally). `result`
+   * is the fn's declared return type, the value `await` delivers. The
+   * frame's fields are the machine's own representation, never surface:
+   * the checker refuses field access on a future (the async surface is
+   * `await f` and `cancelled(f)`), and the DISPLAY spelling every
+   * user-facing surface prints is `Future[result]` — the designed async
+   * type name, never the internal `Future$<name>` mangled form. No source
+   * spelling exists for the type: a future is obtained only from an async
+   * fn's call.
+   */
+  future?: { result: RhoType };
+  /**
    * True for `#[repr(packed)]` — the packed memory layout: fields in
    * declaration order at their byte widths, no padding, little-endian (the
    * wasm law), alignment 1. Implies `value`: the value rides the same flat
@@ -1065,6 +1078,9 @@ export function typeName(type: RhoType): string {
       // (diagnostics and mangled names print this).
       return type.name === "v128" ? "V128" : isSimdLanesName(type.name) ? simdSurfaceName(type.name) : type.name;
     case "struct":
+      // A future prints the designed async name, never the internal
+      // `Future$<fnName>` mangled form (see the def marker's law).
+      if (type.def.future !== undefined) return `Future[${typeName(type.def.future.result)}]`;
       return displayTypeName(type.def.name);
     case "enum":
       return displayTypeName(type.def.name);

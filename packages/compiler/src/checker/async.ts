@@ -375,13 +375,10 @@ return class extends Base {
   /** `let` node -> its binding id, recorded at declare time (the census reads it after the scopes pop). */
   letIdsByNode = new Map<LetStmt, number>();
 
-  /** Whether the type names one of the async fn futures. */
+  /** Whether the type names one of the async fn futures (the def marker's law). */
   isFutureType(t: RhoType | undefined): boolean {
     if (t === undefined || t.kind !== "struct") return false;
-    for (const s of this.futureStructs.values()) {
-      if (s.def.typeId === t.def.typeId) return true;
-    }
-    return false;
+    return t.def.future !== undefined;
   }
 
   /**
@@ -971,6 +968,10 @@ return class extends Base {
     const def: StructDef = layoutStructFields(fieldTypes, valueStruct.def.typeId);
     def.name = valueStruct.def.name;
     def.nameSpan = valueStruct.def.nameSpan;
+    // The frame's swap keeps the registration def's marker facts: the
+    // future marker is identity the display and the field law read (the
+    // frame's fields grow here; the type object and its facts stay).
+    if (valueStruct.def.future !== undefined) def.future = valueStruct.def.future;
     valueStruct.def = def;
 
     this.asyncFrames.set(sig.name, {

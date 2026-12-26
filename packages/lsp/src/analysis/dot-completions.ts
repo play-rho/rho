@@ -63,7 +63,7 @@ import { paramsOfLabel } from "./signature-help.js";
  * receivers that carry builtin methods (string, f64, f32).
  */
 type ReceiverInfo =
-  | { kind: "struct"; name: string }
+  | { kind: "struct"; name: string; future?: { result: RhoType } }
   | { kind: "enum"; name: string }
   | { kind: "tuple"; type: RhoType }
   /** Mid-edit fallback: a tuple literal whose element count is visible but whose types are not (the program does not typecheck yet). */
@@ -101,6 +101,7 @@ export function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       if (type.def.isTuple) return { kind: "tuple", type };
       if (type.def.slice !== undefined) return { kind: "slice", elem: type.def.slice.elem };
       if (type.def.fixArray !== undefined) return { kind: "fixarray", elem: type.def.fixArray.elem };
+      if (type.def.future !== undefined) return { kind: "struct", name: type.def.name, future: type.def.future };
       return { kind: "struct", name: type.def.name };
     case "enum":
       if (type.def.genericBase === "Option") return { kind: "option", typeArgs: type.def.typeArgs ?? [] };
@@ -840,6 +841,11 @@ function dotCompletionsForReceiver(
   receiverIdentText: string | undefined,
 ): CompletionItem[] | undefined {
   if (receiver.kind === "struct") {
+    // A future's frame fields are the state machine's own (the checker
+    // refuses field access), and the type carries no impls: the member
+    // list is empty — the async surface is `await f` and `cancelled(f)`,
+    // neither a member of the value.
+    if (receiver.future !== undefined) return [];
     const items = [
       ...fieldCompletionsOf(doc, receiver.name),
       ...implMethodCompletions(doc, receiver.name),

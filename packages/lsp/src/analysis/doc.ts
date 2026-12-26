@@ -871,6 +871,11 @@ export function formatRhoType(type: RhoType): string {
     case "prim":
       return type.name;
     case "struct":
+      // A future prints the designed async name, never the internal
+      // `Future$<fnName>` mangled form — the same display the compiler's
+      // diagnostics spell (see the def marker's law in the compiler's
+      // types.ts).
+      if (type.def.future !== undefined) return `Future[${formatRhoType(type.def.future.result)}]`;
       return type.def.name;
     case "enum":
       return type.def.name;

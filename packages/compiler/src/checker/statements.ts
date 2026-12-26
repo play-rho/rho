@@ -1353,6 +1353,18 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // A future exposes no fields to write either: the frame's words are the
+    // state machine's own representation, and a hand-written store would
+    // corrupt the machine (the same law the read path spells).
+    if (objectType.def.future !== undefined) {
+      this.error(
+        `a future exposes no fields — the frame's words are the state machine's own: await it ('await f', or 'await f?' across a Result answer), or read its state with 'cancelled(f)'`,
+        fieldTarget.fieldSpan,
+        "E0205",
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
     // A packed-struct view target: the elem's fields are the write surface
     // (the write lands in the borrowed region at the packed offset).
     const fieldType =

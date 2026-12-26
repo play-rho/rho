@@ -153,6 +153,17 @@ return class extends Base {
       );
       return { kind: "error" };
     }
+    // A future exposes no fields: the frame's words (`__state`, `__parent`,
+    // `__result`) are the state machine's own representation, never surface.
+    // The async value's surface is the await and the `cancelled(f)` read.
+    if (objectType.def.future !== undefined) {
+      this.error(
+        `a future exposes no fields — the frame's words are the state machine's own: await it ('await f', or 'await f?' across a Result answer), or read its state with 'cancelled(f)'`,
+        expr.fieldSpan,
+        "E0205",
+      );
+      return { kind: "error" };
+    }
     const field = objectType.def.fields.find((f) => f.name === expr.field);
     if (field === undefined) {
       let sig = this.methods.get(typeName(objectType))?.get(expr.field);
