@@ -253,7 +253,7 @@ export function makeCloneTraitDecl(): TraitDecl {
  * using `Self` only in the receiver position or as the result of a
  * Self-free method keeps its object form.
  */
-export const SELF_ONLY: readonly string[] = ["Self"];
+const SELF_ONLY: readonly string[] = ["Self"];
 
 /**
  * The Index trait, the one user indexing contract: `impl Index for T` makes

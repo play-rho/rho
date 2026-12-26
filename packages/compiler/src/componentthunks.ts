@@ -160,7 +160,7 @@ interface Alloc {
   fresh(wasm: IrWasmType, heap: boolean, type: RhoType): number;
 }
 
-export class ComponentThunkSynth {
+class ComponentThunkSynth {
   readonly locals: IrLocal[] = [];
   readonly paramLocals: IrLocal[] = [];
   readonly body: IrInstr[] = [];

@@ -2,7 +2,7 @@
 
 import { ByteWriter } from "../encoder.js";
 
-export interface FuncTypeSig {
+interface FuncTypeSig {
   params: number[];
   results: number[];
 }

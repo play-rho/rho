@@ -55,7 +55,7 @@ export const REDUNDANT_CAST_LINT_CODE = lintCode("redundant-widening-cast");
 export const UNWRAP_OR_LINT_CODE = lintCode("manual-unwrap-or");
 
 /** The missing-doc fix's structured family (the quick-fix payload's key). */
-export const MISSING_DOC_FIX_FAMILY = lintFixFamily(MISSING_DOC_LINT_CODE);
+const MISSING_DOC_FIX_FAMILY = lintFixFamily(MISSING_DOC_LINT_CODE);
 
 /** The lint options a compile carries: which modules the lint voice runs over. */
 export interface LintOptions {

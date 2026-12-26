@@ -335,7 +335,7 @@ function emitGcChildBody(): Uint8Array {
  * mode to the slot's key and/or value pointer. The slot stride is read off
  * the object (+28), the same law the drop walk's slot loop uses.
  */
-export function emitGcHashSlots(
+function emitGcHashSlots(
   w: ByteWriter,
   objL: number,
   modeL: number,

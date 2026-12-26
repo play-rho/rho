@@ -198,7 +198,7 @@ export type SimdOp =
   | "v128BitSelect";
 
 /** How one V128-receiver SIMD method lowers. */
-export interface SimdV128Method {
+interface SimdV128Method {
   op: SimdOp;
   lanes: SimdLanes;
   /**
@@ -353,7 +353,7 @@ export const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLa
 // ---------------------------------------------------------------------------
 
 /** How one method on a lane-typed vector value lowers (the family rides the receiver's type). */
-export interface SimdFamilyMethod {
+interface SimdFamilyMethod {
   op: SimdOp;
   /**
    * The same shapes the raw table spells: "bin" `(F, F) -> F`, "un" `(F) ->
@@ -391,7 +391,7 @@ const SIMD_FAMILY_METHOD_NAME = (op: SimdOp, lanes: SimdLanes, kind: SimdFamilyM
  * functions on the result family (the direction rides the name, the source
  * family is the argument's type), the conversions slice's re-keying.
  */
-export function isCrossFamilySimdOp(op: SimdOp, lanes: SimdLanes): boolean {
+function isCrossFamilySimdOp(op: SimdOp, lanes: SimdLanes): boolean {
   const rest = op.slice(lanes.length);
   const tokens: [string, SimdLanes][] = [
     ["F32x4", "f32x4"],
@@ -540,7 +540,7 @@ export function simdFamilyHeadOf(head: string): SimdLanes | undefined {
 }
 
 /** How one associated conversion lowers: one source ("un") or two ("bin" — the narrows and the dot pair two same-family sources). */
-export interface SimdFamilyConversion {
+interface SimdFamilyConversion {
   op: SimdOp;
   kind: "un" | "bin";
   /** The source family every argument must carry (the wrong-family argument is the ordinary type error). */
@@ -760,15 +760,8 @@ export const SIMD_SLICE_METHODS: ReadonlyMap<string, WindowShape> = new Map([
   ["load32x2UUnchecked", { lanes: "i64x2", store: false, unchecked: true, ext: "32x2_u" }],
 ]);
 
-/** The element window (in the carrier's own index units) of a window shape. */
-export function simdWindowOf(shape: WindowShape): number {
-  if (shape.ext !== undefined) return 8;
-  if (shape.lanes === "f64x2" || shape.lanes === "i64x2") return 2;
-  return 4;
-}
-
 /** Every SIMD method name, for the "not a method value" diagnostic set. */
-export const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
+const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
   ...SIMD_V128_METHODS.keys(),
   ...SIMD_SPLAT_METHODS.keys(),
   ...SIMD_ARRAY_METHODS.keys(),

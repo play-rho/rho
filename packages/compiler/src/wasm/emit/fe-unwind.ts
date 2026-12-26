@@ -19,7 +19,7 @@ import { FuncEmitterCtor } from "./funcemitter.js";
 // funcemitter.ts); the mixin below carries the implementation, the scratch
 // locals the boundary landings pop the caught payloads into, and the
 // `usesTryTable` mark the `rho_abi` section's feature recording reads.
-export interface FuncEmitterUnwind {
+interface FuncEmitterUnwind {
   readonly w: ByteWriter;
   depth: number;
   /** The absolute index of the wrapper's first scratch local (undefined outside an unwind build). */
@@ -186,7 +186,7 @@ function emitGuardedLandingWork(
   w.byte(OP_END); // end M — the happy path lands here
 }
 
-export function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean): void {
+function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefined, boundary: boolean): void {
   const w = this.w;
   const scratch = this.padScratchBase!;
   // The function's results shape the outermost block and the normal path:

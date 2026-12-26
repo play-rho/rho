@@ -25,7 +25,7 @@ type HelperDef = {
 };
 
 /** Input of `buildExportSurface` — the assembled build's facts and indices. */
-export interface ExportSurfaceInput {
+interface ExportSurfaceInput {
   /** The name -> absolute function index map, fully populated. */
   funcIndices: Map<string, number>;
   /** A rich value crosses some signature: the alloc/free boundary pair exports. */
