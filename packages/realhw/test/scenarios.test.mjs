@@ -12,9 +12,12 @@
  * (the audio minute's checksum and the cull's visible total must equal the
  * Node runs of the same wasm byte for byte). The WALL budgets assert only
  * inside the band the record names (calibration healthy, the 1-minute load
- * average under the record's budget band) and skip with both readings
- * named otherwise — a loaded machine must never turn a recorded budget
- * into a false red, and the skip says what would have been checked.
+ * average under the record's budget band, and the running machine in the
+ * record's own class — a runner materially below the recording machine's
+ * core count renders the same scenario slower by class, not by regression,
+ * which is a skip with both counts named, never a red) — a loaded machine
+ * or a machine the record never described must never turn a recorded
+ * budget into a false red, and the skip says what would have been checked.
  *
  * This file is a spawn-heavy browser leg: it pays tools/load-gate.mjs's
  * pre-flight once at file load like the other spawn storms, and skips
@@ -31,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { loadGateSkip } from "../../../tools/load-gate.mjs";
 import {
+  budgetClassGuard,
   budgetGuard,
   budgetVerdict,
   nodeAudioMinuteOracle,
@@ -119,10 +123,12 @@ describe("the platform scenarios' budgets (headless Chrome)", () => {
       return;
     }
     const guard = budgetGuard();
+    const classGuard = budgetClassGuard(record);
+    const wallSkip = guard !== false ? guard : classGuard;
     for (const line of record.budgets) {
       if (!names.includes(line.id)) continue;
-      if (line.wall === true && guard !== false) {
-        console.warn(`skip ${line.id}: ${guard}`);
+      if (line.wall === true && wallSkip !== false) {
+        console.warn(`skip ${line.id}: ${wallSkip}`);
         continue;
       }
       const red = budgetVerdict(line, measured);

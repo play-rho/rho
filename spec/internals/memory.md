@@ -133,8 +133,10 @@ The default panic mode is `abort` — the section above, byte-identical to
 the plain emitter (pinned). An unwind build is an explicit opt-in
 (`[build] panic = "unwind"`, the compiler API's `EmitOptions.panic`),
 legal because the default follows the build's browser floors and a
-measured target engine (wasmtime 40) refuses the exception-handling
-proposal's bytes — the measurement and its recheck law live in
+measured target engine below the landscape floor (the floor-measuring
+machine's wasmtime 40) refuses the exception-handling proposal's bytes,
+while the pinned CI runtime (wasmtime v52.0.1) already validates them —
+the measurements and the recheck law live in
 `lab/results/exception-handling.json`, the engine rows in
 `docs/engine-matrix.md`. An unwind build records the
 `exception-handling` tier in its `rho_abi` section, so every host probes

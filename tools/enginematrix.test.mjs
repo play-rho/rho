@@ -62,17 +62,20 @@ describe("engine matrix: the feature probe grid", () => {
     const row = wasmtimeProbeGrid();
     // wasmtime is the reference runtime the parity sweep names; the same
     // engines that run the corpus carry every probeable tier the toolchain
-    // can record — except the exception-handling proposal: the pinned
-    // wasmtime 40 refuses the probe's bytes, and that NO cell is exactly
-    // why the panic mode's default stays abort (the floor record,
-    // lab/results/exception-handling.json; the refusal law covers the
-    // engine until it ships the proposal and this cell flips).
+    // can record — exception-handling included, since the toolchain pin
+    // moved to wasmtime v52.0.1 (the ci.yml digest pin): its first CI leg
+    // red-ed this cell's stale NO by validating where the pin said false
+    // (run 51924678881). The floor record stays honest beside the row:
+    // plain wasmtime 40 refuses the probe's bytes (the landscape floor is
+    // 47, so older installs still refuse), and THAT floor is why the panic
+    // mode's default stays abort (lab/results/exception-handling.json
+    // carries both readings and what remains of its recheck law).
     assert.deepEqual(row.probes, {
       simd: true,
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
-      "exception-handling": false,
+      "exception-handling": true,
       memory64: true,
     });
   });
