@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, instantiateRho, lowerCheckedForTest } from "../src/index.js";
-import { buildPipeline, pipelineConfigOf, runPassPipeline, type PassDescriptor, type PassRunContext } from "../src/pipeline.js";
+import { buildPipeline, pipelineConfigOf, runPassPipeline, type PassDescriptor } from "../src/pipeline.js";
 import { createPassDev, type PassDevController } from "../src/pipeline-dev.js";
 import { verifyRcBalance } from "../src/rc.js";
 import { lowerToOir } from "../src/oir/form.js";
@@ -324,8 +324,8 @@ describe("oir-constprop: the single-pass drives", () => {
     const body = instrsOf(ir);
     const zeros = body.filter((i) => i.k === "const" && i.wasm === "f32" && i.value === 0);
     assert.equal(zeros.length, 2, `the two zeros survived as distinct constants (found ${zeros.length})`);
-    const negZero = zeros.find((i) => Object.is(i.value, -0));
-    const posZero = zeros.find((i) => !Object.is(i.value, -0));
+    const negZero = zeros.find((i) => i.k === "const" && Object.is(i.value, -0));
+    const posZero = zeros.find((i) => i.k === "const" && !Object.is(i.value, -0));
     assert.ok(negZero, "the -0.0 fold produced a -0 constant");
     assert.ok(posZero, "the +0.0 fold produced a +0 constant");
   });
@@ -449,7 +449,7 @@ describe("oir-constprop: the manager's nets", () => {
       name: "planted-oir-dangling-slot",
       phase: "pre-insert",
       dialect: "pre-insert",
-      run: (ctx: PassRunContext) => {
+      run: (ctx) => {
         // Drive the real rewrite, then plant the bug the net exists for:
         // a materialized write target naming no declared local (a
         // legalize patch that missed the local table).

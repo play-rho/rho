@@ -2741,6 +2741,14 @@
         "out": "results/walls-retake/ssa-spike.json"
       },
       "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer lane's own results records"
+    },
+    {
+      "record": "oirgvn-round1.json",
+      "kind": "ab-eras",
+      "harness": "lab/oirgvn-ab.mjs",
+      "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime 40.0.0 (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build, the compile wall sampled separately, the load averages recorded at every leg's boundary",
+      "reason": "the loaded-era counterfactual the surface law cites — its machine block names the saturation (loadavg 69-95 on 12 cores) and its own recipe defers the verdict to a second round; the round-2 record is the quiet-era run that supersedes it, so this row exists so the coverage law sees the file and no re-take of its own",
+      "note": "the step-2 A/B's first round: the fir 30x / luma 3.4x in-process regressions that pinned the mechanism (the oir-legalized loop spelling is a shape the downstream loop passes' matchers refuse) and forced the pass-level surface law — the record the ADR's step 2 names"
     }
   ]
 }

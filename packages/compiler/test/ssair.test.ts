@@ -282,7 +282,7 @@ describe("ssair rewrite: fold and GVN under the declared laws", () => {
     assert.ok(floatReport.folded >= 1, "the finite f64 add folds to its exact result");
     const consts = liveInstrs(floatSsa).filter((s) => s.raw.k === "const" && s.raw.wasm === "f64");
     assert.ok(
-      consts.some((s) => s.raw.value === 3),
+      consts.some((s) => s.raw.k === "const" && s.raw.value === 3),
       "the folded constant is the exact double (3.0)",
     );
   });
