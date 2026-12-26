@@ -213,6 +213,32 @@ describe("diagnostics code census", () => {
     assert.equal(failures.length, 0, `reproducers that raised nothing:\n${failures.join("\n")}`);
   });
 
+  it("every row's example message is the text its reproducer fires — `rho --explain` and the errors page quote the compiler verbatim", () => {
+    // The `example` field is not a paraphrase: `rho --explain` prints it and
+    // docs/errors.md renders it as the family's sample message, so the
+    // reproducer must fire exactly that string (leading/trailing whitespace
+    // normalized; the body compares byte-for-byte). A drift in either
+    // direction — the compiler rewording a message, the registry quoting a
+    // stale one — breaks this pin.
+    const drifted: string[] = [];
+    for (const row of DIAGNOSTIC_CODES) {
+      if (row.repro === undefined) continue;
+      const result = compileRepro(row.repro);
+      const hit = result.diagnostics.find((d: CoreDiagnostic) => d.code === row.code);
+      if (hit === undefined) continue; // the code census above reports this
+      if (hit.message.trim() !== row.example.trim()) {
+        drifted.push(
+          `${row.code}: the registry's example says\n  ${JSON.stringify(row.example)}\nbut the reproducer fires\n  ${JSON.stringify(hit.message)}`,
+        );
+      }
+    }
+    assert.equal(
+      drifted.length,
+      0,
+      `${drifted.length} row(s) whose example message drifted from the fired text:\n${drifted.join("\n")}`,
+    );
+  });
+
   it("the server's rows continue the warning block: W0200-W0202 checker, W0202-W0205 server, W0206-W0209 checker and rho lint, W0214 the server's skip", () => {
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",

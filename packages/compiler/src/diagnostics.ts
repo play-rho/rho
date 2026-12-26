@@ -249,7 +249,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "a backslash in a string literal starts an escape the compiler does not know — a `\\x` without two hex digits, a `\\u{...}` without a code point, or a letter that names no escape",
     fix: "use an allocated escape (`\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\xNN`, `\\u{...}`) or drop the backslash",
     example: "invalid hex escape sequence in string literal",
-    repro: { source: 'fn main() -> i32 { let s = "\\q"; 0 }' },
+    repro: { source: 'fn main() -> i32 { let s = "\\xG1"; 0 }' },
   },
   {
     code: "E0006",
@@ -341,8 +341,8 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     cause:
       "the token stream does not form rho grammar — a missing separator, a keyword out of place, an unclosed bracket, a nested construct deeper than the parser's limit",
     fix: "repair the syntax at the reported position: the message names what it expected and what it found",
-    example: "expected ';', found 'let'",
-    repro: { source: "fn main() -> i32 { let let = 1; 0 }" },
+    example: "expected ';' after let statement, found 'let'",
+    repro: { source: "fn main() -> i32 { let x = 1 let y = 2; 0 }" },
   },
   {
     code: "E0200",
@@ -439,7 +439,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'",
     repro: {
       source:
-        "fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f(1, 2) }",
+        "fn min(a: i32, b: i32) -> i32 { a }\nfn min(a: f64, b: f64) -> i32 { 0 }\nfn main() -> i32 { min(1, 2, 3) }",
     },
   },
   {
@@ -455,7 +455,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example: "missing method 'area' in impl 'Shape' for 'Circle'",
     repro: {
       source:
-        "trait T { fn area(self) -> f64; }\nstruct C { r: f64 }\nimpl T for C { }\nfn main() -> i32 { 0 }",
+        "trait Shape { fn area(self) -> f64; }\nstruct Circle { r: f64 }\nimpl Shape for Circle { }\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -489,7 +489,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved",
     repro: {
       source:
-        "struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let mut total = 0;\n  for i in 0..3 {\n    let f = fn() -> i32 { return p.x; };\n    total += f();\n  }\n  return total;\n}",
+        "struct Point { x: i32 }\nfn main() -> i32 {\n  let xs = Point { x: 1 };\n  let mut total = 0;\n  for i in 0..3 {\n    let f = fn() -> i32 { return xs.x; };\n    total += f();\n  }\n  return total;\n}",
     },
   },
   {
@@ -518,8 +518,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix: "use a relative import path whose stem is an identifier, spell an alias when two imports of one file would bind one name, and keep `main` and imports in the roles the project law gives them",
     example: "main is only valid in the program's root file",
     repro: {
-      source: 'import "/abs/vec";\nfn main() -> i32 { 0 }',
-      files: {},
+      source: 'import "vec";\nfn main() -> i32 { 0 }',
+      path: "main.rho",
+      files: { "vec.rho": "pub fn v() -> i32 { 0 }\nfn main() -> i32 { 0 }" },
     },
   },
   {
@@ -536,7 +537,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'",
     repro: {
-      source: 'import "nope";\nfn main() -> i32 { 0 }',
+      source: 'import "std/jso";\nfn main() -> i32 { 0 }',
+      path: "/toolchain/main.rho",
+      scopes: [{ dir: "/toolchain", dependencies: [{ name: "std", root: "/toolchain/std" }] }],
       files: {},
     },
   },
@@ -553,11 +556,11 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; a module binding must resolve to exactly one module",
     repro: {
-      source: 'import "geom/vec";\nfn main() -> i32 { 0 }',
-      path: "/proj/src/main.rho",
+      source: 'import "util";\nfn main() -> i32 { 0 }',
+      path: "main.rho",
       files: {
-        "geom/vec.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
-        "geom/vec/mod.rho": "pub fn total(xs: Array[i32]) -> i32 { 0 }",
+        "util.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
+        "util/mod.rho": "pub fn total(xs: Array[i32]) -> i32 { 0 }",
       },
     },
   },
@@ -575,7 +578,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "call 'fast' states #[requires(simd)] and this build does not provide 'simd' — add \"simd\" to the build's [build].features list, or drop the call",
     repro: {
       source:
-        "fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }",
+        "#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }",
       features: [],
     },
   },
@@ -593,7 +596,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately",
     repro: {
       source:
-        "value struct P { x: i32 }\nfn main() -> i32 {\n  let m: Map[i32, P] = Map.new();\n  return 0;\n}",
+        "value struct Point { x: i32 }\nfn main() -> i32 {\n  let m: Map[i32, Point] = Map.new();\n  return 0;\n}",
     },
   },
   {
@@ -676,7 +679,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call",
     repro: {
       source:
-        "struct Small { n: i32 }\nstruct Big { n: i64 }\nimpl From[Small] for Big {\n  fn from(self) -> Big {\n    return Big { n: 1 };\n  }\n}\nfn main() -> i32 { 0 }",
+        "struct ParseErr { n: i32 }\nstruct NetErr { n: i64 }\nimpl From[ParseErr] for NetErr {\n  fn from(self) -> NetErr {\n    return NetErr { n: 1 };\n  }\n}\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -692,7 +695,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example: "function 'id' expects 1 type argument(s), found 2",
     repro: {
       source:
-        "fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f[i32](1) }",
+        "fn id[T](x: T) -> T { x }\nfn main() -> i32 { return id[i32, i32](1); }",
     },
   },
   {
@@ -761,7 +764,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix: "strip the extension and write the module's name: `import 'json';`, not `import 'json.rho';`",
     example: "an import names a module, not a file: write 'json'",
     repro: {
-      source: 'import "lib.rho";\nfn main() -> i32 { 0 }',
+      source: 'import "json.rho";\nfn main() -> i32 { 0 }',
       path: "main.rho",
       files: {},
     },
@@ -1366,8 +1369,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     cause:
       "the program compiles but carries a shape the checker warns about — a struct with no fields, an `if` whose value is computed and dropped, or a match arm that can never fire",
     fix: "give the struct a field (or make it an enum), discard the `if` value explicitly (`let _ = ...`) if the drop is intended, or remove/repair the unreachable arm",
-    example: "unreachable match arm",
-    repro: { source: "struct S {}\nfn main() -> i32 { 0 }" },
+    example: "unreachable match arm: a previous arm already matches everything",
+    repro: {
+      source: "enum E { A, B }\nfn f(e: E) -> i32 { match e { _ => 1, E.A => 2 } }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "W0201",
@@ -1382,7 +1387,8 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')",
     repro: {
-      source: "fn main() -> i32 { let text_sub = 1; text_sub }",
+      source: "fn text_sub() -> i32 { 0 }\nfn main() -> i32 { text_sub() }",
+      lint: true,
     },
   },
   {
@@ -1467,7 +1473,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)",
     repro: {
-      source: "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
+      source: "pub fn shout(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
       lint: true,
     },
   },
@@ -1486,7 +1492,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "/// A tiny unit.\n///\n/// Prose but no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }",
-      path: "/rho-std-root/probe.rho",
+      path: "/rho-std-root/hex.rho",
       scopes: [{ dir: "/rho-work", dependencies: [{ name: "std", root: "/rho-std-root" }] }],
       lint: true,
       stdProfile: true,
@@ -1524,9 +1530,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json\" as jsonMod') and spell its uses through the alias",
     repro: {
       source:
-        'import "lib";\nfn main() -> i32 {\n  let lib = lib.make();\n  let _ = lib.used();\n  0\n}',
+        'import "json";\nfn main() -> i32 {\n  let json = json.make();\n  let _ = json.used();\n  0\n}',
       files: {
-        "lib.rho":
+        "json.rho":
           "pub struct Box { n: i32 }\npub fn make() -> Box { Box { n: 0 } }\npub fn used(self: Box) -> i32 { self.n }",
       },
       path: "main.rho",

@@ -170,11 +170,11 @@ invalid hex escape sequence in string literal
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let s = "\q"; 0 }
+fn main() -> i32 { let s = "\xG1"; 0 }
 ```
 
 ```text
-main.rho:1:29: error[E0005]: unknown escape sequence '\q'
+main.rho:1:29: error[E0005]: invalid hex escape sequence in string literal
 ```
 
 <a id="E0006"></a>
@@ -486,18 +486,17 @@ every syntax error: expected/found, misplaced tokens, nesting overflow
 **Example message.**
 
 ```text
-expected ';', found 'let'
+expected ';' after let statement, found 'let'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let let = 1; 0 }
+fn main() -> i32 { let x = 1 let y = 2; 0 }
 ```
 
 ```text
-main.rho:1:24: error[E0100]: expected variable name, found 'let'
-main.rho:1:28: error[E0100]: expected variable name, found '='
+main.rho:1:30: error[E0100]: expected ';' after let statement, found 'let'
 ```
 
 <a id="E0200"></a>
@@ -676,12 +675,13 @@ no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'm
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn f(a: i32) -> i32 { a }
-fn main() -> i32 { f(1, 2) }
+fn min(a: i32, b: i32) -> i32 { a }
+fn min(a: f64, b: f64) -> i32 { 0 }
+fn main() -> i32 { min(1, 2, 3) }
 ```
 
 ```text
-main.rho:2:20: error[E0205]: function 'f' expects 1 argument(s), found 2
+main.rho:3:20: error[E0205]: no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'
 ```
 
 <a id="E0206"></a>
@@ -705,14 +705,14 @@ missing method 'area' in impl 'Shape' for 'Circle'
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-trait T { fn area(self) -> f64; }
-struct C { r: f64 }
-impl T for C { }
+trait Shape { fn area(self) -> f64; }
+struct Circle { r: f64 }
+impl Shape for Circle { }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:1: error[E0206]: missing method 'area' in impl 'T' for 'C'
+main.rho:3:1: error[E0206]: missing method 'area' in impl 'Shape' for 'Circle'
 ```
 
 <a id="E0207"></a>
@@ -767,10 +767,10 @@ cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop
 ```rho
 struct Point { x: i32 }
 fn main() -> i32 {
-  let p = Point { x: 1 };
+  let xs = Point { x: 1 };
   let mut total = 0;
   for i in 0..3 {
-    let f = fn() -> i32 { return p.x; };
+    let f = fn() -> i32 { return xs.x; };
     total += f();
   }
   return total;
@@ -778,7 +778,7 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:6:34: error[E0208]: cannot move 'p' into a closure inside a loop; 'p' is declared outside the loop body and would be read again after being moved
+main.rho:6:34: error[E0208]: cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved
 ```
 
 <a id="E0209"></a>
@@ -830,12 +830,12 @@ main is only valid in the program's root file
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "/abs/vec";
+import "vec";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0210]: import '/abs/vec' must be a relative path (imports resolve against the importing file's directory)
+vec.rho:2:4: error[E0210]: main is only valid in the program's root file
 ```
 
 <a id="E0211"></a>
@@ -859,12 +859,12 @@ cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "nope";
+import "std/jso";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0211]: cannot resolve import 'nope'; tried 'nope.rho', 'nope/mod.rho': imports resolve against the importing file's directory
+main.rho:1:1: error[E0211]: cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'
 ```
 
 <a id="E0212"></a>
@@ -888,12 +888,12 @@ import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; a
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "geom/vec";
+import "util";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/src/geom/vec/mod.rho'; a module binding must resolve to exactly one module
+main.rho:1:1: error[E0212]: import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; a module binding must resolve to exactly one module
 ```
 
 <a id="E0213"></a>
@@ -917,11 +917,13 @@ call 'fast' states #[requires(simd)] and this build does not provide 'simd' — 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }
+#[requires(simd)]
+fn fast() -> i32 { 1 }
+fn main() -> i32 { fast() }
 ```
 
 ```text
-main.rho:1:78: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features
+main.rho:3:20: error[E0213]: call 'fast' states #[requires(simd)] and this build does not provide 'simd' — add "simd" to the build's [build].features list, or drop the call
 ```
 
 <a id="E0214"></a>
@@ -945,15 +947,15 @@ collections cannot hold 'Point': a value struct is an inline group of wasm local
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-value struct P { x: i32 }
+value struct Point { x: i32 }
 fn main() -> i32 {
-  let m: Map[i32, P] = Map.new();
+  let m: Map[i32, Point] = Map.new();
   return 0;
 }
 ```
 
 ```text
-main.rho:3:10: error[E0214]: collections cannot hold 'P': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately
+main.rho:3:10: error[E0214]: collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately
 ```
 
 <a id="E0215"></a>
@@ -1096,18 +1098,18 @@ the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseE
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-struct Small { n: i32 }
-struct Big { n: i64 }
-impl From[Small] for Big {
-  fn from(self) -> Big {
-    return Big { n: 1 };
+struct ParseErr { n: i32 }
+struct NetErr { n: i64 }
+impl From[ParseErr] for NetErr {
+  fn from(self) -> NetErr {
+    return NetErr { n: 1 };
   }
 }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:4:6: error[E0219]: the 'from' method takes exactly one non-self parameter: write 'fn from(e: Small) -> Big' — it is a conversion function, not a method call
+main.rho:4:6: error[E0219]: the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call
 ```
 
 <a id="E0220"></a>
@@ -1131,12 +1133,12 @@ function 'id' expects 1 type argument(s), found 2
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn f(a: i32) -> i32 { a }
-fn main() -> i32 { f[i32](1) }
+fn id[T](x: T) -> T { x }
+fn main() -> i32 { return id[i32, i32](1); }
 ```
 
 ```text
-main.rho:2:22: error[E0220]: function 'f' is not generic and takes no explicit type arguments; its parameter types are already concrete
+main.rho:2:30: error[E0220]: function 'id' expects 1 type argument(s), found 2
 ```
 
 <a id="E0221"></a>
@@ -1259,12 +1261,12 @@ an import names a module, not a file: write 'json'
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "lib.rho";
+import "json.rho";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0224]: an import names a module, not a file: write 'lib'
+main.rho:1:1: error[E0224]: an import names a module, not a file: write 'json'
 ```
 
 <a id="E0225"></a>
@@ -2308,18 +2310,19 @@ checker warnings: field-less structs, discarded `if` values, unreachable match a
 **Example message.**
 
 ```text
-unreachable match arm
+unreachable match arm: a previous arm already matches everything
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-struct S {}
+enum E { A, B }
+fn f(e: E) -> i32 { match e { _ => 1, E.A => 2 } }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: warning[W0200]: struct 'S' has no fields
+main.rho:2:39: warning[W0200]: unreachable match arm: a previous arm already matches everything
 ```
 
 <a id="W0201"></a>
@@ -2343,11 +2346,12 @@ a declaration breaks spec/style.md's naming laws: an underscore inside a functio
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let text_sub = 1; text_sub }
+fn text_sub() -> i32 { 0 }
+fn main() -> i32 { text_sub() }
 ```
 
 ```text
-main.rho:1:24: warning[W0201]: 'text_sub' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'textSub')
+main.rho:1:4: warning[W0201]: 'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')
 ```
 
 <a id="W0202"></a>
@@ -2481,12 +2485,12 @@ a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph di
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-pub fn area(w: i32, h: i32) -> i32 { w * h }
+pub fn shout(w: i32, h: i32) -> i32 { w * h }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: warning[W0207]: 'area' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn area'; the LSP's quick fix inserts the skeleton)
+main.rho:1:8: warning[W0207]: 'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)
 ```
 
 <a id="W0208"></a>
@@ -2518,7 +2522,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: warning[W0208]: std-profile unit 'probe' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
+main.rho:1:1: warning[W0208]: std-profile unit 'hex' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
 ```
 
 <a id="W0209"></a>
@@ -2579,16 +2583,16 @@ a local binding named like an imported module — the fixed resolution order ans
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "lib";
+import "json";
 fn main() -> i32 {
-  let lib = lib.make();
-  let _ = lib.used();
+  let json = json.make();
+  let _ = json.used();
   0
 }
 ```
 
 ```text
-main.rho:3:7: warning[W0210]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib" as libMod') and spell its uses through the alias
+main.rho:3:7: warning[W0210]: 'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
 ```
 
 <a id="W0211"></a>
