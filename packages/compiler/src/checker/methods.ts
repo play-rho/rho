@@ -1217,7 +1217,11 @@ return class extends Base {
       // the value's local.
       const bridgeTo = BRIDGE_FAMILY_METHODS.get(methodName);
       if (bridgeTo !== undefined) {
-        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+        // The refusal names the op and the family together (the direction
+        // the bridge re-types), not just the method spelling.
+        if (this.simdGateFired(methodName, expr, `V128→${typeName(this.ctx.simd(bridgeTo))} bitcast bridge`)) {
+          return { kind: "error" };
+        }
         if (expr.args.length !== 0) {
           this.error(
             `SIMD bridge '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
@@ -1343,9 +1347,13 @@ return class extends Base {
       const lanes = simdFamilyOf(recvType);
       if (lanes !== undefined) {
         // The bridge back: `v.bits()` answers the raw `V128` — pure typing,
-        // the composition law's other direction.
+        // the composition law's other direction. The refusal names the op
+        // and the receiver's family together, the same voice the as* twins
+        // carry.
         if (methodName === "bits") {
-          if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+          if (this.simdGateFired(methodName, expr, `${typeName(recvType)}→V128 bitcast bridge`)) {
+            return { kind: "error" };
+          }
           if (expr.args.length !== 0) {
             this.error(
               `SIMD bridge 'bits' expects 0 argument(s), found ${expr.args.length}`,
