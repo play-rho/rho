@@ -162,6 +162,7 @@ import {
   SymbolKind,
 } from "./analysis/index.js";
 import { moduleBaseOf, moduleIndexForSpan } from "./analysis/rename.js";
+import { importedModule, importedModuleFiles } from "./analysis/hover.js";
 import {
   JSON_RPC_ERROR_CODES,
   isJsonRpcNotification,
@@ -3553,7 +3554,7 @@ export class LspServer {
     for (const decl of importDeclsOf(doc)) {
       if (spanContains(decl.span, offset)) {
         const localName = decl.alias ?? importStem(decl.path);
-        const module = this.importedModule(doc, localName);
+        const module = importedModule(doc, localName);
         return module !== undefined ? this.locationForModuleFile(module) : null;
       }
     }
@@ -3756,7 +3757,7 @@ export class LspServer {
           // Module-qualified (`vec.make`, `vec.Vec3`, `vec.Color.Red`):
           // the module segment opens the imported file, the item and the
           // variant land on their declarations there.
-          if (this.importedModule(doc, seg0) !== undefined) {
+          if (importedModule(doc, seg0) !== undefined) {
             if (word === seg0) {
               return this.locationForImportedModule(doc, seg0);
             }
@@ -3863,7 +3864,7 @@ export class LspServer {
     doc: DocumentState,
     moduleName: string,
   ): LspLocation | null {
-    const module = this.importedModule(doc, moduleName);
+    const module = importedModule(doc, moduleName);
     return module !== undefined ? this.locationForModuleFile(module) : null;
   }
 
@@ -3900,7 +3901,7 @@ export class LspServer {
     moduleName: string,
     itemName: string,
   ): LspLocation | null {
-    const modules = this.importedModuleFiles(doc, moduleName);
+    const modules = importedModuleFiles(doc, moduleName);
     if (modules.length === 0) return null;
     // The merged AST keys the item under the module's internal name; the
     // written head (an alias included) resolves through the import map. A
@@ -3932,7 +3933,7 @@ export class LspServer {
     itemName: string,
     variantName: string,
   ): LspLocation | null {
-    const modules = this.importedModuleFiles(doc, moduleName);
+    const modules = importedModuleFiles(doc, moduleName);
     if (modules.length === 0) return null;
     const qualified = `${modules[0]!.name}.${itemName}`;
     for (const module of modules) {
@@ -3946,43 +3947,6 @@ export class LspServer {
       }
     }
     return null;
-  }
-
-  /**
-   * The import of module `name` in the open document, when resolved. `name`
-   * is matched in BOTH spellings a caller can hold: the name the document
-   * WRITES (the import's alias or stem — the head of a qualified reference),
-   * and the loaded module's internal name (the merged AST's rewritten nodes
-   * carry it). Only an import of this document makes a module nameable
-   * either way.
-   */
-  private importedModule(doc: DocumentState, name: string): ProjectModuleInfo | undefined {
-    return this.importedModuleFiles(doc, name)[0];
-  }
-
-  /**
-   * Every ProjectModuleInfo entry the document's import of `name` loads,
-   * the entry file first. A directory module compiles to one entry per file
-   — all sharing the module's internal name, each carrying its own file's
-   * items and composite base — so an item lookup must scan them all.
-   * Matched in BOTH spellings a caller can hold: the name the document
-   * writes (the import's alias or stem), and the loaded module's internal
-   * name.
-   */
-  private importedModuleFiles(doc: DocumentState, name: string): ProjectModuleInfo[] {
-    const project = doc.project;
-    if (project === undefined) return [];
-    const root = project.modules[0];
-    if (root === undefined) return [];
-    const bound = root.imports.find((imp) => imp.name === name);
-    const internal =
-      bound !== undefined
-        ? bound.module
-        : root.imports.some((imp) => imp.module === name)
-          ? name
-          : undefined;
-    if (internal === undefined) return [];
-    return project.modules.filter((m) => m.name === internal);
   }
 
   // -------------------------------------------------------------------------
