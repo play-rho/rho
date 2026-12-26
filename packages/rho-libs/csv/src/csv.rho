@@ -442,7 +442,23 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   }
   let from = p.fieldOff[idx];
   let to = p.fieldOff[idx + 1];
+  // The field's unescaped length reads straight off its entry list —
+  // (e - s) per range, one per literal quote — so the buffer is built
+  // presized here (the known-size-builder law, std/bytesio) and the copy
+  // below never reallocates.
+  let mut n = 0;
   let mut i = from;
+  while i < to {
+    let s = p.segs[i];
+    if s < 0 {
+      n += 1;
+    } else {
+      n += p.segs[i + 1] - s;
+    }
+    i += 2;
+  }
+  out = Bytes.new(n);
+  i = from;
   while i < to {
     let s = p.segs[i];
     let e = p.segs[i + 1];
@@ -520,6 +536,29 @@ fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
   }
 }
 
+// The writers' capacity hint, read straight off the plan in O(1): the
+// source's own length twice (every source byte lands in the output at
+// least once and can double only under escaping), three per field (the
+// commas, the quotes around a JSON string or a quoted CSV field) and
+// one per record (the JSON row commas and the CSV line ends), with the
+// frame slack added by the caller. For writeCsv the arithmetic is a
+// PROOF — no CSV output can exceed it, so those appends never grow. For
+// writeJson it is a hint, not a proof: the \u00xx spelling of a control
+// byte costs six, past what two-per-byte covers; such a document grows
+// from the hint's high base — two or three doubling steps, still fewer
+// than the from-empty ladder — while the grammar-normal document (the
+// writers' purpose: re-emitting what parse read) never reallocates. A
+// hint past i32 wraps negative and clamps to the plain starter: the
+// before-shape's ladder, correct, merely ungrown.
+fn outCapHint(src: Bytes, fields: i32, records: i32) -> i32 {
+  let n = 2 * src.len() + 3 * fields + records + 16;
+  if n < 0 {
+    0
+  } else {
+    n
+  }
+}
+
 // One field as JSON string content: walk its entry list in segs — byte
 // ranges escape through pushEscapedRange, (-1, -1) is one literal quote.
 fn pushField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
@@ -590,12 +629,16 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, mut out: Bytes) {
 ///
 /// Prints `{"header":["n","lang"],"rows":[["1","rho"]]}`.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
-  let mut out = Bytes.new();
   let records = p.recordCount();
   if records == 0 {
+    let mut out = Bytes.new(24);
     pushStr(out, "{\"header\":[],\"rows\":[]}\n");
     return out;
   }
+  // The output presizes once from the plan (outCapHint — see its header
+  // for what the hint proves and where it merely covers) and the appends
+  // below run against one buffer.
+  let mut out = Bytes.new(outCapHint(src, p.fieldOff.len() - 1, records));
   pushStr(out, "{\"header\":");
   pushRecord(src, p, 0, out);
   pushStr(out, ",\"rows\":[");
@@ -720,8 +763,12 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
 ///
 /// Prints `x,"y,z","q""q"` — quoted exactly where a quote, comma, LF or CR sits — plus the writer's trailing LF.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
-  let mut out = Bytes.new();
   let records = p.recordCount();
+  // The output presizes once from the plan (outCapHint — for this writer
+  // the hint's arithmetic is a proof: content bytes land at most doubled,
+  // and the per-field commas, quoting pairs and per-record LFs ride the
+  // hint's terms), so the appends below never grow.
+  let mut out = Bytes.new(outCapHint(src, p.fieldOff.len() - 1, records));
   let mut r = 0;
   while r < records {
     let first = p.rowField[r];

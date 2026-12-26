@@ -184,9 +184,11 @@ fn rangeEq(src: Bytes, a1: i32, b1: i32, a2: i32, b2: i32) -> bool {
 
 // The bytes [a, b) as a fresh buffer — the section-name key the plan's
 // index map holds (a `Bytes` key hashes and compares by content, the
-// module header's THE SECTION INDEX explains why not a string).
+// module header's THE SECTION INDEX explains why not a string). The
+// length is the range's own, so the buffer presizes here (the
+// known-size-builder law, std/bytesio) and the copy never reallocates.
 fn rangeBytes(src: Bytes, a: i32, b: i32) -> Bytes {
-  let mut out = Bytes.new();
+  let mut out = Bytes.new(b - a);
   pushRange(src, a, b, out);
   out
 }
@@ -563,6 +565,25 @@ fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, mut out: Bytes) {
   }
 }
 
+// The unescaped length of the segs entry list [from, to): one byte per
+// escape marker, (b - a) per range — pushSegs's counting twin, so a
+// caller can presize the buffer it fills through pushSegs (the
+// known-size-builder law, std/bytesio).
+fn segsLen(p: IniPlan, from: i32, to: i32) -> i32 {
+  let mut n = 0;
+  let mut j = from;
+  while j < to {
+    let a = p.segs[j];
+    if a == -2 {
+      n += 1;
+    } else {
+      n += p.segs[j + 1] - a;
+    }
+    j += 2;
+  }
+  n
+}
+
 /// The key bytes of the k-th item of section `s`, in document order
 /// (first position for a duplicated key). Empty when out of range.
 ///
@@ -587,6 +608,9 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
     return out;
   }
   let i = items[k];
+  // The key's length is its range's own, so the buffer presizes (the
+  // known-size-builder law, std/bytesio) and the copy never reallocates.
+  out = Bytes.new(p.keyEnd[i] - p.keyStart[i]);
   pushRange(src, p.keyStart[i], p.keyEnd[i], out);
   out
 }
@@ -642,6 +666,10 @@ pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
     return out;
   }
   let i = items[k];
+  // The unescaped length reads off the entry list (segsLen), so the
+  // buffer presizes (the known-size-builder law, std/bytesio) and the
+  // copy never reallocates.
+  out = Bytes.new(segsLen(p, p.valStart[i], p.valEnd[i]));
   pushSegs(src, p, p.valStart[i], p.valEnd[i], out);
   out
 }
@@ -702,6 +730,40 @@ fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
     pushEscapedByte(out, src[i]);
     i += 1;
   }
+}
+
+// The writers' capacity hint, read off the plan in O(1): the source's
+// own length twice (every source byte lands in the output at least once
+// and doubles only under escaping), three per item (the ` = ` row, the
+// JSON quotes around a key or value), one per section (the JSON braces'
+// commas; the INI header frames ride the slack), plus the caller's
+// frame slack. It is a hint, not a proof: the \u00xx spelling of a
+// control byte costs six, past what two-per-byte covers, and a quoted
+// value's escapes double its bytes — a document full of either grows
+// from the hint's high base (two or three doubling steps, still fewer
+// than the from-empty ladder), while the grammar-normal document (the
+// writers' purpose: re-emitting what parse read) never reallocates. A
+// hint past i32 wraps negative and clamps to the plain starter: the
+// before-shape's ladder, correct, merely ungrown.
+fn outCapHint(src: Bytes, items: i32, sections: i32) -> i32 {
+  let n = 2 * src.len() + 3 * items + sections + 16;
+  if n < 0 {
+    0
+  } else {
+    n
+  }
+}
+
+// The plan's total item count, one walk over the sections — the hint's
+// item term.
+fn totalItems(p: IniPlan) -> i32 {
+  let mut n = 0;
+  let mut s = 0;
+  while s < p.secItems.len() {
+    n += p.secItems[s].len();
+    s += 1;
+  }
+  n
 }
 
 // One value as JSON string content: ranges escape raw; an escape marker
@@ -776,12 +838,16 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///
 /// Prints `{"a":{"x":"1"}}`.
 pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
-  let mut out = Bytes.new();
   let sections = p.secNameStart.len();
   if sections == 0 {
+    let mut out = Bytes.new(3);
     pushStr(out, "{}\n");
     return out;
   }
+  // The output presizes once from the plan (outCapHint — see its header
+  // for what the hint covers and where it degenerates) and the appends
+  // below run against one buffer.
+  let mut out = Bytes.new(outCapHint(src, totalItems(p), sections));
   out.push(0x7B);
   let mut s = 0;
   while s < sections {
@@ -973,8 +1039,11 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///
 /// Prints the four normalized lines `[a]`, `x = 1`, `[b]`, `y = 2`.
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
-  let mut out = Bytes.new();
   let sections = p.secNameStart.len();
+  // The output presizes once from the plan (outCapHint — see its header
+  // for what the hint covers and where it degenerates) and the appends
+  // below run against one buffer.
+  let mut out = Bytes.new(outCapHint(src, totalItems(p), sections));
   let mut s = 0;
   while s < sections {
     if p.secNameEnd[s] > p.secNameStart[s] {

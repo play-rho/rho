@@ -1460,6 +1460,16 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "w2=plain,has space,\"q\"\"x\",\"c,m\"\\nmulti,\"a\\nb\",z,1\\n",
       "w3=true",
       "w4=true",
+      // The writers' allocation shape (std/memory counters, the regex
+      // driver's scratch-reuse pin's law): one counted object per write,
+      // flat in the document — the presized output Bytes itself; the
+      // hint's arithmetic allocates nothing. The byte lens ride the same
+      // rows so the presize targets stay pinned against the outputs.
+      "alloc csvWrite=1 len=30",
+      "alloc csvWriteBig=1 len=3200",
+      "alloc csvWrite20=20 sum=64000",
+      "alloc jsonWrite=1 len=68",
+      "alloc jsonWrite20=20 sum=96400",
       "",
     ]);
   });

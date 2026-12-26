@@ -1,0 +1,212 @@
+{
+  "record": "csvsize-writers — the csv and ini writers presize their output once, straight off the plan (outCapHint: the source's length, three per field/item, one per record, O(1) — no extra scan), where before every append past the starter capacity climbed the doubling ladder (a raw reallocation and a whole-prefix copy per power of two of the output)",
+  "beforeSource": "/Users/ning/Developer/play-rho/worktrees/csvsize/lab/.csvsize-old",
+  "afterSource": "packages/rho-libs/{csv,ini}/src (this tree)",
+  "rounds": 20,
+  "rejectedExactCountCure": {
+    "shape": "the first cure counted each write's exact output length with per-byte counting twins (escapedLen / csvFieldLen walks mirroring the writers' branch chains) and built the buffer at that exact length — provably one allocation and zero growth, but every byte paid the escape-decision branch chain twice (once counting, once writing)",
+    "measured": "regressed the same interleaved harness ~1.5x on every leg (csvSmall 1.512, csvMid 1.545, csvLarge 1.528, iniMid 1.510, 20 rounds each): the extra branchy scan costs more than the doubling ladder's vectorized memcpys it removes, at every document size — even where the ladder is nearly free (the 2.6 KB small doc)",
+    "verdict": "reverted for the shipped cure: the hint presize keeps the write path byte-for-byte identical to before and only replaces the allocation shape, so its walls cannot regress by construction (the appends run the same code against one buffer)"
+  },
+  "legs": {
+    "csvSmall": {
+      "before": {
+        "median": 11.487396000000047,
+        "p25": 11.361250000000041,
+        "p75": 11.739790999999968,
+        "min": 11.02875000000006,
+        "max": 12.669541999999979
+      },
+      "after": {
+        "median": 10.083958499999994,
+        "p25": 9.965665999999999,
+        "p75": 10.238292000000001,
+        "min": 9.704457999999931,
+        "max": 13.391250000000014
+      },
+      "ratioMedianAfterOverBefore": 0.8778280560711891,
+      "beforeWasmBytes": 21781,
+      "afterWasmBytes": 22324,
+      "identityHash": "53470d0c8dddac8d",
+      "kernelMedianMs": 10.062500000000028,
+      "loadAvgSamples": [
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85"
+      ],
+      "rounds": 20,
+      "footprintBytesAfterLeg": {
+        "before": 720896,
+        "after": 393216
+      }
+    },
+    "csvMid": {
+      "before": {
+        "median": 38.067812,
+        "p25": 37.952541999999994,
+        "p75": 38.73591699999997,
+        "min": 37.418915999999854,
+        "max": 41.74150000000009
+      },
+      "after": {
+        "median": 33.645396000000005,
+        "p25": 33.16870800000015,
+        "p75": 34.42787499999986,
+        "min": 32.48516700000005,
+        "max": 38.68354099999988
+      },
+      "ratioMedianAfterOverBefore": 0.8838279436706266,
+      "beforeWasmBytes": 21780,
+      "afterWasmBytes": 22323,
+      "identityHash": "6722deb55d2356b9",
+      "kernelMedianMs": 10.015353999999888,
+      "loadAvgSamples": [
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85",
+        "6.85"
+      ],
+      "rounds": 20,
+      "footprintBytesAfterLeg": {
+        "before": 1310720,
+        "after": 1507328
+      }
+    },
+    "csvLarge": {
+      "before": {
+        "median": 79.80258299999969,
+        "p25": 77.55224999999973,
+        "p75": 82.0029999999997,
+        "min": 76.83845900000006,
+        "max": 85.17466599999989
+      },
+      "after": {
+        "median": 70.27008400000022,
+        "p25": 69.77691700000014,
+        "p75": 71.21454099999937,
+        "min": 68.00987500000019,
+        "max": 74.01979200000005
+      },
+      "ratioMedianAfterOverBefore": 0.8805489917538195,
+      "beforeWasmBytes": 21785,
+      "afterWasmBytes": 22328,
+      "identityHash": "50967c780a99fb02",
+      "kernelMedianMs": 9.96447900000021,
+      "loadAvgSamples": [
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94"
+      ],
+      "rounds": 20,
+      "footprintBytesAfterLeg": {
+        "before": 7667712,
+        "after": 7667712
+      }
+    },
+    "iniMid": {
+      "before": {
+        "median": 24.488250000000335,
+        "p25": 24.21441700000014,
+        "p75": 24.745499999999993,
+        "min": 23.462416999999732,
+        "max": 25.029500000000553
+      },
+      "after": {
+        "median": 23.92093750000049,
+        "p25": 23.462666000000354,
+        "p75": 24.620084000000134,
+        "min": 23.1274999999996,
+        "max": 25.57270900000003
+      },
+      "ratioMedianAfterOverBefore": 0.9768332771839623,
+      "beforeWasmBytes": 30992,
+      "afterWasmBytes": 32197,
+      "identityHash": "7bf105936fd255aa",
+      "kernelMedianMs": 10.00018749999981,
+      "loadAvgSamples": [
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94",
+        "6.94"
+      ],
+      "rounds": 20,
+      "footprintBytesAfterLeg": {
+        "before": 720896,
+        "after": 720896
+      }
+    }
+  },
+  "reallocArithmetic": {
+    "note": "derived, not timed: the push growth law's allocation steps per write (starter capacity 4, doubling on exhaustion) vs the presize's one allocation; each before-step also memmoves the whole prefix written so far",
+    "csvWritePerCall": {
+      "before": "floor(log2(L-1)) raw growth allocations for an L-byte output (0 for L <= 4), plus the L bytes of cumulative copying",
+      "after": "1 presized allocation, no growth, no copying"
+    }
+  }
+}
