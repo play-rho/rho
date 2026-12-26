@@ -47,7 +47,15 @@ jobs:
   chrome-contract:
     name: Browser contract suite (Chrome)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The full `pnpm test:browser` chain (contract suite, security corpus,
+    # the site's page tests, the vite plugin's and realhw's browser E2E)
+    # has never completed on a runner before the first composite run: its
+    # first attempts died early in the site suite, and the first attempt
+    # that carried the whole chain was still inside the legs at 31 minutes
+    # against this 40-minute cap (run 51916869204). The cap is sized for
+    # the whole chain on a loaded runner, not for the fail-fast it used to
+    # be.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 

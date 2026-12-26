@@ -23,42 +23,6 @@ is refused with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Import it from an ES module —
 a `.mjs` file, or any file in a package whose `package.json` sets
 `"type": "module"`.
 
-Before the packages are on a registry, a checkout consumes them as tarballs.
-Pack the public packages with pnpm — `pnpm pack` rewrites the inter-package
-`workspace:^` ranges to plain `^0.1.0`, where `npm pack` leaves the protocol
-in place and a consumer's npm refuses the tarball with
-`EUNSUPPORTEDPROTOCOL` — then install **all the tarballs in one npm
-command**: npm resolves the inter-package `^0.1.0` ranges against the sibling
-tarballs named together in that command, while a lone tarball install sends
-npm to the registry for its `@play-rho/*` dependencies, which are not there
-yet. From the checkout root:
-
-```sh
-pnpm --filter @play-rho/compiler --filter @play-rho/runtime --filter @play-rho/resolver \
-    --filter @play-rho/cli --filter @play-rho/vite-plugin \
-    --filter @play-rho/register --filter @play-rho/esbuild-plugin \
-    --filter @play-rho/lsp --filter @play-rho/playground --filter @play-rho/std \
-    pack --pack-destination /tmp/rho-packs
-mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
-npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
-            /tmp/rho-packs/play-rho-runtime-<version>.tgz \
-            /tmp/rho-packs/play-rho-resolver-<version>.tgz \
-            /tmp/rho-packs/play-rho-cli-<version>.tgz \
-            /tmp/rho-packs/play-rho-vite-plugin-<version>.tgz \
-            /tmp/rho-packs/play-rho-register-<version>.tgz \
-            /tmp/rho-packs/play-rho-esbuild-plugin-<version>.tgz \
-            /tmp/rho-packs/play-rho-lsp-<version>.tgz \
-            /tmp/rho-packs/play-rho-playground-<version>.tgz \
-            /tmp/rho-packs/play-rho-std-<version>.tgz
-```
-
-Every workspace package declares the compiler's version, so the ten
-tarballs share one `<version>` (`node packages/cli/dist/cli.js version`
-prints it from a built checkout). The third-party dependencies — vite and
-esbuild for the bundler plugins, the CodeMirror packages for the playground
-— come from the registry as usual; the `@play-rho/*` ranges are what resolve
-against the tarballs.
-
 ## Use
 
 ### Run a program in one call

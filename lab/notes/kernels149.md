@@ -1,5 +1,12 @@
 # kernels149 — the @rho-libs/kernels A/B record
 
+source: lab/results/kernels149.json (sha256 02d959e4c4014fbf, record date
+2026-12-26) — this note's numbers table is generated from that record, and
+`tools/doc-drift.test.mjs` fails when the record re-takes and the marker or
+the table lags. The authority for every ratio below is the record; if this
+line's hash does not match the file, re-read the table from the record
+before citing the note.
+
 The package: the numeric kernels (fill/copy, map/zipMap, scale/axpy,
 elementwise add/sub/mul/div with scalar forms, exact reductions, dot,
 row-major gemm) as plain scalar loops the compiler's element-wise vectorizer
@@ -27,20 +34,20 @@ min; the committed run's per-round calibration ratios and `counted` flags
 are in the record. Only within-record ratios are claims; every absolute
 wall is provisional under its load.
 
-## The reading (2026-12-25, 3 healthy rounds per config)
+## The reading (record date 2026-12-26, 3 healthy rounds per config)
 
 | config | kernels on/off | naive on/off | naive-checked on/off |
 | --- | --- | --- | --- |
-| axpy-f64-4096 | 1.00x | 3.56x | 1.00x |
-| axpy-f32-4096 | 1.00x | 6.66x | — |
-| add-i32-4096 | 1.00x | 11.13x | — |
-| fill-f64-4096 | 1.04x | 1.43x | — |
-| copy-f64-4096 | 1.23x | 4.81x | — |
-| sum-f32-4096 | 0.97x | 0.97x | — |
-| sum-f64-4096 (no-go) | 1.00x | 1.02x | — |
-| dot-f64-4096 (no-go) | 1.00x | 0.93x | — |
-| map-closure-1024 (no-go) | 0.99x | 1.12x | — |
-| gemm-24x24x24 (no-go) | 0.99x | 1.00x | — |
+| axpy-f64-4096 | 2.90x | 3.51x | 2.62x |
+| axpy-f32-4096 | 5.45x | 7.04x | — |
+| add-i32-4096 | 0.98x | 11.53x | — |
+| fill-f64-4096 | 1.00x | 1.47x | — |
+| copy-f64-4096 | 1.00x | 4.76x | — |
+| sum-f32-4096 | 0.94x | 0.98x | — |
+| sum-f64-4096 | 0.91x | 0.93x | — |
+| dot-f64-4096 | 1.01x | 0.99x | — |
+| map-closure-1024 (no-go) | 1.00x | 0.86x | — |
+| gemm-24x24x24 | 2.74x | 1.01x | — |
 
 Three findings, in the order a reader needs them:
 

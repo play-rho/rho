@@ -5,30 +5,16 @@ import { fileURLToPath } from "node:url";
 import { P } from "./claim-registry.mjs";
 import { renderStatusPage } from "./status-page.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const STATUS_PAGE = fileURLToPath(new URL("../docs/status.md", import.meta.url));
 const README = fileURLToPath(new URL("../README.md", import.meta.url));
 
-const PROBE_NAMES = new Set(P.map(([name]) => name));
-
 /**
- * docs/status.md is the README's Status claim list, generated: one line per
- * claimcheck probe, grouped by the probe name's family prefix. The README
- * section carries a short summary and links the page; whatever bullets remain
- * in its Status section must each name a probe, so a "works today" claim a
- * probe does not carry is red — the page and the prose cannot out-run the
- * registry.
+ * docs/status.md is the generated claim list: one line per claimcheck probe,
+ * grouped by the probe name's family prefix. The README is the product front
+ * door and carries no Status ledger — no `## Status` section, no works-today
+ * bullet list; it links the status page, and the generated page is where the
+ * claims live, so the prose cannot out-run the registry.
  */
-
-/** The README's `## Status` section: everything to the next `## ` heading. */
-function readmeStatusSection() {
-  const markdown = readFileSync(README, "utf8");
-  const start = markdown.indexOf("## Status\n");
-  assert.ok(start !== -1, "README carries a `## Status` section");
-  const rest = markdown.slice(start + "## Status\n".length);
-  const end = rest.search(/^## /m);
-  return end === -1 ? rest : rest.slice(0, end);
-}
 
 describe("status page (docs/status.md from the claimcheck registry)", () => {
   it("has the claim registry to render", () => {
@@ -47,30 +33,11 @@ describe("status page (docs/status.md from the claimcheck registry)", () => {
     assert.deepEqual([...bullets].sort(), [...names].sort());
   });
 
-  it("links the generated page from the README's Status section", () => {
-    assert.match(readmeStatusSection(), /\[docs\/status\.md\]\(docs\/status\.md\)/);
-  });
-
-  it('carries no works-today bullet that names no probe ("Works today" lists are the registry\'s job)', () => {
-    const section = readmeStatusSection();
-    const lines = section.split("\n");
-    let inWorksToday = false;
-    const offenders = [];
-    for (const line of lines) {
-      const heading = /^#+ (.*)$/.exec(line);
-      if (heading) {
-        inWorksToday = /^works today/i.test(heading[1]);
-        continue;
-      }
-      if (inWorksToday && /^- /.test(line) && !/- `[^`]*\/[^`]*`/.test(line)) {
-        offenders.push(line);
-      }
-    }
-    assert.deepEqual(
-      offenders,
-      [],
-      "every bullet under a 'Works today' heading must name at least one claimcheck probe (a `family/name` spelling) — a claim without a probe is red; move the list to docs/status.md by adding a probe",
-    );
+  it("the README carries no Status ledger and still points at the generated claims", () => {
+    const markdown = readFileSync(README, "utf8");
+    assert.ok(!markdown.includes("## Status"), "the README regrew a `## Status` ledger — the claim list is docs/status.md's generated job");
+    assert.ok(!/^## works today/im.test(markdown), "the README carries a works-today claim list — that is the registry's job, not the front door's");
+    assert.match(markdown, /docs\/status/, "the README no longer points at the status page — the generated claims lost their front-door link");
   });
 
   it("keeps the stale type-argument claim out of the docs the index proves wrong", () => {

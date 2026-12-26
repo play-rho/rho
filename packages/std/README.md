@@ -63,22 +63,6 @@ produces a tarball whose payload is `rho.toml`, the source tree under
 same publication from `rho.toml` alone: the manifest, a generated
 `package.json` (the publication projection — identity, actual npm
 dependencies, no `.rho` exports), the sources, the README and the license.
-A recipe proven by running from a release checkout:
-
-```sh
-pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
-mkdir -p /tmp/std-consumer/src && cd /tmp/std-consumer
-npm init -y >/dev/null
-npm install /tmp/std-pack/play-rho-std-<version>.tgz
-printf '[package]\nname = "hex-hello"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^<version>" }\n' > rho.toml
-printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.encodeStr("No", false));\n  0\n}\n' > src/main.rho
-rho run                                          # 4e6f — the installed std answered
-```
-
-(`rho` on your `PATH` via `npm install -g @play-rho/cli`. The run compiles
-the manifest project, and the declared dependency resolves only because the
-installed package answers from the consumer's `node_modules` — the run's
-success is the proof the installed copy served the import.)
 
 ## Versioning
 

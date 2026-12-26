@@ -22,17 +22,31 @@ one version (spec/versions.md).
 
 ## The design
 
-Every elementwise kernel in this package carries an **explicit vector arm**:
-a private core declared twice, the `#[cfg(simd)]` walk through the builtin
-lane families (`F64x2`, `F32x4`, `I32x4`) and their unchecked array windows,
-and the `#[cfg(not(simd))]` plain scalar loop that the tail of every
-accelerated walk uses too and that a `features = []` build answers with
-alone. No kernel leans on the compiler's auto-vectorizer to honor its
-speed: the lane operation is the same per-cell IEEE (or wrapping integer)
-operation the scalar loop performs, so **results never move** — every
-answer is one fixed bit pattern under every build, every engine and every
-tail shape, and the package's pins hold every driver's output
-byte-identical under both builds.
+Every one-dimensional kernel in this package carries an **explicit vector
+arm**: a private core declared twice, the `#[cfg(simd)]` walk through the
+builtin lane families (`F64x2`, `F32x4`, `I32x4`) and their unchecked array
+windows, and the `#[cfg(not(simd))]` plain scalar loop that the tail of
+every accelerated walk uses too and that a `features = []` build answers
+with alone. The `kernels/gemm` matmul cores run the same pair shape at
+tile grain — a blocked, register-tiled vector walk beside the plain scalar
+spelling (every output cell still takes its k-ascending,
+one-multiply-one-add chain in a register accumulator — the vector walk
+moves no arithmetic). No kernel leans on the compiler's auto-vectorizer to
+honor its speed: the lane operation is the same per-cell IEEE (or wrapping
+integer) operation the scalar loop performs, so **results never move** —
+every answer is one fixed bit pattern under every build, every engine and
+every tail shape, and the package's pins hold every driver's output
+byte-identical under both builds. A kernel's speed is the source's stated
+class, not the recognizer's coverage.
+
+The matmul cores' tile arithmetic (why four rows per register tile, why the
+32 KiB column blocks, where the remainders go) is stated once on the core
+pair's comment in `src/gemm.rho`; the measured three-way records — against
+nn's hand-written F32x4 walk, the plain optimized triple loop, and this
+package's own SIMD-off baseline, on both engines and across the small,
+medium, bulk, non-square and tail-unfriendly sizes — live in
+`lab/results/kernelsgemm155.json`, and the fast suite's calibrated gate
+holds the declared minimum speedup (`tools/kernelsgemm155.test.mjs`).
 
 Per operation the contract is:
 
@@ -78,7 +92,7 @@ Per operation the contract is:
 | `kernels/vector` | `f64` | the full one-dimensional set plus `KerErr` |
 | `kernels/vectorf32` | `f32` | the same set, f32 accumulation order |
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
-| `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32` |
+| `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32`; the cores' gated vector walk beside the scalar twin |
 
 ## Example
 

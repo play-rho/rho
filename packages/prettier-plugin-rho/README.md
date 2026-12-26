@@ -13,11 +13,6 @@ byte for byte, and formatting the output again changes nothing.
 npm install -D prettier @play-rho/prettier-plugin-rho
 ```
 
-Before the packages are on a registry, a checkout consumes them as tarballs:
-this plugin depends on `@play-rho/compiler`, so the tarballs install
-together in one npm command (the recipe lives in the root README's
-[The tarballs until the registry](../../README.md)).
-
 ## Configure
 
 Name the plugin in your prettier config and `.rho` files format by
