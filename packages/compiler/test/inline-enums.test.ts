@@ -250,8 +250,11 @@ describe("inline enums: the two-layout law", () => {
     // module carries, Array[f16]/Array[bf16] recycling at cap * 2). The
     // wide-array strand's heal added its +82 (the same compare-and-push
     // shape, the wide tag recycling Array[i64]/Array[u64]/Array[f64]
-    // buffers at cap * 8).
-    assert.equal(result.wasm!.length, 6167);
+    // buffers at cap * 8). The buffer grow-to-class cap fill added its
+    // +36 (the string-array push body's growth computes class_index and
+    // class_size above the fine band instead of doubling unconditionally
+    // — the string lever's law generalized to array buffers).
+    assert.equal(result.wasm!.length, 6203);
 
     await runMain(src, 4);
   });

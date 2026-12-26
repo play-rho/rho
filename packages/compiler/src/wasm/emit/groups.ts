@@ -3,7 +3,7 @@
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
+import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitGrowBufferCapToClass, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
 import { GroupArrayLayout, GroupArrayMember, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
@@ -123,11 +123,14 @@ export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(CAP);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(DATA);
 
-  // if len >= cap: grow — newCap = cap*2, newData = raw_alloc(newCap * stride),
-  // the live prefix copies bulk or member-wise, the old buffer (cap * stride
-  // bytes, always >= the 16-byte minimum class) goes back to its free list.
+  // if len >= cap: grow — the cap fills the class the request lands in above
+  // the fine band (the grow-to-class law, the string lever's generalization;
+  // non-pow2 strides are exactly where doubling straddled), doubling stands
+  // below it. The live prefix copies bulk or member-wise, the old buffer
+  // (cap * stride bytes, always >= the 16-byte minimum class) goes back to
+  // its free list.
   w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(NEWCAP);
+  emitGrowBufferCapToClass(w, LEN, CAP, NEWCAP, layout.stride, I);
   w.byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(NEWDATA);
   w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN / layout.stride).byte(OP_I32_GT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
@@ -437,7 +440,7 @@ export function buildGroupArrayHelper(name: string): {
         body: () => emitGroupArrayFillValBody(layout),
       };
     case "push":
-      return { name, params: [GROUP_I32, ...memberParams], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitGroupArrayPushBody(layout) };
+      return { name, params: [GROUP_I32, ...memberParams], results: [], calls: ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitGroupArrayPushBody(layout) };
     case "pop":
       return { name, params: [GROUP_I32], results: memberParams, calls: ["rho_drop", "__rho_trap"], body: () => emitGroupArrayPopBody(layout) };
     case "get":
@@ -540,7 +543,9 @@ export function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
 
 
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(5);
+  // The growth fills the class above the fine band (the grow-to-class law —
+  // the string lever's own, at the byte stride; below it the doubling stands).
+  emitGrowBufferCapToClass(w, 2, 3, 5, 1, 7);
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN).byte(OP_I32_GT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);

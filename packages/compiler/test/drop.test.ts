@@ -705,7 +705,12 @@ describe("drop hooks: the byte-identity law", () => {
   // 132 — code 24, the builtin dynamic type's held-opaque JavaScript
   // value, absent here the same way): every length holds — the mover is
   // the prologue's minor half-word's low byte — and the four hashes
-  // re-recorded on the composite with that mover named.
+  // re-recorded on the composite with that mover named. The buffer
+  // grow-to-class cap fill is the latest mover (+36 on the two pins that
+  // pull an array-push body — the push growth computes class_index and
+  // class_size above the fine band instead of doubling unconditionally, the
+  // string lever's law generalized to array buffers; trivial and weak pull
+  // no push body and hold byte-for-byte).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -725,7 +730,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6870, sha256: "1e4c47e4af0f22b1cb8097347de3ec711a45ba695100e0fd03b78edb06630b45" },
+`, bytes: 6906, sha256: "62c22c7fc9a5a6bed99e8a223025580ab0e1b4a59e0c80b3357f42a7e33f3bb8" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -755,7 +760,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 9029, sha256: "67e6da210ab55dec3d8aa33267fbe954f21702d6848fd2600df5d5f3c399e7fa" },
+`, bytes: 9065, sha256: "a5b35aeded38bb16bb976e3e24ed89c07ae454098a00d94a0296c31736e5a383" },
   ];
 
   for (const pin of PINS) {

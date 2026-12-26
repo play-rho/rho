@@ -1,0 +1,39 @@
+// BUFFER GROW-TO-CLASS STRADDLE (round four): a push-built Array[S3] at the
+// 12-byte non-pow2 stride (three i32 members riding the inline group family)
+// — the shape the audit's enabler lever #2 names: every doubled cap past the
+// fine band asks stride * 2^k bytes that land in the pow2 class above, so
+// the fresh block is up to 2x the bytes the live elements need, all the way
+// up the chain. The grow-to-class cap fill makes each growth request land
+// ON the class boundary it names. At 65537 elements the final buffer's
+// request is 786,444 B: the doubling law's last step asked 1,572,864 B (the
+// 2 MiB class), the fill's 1,048,576 B (the 1 MiB class) — and every earlier
+// step tightened the same way. The in-code pin: the element sum reads back
+// the exact arithmetic series (the head/tail members included) — exit 0
+// says the strided growth preserved every element, and the leak law reads 0.
+fn main() -> i32 {
+  let mut xs: Array[S3] = Array.new();
+  let mut i = 0;
+  while i < 65537 {
+    xs.push(S3 { a: i, b: 1, c: 2 });
+    i += 1;
+  }
+  let mut s = 0;
+  let mut k = 0;
+  while k < 65537 {
+    let e = xs.get(k);
+    s += e.a + e.b + e.c;
+    k += 1;
+  }
+  let want = 65537 * 32768 + 3 * 65537;
+  if s == want {
+    0
+  } else {
+    1
+  }
+}
+
+value struct S3 {
+  a: i32,
+  b: i32,
+  c: i32,
+}

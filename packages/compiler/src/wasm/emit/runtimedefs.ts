@@ -497,7 +497,7 @@ export function buildWideDefs() {
     // bodies as the word-slot array at slot size 1 — new allocates cap bytes,
     // push stores the value's low byte, pop loads it back.
     { name: "rho_array_new1", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(BYTE_SLOT) },
-    { name: "rho_array_push1", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(BYTE_SLOT) },
+    { name: "rho_array_push1", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(BYTE_SLOT) },
     { name: "rho_array_pop1", params: [I], results: [I], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(BYTE_SLOT) },
     { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
     // Half-packed scalar arrays (`2` suffix, Array[f16]/Array[bf16], item
@@ -507,12 +507,12 @@ export function buildWideDefs() {
     // families (ELEMENT_ACCESS routes `rho_array_get2`/`set2` to the
     // expander), so no get/set runtime body exists.
     { name: "rho_array_new2", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(HALF_SLOT) },
-    { name: "rho_array_push2", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(HALF_SLOT) },
+    { name: "rho_array_push2", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(HALF_SLOT) },
     { name: "rho_array_pop2", params: [I], results: [I], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(HALF_SLOT) },
-    { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
+    { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
     { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
     { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
-    { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT) },
+    { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(F64_SLOT) },
     { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT) },
     // The preallocating constructor's width twins (the suffix attaches after
     // the `_cap` marker, like the plain `rho_array_new1/8/8f` family).
@@ -645,11 +645,11 @@ export function buildWideDefs() {
     // borrowed call only when the receiver local provably stays owned across
     // the call, so the runtime must not drop it. Every one is included only
     // when the program actually reaches a borrowed call site.
-    { name: "rho_array_push1_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(BYTE_SLOT, false) },
+    { name: "rho_array_push1_b", params: [I, I], results: [], calls: ["rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(BYTE_SLOT, false) },
     { name: "rho_array_pop1_b", params: [I], results: [I], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(BYTE_SLOT, false) },
-    { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
+    { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
     { name: "rho_array_pop8_b", params: [I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
-    { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
+    { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
     { name: "rho_array_pop8f_b", params: [I], results: [F], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT, false) },
     // (No borrowed get/set twins: element access always expands in place.)
     { name: "rho_map_set8_b", params: [I, I, I, J, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WIDE_SLOT, false) },
@@ -731,7 +731,7 @@ export function buildBorrowDefs() {
     // String length's borrowed twin: the owned body loads the byte count at
     // +12 and drops the receiver, exactly the collection-len law.
     { name: "rho_str_len_b", params: [I], results: [I], calls: [], body: () => emitRhoStrLenBody(false) },
-    { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
+    { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc", "__rho_class_size", "__rho_class_index"], body: () => emitRhoBytesPushBody(false) },
     { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: ["__rho_trap"], body: () => emitRhoBytesGetBody(false) },
     { name: "rho_bytes_set_b", params: [I, I, I], results: [], calls: ["__rho_trap"], body: () => emitRhoBytesSetBody(false) },
     // Unchecked borrowed twins: no check, no trap path.
@@ -1056,10 +1056,10 @@ export const RUNTIME_DEPS: number[][] = [
   /* 11 rho_str_eq_borrow */ [],
   /* 12 rho_str_len */ [2],
   /* 13 rho_array_new */ [0, 5],
-  /* 14 rho_array_push */ [2, 5, 49], // the old buffer's realloc push classifies
+  /* 14 rho_array_push */ [2, 5, 48, 49], // the old buffer's realloc push classifies; the growth fills the class (the cap-fill law reads class_size)
   /* 15 rho_array_pop */ [2, 38], // + __rho_trap (the empty-pop bounds check)
   /* 16 rho_bytes_new */ [0, 5],
-  /* 17 rho_bytes_push */ [2, 5, 49], // same realloc push law as array_push
+  /* 17 rho_bytes_push */ [2, 5, 48, 49], // same realloc push law as array_push, class fill included
   /* 18 rho_bytes_get */ [2, 38],
   /* 19 rho_bytes_len */ [2],
   /* 20 rho_map_new */ [0, 5],

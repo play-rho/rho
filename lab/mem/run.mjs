@@ -97,6 +97,10 @@ const POPULATIONS = {
   "29-lazy-take-dropmost-100k": { count: 100000, lawBytes: 4 },
   "30-sugar-pipeline-100k": { count: 100000, lawBytes: 6 },
   "31-qualified-pipeline-100k": { count: 100000, lawBytes: 6 },
+  // Round four: the buffer-straddle probe. The inline group element's law
+  // is its 12-byte stride (three i32 members, no header per element) — the
+  // enabler cap-fill lever's own measured shape.
+  "32-buffer-straddle-65k": { count: 65537, lawBytes: 12 },
 };
 
 // The real-workload examples the audit measures.
