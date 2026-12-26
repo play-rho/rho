@@ -40,6 +40,10 @@ import { WithCalls } from "./checker/calls.js";
 import { WithOverloads } from "./checker/overloads.js";
 import { WithIndexing } from "./checker/indexing.js";
 import { WithMethods } from "./checker/methods.js";
+import { WithHandleMethods } from "./checker/methods-handles.js";
+import { WithEnumMethods } from "./checker/methods-enum.js";
+import { WithReceiverPlaceLaws } from "./checker/methods-receivers.js";
+import { WithUnitMethodSugar } from "./checker/methods-sugar.js";
 import { WithBuiltinCalls } from "./checker/builtin-calls.js";
 import { WithTypeargs } from "./checker/typeargs.js";
 import { WithMethodValues } from "./checker/method-values.js";
@@ -119,6 +123,10 @@ const CheckerFull =
   WithOverloads(
   WithIndexing(
   WithMethods(
+  WithHandleMethods(
+  WithEnumMethods(
+  WithReceiverPlaceLaws(
+  WithUnitMethodSugar(
   WithBuiltinCalls(
   WithTypeargs(
   WithMethodValues(
@@ -131,6 +139,10 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
+  )
+  )
+  )
   )
   )
   )
