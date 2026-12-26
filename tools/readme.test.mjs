@@ -184,15 +184,16 @@ describe("README", () => {
     assert.equal(first.code + "\n", fibonacci.program);
   });
 
-  it("opens the front door with the install line and the single-file quick start", () => {
-    // The install block tells the truth: the packages are not on a registry
-    // yet, so the command builds the CLI from this repository, and the link
-    // puts `rho` on PATH where npm scripts see it too (an alias does not
-    // reach the shell npm spawns). The quick start is one file, one run
-    // command, its printed line in the prose.
-    assert.match(markdown, /```sh\npnpm install && pnpm build\ncd packages\/cli && npm link && cd \.\.\/\.\.\n```/);
-    assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — the front door must not recommend installing it");
-    assert.ok(!markdown.includes("alias rho="), "a shell alias never reaches the shell npm scripts run — the front door teaches the link");
+  it("opens the front door with npm installation and the single-file quick start", () => {
+    // The README is the user's entry point: install the published CLI and
+    // libraries with npm, then run one file. Repository build instructions
+    // belong in CONTRIBUTING.md, not in the product front door.
+    assert.match(markdown, /```sh\nnpm install -g @play-rho\/cli\nrho --version\n```/);
+    assert.match(markdown, /```sh\nnpm install @play-rho\/std\nnpm install @rho-libs\/ndarray\n```/);
+    assert.ok(!markdown.includes("pnpm install && pnpm build"), "the README teaches a checkout build instead of the published install");
+    assert.ok(!markdown.includes("npm link"), "the README teaches a development link instead of the published install");
+    assert.ok(!markdown.includes("not on a registry yet"), "the README carries pre-registry release narration");
+    assert.ok(!markdown.includes("tarball recipe"), "the README carries maintainer packaging instructions");
     assert.match(markdown, /```sh\nrho run temps\.rho\n# 3 readings, average 12\.3 C\n```/);
   });
 
@@ -222,26 +223,12 @@ describe("README", () => {
     assert.equal(parsed.rho, undefined, "the generated manifest carries no toolchain marker");
   });
 
-  it("shows a checkout session whose two commands are covered by the CLI tests", () => {
-    assert.match(
-      markdown,
-      /node packages\/cli\/dist\/cli\.js run examples\/fibonacci\.rho\n# fib\(10\) = 55\nnode packages\/cli\/dist\/cli\.js check examples\/result\.rho\n# examples\/result\.rho: ok\n/,
-    );
-  });
-
-  it("spells the pre-registry tarball recipe in Packages: ten packs, ten tarballs, one npm install", () => {
-    const block = blocks.find((b) => b.code.includes("pack-destination") && b.code.includes("npm install"));
-    assert.ok(block, "no tarball recipe block in the Packages section");
-    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "lsp", "playground", "std", "prettier-plugin-rho"]) {
-      assert.ok(
-        block.code.includes(`play-rho-${stem}-<version>.tgz`),
-        `the recipe's npm install names the ${stem} tarball`,
-      );
-    }
-    assert.ok(
-      markdown.includes("workspace:^"),
-      "the recipe's prose says why pnpm packs (the workspace:^ rewrite npm pack leaves in place)",
-    );
+  it("keeps maintainer build instructions out of the user README", () => {
+    assert.ok(!markdown.includes("node packages/cli/dist/cli.js"), "the README teaches a repository-built CLI path");
+    assert.ok(!markdown.includes("pnpm pack"), "the README teaches maintainer packing steps");
+    const contributing = readFileSync(new URL("../CONTRIBUTING.md", import.meta.url), "utf8");
+    assert.match(contributing, /pnpm install && pnpm build/);
+    assert.match(contributing, /node tools\/release-gate\.mjs/);
   });
 
   it("links only to files that exist in the repository", () => {
