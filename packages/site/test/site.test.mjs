@@ -996,7 +996,7 @@ describe("built website", () => {
     // cards left the link set (their programs now ride the guide's
     // collections and loops pages, whose cards share the examples'
     // payloads), the docs IA's new pages added theirs, and the kernels and
-    // ndarray modules (item 149) joined the ?std= doors.
+    // the ndarray modules joined the ?std= doors.
     assert.equal(stdPayloads, 86, "one ?std= arrival per shipped std unit and importable library module");
     assert.equal(whereOf.size, 627, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 89, "the multi-file arrivals (the project cards + the ?std= projects)");
@@ -3100,7 +3100,7 @@ describe("built website", () => {
     // the std unit chunks: a union over all of them (the packages' reference
     // costs what publishing it costs), per-chunk ceilings for the
     // heaviest, and the small frames' own pins. The kernels and ndarray
-    // packages (item 149) carried the count from 45 to 53 modules and the
+    // the kernels and ndarray packages carried the count from 45 to 53 modules and the
     // union to 1005.93; 1015 records it. Raise when the libraries' docs or
     // sources grow.
     const libChunks = new Map();

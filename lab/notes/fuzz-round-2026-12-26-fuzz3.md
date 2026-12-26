@@ -1,8 +1,7 @@
 # The 2026-12-26 fuzz round 3 — eighty thousand draws over the moved compiler, nothing found
 
 A full seeded fuzz campaign over master tip (`e8f280e56`, the perfwin
-offset-window merge), one branch, one worktree (`lane-fuzz3`, the
-`worktrees/fuzz3` worktree). The first campaign round to ride the
+offset-window merge), one branch and worktree off the shared tree. The first campaign round to ride the
 compiler as it stood after the heavy autumn of lanes this note's
 predecessor named as fresh surface: typed vectors, the vectorizer's
 offset windows and guarded-loop admission (`vec.ts` grew ~1,500 lines

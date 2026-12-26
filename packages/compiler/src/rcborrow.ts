@@ -883,7 +883,7 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
 // instead of retained+released, eliding the RC pair the owned ABI pays on
 // every read-heavy use: the caller's `dup t, x` into the call and the
 // callee's frame-end drop of the parameter. The design note
-// (lab/notes/escape-analysis.md, "What the prototype does NOT take", item 1)
+// (lab/notes/escape-analysis.md, the "What the prototype does NOT take" section's first design note)
 // spells the lever; the census (lab/results/borrowparams-census.json) sizes
 // it: 102 heap params across 115 units, 89 borrowable, 24 dup-opened call
 // sites, 18 convertible — an honest modest win, ~2 RC calls per read-heavy
