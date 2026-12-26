@@ -1,0 +1,721 @@
+/// bytes — the byte-string window kernels over `Bytes` and `Slice[byte]`,
+/// written in rho. The operations the byte-oriented consumers spell hot
+/// today: the row fill, the row copy, the mod-256 row add (the PNG
+/// defilter's Up filter), the RGB plane interleave/deinterleave pair (the
+/// image converts' byte lanes) and the saturating i32-to-byte pack.
+///
+/// THE ACCELERATION CONTRACT. Every kernel here carries an EXPLICIT vector
+/// arm: a private core declared twice, once under `#[cfg(simd)]` — the
+/// walk through the lane-typed windows over `Bytes` and `Slice[byte]`
+/// (`loadI8x16Unchecked` / `storeI8x16Unchecked` and the I32x4 twins, the
+/// same surface the graphics package rides) — and once under
+/// `#[cfg(not(simd))]` as the plain scalar loop. The build's features list
+/// picks the arm; no kernel here leans on the compiler's auto-vectorizer
+/// to honor its class. Byte lanes carry no rounding: every arm of a kernel
+/// computes the same byte per cell (the SWAR add inside the I32x4 lanes is
+/// the scalar add's own mod-256 arithmetic, proved per byte by the carry
+/// identity its comment spells), so a kernel's answers are one fixed byte
+/// string under every build, every engine and every tail shape. The scalar
+/// loop also walks the last `n % 16` bytes of every accelerated arm (the
+/// tail), and it IS the whole walk when the build omits `simd`.
+/// `features = []` compiles this unit pure — no lane type survives the
+/// gate — so the scalar build stays on the baseline tier.
+///
+/// THE CLASSES. Every public operation states its performance class in its
+/// doc: **Accelerated** (the walk is the window arm under a simd build,
+/// the scalar loop under `features = []`) or **Scalar** with the measured
+/// reason — here exactly one, `fill`: the byte-set loop is the language's
+/// bulk-store shape and the compiler's deterministic bulk-fill lowering
+/// beats the splat walk on both engines, so the scalar spelling IS the
+/// fast form and the window arm would rely on nothing. The rest ride the
+/// windows and win: the SWAR add and the window moves move 16 bytes a
+/// step over scalar byte loops that no bulk shape absorbs, and the plane
+/// pair and the pack ride the shuffle/narrow vocabulary. The classes are
+/// pinned beside the rest of the package's laws in the repo's kernels
+/// pins (`tests/kernels/`, wired by the tools test), and the measured
+/// ratios live in the lab record under `lab/results/kernelsbytes155.json`.
+///
+/// THE SHAPE LAW. Every checked operation is a thin wrapper — validate,
+/// then call — over a private bare core; the core is where the two arms
+/// live, so the wrapper stays one shape under every build. Every `*Into`
+/// core writes the caller's buffer and allocates nothing; the allocating
+/// conveniences (`fill`, `copy`) are one-call wrappers over the cores. An
+/// output may be LONGER than the operation needs (the extra bytes keep
+/// their values) but never shorter (`BufferTooSmall`, naming need and
+/// have). Two inputs asked to agree answer `LengthMismatch` naming both
+/// lengths. A byte count is never negative — the operations take no
+/// explicit length except the plane pair's `pixels`, which answers
+/// `NegativeDim` for one.
+///
+/// THE BYTE WRITES. A byte write keeps exactly the value's low eight bits
+/// (the language's own `Bytes` element-write law), so the add's scalar
+/// twin spells `cur[i] = cur[i] + prev[i]` and the write itself is the
+/// mod-256 reduction — the same wrap the accelerated arm's SWAR carries.
+///
+/// THE ALIASING LAW — read before writing into a view you hold elsewhere.
+/// The one-dimensional kernels may alias freely because each output cell
+/// is computed from same-index reads before its own write: `addInto` with
+/// `cur` and `prev` the same object doubles every byte (mod 256), and
+/// `copyInto`'s source window can never be `dst` itself (a slice view of
+/// the output would borrow the object the call writes — spell such a
+/// rotation through a second buffer). The plane pair cannot self-alias:
+/// each output byte lands planes-behind the source walk, and a partial
+/// overlap shifts the arithmetic — `deinterleave3Into`/`interleave3Into`
+/// take THIRD buffers, not the source or a window of it (rho has no
+/// identity test, so this is a documented caller obligation, not a
+/// runtime branch).
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/bytes";
+///
+/// fn main() -> i32 {
+///   let mut row: Bytes = Bytes.new(4, 200);
+///   let up: Bytes = Bytes.new(4, 100);
+///   match bytes.addInto(row, up) {
+///     Ok(_) => println("${row[0]} ${row[1]}"),
+///     Err(_) => println("shape law refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `44 44` — 200 + 100 = 300, and the byte write keeps the low
+/// eight bits (300 mod 256 = 44).
+
+import "vector";
+
+// The core-arm comment every accelerated core below shares, stated once
+// here: each `*Core` name is declared twice — the `#[cfg(simd)]` arm walks
+// 16-byte windows over the whole-object law (the loop guard `i + 16 <= n`
+// puts every unchecked window inside all the buffers it touches, so the
+// width checks the stride-16 walk would carry are dead) plus the scalar
+// loop for the last `n % 16` bytes; the `#[cfg(not(simd))]` arm is that
+// scalar loop alone. A byte lane operation is bit-identical to its scalar
+// twin (one byte's computation per lane; the SWAR add's carry identity is
+// proved on its own core's comment), so the two arms land the same bytes;
+// the package's pins run every driver under both builds and hold the
+// outputs byte-identical. The arms are prose-for-maintainers law, not a
+// machine-readable convention: the perf-class manifest in the tools leg is
+// what checks them.
+
+// --------------------------------------------------------------- fill --
+
+/// Write the byte `v` into every position of `dst`. Whole-object, exact,
+/// allocates nothing. `v` rides its low eight bits (`v & 255`) — the byte
+/// write's own law.
+///
+/// # Performance
+///
+/// - **Scalar** — deliberately: the byte-set loop is the language's
+///   bulk-store shape, and the compiler's deterministic bulk-fill
+///   lowering answers it with a memset that BEATS the `I8x16` splat walk
+///   on both engines — the record's fill rows read the window walk at
+///   0.69x of the lowered scalar spelling on V8 and 0.64x on wasmtime,
+///   while the same loop over a caller's hand-rolled spelling (no bare
+///   core to anchor the lowering) reads 18-22x slower. The window splat
+///   would rely on nothing and add nothing; the scalar spelling is the
+///   fastest form under the default build AND under `features = []`,
+///   where it is the whole unit. Exact order: every position written
+///   once, index ascending.
+///
+/// # Params
+///
+/// - dst: the byte string to write, whole; every position takes `v`
+/// - v: the value, kept low eight bits, written to every position
+///
+/// # Returns
+///
+/// - nothing; the fill cannot fail (the whole object is the law)
+///
+/// # Panics
+///
+/// - never
+pub fn fillInto(mut dst: Bytes, v: i32) -> unit {
+  let n = dst.len();
+  let vv = v & 255;
+  let mut i = 0;
+  while i < n {
+    dst[i] = vv;
+    i += 1;
+  }
+}
+
+/// A fresh byte string of `n` positions holding `v` (low eight bits). A
+/// non-positive `n` answers the empty byte string (a count never traps).
+///
+/// # Performance
+///
+/// - **Scalar** — `fillInto`'s reason, and the length-count
+///   constructor's own fill beside it: the bytes are born written by the
+///   same bulk-store shape.
+///
+/// # Params
+///
+/// - n: the position count; zero or negative answers empty
+/// - v: the value every position holds, kept low eight bits
+///
+/// # Returns
+///
+/// - a new `Bytes` of exactly `max(n, 0)` positions
+///
+/// # Panics
+///
+/// - never
+pub fn fill(n: i32, v: i32) -> Bytes {
+  if n <= 0 {
+    return Bytes.new();
+  }
+  Bytes.new(n, (v & 255) as byte)
+}
+
+// --------------------------------------------------------------- copy --
+
+/// Copy the source window into `dst` byte for byte, at `dst[0]` — the row
+/// copy the defilters spell (`dst` is the row, `src` the stream window).
+/// Allocates nothing; the source's length pins the copy.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build moves `I8x16` windows sixteen
+///   bytes at a step (the scalar loop for the last `n % 16`); a
+///   `features = []` build answers with the scalar loop alone. The bytes
+///   copied are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output byte string; needs room for every source byte, the
+///   bytes past the copy keep their values
+/// - src: the source window, read only
+///
+/// # Returns
+///
+/// - `Ok(())` after the copy, or
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when `dst` is
+///   shorter than `src` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn copyInto(mut dst: Bytes, src: Slice[byte]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if dst.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
+  }
+  copyCore(dst, src, n);
+  Ok(())
+}
+
+// The two arms behind `copyInto`. The window loads read `src[x .. x + 16]`
+// of the slice view (its own length is the walk's `n`) and the stores
+// write the same-shaped window of `dst` — the wrapper checked
+// `dst.len() >= n`, so every unchecked access is provably in bounds: the
+// checks are dead here, not missing.
+#[cfg(simd)]
+fn copyCore(mut dst: Bytes, src: Slice[byte], n: i32) -> unit {
+  let mut i = 0;
+  while i + 16 <= n {
+    dst.storeI8x16Unchecked(i, src.loadI8x16Unchecked(i));
+    i += 16;
+  }
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `copy` pair (see the core-arm comment).
+#[cfg(not(simd))]
+fn copyCore(mut dst: Bytes, src: Slice[byte], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+/// A fresh byte string holding exactly the source window's bytes.
+///
+/// # Performance
+///
+/// - **Accelerated** — through `copyInto`'s window walk (the construction
+///   rides the same arms).
+///
+/// # Params
+///
+/// - src: the source window, read only
+///
+/// # Returns
+///
+/// - a new `Bytes` of exactly `src.len()` positions
+///
+/// # Panics
+///
+/// - never
+pub fn copy(src: Slice[byte]) -> Bytes {
+  let n = src.len();
+  let mut out: Bytes = Bytes.new(n, 0);
+  copyCore(out, src, n);
+  out
+}
+
+// ---------------------------------------------------------------- add --
+
+/// Add `prev` into `cur` byte by byte, in place: `cur[i] = cur[i] +
+/// prev[i]`, each write keeping its low eight bits — the defilter's Up
+/// filter (every byte of the current row gains the byte above it, mod
+/// 256). Allocates nothing; the two lengths must agree.
+///
+/// THE SWAR LAW. The accelerated arm adds per BYTE inside `I32x4` lanes
+/// with the form
+///   `z = ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080)`:
+/// clearing each byte's high bit before the add keeps every 7-bit pair
+/// sum at or below 0xfe, so no carry ever crosses a byte boundary inside
+/// a lane, and the xor restores the result byte's top bit — that bit of
+/// the true mod-256 sum is bit7(a) ^ bit7(b) ^ carry(al + bl), and the
+/// masked sum's own top bit IS that carry. Every byte lands exactly the
+/// sum the scalar loop computes, byte for byte.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `I32x4` windows (four
+///   SWAR byte adds per lane, sixteen bytes a step; the scalar loop for
+///   the last `n % 16`); a `features = []` build answers with the scalar
+///   loop alone. The bytes answered are identical under every build.
+///
+/// # Params
+///
+/// - cur: the row to add into, in place, whole
+/// - prev: the row to add, read only; its length must equal `cur`'s
+///   (`cur` may be `prev` itself — every byte then doubles, mod 256, the
+///   same per-index law the scalar loop spells)
+///
+/// # Returns
+///
+/// - `Ok(())` after the add, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))` when the lengths
+///   disagree (`want` is `cur`'s, `got` `prev`'s) — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn addInto(mut cur: Bytes, prev: Bytes) -> Result[unit, vector.KerErr] {
+  let n = cur.len();
+  if prev.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, prev.len()));
+  }
+  addCore(cur, prev, n);
+  Ok(())
+}
+
+// The two arms behind `addInto`: the SWAR window walk under a simd build,
+// the scalar loop under `features = []`. The window reads and writes touch
+// `x .. x + 16` of two equal-length buffers — the wrapper checked the
+// agreement, so every unchecked access is provably in bounds.
+#[cfg(simd)]
+fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
+  let low = I32x4.splat(0x7f7f7f7f);
+  let high = I32x4.splat(0x80808080u32 as i32);
+  let mut i = 0;
+  while i + 16 <= n {
+    let a = cur.loadI32x4Unchecked(i);
+    let b = prev.loadI32x4Unchecked(i);
+    let z = (a & low) + (b & low) ^ (a ^ b) & high;
+    cur.storeI32x4Unchecked(i, z);
+    i += 16;
+  }
+  while i < n {
+    cur[i] = cur[i] + prev[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `add` pair (see the core-arm comment): the
+// scalar loop, whose byte writes keep the low eight bits — the same
+// mod-256 reduction the SWAR form carries.
+#[cfg(not(simd))]
+fn addCore(mut cur: Bytes, prev: Bytes, n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    cur[i] = cur[i] + prev[i];
+    i += 1;
+  }
+}
+
+// ------------------------------------------------- the plane pair ------
+
+// The deinterleave's lane shape, stated once for the pair: one step moves
+// SIXTEEN PIXELS — forty-eight interleaved bytes ride three `I8x16`
+// windows in, and each plane answers one `I8x16` store out. A plane's
+// bytes live at every third source byte, so they span all three windows:
+// the first shuffle gathers the plane's bytes from windows 0 and 1
+// (eleven of them, the rest of the register zero), the second gathers the
+// remainder from windows 1 and 2 (five, the rest zero), and the two
+// combine with `|` — the supports are disjoint and the zero lanes never
+// carry a bit, so the or is the exact splice. Nine shuffles and three ors
+// move forty-eight bytes; the scalar twin moves them one at a time.
+
+/// Split an interleaved RGB row into its three planes: `r[i] = src[3i]`,
+/// `g[i] = src[3i + 1]`, `b[i] = src[3i + 2]` for every pixel `i` below
+/// `pixels`. The plane pair behind the image converts' byte lanes.
+/// Allocates nothing.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks sixteen pixels at a step
+///   (three `I8x16` loads, six shuffles and three ors per step — the
+///   splice law on the core pair's comment; the scalar loop for the last
+///   `pixels % 16`); a `features = []` build answers with the scalar
+///   loop alone. The bytes answered are identical under every build.
+///
+/// # Params
+///
+/// - r: the red plane; needs room for `pixels` bytes, extras keep
+/// - g: the green plane; the same room law
+/// - b: the blue plane; the same room law
+/// - src: the interleaved row, read only; needs `3 * pixels` bytes (a
+///   longer row's tail is ignored, the extras law's own shape)
+/// - pixels: the pixel count; zero or positive (zero answers the empty
+///   split)
+///
+/// # Returns
+///
+/// - `Ok(())`,
+///   `Err(vector.KerErr.NegativeDim(pixels))` for a negative count,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when `src` lacks
+///   `3 * pixels` bytes or a plane lacks `pixels` (the check names the
+///   first short buffer: `src`, then `r`, `g`, `b`) — nothing written on
+///   any error
+///
+/// # Panics
+///
+/// - never
+pub fn deinterleave3Into(
+  mut r: Bytes,
+  mut g: Bytes,
+  mut b: Bytes,
+  src: Bytes,
+  pixels: i32,
+) -> Result[unit, vector.KerErr] {
+  if pixels < 0 {
+    return Err(vector.KerErr.NegativeDim(pixels));
+  }
+  let need = pixels * 3;
+  if src.len() < need {
+    return Err(vector.KerErr.BufferTooSmall(need, src.len()));
+  }
+  if r.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, r.len()));
+  }
+  if g.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, g.len()));
+  }
+  if b.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, b.len()));
+  }
+  deinterleave3Core(r, g, b, src, pixels);
+  Ok(())
+}
+
+// The two arms behind `deinterleave3Into`. The window reads touch
+// `3p .. 3p + 48` of `src` with `p + 16 <= pixels` (so `3p + 48 <=
+// 3 * pixels`); the stores write `p .. p + 16` of each plane, room the
+// wrapper checked — every unchecked access is provably in bounds.
+#[cfg(simd)]
+fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let l0 = src.loadI8x16Unchecked(at);
+    let l1 = src.loadI8x16Unchecked(at + 16);
+    let l2 = src.loadI8x16Unchecked(at + 32);
+    r.storeI8x16Unchecked(p, splice3(l0, l1, l2, 0));
+    g.storeI8x16Unchecked(p, splice3(l0, l1, l2, 1));
+    b.storeI8x16Unchecked(p, splice3(l0, l1, l2, 2));
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    r[p] = src[at];
+    g[p] = src[at + 1];
+    b[p] = src[at + 2];
+    p += 1;
+  }
+}
+
+// The baseline arm of the deinterleave pair (see the core-arm comment).
+#[cfg(not(simd))]
+fn deinterleave3Core(mut r: Bytes, mut g: Bytes, mut b: Bytes, src: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    r[p] = src[at];
+    g[p] = src[at + 1];
+    b[p] = src[at + 2];
+    p += 1;
+  }
+}
+
+// One plane of the sixteen-pixel splice: the channel's bytes gathered
+// from the three source windows. `c` picks the channel (0 red, 1 green,
+// 2 blue): the plane's q-th byte sits at source offset `3q + c`, so it
+// spans all three windows. Two gathers prepare it — `a` holds the bytes
+// the first two windows carry in the plane's low slots (junk above),
+// `d` holds the remainder in the plane's high slots (junk below) — and
+// the third shuffle splices: the plane's first `k` bytes from `a`'s
+// first `k` slots, the rest from `d`'s slots `k..16` (a shuffle reads
+// its second operand at index `16 + slot`). The junk lanes are never
+// selected by the splice, so their gather indices are don't-care zeros.
+// (The helper is `#[cfg(simd)]`-only — its shuffles are lane calls the
+// pure build must not even name; the `#[cfg(not(simd))]` arms never
+// call it.)
+#[cfg(simd)]
+fn splice3(l0: I8x16, l1: I8x16, l2: I8x16, c: i32) -> I8x16 {
+  // Red: offsets 3q — eleven from windows 0+1 (0..30 step 3), five from
+  // window 2 (offsets 1, 4, 7, 10, 13; read at 17, 20, 23, 26, 29).
+  if c == 0 {
+    let a = l0.shuffle(l1, 0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 0, 0, 0, 0, 0);
+    let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 20, 23, 26, 29);
+    return a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 28, 29, 30, 31);
+  }
+  // Green: offsets 3q + 1 — eleven from windows 0+1 (1..31 step 3), five
+  // from window 2 (offsets 2, 5, 8, 11, 14; read at 18, 21, 24, 27, 30).
+  if c == 1 {
+    let a = l0.shuffle(l1, 1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 0, 0, 0, 0, 0);
+    let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 21, 24, 27, 30);
+    return a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 28, 29, 30, 31);
+  }
+  // Blue: offsets 3q + 2 — ten from windows 0+1 (2..29 step 3), six from
+  // window 2 (offsets 0, 3, 6, 9, 12, 15; read at 16, 19, 22, 25, 28, 31).
+  let a = l0.shuffle(l1, 2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 0, 0, 0, 0, 0, 0);
+  let d = l1.shuffle(l2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 19, 22, 25, 28, 31);
+  a.shuffle(d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 26, 27, 28, 29, 30, 31)
+}
+
+/// Join three planes into an interleaved RGB row: `dst[3i] = r[i]`,
+/// `dst[3i + 1] = g[i]`, `dst[3i + 2] = b[i]` for every pixel `i` below
+/// `pixels`. The plane pair's inverse. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Accelerated** — the deinterleave's walk inverted: sixteen pixels
+///   at a step (three plane loads, the same six-shuffles-and-three-ors
+///   splice law, three interleaved stores; the scalar loop for the last
+///   `pixels % 16`); a `features = []` build answers with the scalar
+///   loop alone. The bytes answered are identical under every build.
+///
+/// # Params
+///
+/// - dst: the output row; needs room for `3 * pixels` bytes, extras keep
+/// - r: the red plane, read only; needs `pixels` bytes (a longer plane's
+///   tail is ignored)
+/// - g: the green plane; the same law
+/// - b: the blue plane; the same law
+/// - pixels: the pixel count; zero or positive (zero answers the empty
+///   join)
+///
+/// # Returns
+///
+/// - `Ok(())`,
+///   `Err(vector.KerErr.NegativeDim(pixels))` for a negative count,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when a plane lacks
+///   `pixels` bytes or `dst` lacks `3 * pixels` (the check names the
+///   first short buffer: `r`, then `g`, `b`, then `dst`) — nothing
+///   written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn interleave3Into(
+  mut dst: Bytes,
+  r: Bytes,
+  g: Bytes,
+  b: Bytes,
+  pixels: i32,
+) -> Result[unit, vector.KerErr] {
+  if pixels < 0 {
+    return Err(vector.KerErr.NegativeDim(pixels));
+  }
+  if r.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, r.len()));
+  }
+  if g.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, g.len()));
+  }
+  if b.len() < pixels {
+    return Err(vector.KerErr.BufferTooSmall(pixels, b.len()));
+  }
+  let need = pixels * 3;
+  if dst.len() < need {
+    return Err(vector.KerErr.BufferTooSmall(need, dst.len()));
+  }
+  interleave3Core(dst, r, g, b, pixels);
+  Ok(())
+}
+
+// The two arms behind `interleave3Into`. The window reads touch
+// `p .. p + 16` of each plane and the stores write `3p .. 3p + 48` of
+// `dst`, with `p + 16 <= pixels` — the wrapper checked every length the
+// walk touches, so the unchecked accesses are provably in bounds.
+#[cfg(simd)]
+fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p + 16 <= pixels {
+    let at = p * 3;
+    let r0 = r.loadI8x16Unchecked(p);
+    let g0 = g.loadI8x16Unchecked(p);
+    let b0 = b.loadI8x16Unchecked(p);
+    dst.storeI8x16Unchecked(at, weave3(r0, g0, b0, 0));
+    dst.storeI8x16Unchecked(at + 16, weave3(r0, g0, b0, 1));
+    dst.storeI8x16Unchecked(at + 32, weave3(r0, g0, b0, 2));
+    p += 16;
+  }
+  while p < pixels {
+    let at = p * 3;
+    dst[at] = r[p];
+    dst[at + 1] = g[p];
+    dst[at + 2] = b[p];
+    p += 1;
+  }
+}
+
+// The baseline arm of the interleave pair (see the core-arm comment).
+#[cfg(not(simd))]
+fn interleave3Core(mut dst: Bytes, r: Bytes, g: Bytes, b: Bytes, pixels: i32) -> unit {
+  let mut p = 0;
+  while p < pixels {
+    let at = p * 3;
+    dst[at] = r[p];
+    dst[at + 1] = g[p];
+    dst[at + 2] = b[p];
+    p += 1;
+  }
+}
+
+// One interleaved window of the sixteen-pixel weave: `w` picks which of
+// the three output windows this call stores (output window `w` holds the
+// group's bytes `16w .. 16w + 16`; group byte `j` is pixel `j / 3`'s
+// channel `j % 3`). Two gathers prepare the window — `a` carries the
+// bytes two planes supply in their output slots (junk elsewhere), `d`
+// the bytes the third plane (and the next pixel's red) supply in the
+// remaining slots — and the third shuffle splices them: each output
+// slot takes `a`'s slot where `a` is valid, `d`'s slot (read at
+// `16 + slot`) where `d` is. The junk lanes are never selected, so their
+// gather indices are don't-care zeros. The index tables below are that
+// slot arithmetic spelled out, per window. `#[cfg(simd)]`-only, the
+// splice's own law.
+#[cfg(simd)]
+fn weave3(r0: I8x16, g0: I8x16, b0: I8x16, w: i32) -> I8x16 {
+  if w == 0 {
+    // Bytes 0..15: pixels 0..4 whole (r/g/b per pixel) plus pixel 5's
+    // red. Red and green ride the (r, g) concat (r0 at 0..15, g0 at
+    // 16..31); blue rides the (b, r) concat's low half.
+    let a = r0.shuffle(g0, 0, 16, 0, 1, 17, 0, 2, 18, 0, 3, 19, 0, 4, 20, 0, 5);
+    let d = b0.shuffle(r0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0);
+    return a.shuffle(d, 0, 1, 18, 3, 4, 21, 6, 7, 24, 9, 10, 27, 12, 13, 30, 15);
+  }
+  if w == 1 {
+    // Bytes 16..31: pixel 5's green and blue, then pixels 6..10's r/g/b
+    // through pixel 10's green. Red and green ride (r, g); blue rides
+    // (b, r)'s low half (b5..b9 at 5..9).
+    let a = r0.shuffle(g0, 21, 0, 6, 22, 0, 7, 23, 0, 8, 24, 0, 9, 25, 0, 10, 26);
+    let d = b0.shuffle(r0, 0, 5, 0, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 9, 0, 0);
+    return a.shuffle(d, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15);
+  }
+  // Bytes 32..47: pixel 10's blue, then pixels 11..15's r/g/b. Green and
+  // blue ride (g, b) (b10..b15 at 26..31); red rides (b, r)'s high half
+  // (r11..r15 read at 27..31).
+  let a = g0.shuffle(b0, 26, 0, 11, 27, 0, 12, 28, 0, 13, 29, 0, 14, 30, 0, 15, 31);
+  let d = b0.shuffle(r0, 0, 27, 0, 0, 28, 0, 0, 29, 0, 0, 30, 0, 0, 31, 0, 0);
+  a.shuffle(d, 0, 17, 2, 3, 20, 5, 6, 23, 8, 9, 26, 11, 12, 29, 14, 15)
+}
+
+// --------------------------------------------------------------- pack --
+
+/// Pack `src`'s i32 cells into `dst` as bytes, saturating each cell into
+/// `0..=255` — the image converts' pack (the narrow chains ride the same
+/// saturations; on values already inside the byte range the pack is the
+/// identity). Allocates nothing.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks sixteen cells at a step
+///   (four `I32x4` loads, the two-stage unsigned-saturating narrow, one
+///   `I8x16` store; the scalar loop for the last `n % 16`); a
+///   `features = []` build answers with the scalar loop alone. The bytes
+///   answered are identical under every build: the lane narrow clamps
+///   exactly the branch-clamp the scalar twin spells.
+///
+/// # Params
+///
+/// - dst: the output byte string; needs room for every `src` cell, the
+///   bytes past the pack keep their values
+/// - src: the source array, read only
+///
+/// # Returns
+///
+/// - `Ok(())` after the pack, or
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when `dst` is
+///   shorter than `src` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn packInto(mut dst: Bytes, src: Array[i32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if dst.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
+  }
+  packCore(dst, src, n);
+  Ok(())
+}
+
+// The two arms behind `packInto`: the narrow window walk under a simd
+// build, the branch-clamp scalar loop under `features = []`. The window
+// reads touch `i .. i + 16` of `src` (i32 cells) and the store writes
+// `i .. i + 16` of `dst` — the wrapper checked `dst.len() >= n`, so the
+// unchecked accesses are provably in bounds.
+#[cfg(simd)]
+fn packCore(mut dst: Bytes, src: Array[i32], n: i32) -> unit {
+  let mut i = 0;
+  while i + 16 <= n {
+    let v0 = src.loadI32x4Unchecked(i);
+    let v1 = src.loadI32x4Unchecked(i + 4);
+    let v2 = src.loadI32x4Unchecked(i + 8);
+    let v3 = src.loadI32x4Unchecked(i + 12);
+    let lo = I16x8.narrowI32x4U(v0, v1);
+    let hi = I16x8.narrowI32x4U(v2, v3);
+    dst.storeI8x16Unchecked(i, I8x16.narrowI16x8U(lo, hi));
+    i += 16;
+  }
+  while i < n {
+    let v = src[i];
+    dst[i] = if v < 0 {
+      0
+    } else if v > 255 {
+      255
+    } else {
+      v
+    };
+    i += 1;
+  }
+}
+
+// The baseline arm of the `pack` pair (see the core-arm comment): the
+// branch-clamp the saturation law states, per cell.
+#[cfg(not(simd))]
+fn packCore(mut dst: Bytes, src: Array[i32], n: i32) -> unit {
+  let mut i = 0;
+  while i < n {
+    let v = src[i];
+    dst[i] = if v < 0 {
+      0
+    } else if v > 255 {
+      255
+    } else {
+      v
+    };
+    i += 1;
+  }
+}

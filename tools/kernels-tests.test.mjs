@@ -283,6 +283,16 @@ const PERF_CLASSES = {
       dot: "the strict left-to-right IEEE chain is the contract; a wider walk would reassociate it",
     },
   },
+  bytes: {
+    accelerated: [
+      "copyInto", "copy", "addInto",
+      "deinterleave3Into", "interleave3Into", "packInto",
+    ],
+    scalar: {
+      fillInto: "the byte-set loop is the language's bulk-store shape — the compiler's deterministic bulk-fill lowering answers it with a memset that beats the splat walk on both engines",
+      fill: "the byte-set loop is the language's bulk-store shape — the compiler's deterministic bulk-fill lowering answers it with a memset that beats the splat walk on both engines",
+    },
+  },
   intvector: {
     accelerated: [
       "fillInto", "fill", "copyInto", "copy",
@@ -371,11 +381,13 @@ describe("kernels acceleration contract: the perf-class manifest", () => {
           "left-to-right": "left-to-right",
           "wide face": "wide face",
           "integer divide": "integer divide",
+          "bulk-store": "bulk-store",
         };
         const key = reason.includes("closure") ? "closure"
           : reason.includes("left-to-right") ? "left-to-right"
             : reason.includes("wide face") ? "wide face"
-              : "integer divide";
+              : reason.includes("bulk-store") ? "bulk-store"
+                : "integer divide";
         assert.ok(
           perfText.includes(heads[key]),
           `${module}.${fn}: the Scalar doc must name its reason (${heads[key]})`,
@@ -385,6 +397,23 @@ describe("kernels acceleration contract: the perf-class manifest", () => {
   }
 });
 
+/** The sweep's byte checksum: the cells' bytes, summed so every walk's
+ * output rides the printed line (the integer ops are exact, so the same
+ * bytes must sum to the same answer under both builds). */
+function byteSumDecl() {
+  return `
+fn byteSum(b: Bytes) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < b.len() {
+    acc += b[i] as i64;
+    i += 1;
+  }
+  acc
+}
+`;
+}
+
 // The identical-results driver: every accelerated kernel (and the scalar
 // classes beside them) over the shape sweep the suites pin — empty,
 // singleton, odd, tail, bulk — printing one checksum line per size, spelled
@@ -392,7 +421,8 @@ describe("kernels acceleration contract: the perf-class manifest", () => {
 const SWEEP_DRIVER = `import "kernels/vector";
 import "kernels/vectorf32";
 import "kernels/intvector";
-
+import "kernels/bytes";
+${byteSumDecl()}
 fn main() -> i32 {
   let sizes: Array[i32] = [0, 1, 3, 7, 37, 4095, 4096];
   let mut k = 0;
@@ -407,9 +437,33 @@ fn main() -> i32 {
     let ia: Array[i32] = Array.new(n, 3);
     let ib: Array[i32] = Array.new(n, 5);
     let mut iz: Array[i32] = Array.new(n, 0);
+    let mut bsrc: Bytes = Bytes.new(n, 0byte);
+    let mut bsrc2: Bytes = Bytes.new(n, 0byte);
+    let mut bsrc3: Bytes = Bytes.new(n, 0byte);
+    let mut bprev: Bytes = Bytes.new(n, 0byte);
+    let mut bdst: Bytes = Bytes.new(n, 0byte);
+    let mut bseed = 7000 + n;
+    let mut bi = 0;
+    while bi < n {
+      bseed = bseed * 1664525 + 1013904223;
+      bsrc[bi] = bseed >> 8 & 255;
+      bsrc2[bi] = bseed >> 8 & 255;
+      bsrc3[bi] = bseed >> 8 & 255;
+      bprev[bi] = bseed >> 12 & 255;
+      bi += 1;
+    }
+    let mut pvals: Array[i32] = Array.new(n, 0);
+    let mut pi = 0;
+    let mut pseed = 8000 + n;
+    while pi < n {
+      pseed = pseed * 1664525 + 1013904223;
+      pvals[pi] = (pseed >> 12 & 511) - 256;
+      pi += 1;
+    }
     let mut accF = 0.0;
     let mut accS: f64 = 0.0;
     let mut accI: i64 = 0;
+    let mut accB: i64 = 0;
     let mut cnt = 0;
     vector.fillInto(z, 1.0);
     accF += vector.sum(z);
@@ -498,7 +552,34 @@ fn main() -> i32 {
     cnt += intvector.countEq(ia, 3);
     accI += intvector.dot(ia, ib).unwrapOr(0);
     accI += intvector.sum(intvector.add(ia, ib).unwrapOr(iz));
-    println("n=\${n} f=\${accF} s=\${accS} i=\${accI} c=\${cnt}");
+    bytes.fillInto(bdst, 0x5a);
+    accB += byteSum(bdst);
+    match bytes.copyInto(bdst, bsrc[0..n]) {
+      Ok(_) => { accB += byteSum(bdst); },
+      Err(_) => { cnt += 1; },
+    }
+    match bytes.addInto(bdst, bprev) {
+      Ok(_) => { accB += byteSum(bdst); },
+      Err(_) => { cnt += 1; },
+    }
+    match bytes.packInto(bdst, pvals) {
+      Ok(_) => { accB += byteSum(bdst); },
+      Err(_) => { cnt += 1; },
+    }
+    let mut br: Bytes = Bytes.new(n, 0byte);
+    let mut bg: Bytes = Bytes.new(n, 0byte);
+    let mut bb: Bytes = Bytes.new(n, 0byte);
+    match bytes.deinterleave3Into(br, bg, bb, bsrc3, n / 3) {
+      Ok(_) => { accB += byteSum(br) + byteSum(bg) + byteSum(bb); },
+      Err(_) => { cnt += 1; },
+    }
+    match bytes.interleave3Into(bdst, br, bg, bb, n / 3) {
+      Ok(_) => { accB += byteSum(bdst); },
+      Err(_) => { cnt += 1; },
+    }
+    accB += byteSum(bytes.copy(bsrc2[0..n]));
+    accB += byteSum(bytes.fill(n, 66));
+    println("n=\${n} f=\${accF} s=\${accS} i=\${accI} b=\${accB} c=\${cnt}");
     k += 1;
   }
   0

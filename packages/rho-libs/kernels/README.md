@@ -3,9 +3,13 @@
 The numeric kernels for rho: the compute primitives — fill/copy, map/zipMap,
 scale/axpy, elementwise add/sub/mul/div with scalar-operand forms, exact
 reductions, dot and row-major dense matmul — as safe, typed operations over
-contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage. Pure rho; no
-host, no unsafe surface, no vector types in any public signature (the SIMD
-walks live inside the private cores, behind `#[cfg(simd)]`).
+contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage, plus the
+byte-string window kernels over `Bytes` and `Slice[byte]` (`kernels/bytes`):
+the row fill/copy, the mod-256 row add behind the PNG defilter's Up filter,
+the RGB plane interleave/deinterleave pair and the saturating i32-to-byte
+pack. Pure rho; no host, no unsafe surface, no vector types in any public
+signature (the SIMD walks live inside the private cores, behind
+`#[cfg(simd)]`).
 
 The package ships rho sources at its root: a project depending on it
 with
