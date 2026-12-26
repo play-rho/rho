@@ -371,6 +371,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "clone.rho",
+    group: "memory",
+    title: {
+      en: "Deep copies with clone — the retain and the rebuilt copy",
+      zh: "clone 深拷贝 —— 保留与重建的副本",
+    },
+  },
+  {
     file: "bounds-and-unchecked.rho",
     group: "memory",
     title: {

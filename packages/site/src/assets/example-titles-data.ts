@@ -66,6 +66,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "slices.rho": { en: "Slices: borrowing views at no allocation", zh: "切片：零分配的借用视图" },
   "slice-walks.rho": { en: "Slice walks: sectors over one owner", zh: "切片遍历 —— 单一属主上的扇区" },
   "weak.rho": { en: "Deterministic lifetimes with Weak[T]", zh: "Weak[T] 与确定的生命周期" },
+  "clone.rho": { en: "Deep copies with clone — the retain and the rebuilt copy", zh: "clone 深拷贝 —— 保留与重建的副本" },
   "bounds-and-unchecked.rho": { en: "Bounds checks and the unchecked hatch", zh: "边界检查与 unchecked 逃生门" },
   "packed-frames.rho": { en: "Packed structs — layout as a promise, zero-copy views over bytes", zh: "packed 结构体 —— 布局即承诺，字节上的零拷贝视图" },
   "csv-to-json.rho": { en: "Weather table — CSV in, JSON out", zh: "气象读数：CSV 进，JSON 出" },

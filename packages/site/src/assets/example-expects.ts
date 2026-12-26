@@ -67,6 +67,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "slices.rho": { stdout: "walked slices total: 474\n", stderr: "", exit: 0 },
   "slice-walks.rho": { stdout: "sectors: 6 repainted: 3 check: 0\nhots: 249 238 254 253 232 231\ntail: 508 len: 97\n", stderr: "", exit: 0 },
   "weak.rho": { stdout: "reading before the drop: 21, after: -1\n", stderr: "", exit: 0 },
+  "clone.rho": { stdout: "retained — one object behind both names:\n  mast [99, 20, 30]\ncloned — the write through the copy misses the original:\n  shore [4, 5, 6]\n  shore [44, 5, 6]\narray cloned — original first skiff [1, 2, 3], copy first dinghy\noutlived — the scope is gone, the copy stands: tide [7, 7, 7]\n", stderr: "", exit: 0 },
   "bounds-and-unchecked.rho": { stdout: "checked + unchecked + mirrored walk: 140\n", stderr: "", exit: 0 },
   "packed-frames.rho": { stdout: "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336\nframe gain packed 32, after the write 200\n", stderr: "", exit: 0 },
   "csv-to-json.rho": { stdout: "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical\n", stderr: "", exit: 0 },
