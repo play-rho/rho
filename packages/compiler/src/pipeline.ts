@@ -724,14 +724,35 @@ export function buildPipeline(
  * The stop law: once the balance verifier's verdict is in and failed, no
  * further pass runs — nothing downstream may operate on unbalanced IR, and
  * the caller maps the verdict to its own failure result.
+ *
+ * `selection.only` narrows the resolved pipeline to the named passes (order
+ * preserved) — the single-pass drive the pass tests use instead of
+ * hand-rolled sequences. A selected name the resolved pipeline does not
+ * carry is a named error.
  */
 export function runPassPipeline(
   module: IrModule,
   config: PipelineConfig,
   extra?: readonly PassDescriptor[],
   dev?: PassDevController,
+  selection?: { only?: readonly string[] },
 ): PassOutputs {
-  const passes = buildPipeline(config, extra);
+  let passes = buildPipeline(config, extra);
+  if (selection?.only !== undefined) {
+    // The single-pass/single-subset drive (the tests' law: a pass test runs
+    // its registered pass through the manager, never a hand-rolled sequence):
+    // select by name out of the resolved pipeline, order preserved. A name
+    // the resolved pipeline does not carry — unknown, or stood down by the
+    // level's gates — is a named error, never a silent skip.
+    const wanted = new Set(selection.only);
+    const missing = selection.only.filter((name) => !passes.some((pass) => pass.name === name));
+    if (missing.length > 0) {
+      throw new Error(
+        `the selected pass(es) are not in the resolved pipeline (${config.level} level): ${missing.join(", ")}`,
+      );
+    }
+    passes = passes.filter((pass) => wanted.has(pass.name));
+  }
   const outputs: PassOutputs = {};
   const analyses = new AnalysisCache();
   // The dev instrumentation is an optional argument: no controller, no
