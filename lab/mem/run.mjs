@@ -39,6 +39,7 @@ import {
   compileProject,
   instantiateRho,
 } from "../../packages/compiler/dist/src/index.js";
+import { diskResolver, stdScopes } from "../../tools/import-resolver.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -106,24 +107,22 @@ const WORKLOADS = [
   "examples/bigint-counting.rho",
 ];
 
-function resolveImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(resolve(importingFile)), path), "utf8");
-  } catch {
-    return null; // fall through to the `std` dependency scope
-  }
-}
-
-// The `std` dependency scope the CLI and tools/examples.test.mjs register:
-// an example's `import "std/x"` routes to the repo's std/ directory.
-const STD_SCOPES = [
-  { dir: join(ROOT, "examples"), dependencies: [{ name: "std", root: join(ROOT, "packages", "std", "src") }] },
-];
+// The import machinery the CLI and tools/examples.test.mjs register: the
+// repo's dependency table (the builtin std plus the @rho-libs sources —
+// the resolver pulls only the modules a program actually imports) behind
+// the shared disk resolver. The resolver is load-bearing: a std unit that
+// became a directory module (its `mod.rho` plus sibling files) must answer
+// with the whole merged tree — a bare readFileSync string answer hides the
+// siblings and strands their pub functions undefined (E0218 in the probes
+// that import std), exactly the drift the shared resolver's header warns
+// against.
+const resolveStd = diskResolver();
+const STD_SCOPES = stdScopes(join(ROOT, "examples"));
 
 async function measureProgram(label, src, displayPath, useResolver, judged) {
   const opts = { path: displayPath };
   if (useResolver) {
-    opts.resolve = resolveImport;
+    opts.resolve = resolveStd;
     opts.scopes = STD_SCOPES;
   }
   const project = compileProject(src, opts);
