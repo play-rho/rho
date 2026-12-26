@@ -1448,7 +1448,6 @@ return class extends Base {
     const span = valueStructFieldSpan(def, fieldName);
     if (span === undefined || span.count === 0) return 0;
     const mem = valueStructMembers(def);
-    if (process.env.RHO_DBG !== undefined) console.error("DBG gMBO def.fields=", def.fields.map((f) => f.name + (f.type.kind === "struct" ? "{val:" + (f.type.def.value === true ? 1 : 0) + ",tuple:" + (f.type.def.isTuple === true ? 1 : 0) + "}" : "")), "fieldName=", fieldName, "span=", JSON.stringify(span), "mem.len=", mem.length);
     return mem[span.start]!.offset;
   }
 
