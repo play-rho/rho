@@ -23,9 +23,10 @@
  *   unguarded in-driver loop over preallocated arrays;
  * - `naive-checked` — what a reusable helper looks like WITHOUT the
  *   wrapper/core architecture: the shape guards and the loop in one
- *   function body (an early return anywhere in a function's scanned
- *   stretch leaves that loop scalar under today's recognizer; this row
- *   names, by measurement, what the architecture buys).
+ *   function body (before the guard admission landed, an early return
+ *   anywhere in a function's scanned stretch left that loop scalar; this
+ *   row names, by measurement, what the architecture buys and what the
+ *   admission gives back).
  *
  * The counting basis: one timed run = one main() call = the driver's fixed
  * fill + `reps` passes + one checksum line, spelled identically on every
@@ -39,9 +40,10 @@
  * interleaved rounds (order rotated per round), one calibrationReading()
  * between rounds.
  *
- * The honest no-gos are rows too: the f64 reductions (today's reduction
- * widening rides the four-lane families — the f64 sum/dot stay scalar),
- * the closure map (a call in the body refuses), and gemm (strided window
+ * The honest no-gos are rows too: the f64 reductions (the reduction
+ * widening's lane-extract chain was spelled for the four-lane families —
+ * the f64 sum/dot stayed scalar when the record was first taken), the
+ * closure map (a call in the body refuses), and gemm (strided window
  * indexes refuse) — each carrying its measured ratio and its reason. One
  * measured surprise the record keeps: on V8 the widened core does not beat
  * the scalar arm or the unguarded naive loop at these sizes — V8's own
@@ -404,7 +406,7 @@ const CONFIGS = [
   },
   {
     name: "sum-f64-4096",
-    reason: "NO-GO: the f64 reduction stays scalar — the reduction widening's lane-extract chain is the four-lane shape, f64x2's two lanes refuse",
+    reason: "the f64 reduction widens today through the exact-order chain's two-lane extract (it refused when the record was first taken); the ratio reads ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size",
     reps: 400,
     sides: {
       kernels: [
@@ -452,7 +454,7 @@ const CONFIGS = [
   },
   {
     name: "dot-f64-4096",
-    reason: "NO-GO: the f64 dot stays scalar (the same two-lane refusal as the f64 sum); the f32 twin widens and its row is sum-f32's twin reading",
+    reason: "the f64 dot widens today beside the sum (the same two-lane extract; it refused when the record was first taken); the ratio reads ~1x for the sum's own reasons",
     reps: 400,
     sides: {
       kernels: [
@@ -661,6 +663,8 @@ const record = {
     "lab/kernels149-ab.mjs — every kernel's accelerated arm (the default build; the plain scalar loop the element-wise vectorizer widens) against its own scalar baseline (the SAME driver compiled with features: [], the SIMD tier off), per spelling: the @rho-libs/kernels call (checked wrapper over the bare core), the unguarded in-driver naive loop, and the guard-plus-loop-in-one-body naive-checked helper. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across builds AND spellings — SIMD on/off identical results is the acceptance law's own requirement — and live objects 0 after every run); 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds (the compiler's fixed calibration kernel — the machine's own misbias reading, recorded per round); only within-record ratios are claims, every absolute wall is provisional under its load",
   methodDependency:
     "the accelerated arm's numbers are the vectorizer's (item 148's moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run after vec148 lands re-takes the same record",
+  residuals:
+    "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect kernels149 named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), gemm keeps its strided-offset refusal, and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the parallel-agent loaded machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
