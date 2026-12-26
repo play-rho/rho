@@ -172,7 +172,7 @@ fn pushEx82[T](mut s: StackEx82[T], v: T) -> StackEx82[T] {
   s
 }
 
-fn packedEx82[T, U](t: T, u: U) -> i64 {
+fn packedEx82[T, U](t: T, u: U = 0i64) -> i64 {
   u
 }
 
@@ -198,6 +198,7 @@ fn typedArgsEx82() -> (i32, string) {
   let nums = pushEx82[i32](nums, 40);
   let nums = pushEx82[i32](nums, 2);
   let u = packedEx82[string](words.items.get(0), 12i64);
+  let omitted = packedEx82[string]("cache");
   let mut cache = Map.new[string, i32]();
   cache.set("depth", nums.items.len());
   cache.set("labelled", 1);
@@ -217,8 +218,8 @@ fn typedArgsEx82() -> (i32, string) {
   }
   let mut out = "[${words.items.get(0)}, ${words.items.get(1)}]";
   out += "\n${note} depth=${depth}";
-  out += "\npacked's u: ${u}, typed numbers: ${nums.items.len()}";
-  (nums.items.len() * 16 + u as i32, out)
+  out += "\npacked's u: ${u}, typed numbers: ${nums.items.len()}, omitted's: ${omitted}";
+  (nums.items.len() * 16 + u as i32 + omitted as i32, out)
 }
 
 // --- toml-config.rho: a TOML config parsed, read and canonically rewritten ---
@@ -288,10 +289,10 @@ fn main() -> i32 {
   s.eq("json-walk: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
 
   let (taValue, taLines) = typedArgsEx82();
-  s.eq("typed-args: two stack items x16 + the pinned u 12", 44, taValue);
+  s.eq("typed-args: two stack items x16 + the pinned u 12 and the omitted 0", 44, taValue);
   s.eq(
     "typed-args: printed lines",
-    "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2",
+    "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2, omitted's: 0",
     taLines,
   );
 

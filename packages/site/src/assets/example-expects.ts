@@ -46,7 +46,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "struct-punning.rho": { stdout: "Vec3(3, 6, 9) span=18 cells=3\nCell(v=7, span=6, tag=seed)\n", stderr: "", exit: 0 },
   "mutating-methods.rho": { stdout: "through the alias: 42, observed: 52, samples: 7\n", stderr: "", exit: 0 },
   "ext-methods.rho": { stdout: "queue: 4 items, front generator 410g\nboard: generator 410g | pallet 80g | crate 210g | pallet 95g\nheaviest: generator 410g\nnames: anchor | boiler | capstan — heaviest word capstan\n", stderr: "", exit: 0 },
-  "typed-args.rho": { stdout: "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2\n", stderr: "", exit: 0 },
+  "typed-args.rho": { stdout: "[n=1, w=2]\ncache depth=2\npacked's u: 12, typed numbers: 2, omitted's: 0\n", stderr: "", exit: 0 },
   "index-and-conversions.rho": { stdout: "\nchecks green: 7, report empty: true\n", stderr: "", exit: 0 },
   "casts-and-bytes.rho": { stdout: "byte law: 4, cast law: 310\n", stderr: "", exit: 0 },
   "for-and-patterns.rho": { stdout: "tree, range, lengths, match and rho characters: 359\n", stderr: "", exit: 0 },
