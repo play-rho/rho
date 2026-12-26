@@ -365,6 +365,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "raw64=true load64=42",
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
+      "spin=1,0 spinW=1,0",
       "",
     ].join("\n"));
   });
@@ -457,7 +458,11 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // blocking decision read and answers every round exactly once — the
     // sums are exactly 60 per worker, the last epochs exactly 30, and
     // the wide answers exactly 7. Main advances only after both ready
-    // flags, so the handshake itself is the proof's spine.
+    // flags, so the handshake itself is the proof's spine. Main's flag
+    // spins ride std/atomic's WATCHDOG (spinPastI32), so a lost wake or
+    // a pool that never boots ends the run as a named trap on stderr
+    // within seconds — this suite's 120s spawn ceiling is the last
+    // resort, never the watchdog.
     for (let round = 0; round < 3; round++) {
       const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-generation.rho")]);
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
@@ -466,6 +471,46 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
         `round ${round} stdout: ${run.stdout}`,
       );
     }
+  });
+
+  it("the generation counter's stress leg: two thousand handoff rounds per spawn, twelve spawns", () => {
+    // tests/threads/pattern-generation-stress.rho hammers the exact
+    // window the 3-round proof only samples: 2000 store-then-notify
+    // rounds per spawn against two parked waiters, twelve spawns, so a
+    // lost narrow wake (or any wedge of the park protocol) has to line
+    // up inside ONE run instead of across many. The sums are the rounds'
+    // exact arithmetic per worker (10 + 20 + ... over 2000 rounds),
+    // the last epochs are the final epoch, the wide answers exactly 7.
+    // The driver's watchdog traps a stuck protocol within seconds with
+    // the region state on stderr; the spawn ceiling below is the last
+    // resort, not the watchdog.
+    for (let round = 0; round < 12; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-generation-stress.rho")], { timeout: 30000 });
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("sum0=20010000 sum1=20010000 last0=20000 last1=20000 wide=0,0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+      assert.ok(!run.stderr.includes("watchdog"), `round ${round} watchdog fired: ${run.stderr}`);
+    }
+  });
+
+  it("the reversed handoff spends its only notify before the store and the watchdog names it", () => {
+    // tests/threads/pattern-lost-wake.rho stages THE WRONG ORDER on
+    // purpose: main wakes the parked worker BEFORE storing the round's
+    // value. Whatever the woken reload reads, the carried-seen wait ends
+    // parked on a cell whose only notify is spent, the done flag never
+    // rises, and the driver's WATCHDOG (std/atomic's spinPastI32)
+    // converts the lost wake into a named fast failure — a trap with the
+    // stuck cells on stderr — instead of the silent hang the unwatched
+    // shape produces. This leg pins both the law's failure mode and the
+    // cure's behavior: the run fails FAST (inside the bounded spawn
+    // below, not the suite's ceiling) and the failure names the
+    // watchdog.
+    const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-lost-wake.rho")], { timeout: 30000 });
+    assert.equal(run.status, 1, `the reversed order must fail the run: stdout ${run.stdout}`);
+    assert.match(run.stderr, /watchdog lost-wake answers=/, `stderr: ${run.stderr}`);
+    assert.match(run.stderr, /watchdog: the reversed order spent the only notify before the store/, `stderr: ${run.stderr}`);
   });
 
   it("the barrier synchronizes three rounds with the data dependence exact, three rounds", () => {
@@ -531,7 +576,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // render, naming the worker, the fault, and the file:line:col.
     const run = runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
     assert.equal(run.status, 1, `the trapped worker fails the run: ${run.stderr}`);
-    assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/);
+    assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:34:5/);
   });
 
   it("a trapped worker's verdict names its own record across repeated loaded rounds (rho run --workers 2)", async () => {
@@ -552,7 +597,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // the record's located line must be there, and the fallback text must
     // not ride a verdict that carries a record (the render law — a verdict
     // never mixes the fallback with a worker record).
-    const located = /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:27:5/;
+    const located = /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:34:5/;
     const assertRound = (run, tag) => {
       assert.equal(run.status, 1, `${tag} must fail: ${run.stderr}`);
       assert.match(run.stderr, located, `${tag}: the verdict must name the worker's own record`);

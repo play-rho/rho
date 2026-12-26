@@ -8,7 +8,15 @@
 // the two flags and then reads the total. The answer is 2000 no matter
 // how the scheduler interleaves the two workers — the atomic adds keep
 // every increment, and the flags only ever go 0 -> 1.
+//
+// Main's flag spins ride std/atomic's WATCHDOG pattern (spinPastI32): a
+// budget orders of magnitude past any healthy run, and a spent budget
+// names the stuck flag on stderr and traps instead of hanging the
+// suite silently (a worker that died before publishing its flag, or a
+// pool that never booted).
 import "std/atomic";
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -24,8 +32,14 @@ pub fn workerMain(workerId: i32) -> i32 {
 
 fn main() -> i32 {
   let base = atomic.regionBase();
-  while atomic.loadI32(base + 8) == 0 {}
-  while atomic.loadI32(base + 12) == 0 {}
+  if atomic.spinPastI32(base + 8, 0, SPINS) == 0 {
+    eprintln("watchdog done0 counter=${atomic.loadI32(base + 0)} flags=${atomic.loadI32(base + 8)},${atomic.loadI32(base + 12)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 12, 0, SPINS) == 0 {
+    eprintln("watchdog done1 counter=${atomic.loadI32(base + 0)} flags=${atomic.loadI32(base + 8)},${atomic.loadI32(base + 12)}");
+    unreachable("watchdog");
+  }
   let total = atomic.loadI32(base + 0);
   print("counter=${total}");
   if total != 2000 {
