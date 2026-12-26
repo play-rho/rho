@@ -93,7 +93,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "picture-ppm.rho": { en: "A picture for the canvas — a PPM written straight to stdout", zh: "给画布的图片：直接写到标准输出的 PPM" },
   "heart-svg.rho": { en: "A heart from path data — graphics/svg renders a bezier heart onto a canvas", zh: "路径数据画出的心形：graphics/svg 把一颗贝塞尔心形渲染到画布上" },
   "arc-dial.rho": { en: "A dial from arcs — graphics/svg strokes the ring, the ticks and the sweep", zh: "圆弧拼出的表盘：graphics/svg 描出圆环、刻度与扫弧" },
-  "sine-tone.rho": { en: "A sine tone as a WAV file — wav and bytesio together", zh: "正弦波 WAV：wav 与 bytesio" },
+  "sine-tone.rho": { en: "A sine tone as a WAV file — the real-time render, wav and bytesio together", zh: "正弦波 WAV：实时渲染与 wav、bytesio" },
   "audio-spectrum.rho": { en: "An audio spectrum — wav and dsp together", zh: "音频频谱：wav 与 dsp 协作" },
   "audio-chain.rho": { en: "An audio chain — from one sine to a level, in audio/audio calls", zh: "音频链路：从一声正弦到一段电平的 audio/audio 调用" },
   "video-write.rho": { en: "Video write — a generated animation into a y4m stream", zh: "视频写入：把生成的动画装进 y4m 流" },

@@ -593,8 +593,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "sine-tone.rho",
     group: "media",
     title: {
-      en: "A sine tone as a WAV file — wav and bytesio together",
-      zh: "正弦波 WAV：wav 与 bytesio",
+      en: "A sine tone as a WAV file — the real-time render, wav and bytesio together",
+      zh: "正弦波 WAV：实时渲染与 wav、bytesio",
     },
   },
   {
