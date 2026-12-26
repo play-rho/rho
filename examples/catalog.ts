@@ -146,7 +146,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "function-overloads.rho",
     group: "functions",
-    title: { en: "Function overloads", zh: "函数重载" },
+    title: { en: "Function overloads and variadics", zh: "函数重载与变长参数" },
   },
   // types
   {

@@ -33,7 +33,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "closures.rho": { stdout: "direct 15, typed 50, light 50\noffset(0) 50, adder(5)(3) 8\n", stderr: "", exit: 0 },
   "shared-captures.rho": { stdout: "paid 210, probe 66\n", stderr: "", exit: 0 },
   "tail-recursion.rho": { stdout: "sum(1..=1_000_000) = 500000500000\n", stderr: "", exit: 0 },
-  "function-overloads.rho": { stdout: "cube 91, volume 24\nlabels: 45c / total 45 cents\ntwice applied: 37\n", stderr: "", exit: 0 },
+  "function-overloads.rho": { stdout: "cube 91, volume 24\nlabels: 45c / total 45 cents\ntwice applied: 37\npriced: 45c flat, gathered 60, spread 61\n", stderr: "", exit: 0 },
   "structs-and-traits.rho": { stdout: "order total: 2100\ncharged through dyn Payable: 2100\n", stderr: "", exit: 0 },
   "generics.rho": { stdout: "swapped: 10, tree depth: 3\n", stderr: "", exit: 0 },
   "trait-bounds.rho": { stdout: "circle 18, square 31, tagged 34\n", stderr: "", exit: 0 },

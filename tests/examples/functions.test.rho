@@ -288,6 +288,29 @@ fn overloadsEx52() -> i32 {
   cube * 100 + pack * 10 + short.len() * 2 + long.len() + applied * 1000
 }
 
+// The variadic member joins the set under the same rule: one argument
+// names the fixed member, the wider call falls to the variadic one, and
+// the spread gathers the array's elements in the rest's place.
+fn pricedEx52(cents: i32) -> string {
+  "${cents}c flat"
+}
+
+fn pricedEx52(cents: i32, rest: i32...) -> i32 {
+  let mut sum = cents;
+  for v in rest {
+    sum += v;
+  }
+  sum
+}
+
+fn variadicEx52() -> i32 {
+  let flat = pricedEx52(45);
+  let gathered = pricedEx52(45, 10, 5);
+  let extras: Array[i32] = [10, 5, 1];
+  let spread = pricedEx52(45, extras...);
+  flat.len() + gathered * 10 + spread * 100
+}
+
 // --- test-suite.rho: a green suite and a deliberately broken one ---
 
 // The example's exact printed lines, built the same way its main builds them.
@@ -427,6 +450,12 @@ fn main() -> i32 {
   s.eq("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
 
   s.eq("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
+
+  s.eq(
+    "function-overloads: the variadic window (flat 8, gathered 60, spread 61)",
+    6708,
+    variadicEx52(),
+  );
 
   s.eq("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want hello, got hullo\nso its exit code would be 1", testDemoLinesEx60());
   s.eq("test-suite: the green suite exits 0", 0, testDemoExitEx60());

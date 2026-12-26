@@ -32,7 +32,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "closures.rho": { en: "Closures and function values", zh: "闭包与函数值" },
   "shared-captures.rho": { en: "Shared captures and method values", zh: "共享捕获与方法值" },
   "tail-recursion.rho": { en: "Deep tail recursion", zh: "深层尾递归" },
-  "function-overloads.rho": { en: "Function overloads", zh: "函数重载" },
+  "function-overloads.rho": { en: "Function overloads and variadics", zh: "函数重载与变长参数" },
   "structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
   "generics.rho": { en: "Generics", zh: "泛型" },
   "trait-bounds.rho": { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
