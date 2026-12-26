@@ -1,5 +1,11 @@
 # Is the website needed for 0.1.0? — the decision note
 
+> **Maintainer documentation.** This note is the owner's decision record,
+> not user documentation: its timings, counts and commit hashes are dated
+> observations re-entered from one assessment's own runs, never numbers a
+> reader should trust as current. The user-facing answers live in the
+> README and the site the decision keeps.
+
 Status: assessment note for the owner. It changes nothing — no code, build,
 workflow, release-gate or monorepo change is part of it. Written against the
 tree at `e2422634f` (master), 2026-12-27, on a 12-core M4 Pro (24 GB, Node
