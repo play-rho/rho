@@ -112,7 +112,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/gemm":
       "dense matrix multiply over flat row-major arrays, written in rho.",
     "lib.tagline.ndarray/core":
-      "the ndarray package's shared spine: the shape law, the flat index gates and the row-major walks, written once over shapes and generic cells.",
+      "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
       "the dense row-major ndarray over `Array[f64]`, written in rho on the kernels package's copies.",
     "lib.tagline.ndarray/densef32":
@@ -243,7 +243,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/gemm":
       "平坦行主数组上的稠密矩阵乘，用 rho 写成。",
     "lib.tagline.ndarray/core":
-      "ndarray 包的共享主干：形状法则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
+      "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":
       "`Array[f64]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成。",
     "lib.tagline.ndarray/densef32":

@@ -1,4 +1,4 @@
-/// core — the ndarray package's shared spine: the shape law, the flat
+/// core — the ndarray package's shared spine: the shape rules, the flat
 /// index gates and the row-major walks, written once over shapes and
 /// generic cells.
 ///

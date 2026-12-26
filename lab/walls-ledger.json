@@ -2453,6 +2453,74 @@
         "wasmtime"
       ],
       "date": "2026-12-26"
+    },
+    {
+      "record": "borrowparams-ab.json",
+      "kind": "absolute",
+      "harness": "lab/borrowparams-ab.mjs",
+      "engines": "rho on V8, both sides of one compiler build interleaved through the pass's own off switch (compile(source, { readOnlyParamsOpt: false })); the committed run rode a saturated shared machine and the record's wall_status says pending-quiet — the within-record on/off ratio is the reading, the absolutes provisional",
+      "retake": {
+        "command": [
+          "node",
+          "lab/borrowparams-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/borrowparams-ab.json",
+        "headlines": [
+          "walls.score@4M.ratio",
+          "walls.score@4M.on.min_of_mins_ms",
+          "walls.score@4M.off.min_of_mins_ms"
+        ]
+      },
+      "note": "the read-only heap-parameter borrow lever's A/B (rcborrow.ts's elideReadOnlyParamRetains, escape-analysis.md item 1): the score@4M wall's on/off min-of-mins ratio is the headline (0.776 committed, every round on-faster), the static corpus's conversion totals and the final-IR RC-traffic deltas the load-independent channels, the off-build pins riding packages/compiler/test/borrow-params.test.ts"
+    },
+    {
+      "record": "vec-offset.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs --mode=offset",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--mode=offset",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "summary.small_worst_kernel_ratio_v8",
+          "summary.small_worst_kernel_ratio_wasmtime",
+          "summary.small_worst_ratio_v8",
+          "summary.small_worst_ratio_wasmtime"
+        ]
+      },
+      "note": "the offset windows' recognizer legs + A/B (the perfwin lane): the windowed walk over a loop-invariant base (axpy/add/dot offsets, the gemm i-k-j inner walk) compiled twice by this compiler — the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the committed run's big-config kernel ratios never landed on the saturated window (churn_all_clean false), so the small band's kernel ratios are the recorded reading and the retake re-answers the big band quiet"
+    },
+    {
+      "record": "vec-reduce.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs --mode=reduce",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--mode=reduce",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "summary.big_worst_kernel_ratio_v8",
+          "summary.big_worst_kernel_ratio_wasmtime",
+          "summary.small_worst_kernel_ratio_v8",
+          "summary.small_worst_kernel_ratio_wasmtime"
+        ]
+      },
+      "note": "the two-lane reduction families' recognizer legs + A/B (the exact-order chain over the f64x2/i64x2 windows): the sum/dot fold over Array[f64]/Array[i64] at n=2M and n=256, the len-bound spelling (fires) against the const-bound spelling (refused, stays scalar), stdout bit-equality enforced; the kernel-only ratios are the reading (committed: big v8 0.587, wasmtime 1.076 below the go bar; small clean) and the record's go_bar fields name the verdict rule"
     }
   ]
 }
