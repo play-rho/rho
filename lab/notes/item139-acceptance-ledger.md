@@ -1,14 +1,93 @@
 # Item 139 acceptance ledger — lane-audit139f (2026-12-26)
 
-The §139 acceptance sweep over a fresh worktree of master
-(`audit139f`, branch `lane-audit139f`), clause by clause, each with the
-test or check that answers it and the run's evidence. Verdicts: GREEN
-(holds), CURED (a small red, fixed on this branch with its test), RED
-(big, uncured — none found). The run happened on a heavily loaded
-machine (1-minute load average 67–91 on 12 cores, other lanes
-compiling concurrently): spawn-heavy legs and wall pins skip with
-named reasons under the shared load gate, by design; every skip below
-is one of those named skips, never a failure.
+## Re-run on the merged state — lane-mixed139f (2026-12-26), ALL GREEN
+
+The re-run the release ledger's row I4 owes: the §139 acceptance
+evidence battery executed on a fresh worktree of merged master
+(`348a58be9`, branch `lane-mixed139f`), quiet machine (1-minute load
+average 3.7 on 12 cores — the load gate skipped nothing; every count
+below ran to its own exit 0). The slice-139f clauses were additionally
+verified clause by clause against the tree (implementation + pins), and
+the two audit blockers named by I4 confirmed cured on master
+(`132bd2bdf`): pure-package projection staging
+(`tools/publish.test.mjs` 120/120 — pure packages stage the plain
+projection, no `exports` table), and the no-`rho.toml` dependency
+refusal (`packages/resolver/src/resolve.ts` route gate; refusal pins in
+`packages/resolver/test/resolver.test.mjs`, suite 35/35). One
+fresh-master red surfaced and was cured on this branch: the census's
+banned-vocabulary sweep flagged `lab/notes/examples-audit-2026-12.md`
+(another internal decision record, landed by the renumber lane after
+the exemptions were last updated) — it joined SKIP_FILES per the
+census's own precedent, sweep 3/3 green.
+
+The battery, by acceptance group (the numbers are each run's pass
+count; exit 0 every leg):
+
+- Repository/release: `node tools/publish.test.mjs` 120 checks,
+  `tools/lib-install.test.mjs` 13, `tools/library-publish.test.mjs` 6,
+  `tools/release-workflow.test.mjs` 9, `tools/sync-check.test.mjs` 1,
+  `pnpm build` exit 0 with the tree check clean.
+- Manifests/projection: `tools/deps-drift.test.mjs` 36, resolver suite
+  35, `packages/cli/test/project.test.mjs` + `std-declared.test.mjs`
+  47, `source-roots.test.mjs` + `paths-edges.test.mjs` +
+  `source-first.test.mjs` + `lib-build.test.mjs` + `link.test.mjs` 63.
+- Capabilities: `capability-boundary.test.mjs` 7, `core-builtins` 4,
+  `core-no-core` 6, `abi-conformance` 19.
+- Interop: the extern/glue legs (`extern`, `externs-from`,
+  `web-externs`, `abi-dts-edges`, `glue-names`, `glue-reset`,
+  `glue-trapstate`, `flat-glue`) 60.
+- Package outcomes: `facade-consumer.test.mjs` 8 (the published-facade
+  and mixed-package end-to-end legs, npm pack + install + Node run +
+  tsc under NodeNext, Node16 and Bundler).
+- Tools: LSP suite 949, site fast suite 101, esbuild 20, webpack 20,
+  register 18, `tools/capabilities.test.mjs` 25, `tools/readme.test.mjs`
+  14, `tools/prose-audit.test.mjs` 7, `tools/renumber.test.mjs` 29,
+  `tools/walls-retake.test.mjs` 19, `tools/examples.test.mjs` 171,
+  `tools/census.test.mjs` 3 (after the cure above).
+- Slice 139f's own pins: `packages/cli/test/sourcemap.test.mjs` 12,
+  `pack-sync.test.mjs` 30 (projection, mixed merge, the map privacy
+  gate's six multi-file legs, the sidecar staging law),
+  `debug-section.test.mjs` 4 (rho_debug only under debug = "full"),
+  compiler `sourcemap.test.ts` 8, vite plugin fast suite 28/28 (the
+  sourcemap-sources paths pin included; on this machine the runner's
+  child kept a lingering esbuild/dev-server handle after the last
+  verdict printed, so the run needed `--test-force-exit` to reach its
+  summary — every test's own verdict was green before the hang, and no
+  pinned behavior was redesigned for it).
+
+The 139f clause walk (each clause: implementation + pins, verdict
+HOLDS on the merged tree): the two-state
+`[build] sourcemap-sources = "embed" | "paths"` with the embed default
+(`packages/cli/src/manifest.ts`, `profiles.ts`, the compiler's
+`wasm/emit/sourcemap.ts`; `sourcemap.test.mjs` + compiler
+`sourcemap.test.ts`); the pack privacy gate over every staged
+`.wasm.map` across multi-file maps (`packages/cli/src/cli.ts` pack;
+`pack-sync.test.mjs`'s privacy-gate describe); `rho_debug` emitted only
+under `debug = "full"` (`debug-section.test.mjs`); TS and bundler maps
+independent, nothing composes them (`facade-consumer.test.mjs`'s map
+independence pin; the bundler plugins emit each `.rho` artifact's own
+map); mixed-package production — the authored `package.json` JS surface
+merged with the generated projection under `rho.toml`'s authority
+(`mergeAuthoredSurface` in `packages/resolver/src/projection.ts`, the
+pack staging in `cli.ts`; `pack-sync.test.mjs` + the end-to-end
+`facade-consumer.test.mjs` leg); published facades type-checking under
+NodeNext, Node16 and Bundler (`facade-consumer.test.mjs`'s resolution
+loop, facade and mixed alike); `.rho.d.ts` ephemeral and gitignored
+(`.gitignore`'s rule, the sidecars-never-stage pins, the tarball
+ships-none pin). No clause needed a redesign; the only edit the re-run
+owed was the census exemption above.
+
+---
+
+The original sweep follows: the §139 acceptance walk over a fresh
+worktree of master (`audit139f`, branch `lane-audit139f`), clause by
+clause, each with the test or check that answers it and the run's
+evidence. Verdicts: GREEN (holds), CURED (a small red, fixed on this
+branch with its test), RED (big, uncured — none found). That run
+happened on a heavily loaded machine (1-minute load average 67–91 on
+12 cores, other lanes compiling concurrently): spawn-heavy legs and
+wall pins skip with named reasons under the shared load gate, by
+design; every skip below is one of those named skips, never a failure.
 
 ## 1. Repository and release — GREEN (two cures)
 
