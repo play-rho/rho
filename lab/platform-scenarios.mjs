@@ -931,6 +931,27 @@ export function budgetGuard() {
   return false;
 }
 
+/**
+ * The machine-class guard, reading the record itself: the budget lines
+ * bind the machine class they were taken on, and a machine materially
+ * below the recording machine's core count renders the same scenario
+ * slower by class, not by regression — a uniformly slower machine passes
+ * both guards above (its calibration kernel sits in its own quiet band
+ * and its load average reads idle), which the first CI runner proved by
+ * red-ing the audio-overrun and cull-cadence budgets with the structural
+ * laws green. Returns false (run the wall assertions) or the named skip
+ * with both core counts. An equal-or-larger machine asserts: the budgets
+ * carry headroom there, so a red is a regression, not the class.
+ */
+export function budgetClassGuard(record) {
+  const cores = os.cpus().length;
+  const recordCores = record?.machine?.cores;
+  if (typeof recordCores === "number" && cores < recordCores) {
+    return `machine class below the record's (running on ${cores} cores, the record's budgets bind ${recordCores} on ${record.machine.cpu}) — the wall budgets skip rather than red a machine the record never described; the structural laws always assert`;
+  }
+  return false;
+}
+
 // ------------------------------------------------------------ the record --
 
 /** Serve the realhw page bundle over loopback (the scenario host's page). */
