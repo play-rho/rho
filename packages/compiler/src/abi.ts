@@ -1227,9 +1227,11 @@ function boundaryAbiValueWalk(
       name: type.def.name,
     };
   }
-  // An fn value crosses OUT at a signature's own position only: an extern's
-  // parameter (or, once the export side lands, an export's surface). Inside
-  // a composite it stays refused — the walk reaches the `nested` branch and
+  // An fn value crosses OUT only as an extern's fn-valued PARAMETER — the
+  // one placement where the host boundary hands a callable over (an
+  // exported function's own signature refuses the kind, and so does an
+  // extern's result — the checker's E0249 clause names both). Inside a
+  // composite it stays refused — the walk reaches the `nested` branch and
   // returns undefined there, the checker's E0228 clause naming it.
   if (!nested && type.kind === "fn") {
     const paramValues: RhoAbiValueType[] = [];
