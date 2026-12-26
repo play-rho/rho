@@ -63,7 +63,7 @@ import { pollOneoffShim } from "./std-test-shared.mjs";
 
 // The `rho test` leg compiles the std-docs project through its declared
 // routes; the installs ride the repo's node_modules.
-ensureStdInstall(["std", "audio", "binary", "collections", "crypto", "csv", "decimal", "graphics", "ini", "nn", "web", "xml"]);
+ensureStdInstall(["std", "audio", "binary", "collections", "crypto", "csv", "decimal", "graphics", "ini", "kernels", "nn", "web", "xml"]);
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "packages", "std", "src");
