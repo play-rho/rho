@@ -11,7 +11,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/baseline.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/baseline.json",
@@ -64,7 +64,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/walls-retake.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/walls-retake.json",
@@ -94,7 +94,7 @@
           "node",
           "lab/compute-run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/compute-baseline.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/compute-baseline.json",
@@ -264,7 +264,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/access-hoist.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/access-hoist.json",
@@ -287,7 +287,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/bounds-elision-before.json"
         ],
         "cwd": "era:bounds-before",
         "eras": [
@@ -321,7 +321,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/bounds-elision-after.json"
         ],
         "cwd": "era:bounds-after",
         "eras": [
@@ -355,7 +355,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/unroll-before.json"
         ],
         "cwd": "era:unroll-before",
         "eras": [
@@ -387,7 +387,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/unroll-after.json"
         ],
         "cwd": "era:unroll-after",
         "eras": [
@@ -419,7 +419,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/const-use-before.json"
         ],
         "cwd": "era:constuse-before",
         "eras": [
@@ -451,7 +451,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/const-use-after.json"
         ],
         "cwd": "era:constuse-after",
         "eras": [
@@ -497,7 +497,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/byte-pack-before.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/byte-pack-before.json",
@@ -520,7 +520,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/strength-reduction.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/strength-reduction.json",
@@ -543,7 +543,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/devirt-kernels.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/devirt-kernels.json",
@@ -566,7 +566,7 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/perf14-lcg-coalesce.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/perf14-lcg-coalesce.json",
@@ -774,8 +774,16 @@
         "command": [
           "node",
           "lab/unswitch-ab.mjs",
-          "--out-dir",
+          "--base",
+          "{era:unswitch-before}",
+          "--outDir",
           "{out}"
+        ],
+        "eras": [
+          {
+            "name": "unswitch-before",
+            "commit": "69e145440^"
+          }
         ],
         "out": "results/walls-retake/",
         "headlines": [
@@ -840,8 +848,8 @@
           "node",
           "lab/escape-stack.mjs",
           "--base",
-          "{era:escape-base}/packages/compiler/dist",
-          "--out-dir",
+          "{era:escape-base}",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -868,7 +876,7 @@
         "command": [
           "node",
           "lab/vec-ab.mjs",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -889,7 +897,7 @@
           "node",
           "lab/vec-ab.mjs",
           "--mode=autovec",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -955,7 +963,7 @@
           "node",
           "lab/tailcall-bench.mjs",
           "--out",
-          "{out}"
+          "results/walls-retake/tailcall.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/tailcall.json",
@@ -976,7 +984,7 @@
         "command": [
           "node",
           "lab/wasmopt-ab.mjs",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -1044,11 +1052,11 @@
         "command": [
           "node",
           "lab/arena-probe.mjs",
-          "--out",
+          "--outDir",
           "{out}"
         ],
         "cwd": "repo",
-        "out": "results/walls-retake/arena-probe.json",
+        "out": "results/walls-retake/",
         "headlines": [
           "v8.structs.legs.today.min_ms",
           "v8.structs.legs.reuse.min_ms",
@@ -1333,7 +1341,7 @@
         "command": [
           "node",
           "lab/vec-widened-ab.mjs",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -1582,7 +1590,7 @@
           "node",
           "lab/libbudget.mjs",
           "--out",
-          "{out}"
+          "lab/results/walls-retake/libbudget.json"
         ],
         "cwd": "repo",
         "out": "results/walls-retake/libbudget.json",
@@ -1790,24 +1798,7 @@
       "kind": "ab-eras",
       "harness": "lab/lsp-analysis-ab.mjs",
       "engines": "rho compiler A/B on V8 in one process (the pre-reuse analysisJob and the reuse one run side by side over one built dist, both driven through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
-      "retake": {
-        "command": [
-          "node",
-          "--expose-gc",
-          "lab/lsp-analysis-ab.mjs",
-          "--old-ref",
-          "fd1913add"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/lsp-analysis-reuse-payload.json",
-        "headlines": [
-          "median_pair_ratio",
-          "mean_pair_ratio",
-          "retention_old_bytes",
-          "retention_new_bytes"
-        ]
-      },
+      "reason": "\"the harness writes its committed record path directly (lab/results/lsp-analysis-reuse.json is hardwired beside the stdout summary the row's captureStdout collects — no --out flag exists), so a retake run would overwrite the original record — the re-take needs the harness to grow an out flag first",
       "note": "the perflsp lane's one-load-per-keystroke A/B (the merge 806e49a24, parent fd1913add: the analysis job hands the project check's own CheckResult to the query analysis instead of re-running the same load, the doc's tables and the project's tables are one object graph): the record's method says the verdict is the median of 24 interleaved paired ratios, never an absolute wall — the committed run rode load_1m 59.5 and the ratios cancel it. The row landed with lane perflsp2 after the coverage law flagged the record rowless; the driver's old leg read HEAD when the record was taken (HEAD was then the pre-reuse tree) and the retake command pins the era explicitly with --old-ref fd1913add (the flag the lane added, default HEAD so the committed invocation is unchanged). The gc flags ride the record's own retention legs. Pins: packages/lsp/test/cache.test.ts's imported-unit overlay-edit refresh (the composition law the reuse serves)."
     },
     {
@@ -1839,25 +1830,7 @@
       "kind": "ab-eras",
       "harness": "lab/lsp-parsecache-ab.mjs",
       "engines": "rho compiler A/B on V8 in one process (the pre-supply analysisJob and the supply-wired one run side by side over one built dist, both answering through the same warmed resolver; every leg is interleaved pairs and the verdict is the median of the paired ratios)",
-      "retake": {
-        "command": [
-          "node",
-          "--expose-gc",
-          "lab/lsp-parsecache-ab.mjs"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/lsp-parsecache-payload.json",
-        "headlines": [
-          "keystroke.median_pair_ratio",
-          "parse_only[0].median_pair_ratio",
-          "parse_only[1].median_pair_ratio",
-          "parse_only[2].median_pair_ratio",
-          "parse_only[3].median_pair_ratio",
-          "dependents.median_pair_ratio",
-          "cache_mass_bytes"
-        ]
-      },
+      "reason": "\"the harness writes its committed record path directly (lab/results/lsp-parsecache-ab.json is hardwired beside the stdout summary the row's captureStdout collects — no --out flag exists), so a retake run would overwrite the original record — the re-take needs the harness to grow an out flag first",
       "note": "the loader-side parsed-AST cache's A/B (lane perflsp2, on the perflsp composite 806e49a24: ProjectOptions.parsedModules — the project driver consults a host-held cache of units' parse results before it parses and records its own fresh parses into it, every entry validated against the exact served text and the build's cfg vocabulary, so a keystroke re-checks the unchanged import closure but re-parses only the units whose text moved; the check still runs, the perflsp CheckResult reuse composes with it): the record's method says ratios only, never absolutes — the committed run rode a loaded machine (load_1m 15.9 at both ends) and every verdict is a within-process interleaved pair whose legs share the resolver, the fixture and the check work, so the pair delta is the parse elimination. The retention leg states the supply's cost beside its saving: six open documents retain ~2.5 MiB more on the supply side — the bounded cache's own mass riding the session — so the verdict names the direction, not only the ratio. The driver self-materializes its old side by git show of the pinned ref (806e49a24, --old-ref overridable) transpiled beside the built dist — the lsp-analysis-ab pattern — so the retake needs no era worktree; the honesty gates exit 1 on legs disagreeing on the spans-included fingerprint, on any timed-round parse recorded by the keystroke legs (expected zero: the wall delta must BE the parse elimination), and on the dependents leg recording anything but exactly one parse per round (the moved unit). The committed driver's --expose-gc is the recipe (the retention and cache-mass legs gc before measuring), so the retake carries it verbatim. Pins: packages/compiler/test/project-parsecache.test.ts (parse-once, exact-spans, self-invalidation, vocabulary refusal, diagnostics replay, pristine entries, the root never recorded) and packages/lsp/test/analysis-parsecache.test.ts (runAnalysis-level laws, bounded cache); the overlay-edit refresh pin packages/lsp/test/cache.test.ts keeps the composition green end to end."
     },
     {
@@ -2118,23 +2091,7 @@
       "kind": "ab-eras",
       "harness": "lab/lsp-autoimport-ab.mjs",
       "engines": "rho compiler A/B on V8 in one process (the pre-index handlers.ts and the index one run side by side over one built dist, both driven through textDocument/completion over one 2000-unit vendored dependency; the legs are allocation-asymmetric, so each repetition pairs an old-only phase against a new-only phase with a gc between them and the phase order flips — the verdict is the median of the paired phase ratios)",
-      "retake": {
-        "command": [
-          "node",
-          "--expose-gc",
-          "lab/lsp-autoimport-ab.mjs",
-          "--old-ref",
-          "1e03f14fb"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/lsp-autoimport-payload.json",
-        "headlines": [
-          "sets[0].median_pair_ratio",
-          "sets[1].median_pair_ratio",
-          "sets[2].median_pair_ratio"
-        ]
-      },
+      "reason": "\"the harness writes its committed record path directly (lab/results/lsp-autoimport-ab.json is hardwired beside the stdout summary the row's captureStdout collects — no --out flag exists), so a retake run would overwrite the original record — the re-take needs the harness to grow an out flag first",
       "note": "the completion auto-import tier's dependency walk A/B (the pre-index commit 1e03f14fb: every completion request walked every dependency root and consulted each walked .rho file — one readdir per directory, one existsSync ambiguity check plus one statSync per file, a full parse past the 256-entry FIFO parse cache; a 2000-unit vendored dependency paid ~760 ms per keystroke at the none prefix). The cure builds a pub-export name index (lowercased name -> files, in walk order) once per dependency-tree version: the version stamp is the walked directories' mtimes — one statSync per known directory per request detects every structural change (a file added, removed or renamed moves its containing directory's mtime) — and a routed file whose own mtime moved since the build (a content-only edit) rebuilds too; the request consults the index by prefix and routes only the matched files through the same per-file checks and the same mtime-validated parse cache, so the surfaced names, kinds and details stay the files' current parse. Measured: none 762 -> 6.3 ms, a ~110-unit prefix 539 -> 6.4 ms, the every-unit prefix (the index's worst routing cost) 905 -> 452 ms, median paired phase ratios at a 1-minute load of 112; the legs answer identical item fingerprints per set, and a unit added on disk surfaces on the next completion. The record's method field carries the full law; the harness is lab/lsp-autoimport-ab.mjs."
     },
     {
@@ -2380,11 +2337,11 @@
         "command": [
           "node",
           "lab/vec148-coverage-ab.mjs",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "cwd": "repo",
-        "out": "results/walls-retake/vec148-coverage.json",
+        "out": "results/walls-retake/",
         "headlines": [
           "configs.sliceaxpy-2m.ratio",
           "configs.sliceaxpy-2m.kernel_ratio",
@@ -2404,9 +2361,15 @@
           "node",
           "lab/matmulchurn-ab.mjs",
           "--baseline",
-          "{era:matmul-baseline}",
+          "{eraPath:matmul-baseline}",
           "--outDir",
           "{out}"
+        ],
+        "eras": [
+          {
+            "name": "matmul-baseline",
+            "commit": "a21820aa1^"
+          }
         ],
         "cwd": "repo",
         "out": "results/walls-retake/",
@@ -2431,8 +2394,10 @@
           "node",
           "lab/escape-stack.mjs",
           "--base",
-          "{era:escape-base}/packages/compiler/dist",
-          "--out-dir",
+          "{era:escape-base}",
+          "--record",
+          "escape-stack-enum.json",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -2486,7 +2451,7 @@
           "node",
           "lab/vec-ab.mjs",
           "--mode=offset",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -2509,7 +2474,7 @@
           "node",
           "lab/vec-ab.mjs",
           "--mode=reduce",
-          "--out-dir",
+          "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
@@ -2521,6 +2486,34 @@
         ]
       },
       "note": "the two-lane reduction families' recognizer legs + A/B (the exact-order chain over the f64x2/i64x2 windows): the sum/dot fold over Array[f64]/Array[i64] at n=2M and n=256, the len-bound spelling (fires) against the const-bound spelling (refused, stays scalar), stdout bit-equality enforced; the kernel-only ratios are the reading (committed: big v8 0.587, wasmtime 1.076 below the go bar; small clean) and the record's go_bar fields name the verdict rule"
+    },
+    {
+      "record": "vec-fixed.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs --mode=fixed",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--mode=fixed",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "summary.worst_v8.ratio",
+          "summary.best_v8.ratio",
+          "summary.per_config_ratio_wasmtime.dspmap-i32-16"
+        ]
+      },
+      "note": "the fixed-array windows' recognizer legs + A/B (the perfopt audit's rank-8 lever, vec148's owed item, landed at 02767414d): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local — compiled twice by this compiler, default (the pass full-widens the loop into straight-line windows over the frame slots) against features:[] (the tier off); the committed record rode ten concurrent sibling lanes (its load_note reads 3.71-10.15) so its absolutes are floors and the within-record ratios are the reading — the quiet re-take re-answers it with the era-free harness (same source, both arms)"
+    },
+    {
+      "record": "csvsize-writers.json",
+      "kind": "absolute",
+      "reason": "the A/B's two sides are two source trees (the harness reads RHO_AB_BEFORE, defaulting to lab/.csvsize-old — a snapshot of the pre-change rho-libs csv/ini sources that never landed in the tree, and the landing session's worktrees/csvsize copy is gone), and the harness writes its committed record path directly (lab/results/csvsize-writers.json, no --out redirect), so a retake today has no before side and would overwrite the original record — the re-take needs the harness to gain an out flag plus the pre-lever sources staged per its own header's recipe (copy packages/rho-libs/{csv,ini}/src/<module>.rho from commit c9ee77c03^ over lab/.csvsize-old/<pkg>/src/)",
+      "note": "the csv and ini writers' presize A/B (the perfopt audit's below-the-line finding, landed at c9ee77c03): the output buffer built once from the plan's own counts against the push-per-byte doubling ladder, behavior identity proven per run; the within-record ratios are the reading (committed: the shipped hint presize flat-to-faster on every leg, the rejected exact-count cure's ~1.5x regression recorded in rejectedExactCountCure)"
     }
   ]
 }
