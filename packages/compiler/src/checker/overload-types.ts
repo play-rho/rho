@@ -38,6 +38,28 @@ export interface SugarCandidate {
   set?: OverloadSet;
 }
 
+/**
+ * The sugar candidates on the importing module's surface (the import
+ * visibility law, E0251): a plain unit fn is on it when its declaration is
+ * pub, a generic when its declaration is, and an overload set publishes its
+ * name whole — the set is one name the module offers, and the export law
+ * (E0206) keeps a `pub fn` name unique (an export is one ABI row), so a set
+ * can carry no `pub` mark of its own; the repeated name is the
+ * registration. A name no candidate marks on-surface answers undefined: no
+ * sugar resolves, and the caller's plain no-method error stands (no hint
+ * names a fn the boundary refuses).
+ */
+export function sugarCandidatesOnSurface(candidates: SugarCandidate[]): SugarCandidate[] | undefined {
+  const surface = candidates.filter((c) =>
+    c.plain !== undefined
+      ? c.plain.pub === true
+      : c.set !== undefined
+        ? true
+        : c.generic!.isPub === true,
+  );
+  return surface.length === 0 ? undefined : surface;
+}
+
 /** The spelling one sugar candidate takes in an ambiguity diagnostic. */
 export function sugarCandidateSpelling(c: SugarCandidate): string {
   if (c.plain !== undefined) return overloadSigSpelling(c.spelling, c.plain);

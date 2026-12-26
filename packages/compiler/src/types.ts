@@ -2460,14 +2460,25 @@ export interface FnSignature {
    */
   variadic?: VariadicSig;
   /**
+   * True when the declaration carries the `pub` mark (a module fn's own
+   * boundary fact): the name sits in its module's import surface, so the
+   * method-call sugar may resolve a `recv.name(...)` site to it. The
+   * method-sugar eligibility reads it per name — a unit fn whose
+   * declaration is not pub is not on the module's surface, and no sugar
+   * resolves to it (the boundary refusal names the qualified spelling,
+   * E0251). Set by the top-level signature collection; impl methods and
+   * instances carry whatever their declarations spell, but no sugar reads
+   * them (their names are method names, never module-qualified).
+   */
+  pub?: boolean;
+  /**
    * True for a root-module function that is one of the compiled module's
    * exports: under the default mode (no `#[export]` anywhere) every top-level
    * `pub fn`; in explicit mode (at least one `#[export]` on a root item) only
    * the `#[export]`-annotated ones. The function is exported from the
    * compiled module and roots the dead-code walk (see emitWasm). Set only by
    * the top-level signature collection — impl methods and monomorphized
-   * instances are never exports, and `pub` inside an imported module stays
-   * inert (its items are only reachable through the importing program).
+   * instances are never exports.
    */
   isExport?: boolean;
   /**

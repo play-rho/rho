@@ -327,7 +327,7 @@ describe("LSP hover: the merged project tables", () => {
     "  b: i32,",
     "}",
     "",
-    "enum Color {",
+    "pub enum Color {",
     "  Red,",
     "  Green(i32),",
     "}",

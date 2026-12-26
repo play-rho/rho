@@ -817,7 +817,7 @@ fn main() -> i32 {
               name: "lines-until-eof.rho",
               needs: ["std/io"],
               printed: "lines 3, second empty: true\nfirst: only one line\n",
-              source: `// Reading lines composes the two sum types: \`io.readLn\` answers
+              source: `// Reading lines composes the two sum types: \`io.readLine\` answers
 // \`Result[Option[string], IoError]\`. The outer \`Result\` carries failure —
 // a read the host refused. The inner \`Option\` carries the clean end:
 // \`Ok(None)\` is end of input, never an error, and an empty line is
@@ -828,7 +828,7 @@ import "std/io";
 // the \`Option\` underneath travels on as the value.
 fn firstLine(data: Bytes) -> Result[Option[string], io.IoError] {
   let r = io.bytesReader(data);
-  let line = io.readLn(r)?;
+  let line = io.readLine(r)?;
   Ok(line)
 }
 
@@ -839,7 +839,7 @@ fn main() -> i32 {
   let mut lines: Array[string] = Array.new();
   let mut done = false;
   while !done {
-    match io.readLn(r) {
+    match io.readLine(r) {
       Ok(Some(text)) => lines.push(text),
       Ok(None) => {
         done = true;

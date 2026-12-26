@@ -44,7 +44,7 @@ import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from
 import type { CheckerCtor } from "./core.js";
 import { firstUnsupportedEqElem } from "./int-literals.js";
 import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
-import { SugarCandidate, sugarCandidateSpelling } from "./overload-types.js";
+import { SugarCandidate, sugarCandidateSpelling, sugarCandidatesOnSurface } from "./overload-types.js";
 import { BuiltinCallInfo, ExternClassInfo } from "./records.js";
 import {
   BRIDGE_FAMILY_METHODS,
@@ -1761,19 +1761,15 @@ return class extends Base {
    *   generic calls all resolve through their existing paths, so literal
    *   adaptation, light-closure inference and per-instantiation bound
    *   re-checking are the qualified call's own; the sugar never forks that
-   *   machinery.
+   *   machinery. Only the module's surface names resolve (the import
+   *   visibility law — see sugarCandidatesOnSurface).
    * - several candidates take the receiver: E0218 naming every candidate's
-   *   signature — the qualified spelling is the disambiguator.
-   * - the name exists on some imported unit but nothing took the receiver
-   *   (the receiver's shape refuses it, or the receiver is not one the sugar
-   *   replays safely — see `replaySafeReceiver`): the no-method error keeps
-   *   its wording and carries the hint naming the qualified call.
-   * - no imported unit offers the name: undefined — the caller's plain
-   *   no-method error stands unchanged.
-   *
-   * Returns the call's type when the site was resolved (or an error type
-   * after a sugar diagnostic); undefined sends the caller to its own
-   * no-method diagnostic.
+   *   signature — the qualified spelling is the disambiguator. The name
+   *   existing on some unit but nothing taking the receiver keeps the
+   *   no-method wording with the qualified-call hint; no unit offering the
+   *   name answers undefined, the caller's own diagnostic standing. The
+   *   call's type comes back when the site resolved (or an error type after
+   *   a sugar diagnostic); undefined sends the caller to its own.
    */
   tryImportedUnitMethodSugar(
     expr: CallExpr,
@@ -1814,6 +1810,11 @@ return class extends Base {
       }
     }
     if (candidates.length === 0) return undefined;
+    // The import boundary (E0251): only the module's surface names resolve.
+    const surface = sugarCandidatesOnSurface(candidates);
+    if (surface === undefined) return undefined;
+    candidates.length = 0;
+    candidates.push(...surface);
 
     // Participation. The receiver was checked once above; the delegated
     // call checks it again as argument 1, which must replay it exactly —

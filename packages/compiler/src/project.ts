@@ -962,6 +962,8 @@ function loadModule(
     fns: new Set(),
     consts: new Set(),
     traits: new Set(),
+    pubItems: new Set(),
+    externs: new Set(),
     allModuleNames: new Set(), // filled once the whole project is loaded
     intrinsic: entryPath === CORE_RAW_ENTRY,
   };
@@ -1156,10 +1158,21 @@ function loadModuleFile(
     if (!selects) {
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
       else if (item.kind === "FnDecl") scope.fns.add(name);
-      else if (item.kind === "ExternDecl") scope.fns.add(name);
+      else if (item.kind === "ExternDecl") { scope.fns.add(name); scope.externs.add(name); }
       else if (item.kind === "ConstDecl") scope.consts.add(name);
       else if (item.kind === "TraitDecl") scope.traits.add(name);
+      // The pub registration rides the namespace registration (both run
+      // pre-selection): a use of a dropped variant's name must reach the
+      // checker's dropped-variant voice (E0218), not the boundary's.
+      if (topLevelIsPub(item)) scope.pubItems.add(name);
       continue;
+    }
+    // The pub surface registers beside the namespace: the boundary law
+    // reads it at every qualified head the rewriter resolves through an
+    // import map (a name spelled twice across files — the duplicate above —
+    // keeps its first declaration's visibility, the one that survives).
+    if (topLevelIsPub(item)) {
+      scope.pubItems.add(name);
     }
     const earlier = record.firstDecl.get(name);
     if (earlier !== undefined && earlier.file !== info) {
@@ -1180,8 +1193,16 @@ function loadModuleFile(
       continue;
     }
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
-    else if (item.kind === "FnDecl") scope.fns.add(name);
-    else if (item.kind === "ExternDecl") scope.fns.add(name);
+    else if (item.kind === "FnDecl") {
+      // An overload set publishes its name: the set is one name the module
+      // offers, and the export law (E0206) keeps a `pub fn` name unique — an
+      // export is one ABI row — so a set can carry no `pub` mark of its own.
+      // The repeated name is the surface registration; the set resolution
+      // picks the member per call site.
+      if (scope.fns.has(name)) scope.pubItems.add(name);
+      scope.fns.add(name);
+    }
+    else if (item.kind === "ExternDecl") { scope.fns.add(name); scope.externs.add(name); }
     else if (item.kind === "ConstDecl") scope.consts.add(name);
     else if (item.kind === "TraitDecl") scope.traits.add(name);
     if (earlier === undefined) {
@@ -1699,6 +1720,23 @@ function topLevelKindOf(item: Item): "type" | "fn" | "const" | "trait" | undefin
   }
 }
 
+/** Whether a top-level item carries the `pub` mark (the boundary law's fact). */
+function topLevelIsPub(item: Item): boolean {
+  switch (item.kind) {
+    case "StructDecl":
+    case "EnumDecl":
+    case "FnDecl":
+    case "ConstDecl":
+    case "TraitDecl":
+      return item.isPub === true;
+    default:
+      // An extern is a host import, never a pub surface row (the parser
+      // refuses `pub extern` — the import belongs to the declaring
+      // module's own file set).
+      return false;
+  }
+}
+
 /** The `file:line:col` of a composite span, in its file's own coordinates. */
 function lineColOf(source: string, base: number, span: Span): string {
   const local = Math.max(0, Math.min(source.length, span.start - base));
@@ -1776,6 +1814,26 @@ interface ModuleScope {
   consts: Set<string>;
   /** Top-level trait names declared across the module's files. */
   traits: Set<string>;
+  /**
+   * The module's pub surface: every top-level name declared `pub` across
+   * the module's files. The import boundary's law reads it: a qualified reference through
+   * another module's import reaches the module's `pub` declarations only —
+   * anything else refuses (E0251) naming the declaring module and the fix.
+   * A module's own files read every name bare, so the table governs the
+   * qualified heads the rewriter resolves through an import map and the
+   * method-sugar lookups over an imported unit — never the module's own
+   * files.
+   */
+  pubItems: Set<string>;
+  /**
+   * The module's extern declarations. An extern is the host-import plumbing
+   * the module boundary itself owns — the compiled module's import table
+   * keys it under the module-qualified field name and the host binds one
+   * import per (namespace, field) pair — so it rides the import surface
+   * beside the pub rows: another file's qualified call reaches it (the ABI
+   * law pins the qualified key), and the visibility law never refuses it.
+   */
+  externs: Set<string>;
   /** Every module stem loaded anywhere in the project (the not-imported hint). */
   allModuleNames: Set<string>;
   /**
@@ -1817,6 +1875,13 @@ interface RewriteContext {
   /** Driver diagnostics collected while rewriting (composite coordinates). */
   diagnostics: Diagnostic[];
   /**
+   * The project's pub surfaces, keyed by module internal name: the import
+   * boundary's law reads the target module's table at every qualified head
+   * an import map resolves (E0251). Filled once the whole project loaded —
+   * the rewrite phase runs after every file's namespace registered.
+   */
+  pubSurfaces: Map<string, ModuleScope>;
+  /**
    * Bindings of this file whose name is also an imported module's local
    * name, with the binding's own name span (first declaration wins). The
    * shadowing lint (W0208) reads it: a local binding wins the fixed
@@ -1849,11 +1914,13 @@ function rewriteModule(
   mod: ModuleScope,
   file: FileScope,
   diagnostics: Diagnostic[],
+  pubSurfaces: Map<string, ModuleScope>,
 ): Item[] {
   const ctx: RewriteContext = {
     mod,
     file,
     diagnostics,
+    pubSurfaces,
     shadowBindings: new Map(),
     shadowedModuleUses: new Map(),
   };
@@ -1973,11 +2040,53 @@ function emitShadowLints(ctx: RewriteContext): void {
  * reference. A head this file binds nothing by is left untouched — the
  * checker reports it, or the not-imported law already did.
  */
-function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
+function rewriteQualifiedHead(name: string, ctx: RewriteContext, span: Span): string {
   const cut = name.indexOf(".");
   if (cut <= 0) return name;
-  const bound = ctx.file.imports.get(name.slice(0, cut));
-  return bound === undefined ? name : `${bound}${name.slice(cut)}`;
+  const head = name.slice(0, cut);
+  const bound = ctx.file.imports.get(head);
+  if (bound === undefined) return name;
+  // The first segment after the module head is the item the head reaches —
+  // a fn, a const, a type or a trait (`helper.hidden`, `helper.Pair`); a
+  // third segment names a variant of the type (`helper.Color.Red`), whose
+  // boundary fact is the ENUM's.
+  refuseNonPubUse(bound, name.slice(cut + 1).split(".")[0]!, ctx, span);
+  return `${bound}${name.slice(cut)}`;
+}
+
+/**
+ * The import boundary's law at one qualified head: `bound` is the internal
+ * name of a module the file imports, and `item` names a top-level
+ * declaration of that module the head reaches. The module's import surface
+ * is its `pub` declarations — anything else refuses (E0251) naming the
+ * declaring module, the declaration and the fix; the name still rewrites,
+ * so the merged checker resolves it and the report stays one line. A
+ * module's own files read every name bare (the prefix path never routes
+ * through an import map), so the law never fires inside the declaring
+ * module.
+ */
+function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span: Span): void {
+  const scope = ctx.pubSurfaces.get(bound);
+  if (scope === undefined || scope.pubItems.has(item)) return;
+  // An extern declaration is the import surface's own plumbing (see the
+  // scope field's law): the qualified call reaches it, the boundary never
+  // refuses it.
+  if (scope.externs.has(item)) return;
+  const modName = `'${bound}'`;
+  const kind = scope.types.has(item)
+    ? "type"
+    : scope.consts.has(item)
+      ? "constant"
+      : scope.traits.has(item)
+        ? "trait"
+        : "function";
+  errorAt(
+    ctx.diagnostics,
+    `'${bound}.${item}' is not pub — a module's import surface is its 'pub' declarations: ${modName} declares the ${kind} without the mark, so spell 'pub' on it in ${modName}, or keep the use inside ${modName} (a module's own files read every name bare)`,
+    span,
+    "E0251",
+    { data: { fix: "make-pub", name: item } },
+  );
 }
 
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
@@ -2011,7 +2120,7 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
     if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
       decl.traitName = ctx.mod.prefix + decl.traitName;
     } else {
-      decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
+      decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
     }
   }
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
@@ -2044,7 +2153,7 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
         if (!trait.name.includes(".") && ctx.mod.traits.has(trait.name)) {
           trait.name = ctx.mod.prefix + trait.name;
         } else {
-          trait.name = rewriteQualifiedHead(trait.name, ctx);
+          trait.name = rewriteQualifiedHead(trait.name, ctx, trait.nameSpan);
         }
       }
     }
@@ -2106,7 +2215,7 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     // `j.Vec3`): its module head resolves through this file's import map —
     // an unqualified name is this module's own item when declared here.
     if (te.name.includes(".")) {
-      te.name = rewriteQualifiedHead(te.name, ctx);
+      te.name = rewriteQualifiedHead(te.name, ctx, te.span);
     } else if (ctx.mod.types.has(te.name) && ctx.mod.prefix !== "") {
       te.name = ctx.mod.prefix + te.name;
     }
@@ -2120,7 +2229,7 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     if (!te.name.includes(".") && ctx.mod.traits.has(te.name) && ctx.mod.prefix !== "") {
       te.name = ctx.mod.prefix + te.name;
     } else {
-      te.name = rewriteQualifiedHead(te.name, ctx);
+      te.name = rewriteQualifiedHead(te.name, ctx, te.span);
     }
     return;
   }
@@ -2443,7 +2552,7 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Se
   } else {
     // A qualified literal head (`j.Vec3 { ... }`) resolves through this
     // file's import map like any qualified name.
-    expr.name = rewriteQualifiedHead(expr.name, ctx);
+    expr.name = rewriteQualifiedHead(expr.name, ctx, expr.nameSpan);
   }
   if (expr.typeArgs !== undefined) {
     for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
@@ -2482,7 +2591,9 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
           const bound = ctx.file.imports.get(head);
           if (bound !== undefined) {
             // `j.Color.Red` under the alias: the enum head joins the bound
-            // module's internal name so the merged table answers.
+            // module's internal name so the merged table answers. The
+            // boundary fact is the enum's.
+            refuseNonPubUse(bound, pattern.enumName.split(".")[1]!, ctx, pattern.span);
             pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
           } else if (ctx.mod.allModuleNames.has(head)) {
             errorAt(
@@ -2521,7 +2632,7 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
       if (!pattern.name.includes(".") && ctx.mod.types.has(pattern.name) && ctx.mod.prefix !== "") {
         pattern.name = ctx.mod.prefix + pattern.name;
       } else {
-        pattern.name = rewriteQualifiedHead(pattern.name, ctx);
+        pattern.name = rewriteQualifiedHead(pattern.name, ctx, pattern.span);
       }
       for (const field of pattern.fields) rewritePattern(field.pattern, ctx);
       return;
@@ -2590,6 +2701,7 @@ function rewritePathExpr(
       // alias joins the bound module's internal name. Rewritten in place
       // (the node's parents hold it by identity); the leftover `segments`
       // field is emptied and dropped.
+      refuseNonPubUse(bound, segments[1]!, ctx, expr.segmentSpans?.[1] ?? expr.span);
       const record = expr as unknown as Record<string, unknown>;
       record.kind = "IdentExpr";
       record.name = `${bound}.${segments[1]}`;
@@ -2598,7 +2710,9 @@ function rewritePathExpr(
       return;
     }
     if (segments.length === 3) {
-      // `vector.Color.Red` — collapse the module into the enum name.
+      // `vector.Color.Red` — collapse the module into the enum name. The
+      // boundary fact is the enum's: a variant crosses when its enum is pub.
+      refuseNonPubUse(bound, segments[1]!, ctx, expr.span);
       segments[0] = `${bound}.${segments[1]}`;
       segments.splice(1, 1);
       return;
@@ -2888,7 +3002,12 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   // (which would refuse the unknown type). Targets resolve through the
   // importing file's own import map, so a qualified impl header
   // (`impl geo.Point` in the root) keys exactly the merged name a use
-  // spells.
+  // spells. The pub surfaces join the rewrite context here: every module's
+  // namespace registered by now, so the boundary law reads complete tables.
+  const pubSurfaces = new Map<string, ModuleScope>();
+  for (const record of state.moduleOrder) {
+    pubSurfaces.set(record.name, record.scope);
+  }
   for (const { info, mod, file, kept } of plans) {
     const withoutOrphanImpls: Item[] = [];
     for (const item of kept) {
@@ -2903,7 +3022,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
       }
       withoutOrphanImpls.push(item);
     }
-    mergedItems.push(...rewriteModule(withoutOrphanImpls, mod, file, state.diagnostics));
+    mergedItems.push(...rewriteModule(withoutOrphanImpls, mod, file, state.diagnostics, pubSurfaces));
   }
 
   const rootAst = rootInfo.ast;

@@ -22,8 +22,8 @@ outside a project the file IS the program and the root law applies; inside one, 
 entry and a `*.test.rho` check as the programs they are — the same root rules, the
 manifest's `[dependencies]` routing their imports — while any other file checks as a
 module, exactly the way an import of it compiles: `pub` stays the module's
-public-surface notation, the export rules do not apply, and `main` there is still
-E0201.
+import-surface notation (the visibility law below), the export rules do not apply,
+and `main` there is still E0201.
 
 A `Result` main makes a fallible program's whole body one `?` chain. The two arms
 answer the runtime contract:
@@ -105,6 +105,25 @@ The law:
   Inside its own file an item keeps its plain name; two files can both define `helper`
   without colliding. An alias qualifies the same way (`j.parse`, `j.Color.Red`) and
   the formatter prints it back unchanged.
+- **`pub` is the module's import surface** (E0251): the module's own files read
+  every name bare — two files of one module share one namespace, and a split is
+  cut and paste — while another file reaches the module only through an import,
+  so every qualified head the import map resolves (`lib.helper`, a type or
+  struct-literal head, a pattern's variant path, an impl header's trait, a bound)
+  answers the module's `pub` declarations alone; a fn, constant, type or trait
+  without the mark refuses at the use, naming the declaring module and the fix —
+  spell `pub` on the declaration (the quick fix inserts it), or keep the use
+  inside the declaring module. The method-call sugar resolves over the same
+  surface: a unit fn whose declaration is not `pub` is no sugar candidate. Two
+  shapes ride the surface beside the `pub` rows: an extern declaration (the host
+  import the module boundary itself owns — the wasm import table keys it under
+  the module-qualified field name and the host binds one import per
+  (namespace, field) pair, so the qualified call reaches it), and an overload
+  set's name (the set is one name the module offers; E0206 keeps a `pub fn` name
+  unique — an export is one ABI row — so a set carries no mark of its own, and
+  the set resolution picks the member per call site). The root file owns no
+  import surface: nothing imports it, and its `pub` stays the export law's
+  material.
 - **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
   receiver's own surface cannot answer — built-in methods, impl and trait methods, the
   enum vocabulary, an ext block's additions — resolves to an imported unit's free
@@ -837,11 +856,12 @@ the alias's own.
 The compiled module carries no export and nothing for `rho build --dts` to declare:
 a constant is never an ABI surface.
 
-`pub const` marks the module's public surface the inert way `pub` on types does: a
-constant is never an export, because it has no runtime existence to export. Imports
-see a module's constants under the ordinary law — `lib.SCALE` resolves when `lib` is
-imported, an unqualified cross-module reference stays undefined (nothing is
-re-exported), and the module's own code uses the bare name. Names follow the value
+`pub const` marks the module's import surface the way `pub` on types does: a
+constant is never an export (it has no runtime existence to export), but a
+qualified read across an import answers the module's `pub` constants alone —
+`lib.SCALE` resolves when `lib` declares it `pub`, a non-pub constant refuses at
+the read (E0251), an unqualified cross-module reference stays undefined (nothing
+is re-exported), and the module's own code uses the bare name. Names follow the value
 namespace: a constant collides with a function of the same name (every use must
 resolve to one value), and a constant cannot be called — `SCALE()` reports
 "'SCALE' is a constant, not a function". A constant is never captured by a closure

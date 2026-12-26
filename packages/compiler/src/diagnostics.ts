@@ -1227,6 +1227,25 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0251",
+    name: "visibility-boundary",
+    phase: "project driver",
+    family: "the import visibility law",
+    summary:
+      "a cross-module use of a non-`pub` declaration: a qualified name (`helper.helper`), a type, pattern or struct-literal head, an impl header's target or trait, a bound, a variant path — any head an import map resolves — reaching a declaration the declaring module does not mark `pub`",
+    cause:
+      "`pub` is the module's import surface: a module's own files read every name bare, and another file reaches the module only through an import, so the qualified heads the driver resolves through an import map answer the module's `pub` declarations alone — a fn, a constant, a type or a trait without the mark is the module's own, and the method-call sugar resolves over the same surface (a non-pub unit fn is no sugar candidate)",
+    fix:
+      "spell `pub` on the declaration in its own module (the quick fix inserts the mark), or keep the use inside the declaring module (its files read the name bare); an extern is a host import and never crosses — the module that needs the host function declares its own extern",
+    example:
+      "'helper.helper' is not pub — a module's import surface is its 'pub' declarations: 'helper' declares the function without the mark, so spell 'pub' on it in 'helper', or keep the use inside 'helper' (a module's own files read every name bare)",
+    repro: {
+      source: 'import "helper";\nfn main() -> i32 {\n  let n = helper.helper();\n  0\n}',
+      files: { "helper.rho": "fn helper() -> i32 { 1 }" },
+      path: "main.rho",
+    },
+  },
+  {
     code: "E0300",
     name: "feature-disabled",
     phase: "type checker",
@@ -1710,8 +1729,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0250 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws) and the next checker family takes the table's next code",
-    next: "E0251",
+      "type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0251 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws, E0251 the import visibility law — the cross-module use of a non-pub declaration) and the next checker family takes the table's next code",
+    next: "E0252",
   },
   {
     prefix: "E03",

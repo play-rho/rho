@@ -3078,7 +3078,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0250</code> (E0204 the import file spellings
+              <code>E0251</code> (E0204 the import file spellings
               family, E0208 the float literal fit
               family, E0211 the top-level-constant family, E0212 the
               mutating-methods family, E0213 the Map/Set key-type family,
@@ -3145,7 +3145,11 @@ fn main() -&gt; i32 {
               value-struct-returning, an <code>async</code> extern paired
               with <code>optional</code> or <code>throws</code> or returning
               unit, an <code>async</code> method, a <code>defer</code> inside
-              an <code>async fn</code>)), the capability block through
+              an <code>async fn</code>), E0251 the import visibility law
+              family (a cross-module use of a non-<code>pub</code>
+              declaration — any qualified head an import map resolves
+              reaching a declaration the declaring module does not mark
+              <code>pub</code>)), the capability block through
               <code>E0305</code> (E0301 the panic hook's registration family,
               E0302 the host surface's
               wasi-tier gate (the manifest's <code>[host] wasi</code> key
@@ -3566,6 +3570,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the async marks' laws</td>
                   <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0251</code></th>
+                  <td>project driver</td>
+                  <td>the import visibility law</td>
+                  <td>a cross-module use of a non-<code>pub</code> declaration: a qualified name (<code>helper.helper</code>), a type, pattern or struct-literal head, an impl header's target or trait, a bound, a variant path — any head an import map resolves — reaching a declaration the declaring module does not mark <code>pub</code>; <code>pub</code> is the module's import surface (its own files read every name bare, and the method-call sugar resolves over the same surface), so the fix is to spell <code>pub</code> on the declaration in its own module (the quick fix inserts the mark) or keep the use inside the declaring module</td>
                 </tr>
 <tr>
                   <th scope="row"><code>E0300</code></th>
