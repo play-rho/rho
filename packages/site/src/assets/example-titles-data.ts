@@ -112,7 +112,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "ring-pipeline.rho": { en: "Ring pipeline — a bounded queue between the threads", zh: "环形队列流水线 —— 线程间的有界队列" },
   "atomic-ledger.rho": { en: "The CAS lock — a guarded balance over the shared region", zh: "CAS 账本 —— 共享区域上受保护的余额" },
   "extern-clock.rho": { en: "Externs — the imports a host must supply", zh: "extern：宿主必须提供的导入" },
-  "async-timeout.rho": { en: "Async — the recorded fetch raced against the clock", zh: "异步 —— 录制的网络请求与时钟的赛跑" },
+  "async-timeout.rho": { en: "Async — the timeout race and the awaited fetch", zh: "异步 —— 超时赛跑与 await 请求" },
   "simd-lanes.rho": { en: "SIMD — four lanes at once", zh: "SIMD：四条通道一起算" },
   "word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },
 };

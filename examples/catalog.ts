@@ -749,8 +749,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "async-timeout.rho",
     group: "interop",
     title: {
-      en: "Async — the recorded fetch raced against the clock",
-      zh: "异步 —— 录制的网络请求与时钟的赛跑",
+      en: "Async — the timeout race and the awaited fetch",
+      zh: "异步 —— 超时赛跑与 await 请求",
     },
   },
   {

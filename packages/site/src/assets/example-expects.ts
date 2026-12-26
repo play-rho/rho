@@ -113,7 +113,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "ring-pipeline.rho": { stdout: "pipeline=ok items=64 cap=8 empty=0 total=2690197472\n", stderr: "", exit: 0 },
   "atomic-ledger.rho": { stdout: "ledger=ok tickets=400 balance=-711 replay=-711\n", stderr: "", exit: 0 },
   "extern-clock.rho": { stdout: "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4\n", stderr: "", exit: 0 },
-  "async-timeout.rho": { stdout: "got hello from the recorded net\ntimed out\n", stderr: "", exit: 0 },
+  "async-timeout.rho": { stdout: "got hello from the recorded net\nawait: got hello from the recorded net\ntimed out\nawait: refused — no recorded page by that name\n", stderr: "", exit: 0 },
   "simd-lanes.rho": { stdout: "lane fold: 72, window 4 lane 3: 16.0, fromScale: 2.0\n", stderr: "", exit: 0 },
   "word-frequency.rho": { stdout: "#1 the × 4\n#2 fox × 2\n#3 quick × 1\n", stderr: "", exit: 0 },
 };
