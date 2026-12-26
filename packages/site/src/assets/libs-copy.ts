@@ -113,6 +113,8 @@ export const LIBS_COPY: Copy = {
       "dense matrix multiply over flat row-major arrays, written in rho.",
     "lib.tagline.kernels/bytes":
       "the byte-string window kernels over `Bytes` and `Slice[byte]` — fill, copy, the mod-256 row add, the RGB plane pair and the saturating pack, written in rho.",
+    "lib.tagline.kernels/conv":
+      "the convolution kernels: the 2-D valid and same convolutions over f32 matrices and the FIR full convolution over f64, written in rho.",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":
@@ -246,6 +248,8 @@ export const LIBS_COPY: Copy = {
       "平坦行主数组上的稠密矩阵乘，用 rho 写成。",
     "lib.tagline.kernels/bytes":
       "`Bytes` 与 `Slice[byte]` 上的字节串窗口内核——填充、拷贝、mod-256 行加、RGB 平面对与饱和打包，用 rho 写成。",
+    "lib.tagline.kernels/conv":
+      "卷积内核：f32 矩阵上的二维 valid 与 same 卷积及 f64 的 FIR 全卷积，用 rho 写成。",
     "lib.tagline.ndarray/core":
       "ndarray 包的共享主干：形状规则、平坦索引门与行主遍历，以形状与泛型单元各写一次。",
     "lib.tagline.ndarray/dense":

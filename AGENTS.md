@@ -38,5 +38,6 @@
 ## Working on the Website
 
 - Build and preview: `pnpm --filter @play-rho/site build` then `pnpm --filter @play-rho/site preview`.
+- The site's byte budgets are wide safety nets, not working constraints: each ceiling in `packages/site/test/site.test.mjs` sits at about twice its measured size, rounded up, so normal growth and the machines' gzip noise never trip one and a real accident (a wrong dependency riding a chunk, a bundle doubling overnight) still reds the build. Do not spend time re-recording byte drift — when a legitimate growth lands, re-measure and move the ceiling back to about twice the measurement. Bundle size is not a quality axis; performance and language practicality come first.
 - `node packages/site/test/browser.mjs --out <dir>` takes screenshots of the site's pages (light, dark, phone) in headless Chrome; look at them after layout changes.
 - The site tests need Chrome or Chromium (set `RHO_BROWSER` if it is not found); without one the browser tests are skipped and say so.

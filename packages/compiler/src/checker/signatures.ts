@@ -170,7 +170,7 @@ interface ClosureVoice {
   privacy(path: string[], type: RhoType): void;
 }
 
-export function signatureClosureVoice(
+function signatureClosureVoice(
   checker: Checker,
   fnName: string,
   what: "takes" | "returns",

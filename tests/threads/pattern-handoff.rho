@@ -59,18 +59,38 @@ pub fn workerMain(workerId: i32) -> i32 {
   0
 }
 
+// The watchdog's spin budget (std/atomic's spinPastI32): every spin
+// main makes carries a budget orders of magnitude past any healthy
+// round and far under the suite's run ceiling, so a lost wake or a pool
+// that never boots fails named and fast (a named trap, the stuck cells
+// on stderr) instead of hanging the suite silently. The protocol itself
+// is unchanged.
+const SPINS: i32 = 500000000;
+
 fn main() -> i32 {
   let base = parallel.dataBase();
   // The workers are spawned before main runs; this spin holds the
   // handoff until both are at their polls, so the run exercises the
   // parked side of the law instead of racing it.
-  while atomic.loadI32(base + 64) == 0 {}
-  while atomic.loadI32(base + 68) == 0 {}
+  if atomic.spinPastI32(base + 64, 0, SPINS) == 0 {
+    eprintln("watchdog at-door0 flags=${atomic.loadI32(base + 64)},${atomic.loadI32(base + 68)} done=${atomic.loadI32(base + 92)},${atomic.loadI32(base + 96)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 68, 0, SPINS) == 0 {
+    eprintln("watchdog at-door1 flags=${atomic.loadI32(base + 64)},${atomic.loadI32(base + 68)} done=${atomic.loadI32(base + 92)},${atomic.loadI32(base + 96)}");
+    unreachable("watchdog");
+  }
   // The pattern's own order: each store FIRST, then the notify.
   atomic.handoffI32(base + 0, 4117, 1);
   atomic.handoffI64(base + 16, 123456789i64, 1);
-  while atomic.loadI32(base + 92) == 0 {}
-  while atomic.loadI32(base + 96) == 0 {}
+  if atomic.spinPastI32(base + 92, 0, SPINS) == 0 {
+    eprintln("watchdog done0 flags=${atomic.loadI32(base + 64)},${atomic.loadI32(base + 68)} done=${atomic.loadI32(base + 92)},${atomic.loadI32(base + 96)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 96, 0, SPINS) == 0 {
+    eprintln("watchdog done1 flags=${atomic.loadI32(base + 64)},${atomic.loadI32(base + 68)} done=${atomic.loadI32(base + 92)},${atomic.loadI32(base + 96)}");
+    unreachable("watchdog");
+  }
   let narrowPath = atomic.loadI32(base + 4);
   let widePath = atomic.loadI32(base + 8);
   let narrow = atomic.loadI32(base + 72);

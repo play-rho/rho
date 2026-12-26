@@ -7,7 +7,14 @@
 // names the region), so an exact total here is the reservation being
 // real: eight kilobytes of immortal shared memory, the pool working in
 // its far half.
+//
+// Main's done-flag spins ride std/atomic's WATCHDOG pattern
+// (spinPastI32): a budget orders of magnitude past any healthy run, and
+// a spent budget names the stuck flag on stderr and traps instead of
+// hanging the suite silently.
 import "std/atomic";
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -24,8 +31,14 @@ pub fn workerMain(workerId: i32) -> i32 {
 
 fn main() -> i32 {
   let base = atomic.regionBase();
-  while atomic.loadI32(base + 6208) == 0 {}
-  while atomic.loadI32(base + 6212) == 0 {}
+  if atomic.spinPastI32(base + 6208, 0, SPINS) == 0 {
+    eprintln("watchdog done0 adds=${atomic.loadI32(base + 6000)} flags=${atomic.loadI32(base + 6208)},${atomic.loadI32(base + 6212)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 6212, 0, SPINS) == 0 {
+    eprintln("watchdog done1 adds=${atomic.loadI32(base + 6000)} flags=${atomic.loadI32(base + 6208)},${atomic.loadI32(base + 6212)}");
+    unreachable("watchdog");
+  }
   let adds = atomic.loadI32(base + 6000);
   let threes = atomic.loadI64(base + 6144);
   print("adds=${adds} threes=${threes}");

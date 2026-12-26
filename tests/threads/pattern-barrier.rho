@@ -14,7 +14,14 @@
 // and both workers finish carrying the same fresh sense (1) — a barrier
 // that could not be re-entered would deadlock round 2 and the run would
 // hang, not merely answer wrong.
+//
+// Main's done-flag spins ride std/atomic's WATCHDOG pattern
+// (spinPastI32): a budget orders of magnitude past any healthy run, and
+// a spent budget names the stuck flag on stderr and traps instead of
+// hanging the suite silently.
 import "std/atomic";
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -48,8 +55,14 @@ fn main() -> i32 {
   // barrier first parks on the fresh parties cell until this store
   // wakes it — the pattern's own init law.
   atomic.barrierInit(base + 0, 2);
-  while atomic.loadI32(base + 32) == 0 {}
-  while atomic.loadI32(base + 36) == 0 {}
+  if atomic.spinPastI32(base + 32, 0, SPINS) == 0 {
+    eprintln("watchdog done0 counters=${atomic.loadI32(base + 12)},${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)} flags=${atomic.loadI32(base + 32)},${atomic.loadI32(base + 36)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 36, 0, SPINS) == 0 {
+    eprintln("watchdog done1 counters=${atomic.loadI32(base + 12)},${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)} flags=${atomic.loadI32(base + 32)},${atomic.loadI32(base + 36)}");
+    unreachable("watchdog");
+  }
   let r1 = atomic.loadI32(base + 12);
   let r2 = atomic.loadI32(base + 16);
   let r3 = atomic.loadI32(base + 20);

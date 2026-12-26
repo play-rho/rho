@@ -85,16 +85,19 @@ the glue's refusal acts on:
 | Node (in-process WebAssembly) | yes | yes | yes — the whole tier: shared memory, atomics, `memory.atomic.wait`/`notify` from inside wasm, worker_threads sharing one Memory object | yes | yes | yes | n/a — no probe | CI (the fast suite's `enginematrix` leg, every push and PR) |
 | wasmtime (the parity sweep's reference runtime) | yes | yes | validates, then refused — two walls: a module DEFINING a shared memory fails at instantiate ("shared memory support is disabled for this engine", `-W threads=y -W shared-memory=y` accepts it), and a rho threads module — whose memory is an IMPORT (`rho.memory`, the host-glue contract) — fails earlier still under plain `wasmtime run` with "unknown import: rho::memory has not been defined", because a plain wasmtime command provides no host glue to create the one shared memory. The documented ceiling, never a default build's shape | yes | yes on the pinned CI runtime (wasmtime v52.0.1 validates the probe — the install ci.yml pins by digest; its first leg red-ed the stale NO cell and the row re-recorded, run 51924678881); NO on the floor-measuring machine's plain wasmtime 40 (`lab/results/exception-handling.json` carries both readings). The landscape floor is 47, so installs below it still refuse — which is why the panic default stays abort | yes | n/a — no probe | hand (the fast leg answers it whenever a wasmtime is on PATH) and CI (the ci.yml toolchain step installs the pinned wasmtime v52.0.1, and the engine-parity legs execute against it) |
 | Chrome / Chromium (headless, `test:browser`) | yes | yes | yes — the whole tier, page-side now: shared memory, atomics, wait/notify from inside wasm, and the runtime package's worker pool (`spawnRhoWorkerPool`) sharing one `WebAssembly.Memory` — the recorded legs run it (`counter=2000` exact, two workers). The PAGE floor is cross-origin isolation: COOP/COEP response headers are what let a page hold a `SharedArrayBuffer`, which the local preview sends on the routes that need them and GitHub Pages cannot — the playground's threads toggle states that law where it holds. The engine floors are the landscape table's threads row below (Chrome 74, Firefox 79; Safari reads `flag` there and no recorded leg claims it) | yes | yes | yes | n/a — no probe | CI (the `chrome-contract` job's matrix row and boundary suite) |
-| Firefox (headless, geckodriver) | yes | yes | yes (the probe validates; cross-origin isolation still applies to a real sharedMemory, as everywhere) | yes | yes — the hand value, unprobed by CI (no probe in this row's script: the `firefox-contract` leg answers the five probeable cells — simd, relaxed-simd, threads, tail-call, memory64 — and this tier is not one of them; the landscape table carries the floor, Firefox 131) | yes | n/a — no probe | CI (the `firefox-contract` job's matrix row and boundary suite; cells published from the first green run) |
+| Firefox (headless, geckodriver) | yes | yes | yes (the probe validates; cross-origin isolation still applies to a real sharedMemory, as everywhere) | yes | yes — the hand value, unprobed by CI (no probe in this row's script: the `firefox-contract` leg answers the five probeable cells — simd, relaxed-simd, threads, tail-call, memory64 — and this tier is not one of them; the landscape table carries the floor, Firefox 131) | yes | n/a — no probe | CI (the `firefox-contract` job's matrix row and boundary suite; the five probeable cells measured yes in the workflow's first green composite run, 51941964553) |
 
 Measurement law: every cell whose **Measured** column says **CI** is
 re-answered by the engine-matrix workflow on every run of the repository's
 CI (`.github/workflows/engine-matrix.yml`), and the job output carries the
 measured row — the table above is the published view, not the source. The
-cell VALUES above stay the hand measurements until the workflow's first
-green run lands them; the mark only says which cells the legs watch. A
-cell whose value drifts from a CI leg's answer reds the leg (the legs pin
-the published row), so a browser regression is found by CI, not by a user.
+cell VALUES above were the hand measurements until the workflow's first
+green composite run landed them (51941964553: all four jobs green —
+chrome-contract, firefox-contract, safari-contract and the nightly
+jsc-bench record — the Firefox row's five probeable cells all yes);
+the mark says which cells the legs watch. A cell whose value drifts from
+a CI leg's answer reds the leg (the legs pin the published row), so a
+browser regression is found by CI, not by a user.
 
 Safari has no row in this FEATURE grid: its CI leg (the `safari-contract`
 job) drives the boundary round-trip contract suites — the value-level half

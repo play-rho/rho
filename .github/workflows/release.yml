@@ -263,7 +263,12 @@ jobs:
   vsix:
     name: Package the VS Code extension and activate it from the archive
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The smoke leg downloads a full VS Code, installs the archive into a
+    # clean profile and launches the editor under xvfb — the first rehearsal
+    # that got past the path assert hit this job's 20-minute cap inside the
+    # smoke (run 51941974480's vsix job, cancelled at 20m15s), so the cap
+    # now carries the whole install/activate flow with room.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -288,7 +293,12 @@ jobs:
 
       - name: Install the VSIX into a clean profile and activate it
         env:
-          RHO_VSIX_PATH: packages/vscode/dist/rho.vsix
+          # Absolute on purpose: the smoke test resolves RHO_VSIX_PATH
+          # against its own cwd (packages/vscode, where pnpm --filter runs
+          # it), and a repo-root-relative spelling would name a path that
+          # does not exist there (the first rehearsal run's red,
+          # 51930909963's vsix job).
+          RHO_VSIX_PATH: ${{ github.workspace }}/packages/vscode/dist/rho.vsix
           RHO_VSIX_SMOKE: "1"
           # A release leg must not pass on a skipped activation proof.
           RHO_VSIX_SMOKE_STRICT: "1"

@@ -9,7 +9,7 @@ import { setHookFireName } from "./state.js";
 type HookVia = { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" | "externbound probe" | "panic hook" };
 
 /** The reach walk's context, as the rooting fragments read it. */
-export interface HookRootContext {
+interface HookRootContext {
   module: IrModule;
   reachable: Set<string>;
   keptVia: Map<string, HookVia>;

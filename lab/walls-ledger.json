@@ -2162,11 +2162,11 @@
     },
     {
       "record": "memaudit2-survey.json",
-      "kind": "census",
+      "kind": "absolute",
       "harness": "lab/lsp-steady.mjs + the audit's inline probes (compile-once/compile-loop drivers, /usr/bin/time -l peak reads, the snapshot retainer walk)",
       "engines": "V8 heap retention and /usr/bin/time max RSS over the real compiled compiler and the real LSP server; memory metrics are load-insensitive and stand as verdicts while the audit window's walls are named and claimed nowhere (load 17 -> 155.8 over the saturation bar 120, the calibration kernel quiet at 1.0x — the darwin corner the ledger names)",
       "note": "the second memory/complexity audit's survey record: compiler peak linear (131.8/183.6/207.1 MB peak RSS over 30/240/480 generated units, ~50-110 KB per added unit), cross-compile retention plateauing (46.4 -> 48.0 MB by round 25 then flat), sourcemap lifetime opt-in and sink-clean with no caller retaining one, the playground/site loop single-slot with the worker pool terminated per run (the browser heap leg skipped, named: saturated-load attribution), the project-graph walks Map-keyed and request-shaped with no new quadratic site, the pack path zipping in-memory entries and the pack path staging exactly one copy. Its one HIGH is the worker run table's leak, cured on the same lane with its own record.",
-      "reason": "the survey's numbers ride one-off probes against the lane's tree (the generated-project compile drivers, the /usr/bin/time peak reads, the heap-snapshot retainer walk) and its one rerunnable driver is the A/B, whose retake lives on the fix record's own row (lsp-workerjobs.json); the survey re-measures on the next audit lane, never by retake"
+      "reason": "memory metrics are load-insensitive and stand as the record's verdicts; the audit's compile-loop wall lines ride the same window's load (17 -> 155.8 over the saturation bar 120) and are context the record claims nowhere, so the survey stays out of the quiet re-take plan"
     },
     {
       "record": "comptime-hyphen-tables.json",
@@ -2678,6 +2678,69 @@
         ]
       },
       "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes155.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
+    },
+    {
+      "record": "kernelsconv159.json",
+      "kind": "absolute",
+      "harness": "lab/kernelsconv159-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per conv2d config the kernels call (conv2dValidIntoF32 / conv2dSameIntoF32) against nn's hand F32x4 walks spelled verbatim from the pre-migration nn/conv.rho and the plain scalar loops, per FIR config the kernels convolveF64 against audio's hand F64x2 arm spelled verbatim from the pre-migration dsp.rho, and the resample row holds audio's own pair; both builds, byte-identical checksums asserted across every arm and build before any timing counts",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernelsconv159-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8.configs.conv159-valid-64.ratios.\"kern over nn (default build, v8)\"",
+          "v8.configs.conv159-valid-64.ratios.\"kern over simdOff (v8)\"",
+          "wasmtime.configs.conv159-valid-64.ratios.\"kern over nn (default build, wasmtime)\"",
+          "v8.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, v8)\"",
+          "wasmtime.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, wasmtime)\"",
+          "resampleDecision.verdict"
+        ]
+      },
+      "note": "the conv lane's consumer record (the consumers migration's conv slice): the kernels conv2d walks beat nn's hand arms at every 16-column-block-interior shape on both engines, the FIR walk beats audio's hand arm where the walk dominates (the reversed taps row re-names the FIR shape-law no-go both arms share), the same padding's skip-tap zero-sign law holds by construction, and the resampleDecision block carries the KEPT EXCEPTION verdict for audio's Clip.resample with its measured gap; the interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
+    },
+    {
+      "record": "incremental-scaling.json",
+      "kind": "absolute",
+      "harness": "lab/incremental-scaling.mjs",
+      "engines": "rho on V8 (the compile runs in-process; the record's wallMs columns are the 2000-file project's cold, incremental and full-recompile walls)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/incremental-scaling.mjs",
+          "--out",
+          "results/walls-retake/incremental-scaling.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/incremental-scaling.json",
+        "headlines": [
+          "wallMs.cold",
+          "wallMs.incremental",
+          "wallMs.fullRecompile"
+        ]
+      },
+      "note": "the generated-2000-project incremental compile walls; the original run rode loadavg 154.1 (the record's own load note says the numbers want a quiet run to mean anything absolute), so the quiet re-take is the plan"
+    },
+    {
+      "record": "ssa-spike.json",
+      "kind": "absolute",
+      "harness": "lab/ssa-spike/run.mjs",
+      "engines": "rho on V8 (the spike compiles the optimization ADR's numeric loop in-process and times the structured-SSA rewrite's cost_samples_us on one quiet window, loadavg 8.19 -> 5.5)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/ssa-spike/run.mjs",
+          "--out",
+          "results/walls-retake/ssa-spike.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/ssa-spike.json"
+      },
+      "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer lane's own results records"
     }
   ]
 }

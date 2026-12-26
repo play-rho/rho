@@ -3,7 +3,11 @@
 The numeric kernels for rho: the compute primitives — fill/copy, map/zipMap,
 scale/axpy, elementwise add/sub/mul/div with scalar-operand forms, exact
 reductions, dot and row-major dense matmul — as safe, typed operations over
-contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage, plus the
+contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage, the
+convolution kernels (`kernels/conv`: the 2-D valid and same convolutions
+over f32 matrices — the same padding's out-of-range taps are skipped, never
+added, so the zero answers keep their sign — and the FIR full convolution
+over f64 with the taps-in-`a` shape its walk is built around), plus the
 byte-string window kernels over `Bytes` and `Slice[byte]` (`kernels/bytes`):
 the row fill/copy, the mod-256 row add behind the PNG defilter's Up filter,
 the RGB plane interleave/deinterleave pair and the saturating i32-to-byte
@@ -53,6 +57,18 @@ medium, bulk, non-square and tail-unfriendly sizes — live in
 `lab/results/kernelsgemm155.json`, and the fast suite's calibrated gate
 holds the declared minimum speedup (`tools/kernelsgemm155.test.mjs`).
 
+The convolution cores state the same contract at window grain
+(`src/conv.rho`): the 2-D walks cover sixteen output cells per step on
+four `F32x4` accumulators (one kernel splat per tap feeds all four), the
+FIR walks eight output cells per step on four `F64x2` accumulators over a
+zero-padded signal, and the same padding's out-of-range taps stay
+skipped — never added — so every rim cell keeps the `+0.0` a padded
+reimplementation would flip to `-0.0`. The measured records against nn's
+hand conv walks, audio's hand FIR arm, the plain scalar loops and the
+SIMD-off baselines, on both engines and across the size sweep, live in
+`lab/results/kernelsconv159.json`; the fast suite's calibrated gate holds
+the declared minimum speedup (`tools/kernelsconv159.test.mjs`).
+
 Per operation the contract is:
 
 - **A stated performance class.** Every public operation's doc carries a
@@ -98,6 +114,7 @@ Per operation the contract is:
 | `kernels/vectorf32` | `f32` | the same set, f32 accumulation order |
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
 | `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32`; the cores' gated vector walk beside the scalar twin |
+| `kernels/conv` | `f32` / `f64` | the 2-D valid and same convolutions (`conv2dValidF32`, `conv2dSameF32` and their `*Into` forms) and the FIR full convolution (`convolveF64`); the gated vector walks beside the scalar twins, the same padding's taps skipped so the zero answers keep their sign |
 
 ## Example
 

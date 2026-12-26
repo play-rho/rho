@@ -118,7 +118,7 @@ export const COMPTIME_CODE = "E0236";
  * orders of magnitude of headroom while still bounding a runaway loop to
  * well under a second of compile time.
  */
-export const COMPTIME_DEFAULT_MAX_STEPS = 4_000_000;
+const COMPTIME_DEFAULT_MAX_STEPS = 4_000_000;
 
 /**
  * The default call-depth budget: the deepest call chain one evaluation may

@@ -90,19 +90,23 @@ jobs:
       - run: pnpm build
 
       # Firefox and geckodriver from Mozilla's own release channels, resolved
-      # to the current release at run time (no pin to rot): the firefox-latest
-      # installer endpoint names the versioned tarball in its redirect, and
-      # geckodriver's latest release comes from Mozilla's geckodriver
-      # repository. Both unpack under the runner temp; RHO_FIREFOX /
-      # RHO_GECKODRIVER hand the paths to the leg (the same env law as
-      # RHO_BROWSER).
+      # to the current release at run time (no pin to rot): both names come
+      # from their products' own redirects — the firefox-latest installer
+      # endpoint and geckodriver's /releases/latest — never from
+      # api.github.com, whose rate limit answers the runners' shared IPs
+      # with 403s (one such answer red-ed the whole install step while both
+      # download endpoints kept working: run 51941958738's firefox-contract
+      # job; the same downloads ran clean minutes earlier in 51941964553).
+      # The CDN carries --retry for the same transient class. Both unpack
+      # under the runner temp; RHO_FIREFOX / RHO_GECKODRIVER hand the paths
+      # to the leg (the same env law as RHO_BROWSER).
       - name: Install Firefox and geckodriver (Mozilla's official prebuilts)
         run: |
           set -eu
-          ff_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+          ff_url=$(curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{url_effective}' \
             'https://download.mozilla.org/?product=firefox-latest&os=linux64&lang=en-US')
           echo "Firefox: $ff_url"
-          curl -fsSL "$ff_url" -o "$RUNNER_TEMP/firefox.tar"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$ff_url" -o "$RUNNER_TEMP/firefox.tar"
           mkdir -p "$RUNNER_TEMP/firefox"
           # The tarball carries one top-level firefox/ directory, so the
           # executable lands one level deeper than the unpack root.
@@ -115,10 +119,11 @@ jobs:
             aarch64) gecko_arch=linux-aarch64 ;;
             *) echo "unsupported arch $(uname -m)"; exit 1 ;;
           esac
-          gecko_tag=$(curl -fsSL https://api.github.com/repos/mozilla/geckodriver/releases/latest \
-            | node -e 'let d="";process.stdin.on("data",(c)=>d+=c).on("end",()=>console.log(JSON.parse(d).tag_name))')
+          gecko_tag=$(curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{url_effective}' \
+            'https://github.com/mozilla/geckodriver/releases/latest')
+          gecko_tag="${gecko_tag##*/}"
           echo "geckodriver: $gecko_tag ($gecko_arch)"
-          curl -fsSL \
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
             "https://github.com/mozilla/geckodriver/releases/download/$gecko_tag/geckodriver-$gecko_tag-$gecko_arch.tar.gz" \
             -o "$RUNNER_TEMP/geckodriver.tar.gz"
           tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP"

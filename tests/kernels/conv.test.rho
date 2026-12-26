@@ -1,0 +1,468 @@
+// title: kernels — the convolution kernels (conv) against naive tap-walk references
+//
+// The conv surface's laws, held by real checks: the valid and same 2-D
+// convolutions equal the naive double loops bit for bit over tiny, tail,
+// rim-heavy, identity and seeded bulk shapes; the same padding's
+// out-of-range taps stay SKIPPED (the zero-sign law: a negative kernel
+// over a zero input answers +0.0 on every rim cell, never -0.0); the FIR
+// full convolution equals the naive ascending-tap walk bit for bit over
+// the empty/singleton/tail/reversed shapes with the +0.0 zero-sign
+// probes; and the typed refusals answer by variant and payload with
+// nothing written.
+
+import "kernels/conv";
+import "kernels/vector";
+import "std/test";
+
+// The naive valid reference: the plain double loop, ky then kx ascending.
+fn naiveValid(inp: Array[f32], rows: i32, cols: i32, ker: Array[f32], k: i32) -> Array[f32] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[f32] = Array.new(h * w, 0.0);
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let ib = (y + ky) * cols + x;
+        let kb = ky * k;
+        for kx in 0..k {
+          acc += ker[kb + kx] * inp[ib + kx];
+        }
+      }
+      out[y * w + x] = acc;
+    }
+  }
+  out
+}
+
+// The naive same reference: the zero-padding spelled as skips — a tap
+// whose row or column falls outside the input is not added. The pad is
+// the primitive's own (k - 1) / 2, so even kernels walk the lean.
+fn naiveSame(inp: Array[f32], rows: i32, cols: i32, ker: Array[f32], k: i32) -> Array[f32] {
+  let pad = (k - 1) / 2;
+  let mut out: Array[f32] = Array.new(rows * cols, 0.0);
+  for y in 0..rows {
+    for x in 0..cols {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let sy = y + ky - pad;
+        if sy >= 0 && sy < rows {
+          let ib = sy * cols;
+          let kb = ky * k;
+          for kx in 0..k {
+            let sx = x + kx - pad;
+            if sx >= 0 && sx < cols {
+              acc += ker[kb + kx] * inp[ib + sx];
+            }
+          }
+        }
+      }
+      out[y * cols + x] = acc;
+    }
+  }
+  out
+}
+
+// The naive FIR reference: cell n sums the in-range taps ascending, the
+// skipping spelling the zero-sign law is stated against.
+fn naiveFir(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let na = a.len();
+  let nb = b.len();
+  if na == 0 || nb == 0 {
+    return Array.new();
+  }
+  let n = na + nb - 1;
+  let mut out: Array[f64] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let mut acc = 0.0;
+    let mut t = 0;
+    while t < na {
+      if k - t >= 0 && k - t < nb {
+        acc += a[t] * b[k - t];
+      }
+      t += 1;
+    }
+    out.push(acc);
+    k += 1;
+  }
+  out
+}
+
+fn sameBits32(a: f32, b: f32) -> bool {
+  a.toBits() == b.toBits()
+}
+
+fn sameBits64(a: f64, b: f64) -> bool {
+  a.toBits() == b.toBits()
+}
+
+// The positive-zero probe: 1/+0 = +inf, 1/-0 = -inf — the reciprocal's
+// sign names the zero's.
+fn isPosZero64(v: f64) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn isPosZero32(v: f32) -> bool {
+  v == 0.0 && 1.0 / v > 0.0
+}
+
+fn fillLcg32(mut a: Array[f32], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = (state >> 8 & 65535) as f32 / 32768.0 - 1.0;
+  }
+}
+
+fn fillLcg64(mut a: Array[f64], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = (state >> 8 & 65535) as f64 / 32768.0 - 1.0;
+  }
+}
+
+// One valid shape: fill input and kernel seeded, hold both entry points
+// against the naive reference bit for bit; the Into form writes a
+// 9.0-prefilled buffer so the extras-keep law rides along.
+fn checkValid(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[f32] = Array.new(rows * cols, 0.0);
+  let ker: Array[f32] = Array.new(k * k, 0.0);
+  fillLcg32(inp, rows * cols, 100000 + rows * 97 + cols * 13);
+  fillLcg32(ker, k * k, 900000 + k * 31);
+  let want = naiveValid(inp, rows, cols, ker, k);
+  match conv.conv2dValidF32(inp, rows, cols, ker, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBits32(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("validF32 ${rows}x${cols} k${k} matches the naive walk", ok);
+    },
+    Err(e) => s.isTrue("validF32 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[f32] = Array.new(h * w, 9.0);
+  match conv.conv2dValidIntoF32(out, inp, rows, cols, ker, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBits32(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("validIntoF32 ${rows}x${cols} k${k} matches the naive walk", ok);
+    },
+    Err(_) => s.isTrue("validIntoF32 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+// One same shape, the same checks against the skip-tap reference.
+fn checkSame(mut s: test.Suite, rows: i32, cols: i32, k: i32) {
+  let inp: Array[f32] = Array.new(rows * cols, 0.0);
+  let ker: Array[f32] = Array.new(k * k, 0.0);
+  fillLcg32(inp, rows * cols, 200000 + rows * 89 + cols * 17);
+  fillLcg32(ker, k * k, 800000 + k * 43);
+  let want = naiveSame(inp, rows, cols, ker, k);
+  match conv.conv2dSameF32(inp, rows, cols, ker, k) {
+    Ok(got) => {
+      let mut ok = want.len() == got.len();
+      if ok {
+        for i in 0..want.len() {
+          if !sameBits32(want[i], got[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("sameF32 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(e) => s.isTrue("sameF32 ${rows}x${cols} k${k} refused: ${vector.errMsg(e)}", false),
+  }
+  let mut out: Array[f32] = Array.new(rows * cols, 9.0);
+  match conv.conv2dSameIntoF32(out, inp, rows, cols, ker, k) {
+    Ok(_) => {
+      let mut ok = true;
+      for i in 0..want.len() {
+        if !sameBits32(want[i], out[i]) {
+          ok = false;
+        }
+      }
+      s.isTrue("sameIntoF32 ${rows}x${cols} k${k} matches the skip-tap walk", ok);
+    },
+    Err(_) => s.isTrue("sameIntoF32 ${rows}x${cols} k${k} refused", false),
+  }
+}
+
+// One FIR shape: hold the answer against the naive reference bit for bit.
+fn checkFir(mut s: test.Suite, na: i32, nb: i32, seed: i32) {
+  let a: Array[f64] = Array.new(na, 0.0);
+  let b: Array[f64] = Array.new(nb, 0.0);
+  if na > 0 {
+    fillLcg64(a, na, seed);
+  }
+  if nb > 0 {
+    fillLcg64(b, nb, seed + 5);
+  }
+  let want = naiveFir(a, b);
+  let got = conv.convolveF64(a, b);
+  let mut ok = want.len() == got.len();
+  if ok {
+    for i in 0..want.len() {
+      if !sameBits64(want[i], got[i]) {
+        ok = false;
+      }
+    }
+  }
+  s.isTrue("fir ${na}x${nb} matches the naive walk", ok);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The identity kernel's pass-through: the valid window at (0, 0) of the
+  // header's grid is its center cell; the same identity on a 4x4 grid
+  // reproduces the input.
+  let eye9: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+  let grid9: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+  match conv.conv2dValidF32(grid9, 3, 3, eye9, 3) {
+    Ok(c) => {
+      s.eq("header valid len", 1, c.len());
+      s.approx("header valid cell", 5.0, c[0], 0, 0.0);
+    },
+    Err(_) => s.isTrue("header valid refused", false),
+  }
+  let in16: Array[f32] = [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+  ];
+  match conv.conv2dSameF32(in16, 4, 4, eye9, 3) {
+    Ok(c) => {
+      let mut pass = true;
+      for i in 0..16 {
+        if !sameBits32(c[i], in16[i]) {
+          pass = false;
+        }
+      }
+      s.isTrue("header same identity passes through", pass);
+    },
+    Err(_) => s.isTrue("header same refused", false),
+  }
+
+  // The shape sweep — tiny, k == 1, square, wide, tall, and the tail
+  // shapes the vector walk's 16/4/scalar partition must survive: output
+  // widths 1, 3, 15, 17 and the rim-heavy small grid.
+  checkValid(s, 1, 1, 1);
+  checkValid(s, 2, 2, 1);
+  checkValid(s, 5, 7, 1);
+  checkValid(s, 4, 4, 2);
+  checkValid(s, 5, 6, 3);
+  checkValid(s, 7, 9, 5);
+  checkValid(s, 6, 6, 5);
+  checkValid(s, 9, 9, 7);
+  checkValid(s, 20, 19, 5);
+  checkValid(s, 13, 13, 7);
+  checkValid(s, 19, 34, 3);
+  checkValid(s, 40, 40, 3);
+  checkValid(s, 21, 33, 9);
+
+  checkSame(s, 1, 1, 1);
+  checkSame(s, 2, 2, 1);
+  checkSame(s, 4, 5, 3);
+  checkSame(s, 7, 9, 3);
+  checkSame(s, 6, 6, 3);
+  checkSame(s, 8, 8, 5);
+  checkSame(s, 9, 9, 7);
+  checkSame(s, 13, 13, 7);
+  checkSame(s, 16, 16, 5);
+  checkSame(s, 3, 3, 1);
+  checkSame(s, 1, 7, 3);
+  checkSame(s, 12, 12, 5);
+  // An even kernel: the pad leans top-left ((k - 1) / 2 floored) — the
+  // primitive's own law, held against the same skips.
+  checkSame(s, 8, 9, 4);
+  // The seeded bulk shape the same-padding walk exists for.
+  checkSame(s, 40, 40, 3);
+
+  // The k == 0 empty-sum law: every cell +0.0, the valid shape one row
+  // and column larger than its input.
+  let one: Array[f32] = [7.5];
+  match conv.conv2dValidF32(one, 1, 1, Array.new(0, 0.0), 0) {
+    Ok(c) => {
+      s.eq("k0 valid len", 4, c.len());
+      let mut zeros = true;
+      for i in 0..c.len() {
+        if !isPosZero32(c[i]) {
+          zeros = false;
+        }
+      }
+      s.isTrue("k0 valid all +0", zeros);
+    },
+    Err(_) => s.isTrue("k0 valid refused", false),
+  }
+  match conv.conv2dSameF32(one, 1, 1, Array.new(0, 0.0), 0) {
+    Ok(c) => {
+      s.eq("k0 same len", 1, c.len());
+      s.isTrue("k0 same +0", isPosZero32(c[0]));
+    },
+    Err(_) => s.isTrue("k0 same refused", false),
+  }
+
+  // A kernel larger than its input answers the empty output, nothing
+  // written.
+  match conv.conv2dValidF32(one, 1, 1, eye9, 3) {
+    Ok(c) => s.eq("oversize valid empty", 0, c.len()),
+    Err(_) => s.isTrue("oversize valid refused", false),
+  }
+
+  // The zero-sign law on the rim: a negative kernel over a zero input —
+  // every in-bounds product -0.0, every skipped tap nothing — answers
+  // +0.0 on every cell, the corners included. A pad-then-valid
+  // reimplementation would fold weight-times-zero terms into the chain
+  // and could answer -0.0.
+  let zerosIn: Array[f32] = Array.new(25, 0.0);
+  let negKer: Array[f32] = [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0, -9.0];
+  match conv.conv2dSameF32(zerosIn, 5, 5, negKer, 3) {
+    Ok(c) => {
+      let mut plus = true;
+      for i in 0..c.len() {
+        if !isPosZero32(c[i]) {
+          plus = false;
+        }
+      }
+      s.isTrue("same rim zero-sign all +0", plus);
+    },
+    Err(_) => s.isTrue("same rim zero-sign refused", false),
+  }
+  match conv.conv2dValidF32(zerosIn, 5, 5, negKer, 3) {
+    Ok(c) => {
+      let mut plus = true;
+      for i in 0..c.len() {
+        if !isPosZero32(c[i]) {
+          plus = false;
+        }
+      }
+      s.isTrue("valid zero-sign all +0", plus);
+    },
+    Err(_) => s.isTrue("valid zero-sign refused", false),
+  }
+
+  // The typed refusals: negative dimensions, a short input, a short
+  // kernel, a short output — by variant and payload, nothing written.
+  let okIn: Array[f32] = Array.new(16, 1.0);
+  let okKer: Array[f32] = Array.new(9, 1.0);
+  let mut okOut: Array[f32] = Array.new(16, 7.0);
+  match conv.conv2dValidIntoF32(okOut, okIn, -2, 4, okKer, 3) {
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative rows payload", -2, d),
+    _ => s.isTrue("negative rows refused", false),
+  }
+  match conv.conv2dValidIntoF32(okOut, okIn, 4, -1, okKer, 3) {
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative cols payload", -1, d),
+    _ => s.isTrue("negative cols refused", false),
+  }
+  match conv.conv2dValidIntoF32(okOut, okIn, 4, 4, okKer, -3) {
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative k payload", -3, d),
+    _ => s.isTrue("negative k refused", false),
+  }
+  let shortIn: Array[f32] = Array.new(15, 1.0);
+  match conv.conv2dValidIntoF32(okOut, shortIn, 4, 4, okKer, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("short input payload", 16, need);
+      s.eq("short input have", 15, have);
+    },
+    _ => s.isTrue("short input refused", false),
+  }
+  let shortKer: Array[f32] = Array.new(8, 1.0);
+  match conv.conv2dSameIntoF32(okOut, okIn, 4, 4, shortKer, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("short kernel payload", 9, need);
+      s.eq("short kernel have", 8, have);
+    },
+    _ => s.isTrue("short kernel refused", false),
+  }
+  let tinyOut: Array[f32] = Array.new(3, 7.0);
+  match conv.conv2dValidIntoF32(tinyOut, okIn, 4, 4, okKer, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("short out payload", 4, need);
+      s.eq("short out have", 3, have);
+    },
+    _ => s.isTrue("short out refused", false),
+  }
+  match conv.conv2dSameIntoF32(tinyOut, okIn, 4, 4, okKer, 3) {
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("short same out payload", 16, need);
+      s.eq("short same out have", 3, have);
+    },
+    _ => s.isTrue("short same out refused", false),
+  }
+
+  // --- the FIR ---
+
+  // The documented example: [1,2] * [3,4,5] answers [3, 10, 13, 10].
+  let doc = conv.convolveF64([1.0, 2.0], [3.0, 4.0, 5.0]);
+  s.eq("doc fir length", 4, doc.len());
+  s.approx("doc fir [0]", 3.0, doc[0], 0, 0.0);
+  s.approx("doc fir [1]", 10.0, doc[1], 0, 0.0);
+  s.approx("doc fir [2]", 13.0, doc[2], 0, 0.0);
+  s.approx("doc fir [3]", 10.0, doc[3], 0, 0.0);
+
+  // The edges and tails: empties, singletons, tails past the 8-cell
+  // blocks (11 = one block + 3; 9 = one block + 1), taps longer than the
+  // signal and the other way, and the seeded bulk pair.
+  checkFir(s, 0, 3, 100);
+  checkFir(s, 3, 0, 101);
+  checkFir(s, 0, 0, 102);
+  checkFir(s, 1, 1, 103);
+  checkFir(s, 1, 16, 104);
+  checkFir(s, 16, 1, 105);
+  checkFir(s, 2, 3, 106);
+  checkFir(s, 7, 5, 107);
+  checkFir(s, 3, 9, 108);
+  checkFir(s, 5, 5, 109);
+  checkFir(s, 6, 3, 110);
+  checkFir(s, 4, 17, 111);
+  checkFir(s, 32, 257, 112);
+  checkFir(s, 257, 32, 113);
+  checkFir(s, 32, 4096, 114);
+
+  // The zero-sign law: every product -0.0 answers +0.0 (the walk starts
+  // at +0.0 and round-to-nearest keeps it there), the exact cancellation
+  // sums to +0.0, the plain values stay exact.
+  let negZeros = conv.convolveF64([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);
+  s.eq("neg zeros length", 3, negZeros.len());
+  s.isTrue(
+    "neg zeros all +0",
+    isPosZero64(negZeros[0]) && isPosZero64(negZeros[1]) && isPosZero64(negZeros[2]),
+  );
+  let edgeZero = conv.convolveF64([0.0 - 1.0], [0.0]);
+  s.isTrue("edge zero +0", isPosZero64(edgeZero[0]));
+  let cancel = conv.convolveF64([1.0, 0.0 - 1.0], [1.0, 1.0]);
+  s.approx("cancel [0]", 1.0, cancel[0], 0, 0.0);
+  s.isTrue("cancel [1] +0", isPosZero64(cancel[1]));
+  s.approx("cancel [2]", 0.0 - 1.0, cancel[2], 0, 0.0);
+
+  let code = s.exitCode();
+  if code != 0 {
+    println(s.report());
+  }
+  code
+}

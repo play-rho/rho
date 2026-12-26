@@ -31,7 +31,7 @@ export function linkDoorKeysOf(keptFuncs: IrFunc[]): { key: string; fn: IrFunc }
 }
 
 /** Input of `buildLinkPlan` — the assembled build's facts. */
-export interface LinkPlanInput {
+interface LinkPlanInput {
   /** The kept functions (the user bodies the reachability walk kept). */
   keptFuncs: IrFunc[];
   /** The name -> absolute wasm function index map, fully populated. */
