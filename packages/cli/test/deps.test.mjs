@@ -933,6 +933,79 @@ describe("the transitive walk's route isolation", () => {
         /^error: node_modules[/\\]@rho-libs[/\\]graphics[/\\]rho\.toml: dependency 'binary' \(\{ package = "@rho-libs\/binary", version = "\^0\.1\.0" \}\) is not installed — run 'npm install @rho-libs\/binary' \(rho never fetches; installing is npm's job\)$/,
       );
     }));
+
+  /**
+   * The pnpm store layout: the consumer's top level carries only its direct
+   * dependencies as links, and each link's target lives under
+   * `node_modules/.pnpm/<pkg>/node_modules/` beside the sibling installs the
+   * layout planted for it. Node resolves a module's imports from its real
+   * path, so a transitive dependency of a linked package answers through
+   * the store's own node_modules — the walk must declare from the link's
+   * canonical root, or it leaves the store after one step and loses every
+   * install the layout carries there (a top-level flat tree would satisfy
+   * npm, but pnpm's default layout has no top-level transitive copies).
+   */
+  it("a transitive dependency resolves through pnpm's store layout (real-path walk)", () =>
+    inScratch((dir) => {
+      // The store: graphics's real tree under .pnpm, its table declaring
+      // binary, and binary's real tree beside it — the store paths under
+      // node_modules/.pnpm are the layout pnpm plants for a linked install.
+      const store = join(dir, "node_modules", ".pnpm");
+      const graphicsReal = join(store, "graphics", "node_modules", "@rho-libs", "graphics");
+      const binaryReal = join(store, "binary", "node_modules", "@rho-libs", "binary");
+      put(
+        dir,
+        join("node_modules", ".pnpm", "graphics", "node_modules", "@rho-libs", "graphics", "rho.toml"),
+        [
+          "[package]",
+          'name = "@rho-libs/graphics"',
+          'version = "0.1.0"',
+          'source = "src"',
+          "",
+          "[dependencies]",
+          'binary = { package = "@rho-libs/binary", version = "^0.1.0" }',
+          "",
+          "",
+        ].join("\n"),
+      );
+      put(
+        dir,
+        join("node_modules", ".pnpm", "graphics", "node_modules", "@rho-libs", "graphics", "src", "art.rho"),
+        'import "binary/thing";\n\npub fn seal() -> string { return thing.mark(); }\n',
+      );
+      put(
+        dir,
+        join("node_modules", ".pnpm", "binary", "node_modules", "@rho-libs", "binary", "rho.toml"),
+        '[package]\nname = "@rho-libs/binary"\nversion = "0.1.0"\nsource = "src"\n',
+      );
+      put(
+        dir,
+        join("node_modules", ".pnpm", "binary", "node_modules", "@rho-libs", "binary", "src", "thing.rho"),
+        'pub fn mark() -> string { return "pnpm-store-binary"; }\n',
+      );
+      // The consumer: the project declares graphics; the top-level layout
+      // carries the graphics link ONLY — no binary at the top level, the
+      // shape pnpm's isolated layout gives a one-dependency consumer.
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", '"@rho-libs/graphics" = { npm = "^0.1.0" }', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", 'import "graphics/art";\n\nfn main() -> i32 { println(art.seal()); 0 }\n');
+      mkdirSync(join(dir, "node_modules", "@rho-libs"), { recursive: true });
+      // The links: the consumer's top level -> graphics's store tree, and
+      // the store's own node_modules -> binary's store tree (absolute
+      // targets; the law under test is the real-path walk, not the
+      // links' relative spelling).
+      symlinkSync(graphicsReal, join(dir, "node_modules", "@rho-libs", "graphics"), "dir");
+      symlinkSync(binaryReal, join(store, "graphics", "node_modules", "@rho-libs", "binary"), "dir");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      // The marker proves which copy answered: graphics's own table routed
+      // `binary` through the store's node_modules beside graphics's real
+      // tree — the real-path walk — not through any top-level copy.
+      assert.equal(run.stdout, "pnpm-store-binary\n");
+    }));
 });
 
 /**

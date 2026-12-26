@@ -1596,7 +1596,16 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   /** Every canonical dir ever visited: one scope per project, however reached. */
   const seen = new Set<string>();
 
-  const visit = (m: Manifest): void => {
+  /**
+   * `scopeDir` overrides the dir the visited project's scope carries — the
+   * declaring parent's route-root spelling. A dependency's manifest loads
+   * from its canonical root (the law below), but its scope answers in the
+   * frame the parent's table spells: the compiler reads the project's files
+   * through the parent's route root, and the prefix match needs the same
+   * spelling on both sides. The root call spells the authored manifest's
+   * own directory.
+   */
+  const visit = (m: Manifest, scopeDir?: string): void => {
     const dirKey = canonicalDir(m.dir);
     if (seen.has(dirKey)) return;
     seen.add(dirKey);
@@ -1619,7 +1628,12 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       return { one, name: routeName(d.name) };
     });
     scopes.push({
-      dir: projectSourceRoot(m.dir, m.source),
+      // The scope dir spells the frame the parent's route root names: the
+      // compiler reads this project's files through that route root and
+      // prefix-matches them against this dir, so the two must agree (the
+      // manifest itself may load from the canonical root — see the
+      // recursion below — but the scope keeps the declaring spelling).
+      dir: scopeDir ?? projectSourceRoot(m.dir, m.source),
       manifestPath: m.filePath,
       dependencies: resolved.map((r) => ({ name: r.name, root: r.one.sourceRoot })),
     });
@@ -1640,7 +1654,21 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       // gate lets through is the compiled-only artifact set a path
       // dependency links — it ships no sources, so it answers as an empty
       // scope at its root and never recurses; the link flow owns its doors.
-      const depManifestPath = join(packageRoot, "rho.toml");
+      // A REGISTRY dependency's recursion declares from its canonical root:
+      // Node resolves a module's imports from its real path (symlinks
+      // resolved), so a package a nested layout links in — pnpm's store
+      // links under node_modules/.pnpm — resolves its own dependencies
+      // through the node_modules planted beside the real tree. Walking up
+      // from the link's spelling instead would leave the nested layout
+      // after one step and lose every transitive install the layout
+      // carries there. A PATH dependency declares in place: its authored
+      // spelling is the frame (nothing is installed for it), so the
+      // manifest loads exactly as spelled and the walk keeps the
+      // declaring tree's own frame below it.
+      const depManifestPath = join(
+        dep.one.path !== undefined ? packageRoot : dep.one.canonicalRoot,
+        "rho.toml",
+      );
       let depHasManifest = false;
       try {
         depHasManifest = statSync(depManifestPath).isFile();
@@ -1648,7 +1676,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
         depHasManifest = false;
       }
       if (depHasManifest) {
-        visit(loadManifest(depManifestPath));
+        visit(loadManifest(depManifestPath), dep.one.sourceRoot);
       } else if (!seen.has(dep.one.canonicalRoot)) {
         seen.add(dep.one.canonicalRoot);
         scopes.push({ dir: packageRoot.split("\\").join("/"), manifestPath: null, dependencies: [] });
