@@ -97,10 +97,6 @@ const POPULATIONS = {
   "29-lazy-take-dropmost-100k": { count: 100000, lawBytes: 4 },
   "30-sugar-pipeline-100k": { count: 100000, lawBytes: 6 },
   "31-qualified-pipeline-100k": { count: 100000, lawBytes: 6 },
-  // Round four: the buffer-straddle probe. The inline group element's law
-  // is its 12-byte stride (three i32 members, no header per element) — the
-  // enabler cap-fill lever's own measured shape.
-  "32-buffer-straddle-65k": { count: 65537, lawBytes: 12 },
 };
 
 // The real-workload examples the audit measures.
@@ -111,20 +107,23 @@ const WORKLOADS = [
   "examples/bigint-counting.rho",
 ];
 
-// The repo's shared resolution (tools/import-resolver.mjs): the full
-// dependency table — the builtin std tree plus every @rho-libs package —
-// exactly what the CLI's single-file scopes and the tool tests register.
-// The probes import std units; the workload examples import @rho-libs
-// modules (graphics/image, binary/inflate), so the narrow std-only table
-// this runner once spelled stopped resolving them when std became a
-// directory-module tree and the examples adopted their library deps.
-const SHARED_SCOPES = stdScopes();
+// The import machinery the CLI and tools/examples.test.mjs register: the
+// repo's dependency table (the builtin std plus the @rho-libs sources —
+// the resolver pulls only the modules a program actually imports) behind
+// the shared disk resolver. The resolver is load-bearing: a std unit that
+// became a directory module (its `mod.rho` plus sibling files) must answer
+// with the whole merged tree — a bare readFileSync string answer hides the
+// siblings and strands their pub functions undefined (E0218 in the probes
+// that import std), exactly the drift the shared resolver's header warns
+// against.
+const resolveStd = diskResolver();
+const STD_SCOPES = stdScopes(join(ROOT, "examples"));
 
 async function measureProgram(label, src, displayPath, useResolver, judged) {
   const opts = { path: displayPath };
   if (useResolver) {
-    opts.resolve = diskResolver();
-    opts.scopes = SHARED_SCOPES;
+    opts.resolve = resolveStd;
+    opts.scopes = STD_SCOPES;
   }
   const project = compileProject(src, opts);
   const result = project.result;
@@ -132,17 +131,10 @@ async function measureProgram(label, src, displayPath, useResolver, judged) {
     (d) => d.severity === "error",
   );
   if (errors.length > 0 || !result.wasm) {
-    // A probe the current tree cannot compile is a SKIP with the named
-    // reason, not a dead run: the audit's probe set must keep measuring
-    // what still compiles, and a std-surface drift that moved a helper
-    // out of import reach is exactly the kind of pre-existing break a
-    // named skip line records honestly.
-    return {
-      label,
-      skipped: true,
-      reason: errors.map((d) => `${d.code ?? ""} ${d.message}`).join("; "),
-      judged,
-    };
+    throw new Error(
+      `${label}: compile errors: ` +
+        errors.map((d) => `${d.code ?? ""} ${d.message}`).join("; "),
+    );
   }
   const moduleBytes = result.wasm.length;
 
@@ -229,10 +221,6 @@ const results = [];
 for (const p of programs) {
   const r = await measureProgram(p.label, p.src, p.displayPath, p.useResolver, p.judged);
   results.push(r);
-  if (r.skipped) {
-    console.log(`${r.label.padEnd(24)} SKIP (compile: ${r.reason})`);
-    continue;
-  }
   const flag =
     !r.exitOk || r.live !== 0
       ? `  <-- CHECK (exit ${r.ret}, live ${r.live})`
@@ -252,7 +240,6 @@ if (baseline) {
   console.log("\nPer-object accounting (peak delta over 00-baseline):");
   console.log("  label                     count   law B/obj   measured B/obj");
   for (const r of results) {
-    if (r.skipped) continue;
     const pop = POPULATIONS[r.label];
     if (!pop || pop.count === 0) continue;
     const deltaBytes = (r.peakPages - baseline.peakPages) * PAGE;
@@ -276,7 +263,7 @@ if (baseline) {
 // by design (load-caveated).
 const PAIR_LABELS = ["30-sugar-pipeline-100k", "31-qualified-pipeline-100k"];
 const pair = PAIR_LABELS.map((l) => results.find((r) => r.label === l));
-if (pair.every((r) => r !== undefined && !r.skipped)) {
+if (pair.every(Boolean)) {
   const [a, b] = pair;
   const columns = [
     ["ret", a.ret, b.ret],
