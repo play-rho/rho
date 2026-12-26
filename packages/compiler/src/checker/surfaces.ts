@@ -772,6 +772,10 @@ export const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
   ...SIMD_V128_METHODS.keys(),
   ...SIMD_SPLAT_METHODS.keys(),
   ...SIMD_ARRAY_METHODS.keys(),
+  // The bitcast bridges: `v.asF32x4()` and its twins (and a family value's
+  // `bits()` back) name no other surface — the composition law's spellings.
+  ...BRIDGE_FAMILY_METHODS.keys(),
+  "bits",
 ]);
 
 /**

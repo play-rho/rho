@@ -1,13 +1,13 @@
 // The convolution and pooling: the valid and same convolutions with
 // their simd arms, and the 2x2 maxpool.
 
-// The unit's capability, selected: under a build whose features list omits
-// `simd` the import never loads (the unit compiles pure — every accelerated
-// kernel below carries its baseline arm), and under the default it binds
-// std/simd for the accelerated arms. Identical results under both arms are
-// pinned in tools/capabilities.test.mjs.
-#[cfg(simd)]
-import "std/simd";
+// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
+// builtin methods, operators and collection windows) — no import: the
+// family values are builtin surface. Under a build whose features list
+// omits `simd` the gated arms drop out (the unit compiles pure — every
+// accelerated kernel below carries its baseline arm) and a family value
+// refuses by name through the feature gate. Identical results under both
+// arms are pinned in tools/capabilities.test.mjs.
 
 // ------------------------------------------------------------- layers --
 
@@ -159,23 +159,20 @@ fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     let oBase = y * w;
     let mut x = 0;
     while x + 4 <= w {
-      let mut acc = simd.f32x4Splat(0.0);
+      let mut acc = F32x4.splat(0.0);
       let mut ky = 0;
       while ky < k {
         let iBase = (y + ky) * input.cols + x;
         let kBase = ky * k;
         let mut kx = 0;
         while kx < k {
-          let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
-          acc = simd.f32x4Add(
-            acc,
-            simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx).bits()),
-          );
+          acc = acc +
+            F32x4.splat(kernel.data[kBase + kx]) * input.data.loadF32x4Unchecked(iBase + kx);
           kx += 1;
         }
         ky += 1;
       }
-      out.data.storeF32x4Unchecked(oBase + x, acc.asF32x4());
+      out.data.storeF32x4Unchecked(oBase + x, acc);
       x += 4;
     }
     while x < w {
@@ -269,7 +266,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     }
     if vecRow {
       while x + 4 <= vecX1 {
-        let mut acc = simd.f32x4Splat(0.0);
+        let mut acc = F32x4.splat(0.0);
         let mut ky = 0;
         while ky < k {
           // The lanes' columns are x - pad + kx .. x - pad + kx + 3: the
@@ -280,16 +277,13 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
           let kBase = ky * k;
           let mut kx = 0;
           while kx < k {
-            let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
-            acc = simd.f32x4Add(
-              acc,
-              simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx).bits()),
-            );
+            acc = acc +
+              F32x4.splat(kernel.data[kBase + kx]) * input.data.loadF32x4Unchecked(iBase + kx);
             kx += 1;
           }
           ky += 1;
         }
-        out.data.storeF32x4Unchecked(oBase + x, acc.asF32x4());
+        out.data.storeF32x4Unchecked(oBase + x, acc);
         x += 4;
       }
     }

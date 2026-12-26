@@ -43,7 +43,8 @@
 ///
 /// THE SIMD WALK. matmul, matmulBlocked, the conv2d pair, the elementwise
 /// family, the two SGD steps and denseBackward's db walk FOUR output cells
-/// (or four elements) per step through std/simd: each lane carries its own
+/// (or four elements) per step through the lane-typed F32x4 windows: each
+/// lane carries its own
 /// output through the same f32 operations in the same order as the scalar
 /// loop — one IEEE op per lane for the elementwise family and the steps,
 /// one ascending-row (or ascending-k) accumulator per lane for the walk

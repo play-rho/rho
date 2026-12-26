@@ -236,7 +236,9 @@
           </p>
           <p>
             The operations live on the values as methods (documented with the builtin tables, and
-            wrapped as importable functions by <code>std/simd</code>): the
+            wrapped as importable functions by <code>std/simd/raw</code>, the raw module the
+            family keeps for tuned kernels — the presented surface is the lane-typed families
+            of <code>std/simd/typed</code>): the
             <code>*Splat</code> constructors broadcast one scalar into all four lanes — there are
             no vector literals and no patterns. The per-lane arithmetic (<code>f32x4</code>
             add/sub/mul/div/min/max/abs/neg/sqrt, <code>i32x4</code> add/sub/mul, and the

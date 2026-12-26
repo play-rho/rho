@@ -101,7 +101,7 @@ const SUBSET = [
   "std/tests/arrays_api.rho",
   "std/tests/math_edge.rho",
   "std/tests/parse_f64.rho",
-  "std/tests/simd_api.rho",
+  "std/tests/simd_raw_api.rho",
   "std/tests/text_enc.rho",
   // tests/: the language pins and the example-pinning suites.
   "tests/examples/basics.test.rho",

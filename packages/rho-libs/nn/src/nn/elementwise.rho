@@ -4,13 +4,13 @@
 import "kernels/vectorf32";
 import "std/math";
 
-// The unit's capability, selected: under a build whose features list omits
-// `simd` the import never loads (the unit compiles pure — every accelerated
-// kernel below carries its baseline arm), and under the default it binds
-// std/simd for the accelerated arms. Identical results under both arms are
-// pinned in tools/capabilities.test.mjs.
-#[cfg(simd)]
-import "std/simd";
+// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
+// builtin methods, operators and collection windows) — no import: the
+// family values are builtin surface. Under a build whose features list
+// omits `simd` the gated arms drop out (the unit compiles pure — every
+// accelerated kernel below carries its baseline arm) and a family value
+// refuses by name through the feature gate. Identical results under both
+// arms are pinned in tools/capabilities.test.mjs.
 
 // -------------------------------------------------------- elementwise --
 
@@ -24,7 +24,8 @@ fn sameShape(a: Matrix, b: Matrix) -> bool {
 impl Matrix {
   /// Elementwise self + b into self fresh matrix. Shapes must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through std/simd: f32x4Add is
+  /// The loop walks FOUR elements at self time through the F32x4 window
+  /// lanes: the lane add is
   /// the same one IEEE addition per lane that the scalar loop performs, so
   /// every cell — NaN, signed zero and all — lands the scalar bits. The
   /// last n % 4 cells stay scalar. The Unchecked window spellings carry the
@@ -38,7 +39,8 @@ impl Matrix {
 
   /// Elementwise self - b into self fresh matrix. Shapes must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through std/simd: f32x4Sub is
+  /// The loop walks FOUR elements at self time through the F32x4 window
+  /// lanes: the lane subtract is
   /// the same one IEEE subtraction per lane that the scalar loop performs,
   /// so every cell lands the scalar bits. The last n % 4 cells stay scalar
   /// (the add doc carries the window law the walk shares). The accelerated
@@ -51,7 +53,8 @@ impl Matrix {
   /// Elementwise self * b (the Hadamard product) into self fresh matrix. Shapes
   /// must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through std/simd: f32x4Mul is
+  /// The loop walks FOUR elements at self time through the F32x4 window
+  /// lanes: the lane multiply is
   /// the same one IEEE multiplication per lane that the scalar loop
   /// performs, so every cell lands the scalar bits. The last n % 4 cells
   /// stay scalar (the add doc carries the window law the walk shares). The
@@ -64,8 +67,9 @@ impl Matrix {
 
   /// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
   ///
-  /// The loop walks FOUR elements at a time through std/simd: the scale
-  /// splat once, then f32x4Mul — the same one IEEE multiplication per lane
+  /// The loop walks FOUR elements at a time through the F32x4 window
+  /// lanes: the scale splat once, then the lane multiply — the same one
+  /// IEEE multiplication per lane
   /// that the scalar loop performs, so every cell lands the scalar bits.
   /// The last n % 4 cells stay scalar (the add doc carries the window law
   /// the walk shares). The accelerated arm of the capability pair: the body
@@ -199,11 +203,7 @@ fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(
-      i,
-      simd.f32x4Add(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
-      ),
-    );
+    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) + b.data.loadF32x4Unchecked(i));
     i += 4;
   }
   while i < n {
@@ -244,11 +244,7 @@ fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(
-      i,
-      simd.f32x4Sub(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
-      ),
-    );
+    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) - b.data.loadF32x4Unchecked(i));
     i += 4;
   }
   while i < n {
@@ -290,11 +286,7 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(
-      i,
-      simd.f32x4Mul(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
-      ),
-    );
+    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) * b.data.loadF32x4Unchecked(i));
     i += 4;
   }
   while i < n {
@@ -331,13 +323,10 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 fn scaleImpl(m: Matrix, k: f32) -> Matrix {
   let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
-  let kv = simd.f32x4Splat(k);
+  let kv = F32x4.splat(k);
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(
-      i,
-      simd.f32x4Mul(m.data.loadF32x4Unchecked(i).bits(), kv).asF32x4(),
-    );
+    out.data.storeF32x4Unchecked(i, m.data.loadF32x4Unchecked(i) * kv);
     i += 4;
   }
   while i < n {

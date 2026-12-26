@@ -3,13 +3,13 @@
 
 import "std/math";
 
-// The unit's capability, selected: under a build whose features list omits
-// `simd` the import never loads (the unit compiles pure — every accelerated
-// kernel below carries its baseline arm), and under the default it binds
-// std/simd for the accelerated arms. Identical results under both arms are
-// pinned in tools/capabilities.test.mjs.
-#[cfg(simd)]
-import "std/simd";
+// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
+// builtin methods, operators and collection windows) — no import: the
+// family values are builtin surface. Under a build whose features list
+// omits `simd` the gated arms drop out (the unit compiles pure — every
+// accelerated kernel below carries its baseline arm) and a family value
+// refuses by name through the feature gate. Identical results under both
+// arms are pinned in tools/capabilities.test.mjs.
 
 // -------------------------------------------------------- optimizers --
 
@@ -35,9 +35,10 @@ impl Matrix {
   /// arguments are never touched — the NEW parameter is the answer, the old
   /// one stays exactly as it was.
   ///
-  /// The loop walks FOUR elements at a time through std/simd: the rate
-  /// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
-  /// per lane in the scalar order, so every cell lands the scalar bits. The
+  /// The loop walks FOUR elements at a time through the F32x4 window
+  /// lanes: the rate splat once, then the lane multiply and subtract — the
+  /// same two IEEE operations per lane in the scalar order, so every cell
+  /// lands the scalar bits. The
   /// last n % 4 cells stay scalar (the add doc carries the window law the
   /// walk shares). The accelerated arm of the capability pair: the body is
   /// one call into the private `sgdStepImpl` pair, whose baseline arm is the
@@ -53,9 +54,10 @@ impl Matrix {
   /// of (self', velocity') replays the identical trajectory. The three
   /// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
   ///
-  /// The loop walks FOUR elements at a time through std/simd: the rate and
-  /// momentum splats once, then f32x4Mul/f32x4Add for the velocity and
-  /// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
+  /// The loop walks FOUR elements at a time through the F32x4 window
+  /// lanes: the rate and momentum splats once, then the lane
+  /// multiply/add for the velocity and multiply/subtract for the step —
+  /// the same IEEE operations per lane in
   /// the scalar order (the updated velocity lane feeds the step lane), so
   /// both answers land the scalar bits. The last n % 4 cells stay scalar
   /// (the add doc carries the window law the walk shares). The accelerated
@@ -146,13 +148,12 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   }
   let mut out = built(param.rows, param.cols);
   let n = param.rows * param.cols;
-  let lrV = simd.f32x4Splat(lr);
+  let lrV = F32x4.splat(lr);
   let mut i = 0;
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Sub(param.data.loadF32x4Unchecked(i).bits(), simd.f32x4Mul(lrV, grad.data.loadF32x4Unchecked(i).bits())).asF32x4(
-      ),
+      param.data.loadF32x4Unchecked(i) - lrV * grad.data.loadF32x4Unchecked(i),
     );
     i += 4;
   }
@@ -199,19 +200,13 @@ fn sgdMomentumStepImpl(
   let mut nextV = built(param.rows, param.cols);
   let mut nextP = built(param.rows, param.cols);
   let n = param.rows * param.cols;
-  let muV = simd.f32x4Splat(mu);
-  let lrV = simd.f32x4Splat(lr);
+  let muV = F32x4.splat(mu);
+  let lrV = F32x4.splat(lr);
   let mut i = 0;
   while i + 4 <= n {
-    let vel = simd.f32x4Add(
-      simd.f32x4Mul(muV, velocity.data.loadF32x4Unchecked(i).bits()),
-      grad.data.loadF32x4Unchecked(i).bits(),
-    );
-    nextV.data.storeF32x4Unchecked(i, vel.asF32x4());
-    nextP.data.storeF32x4Unchecked(
-      i,
-      simd.f32x4Sub(param.data.loadF32x4Unchecked(i).bits(), simd.f32x4Mul(lrV, vel)).asF32x4(),
-    );
+    let vel = muV * velocity.data.loadF32x4Unchecked(i) + grad.data.loadF32x4Unchecked(i);
+    nextV.data.storeF32x4Unchecked(i, vel);
+    nextP.data.storeF32x4Unchecked(i, param.data.loadF32x4Unchecked(i) - lrV * vel);
     i += 4;
   }
   while i < n {

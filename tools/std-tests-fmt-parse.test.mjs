@@ -36,9 +36,9 @@ gatedDescribe("std/checked", () => {
   });
 });
 
-gatedDescribe("std/simd", () => {
-  it("answers every wrapper at its documented boundary, leak-free", async () => {
-    const out = await driverLines("simd_api.rho");
+gatedDescribe("std/simd/raw", () => {
+  it("answers every raw wrapper at its documented boundary, leak-free", async () => {
+    const out = await driverLines("simd_raw_api.rho");
     assert.deepEqual(out.split("\n"), [
       "splat=1 f32arith=1 f32minmax=1 f32unary=1",
       "i32arith=1 arrf32=1 arri32=1 bytes=1 lanes=1",

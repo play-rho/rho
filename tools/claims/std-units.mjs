@@ -1755,40 +1755,41 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/simd's module-spelling law: the same one-instruction lanes the
-  // method spellings carry, driven through the module's free functions —
-  // splat is the only constructor, the arithmetic is per-lane exact,
+  // std/simd/raw's module-spelling law: the same one-instruction lanes the
+  // method spellings carry, driven through the raw module's free functions
+  // (the implementation escape hatch the SIMD family demoted the mnemonics
+  // to) — splat is the only constructor, the arithmetic is per-lane exact,
   // bitwise and/or/xor are bitwise, and the window loads/stores over
   // Array[f32]/Array[i32] and Bytes move whole 4-lane windows (the
-  // checked forms trap, the module's spellings included). A V128 stays
+  // checked forms trap, the raw module's spellings included). A V128 stays
   // a pure value: locals, parameters and returns, never the heap.
-  ["std-law/simd-module-spellings", "STDDEP " + `import "std/simd";
+  ["std-law/simd-module-spellings", "STDDEP " + `import "std/simd/raw";
 
 fn main() -> i32 {
   // Splat is the only scalar-to-vector constructor; the lane reads are
   // the immediate-index methods.
-  let a = simd.i32x4Splat(10);
-  let b = simd.i32x4Splat(3);
-  let sum = simd.i32x4Add(a, b);
+  let a = raw.i32x4Splat(10);
+  let b = raw.i32x4Splat(3);
+  let sum = raw.i32x4Add(a, b);
   if sum.i32x4ExtractLane(0) != 13 || sum.i32x4ExtractLane(3) != 13 { return 1; }
-  let prod = simd.i32x4Mul(a, b);
+  let prod = raw.i32x4Mul(a, b);
   if prod.i32x4ExtractLane(1) != 30 { return 2; }
-  let dif = simd.i32x4Sub(a, b);
+  let dif = raw.i32x4Sub(a, b);
   if dif.i32x4ExtractLane(2) != 7 { return 3; }
   // Bitwise lanes.
-  let m = simd.i32x4Splat(0xF0F0);
-  let n = simd.i32x4Splat(0x0FF0);
-  if simd.i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
-  if simd.i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
-  if simd.i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
+  let m = raw.i32x4Splat(0xF0F0);
+  let n = raw.i32x4Splat(0x0FF0);
+  if raw.i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
+  if raw.i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
+  if raw.i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
   // f32 lanes: exact through toBits (no float equality in the check).
-  let x = simd.f32x4Splat(2.0);
-  let y = simd.f32x4Splat(0.5);
-  let q = simd.f32x4Div(x, y);
+  let x = raw.f32x4Splat(2.0);
+  let y = raw.f32x4Splat(0.5);
+  let q = raw.f32x4Div(x, y);
   if (q.f32x4ExtractLane(0) as i32) != 4 { return 7; }
-  let r = simd.f32x4Sqrt(simd.f32x4Splat(16.0));
+  let r = raw.f32x4Sqrt(raw.f32x4Splat(16.0));
   if (r.f32x4ExtractLane(1) as i32) != 4 { return 8; }
-  let neg = simd.f32x4Neg(simd.f32x4Splat(1.5));
+  let neg = raw.f32x4Neg(raw.f32x4Splat(1.5));
   if (neg.f32x4ExtractLane(2) as i32) != -1 { return 9; }
   // The window spellings over an Array[i32]: store, load back.
   let mut xs: Array[i32] = Array.new();
@@ -1797,8 +1798,8 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  simd.storeI32x4(xs, 4, simd.i32x4Splat(99));
-  let back = simd.loadI32x4(xs, 4);
+  raw.storeI32x4(xs, 4, raw.i32x4Splat(99));
+  let back = raw.loadI32x4(xs, 4);
   if back.i32x4ExtractLane(0) != 99 || xs[4] != 99 || xs[7] != 99 { return 10; }
   if xs[3] != 3 || xs.get(3) != 3 { return 11; }
   // The Bytes windows at a byte index (unaligned lands fine).
@@ -1808,8 +1809,8 @@ fn main() -> i32 {
     bs.push(0);
     k += 1;
   }
-  simd.storeBytesI32x4(bs, 4, simd.i32x4Splat(7));
-  let bb = simd.loadBytesI32x4(bs, 4);
+  raw.storeBytesI32x4(bs, 4, raw.i32x4Splat(7));
+  let bb = raw.loadBytesI32x4(bs, 4);
   if bb.i32x4ExtractLane(1) != 7 { return 12; }
   if bs[4] != 7 || bs[5] != 0 || bs[8] != 7 || bs[12] != 7 || bs[16] != 7 || bs[20] != 0 { return 13; }
   0

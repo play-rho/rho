@@ -465,18 +465,18 @@ describe("capabilities: the empty-import-object instantiation law", () => {
     // The generator's rows and this file's driver list must agree on the
     // representative units: a unit that stops being pure makes the driver
     // fail loudly above, and a driver left behind for a unit the page no
-    // longer calls pure fails HERE. One exception, by design: std/simd is
-    // the simd tier's home — its page row names the tier (the maximal
-    // source reading), while its no-features build is the EMPTY module (the
-    // wrappers are all #[cfg(simd)]), which the driver pins.
+    // longer calls pure fails HERE. std/simd is the SIMD family's front
+    // door and reads pure on the page by design: the file defines nothing —
+    // the gated surface lives in its std/simd/typed and std/simd/raw
+    // sub-modules (not page rows; the tier they carry is recorded in the
+    // emitted rho_abi on use) — so the driver pins exactly the pure law.
     const page = renderCapabilitiesPage();
     const pureUnits = new Set(
       [...page.matchAll(/^\| `([a-z0-9]+)` \| \*\*pure\*\* \|/gm)].map((m) => m[1]),
     );
-    const gatedToEmpty = new Set(["simd"]);
     for (const [unit] of DRIVERS) {
       assert.ok(
-        pureUnits.has(unit) || gatedToEmpty.has(unit),
+        pureUnits.has(unit),
         `${unit} is not pure on the page — move its driver to the non-pure side`,
       );
     }

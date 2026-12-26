@@ -1,13 +1,13 @@
 // The products: the plain and blocked matmuls with their simd arms,
 // and the transpose.
 
-// The unit's capability, selected: under a build whose features list omits
-// `simd` the import never loads (the unit compiles pure — every accelerated
-// kernel below carries its baseline arm), and under the default it binds
-// std/simd for the accelerated arms. Identical results under both arms are
-// pinned in tools/capabilities.test.mjs.
-#[cfg(simd)]
-import "std/simd";
+// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
+// builtin methods, operators and collection windows) — no import: the
+// family values are builtin surface. Under a build whose features list
+// omits `simd` the gated arms drop out (the unit compiles pure — every
+// accelerated kernel below carries its baseline arm) and a family value
+// refuses by name through the feature gate. Identical results under both
+// arms are pinned in tools/capabilities.test.mjs.
 
 // ------------------------------------------------------------ product --
 
@@ -19,7 +19,8 @@ impl Matrix {
   /// self `ShapeMismatch`; self naive reference summing k in ascending order
   /// reproduces every element bit for bit.
   ///
-  /// The k loop walks FOUR output columns at self time through std/simd: lane t
+  /// The k loop walks FOUR output columns at self time through the F32x4
+  /// window lanes: lane t
   /// of the register accumulator holds cell (i, j + t) and takes exactly the
   /// scalar walk's products in exactly the scalar k-ascending order (one f32
   /// multiply and one f32 add per k), so the vector form is bit-identical to
@@ -35,7 +36,7 @@ impl Matrix {
   /// Prints `17 39`, then `inner dimensions do not match`.
   ///
   /// The body is one call into the private `matmulImpl` pair (the capability
-  /// law): the build's features list picks the arm — the std/simd
+  /// law): the build's features list picks the arm — the F32x4
   /// window walk beside this function's own scalar walk for every column —
   /// and the two answer the same bits (tools/capabilities.test.mjs runs the
   /// unit's api drivers under both builds).
@@ -97,14 +98,13 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     let oBase = i * n;
     let mut j = 0;
     while j + 4 <= n {
-      let mut acc = simd.f32x4Splat(0.0);
+      let mut acc = F32x4.splat(0.0);
       let mut k = 0;
       while k < kk {
-        let aik = simd.f32x4Splat(a.data[aBase + k]);
-        acc = simd.f32x4Add(acc, simd.f32x4Mul(aik, b.data.loadF32x4Unchecked(k * n + j).bits()));
+        acc = acc + F32x4.splat(a.data[aBase + k]) * b.data.loadF32x4Unchecked(k * n + j);
         k += 1;
       }
-      out.data.storeF32x4Unchecked(oBase + j, acc.asF32x4());
+      out.data.storeF32x4Unchecked(oBase + j, acc);
       j += 4;
     }
     while j < n {
@@ -182,17 +182,15 @@ fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
           let mut k = k0;
           while k < kEnd {
             let aik = a.data[aBase + k];
-            let aikV = simd.f32x4Splat(aik);
+            let aikV = F32x4.splat(aik);
             let bBase = k * n;
             let mut j = jj;
             while j + 4 <= jEnd {
               // matmul's in-bounds proof, clipped to the tile (j + 4 <=
               // jEnd <= n), so the Unchecked spellings carry the walk.
-              let acc = simd.f32x4Add(
-                out.data.loadF32x4Unchecked(oBase + j).bits(),
-                simd.f32x4Mul(aikV, b.data.loadF32x4Unchecked(bBase + j).bits()),
-              );
-              out.data.storeF32x4Unchecked(oBase + j, acc.asF32x4());
+              let acc = out.data.loadF32x4Unchecked(oBase + j) +
+                aikV * b.data.loadF32x4Unchecked(bBase + j);
+              out.data.storeF32x4Unchecked(oBase + j, acc);
               j += 4;
             }
             while j < jEnd {

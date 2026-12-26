@@ -122,7 +122,7 @@ export const BENCH_COPY: Copy = {
     "live.legend":
       "Each time cell is the median with the p25–p75 spread beneath it (hover for the spread). <strong>1.0× = parity</strong>; below 1.0 means rho finished first. The last column quotes the <em>lab machine's</em> ratio from the committed results — a reference, never a blend: the live columns are your machine's and compare with nothing else on this page.",
     "live.nosimd":
-      "Honesty about the SIMD column: only <code>fir</code> carries a SIMD variant. <code>mandel</code> iterates in f64, and the std/simd surface carries four-lane f32 and i32 arithmetic only; <code>luma</code>'s byte-oriented fill and packed-RGBA reduce need per-lane shifts and byte shuffles the surface does not carry; <code>fnv</code> is one serial dependency chain — each step multiplies the previous digest — with nothing to put in lanes. <code>fir</code>'s variant computes four outputs per step at the scalar order per lane, so its checksum is bit-identical to the scalar's.",
+      "Honesty about the SIMD column: only <code>fir</code> carries a SIMD variant. <code>mandel</code>'s inner loop runs a different trip count per pixel — the lanes would step to the longest and mask the rest, spending the iterations the walk saves; <code>luma</code>'s reduction rides the RGBA byte layout — deinterleave, widen, per-channel integer weights — a byte-shuffle shape the four-lane float walk does not spell; <code>fnv</code> is one serial dependency chain — each step multiplies the previous digest — with nothing to put in lanes. <code>fir</code>'s variant computes four outputs per step at the scalar order per lane, so its checksum is bit-identical to the scalar's.",
     "live.method.title": "The method, briefly",
     "live.method.1":
       "Two implementations, one algorithm: the lab's own rho sources and hand-written JavaScript twins with the same loop bodies, the same memory layout and the same operation order.",
@@ -255,7 +255,7 @@ export const BENCH_COPY: Copy = {
     "live.legend":
       "每个时间单元格是中位数，其下附 p25–p75 分位距（悬停查看）。<strong>1.0× 即打平</strong>；低于 1.0 表示 rho 先完成。最后一列引用的是<em>实验室机器</em>在存档结果里的比值——只是参照，绝不混算：实时各列是你这台机器的，与页面上其余任何数字都不可比。",
     "live.nosimd":
-      "关于 SIMD 列的诚实说明：只有 <code>fir</code> 带 SIMD 变体。<code>mandel</code> 以 f64 迭代，而 std/simd 表面只有四通道 f32 与 i32 算术；<code>luma</code> 的按字节填充与打包 RGBA 归约需要逐通道移位与字节重排，表面并不提供；<code>fnv</code> 是一条串行依赖链——每一步都乘上前一个摘要——没有可以放进通道的东西。<code>fir</code> 的变体每步算四个输出，每通道保持标量的运算顺序，所以其校验和与标量版逐位相同。",
+      "关于 SIMD 列的诚实说明：只有 <code>fir</code> 带 SIMD 变体。<code>mandel</code> 的内层循环每个像素的迭代次数都不同——通道只能按最长的走、其余掩掉，省下的迭代又赔回去；<code>luma</code> 的归约骑在 RGBA 字节布局上——去交错、加宽、逐通道整数权重——是字节重排的形状，四通道浮点走法并不覆盖；<code>fnv</code> 是一条串行依赖链——每一步都乘上前一个摘要——没有可以放进通道的东西。<code>fir</code> 的变体每步算四个输出，每通道保持标量的运算顺序，所以其校验和与标量版逐位相同。",
     "live.method.title": "方法，简述",
     "live.method.1":
       "两份实现，同一算法：实验室自己的 rho 源码，以及循环体、内存布局与运算顺序完全一致的手写 JavaScript 孪生实现。",

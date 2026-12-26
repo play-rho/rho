@@ -1,13 +1,13 @@
 // The backward passes: the dense and convolution gradients and the
 // maxpool's routing.
 
-// The unit's capability, selected: under a build whose features list omits
-// `simd` the import never loads (the unit compiles pure — every accelerated
-// kernel below carries its baseline arm), and under the default it binds
-// std/simd for the accelerated arms. Identical results under both arms are
-// pinned in tools/capabilities.test.mjs.
-#[cfg(simd)]
-import "std/simd";
+// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
+// builtin methods, operators and collection windows) — no import: the
+// family values are builtin surface. Under a build whose features list
+// omits `simd` the gated arms drop out (the unit compiles pure — every
+// accelerated kernel below carries its baseline arm) and a family value
+// refuses by name through the feature gate. Identical results under both
+// arms are pinned in tools/capabilities.test.mjs.
 
 // ----------------------------------------------------------- backward --
 
@@ -24,7 +24,8 @@ impl Matrix {
   /// is a `ShapeMismatch`. All three answers are fresh allocations; the
   /// arguments are never touched.
   ///
-  /// The db loop walks FOUR columns at a time through std/simd: each lane
+  /// The db loop walks FOUR columns at a time through the F32x4 window
+  /// lanes: each lane
   /// accumulates its own column over the same ascending rows, so every lane
   /// lands the scalar left-to-right order bit for bit. The last cols % 4
   /// columns stay scalar; the Unchecked window spelling is dead-checked by
@@ -213,18 +214,18 @@ fn denseBackwardImpl(
   let rows = gradOut.rows;
   let mut j = 0;
   while j + 4 <= cols {
-    let mut acc = simd.f32x4Splat(0.0);
+    let mut acc = F32x4.splat(0.0);
     let mut idx = j;
     let mut r = 0;
     while r < rows {
-      acc = simd.f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx).bits());
+      acc = acc + gradOut.data.loadF32x4Unchecked(idx);
       idx += cols;
       r += 1;
     }
-    db.push(acc.f32x4ExtractLane(0));
-    db.push(acc.f32x4ExtractLane(1));
-    db.push(acc.f32x4ExtractLane(2));
-    db.push(acc.f32x4ExtractLane(3));
+    db.push(acc.lane(0));
+    db.push(acc.lane(1));
+    db.push(acc.lane(2));
+    db.push(acc.lane(3));
     j += 4;
   }
   while j < cols {

@@ -21,7 +21,7 @@ export const GUIDE_COPY: Copy = {
       "guide.vars.body":
       "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only route between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and another file reads it qualified (<code>lib.SCALE</code>) — <code>pub</code> on a constant is inert notation.",
     "guide.vars.body2":
-      "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the SIMD <code>V128</code> completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
+      "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the lane-typed SIMD families (<code>F32x4</code>, <code>I32x4</code>, <code>F64x2</code>, <code>I64x2</code>, <code>I16x8</code>, <code>I8x16</code>) completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
 
     "guide.flow.title": "Control flow",
     "guide.flow.body":
@@ -265,7 +265,7 @@ export const GUIDE_COPY: Copy = {
     "guide.vars.body":
       "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的转换途径，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，别的文件以限定名就能读到它（<code>lib.SCALE</code>）——常量上的 <code>pub</code> 只是记法，不带任何导出含义。",
     "guide.vars.body2":
-      "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与 SIMD 的 <code>V128</code> 补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
+      "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与按通道分型的 SIMD 家族（<code>F32x4</code>、<code>I32x4</code>、<code>F64x2</code>、<code>I64x2</code>、<code>I16x8</code>、<code>I8x16</code>）补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
 
     "guide.flow.title": "控制流",
     "guide.flow.body":

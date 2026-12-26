@@ -5,7 +5,7 @@
  * stand to win over the scalar spelling today, given the compiler's existing
  * machinery (bounds elision, address strength reduction, loop unrolling) and
  * the engines' own codegen? No compiler change rides this probe: the
- * vectorized side is the hand-spelled std/simd shape a user writes today —
+ * vectorized side is the hand-spelled lane-typed shape a user writes today —
  * 4-wide window loads, the per-lane arithmetic, the window store, and a
  * scalar tail for the elements the windows cannot cover. The scalar side is
  * the ordinary element-wise loop. Both spellings compile through the same
@@ -81,7 +81,7 @@ const compiler = await import(
 // both sides, so the measured ratio understates the loop-only win (stated, not
 // corrected: the record's claim is the diluted ratio).
 //
-// The SIMD spellings are the natural std/simd shape: a `while i + 4 <= n`
+// The SIMD spellings are the natural lane-typed shape: a `while i + 4 <= n`
 // window loop plus the scalar tail. The bounds checks ride the ordinary
 // machinery — the interval analysis proves the window in range for this
 // shape, so the emitted window move is one 0xFD instruction, no call.
@@ -123,7 +123,7 @@ const BODIES = {
     fill: fillF32,
     scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) + ${b}.get(${i}));`,
     simd: (c, a, b, i) =>
-      `${c}.storeF32x4(${i}, ${a}.loadF32x4(${i}).f32x4Add(${b}.loadF32x4(${i})));`,
+      `${c}.storeF32x4(${i}, ${a}.loadF32x4(${i}) + ${b}.loadF32x4(${i}));`,
     bytes: false,
   },
   f32wide: {
@@ -131,7 +131,7 @@ const BODIES = {
     fill: fillF32,
     scalar: (c, a, b, i) => `${c}.set(${i}, ${c}.get(${i}) + ${a}.get(${i}) * ${b}.get(${i}));`,
     simd: (c, a, b, i) =>
-      `${c}.storeF32x4(${i}, ${c}.loadF32x4(${i}).f32x4Add(${a}.loadF32x4(${i}).f32x4Mul(${b}.loadF32x4(${i}))));`,
+      `${c}.storeF32x4(${i}, ${c}.loadF32x4(${i}) + ${a}.loadF32x4(${i}) * ${b}.loadF32x4(${i}));`,
     bytes: false,
   },
   i32add: {
@@ -139,7 +139,7 @@ const BODIES = {
     fill: fillI32,
     scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) + ${b}.get(${i}));`,
     simd: (c, a, b, i) =>
-      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}).i32x4Add(${b}.loadI32x4(${i})));`,
+      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}) + ${b}.loadI32x4(${i}));`,
     bytes: false,
   },
   bytesxor: {
@@ -147,7 +147,7 @@ const BODIES = {
     fill: fillBytes,
     scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) ^ ${b}.get(${i}));`,
     simd: (c, a, b, i) =>
-      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}).i32x4Xor(${b}.loadI32x4(${i})));`,
+      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}) ^ ${b}.loadI32x4(${i}));`,
     bytes: true,
   },
   // autovec mode only: the in-place scale the pass fires on with a single
@@ -166,7 +166,7 @@ const BODIES = {
   },
 };
 
-// The hand-mode spelling: the SIMD side is the hand-written std/simd shape.
+// The hand-mode spelling: the SIMD side is the hand-written lane-typed shape.
 const handKernelSource = (shape, variant, n, reps) => {
   const spec = BODIES[shape];
   const ty = spec.ty;
@@ -181,7 +181,7 @@ const handKernelSource = (shape, variant, n, reps) => {
   }`;
   // The element-wise pass, one rep: the scalar spelling is one loop; the SIMD
   // spelling is the window loop plus the scalar tail for the elements the
-  // windows cannot cover — the shape a std/simd user writes by hand.
+  // windows cannot cover — the shape a typed-SIMD user writes by hand.
   const pass = variant === "scalar"
     ? `    let mut j = 0;
     while j < n {
@@ -344,7 +344,7 @@ function compileAll() {
       if (!r.rcVerify?.ok) throw new Error(`[${cfg.name}/${variant}] failed the RC balance check`);
       // The mode's validity law: the vectorized side's IR must carry the
       // pass's window calls (autovec: the len-bound spelling fired; hand:
-      // the std/simd spelling is present) and the scalar side's must not.
+      // the SIMD spelling is present) and the scalar side's must not.
       const simd = simdNameCount(r.ir);
       if (variant === vecVariant && simd === 0) {
         throw new Error(`[${cfg.name}/${variant}] did not produce any window calls (the ${MODE} shape did not fire)`);
@@ -565,7 +565,7 @@ const record = {
   wasmtime_startup_ms: record_startup,
   method: MODE === "autovec"
     ? `lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`
-    : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (std/simd window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
+    : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (typed window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
   load_note: `loadavg start ${load0.map((x) => x.toFixed(2)).join("/")} end ${load1.map((x) => x.toFixed(2)).join("/")}`,
   configs: {},
 };

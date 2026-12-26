@@ -71,14 +71,14 @@
 /// }
 /// ```
 
-// The unit's capability, selected (the nn law): under a build whose
-// features list omits `simd` the import never loads (the unit compiles
-// pure — the FIR's accelerated arm carries its baseline twin), and under
-// the default build it binds std/simd for that arm. Identical results
-// under both arms are pinned by the driver under std/tests and by
-// tools/capabilities.test.mjs's identical-results law.
-#[cfg(simd)]
-import "std/simd";
+// The unit's capability, selected (the nn law): the accelerated arm rides
+// the lane-typed SIMD primitives (`F64x2`, the builtin operators and
+// collection windows — no import, the family values are builtin surface).
+// Under a build whose features list omits `simd` the gated arm drops out
+// (the unit compiles pure — the FIR's accelerated arm carries its
+// baseline twin) and a family value refuses by name through the feature
+// gate. Identical results under both arms are pinned by the driver under
+// std/tests and by tools/capabilities.test.mjs's identical-results law.
 
 import "std/math";
 
@@ -324,7 +324,7 @@ fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
     xp[front + i] = b[i];
   }
   let mut out: Array[f64] = Array.new(outLen, 0.0);
-  let zeros = simd.f64x2Splat(0.0);
+  let zeros = F64x2.splat(0.0);
   // The block walk: every load and store below is in bounds by the loop
   // guards, so the Unchecked windows pay no check — min load index
   // base - (na - 1) = k + nb - 1 >= nb - 1 >= 0, max load index
@@ -338,13 +338,13 @@ fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
     let mut accHi = zeros;
     let mut t = 0;
     while t < na {
-      let w = simd.f64x2Splat(a[t]);
-      accLo = simd.f64x2Add(accLo, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base - t).bits()));
-      accHi = simd.f64x2Add(accHi, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base + 2 - t).bits()));
+      let w = F64x2.splat(a[t]);
+      accLo = accLo + w * xp.loadF64x2Unchecked(base - t);
+      accHi = accHi + w * xp.loadF64x2Unchecked(base + 2 - t);
       t += 1;
     }
-    out.storeF64x2Unchecked(k, accLo.asF64x2());
-    out.storeF64x2Unchecked(k + 2, accHi.asF64x2());
+    out.storeF64x2Unchecked(k, accLo);
+    out.storeF64x2Unchecked(k + 2, accHi);
     k += 4;
   }
   while k < outLen {

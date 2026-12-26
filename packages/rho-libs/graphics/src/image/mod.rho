@@ -191,7 +191,7 @@
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
 // buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
 // baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
-// through 16-byte std/simd windows into `cur`, the baseline under
+// through 16-byte lane-typed I32x4 windows into `cur`, the baseline under
 // #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
 // add addPrevRow16 beside it). The push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
