@@ -200,10 +200,8 @@ impl Clip {
       return Err(AudioErr.BadParams);
     }
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(clamp1(self.samples[i] + b.samples[i]));
-      i += 1;
+    for x, y in self.samples, b.samples {
+      out.push(clamp1(x + y));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -216,10 +214,8 @@ impl Clip {
     if self.samples.len() != src.samples.len() {
       return Err(AudioErr.BadParams);
     }
-    let mut i = 0;
-    while i < self.samples.len() {
-      self.samples.set(i, clamp1(self.samples[i] + src.samples[i]));
-      i += 1;
+    for i, v in self.samples {
+      self.samples.set(i, clamp1(v + src.samples[i]));
     }
     Ok(())
   }
@@ -249,11 +245,9 @@ impl Clip {
       return Err(AudioErr.BadParams);
     }
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(self.samples[i]);
-      out.push(self.samples[i]);
-      i += 1;
+    for v in self.samples {
+      out.push(v);
+      out.push(v);
     }
     Ok(Clip { samples: out, rate: self.rate, channels: 2 })
   }
@@ -269,9 +263,9 @@ pub fn interleave(l: Array[f32], r: Array[f32]) -> Result[Array[f32], AudioErr] 
     return Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
-  for i in 0..l.len() {
-    out.push(l[i]);
-    out.push(r[i]);
+  for x, y in l, r {
+    out.push(x);
+    out.push(y);
   }
   Ok(out)
 }
@@ -305,10 +299,8 @@ impl Clip {
   pub fn applyGain(self, gain: f32) -> Result[Clip, AudioErr] {
     checkOne(self)?;
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(clamp1(self.samples[i] * gain));
-      i += 1;
+    for v in self.samples {
+      out.push(clamp1(v * gain));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -323,10 +315,8 @@ impl Clip {
       return Err(AudioErr.BadParams);
     }
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(clamp1(self.samples[i] / p));
-      i += 1;
+    for v in self.samples {
+      out.push(clamp1(v / p));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -341,16 +331,14 @@ impl Clip {
     let n = frames(self);
     let m = fadeFrames(seconds, self.rate, n)?;
     let mut out: Array[f32] = Array.new();
-    let mut s = 0;
-    while s < self.samples.len() {
+    for s, v in self.samples {
       let f = s / self.channels;
       let factor = if f < m {
         f as f64 / (m - 1) as f64
       } else {
         1.0
       };
-      out.push(clamp1((self.samples[s] * factor) as f32));
-      s += 1;
+      out.push(clamp1((v * factor) as f32));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -363,8 +351,7 @@ impl Clip {
     let n = frames(self);
     let m = fadeFrames(seconds, self.rate, n)?;
     let mut out: Array[f32] = Array.new();
-    let mut s = 0;
-    while s < self.samples.len() {
+    for s, v in self.samples {
       let f = s / self.channels;
       let rel = f - (n - m);
       let factor = if rel < 0 {
@@ -372,8 +359,7 @@ impl Clip {
       } else {
         (n - 1 - f) as f64 / (m - 1) as f64
       };
-      out.push(clamp1((self.samples[s] * factor) as f32));
-      s += 1;
+      out.push(clamp1((v * factor) as f32));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -388,16 +374,14 @@ impl Clip {
     let m = fadeFrames(seconds, self.rate, n)?;
     let floor = math.ln(0.001);
     let mut out: Array[f32] = Array.new();
-    let mut s = 0;
-    while s < self.samples.len() {
+    for s, v in self.samples {
       let f = s / self.channels;
       let factor = if f < m {
         math.exp(floor * (1.0 - f as f64 / (m - 1) as f64))
       } else {
         1.0
       };
-      out.push(clamp1((self.samples[s] * factor) as f32));
-      s += 1;
+      out.push(clamp1((v * factor) as f32));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -411,8 +395,7 @@ impl Clip {
     let m = fadeFrames(seconds, self.rate, n)?;
     let floor = math.ln(0.001);
     let mut out: Array[f32] = Array.new();
-    let mut s = 0;
-    while s < self.samples.len() {
+    for s, v in self.samples {
       let f = s / self.channels;
       let rel = f - (n - m);
       let factor = if rel < 0 {
@@ -420,8 +403,7 @@ impl Clip {
       } else {
         math.exp(floor * (rel as f64 / (m - 1) as f64))
       };
-      out.push(clamp1((self.samples[s] * factor) as f32));
-      s += 1;
+      out.push(clamp1((v * factor) as f32));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -457,11 +439,9 @@ impl Clip {
   pub fn rms(self) -> Result[f32, AudioErr] {
     checkOne(self)?;
     let mut acc: f64 = 0.0;
-    let mut i = 0;
-    while i < self.samples.len() {
-      let x = self.samples[i] as f64;
+    for v in self.samples {
+      let x = v as f64;
       acc += x * x;
-      i += 1;
     }
     Ok(math.sqrt(acc / self.samples.len() as f64) as f32)
   }
@@ -471,11 +451,9 @@ impl Clip {
   pub fn dbfs(self) -> Result[f32, AudioErr] {
     checkOne(self)?;
     let mut acc: f64 = 0.0;
-    let mut i = 0;
-    while i < self.samples.len() {
-      let x = self.samples[i] as f64;
+    for v in self.samples {
+      let x = v as f64;
       acc += x * x;
-      i += 1;
     }
     let r = math.sqrt(acc / self.samples.len() as f64);
     if r == 0.0 {
@@ -489,9 +467,7 @@ impl Clip {
   pub fn peak(self) -> Result[f32, AudioErr] {
     checkOne(self)?;
     let mut best: f32 = 0.0;
-    let mut i = 0;
-    while i < self.samples.len() {
-      let x = self.samples[i];
+    for x in self.samples {
       let a = if x < 0.0 {
         x as f64.abs() as f32
       } else {
@@ -500,7 +476,6 @@ impl Clip {
       if a > best {
         best = a;
       }
-      i += 1;
     }
     Ok(best)
   }
@@ -641,10 +616,8 @@ fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioEr
 #[cfg(not(simd))]
 fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioErr] {
   let mut out: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < nOut {
-    let mut ch = 0;
-    while ch < c.channels {
+  for k in 0..nOut {
+    for ch in 0..c.channels {
       let pos = k as f64 * c.rate as f64 / toRate as f64;
       let i0 = pos as i32;
       let frac = pos - i0 as f64;
@@ -656,9 +629,7 @@ fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioEr
         (a + (b - a) * frac) as f32
       };
       out.push(clamp1(v));
-      ch += 1;
     }
-    k += 1;
   }
   Ok(Clip { samples: out, rate: toRate, channels: c.channels })
 }
@@ -673,15 +644,11 @@ impl Clip {
   pub fn concat(self, b: Clip) -> Result[Clip, AudioErr] {
     checkPair(self, b)?;
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(self.samples[i]);
-      i += 1;
+    for v in self.samples {
+      out.push(v);
     }
-    let mut j = 0;
-    while j < b.samples.len() {
-      out.push(b.samples[j]);
-      j += 1;
+    for v in b.samples {
+      out.push(v);
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -701,10 +668,8 @@ pub fn sine(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   let n = (seconds * rate as f64) as i32;
   let mut xs: Array[f32] = Array.new();
   let twoPi = 2.0 * math.acos(-1.0);
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     xs.push(math.sin(twoPi * hz * k as f64 / rate as f64) as f32);
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -716,15 +681,13 @@ pub fn square(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds * rate as f64) as i32;
   let mut xs: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     let phase = phaseOf(hz, k, rate);
     xs.push(if phase < 0.5 {
       1.0
     } else {
       0.0 - 1.0
     });
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -736,11 +699,9 @@ pub fn saw(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds * rate as f64) as i32;
   let mut xs: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     let phase = phaseOf(hz, k, rate);
     xs.push((2.0 * phase - 1.0) as f32);
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -753,8 +714,7 @@ pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds * rate as f64) as i32;
   let mut xs: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     let phase = phaseOf(hz, k, rate);
     let d = phase - 0.5;
     xs.push((1.0 - 4.0 * if d < 0.0 {
@@ -762,7 +722,6 @@ pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
     } else {
       d
     }) as f32);
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -824,8 +783,7 @@ impl Clip {
       return Err(AudioErr.BadParams);
     }
     let mut out: Array[f32] = Array.new();
-    let mut s = 0;
-    while s < self.samples.len() {
+    for s, v in self.samples {
       let f = s / self.channels;
       let factor = if f < a {
         f as f64 / a as f64
@@ -844,8 +802,7 @@ impl Clip {
           }
         }
       };
-      out.push(clamp1((self.samples[s] * factor) as f32));
-      s += 1;
+      out.push(clamp1((v * factor) as f32));
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -869,24 +826,18 @@ impl Clip {
     let n = self.samples.len();
     let total = n + 4 * d * self.channels;
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < total {
+    for _ in 0..total {
       out.push(0.0);
-      i += 1;
     }
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let x = self.samples[k];
       out.set(k, clamp1(out[k] + x));
       let mut gain = fb;
-      let mut t = 1;
-      while t <= 4 {
+      for t in 1..5 {
         let at = k + t * d * self.channels;
         out.set(at, clamp1(out[at] + x * gain));
         gain = gain * fb;
-        t += 1;
       }
-      k += 1;
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -898,10 +849,8 @@ impl Clip {
   pub fn softClip(self) -> Result[Clip, AudioErr] {
     checkOne(self)?;
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push(math.tanh(self.samples[i]) as f32);
-      i += 1;
+    for v in self.samples {
+      out.push(math.tanh(v) as f32);
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -914,10 +863,8 @@ impl Clip {
 /// builds a clip from audio/wav's type — no clip to ask yet.
 pub fn fromWav(d: wav.WavData) -> Clip {
   let mut out: Array[f32] = Array.new();
-  let mut i = 0;
-  while i < d.samples.len() {
-    out.push((d.samples[i] as f64 / 2147483648.0) as f32);
-    i += 1;
+  for v in d.samples {
+    out.push((v as f64 / 2147483648.0) as f32);
   }
   Clip { samples: out, rate: d.sampleRate, channels: d.channels }
 }
@@ -930,10 +877,8 @@ impl Clip {
   pub fn toWavSamples(self) -> Result[Array[i32], AudioErr] {
     checkOne(self)?;
     let mut out: Array[i32] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      out.push((clamp1(self.samples[i]) * 2147483647.0) as i32);
-      i += 1;
+    for v in self.samples {
+      out.push((clamp1(v) * 2147483647.0) as i32);
     }
     Ok(out)
   }
@@ -967,11 +912,9 @@ impl Clip {
     checkOne(self)?;
     let mut re: Array[f64] = Array.new();
     let mut im: Array[f64] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      re.push(self.samples[i]);
+    for v in self.samples {
+      re.push(v);
       im.push(0.0);
-      i += 1;
     }
     dsp.fft(re, im)?;
     Ok(dsp.magnitude(re, im)?)
@@ -1019,12 +962,10 @@ pub fn sawBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr
   let n = (seconds * rate as f64) as i32;
   let dt = hz / rate as f64;
   let mut xs: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     let phase = phaseOf(hz, k, rate);
     let v = 2.0 * phase - 1.0;
     xs.push((v - polyBLEP(phase, dt)) as f32);
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -1040,8 +981,7 @@ pub fn squareBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, Audio
   let n = (seconds * rate as f64) as i32;
   let dt = hz / rate as f64;
   let mut xs: Array[f32] = Array.new();
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     let phase = phaseOf(hz, k, rate);
     let phase2 = if phase < 0.5 {
       phase + 0.5
@@ -1050,7 +990,6 @@ pub fn squareBandLimited(hz: f32, seconds: f32, rate: i32) -> Result[Clip, Audio
     };
     let v = 2.0 * phase - 1.0 - polyBLEP(phase, dt) - (2.0 * phase2 - 1.0 - polyBLEP(phase2, dt));
     xs.push((v * 0.5) as f32);
-    k += 1;
   }
   Ok(Clip { samples: xs, rate, channels: 1 })
 }
@@ -1066,11 +1005,9 @@ fn triFromSquare(hz: f32, seconds: f32, rate: i32, sq: Array[f32]) -> Array[f32]
   let dt = hz / rate as f64;
   let scale = dt * 4.0;
   let mut acc = 0.0;
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     acc += sq[k] * scale;
     out.push(acc as f32);
-    k += 1;
   }
   out
 }
@@ -1123,8 +1060,7 @@ impl Clip {
     let n = frames(self);
     let twoPi = 2.0 * math.acos(-1.0);
     let mut out: Array[f32] = Array.new();
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let wob = math.sin(twoPi * rateHz * k as f64 / self.rate as f64) * depth as f64;
       let readAt = k as f64 - d as f64 + wob;
       let wet = if readAt < 0.0 {
@@ -1135,14 +1071,11 @@ impl Clip {
         let i1 = if i0 + 1 >= n { n - 1 } else { i0 + 1 };
         self.samples[i0] as f64 * (1.0 - frac) + self.samples[i1] * frac
       };
-      let mut ch = 0;
-      while ch < self.channels {
+      for ch in 0..self.channels {
         let at = k * self.channels + ch;
         let dry = self.samples[at] as f64;
         out.push(clamp1((dry + wet * mm) as f32));
-        ch += 1;
       }
-      k += 1;
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -1168,28 +1101,21 @@ impl Clip {
     }
     let mm = clamp1(mix);
     let mut dry: Array[f64] = Array.new();
-    let mut wet: Array[f64] = Array.new();
-    let mut i = 0;
-    while i < self.samples.len() {
-      dry.push(self.samples[i]);
-      i += 1;
+    for v in self.samples {
+      dry.push(v);
     }
-    i = 0;
-    while i < ir.len() {
-      wet.push(ir[i]);
-      i += 1;
+    let mut wet: Array[f64] = Array.new();
+    for v in ir {
+      wet.push(v);
     }
     let conv = dsp.fftConvolve(dry, wet)?;
     let n = self.samples.len();
     let mut out: Array[f32] = Array.new();
-    i = 0;
-    while i < n {
+    for i in 0..n {
       out.push(clamp1((self.samples[i] as f64 * (1.0 - mm) + conv[i] * mm) as f32));
-      i += 1;
     }
-    while i < conv.len() {
+    for i in n..conv.len() {
       out.push(clamp1(conv[i] as f32));
-      i += 1;
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }
@@ -1234,11 +1160,9 @@ impl Clip {
     let mut level = 0.0;
     let mut first = true;
     let mut out: Array[f32] = Array.new();
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       let mut peak = 0.0;
-      let mut ch = 0;
-      while ch < self.channels {
+      for ch in 0..self.channels {
         let v = self.samples[k * self.channels + ch] as f64;
         let a = if v < 0.0 {
           0.0 - v
@@ -1248,7 +1172,6 @@ impl Clip {
         if a > peak {
           peak = a;
         }
-        ch += 1;
       }
       let coef = if peak > level { attackA } else { releaseA };
       level = if first { peak } else { coef * level + (1.0 - coef) * peak };
@@ -1261,12 +1184,9 @@ impl Clip {
         0.0
       };
       let gain = math.pow(10.0, gainDb / 20.0);
-      let mut ch2 = 0;
-      while ch2 < self.channels {
+      for ch2 in 0..self.channels {
         out.push(clamp1((self.samples[k * self.channels + ch2] * gain) as f32));
-        ch2 += 1;
       }
-      k += 1;
     }
     Ok(Clip { samples: out, rate: self.rate, channels: self.channels })
   }

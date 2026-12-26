@@ -143,8 +143,7 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let step = bytesPerSample(bits);
   let n = size / step;
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     let at = pos + i * step;
     if bits == 8 {
       // unsigned byte, centered at 128, full scale left-aligned
@@ -167,7 +166,6 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
         }
       }
     }
-    i += 1;
   }
   out
 }

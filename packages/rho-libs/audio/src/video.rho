@@ -190,13 +190,11 @@ impl Y4m {
     }
     let px = self.width * self.height;
     let mut total = 0.0;
-    let mut f = 0;
-    while f + 1 < self.count {
+    for f in 0..self.count - 1 {
       let a = self.offsets[f];
       let b = self.offsets[f + 1];
       let mut acc: i64 = 0;
-      let mut i = 0;
-      while i < px {
+      for i in 0..px {
         // The difference runs in i32: a byte - byte product would mask to
         // its low 8 bits and read 0 - 255 as 1.
         let d = self.frames[a + i] as i32 - self.frames[b + i] as i32;
@@ -205,10 +203,8 @@ impl Y4m {
         } else {
           acc += d;
         }
-        i += 1;
       }
       total += acc as f64 / px as f64;
-      f += 1;
     }
     total / (self.count - 1) as f64
   }
@@ -368,8 +364,7 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
     return -1;
   }
   let mut v: i64 = 0;
-  let mut i = start;
-  while i < end {
+  for i in start..end {
     let d = b[i] - 48;
     if d < 0 || d > 9 {
       return -1;
@@ -378,7 +373,6 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
     if v > 2147483647 {
       return -1;
     }
-    i += 1;
   }
   v
 }
@@ -448,12 +442,10 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
         return fail("duplicate frame rate", vStart);
       }
       let mut colon = -1;
-      let mut i = vStart;
-      while i < vEnd {
+      for i in vStart..vEnd {
         if byteAt(data, i) == 58 {
           colon = i;
         }
-        i += 1;
       }
       if colon < 0 {
         return fail("bad frame rate", vStart);
@@ -570,10 +562,8 @@ fn planeOf(v: Y4m, frame: i32, skip: i32, len: i32) -> Option[Array[byte]] {
   }
   let off = v.offsets[frame] + skip;
   let mut out: Array[byte] = Array.new();
-  let mut i = 0;
-  while i < len {
+  for i in 0..len {
     out.push(v.frames[off + i]);
-    i += 1;
   }
   Some(out)
 }
@@ -585,10 +575,8 @@ pub fn meanLuma(plane: Array[byte]) -> f64 {
     return 0.0;
   }
   let mut sum = 0.0;
-  let mut i = 0;
-  while i < n {
-    sum += plane[i] as f64;
-    i += 1;
+  for v in plane {
+    sum += v as f64;
   }
   sum / n as f64
 }
