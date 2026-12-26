@@ -252,8 +252,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "match-guards.rho",
     group: "patterns",
     title: {
-      en: "Match guards, or and range patterns",
-      zh: "match 守卫、或模式与范围模式",
+      en: "Match guards, or, range and at patterns",
+      zh: "match 守卫、或模式、范围模式与 at 绑定",
     },
   },
   {

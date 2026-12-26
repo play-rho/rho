@@ -49,7 +49,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "index-and-conversions.rho": { en: "Index and conversions — t[i] through impl Index, s as T and s as? T", zh: "索引与转换 —— 通过 impl Index 的 t[i]，以及 s as T 和 s as? T" },
   "casts-and-bytes.rho": { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },
   "for-and-patterns.rho": { en: "For loops and match patterns", zh: "for 循环与 match 模式" },
-  "match-guards.rho": { en: "Match guards, or and range patterns", zh: "match 守卫、或模式与范围模式" },
+  "match-guards.rho": { en: "Match guards, or, range and at patterns", zh: "match 守卫、或模式、范围模式与 at 绑定" },
   "struct-patterns.rho": { en: "Struct patterns", zh: "结构体模式" },
   "patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "collections.rho": { en: "Collections", zh: "集合" },
