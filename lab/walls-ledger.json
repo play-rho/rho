@@ -2323,36 +2323,6 @@
    "note": "the domain-consumer adoption A/B (the kernelcons lane's landing record): nn's adopted exact-order sum against the verbatim old loop it replaced, beside the measured no-gos the lane refused (elementwise, scale, sgd, gemm ratios recorded in the same configs) so a future regression in either direction is visible on the re-take; within-record ratios are the only claims"
   },
   {
-   "record": "kernels155.json",
-   "kind": "ab-eras",
-   "harness": "lab/kernels155-ab.mjs",
-   "engines": "rho on V8 and on wasmtime, both sides of each pair in one interleaved run (the default build \u2014 the package's explicit #[cfg(simd)] window arms \u2014 against the same drivers' features: [] build, where the package answers with its #[cfg(not(simd))] scalar arms); the hand-written domain arm rides the default build only",
-   "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras \u2014 the era machinery has no second side to pin; the record's own method block carries the recipe, and an arm-shape change re-runs the harness and re-takes the record (the note's own law, lab/notes/kernels149.md)",
-   "note": "the kernels155 lane's three-way A/B (the explicit window arm against its own scalar baseline, the plain loop, and the hand-written domain arm, per operation per engine); the loaded-era reading whose within-record ratios are the claim, every absolute wall provisional under its load"
-  },
-  {
-   "record": "kernels155.json",
-   "kind": "absolute",
-   "harness": "lab/kernels155-ab.mjs",
-   "engines": "rho on V8 (16 warm-ups then min-of-3 interleaved healthy rounds per arm, order rotated per round, one calibration kernel read between rounds, rounds past the 1.8 burst bar poisoned) and on wasmtime (the same drivers at reps x500 so the run dominates the spawn, min-of-3 rounds under the same calibration guard, one spawned process per measurement, the first round doubling as the checksum run; the bit-exactness law asserted across sides and builds before any timing counts)",
-   "retake": {
-    "command": [
-     "node",
-     "lab/kernels155-ab.mjs",
-     "--outDir",
-     "{out}"
-    ],
-    "out": "results/walls-retake/",
-    "headlines": [
-     "configs.add-i32-4096.v8.ratios",
-     "configs.copy-f64-4096.v8.ratios",
-     "configs.add-i32-4096.wasmtime.ratios",
-     "configs.axpy-f32-4096.v8.ratios"
-    ]
-   },
-   "note": "the numeric-kernels acceleration record (the kernels155 lane's landing record): every operation the lane touched carries an explicit window arm under #[cfg(simd)] beside its scalar fallback, measured three ways \u2014 against its own features=[] scalar arm (the declared minimum speedup), against the plain optimized loop (parity), against the hand-written domain arm (parity) \u2014 on both engines, the Scalar-class rows carrying their documented ~1.0x reading and the reason; within-record ratios are the only claims and every absolute wall is provisional under the recorded load"
-  },
-  {
    "record": "suggest-quadratic-ab.json",
    "kind": "ab-eras",
    "reason": "the paired A/B harness was the landing lane's session tooling and never committed (the pre-fix side is master's tip a4091c253 built in a scratch tree per the record's provenance), so the row keeps the coverage law's hand on the record without a re-take plan until a harness lands",
