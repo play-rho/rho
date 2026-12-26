@@ -93,7 +93,9 @@ const RECEIVERS: Record<
     table: MAP_METHODS,
   },
   set: { decl: "let mut st = Set.new[i32]();\n  st.add(7);", recv: "st", subs: { T: "i32" }, table: SET_METHODS },
-  option: { decl: "let o = Some(1);", recv: "o", subs: { T: "i32" }, table: OPTION_METHODS },
+  // F is okOr's error payload: a fresh type var the argument's own type
+  // pins, substituted here so the fixture can build one.
+  option: { decl: "let o = Some(1);", recv: "o", subs: { T: "i32", F: "string" }, table: OPTION_METHODS },
   result: { decl: "let r: Result[i32, string] = Ok(1);", recv: "r", subs: { T: "i32", E: "string" }, table: RESULT_METHODS },
   i32: { decl: "let n = 1;", recv: "n", subs: {}, table: I32_METHODS },
   i64: { decl: "let n = 1i64;", recv: "n", subs: {}, table: I64_METHODS },

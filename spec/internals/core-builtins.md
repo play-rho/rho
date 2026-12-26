@@ -113,6 +113,7 @@ builtin methods — they are std's `text` unit, rho source already.)
 | `Weak.upgrade` | intrinsic — the header's strong-count read |
 | `isSome` / `isNone` / `isOk` / `isErr` | rho — implemented |
 | `unwrapOr` (both enums) | rho — implemented |
+| `okOr` (Option) | rho — implemented |
 | `map` / `mapErr` / `andThen` (both enums) | rho — implemented |
 | `Option.unwrap` | intrinsic — the kind-8 trap record (fixed pool message "unwrap on None", the call site's offset); rho's `assert` produces the kind-5 record, so the language cannot spell this trap today |
 
@@ -129,8 +130,8 @@ builtin methods — they are std's `text` unit, rho source already.)
 
 Of the builtin METHOD surface's ~95 spellings (the constructors, the
 extern-group callers, iteration and the compiler-provided `show` impls are
-separate surfaces): **24 are rho-expressible** — 19 implemented in
-`packages/core/builtins/mod.rho`, 5 in `std/checked.rho` — and **~71 require
+separate surfaces): **25 are rho-expressible** — 20 implemented in
+`packages/core/builtins/mod.rho`, 5 in `std/checked.rho` — and **~70 require
 the raw intrinsics**: roughly 40 read headers or raw memory (every
 container primitive, all of Bytes/Slice/Map/Set/string/Weak), ~25 spell one
 wasm instruction (the float and integer bit intrinsics, the v128 families),

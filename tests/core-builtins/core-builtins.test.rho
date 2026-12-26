@@ -51,6 +51,18 @@ fn main() -> i32 {
   let noInt: Option[i32] = None;
   fails = check(optionUnwrapOr(noInt, 7) == 7, "optionUnwrapOr fallback", fails);
   fails = check(optionUnwrapOr(Some(3), 7) == 3, "optionUnwrapOr payload", fails);
+  let bridged = optionOkOr(Some(4), "absent");
+  let bridgedOk = match bridged {
+    Ok(v) => v,
+    Err(_) => -1,
+  };
+  fails = check(bridgedOk == 4, "optionOkOr wraps the payload in Ok", fails);
+  let bridgedNone = optionOkOr(noInt, "absent");
+  let bridgedErr = match bridgedNone {
+    Ok(_) => "",
+    Err(e) => e,
+  };
+  fails = check(bridgedErr == "absent", "optionOkOr answers Err with the argument", fails);
 
   // A heap payload moving through the combinator: the array rides the
   // match under the compiler's RC insertion, the run ends leak-free.

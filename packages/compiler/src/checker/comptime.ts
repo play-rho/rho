@@ -1228,6 +1228,19 @@ class ComptimeEngine {
         return recv.payloads[0] ?? { k: "unit" };
       case "unwrapOr":
         return carried ? recv.payloads[0] ?? { k: "unit" } : this.owned(args[1]!);
+      case "okOr": {
+        // The Option-to-Result bridge: Ok(v) on the carrying arm, Err(err)
+        // on the absent one — the answer rides `enumResultType`, the
+        // Result[T, F] the checker built with the argument's own type.
+        const res = info.enumResultType;
+        if (res === undefined) {
+          throw new ComptimeAbort("reached okOr with no answer enum — an internal gap", call.span);
+        }
+        if (carried) {
+          return enumValue(res, 0, recv.payloads[0] !== undefined ? [recv.payloads[0]] : []);
+        }
+        return enumValue(res, 1, [this.owned(args[1]!)]);
+      }
       default:
         throw new ComptimeAbort(
           "reached an enum method that takes a function value (map/mapErr/andThen) — the compile-time evaluator calls functions by name, not through values",

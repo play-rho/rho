@@ -209,7 +209,7 @@ function builtinRefusalNoun(kind: BuiltinCallKind): string {
   const spelled = surface[kind];
   if (spelled !== undefined) return `a${articleFor(spelled)} '${spelled}' call`;
   if (kind === "enum_method") {
-    return "an Option/Result 'map'/'mapErr'/'andThen' call (builds the variant box)";
+    return "an Option/Result 'map'/'mapErr'/'andThen'/'okOr' call (builds the variant box)";
   }
   if (kind === "raw_string_from" || kind === "raw_call_hook" || kind === "set_panic_hook") {
     return `a '${kind}' call (builds a string or registers a closure)`;

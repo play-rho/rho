@@ -1095,6 +1095,12 @@ export const OPTION_METHODS: readonly BuiltinMethodSpec[] = [
       "The payload when the value is `Some(v)`, the fallback when it is `None`. The fallback is checked against T, so a mismatch is a type error at the argument.",
   },
   {
+    name: "okOr",
+    signature: "fn okOr(err: F) -> Result[T, F]",
+    documentation:
+      "`Ok(v)` when the value is `Some(v)`, `Err(err)` when it is `None` — the Option-to-Result bridge, so `?` in a Result-returning function carries the absence out as a failure. The argument is an ordinary value (always evaluated) and its own type is the answer's error type.",
+  },
+  {
     name: "map",
     signature: "fn map(f: fn(T) -> R) -> Option[R]",
     documentation:
@@ -1349,7 +1355,7 @@ function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
  * collection-like receivers first (string, Array, Bytes, Map, Set), then the
  * builtin enums (Option, Result), then the numeric ones (i32, i64, f32, f64).
  * Option's and Result's methods are the flat vocabulary the two-arm `match`
- * spelled (isSome/isNone/isOk/isErr, unwrapOr, map/mapErr/andThen); the
+ * spelled (isSome/isNone/isOk/isErr, unwrapOr, okOr, map/mapErr/andThen); the
  * `Some(T)`/`None` and `Ok(T)`/`Err(E)` constructor spellings keep working
  * beside them. This aggregate is what `rho doc --builtins` and the website's
  * API reference render; the per-receiver tables above remain the LSP's

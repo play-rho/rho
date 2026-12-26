@@ -7,6 +7,8 @@
 // state-map law the document builder keeps, under a synthetic base path
 // unique to each literal.
 
+import "text";
+
 // One open inline table's read state: the entries written so far, the
 // dotted key of the pair being read (empty between pairs), whether the
 // last pair ended in a comma (a trailing comma refuses), and the
@@ -310,7 +312,7 @@ fn dispatchToken(
     }
     return dispErr(c, 2);
   }
-  if isDigit(ch) || ch == 0x2B || ch == 0x2D {
+  if text.isAsciiDigit(ch as byte as char) || ch == 0x2B || ch == 0x2D {
     let t = scanNumberOrDatetime(b, c, n);
     if t.err != 0 {
       return dispErr(curOf(t.i, t.line, t.col), t.err);
@@ -339,13 +341,15 @@ fn isTriple(b: Bytes, c: Cur, n: i32, q: i32) -> bool {
 // the float needs a fraction or an exponent, so the dispatch reads the
 // digit run and looks at what follows.
 fn scanNumberOrDatetime(b: Bytes, mut c: Cur, n: i32) -> NumTok {
-  if c.i + 4 < n && isDigit(b.getUnchecked(c.i)) && isDigit(b.getUnchecked(c.i + 1)) &&
-    isDigit(b.getUnchecked(c.i + 2)) &&
-    isDigit(b.getUnchecked(c.i + 3)) &&
+  if c.i + 4 < n && text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) &&
+    text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) &&
+    text.isAsciiDigit(b.getUnchecked(c.i + 2) as byte as char) &&
+    text.isAsciiDigit(b.getUnchecked(c.i + 3) as byte as char) &&
     b.getUnchecked(c.i + 4) == 0x2D {
     return scanDatetime(b, c, n, c.i);
   }
-  if c.i + 2 < n && isDigit(b.getUnchecked(c.i)) && isDigit(b.getUnchecked(c.i + 1)) &&
+  if c.i + 2 < n && text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) &&
+    text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) &&
     b.getUnchecked(c.i + 2) == 0x3A {
     return scanDatetime(b, c, n, c.i);
   }
@@ -367,7 +371,8 @@ fn scanNumberOrDatetime(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   // Decimal: read the digit run (underscores included — the float law
   // checks their placement), then decide by the byte after it.
   let mut q = p;
-  while q.i < n && (isDigit(b.getUnchecked(q.i)) || b.getUnchecked(q.i) == 0x5F) {
+  while q.i < n &&
+    (text.isAsciiDigit(b.getUnchecked(q.i) as byte as char) || b.getUnchecked(q.i) == 0x5F) {
     q = step(q, b, 1);
   }
   if q.i < n {
