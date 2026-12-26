@@ -12,10 +12,17 @@
 
 export const numeric = [
   // ---- float intrinsics & bit casts: the wasm instruction laws ----
-  // sqrt is correctly rounded (sqrt(2.25) = 1.5, bits 0x3FF8...); sqrt of a
-  // negative is the CANONICAL NaN (payload bits 0x7FF8_0000_0000_0000, read
-  // back through toBits); the bits round-trip never touches a bit.
-  ["fmath/sqrt-and-canonical-nan", 'fn main() -> i64 {\n  let a = 2.25.sqrt().toBits();\n  let nan = (-1.0).sqrt().toBits();\n  if a != 4609434218613702656i64 {\n    return 1i64;\n  }\n  if nan != 9221120237041090560i64 {\n    return 2i64;\n  }\n  if f64.fromBits(9223372036854775807i64).toBits() != 9223372036854775807i64 {\n    return 3i64;\n  }\n  0i64\n}\n', "", 0n],
+  // sqrt is correctly rounded (sqrt(2.25) = 1.5, bits 0x3FF8...). Sqrt of a
+  // negative is an ARITHMETIC NaN, and the wasm spec leaves its payload and
+  // sign to the hardware: x86's sqrtsd answers the negative default QNaN
+  // (0xFFF8_0000_0000_0000), ARM's fsqrt the canonical one (0x7FF8...) —
+  // the release gate's first x86_64-linux runner run red this probe (run
+  // 51948942760's gate, fmath/sqrt-and-canonical-nan) because the exact
+  // bits are NOT a wasm guarantee. The portable law the probe pins: the
+  // answer is a NaN (isNaN holds), its bits carry the NaN exponent shape
+  // (the top two bits never read zero through toBits), and the bits
+  // round-trip never touches a bit.
+  ["fmath/sqrt-and-nan-law", 'fn main() -> i64 {\n  let a = 2.25.sqrt().toBits();\n  let nan = (-1.0).sqrt();\n  let round = f64.fromBits(9223372036854775807i64).toBits();\n  return (if a != 4609434218613702656i64 { 1i64 } else { 0i64 })\n    + (if nan.isNaN() { 0i64 } else { 10i64 })\n    + (if (nan.toBits() >> 62) == 0i64 { 10i64 } else { 0i64 })\n    + (if round == 9223372036854775807i64 { 0i64 } else { 100i64 });\n}\n', "", 0n],
   // min/max NaN propagation (either side) and the wasm zero law:
   // min(+0,-0) = -0 (bits 0x8000... = i64 MIN), max(+0,-0) = +0.
   ["fmath/min-max-zero-nan-law", 'fn main() -> i32 {\n  let pz = 0.0;\n  let nz = -0.0;\n  if pz.min(nz).toBits() != -9223372036854775807i64 - 1 {\n    return 1;\n  }\n  if pz.max(nz).toBits() != 0i64 {\n    return 2;\n  }\n  let nan = 0.0 / 0.0;\n  let m = nan.min(2.5);\n  let mx = 2.5.max(nan);\n  if m == m || mx == mx {\n    return 3;\n  }\n  0\n}\n', "", 0],
