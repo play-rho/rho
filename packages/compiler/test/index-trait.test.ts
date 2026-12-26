@@ -143,18 +143,19 @@ describe("the Index trait: reads, writes and the trap law", () => {
       "E0206",
     );
     for (const target of ["Bytes", "[i32; 4]", "Map[string, i32]", "Set[i32]", "string"]) {
-      const result = check(`
+      // The refusal's message spells the target exactly as the header wrote
+      // it; each edge is pinned to the full wording, not a substring.
+      expectExactError(
+        `
         impl Index for ${target} {
           type Item = i32;
           fn get(self, i: i32) -> i32 { return 0; }
           fn set(mut self, i: i32, v: i32) {}
         }
         fn main() -> i32 { return 0; }
-      `);
-      assert.equal(result.ok, false, `impl Index for ${target} must refuse`);
-      assert.ok(
-        result.diagnostics.some((d) => d.message.includes("the built-in index surface is the compiler's own")),
-        `${target}: the builtin-index refusal must name the law`,
+      `,
+        `cannot impl 'Index' for '${target}': the built-in index surface is the compiler's own — 't[i]' and 't[i] = v' already answer for this type, and a user impl could only shadow them (Map.get stays a lookup answering Option[V], never an index form)`,
+        "E0206",
       );
     }
   });

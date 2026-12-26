@@ -180,6 +180,16 @@ export function checkModule(
     moduleHints?: ReadonlyMap<string, string>;
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    /**
+     * The composite-source ranges of the compiler's reserved intrinsic
+     * module (core.raw) — the same table the project driver builds from the
+     * load's intrinsic mark and hands the checker. The raw vocabulary's gate
+     * (RAW_PRIMITIVES) consults it: the bare snake_case primitives resolve
+     * only inside these ranges, so a caller checking a module outside the
+     * project driver marks its intrinsic files here. Absent: the compile
+     * carries no intrinsic module, and no primitive resolves.
+     */
+    rawRanges?: readonly { start: number; end: number }[];
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
     /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0238 host-surface gate. */

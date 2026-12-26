@@ -971,3 +971,76 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     );
   });
 });
+
+// The scrutinee family's unpinned twins (the audit's follow-up): the
+// refutable-scrutinee law speaks once per construct — 'let ... else', 'if
+// let', 'while let' — and each construct's voice has two halves, the
+// scrutinee-shape gate and the irrefutability refusal. The earlier pins
+// cover one arm per half (iflet.test.ts on the if-let, loosely;
+// diagnostics-negative's while-let irrefutable twin on a struct pattern);
+// these pins hold the rest to the exact message, code and span, each on
+// the edge no earlier test fed.
+describe("the scrutinee family's unpinned twins", () => {
+  it("'let ... else' refuses a non-matchable scrutinee, spanned on the scrutinee", () => {
+    expectDiag("fn f(b: Bytes) -> i32 { let Some(v) = b else { return 0; }; return 1; }\nfn main() -> i32 { return 0; }", {
+      message: "'let ... else' scrutinee must be an enum, a struct or a matchable primitive type, found 'Bytes'",
+      code: "E0204",
+      start: 38,
+      end: 39,
+    });
+  });
+
+  it("'let ... else' refuses an irrefutable pattern, spanned on the pattern", () => {
+    // The struct-pattern edge: irrefutable by construction, the twin the
+    // let-else suite's or-pattern pin never fed.
+    expectDiag(
+      "struct P { x: i32 }\nfn f(p: P) -> i32 { let P { x } = p else { return 0; }; return x; }\nfn main() -> i32 { return 0; }",
+      {
+        message:
+          "'let ... else' pattern is irrefutable: it matches every value of 'P', so the 'else' block can never run; bind with 'let' instead",
+        code: "E0204",
+        start: 44,
+        end: 51,
+      },
+    );
+  });
+
+  it("'if let' refuses a non-matchable scrutinee, spanned on the scrutinee", () => {
+    expectDiag(
+      "fn f(m: Map[i32, i32]) -> i32 { if let Some(v) = m { return v; } return 0; }\nfn main() -> i32 { return 0; }",
+      {
+        message: "'if let' scrutinee must be an enum, a struct or a matchable primitive type, found 'Map[i32, i32]'",
+        code: "E0204",
+        start: 49,
+        end: 50,
+      },
+    );
+  });
+
+  it("'while let' refuses a non-matchable scrutinee, spanned on the scrutinee", () => {
+    expectDiag(
+      "fn f(s: Set[i32]) -> i32 { while let Some(v) = s { return v; } return 0; }\nfn main() -> i32 { return 0; }",
+      {
+        message: "'while let' scrutinee must be an enum, a struct or a matchable primitive type, found 'Set[i32]'",
+        code: "E0204",
+        start: 47,
+        end: 48,
+      },
+    );
+  });
+
+  it("'while let' refuses an or-pattern that covers the enum, spanned on the pattern", () => {
+    // The loop-irrefutability wording's or-pattern edge: the alternatives
+    // jointly cover 'Two', so the loop can only exit through 'break'.
+    expectDiag(
+      "enum Two { A, B }\nfn f(t: Two) -> i32 { while let Two.A | Two.B = t { break; } return 0; }\nfn main() -> i32 { return 0; }",
+      {
+        message:
+          "'while let' pattern is irrefutable: it matches every value of 'Two', so the loop can only exit through 'break'; write 'while true' instead",
+        code: "E0204",
+        start: 50,
+        end: 63,
+      },
+    );
+  });
+});

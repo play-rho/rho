@@ -411,16 +411,17 @@ fn main() -> i32 { 0 }
   });
 
   it("refuses a primitive", () => {
-    const errs = errorsOf(`impl Drop for i32 {
+    expectError(
+      `impl Drop for i32 {
   fn drop(mut self) {
     println("gone");
   }
 }
 fn main() -> i32 { 0 }
-`);
-    assert.equal(errs.length, 1);
-    assert.equal(errs[0]!.code, "E0221");
-    assert.match(errs[0]!.message, /^cannot impl 'Drop' for 'i32': the drop hook rides a heap struct's release/);
+`,
+      "E0221",
+      "cannot impl 'Drop' for 'i32': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'i32' has no such death to hook",
+    );
   });
 
   it("refuses the plain-self spelling — the walk owns the reference", () => {

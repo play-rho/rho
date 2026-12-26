@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check } from "../src/index.js";
+import { checkModule } from "../src/checker.js";
+import { parse } from "../src/parser.js";
 import type { Diagnostic } from "../src/span.js";
 
 /**
@@ -18,6 +20,27 @@ interface Expected {
   end?: number;
 }
 
+/** The shared pin: find `expected.message` in a report and hold it to its exact shape. */
+function expectDiagInResult(diagnostics: readonly Diagnostic[], expected: Expected): void {
+  const hit = diagnostics.find((d) => d.message === expected.message);
+  assert.ok(
+    hit !== undefined,
+    `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+      diagnostics.map((d) => `[${d.code}] ${d.message}`),
+    )}`,
+  );
+  assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+  if (expected.severity !== undefined) {
+    assert.equal(hit.severity, expected.severity, `wrong severity for '${expected.message}'`);
+  }
+  if (expected.start !== undefined) {
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+  }
+  if (expected.end !== undefined) {
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+  }
+}
+
 /** The std-rooted compile the primitive-contract pins run through. */
 function expectDiagInStd(source: string, expected: Expected): Diagnostic[] {
   const result = check(source, {
@@ -29,46 +52,28 @@ function expectDiagInStd(source: string, expected: Expected): Diagnostic[] {
       },
     ],
   });
-  const hit = result.diagnostics.find((d) => d.message === expected.message);
-  assert.ok(
-    hit !== undefined,
-    `expected diagnostic '${expected.message}' in: ${JSON.stringify(
-      result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
-    )}`,
-  );
-  assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
-  if (expected.severity !== undefined) {
-    assert.equal(hit.severity, expected.severity, `wrong severity for '${expected.message}'`);
-  }
-  if (expected.start !== undefined) {
-    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
-  }
-  if (expected.end !== undefined) {
-    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
-  }
+  expectDiagInResult(result.diagnostics, expected);
   return result.diagnostics;
 }
 
 function expectDiag(source: string, expected: Expected): Diagnostic[] {
   const result = check(source);
-  const hit = result.diagnostics.find((d) => d.message === expected.message);
-  assert.ok(
-    hit !== undefined,
-    `expected diagnostic '${expected.message}' in: ${JSON.stringify(
-      result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
-    )}`,
-  );
-  assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
-  if (expected.severity !== undefined) {
-    assert.equal(hit.severity, expected.severity, `wrong severity for '${expected.message}'`);
-  }
-  if (expected.start !== undefined) {
-    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
-  }
-  if (expected.end !== undefined) {
-    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
-  }
+  expectDiagInResult(result.diagnostics, expected);
   return result.diagnostics;
+}
+
+/**
+ * The intrinsic-module compile: the same checkModule the project driver
+ * runs, with the `rawRanges` table the driver builds for the files the
+ * loader loaded with the intrinsic mark. A source checked through it plays
+ * the reserved module's own body — the only place the bare snake_case
+ * primitive vocabulary resolves (RAW_PRIMITIVES).
+ */
+function checkIntrinsic(source: string) {
+  const parsed = parse(source);
+  return checkModule(parsed.module, parsed.diagnostics, {
+    rawRanges: [{ start: 0, end: source.length }],
+  });
 }
 
 describe("never-fired refusal diagnostics", () => {
@@ -184,6 +189,123 @@ describe("never-fired refusal diagnostics", () => {
         "fn main() -> i32 { let d: dyn Show = Box { }; let s = d.show(1); return 0; }",
       ].join("\n"),
       { message: "method 'Show.show' expects 0 argument(s), found 1", code: "E0206" },
+    );
+  });
+});
+
+// The snake_case primitives' own type contracts: the receiver half of the
+// builtin-call laws ("expects Array[T]", "expects Map[K, V]", "expects
+// Set[T]"). The bare names refuse with their user-surface twin everywhere
+// outside the reserved intrinsic module (checker.test.ts pins that gate),
+// so these contracts are the intrinsic module's own compile voice — the
+// same checkModule the project driver runs, with the driver's rawRanges
+// table marking the body the loader carried with the intrinsic mark. Every
+// array_*/map_*/set_* receiver variant in builtin-calls.ts is pinned here
+// to its exact message, code E0205, and the receiver argument's own span.
+describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () => {
+  it("the array primitives refuse a non-array receiver, spanned on the receiver argument", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  array_push(11, 0);",
+      "  array_pop(12);",
+      "  array_get(13, 0);",
+      "  array_set(14, 0, 0);",
+      "  array_len(15);",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const diagnostics = checkIntrinsic(src).diagnostics;
+    for (const [name, recv] of [
+      ["array_push", "11"],
+      ["array_pop", "12"],
+      ["array_get", "13"],
+      ["array_set", "14"],
+      ["array_len", "15"],
+    ] as [string, string][]) {
+      const start = src.indexOf(recv);
+      expectDiagInResult(diagnostics, {
+        message: `${name} expects Array[T], found 'i32'`,
+        code: "E0205",
+        start,
+        end: start + recv.length,
+      });
+    }
+    assert.equal(
+      diagnostics.length,
+      5,
+      `the five receivers are the whole report: ${JSON.stringify(diagnostics.map((d) => d.message))}`,
+    );
+  });
+
+  it("the map primitives refuse a non-map receiver, spanned on the receiver argument", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  map_set(21, 0, 0);",
+      "  map_get(22, 0);",
+      "  map_get_or(23, 0, 0);",
+      "  map_has(24, 0);",
+      "  map_len(25);",
+      "  map_remove(26, 0);",
+      "  map_keys(27);",
+      "  map_values(28);",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const diagnostics = checkIntrinsic(src).diagnostics;
+    for (const [name, recv] of [
+      ["map_set", "21"],
+      ["map_get", "22"],
+      ["map_get_or", "23"],
+      ["map_has", "24"],
+      ["map_len", "25"],
+      ["map_remove", "26"],
+      ["map_keys", "27"],
+      ["map_values", "28"],
+    ] as [string, string][]) {
+      const start = src.indexOf(recv);
+      expectDiagInResult(diagnostics, {
+        message: `${name} expects Map[K, V], found 'i32'`,
+        code: "E0205",
+        start,
+        end: start + recv.length,
+      });
+    }
+    assert.equal(
+      diagnostics.length,
+      8,
+      `the eight receivers are the whole report: ${JSON.stringify(diagnostics.map((d) => d.message))}`,
+    );
+  });
+
+  it("the set primitives refuse a non-set receiver, spanned on the receiver argument", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  set_add(41, 0);",
+      "  set_has(42, 0);",
+      "  set_len(43);",
+      "  set_remove(44, 0);",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const diagnostics = checkIntrinsic(src).diagnostics;
+    for (const [name, recv] of [
+      ["set_add", "41"],
+      ["set_has", "42"],
+      ["set_len", "43"],
+      ["set_remove", "44"],
+    ] as [string, string][]) {
+      const start = src.indexOf(recv);
+      expectDiagInResult(diagnostics, {
+        message: `${name} expects Set[T], found 'i32'`,
+        code: "E0205",
+        start,
+        end: start + recv.length,
+      });
+    }
+    assert.equal(
+      diagnostics.length,
+      4,
+      `the four receivers are the whole report: ${JSON.stringify(diagnostics.map((d) => d.message))}`,
     );
   });
 });
