@@ -80,7 +80,7 @@ fn fillLcgBytes(mut b: Bytes, n: i32, seed: i32) {
 
 fn bytesSame(mut s: test.Suite, label: string, want: Bytes, got: Bytes) {
   if want.len() != got.len() {
-    s.eqI32("${label}: len", want.len(), got.len());
+    s.eq("${label}: len", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -237,9 +237,9 @@ fn main() -> i32 {
   let srcPad: Bytes = Bytes.new(4, 1byte);
   match bytes.copyInto(padded, srcPad[0..4]) {
     Ok(_) => {
-      s.eqI32("extras keep (byte 3)", 1, padded[3] as i32);
-      s.eqI32("extras keep (byte 4)", 9, padded[4] as i32);
-      s.eqI32("extras keep (byte 19)", 9, padded[19] as i32);
+      s.eq("extras keep (byte 3)", 1, padded[3] as i32);
+      s.eq("extras keep (byte 4)", 9, padded[4] as i32);
+      s.eq("extras keep (byte 19)", 9, padded[19] as i32);
     },
     Err(_) => s.isTrue("padded copy refused", false),
   }
@@ -266,22 +266,22 @@ fn main() -> i32 {
 
   // The allocating conveniences.
   let f = bytes.fill(7, 66);
-  s.eqI32("fill len", 7, f.len());
-  s.eqI32("fill cell", 66, f[6] as i32);
+  s.eq("fill len", 7, f.len());
+  s.eq("fill cell", 66, f[6] as i32);
   let empty = bytes.fill(0, 66);
-  s.eqI32("fill empty", 0, empty.len());
+  s.eq("fill empty", 0, empty.len());
   let neg = bytes.fill(-3, 66);
-  s.eqI32("fill negative answers empty", 0, neg.len());
+  s.eq("fill negative answers empty", 0, neg.len());
   let srcC: Bytes = Bytes.new(9, 5byte);
   let c = bytes.copy(srcC[2..7]);
-  s.eqI32("copy len", 5, c.len());
-  s.eqI32("copy cell", 5, c[4] as i32);
+  s.eq("copy len", 5, c.len());
+  s.eq("copy cell", 5, c[4] as i32);
 
   // The low-eight-bits law: 200 + 100 writes 44.
   let mut wrapRow: Bytes = Bytes.new(3, 200byte);
   let wrapUp: Bytes = Bytes.new(3, 100byte);
   match bytes.addInto(wrapRow, wrapUp) {
-    Ok(_) => s.eqI32("the byte write keeps low eight bits", 44, wrapRow[2] as i32),
+    Ok(_) => s.eq("the byte write keeps low eight bits", 44, wrapRow[2] as i32),
     Err(_) => s.isTrue("wrap refused", false),
   }
 
@@ -291,8 +291,8 @@ fn main() -> i32 {
   match bytes.copyInto(shortDst, longSrc[0..4]) {
     Ok(_) => s.isTrue("short copy answered Ok", false),
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short copy need", 4, need);
-      s.eqI32("short copy have", 3, have);
+      s.eq("short copy need", 4, need);
+      s.eq("short copy have", 3, have);
     },
     Err(_) => s.isTrue("short copy: wrong variant", false),
   }
@@ -301,12 +301,12 @@ fn main() -> i32 {
   match bytes.addInto(untouched, other) {
     Ok(_) => s.isTrue("length-mismatch add answered Ok", false),
     Err(vector.KerErr.LengthMismatch(want, got)) => {
-      s.eqI32("mismatch want", 3, want);
-      s.eqI32("mismatch got", 9, got);
+      s.eq("mismatch want", 3, want);
+      s.eq("mismatch got", 9, got);
     },
     Err(_) => s.isTrue("mismatch add: wrong variant", false),
   }
-  s.eqI32("refused add wrote nothing", 7, untouched[0] as i32);
+  s.eq("refused add wrote nothing", 7, untouched[0] as i32);
   let planeA: Bytes = Bytes.new(2, 0byte);
   let planeB: Bytes = Bytes.new(4, 0byte);
   let planeC: Bytes = Bytes.new(4, 0byte);
@@ -327,7 +327,7 @@ fn main() -> i32 {
     Err(vector.KerErr.BufferTooSmall(12, 11)) => s.isTrue("short interleave refused", true),
     Err(_) => s.isTrue("short interleave: wrong variant", false),
   }
-  s.eqI32("refused interleave wrote nothing", 0, smallBack[0] as i32);
+  s.eq("refused interleave wrote nothing", 0, smallBack[0] as i32);
   let mut shortPack: Bytes = Bytes.new(2, 0byte);
   let packVals: Array[i32] = [1, 2, 3];
   match bytes.packInto(shortPack, packVals) {
