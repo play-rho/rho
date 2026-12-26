@@ -242,7 +242,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
     secIndex: Map.new(),
   };
 
-  let mut pos = bytesio.bomSkip(src);
+  let mut pos = src.bomSkip();
   let mut line = 1;
   // The section items file into: -1 while only "" exists and no
   // top-level key has opened it, else the section's index.

@@ -129,6 +129,6 @@ pub fn writePpm(img: Image) -> Bytes {
   out.push(0x0A);
   pushDec(out, 255);
   out.push(0x0A);
-  bytesio.extendFrom(out, img.pixels);
+  out.extendFrom(img.pixels);
   out
 }

@@ -432,7 +432,7 @@ pub fn zlibCompress(data: Bytes) -> Bytes {
   let mut out: Bytes = Bytes.new(body.len() + 6);
   out.push(0x78);
   out.push(0x01);
-  bytesio.extendFrom(out, body);
+  out.extendFrom(body);
   let a = hash.adler32(data);
   out.push((a as u32 >> 24) as i32);
   out.push((a as u32 >> 16) as i32);
@@ -457,7 +457,7 @@ pub fn gzipCompress(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  bytesio.extendFrom(out, body);
+  out.extendFrom(body);
   let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
   out.push((c as u32 >> 8) as i32);

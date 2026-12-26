@@ -1002,16 +1002,16 @@ impl Rgba {
   ///
   /// Source-over at pixel scale: this pixel blends onto `dst` through
   /// `image.blendChannel` — the channels at this pixel's own alpha, the
-  /// coverage through `image.blendChannel(255, dst.a, ea)`. An opaque
+  /// coverage through `255.blendChannel(dst.a, ea)`. An opaque
   /// source replaces `dst` bit for bit; a fully transparent one leaves it
   /// untouched.
   pub fn overPx(self, dst: Rgba) -> Rgba {
     let sa = math.clamp(self.a, 0, 255);
     Rgba {
-      r: image.blendChannel(self.r, dst.r, sa),
-      g: image.blendChannel(self.g, dst.g, sa),
-      b: image.blendChannel(self.b, dst.b, sa),
-      a: image.blendChannel(255, dst.a, sa),
+      r: self.r.blendChannel(dst.r, sa),
+      g: self.g.blendChannel(dst.g, sa),
+      b: self.b.blendChannel(dst.b, sa),
+      a: 255.blendChannel(dst.a, sa),
     }
   }
 }

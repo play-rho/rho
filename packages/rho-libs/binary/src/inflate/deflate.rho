@@ -13,7 +13,7 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
-  bytesio.extendFrom(out, body);
+  out.extendFrom(body);
   let a = hash.adler32(data);
   out.push((a as u32 >> 24) as i32);
   out.push((a as u32 >> 16) as i32);
@@ -38,7 +38,7 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  bytesio.extendFrom(out, body);
+  out.extendFrom(body);
   let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
   out.push((c as u32 >> 8) as i32);

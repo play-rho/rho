@@ -214,7 +214,7 @@ fn u16In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fo
   if pos < off || len - (pos - off) < 2 {
     return Err(FontErr.Truncated("${what}: a field reads past the span's end"));
   }
-  Ok(bytesio.loadBE(b, pos, 2) as i32)
+  Ok(b.loadBE(pos, 2) as i32)
 }
 
 // One signed 16-bit big-endian field inside the span `what`.
@@ -247,7 +247,7 @@ fn u32In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fo
   if pos < off || len - (pos - off) < 4 {
     return Err(FontErr.Truncated("${what}: a field reads past the span's end"));
   }
-  Ok(bytesio.loadBE(b, pos, 4) as i32)
+  Ok(b.loadBE(pos, 4) as i32)
 }
 
 // --------------------------------------------------------------- face --
@@ -458,7 +458,7 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   if data.len() < 12 {
     return Err(FontErr.Truncated("truncated sfnt header: ${data.len()} bytes, need 12"));
   }
-  let magic = bytesio.loadBE(data, 0, 4) as i32;
+  let magic = data.loadBE(0, 4) as i32;
   if magic == 0x4f54544f {
     // 'OTTO'
     return Err(
@@ -480,7 +480,7 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   if magic != 0x00010000 {
     return Err(FontErr.BadMagic("unknown sfnt version '${tagStr(data, 0)}' — 0x00010000 expected"));
   }
-  let numTables = bytesio.loadBE(data, 4, 2) as i32;
+  let numTables = data.loadBE(4, 2) as i32;
   if 12 + numTables * 16 > data.len() {
     return Err(
       FontErr.Truncated(
@@ -510,8 +510,8 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   while i < numTables {
     let at = 12 + i * 16;
     let tag = tagStr(data, at);
-    let off = bytesio.loadBE(data, at + 8, 4) as i32;
-    let len = bytesio.loadBE(data, at + 12, 4) as i32;
+    let off = data.loadBE(at + 8, 4) as i32;
+    let len = data.loadBE(at + 12, 4) as i32;
     if off < 0 || len < 0 || off as i64 + len as i64 > data.len() {
       return Err(
         FontErr.Truncated(
@@ -885,7 +885,7 @@ impl Path {
           2
         };
         while i < pts.len() {
-          let t = geom.matApply(m, pts[i], pts[i + 1]);
+          let t = m.matApply(pts[i], pts[i + 1]);
           xy.push(t.0);
           xy.push(t.1);
           i += 2;

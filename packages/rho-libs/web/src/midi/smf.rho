@@ -281,8 +281,8 @@ impl Smf {
         if ev.delta < 0 || ev.delta > VARLEN_MAX {
           return Err(MidiErr.Range(8));
         }
-        bytesio.extendFrom(body, varlenBytes(ev.delta));
-        bytesio.extendFrom(body, ev.body);
+        body.extendFrom(varlenBytes(ev.delta));
+        body.extendFrom(ev.body);
         endsEot = isEndOfTrack(ev.kind);
       }
       if !endsEot {
@@ -296,7 +296,7 @@ impl Smf {
       out.push(0x72);
       out.push(0x6B);
       pushU32be(out, body.len());
-      bytesio.extendFrom(out, body);
+      out.extendFrom(body);
     }
     Ok(out)
   }
@@ -511,16 +511,16 @@ fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
           return Err(MidiErr.Range(i));
         }
       }
-      bytesio.extendFrom(body, varlenBytes(p.len() + 1));
-      bytesio.extendFrom(body, p);
+      body.extendFrom(varlenBytes(p.len() + 1));
+      body.extendFrom(p);
       body.push(0xF7);
       Ok(body)
     },
     Kind.SysExF7(raw) => {
       let mut body = Bytes.new(raw.len() + 5);
       body.push(0xF7);
-      bytesio.extendFrom(body, varlenBytes(raw.len()));
-      bytesio.extendFrom(body, raw);
+      body.extendFrom(varlenBytes(raw.len()));
+      body.extendFrom(raw);
       Ok(body)
     },
     Kind.Meta(t, d) => {
@@ -530,8 +530,8 @@ fn kindBody(kind: Kind) -> Result[Bytes, MidiErr] {
       let mut body = Bytes.new(d.len() + 3);
       body.push(0xFF);
       body.push(t);
-      bytesio.extendFrom(body, varlenBytes(d.len()));
-      bytesio.extendFrom(body, d);
+      body.extendFrom(varlenBytes(d.len()));
+      body.extendFrom(d);
       Ok(body)
     },
   }
@@ -647,8 +647,8 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       let mut body = Bytes.new(dataAt + dl.0 - at);
       body.push(0xFF);
       body.push(metaType);
-      bytesio.extendFrom(body, varlenBytes(dl.0));
-      bytesio.extendFrom(body, data);
+      body.extendFrom(varlenBytes(dl.0));
+      body.extendFrom(data);
       trk.pushRaw(delta, Kind.Meta(metaType, data), body);
       at = dataAt + dl.0;
       running = 0 - 1;
@@ -666,8 +666,8 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       let payload = sliceOf(data, 0, payloadLen);
       let mut body = Bytes.new(dataAt + sl.0 - at + 1);
       body.push(0xF0);
-      bytesio.extendFrom(body, varlenBytes(sl.0));
-      bytesio.extendFrom(body, data);
+      body.extendFrom(varlenBytes(sl.0));
+      body.extendFrom(data);
       trk.pushRaw(delta, Kind.SysExF0(payload), body);
       at = dataAt + sl.0;
       running = 0 - 1;
@@ -682,8 +682,8 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       let data = sliceOf(b, dataAt, sl.0);
       let mut body = Bytes.new(dataAt + sl.0 - at + 1);
       body.push(0xF7);
-      bytesio.extendFrom(body, varlenBytes(sl.0));
-      bytesio.extendFrom(body, data);
+      body.extendFrom(varlenBytes(sl.0));
+      body.extendFrom(data);
       trk.pushRaw(delta, Kind.SysExF7(data), body);
       at = dataAt + sl.0;
       running = 0 - 1;
