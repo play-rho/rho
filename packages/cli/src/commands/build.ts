@@ -78,9 +78,10 @@ import type { CommandContext } from "./context.js";
  * compiles green and no engine can load it; without this check `rho build`
  * exited 0 shipping exactly that. The refusal is `rho run`'s voice over the
  * same death — the engine's own complaint named under the artifact's path,
- * exit 1, nothing written. The `--lib` package set validates through its
- * own import inspection (the same engine compile, a named error on the same
- * class), so its path never reaches here.
+ * exit 1, nothing written. The `--lib` package set and the link build
+ * already gate through their own engine parse of the module (a named error
+ * on the same class), so only the plain/component convergence point reaches
+ * here.
  */
 function validateBuiltModule(output: string, wasm: Uint8Array<ArrayBufferLike>): void {
   try {
@@ -537,7 +538,6 @@ export async function runBuild({ args, cmd }: CommandContext): Promise<void> {
         console.error("error: the link build's report answered no heap start — the link manifest cannot be written");
         process.exit(1);
       }
-      validateBuiltModule(output, wasm);
       writeLinkedArtifacts(output, wasm, binaryDeps, linkReport.heapStart);
     }
     // Declarations are wanted when the flag says so or the active build
