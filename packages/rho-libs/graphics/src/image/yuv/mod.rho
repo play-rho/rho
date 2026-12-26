@@ -1,19 +1,25 @@
 /// yuv — the YUV color conversions: the studio-swing RGB round trip the
 /// video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a
 /// whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated
-/// arms ride the widened SIMD families — the bit-exactness rule each
-/// twin's own doc states).
+/// arms compose kernels/bytes' byte-window stages around graphics' own
+/// fixed-point chain core — the bit-exactness rule each twin's own doc
+/// states).
 
+import "kernels/bytes";
 import "std/math";
 
-// The accelerated arms ride the lane-typed SIMD primitives (`I8x16`,
-// `I16x8`, `I32x4`, the builtin methods, operators, conversions and
-// collection windows) — no import: the family values are builtin surface.
-// Under a build whose features list omits `simd` the gated arms drop out
-// (the image converts' accelerated arms carry their baseline twins) and a
-// family value refuses by name through the feature gate. Identical
-// results under both arms are pinned by the driver under std/tests and by
-// tools/capabilities.test.mjs's identical-results law.
+// The whole-image converts ride @rho-libs/kernels' byte-window kernels for
+// the byte-lane stages — the plane split (`bytes.deinterleave3Into`), the
+// saturating pack (`bytes.packInto`) and the plane join
+// (`bytes.interleave3Into`), each an accelerated window arm under
+// `#[cfg(simd)]` beside its scalar arm inside the kernel — and keep ONE
+// graphics-owned lane core: the byte→i32 widen and the fixed-point chains,
+// which no kernels primitive carries (the recorded exception below). The
+// build's features list picks the kernel arms and drops the chain core; a
+// build without `simd` compiles this unit pure (the per-pixel baselines
+// below) and it instantiates from the empty import object. Identical
+// results under both builds are pinned by the driver under std/tests and
+// by tools/capabilities.test.mjs's identical-results law.
 
 /// RGB to YUV, BT.601 FULL-RANGE — the JPEG/JFIF swing, every component
 /// 0..255 — as 16-bit fixed point with one shared rounding step: the
@@ -105,24 +111,32 @@ pub fn rgbFromYuv(y: i32, u: i32, v: i32) -> (i32, i32, i32) {
 /// law's own corners, held image-wide).
 ///
 /// THE SIMD TWIN. The accelerated arm (the build's `simd` feature; the
-/// baseline under a build without it) walks FOUR pixels per step: the
-/// byte deinterleave rides `load8x8U` + one byte `shuffle` per channel,
-/// the dot widens the four i16 channel lanes into i32 lanes exactly
-/// (`I32x4.dotI16x8S` against [1, 0] pairs — the products 1*v and 0*0 are
-/// exact in i32), and each fixed-point chain runs as per-lane `*` and `+`
-/// over the I32x4 windows — the weights exactly as the per-pixel doc
-/// spells them — then the shared arithmetic shift (`>>`, the signed lane
-/// shift), the chroma re-centering and the clamps run per i32 lane. Every step is the scalar chain's own
-/// arithmetic: a `*` and a `+` per lane are the scalar i32 ops of the
-/// same width (wrap included — the weights and byte products sit far
-/// inside the i32 range, so no wrap fires), the shift is the scalar
-/// `>>`, and the clamp is the scalar branch-clamp per lane — so the arms
-/// agree BIT FOR BIT on every image (not approximately; the narrow/pack
-/// stages ride the unsigned saturations that never fire on 0..255
-/// values). The four-junk-byte tail of each 16-byte store is rewritten
-/// by the next group or the scalar tail; the pin holds both arms to the
-/// same per-pixel reference (std/tests, plus the identical-results law
-/// under both builds in tools/capabilities.test.mjs).
+/// baseline under a build without it) composes kernels/bytes' byte-window
+/// stages around a graphics-owned chain core: `bytes.deinterleave3Into`
+/// splits the interleaved row into three channel planes (sixteen pixels a
+/// step under the default build), the chain core widens each plane's bytes
+/// to exact i32 lanes (the [1, 0] dot pairs — the products 1*v and 0*0 are
+/// exact in i32) and runs each fixed-point chain per lane — the weights
+/// exactly as the per-pixel doc spells them — with the shared arithmetic
+/// shift, the chroma re-centering and the clamps per i32 lane, landing the
+/// clamped cells in i32 arrays; `bytes.packInto` narrows the arrays into
+/// the byte planes (the saturations never fire on 0..255 values) and
+/// `bytes.interleave3Into` joins the planes into the answer's interleaved
+/// row. Every step is the scalar chain's own arithmetic: a `*` and a `+`
+/// per lane are the wrapping i32 ops of the same width (the weights and
+/// byte products sit far inside the i32 range, so no wrap fires), the
+/// shift is the scalar `>>`, the clamp the scalar branch-clamp per lane,
+/// and the kernels' byte stages answer one fixed byte string under every
+/// build — so the arms agree BIT FOR BIT on every image (not
+/// approximately). THE JUNK-BYTE LAW, retired by the composition: the old
+/// four-pixel walk wrote four junk bytes per 16-byte store for the next
+/// group to rewrite — the stage composition writes every output byte
+/// exactly once (the pack lands clamped cells, the join moves whole
+/// planes), so no group rewrites another's bytes; the over-read left is
+/// the chain core's 16-byte plane window, whose twelve never-selected
+/// lanes stay inside the plane (the law the core's guard states). The pin
+/// holds both arms to the same per-pixel reference (std/tests, plus the
+/// identical-results law under both builds in tools/capabilities.test.mjs).
 ///
 /// # Example
 ///
@@ -147,8 +161,10 @@ pub fn yuvFromRgbImage(img: Image) -> Image {
 }
 
 // The accelerated/baseline pair behind `yuvFromRgbImage` (the capability
-// pair law): one private kernel per arm, the build's features list picks
-// the arm, and the results are bit-identical — the driver under
+// pair law): the byte stages live in kernels/bytes now (the pair moved
+// into the substrate, the same shape nn/product's matmul rides
+// kernels/gemm), the chain core stays graphics-owned (the recorded
+// exception), and the results are bit-identical — the driver under
 // std/tests pins each arm against the same per-pixel reference, and
 // tools/capabilities.test.mjs runs the driver under both builds.
 #[cfg(simd)]
@@ -158,79 +174,33 @@ fn yuvFromRgbImpl(img: Image) -> Image {
   // The answer's buffer is the length-count constructor (blankImage's
   // Bytes.new is a capacity — the writes below index, not push).
   let mut out = Image { width: img.width, height: img.height, pixels: Bytes.new(n3, 0) };
-  // The widen constants: the dot reads i16 lanes SIGNED, so the widen is
-  // exact for every byte value (0..255 fits either reading), and the
-  // chains' weights ride the i32 lane ops — exactly the per-pixel doc's
-  // numbers, none of which fit the i16 dot's inputs (38470, 65536, ...).
-  let c10 = interleave16(I16x8.splat(1), I16x8.splat(0));
-  let zeros = I8x16.splat(0);
-  let r19595 = I32x4.splat(19595);
-  let g38470 = I32x4.splat(38470);
-  let b7471 = I32x4.splat(7471);
-  let rN11058 = I32x4.splat(-11058);
-  let gN21710 = I32x4.splat(-21710);
-  let b32768 = I32x4.splat(32768);
-  let r32768 = I32x4.splat(32768);
-  let gN27440 = I32x4.splat(-27440);
-  let bN5329 = I32x4.splat(-5329);
-  let b255 = I32x4.splat(255);
-  let b0 = I32x4.splat(0);
-  let b128 = I32x4.splat(128);
-  let mut p = 0;
-  // The group guard: a 16-byte window covers the group's 12 bytes plus
-  // the 4 junk tail bytes the next group (or the scalar tail) rewrites,
-  // so `at + 16 <= n3` keeps every load and store in bounds — and a
-  // bound that leaves 16 bytes always leaves 4 whole pixels.
-  while p * 3 + 16 <= n3 {
-    let at = p * 3;
-    let w01 = img.pixels.load8x8U(at).bits().asI8x16();
-    let w2 = img.pixels.load8x8U(at + 8).bits().asI8x16();
-    // The byte deinterleave: one shuffle per channel lays the four
-    // pixels' channel bytes into i16 lanes 0..3 (zero-extended already
-    // by the extended loads; the shuffle moves whole bytes).
-    let sR = w01.shuffle(w2, 0, 1, 6, 7, 12, 13, 18, 19, 24, 25, 26, 27, 28, 29, 30, 31);
-    let sG = w01.shuffle(w2, 2, 3, 8, 9, 14, 15, 20, 21, 24, 25, 26, 27, 28, 29, 30, 31);
-    let sB = w01.shuffle(w2, 4, 5, 10, 11, 16, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
-    // The exact i32 widening: interleave each channel's four lanes with
-    // zeros, then the [1, 0] dot pairs answer the lane values (the pair
-    // (v, 0) * (1, 0) = v, exact in i32).
-    let r32 = widen32(sR, zeros, c10);
-    let g32 = widen32(sG, zeros, c10);
-    let b32 = widen32(sB, zeros, c10);
-    // The fixed-point chains: the scalar terms, per lane (the same
-    // association as the scalar chain — exact anyway, every lane op the
-    // wrapping i32 op of the same width).
-    let yNum = r32 * r19595 + g32 * g38470 + (b32 * b7471 + b32768);
-    let cbNum = r32 * rN11058 + g32 * gN21710 + (b32 * b32768 + b32768);
-    let crNum = r32 * r32768 + g32 * gN27440 + (b32 * bN5329 + b32768);
-    // The shared rounding shift, the chroma re-centering, and the clamps
-    // — the scalar chain's own ops, per lane.
-    let y32 = (yNum >> 16).minS(b255).maxS(b0);
-    let cb32 = ((cbNum >> 16) + b128).minS(b255).maxS(b0);
-    let cr32 = ((crNum >> 16) + b128).minS(b255).maxS(b0);
-    // The pack: i32 lanes to i16 to bytes (unsigned saturations that
-    // never fire on 0..255), then the per-pixel interleave the image
-    // stores in — bytes 12..15 carry junk the next group or the scalar
-    // tail rewrites.
-    let y16 = I16x8.narrowI32x4U(y32, y32);
-    let u16 = I16x8.narrowI32x4U(cb32, cb32);
-    let v16 = I16x8.narrowI32x4U(cr32, cr32);
-    let yb = I8x16.narrowI16x8U(y16, y16);
-    let ub = I8x16.narrowI16x8U(u16, u16);
-    let vb = I8x16.narrowI16x8U(v16, v16);
-    let yu = yb.shuffle(ub, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
-    let packed = yu.shuffle(vb, 0, 1, 16, 2, 3, 17, 4, 5, 18, 6, 7, 19, 8, 9, 24, 25);
-    out.pixels.storeI8x16Unchecked(at, packed);
-    p += 4;
-  }
-  while p < n {
-    let at = p * 3;
-    let yuv = yuvFromRgb(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
-    out.pixels[at] = yuv.0;
-    out.pixels[at + 1] = yuv.1;
-    out.pixels[at + 2] = yuv.2;
-    p += 1;
-  }
+  // The channel planes: the kernel's split lays every pixel's channel
+  // bytes contiguous, one plane per channel. The planes are fresh buffers
+  // — the plane pair's aliasing law takes third buffers, never the source
+  // or a window of it.
+  let mut rB: Bytes = Bytes.new(n, 0);
+  let mut gB: Bytes = Bytes.new(n, 0);
+  let mut bB: Bytes = Bytes.new(n, 0);
+  // The call cannot refuse: the planes are exactly `n` and the source
+  // exactly `3n` (the Image's own construction law) — the discard is the
+  // shape law's restatement, not an error swallowed.
+  let _ = bytes.deinterleave3Into(rB, gB, bB, img.pixels, n);
+  // The fixed-point chains over the planes, the clamped cells landing in
+  // the i32 arrays the kernel's pack reads.
+  let yArr: Array[i32] = Array.new(n, 0);
+  let uArr: Array[i32] = Array.new(n, 0);
+  let vArr: Array[i32] = Array.new(n, 0);
+  yuvChainInto(rB, gB, bB, yArr, uArr, vArr, n);
+  // The pack into the byte planes — the plane buffers double as the packed
+  // planes (the chains have consumed them by the time the pack writes;
+  // the saturations never fire on the chains' clamped cells) — then the
+  // join into the answer's interleaved row. The join writes every output
+  // byte exactly once: the junk-byte law retired (the doc's THE SIMD
+  // TWIN).
+  let _ = bytes.packInto(rB, yArr);
+  let _ = bytes.packInto(gB, uArr);
+  let _ = bytes.packInto(bB, vArr);
+  let _ = bytes.interleave3Into(out.pixels, rB, gB, bB, n);
   out
 }
 
@@ -258,16 +228,20 @@ fn yuvFromRgbImpl(img: Image) -> Image {
 /// `yuvFromRgbImage` moves every byte at most ONE (the per-pixel law's
 /// own, held image-wide). Fresh image; the argument untouched.
 ///
-/// THE SIMD TWIN. The accelerated arm walks FOUR pixels per step on the
-/// same byte deinterleave and exact dot-widen the forward twin takes,
-/// then runs the inverse chains per I32x4 lane — Y*65536 + cr*91881 + 32768,
-/// the two products of the green chain, Y*65536 + cb*116130 + 32768 —
-/// with the chroma re-centered first (`u - 128` per i32 lane; the byte
-/// clamp a no-op the scalar also skips), the shared arithmetic shift and
-/// the clamps after. Every step is the scalar chain's own arithmetic, so
-/// the arms agree BIT FOR BIT on every image; the pin holds both arms to
-/// the same per-pixel reference (std/tests, plus the identical-results
-/// law under both builds in tools/capabilities.test.mjs).
+/// THE SIMD TWIN. The accelerated arm walks the same kernel stages around
+/// the same graphics-owned chain core the forward twin takes — the plane
+/// split (`bytes.deinterleave3Into`), the exact dot-widen, then the
+/// inverse chains per I32x4 lane — Y*65536 + cr*91881 + 32768, the two
+/// products of the green chain, Y*65536 + cb*116130 + 32768 — with the
+/// chroma re-centered first (`u - 128` per i32 lane; the byte clamp a
+/// no-op the scalar also skips), the shared arithmetic shift and the
+/// clamps after; `bytes.packInto` narrows the clamped cells and
+/// `bytes.interleave3Into` joins the planes. Every step is the scalar
+/// chain's own arithmetic, and the composition writes every output byte
+/// exactly once (the junk-byte law retired, the forward twin's doc spells
+/// it), so the arms agree BIT FOR BIT on every image; the pin holds both
+/// arms to the same per-pixel reference (std/tests, plus the
+/// identical-results law under both builds in tools/capabilities.test.mjs).
 pub fn rgbFromYuvImage(img: Image) -> Image {
   rgbFromYuvImpl(img)
 }
@@ -281,63 +255,23 @@ fn rgbFromYuvImpl(img: Image) -> Image {
   // The answer's buffer is the length-count constructor (blankImage's
   // Bytes.new is a capacity — the writes below index, not push).
   let mut out = Image { width: img.width, height: img.height, pixels: Bytes.new(n3, 0) };
-  // The widen constants (the dot's [1, 0] pairs) and the inverse chains'
-  // weights, as the per-pixel doc spells them — all riding the i32 lane
-  // ops, none of them inside the i16 dot's inputs.
-  let c10 = interleave16(I16x8.splat(1), I16x8.splat(0));
-  let zeros = I8x16.splat(0);
-  let y65536 = I32x4.splat(65536);
-  let w91881 = I32x4.splat(91881);
-  let w22554 = I32x4.splat(22554);
-  let w46802 = I32x4.splat(46802);
-  let w116130 = I32x4.splat(116130);
-  let cbOff = I32x4.splat(128);
-  let round = I32x4.splat(32768);
-  let b255 = I32x4.splat(255);
-  let b0 = I32x4.splat(0);
-  let mut p = 0;
-  while p * 3 + 16 <= n3 {
-    let at = p * 3;
-    let w01 = img.pixels.load8x8U(at).bits().asI8x16();
-    let w2 = img.pixels.load8x8U(at + 8).bits().asI8x16();
-    let sY = w01.shuffle(w2, 0, 1, 6, 7, 12, 13, 18, 19, 24, 25, 26, 27, 28, 29, 30, 31);
-    let sU = w01.shuffle(w2, 2, 3, 8, 9, 14, 15, 20, 21, 24, 25, 26, 27, 28, 29, 30, 31);
-    let sV = w01.shuffle(w2, 4, 5, 10, 11, 16, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
-    // The exact i32 widening, then the chroma re-centering: u - 128 per
-    // i32 lane (exact — the range -128..127), the byte clamp a no-op the
-    // scalar also skips.
-    let y32 = widen32(sY, zeros, c10);
-    let u32 = widen32(sU, zeros, c10);
-    let v32 = widen32(sV, zeros, c10);
-    let cb = u32 - cbOff;
-    let cr = v32 - cbOff;
-    let rNum = y32 * y65536 + cr * w91881 + round;
-    let gNum = y32 * y65536 - cb * w22554 - cr * w46802 + round;
-    let bNum = y32 * y65536 + cb * w116130 + round;
-    let r32 = (rNum >> 16).minS(b255).maxS(b0);
-    let g32 = (gNum >> 16).minS(b255).maxS(b0);
-    let b32 = (bNum >> 16).minS(b255).maxS(b0);
-    // The pack: bytes 12..15 carry junk the next group or the scalar
-    // tail rewrites.
-    let r16 = I16x8.narrowI32x4U(r32, r32);
-    let g16 = I16x8.narrowI32x4U(g32, g32);
-    let b16 = I16x8.narrowI32x4U(b32, b32);
-    let rb = I8x16.narrowI16x8U(r16, r16);
-    let gb = I8x16.narrowI16x8U(g16, g16);
-    let bb = I8x16.narrowI16x8U(b16, b16);
-    let rg = rb.shuffle(gb, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
-    let packed = rg.shuffle(bb, 0, 1, 16, 2, 3, 17, 4, 5, 18, 6, 7, 19, 8, 9, 24, 25);
-    out.pixels.storeI8x16Unchecked(at, packed);
-    p += 4;
-  }
-  while p < n {
-    let at = p * 3;
-    let rgb = rgbFromYuv(img.pixels[at], img.pixels[at + 1], img.pixels[at + 2]);
-    out.pixels[at] = rgb.0;
-    out.pixels[at + 1] = rgb.1;
-    out.pixels[at + 2] = rgb.2;
-    p += 1;
-  }
+  // The channel planes: the interleaved input's channels ARE y, u, v.
+  let mut yB: Bytes = Bytes.new(n, 0);
+  let mut uB: Bytes = Bytes.new(n, 0);
+  let mut vB: Bytes = Bytes.new(n, 0);
+  // The call cannot refuse (the shape law's restatement — the forward
+  // twin's discard spells it).
+  let _ = bytes.deinterleave3Into(yB, uB, vB, img.pixels, n);
+  let rArr: Array[i32] = Array.new(n, 0);
+  let gArr: Array[i32] = Array.new(n, 0);
+  let bArr: Array[i32] = Array.new(n, 0);
+  rgbChainInto(yB, uB, vB, rArr, gArr, bArr, n);
+  // The pack into the plane buffers (consumed by the chains), then the
+  // join — every output byte written exactly once.
+  let _ = bytes.packInto(yB, rArr);
+  let _ = bytes.packInto(uB, gArr);
+  let _ = bytes.packInto(vB, bArr);
+  let _ = bytes.interleave3Into(out.pixels, yB, uB, vB, n);
   out
 }
 
@@ -359,24 +293,137 @@ fn rgbFromYuvImpl(img: Image) -> Image {
   out
 }
 
-// The [a, b, a, b, ...] i16 lane shape (the dot's constant layout and
-// the widen's [1, 0] pairs alike), built by one byte shuffle of two
-// splats — the I16x8 values ride through the bitcast bridges (pure
-// typing, no instruction) to the I8x16 shuffle and back.
+// The graphics-owned chain cores (the recorded exception: no kernels
+// primitive carries the byte→i32 widen or the fixed-point lane chains).
+// Each walks the kernel-split planes FOUR pixels a step: each plane's
+// 16-byte window covers the group's four bytes plus twelve never-selected
+// lanes, and the guard `p + 16 <= n` keeps the whole window inside the
+// plane — the over-read is the old group walk's junk law, read side (the
+// old walk's WRITE-side junk is retired: the pack and the join write
+// every byte once). The [1, 0] dot widens the four bytes to exact i32
+// lanes, each chain runs the per-pixel doc's terms per lane — the same
+// association, the wrapping i32 ops of the same width — then the shared
+// shift, the chroma re-centering and the clamps. The clamped cells land
+// in the caller's arrays for `bytes.packInto`; the tail (every pixel the
+// 16-byte guard leaves) walks the per-pixel fn into the same arrays — the
+// reference the lanes take.
+
+#[cfg(simd)]
+fn yuvChainInto(
+  rB: Bytes,
+  gB: Bytes,
+  bB: Bytes,
+  mut yArr: Array[i32],
+  mut uArr: Array[i32],
+  mut vArr: Array[i32],
+  n: i32,
+) -> unit {
+  let zeros = I8x16.splat(0);
+  let c10 = interleave16(I16x8.splat(1), I16x8.splat(0));
+  let r19595 = I32x4.splat(19595);
+  let g38470 = I32x4.splat(38470);
+  let b7471 = I32x4.splat(7471);
+  let rN11058 = I32x4.splat(-11058);
+  let gN21710 = I32x4.splat(-21710);
+  let b32768 = I32x4.splat(32768);
+  let r32768 = I32x4.splat(32768);
+  let gN27440 = I32x4.splat(-27440);
+  let bN5329 = I32x4.splat(-5329);
+  let b255 = I32x4.splat(255);
+  let b0 = I32x4.splat(0);
+  let b128 = I32x4.splat(128);
+  let mut p = 0;
+  while p + 16 <= n {
+    let r32 = widen4(rB.loadI8x16Unchecked(p), zeros, c10);
+    let g32 = widen4(gB.loadI8x16Unchecked(p), zeros, c10);
+    let b32 = widen4(bB.loadI8x16Unchecked(p), zeros, c10);
+    // The fixed-point chains: the scalar terms, per lane (the same
+    // association as the scalar chain — exact anyway, every lane op the
+    // wrapping i32 op of the same width).
+    let y32 = r32 * r19595 + g32 * g38470 + (b32 * b7471 + b32768) >> 16;
+    let cb32 = r32 * rN11058 + g32 * gN21710 + (b32 * b32768 + b32768) >> 16;
+    let cr32 = r32 * r32768 + g32 * gN27440 + (b32 * bN5329 + b32768) >> 16;
+    // The chroma re-centering and the clamps — the scalar chain's own
+    // ops, per lane.
+    yArr.storeI32x4Unchecked(p, y32.minS(b255).maxS(b0));
+    uArr.storeI32x4Unchecked(p, (cb32 + b128).minS(b255).maxS(b0));
+    vArr.storeI32x4Unchecked(p, (cr32 + b128).minS(b255).maxS(b0));
+    p += 4;
+  }
+  while p < n {
+    let yuv = yuvFromRgb(rB[p], gB[p], bB[p]);
+    yArr[p] = yuv.0;
+    uArr[p] = yuv.1;
+    vArr[p] = yuv.2;
+    p += 1;
+  }
+}
+
+#[cfg(simd)]
+fn rgbChainInto(
+  yB: Bytes,
+  uB: Bytes,
+  vB: Bytes,
+  mut rArr: Array[i32],
+  mut gArr: Array[i32],
+  mut bArr: Array[i32],
+  n: i32,
+) -> unit {
+  let zeros = I8x16.splat(0);
+  let c10 = interleave16(I16x8.splat(1), I16x8.splat(0));
+  let y65536 = I32x4.splat(65536);
+  let w91881 = I32x4.splat(91881);
+  let w22554 = I32x4.splat(22554);
+  let w46802 = I32x4.splat(46802);
+  let w116130 = I32x4.splat(116130);
+  let cbOff = I32x4.splat(128);
+  let round = I32x4.splat(32768);
+  let b255 = I32x4.splat(255);
+  let b0 = I32x4.splat(0);
+  let mut p = 0;
+  while p + 16 <= n {
+    let y32 = widen4(yB.loadI8x16Unchecked(p), zeros, c10);
+    let u32 = widen4(uB.loadI8x16Unchecked(p), zeros, c10);
+    let v32 = widen4(vB.loadI8x16Unchecked(p), zeros, c10);
+    // The chroma re-centering: u - 128 per i32 lane (exact — the range
+    // -128..127), the byte clamp a no-op the scalar also skips.
+    let cb = u32 - cbOff;
+    let cr = v32 - cbOff;
+    let r32 = y32 * y65536 + cr * w91881 + round >> 16;
+    let g32 = y32 * y65536 - cb * w22554 - cr * w46802 + round >> 16;
+    let b32 = y32 * y65536 + cb * w116130 + round >> 16;
+    rArr.storeI32x4Unchecked(p, r32.minS(b255).maxS(b0));
+    gArr.storeI32x4Unchecked(p, g32.minS(b255).maxS(b0));
+    bArr.storeI32x4Unchecked(p, b32.minS(b255).maxS(b0));
+    p += 4;
+  }
+  while p < n {
+    let rgb = rgbFromYuv(yB[p], uB[p], vB[p]);
+    rArr[p] = rgb.0;
+    gArr[p] = rgb.1;
+    bArr[p] = rgb.2;
+    p += 1;
+  }
+}
+
+// The [a, b, a, b, ...] i16 lane shape (the dot's constant layout), built
+// by one byte shuffle of two splats — the I16x8 values ride through the
+// bitcast bridges (pure typing, no instruction) to the I8x16 shuffle and
+// back.
 #[cfg(simd)]
 fn interleave16(a: I16x8, b: I16x8) -> I16x8 {
   a.bits().asI8x16().shuffle(b.bits().asI8x16(), 0, 1, 16, 17, 2, 3, 18, 19, 4, 5, 20, 21, 6, 7, 22, 23).bits().asI16x8(
   )
 }
 
-// The four i16 lanes of `v` as i32 lanes, exactly: interleaved with zero
-// lanes, the [1, 0] dot pairs answer (v[i] * 1 + 0 * 0) = v[i] — the
-// products and the sums exact in i32 for every i16 value (the byte
-// values 0..255 sit far inside). `v` and `zeros` spell bytes (the
-// shuffle moves whole bytes); the dot reads the interleaved layout as
-// its i16 lanes through the bridge.
+// The four raw plane bytes at the window's front as four exact i32 lanes:
+// the shuffle lays each byte zero-extended into the dot's pair-first i16
+// lanes (the never-selected lanes take zeros) and the [1, 0] dot answers
+// the values (v * 1 + 0 * 0 — the products and sums exact in i32 for
+// every byte). The old group walk's widen32 shape, re-based for the
+// kernel-split planes' contiguous bytes.
 #[cfg(simd)]
-fn widen32(v: I8x16, zeros: I8x16, c10: I16x8) -> I32x4 {
-  let ve = v.shuffle(zeros, 0, 1, 16, 17, 2, 3, 18, 19, 4, 5, 20, 21, 6, 7, 22, 23);
+fn widen4(w: I8x16, zeros: I8x16, c10: I16x8) -> I32x4 {
+  let ve = w.shuffle(zeros, 0, 16, 16, 16, 1, 16, 16, 16, 2, 16, 16, 16, 3, 16, 16, 16);
   I32x4.dotI16x8S(ve.bits().asI16x8(), c10)
 }

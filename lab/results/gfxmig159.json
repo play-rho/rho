@@ -1,0 +1,176 @@
+{
+  "lane": "gfxmig159",
+  "date": "2026-12-26",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "method": "lab/gfxmig159-ab.mjs — the graphics leg's end-to-end A/B (item 159): the migrated tree (branch lane-mig159gfx) against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling lanes; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/kernelsbytes155.json; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
+  "shapes": {
+    "png-decode-4097x96-up": {
+      "shape": "decode a real image: 4097x96 gray, Up-filtered, whole decodePng (inflate + the copy/add row pair + the RGB expansion)",
+      "checksum": "decoded 4097x96 sum=150441888",
+      "minMs": {
+        "migrated-accel": 9.082,
+        "migrated-base": 10.349,
+        "master-accel": 8.398,
+        "master-base": 9.071
+      },
+      "samples": {
+        "migrated-accel": [
+          9.082,
+          10.274,
+          11.164,
+          10.138,
+          11.013,
+          10.401,
+          10.024,
+          10.186,
+          10.175,
+          9.169,
+          9.871,
+          9.58
+        ],
+        "migrated-base": [
+          13.008,
+          12.09,
+          10.824,
+          11.556,
+          11.588,
+          10.567,
+          10.349,
+          11.352,
+          11.926,
+          12.12,
+          12.757,
+          10.943
+        ],
+        "master-accel": [
+          9.179,
+          10.384,
+          9.315,
+          11.135,
+          8.657,
+          8.398,
+          8.942,
+          9.873,
+          10.085,
+          10.113,
+          10.243,
+          9.297
+        ],
+        "master-base": [
+          10.643,
+          10.415,
+          10.731,
+          11.096,
+          10.043,
+          9.718,
+          11.162,
+          10.296,
+          9.462,
+          10.448,
+          9.071,
+          10.253
+        ]
+      },
+      "churnOk": {
+        "migrated-accel": true,
+        "migrated-base": true,
+        "master-accel": true,
+        "master-base": true
+      },
+      "ratios": {
+        "migratedOverMasterAccel": 1.0815,
+        "migratedOverMasterBase": 1.1408,
+        "masterAccelOverMasterBase": 0.9258,
+        "migratedAccelOverMigratedBase": 0.8777
+      }
+    },
+    "yuv-convert-256x256": {
+      "shape": "convert a real image: the committed 256x256 seeded RGB8 through 10 reps of yuvFromRgbImage + rgbFromYuvImage",
+      "checksum": "yuv 25086076",
+      "minMs": {
+        "migrated-accel": 4.552,
+        "migrated-base": 50.123,
+        "master-accel": 3.737,
+        "master-base": 47.943
+      },
+      "samples": {
+        "migrated-accel": [
+          5.136,
+          4.676,
+          5.074,
+          4.999,
+          4.618,
+          4.958,
+          4.761,
+          4.591,
+          5.61,
+          5,
+          4.552,
+          4.894
+        ],
+        "migrated-base": [
+          55.714,
+          52.664,
+          52.107,
+          51.649,
+          54.797,
+          52.235,
+          52.437,
+          50.618,
+          53.066,
+          50.123,
+          52.077,
+          53.459
+        ],
+        "master-accel": [
+          4.331,
+          4.068,
+          3.956,
+          3.812,
+          4.287,
+          4.135,
+          3.924,
+          5.68,
+          4.413,
+          3.737,
+          4.068,
+          3.872
+        ],
+        "master-base": [
+          51.271,
+          48.374,
+          49.5,
+          50.799,
+          52.224,
+          48.661,
+          49.263,
+          48.509,
+          50.938,
+          47.943,
+          50.142,
+          49.632
+        ]
+      },
+      "churnOk": {
+        "migrated-accel": true,
+        "migrated-base": true,
+        "master-accel": true,
+        "master-base": true
+      },
+      "ratios": {
+        "migratedOverMasterAccel": 1.2181,
+        "migratedOverMasterBase": 1.0455,
+        "masterAccelOverMasterBase": 0.0779,
+        "migratedAccelOverMigratedBase": 0.0908
+      }
+    }
+  },
+  "loadAverageAtStart": "10.68 16.06 18.06",
+  "loadAverageAtEnd": "10.10 15.76 17.93",
+  "loadCaveat": "the parallel-agent working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it"
+}

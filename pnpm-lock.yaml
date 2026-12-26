@@ -233,6 +233,9 @@ importers:
       '@rho-libs/binary':
         specifier: workspace:^
         version: link:../binary
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
 
   packages/rho-libs/ini:
     dependencies:
