@@ -212,19 +212,12 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
     throw new Error(`rhoEsbuildPlugin options must be an object, found ${typeof options}`);
   }
   // Unknown keys are refused by name; the removed spellings are refused
-  // with their cure named: the `stdRoot` spelling, and `simd` (the
-  // features option is its replacement).
+  // with their cure named: the `stdRoot` spelling.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
         "unknown rhoEsbuildPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
           "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
-      );
-    }
-    if (key === "simd") {
-      throw new Error(
-        "unknown rhoEsbuildPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
-          'pass rhoEsbuildPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
       );
     }
     if (!KNOWN_KEYS.includes(key)) {

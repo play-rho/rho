@@ -21,7 +21,7 @@ import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
 import { unescapeStringLiteral } from "../lexer.js";
 import { valueStructFieldSpan } from "../types.js";
-import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS } from "./naming-lints.js";
+import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 import { SIMD_FAMILY_CONVERSIONS, SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
 
@@ -747,23 +747,6 @@ return class extends Base {
     // The qualified `string.from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
-    // The removed bare constructors: the four legacy spellings
-    // (`array_new`, `map_new`, `set_new`, `bytes_new`) are not the language's —
-    // a pre-release carries no deprecations, so no lint warns on them.
-    // The spelling refuses outright everywhere (std
-    // included), naming the `Type.new()` constructor spelling that replaces
-    // it. A user declaration shadowing the name answered above and keeps
-    // the spelling, exactly the opt-out law the other builtins carry.
-    const removed = REMOVED_BARE_CONSTRUCTORS.get(name);
-    if (removed !== undefined) {
-      this.error(
-        `unknown function '${name}' — the bare constructor spelling was removed; write '${removed}'`,
-        expr.callee.span,
-        "E0205",
-      );
-      for (const arg of expr.args) this.checkExpr(arg, undefined);
-      return { kind: "error" };
-    }
     // The raw vocabulary's law: the snake_case primitives are the emitter's
     // own vocabulary, and the checker resolves them ONLY inside the
     // compiler's reserved intrinsic module (core.raw — the module the

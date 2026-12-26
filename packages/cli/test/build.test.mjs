@@ -402,7 +402,6 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [1]\n", `4:13: only arrays of quoted strings are supported in rho.toml`],
         ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, exception-handling, memory64, js-promise-integration`],
         ['[build]\nfeatures = ["simd", "simd"]\n', `'features' names 'simd' twice`],
-        ['[build]\nfeatures = ["simd"]\nsimd = true\n', `'simd' was the deprecated spelling of 'features' and the alias is gone — spell the features list instead (simd = false is features = [], simd = true is features = ["simd"])`],
         ['[build]\noverflow = true\n', `'overflow' must be "wrap" or "trap", found boolean`],
         ['[build]\noverflow = "saturate"\n', `'overflow' must be "wrap" or "trap", found string`],
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],

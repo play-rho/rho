@@ -31,12 +31,9 @@ the threads tier's 21 atomic operations (the build's `threads` feature the
 one gate, E0213) and the 7 memory statistics readers, `rho doc --builtins`
 documenting all three groups together.
 
-Four rows carry the `(sugar)` mark: the collection constructors left the
-bare-spelling surface entirely (the pre-release carried no deprecations, so
-`array_new()`, `map_new()`, `set_new()` and `bytes_new()` were removed with
-the lint that warned on them — no std file spells them anymore). The row's
-first column is the constructor sugar itself; the runtime export answers to
-the sugar's lowering, and no snake spelling resolves anywhere.
+Four rows carry the `(sugar)` mark — the collection constructors. The
+row's first column is the constructor sugar itself; the runtime export
+answers to the sugar's lowering, and no snake spelling resolves anywhere.
 
 ## The table
 

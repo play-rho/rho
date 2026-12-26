@@ -290,29 +290,6 @@ describe("browserslist auto-config in a vite build", () => {
     }
   });
 
-  it("the removed simd option is refused with the cure named", async () => {
-    const dir = makeApp({ ".browserslistrc": "safari < 16.4\n" });
-    try {
-      await assert.rejects(
-        () => buildFixture(dir, { simd: true }),
-        /unknown rhoPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
-        "the refusal precedes any browserslist decision",
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    const noBrowserslist = makeApp();
-    try {
-      await assert.rejects(
-        () => buildFixture(noBrowserslist, { simd: false }),
-        /simd: false is features: \[\], simd: true is features: \["simd"\]/,
-        "the refusal spells both mappings of the old value",
-      );
-    } finally {
-      rmSync(noBrowserslist, { recursive: true, force: true });
-    }
-  });
-
   it("explicit features: [] turns the surface off without any browserslist in play", async () => {
     const dir = makeApp();
     try {

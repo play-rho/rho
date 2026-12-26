@@ -40,7 +40,7 @@ const { coalesceTempLocals: coalesceOld } = await import(oldUrl);
 /** The stack-safety generator (loopMatchSource(20000)), mirrored. */
 function loopMatchSource(arms) {
   let src = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   a.push(7);
   let mut t = 0;
   let x = 0;

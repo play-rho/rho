@@ -4961,9 +4961,6 @@ describe("LSP completion relevance", () => {
     assert.ok(labels.includes("magnitude"), "the local matching `ma`");
     assert.ok(labels.includes("maintain"), "the fn matching `ma`");
     assert.ok(labels.indexOf("magnitude") < labels.indexOf("maintain"), "the local ranks above the fn");
-    // The std-only law: the primitive `map_new` matches the prefix but is
-    // never user surface, so it stays out of the list.
-    assert.ok(!labels.includes("map_new"), "the primitive must not be offered for `ma`");
     assert.ok(labels.includes("Map"), "Map matches `ma`");
     assert.ok(!labels.includes("Array"), "Array must not appear for `ma`");
     // The builtin type sorts last among the `ma` matches.
@@ -5182,10 +5179,6 @@ describe("LSP constructor sugar completions", () => {
     assert.match(fill.detail as string, /count: i32, fill/);
     assert.match(fill.documentation as string, /fn\(i\) =>/);
     assert.match(fill.documentation as string, /every slot holds THAT value/);
-    assert.ok(
-      !(fill.documentation as string).includes("array_new"),
-      "no bare spelling exists for the fill form — its documentation is its own",
-    );
     const bytes = itemsAfter(
       "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",
       "= Bytes.",

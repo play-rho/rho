@@ -450,9 +450,10 @@ describe("completion corners", () => {
     for (const expected of ["Array", "Map", "Set", "print", "println", "readLine", "assert"]) {
       assert.ok(labels.has(expected), `default completions should offer '${expected}'`);
     }
-    // The std-only law: the snake_case primitives resolve only inside std,
-    // so the user-facing completion surface never offers one.
-    for (const hidden of ["bytes_new", "str_chars", "array_new", "weak_new"]) {
+    // The runtime primitives' law: the snake_case primitives resolve only
+    // inside the compiler's reserved intrinsic module, so the user-facing
+    // completion surface never offers one.
+    for (const hidden of ["str_chars", "weak_new"]) {
       assert.ok(!labels.has(hidden), `default completions must not offer the primitive '${hidden}'`);
     }
     for (const item of items) {

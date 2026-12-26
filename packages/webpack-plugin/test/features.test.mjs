@@ -111,18 +111,6 @@ describe("@play-rho/webpack-plugin, the feature gates", () => {
     }
   });
 
-  it("the removed simd option is refused with the cure named", () => {
-    assert.throws(
-      () => rhoWebpackPlugin({ simd: false }),
-      /unknown rhoWebpackPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
-    );
-    assert.throws(
-      () => rhoWebpackPlugin({ simd: true }),
-      /simd: false is features: \[\], simd: true is features: \["simd"\]/,
-      "the refusal spells both mappings of the old value",
-    );
-  });
-
   it("an unknown feature name is a configuration error naming the known set", () => {
     assert.throws(
       () => rhoWebpackPlugin({ features: ["nope"] }),

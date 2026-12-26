@@ -242,7 +242,7 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
   // is refused (std is a dependency declared in rho.toml); `manifest` renamed
-  // to `config`; `simd` was the features list's deprecated spelling.
+  // to `config`.
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
@@ -252,12 +252,6 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
     }
     if (key === "manifest") {
       throw new Error("unknown rhoWebpackPlugin option 'manifest' — renamed to 'config' (the pinned rho.toml path)");
-    }
-    if (key === "simd") {
-      throw new Error(
-        "unknown rhoWebpackPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
-          'pass rhoWebpackPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
-      );
     }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoWebpackPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);

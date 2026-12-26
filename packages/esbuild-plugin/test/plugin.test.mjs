@@ -298,18 +298,6 @@ describe("@play-rho/esbuild-plugin", () => {
     }
   });
 
-  it("the removed simd option is refused with the cure named", () => {
-    assert.throws(
-      () => rhoEsbuildPlugin({ simd: false }),
-      /unknown rhoEsbuildPlugin option 'simd' — removed: it was the deprecated spelling of 'features'/,
-    );
-    assert.throws(
-      () => rhoEsbuildPlugin({ simd: true }),
-      /simd: false is features: \[\], simd: true is features: \["simd"\]/,
-      "the refusal spells both mappings of the old value",
-    );
-  });
-
   it("features: [] rejects every SIMD call at its site with E0213; the listed tier compiles", async () => {
     const out = outDir("simd");
     try {

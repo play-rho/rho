@@ -236,23 +236,6 @@ export function twoSegmentPathSpan(path: {
 }
 
 /**
- * The removed bare constructor spellings, each mapped to the `Type.new()`
- * constructor spelling that replaces it. The four legacy aliases
- * (`array_new`, `map_new`, `set_new`, `bytes_new`) are not the language's —
- * no deprecation lint warns on them — the pre-release has
- * nothing published, so there is nothing to carry — and the name
- * refuses everywhere (the checker's dispatch answers it with this map's
- * fix). The spellings' own methods (`a.push(v)` and friends) are the
- * current surface and untouched.
- */
-export const REMOVED_BARE_CONSTRUCTORS: ReadonlyMap<string, string> = new Map([
-  ["array_new", "Array.new()"],
-  ["map_new", "Map.new()"],
-  ["set_new", "Set.new()"],
-  ["bytes_new", "Bytes.new()"],
-]);
-
-/**
  * The bare builtins the naming lint (W0201) exempts: a user declaration
  * shadowing one of these names may keep the builtin's own spelling (the
  * snake shapes below predate the camelCase rename — new surface names
