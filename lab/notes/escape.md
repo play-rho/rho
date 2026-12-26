@@ -4,14 +4,15 @@ The prototype note (`lab/notes/escape-analysis.md`) carried two halves:
 the borrow-sandwich pass (`rcborrow.ts`) and a design for stack
 allocation named as shadow-stack hooks in the emitter. The
 stack-allocation half rides a different, strictly narrower route: **scalar
-replacement** — the escape analysis qualifies non-escaping struct locals and
-the rewrite dissolves the constructor into plain frame slots, so there is no
-shadow stack pointer, no memory-map band, no boxed-layout duality, no emitter
-change at all. The design's goal (no `rho_alloc`, no header, no RC traffic on
-the container, field access at fixed identity) is met with the fields as
-ordinary locals; the shadow-stack design stays the widening path for the
-shapes scalar replacement cannot express (boxed enums, structs whose address
-a future feature might need).
+replacement** — the escape analysis qualifies non-escaping struct and
+boxed-enum locals and the rewrite dissolves the constructor into plain frame
+slots, so there is no shadow stack pointer, no memory-map band, no
+boxed-layout duality, no emitter change at all. The design's goal (no
+`rho_alloc`, no header, no RC traffic on the container, field access at fixed
+identity) is met with the fields as ordinary locals — for a boxed enum, a tag
+slot plus per-variant payload slots; the shadow-stack design stays the
+widening path for the shapes scalar replacement cannot express (structs whose
+address a future feature might need).
 
 ## The pass
 
@@ -116,26 +117,74 @@ swings 4.9-13.6 s under the identical load).
   500000 while allocs go 500001 -> 1), refusal controls x1.0/x1.022/x1.002
   on V8 and x0.94-1.094 on wasmtime over byte-identical modules (spawn
   noise under load), compile_speed x0.983.
+- The widening's re-take: `lab/results/escape-stack-enum.json` (era
+  compilers, the widening's parent 4ccd41a0d base vs the widen99 landing
+  2883099fc, both built at detached worktrees, the same
+  `lab/escape-stack.mjs` harness with the enum kernel measured and an
+  escaping-enum twin as the third refusal control). The enum-churn kernel:
+  V8 6.569 -> 1.369 ms (x0.208, churn guards green), wasmtime
+  32.312 -> 16.003 ms (x0.495), allocs 500,001 -> 1 and dups 750,000 ->
+  250,000 with the string payload's per-iteration release honestly
+  remaining (drops 1,500,000 -> 1,000,000), module bytes 5542 -> 5468.
+  The three refusal controls (the escaping-enum twin, the array-stored
+  struct, the no-struct control) compile byte-identically across the eras
+  with identical counters; compile speed x0.947. The widening's landing
+  record `lab/results/widenings.json` carried the wall first
+  (`escape-boxedenum`, x0.195 on the same-shape kernel) without the
+  counters leg — the re-take adds it.
 - The headline: the standing struct-churn shape — the borrow-sandwich
   prototype's honest +9.3% regression, whose mechanism analysis named the
   remaining alloc/drop cycle as the cost — loses that cycle entirely.
 
 ## The widening path
 
-1. **Boxed enums** (`allocEnum`): a tag slot plus per-variant payload slots
-   re-rides the same law; the extra work is reproducing the packed type word
-   `match` dispatch and the disposal walk read (`enumTag` answers from +8)
-   from frame slots. The enum-churn kernel (500k allocs / 1.5M drops per
-   run) is the standing benchmark.
-2. **Borrowed field reads as mut receivers** (`s.inner.bump()`): a borrowed
-   `loadLocal` of the field slot is exactly the right semantics; the law
-   refuses today for tightness.
-3. **Whole-value moves between promoted locals** (`let q = p`): needs
-   per-field move pairs at the copy site and a two-state qualifier (both
-   candidates promote, the copy rewrites field-wise); soundness analysis is
-   the work, not the emitter.
-4. **Branch-select merges**: promoting both arms' constructors and rewriting
-   the merge read needs the phi-free IR's per-arm slot writes plus a merge
-   law; refused today.
+1. **Boxed enums** (`allocEnum`) — LANDED. The candidate kind widens beside
+   the structs: a boxed-enum binding whose every write is the `allocEnum`
+   pairing and whose every other mention is a dispatch base (`enumTag`, or a
+   `loadPayload` directly on the local or on a proven write-once read temp)
+   promotes to a tag slot plus one payload slot per (offset, heapness,
+   width) word — the key the `loadPayload` instructions themselves carry, so
+   two variants laying different words at one offset are two slots. The
+   partial-variant law seeds every heap payload slot a construction does
+   not write with a null word at the homing position (`rho_drop` is
+   null-safe, so a dropped seed is exact; the wider variants' guarded reads
+   balance on every path). The branch-select merge admits enum arms (the
+   carrier's bare declare homes the slots and seeds the heap words; the
+   arms' allocations expand as slot stores; the post-if binding deletes);
+   `enumTag` reads the tag slot and the match's dispatch never sees a
+   packed type word. Refused like a struct twin: an escaping enum (a call
+   argument, an array store, a return), a weak or group-typed or V128
+   payload, a layout disagreement with the def, and the whole-value enum
+   move (`let t = s;` — the inactive variants' unwritten slots cannot copy).
+   Pinned in `packages/compiler/test/escape.test.ts`'s widening describes.
+   The enum-churn kernel (500k allocs / 1.5M drops per run) measured at
+   x0.208 V8 / x0.495 wasmtime with the alloc counter falling 500,001 -> 1
+   and the string payload's per-iteration release honestly remaining
+   (drops 1,500,000 -> 1,000,000) — `lab/results/escape-stack-enum.json`
+   (the escape-stack harness's re-take: the enum kernel measured, an
+   escaping-enum refusal control byte-identical across the eras, the
+   counters leg) beside the landing's own record
+   `lab/results/widenings.json` (`escape-boxedenum`, x0.195).
+2. **Borrowed field reads as mut receivers** (`s.inner.bump()`) — LANDED.
+   The mut-method receiver read (a plain borrow `loadLocal` feeding one
+   borrowed `loadField` whose value feeds one `borrowRecv` call) mirrors to
+   a read of the field slot; the callee mutates the very object the slot
+   names. Pinned in `packages/compiler/test/escape.test.ts`;
+   `lab/results/widenings.json` carries the wall (`escape-fieldrecv`,
+   x0.421).
+3. **Whole-value moves between promoted locals** (`let q = p`) — LANDED.
+   The move target joins as a candidate and the copy site spells per-slot
+   plain loads (`loadLocal` is rc-insert's copy discipline: it dups a
+   surviving slot, moves a last-use one — a `declareLocal`-init or
+   `storeLocal` spelling is an unconditional move and broke the balance
+   when a source survived its first copy). Struct candidates only; the
+   endpoints' refusals cascade to a fixpoint. Pinned;
+   `lab/results/widenings.json` (`escape-wholemove`, x0.029).
+4. **Branch-select merges** — LANDED. The carrier's bare declare homes the
+   slots (and seeds an enum carrier's heap words null); the arms'
+   allocations expand as slot stores; the post-if binding deletes. Pinned;
+   `lab/results/widenings.json` (`escape-merge`, x0.058) beside the dying
+   container's field read riding the slot read into the consuming call
+   (`escape-dyingmove`).
 5. The shadow-stack design (the prototype note's) remains the route for
    anything that needs a real ADDRESS to exist — none of today's shapes do.
