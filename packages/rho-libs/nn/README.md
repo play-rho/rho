@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-nn = { npm = "@rho-libs/nn" }
+nn = { package = "@rho-libs/nn", version = "^0.1.0" }
 ```
 
 resolves import "nn/<module>"; under node_modules/@rho-libs/nn/

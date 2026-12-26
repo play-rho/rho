@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-binary = { npm = "@rho-libs/binary" }
+binary = { package = "@rho-libs/binary", version = "^0.1.0" }
 ```
 
 resolves import "binary/<module>"; under node_modules/@rho-libs/binary/

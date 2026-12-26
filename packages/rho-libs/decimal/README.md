@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-decimal = { npm = "@rho-libs/decimal" }
+decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
 ```
 
 resolves import "decimal/<module>"; under node_modules/@rho-libs/decimal/

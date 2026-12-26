@@ -7,7 +7,7 @@ with
 
 ```toml
 [dependencies]
-ini = { npm = "@rho-libs/ini" }
+ini = { package = "@rho-libs/ini", version = "^0.1.0" }
 ```
 
 resolves import "ini/<module>"; under node_modules/@rho-libs/ini/
