@@ -16,59 +16,47 @@ import "std/hash";
 // accepts for the literal/length and distance tables).
 fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     out.push(0);
-    i += 1;
   }
   let mut work: Array[i64] = Array.new();
-  i = 0;
-  while i < n {
-    work.push(freqs[i]);
-    i += 1;
+  for v in freqs {
+    work.push(v);
   }
   let mut running = true;
   while running {
     let mut active = 0;
-    i = 0;
-    while i < n {
-      if work[i] > 0 {
+    for v in work {
+      if v > 0 {
         active += 1;
       }
-      i += 1;
     }
     if active == 0 {
       running = false;
     } else {
       if active == 1 {
-        i = 0;
-        while i < n {
-          if work[i] > 0 {
+        for i, wv in work {
+          if wv > 0 {
             out[i] = 1;
           }
-          i += 1;
         }
         running = false;
       } else {
         // Nodes: the active symbols first, internal nodes appended.
         let mut w: Array[i64] = Array.new();
         let mut leafOf: Array[i32] = Array.new();
-        let mut fill = 0;
-        while fill < n {
+        for _ in 0..n {
           leafOf.push(-1);
-          fill += 1;
         }
         let mut used: Array[bool] = Array.new();
         let mut par: Array[i32] = Array.new();
-        i = 0;
-        while i < n {
-          if work[i] > 0 {
+        for i, wv in work {
+          if wv > 0 {
             leafOf[i] = w.len();
-            w.push(work[i]);
+            w.push(wv);
             used.push(false);
             par.push(-1);
           }
-          i += 1;
         }
         let mut remaining = active;
         while remaining > 1 {
@@ -98,9 +86,8 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
         }
         // Depths; a leaf's depth is its code length.
         let mut maxLen = 0;
-        i = 0;
-        while i < n {
-          if work[i] > 0 {
+        for i, wv in work {
+          if wv > 0 {
             let mut cur = leafOf[i];
             let mut d = 0;
             while par[cur] >= 0 {
@@ -112,17 +99,14 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
               maxLen = d;
             }
           }
-          i += 1;
         }
         if maxLen <= limit {
           running = false;
         } else {
-          i = 0;
-          while i < n {
-            if work[i] > 0 {
-              work[i] = work[i] + 1 >> 1;
+          for i, wv in work {
+            if wv > 0 {
+              work[i] = wv + 1 >> 1;
             }
-            i += 1;
           }
         }
       }
@@ -160,22 +144,17 @@ fn distCodeOf(d: i32) -> i32 {
 // to 287) are 8.
 fn fixedLitLengths() -> Array[i32] {
   let mut a: Array[i32] = Array.new();
-  let mut s = 0;
-  while s < 144 {
+  for _ in 0..144 {
     a.push(8);
-    s += 1;
   }
-  while s < 256 {
+  for _ in 144..256 {
     a.push(9);
-    s += 1;
   }
-  while s < 280 {
+  for _ in 256..280 {
     a.push(7);
-    s += 1;
   }
-  while s < 288 {
+  for _ in 280..288 {
     a.push(8);
-    s += 1;
   }
   a
 }
@@ -183,10 +162,8 @@ fn fixedLitLengths() -> Array[i32] {
 // The fixed distance lengths: 32 codes of 5 bits.
 fn fixedDistLengths() -> Array[i32] {
   let mut a: Array[i32] = Array.new();
-  let mut s = 0;
-  while s < 32 {
+  for _ in 0..32 {
     a.push(5);
-    s += 1;
   }
   a
 }
@@ -212,10 +189,7 @@ fn emitSymbols(
   let db = distBase();
   let de = distExtra();
   let mut w = w0;
-  let mut i = 0;
-  let n = lz.syms.len();
-  while i < n {
-    let s = lz.syms[i];
+  for i, s in lz.syms {
     w = emitCode(w, litCodes, litLens, s);
     if s >= 257 {
       let li = s - 257;
@@ -231,7 +205,6 @@ fn emitSymbols(
         w = wPut(w, d - db[di], deb);
       }
     }
-    i += 1;
   }
   w
 }
@@ -295,12 +268,10 @@ fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
         extraBits.push(3);
         run -= take;
       }
-      let mut k = 0;
-      while k < run {
+      for _ in 0..run {
         syms.push(0);
         extraVal.push(0);
         extraBits.push(0);
-        k += 1;
       }
     } else {
       syms.push(v);
@@ -318,12 +289,10 @@ fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
         extraBits.push(2);
         run -= take;
       }
-      let mut k = 0;
-      while k < run {
+      for _ in 0..run {
         syms.push(v);
         extraVal.push(0);
         extraBits.push(0);
-        k += 1;
       }
     }
   }
@@ -336,38 +305,28 @@ fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
 // distance code (zlib's escape) that nothing ever references.
 fn dynamicFrom(lz: Lz) -> Bytes {
   let mut litFreq: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < 286 {
+  for _ in 0..286 {
     litFreq.push(0);
-    i += 1;
   }
   let mut distFreq: Array[i32] = Array.new();
-  i = 0;
-  while i < 30 {
+  for _ in 0..30 {
     distFreq.push(0);
-    i += 1;
   }
-  i = 0;
-  let n = lz.syms.len();
-  while i < n {
-    let s = lz.syms[i];
+  for i, s in lz.syms {
     if s < 286 {
       litFreq[s] += 1;
     }
     if s >= 257 {
       distFreq[distCodeOf(lz.dists[i])] += 1;
     }
-    i += 1;
   }
   let litLens = huffLengths(litFreq, 286, 15);
   let mut distLens = huffLengths(distFreq, 30, 15);
   let mut anyDist = false;
-  i = 0;
-  while i < 30 {
-    if distFreq[i] > 0 {
+  for v in distFreq {
+    if v > 0 {
       anyDist = true;
     }
-    i += 1;
   }
   if !anyDist {
     distLens[0] = 1;
@@ -385,28 +344,20 @@ fn dynamicFrom(lz: Lz) -> Bytes {
   // One combined length array, run-length encoded, so code 16 may reach
   // across the literal/distance boundary exactly as the RFC allows.
   let mut all: Array[i32] = Array.new();
-  i = 0;
-  while i < hlit {
+  for i in 0..hlit {
     all.push(litLens[i]);
-    i += 1;
   }
-  i = 0;
-  while i < hdist {
+  for i in 0..hdist {
     all.push(distLens[i]);
-    i += 1;
   }
   let rle = rleEncode(all, all.len());
   // The code-length code over the run-length symbols.
   let mut clcFreq: Array[i32] = Array.new();
-  i = 0;
-  while i < 19 {
+  for _ in 0..19 {
     clcFreq.push(0);
-    i += 1;
   }
-  i = 0;
-  while i < rle.syms.len() {
-    clcFreq[rle.syms[i]] += 1;
-    i += 1;
+  for s in rle.syms {
+    clcFreq[s] += 1;
   }
   let clcLens = huffLengths(clcFreq, 19, 7);
   let clcCodes = canonCodes(clcLens, 19);
@@ -420,19 +371,14 @@ fn dynamicFrom(lz: Lz) -> Bytes {
   w = wPut(w, hlit - 257, 5);
   w = wPut(w, hdist - 1, 5);
   w = wPut(w, hclen - 4, 4);
-  i = 0;
-  while i < hclen {
+  for i in 0..hclen {
     w = wPut(w, clcLens[order[i]], 3);
-    i += 1;
   }
-  i = 0;
-  let rn = rle.syms.len();
-  while i < rn {
-    w = emitCode(w, clcCodes, clcLens, rle.syms[i]);
+  for i, s in rle.syms {
+    w = emitCode(w, clcCodes, clcLens, s);
     if rle.extraBits[i] > 0 {
       w = wPut(w, rle.extraVal[i], rle.extraBits[i]);
     }
-    i += 1;
   }
   let litCodes = canonCodes(litLens, 286);
   let distCodes = canonCodes(distLens, 30);
