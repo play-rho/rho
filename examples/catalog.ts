@@ -259,7 +259,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "struct-patterns.rho",
     group: "patterns",
-    title: { en: "Struct patterns", zh: "结构体模式" },
+    title: { en: "Struct and slice patterns", zh: "结构体模式与切片模式" },
   },
   {
     file: "patterns-strings.rho",

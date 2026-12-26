@@ -51,7 +51,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "casts-and-bytes.rho": { stdout: "byte law: 4, cast law: 310\n", stderr: "", exit: 0 },
   "for-and-patterns.rho": { stdout: "tree, range, lengths, match and rho characters: 359\nheads: 114, -1; fork depth 1, tip depth 0; first glyph 97\n", stderr: "", exit: 0 },
   "match-guards.rho": { stdout: "bucket sum: 7\nstrengths: 100, 2, 0\nanchors: 209, -3, 0\npaired: 40, 40, 7, -1\n", stderr: "", exit: 0 },
-  "struct-patterns.rho": { stdout: "classified feed score: 7\n", stderr: "", exit: 0 },
+  "struct-patterns.rho": { stdout: "classified feed score: 7\nbatches: 0, 7, 23, 452; triple: 123\n", stderr: "", exit: 0 },
   "patterns-strings.rho": { stdout: "fn=2 let=1 whitespace=0\nq=1 R=2 7=3 space=4\n", stderr: "", exit: 0 },
   "collections.rho": { stdout: "scores looked up, misses at the default: 142\nindexed sum: 45, header bytes 7 and 30\n", stderr: "", exit: 0 },
   "collection-literals.rho": { stdout: "literal census: 86\narray 1, map 1, set 1, bytes 4096\n", stderr: "", exit: 0 },

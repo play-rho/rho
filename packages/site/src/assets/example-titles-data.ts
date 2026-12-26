@@ -50,7 +50,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "casts-and-bytes.rho": { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },
   "for-and-patterns.rho": { en: "For loops, match patterns and let-else", zh: "for 循环、match 模式与 let-else" },
   "match-guards.rho": { en: "Match guards, or, range and at patterns", zh: "match 守卫、或模式、范围模式与 at 绑定" },
-  "struct-patterns.rho": { en: "Struct patterns", zh: "结构体模式" },
+  "struct-patterns.rho": { en: "Struct and slice patterns", zh: "结构体模式与切片模式" },
   "patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "collections.rho": { en: "Collections", zh: "集合" },
   "collection-literals.rho": { en: "Collection literals", zh: "集合字面量" },
