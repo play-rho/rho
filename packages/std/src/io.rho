@@ -468,7 +468,7 @@ impl ByteSink {
 /// Every write appends the whole buffer; the sink cannot fail.
 impl Writer for ByteSink {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    bytesio.extendFrom(self.out, buf);
+    self.out.extendFrom(buf);
     Ok(buf.len())
   }
 }
@@ -560,7 +560,7 @@ impl BufWriter {
 /// write never becomes a small host call.
 impl Writer for BufWriter {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    bytesio.extendFrom(self.buf, buf);
+    self.buf.extendFrom(buf);
     let staged = self.buf.len();
     if staged >= 4096 {
       self.drain()?;
