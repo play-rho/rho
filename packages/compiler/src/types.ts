@@ -450,7 +450,7 @@ export interface ClosureDef {
   size: number;
 }
 
-export interface WeakType {
+interface WeakType {
   kind: "weak";
   inner: RhoType;
 }
@@ -493,7 +493,7 @@ export interface EnumType {
 }
 
 /** Poison type used for error recovery; suppresses cascading diagnostics. */
-export interface ErrorRhoType {
+interface ErrorRhoType {
   kind: "error";
 }
 
@@ -744,7 +744,7 @@ export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number;
  * the checker consults it over the same resolved payload lists to decide
  * whether the enum-payload refusal applies at all.
  */
-export function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
+function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
   // The slot positions' width classes, keyed `slot:member`: a position whose
   // first fill is a v128 member refuses a later scalar fill (and vice
   // versa) — the enum keeps the boxed layout, whose slots are per-variant.
@@ -865,7 +865,7 @@ export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16
 const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
 
 /** Whether this prim name is one of the six lane families' internal names. */
-export function isSimdLanesName(name: string): name is SimdLanes {
+function isSimdLanesName(name: string): name is SimdLanes {
   return name === "f32x4" || name === "i32x4" || name === "f64x2" || name === "i64x2" || name === "i16x8" || name === "i8x16";
 }
 
@@ -874,7 +874,7 @@ export function isSimdLanesName(name: string): name is SimdLanes {
  * lowercase lanes string ("f32x4"), the source spelling capitalizes it
  * ("F32x4") — PascalCase like `Bytes`, per the vector primitives' own law.
  */
-export function simdSurfaceName(lanes: SimdLanes): string {
+function simdSurfaceName(lanes: SimdLanes): string {
   return lanes.charAt(0).toUpperCase() + lanes.slice(1);
 }
 

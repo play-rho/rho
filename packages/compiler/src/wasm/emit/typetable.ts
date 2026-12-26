@@ -1,6 +1,6 @@
 // The module's type table.
 
-export interface FuncTypeSig {
+interface FuncTypeSig {
   params: number[];
   results: number[];
 }

@@ -145,19 +145,23 @@ export function gateDecision({ calibration, loadavg1m }) {
  */
 export function classifyRecordJson(value) {
   let timings = false;
-  const walk = (node, key) => {
+  const walk = (node, key, underTiming) => {
     if (key === "walls_retake") return;
     if (Array.isArray(node)) {
-      for (const item of node) walk(item, key);
+      for (const item of node) walk(item, key, underTiming);
       return;
     }
     if (node && typeof node === "object") {
-      for (const [child, inner] of Object.entries(node)) walk(inner, child);
+      const childTiming = underTiming || isTimingKey(key);
+      for (const [child, inner] of Object.entries(node)) walk(inner, child, childTiming);
       return;
     }
-    if (typeof node === "number" && isTimingKey(key)) timings = true;
+    if (typeof node === "number" && (underTiming || isTimingKey(key))) timings = true;
   };
-  walk(value, "");
+  // A timing-named container carries its leaves: `minMs` keyed by arm name
+  // (`"migrated-accel": 9.082`) measures milliseconds as surely as
+  // `"minMs": 9.082` does, so the law reads through the parent's name.
+  walk(value, "", false);
   return timings;
 }
 

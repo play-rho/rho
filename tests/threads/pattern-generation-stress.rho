@@ -1,0 +1,153 @@
+// The generation counter's stress leg: the two-worker handshake of
+// pattern-generation.rho driven through hundreds of rounds per spawn, so
+// a lost narrow wake (or any wedge of the park protocol) shows up inside
+// one run instead of needing many spawns to line up. The protocol is the
+// proof's own: main publishes each generation through the handoff (store,
+// then notify), each worker parks in waitPastI32 on the epoch cell it
+// carries forward, folds the epoch into its sum, publishes its ready
+// flag, and re-parks with the value it just answered as the expectation;
+// main advances only after BOTH flags are up and reset. The wide round
+// rides waitPastI64 the same way. The sums are exactly the round
+// arithmetic (10 + 20 + ... per round), the last epochs are the final
+// round's epoch, and the wide answers are exactly 7 — whatever the
+// interleaving.
+//
+// THE WATCHDOG (std/atomic's spinPastI32) is what makes this leg a
+// regression test and not a hang: every flag spin main makes carries a
+// budget orders of magnitude past any healthy round and far under the
+// suite's run ceiling, and a spent budget names the stuck site and the
+// region state on stderr and traps — the failure mode the suite's own
+// run ceiling exists to bound, refused at the source. The trap (not a
+// nonzero return) is what rescues the run: the CLI terminates a pool
+// behind a failed main, so a parked worker cannot wedge the join.
+//
+// Region layout (offsets from regionBase): +0 narrow epoch (i32); +8
+// wide epoch (i64); +16, +20 per-worker ready flags (i32); +24, +32
+// per-worker epoch sums (i64); +40, +44 per-worker last epochs (i32);
+// +48, +56 per-worker wide answers (i64); +64, +68 per-worker wide done
+// flags (i32); +80, +84 per-worker trace heads (i32); +96 the two
+// workers' answer-trace rings (64 (round, epoch) i32 pairs each, the
+// diagnostic the watchdog dump prints).
+import "std/atomic";
+
+const ROUNDS: i32 = 2000;
+
+// ~1s of hot spinning on a quiet laptop; never approached by a healthy
+// round. See the WATCHDOG note above for the law it guards.
+const SPINS: i32 = 500000000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let flag = base + 16 + workerId * 4;
+  let sum = base + 24 + workerId * 8;
+  // The answer trace's ring slot base for this worker: worker 0's ring at
+  // +96, worker 1's at +96 + 64*8 — 64 (iteration, answer) pairs each,
+  // well inside the region's 4096 bytes.
+  let trace = base + 96 + workerId * 64 * 8;
+  let mut seen = 0;
+  let mut round = 0;
+  while round < ROUNDS {
+    let epoch = atomic.waitPastI32(base + 0, seen);
+    seen = epoch;
+    atomic.addI64(sum, epoch as i64);
+    atomic.storeI32(base + 40 + workerId * 4, epoch);
+    // The diagnostic trace (best-effort plain stores): the last 64
+    // answers, so a watchdog dump names the actual draw sequence.
+    let slot = trace + round % 64 * 8;
+    atomic.storeI32(slot, round);
+    atomic.storeI32(slot + 4, epoch);
+    atomic.storeI32(base + 80 + workerId * 4, round + 1);
+    atomic.storeI32(flag, 1);
+    round += 1;
+  }
+  // The wide round: one handoff, both workers answer exactly 7.
+  let wide = atomic.waitPastI64(base + 8, 0i64);
+  atomic.storeI64(base + 48 + workerId * 8, wide - 7i64);
+  atomic.storeI32(base + 64 + workerId * 4, 1);
+  0
+}
+
+// The watchdog's diagnostic: the stuck site's tag, every protocol cell's
+// current value, and each worker's last answers off the trace ring — one
+// stderr line.
+fn dump(tag: i32, base: i32, epoch: i32, round: i32) {
+  let f0 = atomic.loadI32(base + 16);
+  let f1 = atomic.loadI32(base + 20);
+  let s0 = atomic.loadI64(base + 24);
+  let s1 = atomic.loadI64(base + 32);
+  let l0 = atomic.loadI32(base + 40);
+  let l1 = atomic.loadI32(base + 44);
+  let w0 = atomic.loadI32(base + 64);
+  let w1 = atomic.loadI32(base + 68);
+  let h0 = atomic.loadI32(base + 80);
+  let h1 = atomic.loadI32(base + 84);
+  eprintln("watchdog site=${tag} round=${round} epoch=${epoch} flags=${f0},${f1} sums=${s0},${s1} lasts=${l0},${l1} wdone=${w0},${w1} heads=${h0},${h1}");
+  let mut i = 8;
+  while i > 0 {
+    let k = if h0 >= i { h0 - i } else { 0 };
+    let slot = base + 96 + k % 64 * 8;
+    eprintln("trace0[${k}] = ${atomic.loadI32(slot)},${atomic.loadI32(slot + 4)}");
+    i -= 1;
+  }
+  let mut i = 8;
+  while i > 0 {
+    let k = if h1 >= i { h1 - i } else { 0 };
+    let slot = base + 96 + 64 * 8 + k % 64 * 8;
+    eprintln("trace1[${k}] = ${atomic.loadI32(slot)},${atomic.loadI32(slot + 4)}");
+    i -= 1;
+  }
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let mut epoch = 0;
+  let mut round = 0;
+  while round < ROUNDS {
+    epoch += 10;
+    // The generation moves through the handoff: store first, notify
+    // second — the order every parked waitPast's reload expects.
+    atomic.handoffI32(base + 0, epoch, 2);
+    if atomic.spinPastI32(base + 16, 0, SPINS) == 0 {
+      dump(0, base, epoch, round);
+      unreachable("watchdog");
+    }
+    if atomic.spinPastI32(base + 20, 0, SPINS) == 0 {
+      dump(1, base, epoch, round);
+      unreachable("watchdog");
+    }
+    atomic.storeI32(base + 16, 0);
+    atomic.storeI32(base + 20, 0);
+    round += 1;
+  }
+  // The wide round: the workers are parked on the fresh wide cell (or
+  // reach it momentarily); the handoff answers either timing exactly 7.
+  atomic.handoffI64(base + 8, 7i64, 2);
+  if atomic.spinPastI32(base + 64, 0, SPINS) == 0 {
+    dump(2, base, epoch, round);
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 68, 0, SPINS) == 0 {
+    dump(3, base, epoch, round);
+    unreachable("watchdog");
+  }
+  let sum0 = atomic.loadI64(base + 24);
+  let sum1 = atomic.loadI64(base + 32);
+  let last0 = atomic.loadI32(base + 40);
+  let last1 = atomic.loadI32(base + 44);
+  let wide0 = atomic.loadI64(base + 48);
+  let wide1 = atomic.loadI64(base + 56);
+  // The rounds' arithmetic, per worker: 10 + 20 + ... over ROUNDS rounds.
+  let expect = ROUNDS as i64 * (ROUNDS as i64 + 1) / 2 * 10;
+  print("sum0=${sum0} sum1=${sum1} last0=${last0} last1=${last1} wide=${wide0},${wide1}");
+  if sum0 != expect || sum1 != expect {
+    return 1;
+  }
+  if last0 != epoch || last1 != epoch {
+    return 1;
+  }
+  if wide0 != 0i64 || wide1 != 0i64 {
+    return 1;
+  }
+  0
+}

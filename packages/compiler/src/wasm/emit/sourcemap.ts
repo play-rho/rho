@@ -11,7 +11,7 @@ import { ByteWriter } from "../encoder.js";
  * `src` the composite source offset the site carries. Ascending `at` order is
  * the emitter's own guarantee: bytes only ever grow while a body emits.
  */
-export interface WasmMapSite {
+interface WasmMapSite {
   at: number;
   src: number;
 }
@@ -22,7 +22,7 @@ export interface WasmMapSite {
  * the file's text (`sourcesContent`). Exactly `compileProject`'s module
  * list, or the one file of a single-file compile.
  */
-export interface WasmMapSourceFile {
+interface WasmMapSourceFile {
   path: string;
   base: number;
   source: string;
@@ -80,7 +80,7 @@ export function displayDirnameOf(path: string): string {
  * Returns undefined past every file's end, which a well-formed compile never
  * produces (the spans live inside the composite).
  */
-export function locateComposite(
+function locateComposite(
   files: readonly WasmMapSourceFile[],
   offset: number,
 ): { fileIndex: number; local: number } | undefined {

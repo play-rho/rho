@@ -41,7 +41,7 @@ import { ConstDef } from "./records.js";
  * what the slot needed and the shapes that satisfy it. One code per family,
  * the registry row spells the whole set.
  */
-export const CONST_ARG_LAW =
+const CONST_ARG_LAW =
   "a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0237)";
 
 /**
@@ -51,7 +51,7 @@ export const CONST_ARG_LAW =
  * `for k in 0..R`, `Array.new(R * C, 0.0)` — so every read is an ordinary
  * immutable local the lowering initializes once at entry.
  */
-export function constArgValueExpr(v: ConstArgValue, span: Span): Expr {
+function constArgValueExpr(v: ConstArgValue, span: Span): Expr {
   if (typeof v.value === "boolean") {
     const e: BoolLitExpr = { kind: "BoolLitExpr", value: v.value, span };
     return e;

@@ -143,7 +143,7 @@ export const MAX_INSTANCES_PER_FUNCTION = 4;
  * (the terminal, then the composed stage closure); the cap leaves room for
  * a third layer and still bounds clone-of-clone cascades.
  */
-export const MAX_SPECIALIZATION_DEPTH = 4;
+const MAX_SPECIALIZATION_DEPTH = 4;
 
 /** Worklist rounds over the whole module (clones of clones converge within two). */
 const MAX_ROUNDS = 8;

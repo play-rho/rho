@@ -232,7 +232,7 @@ fn main() -> i32 {
   let grid9: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
   match conv.conv2dValidF32(grid9, 3, 3, eye9, 3) {
     Ok(c) => {
-      s.eqI32("header valid len", 1, c.len());
+      s.eq("header valid len", 1, c.len());
       s.approx("header valid cell", 5.0, c[0], 0, 0.0);
     },
     Err(_) => s.isTrue("header valid refused", false),
@@ -308,7 +308,7 @@ fn main() -> i32 {
   let one: Array[f32] = [7.5];
   match conv.conv2dValidF32(one, 1, 1, Array.new(0, 0.0), 0) {
     Ok(c) => {
-      s.eqI32("k0 valid len", 4, c.len());
+      s.eq("k0 valid len", 4, c.len());
       let mut zeros = true;
       for i in 0..c.len() {
         if !isPosZero32(c[i]) {
@@ -321,7 +321,7 @@ fn main() -> i32 {
   }
   match conv.conv2dSameF32(one, 1, 1, Array.new(0, 0.0), 0) {
     Ok(c) => {
-      s.eqI32("k0 same len", 1, c.len());
+      s.eq("k0 same len", 1, c.len());
       s.isTrue("k0 same +0", isPosZero32(c[0]));
     },
     Err(_) => s.isTrue("k0 same refused", false),
@@ -330,7 +330,7 @@ fn main() -> i32 {
   // A kernel larger than its input answers the empty output, nothing
   // written.
   match conv.conv2dValidF32(one, 1, 1, eye9, 3) {
-    Ok(c) => s.eqI32("oversize valid empty", 0, c.len()),
+    Ok(c) => s.eq("oversize valid empty", 0, c.len()),
     Err(_) => s.isTrue("oversize valid refused", false),
   }
 
@@ -372,45 +372,45 @@ fn main() -> i32 {
   let okKer: Array[f32] = Array.new(9, 1.0);
   let mut okOut: Array[f32] = Array.new(16, 7.0);
   match conv.conv2dValidIntoF32(okOut, okIn, -2, 4, okKer, 3) {
-    Err(vector.KerErr.NegativeDim(d)) => s.eqI32("negative rows payload", -2, d),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative rows payload", -2, d),
     _ => s.isTrue("negative rows refused", false),
   }
   match conv.conv2dValidIntoF32(okOut, okIn, 4, -1, okKer, 3) {
-    Err(vector.KerErr.NegativeDim(d)) => s.eqI32("negative cols payload", -1, d),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative cols payload", -1, d),
     _ => s.isTrue("negative cols refused", false),
   }
   match conv.conv2dValidIntoF32(okOut, okIn, 4, 4, okKer, -3) {
-    Err(vector.KerErr.NegativeDim(d)) => s.eqI32("negative k payload", -3, d),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq("negative k payload", -3, d),
     _ => s.isTrue("negative k refused", false),
   }
   let shortIn: Array[f32] = Array.new(15, 1.0);
   match conv.conv2dValidIntoF32(okOut, shortIn, 4, 4, okKer, 3) {
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short input payload", 16, need);
-      s.eqI32("short input have", 15, have);
+      s.eq("short input payload", 16, need);
+      s.eq("short input have", 15, have);
     },
     _ => s.isTrue("short input refused", false),
   }
   let shortKer: Array[f32] = Array.new(8, 1.0);
   match conv.conv2dSameIntoF32(okOut, okIn, 4, 4, shortKer, 3) {
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short kernel payload", 9, need);
-      s.eqI32("short kernel have", 8, have);
+      s.eq("short kernel payload", 9, need);
+      s.eq("short kernel have", 8, have);
     },
     _ => s.isTrue("short kernel refused", false),
   }
   let tinyOut: Array[f32] = Array.new(3, 7.0);
   match conv.conv2dValidIntoF32(tinyOut, okIn, 4, 4, okKer, 3) {
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short out payload", 4, need);
-      s.eqI32("short out have", 3, have);
+      s.eq("short out payload", 4, need);
+      s.eq("short out have", 3, have);
     },
     _ => s.isTrue("short out refused", false),
   }
   match conv.conv2dSameIntoF32(tinyOut, okIn, 4, 4, okKer, 3) {
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("short same out payload", 16, need);
-      s.eqI32("short same out have", 3, have);
+      s.eq("short same out payload", 16, need);
+      s.eq("short same out have", 3, have);
     },
     _ => s.isTrue("short same out refused", false),
   }
@@ -419,7 +419,7 @@ fn main() -> i32 {
 
   // The documented example: [1,2] * [3,4,5] answers [3, 10, 13, 10].
   let doc = conv.convolveF64([1.0, 2.0], [3.0, 4.0, 5.0]);
-  s.eqI32("doc fir length", 4, doc.len());
+  s.eq("doc fir length", 4, doc.len());
   s.approx("doc fir [0]", 3.0, doc[0], 0, 0.0);
   s.approx("doc fir [1]", 10.0, doc[1], 0, 0.0);
   s.approx("doc fir [2]", 13.0, doc[2], 0, 0.0);
@@ -448,7 +448,7 @@ fn main() -> i32 {
   // at +0.0 and round-to-nearest keeps it there), the exact cancellation
   // sums to +0.0, the plain values stay exact.
   let negZeros = conv.convolveF64([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);
-  s.eqI32("neg zeros length", 3, negZeros.len());
+  s.eq("neg zeros length", 3, negZeros.len());
   s.isTrue(
     "neg zeros all +0",
     isPosZero64(negZeros[0]) && isPosZero64(negZeros[1]) && isPosZero64(negZeros[2]),

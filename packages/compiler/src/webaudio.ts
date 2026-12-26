@@ -113,10 +113,10 @@ export function audioRegionBytes(frames: number): number {
 }
 
 /** The oscillator shapes, the values `Shape` spells in rho. */
-export const OSC_SINE = 0;
-export const OSC_SQUARE = 1;
-export const OSC_SAW = 2;
-export const OSC_TRIANGLE = 3;
+const OSC_SINE = 0;
+const OSC_SQUARE = 1;
+const OSC_SAW = 2;
+const OSC_TRIANGLE = 3;
 
 /**
  * One offline audio engine: the render law the group speaks, one instance

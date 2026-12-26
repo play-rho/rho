@@ -397,5 +397,5 @@ export function usableSuggestion(name: string): boolean {
 }
 
 /** The reserved words usableSuggestion refuses, keyed off the lexer's table. */
-export const KEYWORD_NAMES: ReadonlySet<string> = new Set(Object.keys(KEYWORDS));
+const KEYWORD_NAMES: ReadonlySet<string> = new Set(Object.keys(KEYWORDS));
 
