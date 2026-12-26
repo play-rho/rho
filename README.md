@@ -131,12 +131,20 @@ fn main() {
 
 The run prints `84 / 2 = 42` and `pi is about 3.14`.
 
-Control flow is expression-shaped: `for` walks ranges, arrays, strings and
-map entries; `if let` and `while let` unwrap one pattern; `let ... else`
+`print` and `println` write through WASI's `fd_write`, so the same binary
+prints under Node and every WASI host; the standard library rides along as
+ordinary rho sources your imports resolve — `import "std/json";` pulls the
+JSON module in one line.
+
+Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
+walks arrays, strings and slices, and `for (key, value) in map` walks the
+pairs; `if let` and `while let` unwrap one pattern; `let ... else`
 binds one and leaves on a miss. `struct` and `enum` support payloads,
 generics and exhaustive `match`; traits dispatch statically or through
-`dyn Trait`; operator traits make `+` and `==` work on your own types.
-Fixed arrays `[T; N]`, slices, closures, `Show` printers and top-level
+`dyn Trait`, and methods take `mut self` when they mutate the receiver;
+operator traits make `+` and `==` work on your own types.
+Fixed arrays `[T; N]`, `Slice[T]` views over borrowed data, closures,
+`Show` printers and top-level
 `const` round out the surface. The [language overview](spec/overview.md)
 covers the rules, and the
 [guide](https://play-rho.github.io/rho/docs/guide/) teaches them one

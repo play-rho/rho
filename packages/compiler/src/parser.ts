@@ -215,7 +215,6 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
  */
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
-  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
 ]);
 
 /** The reserved-word refusal the identifier expectations share, at `span`. */
@@ -833,9 +832,7 @@ class Parser {
     // capability name here (an identifier cannot carry '-' elsewhere). A
     // target name never carries one, so a hyphen there fails the same
     // validation every other unknown name does.
-    // The continuation is any word-shaped token: identifier or keyword
-    // (the lexer answers `ext` of `no-simd-ext` with its Ext keyword, the
-    // same shape a tier spelling never met).
+    // The continuation is any word-shaped token: identifier or keyword.
     while (this.at("Minus") && /^[A-Za-z0-9_]+$/.test(this.peek(1).text)) {
       this.advance(); // '-'
       const part = this.advance();
@@ -962,12 +959,15 @@ class Parser {
     if (kind === "Impl" && !isPub) {
       return this.parseImplDecl(startTok.span, attributes);
     }
-    if (kind === "Ext") {
-      // `pub` has no meaning on an ext block: the methods it adds are the
-      // type's surface at every call site that sees both modules, so the
-      // per-method `pub fn` spelling (the impl blocks' own) is the only
-      // visibility the form carries. The refusal keeps the parsed block, so
-      // the methods still check and the report stays one line.
+    // `ext[T] List[T] { ... }`: the extension block's word, spelled as a
+    // CONTEXTUAL keyword like `value` above — `ext` is an ordinary identifier
+    // everywhere else (a binding, a field, an expression), and a top-level
+    // item can never begin with an identifier, so `ext` at item position is
+    // unambiguous. `pub` may precede it like any item (and refuses — the
+    // per-method `pub fn` spelling is the form's only visibility): the
+    // refusal keeps the parsed block, so the methods still check and the
+    // report stays one line.
+    if (kind === "Ident" && this.peek().text === "ext") {
       if (isPub) {
         this.error(
           "an ext block cannot be 'pub' — its methods join the target type's surface through the ordinary method lookup; spell 'pub' on each method instead",
@@ -2019,10 +2019,16 @@ class Parser {
    * first parameter and a body — an ext method is a body the dispatch
    * materializes, so the bare-requirement `;` form a trait carries has no
    * meaning here and the missing-body case reports through the ordinary
-   * block parse's error).
+   * block parse's error). The leading `ext` is the contextual keyword the
+   * item dispatch verified — an ordinary identifier token carrying the
+   * word, consumed here.
    */
   private parseExtDecl(startSpan: Span, attributes: Attribute[]): ExtDecl {
-    this.expect("Ext", "'ext'");
+    if (this.at("Ident") && this.peek().text === "ext") {
+      this.advance();
+    } else {
+      this.error("expected 'ext' — the extension block spells 'ext' before its target type", this.peek().span);
+    }
     const typeParams = this.parseTypeParams();
     const targetType = this.parseTypeExpr();
     this.expect("LBrace", "'{'");

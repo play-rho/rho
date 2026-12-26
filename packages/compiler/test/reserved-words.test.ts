@@ -9,11 +9,15 @@ import { check, compile } from "../src/index.js";
  * Every position that expects an identifier — a binding, a parameter, a
  * field, a function name, a type name, an expression start — refuses with
  * the pin the word is saved for: one pointed diagnostic (E0100) naming the
- * future spelling, never the generic found-word wording. `defer`, `ext`,
+ * future spelling, never the generic found-word wording. `defer`,
  * `async` and `await` are not among them: their forms are in the language
- * (the deferred statements, the extension blocks, the async fn declaration
- * and the await expression), the words are wired, and the pins below keep
- * the still-unwired spellings (a pin row leaves with its wiring).
+ * (the deferred statements, the async fn declaration and the await
+ * expression), the words are wired, and the pins below keep the
+ * still-unwired spellings (a pin row leaves with its wiring). `ext` left
+ * with its wiring too — the extension block's word spells as a contextual
+ * keyword at item position (`ext[T] List[T] { ... }`, the law `value struct`
+ * spells) and is an ordinary identifier in every other position; the
+ * contextual-law block below pins both halves.
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [
@@ -70,11 +74,61 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   it("the wired construct: `ext` parses as the extension block and its methods dispatch", () => {
     // `ext` is the extension block's word: the block header carries the
     // methods added to a type from any module, and the plain spelling
-    // compiles.
+    // compiles. The word reads contextually at item position — no keyword
+    // token stands behind it — so the block survives beside the identifier
+    // law the next test pins.
     const result = check(
       "struct Pt { x: i32 }\next Pt {\n  fn x3(self) -> i32 { self.x * 3 }\n}\nfn main() -> i32 {\n  let p = Pt { x: 4 };\n  return p.x3();\n}",
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
+  it("`ext` is an ordinary identifier in every position an identifier takes", () => {
+    // The extension block's word is contextual: a binding, a parameter, a
+    // function name, a field and an expression all take the spelling, and
+    // the program runs end to end.
+    const run = compile(
+      "struct Ext { x: i32 }\nfn ext(ext: i32) -> i32 { return ext; }\nfn main() -> i64 {\n  let ext = ext(3);\n  let e = Ext { x: 4 };\n  return ext + e.x;\n}",
+    );
+    assert.equal(run.ok, true, JSON.stringify(run.diagnostics));
+    assert.deepEqual(run.diagnostics, [], JSON.stringify(run.diagnostics));
+  });
+
+  it("a type named `ext` checks like any lowercase type name: the naming lint, not a refusal", () => {
+    // The type position accepts the word too. What answers is the ordinary
+    // W0201 naming-style voice (a lowercase type name), the same warning a
+    // type named `pair` earns — never the reserved-word pin, which is gone.
+    const result = check("struct ext { x: i32 }\nfn main() -> i32 {\n  let e = ext { x: 1 };\n  return e.x;\n}");
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(
+      result.diagnostics.some((d) => d.code === "E0100"),
+      false,
+      JSON.stringify(result.diagnostics),
+    );
+    assert.deepEqual(
+      result.diagnostics.filter((d) => d.code === "W0201").map((d) => d.code),
+      ["W0201"],
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("no pin remains behind: `ext` spells no reserved-word refusal anywhere", () => {
+    // The old pin's exact voice — the reserved-word message naming a future
+    // 'ext' extension impl — is gone from the language: an identifier
+    // expectation met by `ext` accepts the name, and no diagnostic carries
+    // the future-impl wording.
+    const result = check("fn main() -> i32 { let ext = 1; return ext; }");
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(
+      result.diagnostics.some((d) => d.message.includes("'ext' is a reserved word")),
+      false,
+      JSON.stringify(result.diagnostics),
+    );
+    assert.equal(
+      result.diagnostics.some((d) => d.message.includes("extension impl")),
+      false,
+      JSON.stringify(result.diagnostics),
+    );
   });
 
   it("the wired statement: `defer` parses and checks as the deferred action", () => {
