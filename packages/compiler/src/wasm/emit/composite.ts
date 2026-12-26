@@ -44,7 +44,7 @@ export function compositeEqCallType(types: TypeTable): number {
 }
 
 /** Cache the caller's hash param, forcing it past the two slot sentinels. */
-export function emitCompositeKeyHash(w: ByteWriter, hParam: number, dst: number): void {
+function emitCompositeKeyHash(w: ByteWriter, hParam: number, dst: number): void {
   w.byte(OP_LOCAL_GET).u32(hParam).byte(OP_LOCAL_SET).u32(dst);
   w.byte(OP_LOCAL_GET).u32(dst).byte(OP_I32_CONST).s32(2).byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
@@ -53,13 +53,13 @@ export function emitCompositeKeyHash(w: ByteWriter, hParam: number, dst: number)
 }
 
 /** Drop the eq closure (param `eq`) and the receiver (param 0) — the shared tail. */
-export function emitCompositeTail(w: ByteWriter, eq: number): void {
+function emitCompositeTail(w: ByteWriter, eq: number): void {
   w.byte(OP_LOCAL_GET).u32(eq).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
 }
 
 /** The stored-key/fn-index locals the composite probe needs, per body. */
-export interface CompositeProbeLocals {
+interface CompositeProbeLocals {
   stored: number;
   fnIdx: number;
 }

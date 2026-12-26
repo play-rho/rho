@@ -133,7 +133,7 @@ export const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
  * form, so the signed instructions order and divide them identically to
  * the unsigned ones and the signed opcodes stay.
  */
-export function isUnsignedWord(type: RhoType): boolean {
+function isUnsignedWord(type: RhoType): boolean {
   return type.kind === "prim" && (type.name === "u32" || type.name === "u64");
 }
 
@@ -411,7 +411,7 @@ export function cellDefOf(type: RhoType): StructDef | undefined {
  * element binding read, and the private-cursor advance. The shared ordinal is
  * the only state two sides negotiate through.
  */
-export interface ZipSide {
+interface ZipSide {
   enter(): void;
   emitHasNext(dst: IrLocal, ordinal: IrLocal): void;
   perIteration(): void;

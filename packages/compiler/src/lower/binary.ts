@@ -53,7 +53,7 @@ import type { LowererCtor } from "./core.js";
  * reads exactly this word — one declaration is one namespace, so the pair
  * compares by the id alone.
  */
-export const HANDLE_ID_OFFSET = 16;
+const HANDLE_ID_OFFSET = 16;
 
 export function WithBinary<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {

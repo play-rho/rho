@@ -1,0 +1,73 @@
+// The REVERSED handoff's proof — the failure mode the store-then-notify
+// law exists to prevent, staged deterministically so the WATCHDOG's
+// verdict is a fast named failure instead of a silent hang.
+//
+// The protocol here is deliberately broken: main wakes the parked worker
+// BEFORE it stores the round's value (notify first, store second — the
+// order the handoff law refuses). The worker is parked on the epoch cell
+// (its at-the-door flag rises before main acts, so the premature wake is
+// guaranteed to reach a parker). What the woken reload reads decides
+// which carried-seen round wedges, and BOTH wedge: an early reload
+// answers the old epoch (0), so the wait for round 3 re-parks on the
+// value the store later lands; a late reload answers 10, so the wait for
+// round 2 parks on the very value the cell now holds. Either way the
+// worker ends parked on a cell whose only notify was already spent, its
+// done flag never rises, and main's spin rides std/atomic's WATCHDOG
+// pattern (spinPastI32): the budget is orders of magnitude past any
+// healthy round, so the run ends named and fast — a watchdog trap with
+// the stuck cells on stderr — where the unwatched shape would hang the
+// suite until its run ceiling. This driver's watchdog trap is the
+// EXPECTED verdict: the leg that runs it asserts the watchdog fired,
+// pinning both the law's failure mode and the cure's behavior.
+//
+// Region layout (offsets from regionBase): +0 epoch (i32); +8 the
+// worker's at-the-door flag (i32); +12 the worker's done flag (i32); +16,
+// +20, +24 the answers the worker recorded (i32 each).
+import "std/atomic";
+
+const SPINS: i32 = 500000000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  // Three carried-seen rounds on the epoch cell (the generation shape).
+  // Under the reversed order the premature wake is the cell's ONLY
+  // notify and the store lands after it, so the worker ends parked on a
+  // value the cell never leaves again — round 2 or round 3, whichever
+  // the woken reload's timing picked. The done flag never lands.
+  let mut seen = 0;
+  let mut round = 0;
+  atomic.storeI32(base + 8, 1);
+  while round < 3 {
+    let epoch = atomic.waitPastI32(base + 0, seen);
+    seen = epoch;
+    atomic.storeI32(base + 16 + round * 4, epoch);
+    round += 1;
+  }
+  atomic.storeI32(base + 12, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  // Hold until the worker is at its poll (parked or one check away).
+  if atomic.spinPastI32(base + 8, 0, SPINS) == 0 {
+    eprintln("watchdog at-door flag=${atomic.loadI32(base + 8)} done=${atomic.loadI32(base + 12)}");
+    unreachable("watchdog: the worker never reached its poll");
+  }
+  // THE WRONG ORDER, on purpose: wake first, store second. The wake
+  // reaches the parked worker, and the store that follows has no notify
+  // after it — the worker's carried-seen re-park has no wake coming.
+  atomic.notifyI32(base + 0, 1);
+  atomic.storeI32(base + 0, 10);
+  // The done flag never rises under the reversed order. The watchdog
+  // spends its budget and names the failure — the run's verdict.
+  if atomic.spinPastI32(base + 12, 0, SPINS) == 0 {
+    eprintln("watchdog lost-wake answers=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)},${atomic.loadI32(base + 24)} epoch=${atomic.loadI32(base + 0)} done=${atomic.loadI32(base + 12)}");
+    unreachable("watchdog: the reversed order spent the only notify before the store");
+  }
+  print(
+    "reached=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 20)},${atomic.loadI32(base + 24)}",
+  );
+  0
+}

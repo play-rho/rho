@@ -234,7 +234,7 @@ const STMT_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The statement/expr subtrees' legal await sites, walk order, closures excluded. */
-export function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] {
+function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] {
   const out: AwaitExpr[] = [];
   const visitExpr = (expr: Expr): void => {
     switch (expr.kind) {

@@ -28,7 +28,7 @@ import { encodeLocals } from "./typetable.js";
  * from the exported memory after the trap. An allocation has no message,
  * so the record's msgPtr/msgLen words stay 0.
  */
-export function emitOomAbort(w: ByteWriter, sizeL: number, siteL?: number): void {
+function emitOomAbort(w: ByteWriter, sizeL: number, siteL?: number): void {
   if (oomEmit === "hook") {
     w.byte(OP_LOCAL_GET).u32(sizeL);
     if (siteL !== undefined) {
@@ -266,12 +266,12 @@ export function emitRhoClassIndexBody(): Uint8Array {
  * collection buffers (see the FREE_HEADS comment for why the teams never
  * mix). Every non-gc build answers the one shared table at both calls.
  */
-export function freeListHeadsBase(raw: boolean): number {
+function freeListHeadsBase(raw: boolean): number {
   return raw && gcEmit ? gcRawHeads : FREE_HEADS;
 }
 
 /** Address of the head word of the class `idxLocal` free list, into `headLocal`. */
-export function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number, raw = false): void {
+function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number, raw = false): void {
   w.byte(OP_I32_CONST).s32(freeListHeadsBase(raw));
   w.byte(OP_LOCAL_GET).u32(idxLocal);
   w.byte(OP_I32_CONST).s32(2);
@@ -395,7 +395,7 @@ export function emitZeroRange(w: ByteWriter, ptrL: number, sizeL: number, curL: 
  * reserved capacity — for the registry link (see the registry section's
  * reuse law).
  */
-export function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: number, classSizeL?: number): void {
+function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: number, classSizeL?: number): void {
   // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8).
   // Enums pass the tag word pre-packed — typeId | (variant << 16) — from the
   // allocEnum site; every other kind passes its plain type id.
@@ -897,7 +897,7 @@ export function emitAllocSiteArg(w: ByteWriter, site: number): void {
 }
 
 /** The alloc-log build's `__rho_alloclog_put(ptr, tag, site)` tail call, or nothing in a release build. */
-export function emitAllocLogPutCall(w: ByteWriter, ptrL: number, tagL: number, siteL: number): void {
+function emitAllocLogPutCall(w: ByteWriter, ptrL: number, tagL: number, siteL: number): void {
   if (!allocLogEmit) return;
   w.byte(OP_LOCAL_GET).u32(ptrL);
   w.byte(OP_LOCAL_GET).u32(tagL);
@@ -920,7 +920,7 @@ export function emitAllocLogRemoveCall(w: ByteWriter, ptrL: number): void {
  * Pointers are 8-aligned, so the multiply's low bits would be useless — the
  * golden-ratio high bits spread them.
  */
-export function emitAllocLogHash(w: ByteWriter, ptrL: number, capL: number, dstL: number): void {
+function emitAllocLogHash(w: ByteWriter, ptrL: number, capL: number, dstL: number): void {
   w.byte(OP_LOCAL_GET).u32(ptrL);
   w.byte(OP_I32_CONST).s32(0x9E3779B1 | 0);
   w.byte(OP_I32_MUL);
@@ -939,7 +939,7 @@ export function emitAllocLogHash(w: ByteWriter, ptrL: number, capL: number, dstL
  * the naive `addr; load; ...; addr; store` re-push hands the store the
  * computed sum as the ADDRESS and the constant as the value.
  */
-export function emitAllocLogCellAdd(w: ByteWriter, addr: number, delta: number, tmpL: number): void {
+function emitAllocLogCellAdd(w: ByteWriter, addr: number, delta: number, tmpL: number): void {
   w.byte(OP_I32_CONST).s32(addr);
   w.byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(delta);

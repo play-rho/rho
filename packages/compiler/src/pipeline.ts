@@ -75,7 +75,7 @@ import { vectorizeElementwiseLoops, type VectorizeRemark } from "./vec.js";
  * wrong phase (a borrow rewrite under `pre-insert`, say) fails loudly
  * instead of silently reordering the sequence.
  */
-export type PassPhase =
+type PassPhase =
   | "boundary" // the canonical/component thunk doors: post-lowering, pre-everything
   | "pre-insert" // the rewrites defined against the lowerer's shapes
   | "insert" // the deterministic RC insertion
@@ -98,7 +98,7 @@ const PHASE_RANK: Record<PassPhase, number> = {
  * the already-resolved switches (a false here means the pass does not run —
  * the mapping from the options' `!== false` spellings happens once, there).
  */
-export interface PipelineConfig {
+interface PipelineConfig {
   /** The optimization level (see ProjectOptions.opt); the default is "speed". */
   level: "none" | "size" | "speed";
   /**
@@ -164,7 +164,7 @@ export interface PipelineConfig {
 }
 
 /** Everything the manager hands a pass: the module, the config, the cache, the outputs bag. */
-export interface PassRunContext {
+interface PassRunContext {
   /** The module the pass mutates in place — every pass's contract. */
   module: IrModule;
   /** The resolved configuration; a pass reads it, never writes it. */
@@ -190,7 +190,7 @@ export interface PassRunContext {
 }
 
 /** The pipeline's carried outputs — the pieces `compileChecked` shapes its result from. */
-export interface PassOutputs {
+interface PassOutputs {
   /** The constant folder's counters, when the pass ran (the none level never runs it). */
   constProp?: ConstPropResult;
   /** The balance verifier's verdict, once the verify pass ran. */
