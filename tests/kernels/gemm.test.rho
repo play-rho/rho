@@ -83,6 +83,86 @@ fn checkShape(mut s: test.Suite, m: i32, k: i32, n: i32) {
   }
 }
 
+// The f32 twin of the shape check: the naive f32 reference beside both f32
+// entry points, bit for bit, over the vector arm's panel, remainder and
+// multi-block paths.
+fn naiveMatmulF32(a: Array[f32], b: Array[f32], m: i32, k: i32, n: i32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(m * n, 0.0);
+  for i in 0..m {
+    for j in 0..n {
+      let mut acc: f32 = 0.0;
+      for p in 0..k {
+        acc += a[i * k + p] * b[p * n + j];
+      }
+      out[i * n + j] = acc;
+    }
+  }
+  out
+}
+
+fn sameBitsF32(a: f32, b: f32) -> bool {
+  a.toBits() == b.toBits()
+}
+
+fn fillLcgF32(mut a: Array[f32], n: i32, seed: i32) {
+  let mut state = seed;
+  for i in 0..n {
+    state = state * 1664525 + 1013904223;
+    a[i] = (state >> 8 & 65535) as f32 / 32768.0 - 1.0;
+  }
+}
+
+fn checkShapeF32(mut s: test.Suite, m: i32, k: i32, n: i32) {
+  let aLen = if m * k > 0 {
+    m * k
+  } else {
+    1
+  };
+  let bLen = if k * n > 0 {
+    k * n
+  } else {
+    1
+  };
+  let mut a: Array[f32] = Array.new(aLen, 0.0);
+  let mut b: Array[f32] = Array.new(bLen, 0.0);
+  fillLcgF32(a, aLen, 100000 + m * 97 + k * 13);
+  fillLcgF32(b, bLen, 900000 + k * 31 + n * 7);
+  let want = naiveMatmulF32(a, b, m, k, n);
+  match gemm.matmulF32(a, b, m, k, n) {
+    Ok(c) => {
+      let mut ok = true;
+      if want.len() != c.len() {
+        ok = false;
+      } else {
+        for i in 0..want.len() {
+          if !sameBitsF32(want[i], c[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("matmulF32 ${m}x${k}x${n} matches the naive walk", ok);
+    },
+    Err(_) => s.isTrue("matmulF32 ${m}x${k}x${n} refused", false),
+  }
+  let mut out: Array[f32] = Array.new(m * n, 9.0);
+  match gemm.matmulIntoF32(out, a, b, m, k, n) {
+    Ok(_) => {
+      let mut ok = true;
+      if want.len() != out.len() {
+        ok = false;
+      } else {
+        for i in 0..want.len() {
+          if !sameBitsF32(want[i], out[i]) {
+            ok = false;
+          }
+        }
+      }
+      s.isTrue("matmulIntoF32 ${m}x${k}x${n} matches the naive walk", ok);
+    },
+    Err(_) => s.isTrue("matmulIntoF32 ${m}x${k}x${n} refused", false),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -100,7 +180,13 @@ fn main() -> i32 {
   }
 
   // The shape sweep: square, wide, tall, thin, singleton, and the empty
-  // inner dimension whose answer is the zero matrix.
+  // inner dimension whose answer is the zero matrix. The larger shapes
+  // ride the vector arm's blocking and remainder paths: 64^3 fills whole
+  // row panels, 63x65x7 lands every remainder at once (rows m % 4 = 3,
+  // k % lane = 1, a 1-wide column tail), 41x50x23 splits the panels and
+  // ends the columns at n % 4 = 3, and 20x128x100 walks several column
+  // blocks (the f32 core blocks at 64 columns for k = 128, the f64 core
+  // at 32).
   checkShape(s, 1, 1, 1);
   checkShape(s, 1, 1, 5);
   checkShape(s, 5, 1, 1);
@@ -108,12 +194,18 @@ fn main() -> i32 {
   checkShape(s, 7, 13, 5);
   checkShape(s, 16, 16, 16);
   checkShape(s, 33, 17, 9);
+  checkShape(s, 64, 64, 64);
+  checkShape(s, 63, 65, 7);
+  checkShape(s, 41, 50, 23);
+  checkShape(s, 20, 128, 100);
   checkShape(s, 4, 0, 3);
   checkShape(s, 0, 2, 3);
   checkShape(s, 3, 2, 0);
 
   // k == 0 writes the zero matrix — the exact empty-sum answer — while a
-  // longer out keeps its extra cells.
+  // longer out keeps its extra cells. The extras law also holds with k > 0
+  // under the vector walk: the cores write exactly the m * n cells, so a
+  // padded out keeps its tail.
   let a2: Array[f64] = [1.0, 2.0];
   let b2: Array[f64] = [3.0, 4.0];
   let mut wide: Array[f64] = [7.5, 7.5, 7.5, 7.5];
@@ -123,6 +215,15 @@ fn main() -> i32 {
       s.approx("k0 cell 3", 0.0, wide[3], 0, 0.0);
     },
     Err(_) => s.isTrue("k0 refused", false),
+  }
+  let mut padded: Array[f64] = [9.5, 9.5, 9.5, 9.5, 9.5, 9.5];
+  match gemm.matmulInto(padded, hA, hB, 2, 2, 2) {
+    Ok(_) => {
+      s.approx("padded product cell 0", 19.0, padded[0], 0, 0.0);
+      s.approx("extras keep (cell 4)", 9.5, padded[4], 0, 0.0);
+      s.approx("extras keep (cell 5)", 9.5, padded[5], 0, 0.0);
+    },
+    Err(_) => s.isTrue("padded out refused", false),
   }
 
   // The typed refusals: a negative dimension names the offender; each
@@ -177,6 +278,12 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("f32 header refused", false),
   }
+  // The f32 shape sweep over the vector arm's paths: whole panels, the
+  // remainder shapes, and a multi-block k.
+  checkShapeF32(s, 64, 64, 64);
+  checkShapeF32(s, 33, 17, 9);
+  checkShapeF32(s, 41, 50, 23);
+  checkShapeF32(s, 20, 128, 100);
   let mut fOut: Array[f32] = Array.new(9 * 7, 0.0);
   let mut fa: Array[f32] = Array.new(9 * 13, 0.0);
   let mut fb: Array[f32] = Array.new(13 * 7, 0.0);

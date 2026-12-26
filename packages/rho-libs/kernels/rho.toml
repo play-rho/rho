@@ -10,7 +10,7 @@
 [package]
 name = "@rho-libs/kernels"
 version = "0.1.0"
-description = "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays, every hot loop plain scalar code the compiler's vectorizer is free to widen."
+description = "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — the one-dimensional hot loops plain scalar code the compiler's vectorizer is free to widen, the matmul cores a blocked register-tiled vector walk beside its scalar twin under the simd feature gate."
 license = "MIT"
 
 [dependencies]
