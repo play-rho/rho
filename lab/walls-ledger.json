@@ -2792,6 +2792,29 @@
       "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build",
       "reason": "the same-era stability twin of oirgvn-round2.json (run minutes later at loadavg 20->28, the --compare leg naming the twin drift 178% worst — both rounds above the quiet bar, so the wall numbers are facts, not verdicts); the load-bearing claims are structural and identical across the twins: byte-identical on 9 of 9, the census split equal, the compile walls equal; no re-take of its own",
       "note": "row exists so the coverage law sees the file; the structural claims read off the twin, never the absolute walls"
+    },
+    {
+      "record": "rtperf-runpath.json",
+      "kind": "absolute",
+      "harness": "lab/rtperf-ab.mjs",
+      "engines": "rho on V8 (two complete CLI binaries interleaved per round with a rotating first side — the lane's base commit 78d094917 built into its own snapshot versus the lane worktree's dist; warm `rho run` walls over a shared .rho-cache the compiler-identity parity makes legal, per-leg stdout hashes asserted identical across the whole session; every round opens with the compiler's calibration kernel, the window valid at ratio <= 2.5; 12 rounds, calibration 0.96-1.01, all valid)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/rtperf-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "env": "RHO_RTPERF_BEFORE_ROOT names the base-commit snapshot (a worktree at 78d094917 with compiler, resolver, runtime and cli built)",
+        "cwd": "repo",
+        "out": "results/walls-retake/rtperf-runpath.json",
+        "headlines": [
+          "walls.version.ratio.p50",
+          "walls.greet.ratio.p50",
+          "walls.fib30.ratio.p50"
+        ]
+      },
+      "note": "the run-path levers (TypeScript parser loads on use in externs-from.ts; the compile cache's compiler-build identity answers from a stat-attested record; one import walk per run gates every built-in group probe and the instantiate binds it): warm `rho run` walls fall to ~0.38-0.41x (greet 185.5 -> 72.6 ms p50, fib30 191.1 -> 77.1 ms, rho --version 169.3 -> 73.3 ms) on a quiet window; the breakdown rows name the basis — the module graph's import cost (typescript ~166 ms of the before CLI's ~196 ms; after CLI ~48 ms) and the engine phases (the before shape's 11 probe compiles 0.388-0.505 ms per run versus the after shape's one walk-and-bind 0.038-0.056 ms)"
     }
   ]
 }
