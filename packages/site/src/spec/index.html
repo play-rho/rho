@@ -316,7 +316,10 @@
             16-byte) windows plus the original loop as the scalar tail: the element-wise map over
             <code>Array[f32]</code>/<code>Array[f64]</code>/<code>Array[i32]</code>/
             <code>Array[i64]</code>, <code>Bytes</code> and <code>Array[byte]</code> (both
-            byte-packed carriers ride the byte windows), slice windows, the wrapping integer and
+            byte-packed carriers ride the byte windows), slice windows, fixed-array loops over
+            <code>[T; N]</code> locals (the length is in the type, so a constant-bound loop whose
+            whole index range the member dispatches prove in range widens into straight-line
+            windows over the frame slots), the wrapping integer and
             lane-blind bitwise ops, the lane-exact float chains (min/max/abs/sqrt and the rounding
             family — never a reassociation), and the exact-order reductions
             (<code>total += a[i]</code> and its <code>-=</code>/<code>*=</code>/min/max spellings,

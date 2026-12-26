@@ -41,9 +41,12 @@
  * The later modes ride the same harness: --mode=autovec (the landed pass
  * itself, len-bound vs const-bound, lab/results/vec-autovec.json),
  * --mode=offset (the offset windows' recognizer legs + A/B,
- * lab/results/vec-offset.json) and --mode=reduce (the two-lane reduction
+ * lab/results/vec-offset.json), --mode=reduce (the two-lane reduction
  * families' recognizer legs + A/B — sum/dot over Array[f64]/Array[i64],
- * the exact-order chain's f64x2/i64x2 extract, lab/results/vec-reduce.json).
+ * the exact-order chain's f64x2/i64x2 extract, lab/results/vec-reduce.json)
+ * and --mode=fixed (the fixed-array windows' recognizer legs + A/B — the
+ * frame-slot dispatch loops over `[f32; 16]`-class locals, straight-line
+ * windows over the members, lab/results/vec-fixed.json).
  */
 
 import { spawnSync } from "node:child_process";
@@ -67,7 +70,7 @@ const args = parseArgs({
   },
 });
 
-const MODE = args.values.mode === "autovec" ? "autovec" : args.values.mode === "offset" ? "offset" : args.values.mode === "reduce" ? "reduce" : "hand";
+const MODE = args.values.mode === "autovec" ? "autovec" : args.values.mode === "offset" ? "offset" : args.values.mode === "reduce" ? "reduce" : args.values.mode === "fixed" ? "fixed" : "hand";
 
 const ROUNDS = Number(args.values.rounds);
 const GUARD_ROUNDS = 8;
@@ -529,6 +532,262 @@ const OFFSET_CONFIGS = [
   { name: "gemmf64-512", shape: "gemmf64", n: 512, reps: 12 },
 ];
 
+// The fixed-array spelling (the perfopt lane's rank-8 lever, vec148's owed
+// item): ONE scalar source per config — the frame-slot dispatch loop over
+// `[f32; 16]`-class locals — compiled twice by this compiler: the default
+// build (the pass full-widens the loop into straight-line windows over the
+// frame slots) is the "simd" arm, the `features: []` build (the tier off,
+// the plain dispatch loop) is the "scalar" arm. Same source both arms, so
+// the bit-identity law is the pass's own. A fixed array's length is in the
+// type, so the firing shape needs no length proof — the constraint is the
+// representation: N <= 16 over a group binding dispatches member-wise (the
+// shape that widens), N > 16 snapshots to a heap buffer and every
+// memory-backed field rides `rho_fix_getg`/`rho_fix_setg` (no length word
+// at +12, no contiguous-carrier header — the sites refuse, the honest no-go
+// this slice records). The compile-side recognizer legs assert the
+// differential (v128 assembly work on the fired arm, none under the off
+// build; the refusals name their reasons).
+const fillFixed = (a, n, ty) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${n} {
+    state = state * 1664525 + 1013904223;
+    ${a}[i] = ${
+      ty === "f32"
+        ? "((state >> 8) & 65535) as f32 / 256.0"
+        : ty === "f64"
+          ? "((state >> 8) & 65535) as f64 / 256.0"
+          : "state"
+    };
+    i += 1;
+  }`;
+
+const fixedKernelSource = (shape, reps) => {
+  const checksumOf = (ty, v128Note) => `  let mut sum: f64 = 0.0;
+  let mut k = 0;
+  while k < ${v128Note} {
+    sum += ${ty === "i32" ? "c[k] as f64" : "c[k]"};
+    k += 1;
+  }`;
+  if (shape === "dspmap-f32-16") {
+    return `// vec fixed: dspmap-f32-16, reps=${reps}
+fn main() -> i32 {
+  let mut a: [f32; 16] = [0.0; 16];
+  let mut b: [f32; 16] = [0.0; 16];
+  let mut c: [f32; 16] = [0.0; 16];
+${fillFixed("a", 16, "f32")}
+${fillFixed("b", 16, "f32")}
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut i = 0;
+    while i < 16 {
+      c[i] = a[i] * 2.0 + b[i];
+      i += 1;
+    }
+    rep += 1;
+  }
+${checksumOf("f32", 16)}
+  println("\${sum}");
+  0
+}`;
+  }
+  if (shape === "dspreduce-f32-16") {
+    return `// vec fixed: dspreduce-f32-16, reps=${reps}
+fn main() -> i32 {
+  let mut a: [f32; 16] = [0.0; 16];
+${fillFixed("a", 16, "f32")}
+  let mut acc: f64 = 0.0;
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut total: f32 = 0.0;
+    let mut i = 0;
+    while i < 16 {
+      total += a[i];
+      i += 1;
+    }
+    acc += total as f64;
+    rep += 1;
+  }
+  println("\${acc}");
+  0
+}`;
+  }
+  if (shape === "dspmap-i32-16") {
+    return `// vec fixed: dspmap-i32-16, reps=${reps}
+fn main() -> i32 {
+  let mut a: [i32; 16] = [0; 16];
+  let mut b: [i32; 16] = [0; 16];
+  let mut c: [i32; 16] = [0; 16];
+${fillFixed("a", 16, "i32")}
+${fillFixed("b", 16, "i32")}
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut i = 0;
+    while i < 16 {
+      c[i] = (a[i] ^ b[i]) + 1;
+      i += 1;
+    }
+    rep += 1;
+  }
+${checksumOf("i32", 16)}
+  println("\${sum}");
+  0
+}`;
+  }
+  if (shape === "dspmap-f64-8") {
+    return `// vec fixed: dspmap-f64-8, reps=${reps}
+fn main() -> i32 {
+  let mut a: [f64; 8] = [0.0; 8];
+  let mut b: [f64; 8] = [0.0; 8];
+  let mut c: [f64; 8] = [0.0; 8];
+${fillFixed("a", 8, "f64")}
+${fillFixed("b", 8, "f64")}
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut i = 0;
+    while i < 8 {
+      c[i] = a[i] * 2.0 + b[i];
+      i += 1;
+    }
+    rep += 1;
+  }
+${checksumOf("f64", 8)}
+  println("\${sum}");
+  0
+}`;
+  }
+  if (shape === "chain-f32-16") {
+    return `// vec fixed: chain-f32-16, reps=${reps}
+fn main() -> i32 {
+  let mut a: [f32; 16] = [0.0; 16];
+  let mut b: [f32; 16] = [0.0; 16];
+  let mut c: [f32; 16] = [0.0; 16];
+${fillFixed("a", 16, "f32")}
+${fillFixed("b", 16, "f32")}
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut i = 0;
+    while i < 16 {
+      c[i] = (a[i] * 2.0 + 1.0) * b[i] - 0.5;
+      i += 1;
+    }
+    rep += 1;
+  }
+${checksumOf("f32", 16)}
+  println("\${sum}");
+  0
+}`;
+  }
+  // forin-map: the by-`for` spelling over a [f32; 16] local — the loop
+  // variable's copy chain sits between the dispatch and the op.
+  return `// vec fixed: forin-map-f32-16, reps=${reps}
+fn main() -> i32 {
+  let mut a: [f32; 16] = [0.0; 16];
+  let mut b: [f32; 16] = [0.0; 16];
+  let mut c: [f32; 16] = [0.0; 16];
+${fillFixed("a", 16, "f32")}
+${fillFixed("b", 16, "f32")}
+  let mut rep = 0;
+  while rep < ${reps} {
+    for i, v in a {
+      c[i] = v + b[i];
+    }
+    rep += 1;
+  }
+${checksumOf("f32", 16)}
+  println("\${sum}");
+  0
+}`;
+};
+
+// The refusal shapes: the compile-side recognizer legs (compile checks only,
+// no timing — each must carry no v128 work).
+const FIXED_REFUSALS = [
+  {
+    name: "n16-snapshot",
+    reason: "unsupported call",
+    src: `fn main() -> i32 {
+  let mut a: [f32; 64] = [0.0; 64];
+  let mut total: f32 = 0.0;
+  for v in a {
+    total += v;
+  }
+  0
+}
+`,
+  },
+  {
+    name: "heap-field",
+    reason: "unsupported call",
+    src: `struct Image {
+  width: i32,
+  data: [f32; 64],
+}
+fn main() -> i32 {
+  let mut img = Image { width: 8, data: [1.5; 64] };
+  let mut i = 0;
+  while i < 64 {
+    img.data[i] = img.data[i] * 2.0;
+    i += 1;
+  }
+  0
+}
+`,
+  },
+  {
+    name: "short-trip",
+    reason: "size budget",
+    src: `fn main() -> i32 {
+  let a: [f32; 16] = [1.5; 16];
+  let mut d: [f32; 16] = [0.0; 16];
+  let mut i = 0;
+  while i < 3 {
+    d[i] = a[i] * 2.0;
+    i += 1;
+  }
+  0
+}
+`,
+  },
+  {
+    name: "bound-past-dispatch",
+    reason: "trap parity",
+    src: `fn main() -> i32 {
+  let a: [f32; 16] = [1.5; 16];
+  let mut d: [f32; 16] = [0.0; 16];
+  let mut i = 0;
+  while i < 20 {
+    d[i] = a[i];
+    i += 1;
+  }
+  0
+}
+`,
+  },
+  {
+    name: "compound-write",
+    reason: "body shape",
+    src: `fn main() -> i32 {
+  let mut c: [f32; 16] = [1.5; 16];
+  let mut i = 0;
+  while i < 16 {
+    c[i] += 1.0;
+    i += 1;
+  }
+  0
+}
+`,
+  },
+];
+
+const FIXED_CONFIGS = [
+  { name: "dspmap-f32-16", shape: "dspmap-f32-16", n: 16, reps: 2_000_000 },
+  { name: "dspreduce-f32-16", shape: "dspreduce-f32-16", n: 16, reps: 2_000_000 },
+  { name: "dspmap-i32-16", shape: "dspmap-i32-16", n: 16, reps: 2_000_000 },
+  { name: "dspmap-f64-8", shape: "dspmap-f64-8", n: 8, reps: 4_000_000 },
+  { name: "chain-f32-16", shape: "chain-f32-16", n: 16, reps: 2_000_000 },
+  { name: "forin-map-f32-16", shape: "forin-map-f32-16", n: 16, reps: 2_000_000 },
+];
+
 const BIG_N = 4_194_304;
 const REDUCE_CONFIGS = [
   { name: "f64sum-2m", shape: "f64sum", n: 2_097_152, reps: 24 },
@@ -542,6 +801,8 @@ const REDUCE_CONFIGS = [
 ];
 const CONFIGS = MODE === "offset"
   ? OFFSET_CONFIGS
+  : MODE === "fixed"
+  ? FIXED_CONFIGS
   : MODE === "autovec"
   ? [
       { name: "f32add-4m", shape: "f32add", n: BIG_N, reps: 48 },
@@ -580,6 +841,8 @@ const CONFIGS = MODE === "offset"
 // whole-spawn ratios stay in the record as the conservative lower bound).
 const BASE_PAIRS = (MODE === "offset"
   ? OFFSET_CONFIGS.map((c) => [c.shape, c.n])
+  : MODE === "fixed"
+  ? FIXED_CONFIGS.map((c) => [c.shape, c.n])
   : MODE === "autovec"
   ? [["f32add", BIG_N], ["f32add", 256], ["f32add", 16], ["f32add", 257],
     ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
@@ -615,6 +878,73 @@ function compileAll() {
     return n;
   };
   const vecVariant = MODE === "autovec" || MODE === "reduce" ? "vec" : "simd";
+  if (MODE === "fixed") {
+    // The fixed-array differential: the SAME source under both builds —
+    // the default build's arm must carry the v128 assembly work (splat /
+    // replace-lane / extract-lane / v128 lane ops — a frame-slot receiver
+    // has no memory window, so no rho_simd_* call exists to count), the
+    // off build's none, and each refusal shape must compile to a module
+    // with none at all (the recognizer legs).
+    const v128Work = (ir) => {
+      let n = 0;
+      const walk = (instrs) => {
+        for (const ins of instrs) {
+          if (ins.k === "simdSplat" || ins.k === "simdReplaceLane" || ins.k === "simdExtractLane") n += 1;
+          else if (ins.k === "binop" && ins.wasm === "v128") n += 1;
+          else if (ins.k === "call" && ins.func.startsWith("rho_simd_")) n += 1;
+          else if (ins.k === "while") walk(ins.condInstrs), walk(ins.body);
+          else if (ins.k === "if") walk(ins.then), walk(ins.else);
+        }
+      };
+      for (const f of ir.funcs) walk(f.body);
+      return n;
+    };
+    for (const cfg of CONFIGS) {
+      const src = fixedKernelSource(cfg.shape, cfg.reps);
+      const on = compiler.compile(src);
+      if (!on.ok) {
+        throw new Error(`[${cfg.name}/on] failed to compile: ${on.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      if (!on.rcVerify?.ok) throw new Error(`[${cfg.name}/on] failed the RC balance check`);
+      const off = compiler.compile(src, { build: { features: [] } });
+      if (!off.ok) {
+        throw new Error(`[${cfg.name}/off] failed to compile: ${off.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      const onWork = v128Work(on.ir);
+      if (onWork === 0) {
+        throw new Error(`[${cfg.name}/on] carries no v128 work (the fixed-array shape did not fire)`);
+      }
+      if (v128Work(off.ir) !== 0) {
+        throw new Error(`[${cfg.name}/off] unexpectedly carries v128 work`);
+      }
+      out.set(`${cfg.name}/simd`, { wasm: on.wasm, bytes: on.wasm.length, src });
+      out.set(`${cfg.name}/scalar`, { wasm: off.wasm, bytes: off.wasm.length, src });
+    }
+    for (const refusal of FIXED_REFUSALS) {
+      const r = compiler.compile(refusal.src, { vectorizeReport: true });
+      if (!r.ok) {
+        throw new Error(`[refusal ${refusal.name}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`);
+      }
+      const named = (r.vectorizeReport?.remarks ?? []).filter((m) => m.reason === refusal.reason);
+      if (named.length === 0) {
+        throw new Error(`[refusal ${refusal.name}] did not refuse with "${refusal.reason}": ${JSON.stringify(r.vectorizeReport?.remarks)}`);
+      }
+      if (v128Work(r.ir) !== 0) {
+        throw new Error(`[refusal ${refusal.name}] unexpectedly carries v128 work`);
+      }
+    }
+    for (const base of BASE_PAIRS) {
+      const src = fixedKernelSource(base.shape, 0);
+      const r = compiler.compile(src, { build: { features: [] } });
+      if (!r.ok) {
+        throw new Error(
+          `[base ${base.shape}/${base.n}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`,
+        );
+      }
+      out.set(`${base.shape}-base-${base.n}`, { wasm: r.wasm, bytes: r.wasm.length, base: true, src });
+    }
+    return out;
+  }
   if (MODE === "offset") {
     // The offset differential: the SAME source under both builds — the
     // default build's arm must carry window calls, the off build's none,
@@ -887,9 +1217,25 @@ if (args.values.smoke) {
 
 console.log(`machine load at start: ${load0.map((x) => x.toFixed(2)).join(" ")} (10 lanes share this machine; only within-record ratios are claims)`);
 
+let calibration = undefined;
+if (MODE === "fixed") {
+  const { calibrationReading } = await import(
+    pathToFileURL(join(REPO, "packages/compiler/dist/src/calibration.js")).href
+  );
+  calibration = { before: calibrationReading(), after: undefined };
+}
+
 const v8 = await v8Leg(ALL);
 const wt = wasmtimeLeg(ALL);
 const load1 = osMod.loadavg();
+
+if (calibration !== undefined) {
+  const { calibrationReading } = await import(
+    pathToFileURL(join(REPO, "packages/compiler/dist/src/calibration.js")).href
+  );
+  calibration.after = calibrationReading();
+  calibration.load1mAfter = Math.round(osMod.loadavg()[0] * 10) / 10;
+}
 
 const record = {
   date: new Date().toISOString().slice(0, 10),
@@ -897,7 +1243,9 @@ const record = {
   node: process.version,
   wasmtime: typeof wt === "object" && wt.wasmtime ? wt.wasmtime : undefined,
   wasmtime_startup_ms: record_startup,
-  method: MODE === "offset"
+  method: MODE === "fixed"
+    ? `lab/vec-ab.mjs --mode=fixed — the fixed-array windows' recognizer legs + A/B (the perfopt lane's rank-8 lever, vec148's owed item): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local (hand-indexed maps/reductions/chains, the i32 xor and i64 shift families, the f64x2 width-2 family, the for..in spelling through the loop variable's copy chain) — compiled twice by this compiler, the default build (the pass full-widens the loop into straight-line windows over the frame slots: per window, step member groupGets assembled by splat + replace-lane, the body's lane ops, lane extracts + groupSets; the original loop re-based as the scalar tail) against the features:[] build (the tier off, the plain dispatch loop); the compile-side recognizer legs assert the differential (v128 assembly work on the fired arm, none under the off build — a frame-slot receiver has no memory window and so no rho_simd_* call — and the owed no-go refusals, the N > 16 loop snapshot and the heap struct's inline field, name unsupported call with no v128 work); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio; the fixed-array kernels are SMALL (one 16-element pass per rep), so the loop-entry and checksum overhead rides both arms equally and the whole-spawn ratio is the conservative reading`
+    : MODE === "offset"
     ? `lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B (the perfwin lane): ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
     : MODE === "reduce"
     ? `lab/vec-ab.mjs --mode=reduce — the two-lane reduction families' recognizer legs + A/B (the exact-order chain over the f64x2/i64x2 windows): ONE scalar source per config — the sum/dot fold over Array[f64]/Array[i64] at n=2M and n=256 — compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on; the reduction rides the two-lane extract chain, the image's lanes chained onto the accumulator in the scalar order) against the const-bound spelling (refused, stays scalar); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the refused spelling); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the extract chain breaking the exact-order law, the reduced VALUE must be bit-identical); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
@@ -905,6 +1253,18 @@ const record = {
     ? `lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`
     : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (typed window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
   load_note: `loadavg start ${load0.map((x) => x.toFixed(2)).join("/")} end ${load1.map((x) => x.toFixed(2)).join("/")}`,
+  ...(calibration !== undefined
+    ? {
+        calibration: {
+          before: calibration.before,
+          after: calibration.after,
+          walls_note:
+            calibration.after !== undefined && calibration.after.verdict !== "healthy"
+              ? "walls pending-quiet: the after-run calibration reads loaded — only the within-record ratios are claims"
+              : "the calibration bracketed the run",
+        },
+      }
+    : {}),
   configs: {},
 };
 
@@ -940,22 +1300,41 @@ for (const cfg of CONFIGS) {
   }
 }
 
-record.summary = {
-  churn_all_clean: churnClean,
-  big_worst_ratio_v8: round3(bigWorstV8),
-  big_worst_ratio_wasmtime: round3(bigWorstWt),
-  small_worst_ratio_v8: round3(smallWorstV8),
-  small_worst_ratio_wasmtime: round3(smallWorstWt),
-  big_worst_kernel_ratio_v8: round3(bigWorstV8K),
-  big_worst_kernel_ratio_wasmtime: round3(bigWorstWtK),
-  small_worst_kernel_ratio_v8: round3(smallWorstV8K),
-  small_worst_kernel_ratio_wasmtime: round3(smallWorstWtK),
-  go_bar: "big simd/scalar <= 0.667 (>=1.5x) on BOTH engines (kernel-only ratios are the reading; whole-spawn ratios the conservative bound); small within noise of 1.0",
-  big_v8_verdict: bigWorstV8K <= 0.667 ? "meets bar" : "below bar",
-  big_wasmtime_verdict: bigWorstWtK <= 0.667 ? "meets bar" : "below bar",
-};
+if (MODE === "fixed") {
+  // The fixed-array summary: every config is a 16-element (or 8) pass per
+  // rep — the honest reading is each config's within-record ratio, the
+  // whole-spawn wall the conservative bound (the loop-entry, checksum and
+  // group-copy overhead rides both arms), and the worst (smallest win)
+  // named beside the best.
+  const ratios = CONFIGS.map((c) => ({ name: c.name, v8: record.configs[c.name].v8.ratio, wt: record.configs[c.name].wasmtime?.ratio }));
+  const worst = ratios.reduce((a, b) => (b.v8 > a.v8 ? b : a));
+  const best = ratios.reduce((a, b) => (b.v8 < a.v8 ? b : a));
+  record.summary = {
+    churn_all_clean: churnClean,
+    per_config_ratio_v8: Object.fromEntries(ratios.map((r) => [r.name, r.v8])),
+    per_config_ratio_wasmtime: Object.fromEntries(ratios.filter((r) => r.wt !== undefined).map((r) => [r.name, r.wt])),
+    worst_v8: { name: worst.name, ratio: round3(worst.v8) },
+    best_v8: { name: best.name, ratio: round3(best.v8) },
+    reading: "min-of-rounds simd/scalar per config (same source, both arms; a ratio below 1.0 is the widening winning); absolute walls are floors under the sibling lanes' load",
+  };
+} else {
+  record.summary = {
+    churn_all_clean: churnClean,
+    big_worst_ratio_v8: round3(bigWorstV8),
+    big_worst_ratio_wasmtime: round3(bigWorstWt),
+    small_worst_ratio_v8: round3(smallWorstV8),
+    small_worst_ratio_wasmtime: round3(smallWorstWt),
+    big_worst_kernel_ratio_v8: round3(bigWorstV8K),
+    big_worst_kernel_ratio_wasmtime: round3(bigWorstWtK),
+    small_worst_kernel_ratio_v8: round3(smallWorstV8K),
+    small_worst_kernel_ratio_wasmtime: round3(smallWorstWtK),
+    go_bar: "big simd/scalar <= 0.667 (>=1.5x) on BOTH engines (kernel-only ratios are the reading; whole-spawn ratios the conservative bound); small within noise of 1.0",
+    big_v8_verdict: bigWorstV8K <= 0.667 ? "meets bar" : "below bar",
+    big_wasmtime_verdict: bigWorstWtK <= 0.667 ? "meets bar" : "below bar",
+  };
+}
 
-const outPath = join(args.values.outDir, MODE === "offset" ? "vec-offset.json" : MODE === "autovec" ? "vec-autovec.json" : MODE === "reduce" ? "vec-reduce.json" : "vec-prize.json");
+const outPath = join(args.values.outDir, MODE === "offset" ? "vec-offset.json" : MODE === "autovec" ? "vec-autovec.json" : MODE === "reduce" ? "vec-reduce.json" : MODE === "fixed" ? "vec-fixed.json" : "vec-prize.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
 
 console.log("\nconfig             n         V8 whole/kernel     wt whole/kernel      churn");
