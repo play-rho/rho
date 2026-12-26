@@ -666,7 +666,7 @@ function shiftSpans<T>(value: T, base: number): T {
  * the exact numbers the clone would carry, and every object keeps its
  * identity — the caller takes this path only for a parse result this run
  * freshly owns (no host-held supply recorded it, nobody else references it),
- * so the objects the clone used to hand out and the objects walked here are
+ * so the objects the clone handed out and the objects walked here are
  * equally private to the run.
  */
 function shiftSpansInPlace<T>(value: T, base: number): T {
@@ -1126,7 +1126,7 @@ function loadModuleFile(
   // when no supply is riding this load: the run exclusively owns the fresh
   // AST (nothing else references it, and nothing records it), so shifting
   // spans on the run's own objects lands the exact numbers and the exact
-  // privacy the structural copy used to buy — at none of its cost. Any
+  // privacy the structural copy bought — at none of its cost. Any
   // supply on the load (a recorded entry, or the host table itself) keeps
   // the copy, because the recorded object must stay the pristine parse.
   const ast: Module =
