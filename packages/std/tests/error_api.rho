@@ -1,0 +1,120 @@
+// std/error test driver: the unit's own API laws, pinned through the
+// GENERIC std/test checks (isTrue / eq). Pinned here: context on an Ok
+// flows the payload through untouched with no layer added, context on an
+// Err carries the site's message with the inner error matched-able through
+// the layer, wrapping the wrapped answer chains newest-message-first
+// through Show (three layers, then the root error's text), the wrapped
+// answer stays a Result both arms can match, a second T/E pair
+// instantiates the same wrap in one program, and a hand-built Context —
+// Context is an ordinary pub struct — renders and reads by the same
+// "msg: inner" law the wrap prints.
+import "std/error";
+import "std/test";
+
+enum FetchErr {
+  Missing,
+  Denied,
+}
+
+enum NetErr {
+  Timeout,
+}
+
+fn fetch() -> Result[i32, FetchErr] {
+  Err(FetchErr.Missing)
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // THE OK PATH: the value flows through untouched — no layer, the payload
+  // exactly what went in.
+  let ok = Ok(41).context("never read");
+  let mut okValue = -1;
+  let mut okSeen = false;
+  match ok {
+    Ok(v) => {
+      okValue = v;
+      okSeen = true;
+    },
+    Err(_) => {},
+  }
+  s.isTrue("the answer matched the Ok arm", okSeen);
+  s.eq("an Ok flows through the wrap with its value", 41, okValue);
+
+  // THE ERR PATH: the wrap carries the site's message, the inner error
+  // stays matched-able through the layer.
+  let wrapped = fetch().context("reading config");
+  let mut msg = "";
+  let mut inner = "";
+  match wrapped {
+    Err(c) => {
+      msg = c.msg;
+      match c.inner {
+        FetchErr.Missing => {
+          inner = "Missing";
+        },
+        FetchErr.Denied => {
+          inner = "Denied";
+        },
+      }
+    },
+    Ok(_) => {},
+  }
+  s.eq("the wrap carries the site's message", "reading config", msg);
+  s.eq("the inner error stays matched-able through the layer", "Missing", inner);
+
+  // THE CHAIN: wrapping the wrapped answer chains newest-message-first —
+  // Show prints each layer's message, then the inner error's own Show,
+  // down to the root error's text.
+  let chained = wrapped.context("staging");
+  let tripled = chained.context("boot");
+  let mut chainText = "ok";
+  match tripled {
+    Err(e) => {
+      chainText = "${e}";
+    },
+    Ok(_) => {},
+  }
+  s.eq(
+    "three wraps print newest-message-first",
+    "boot: staging: reading config: Missing",
+    chainText,
+  );
+
+  // THE ANSWER STAYS A RESULT: the Ok twin of the chained wrap matches the
+  // Ok arm with its payload whole.
+  let chainedOk = Ok("payload").context("outer");
+  let mut okText = "";
+  match chainedOk {
+    Ok(v) => {
+      okText = v;
+    },
+    Err(_) => {},
+  }
+  s.eq("a wrapped Ok's payload rides whole through any match", "payload", okText);
+
+  // THE GENERIC INSTANTIATION: a second T/E pair unifies the same wrap in
+  // one program — a fresh error type, a fresh message.
+  let netWrap = Err(NetErr.Timeout).context("dialing");
+  let mut netText = "";
+  match netWrap {
+    Err(e) => {
+      netText = "${e}";
+    },
+    Ok(_) => {},
+  }
+  s.eq("a second T/E pair instantiates the same wrap", "dialing: Timeout", netText);
+
+  // THE HAND-BUILT LAYER: Context is an ordinary pub struct — built
+  // directly, it renders the same "msg: inner" law and its fields read.
+  let hand = error.Context[FetchErr] { msg: "by hand", inner: FetchErr.Denied };
+  s.eq("a hand-built layer renders the same law", "by hand: Denied", "${hand}");
+  s.eq("a hand-built layer's fields read directly", "by hand", hand.msg);
+
+  if s.failed() {
+    println(s.report());
+  }
+  println("failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()}");
+  s.exitCode()
+}
