@@ -4657,9 +4657,12 @@ for (const [name, src, wantOut, wantRet] of P) {
       // the s set decomposes back). A chain that DESCENDS THROUGH a heap
       // field (items[1].inner.v) keeps the shared pointee's own law: the
       // owned evaluation boxes the element, the dup'd field read names the
-      // shared pointee, and the write needs no set-back. The one chain over
-      // an ARRAY-of-arrays step (outer[0]) keeps the pointer law's exact IR:
-      // its outer step is the module's only borrowResult plain get.
+      // shared pointee, and the write needs no set-back. Each chain over an
+      // ARRAY-of-arrays step (outer[0], twice: the write's and the sum
+      // read's) keeps the pointer law's exact IR — and the sum's scalar
+      // field reads answer through the direct strided loads (the loadPacked
+      // pairs), no boxed twin, so their outer steps ride the borrowResult
+      // plain get too: two borrowed outer reads, zero dups.
       const gets = [];
       for (const f of c.ir.funcs) {
         const all = collect(f.body, []);
@@ -4674,8 +4677,8 @@ for (const [name, src, wantOut, wantRet] of P) {
             why.push("the heap-field overwrite carries " + dropFields.length + " dropField(s), want exactly 1");
           }
           const unboxedGets = all.filter((i) => i.k === "call" && i.func !== undefined && i.func.startsWith("rho_array_gets")).length;
-          if (unboxedGets < 6) {
-            why.push("only " + unboxedGets + " unboxed element boxes, want one per write/read site (6)");
+          if (unboxedGets !== 4) {
+            why.push(unboxedGets + " unboxed element boxes, want 4 (the four write round-trips; the scalar field reads answer through the direct strided loads, no twin)");
           }
           const unboxedSets = all.filter((i) => i.k === "call" && i.func !== undefined && i.func.startsWith("rho_array_sets")).length;
           if (unboxedSets !== 4) {
@@ -4683,8 +4686,8 @@ for (const [name, src, wantOut, wantRet] of P) {
           }
         }
       }
-      if (gets.length !== 1) {
-        why.push(gets.length + " borrowResult element reads, want exactly 1 (the nested array-of-arrays chain's outer step; the unboxed sites box through the s family)");
+      if (gets.length !== 2) {
+        why.push(gets.length + " borrowResult element reads, want exactly 2 (each array-of-arrays chain's outer step — the write's and the direct field read's; the scalar element reads answer through loadPacked, no twin)");
       }
       for (const { f, ins, all } of gets) {
         const recvTmp = ins.args[0];
@@ -4713,7 +4716,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> field writes through indexed places: single index, index-then-field, field-then-index and nested indexes all land (alias reads them back), the replaced field's weak answers None, the unboxed sites ride the get/set round-trip (4 set-backs; the heap-field descents write the shared pointee), the array-of-arrays chain keeps the borrowed get, leak counter 0 (65)");
+    console.log("OK  " + name + " -> field writes through indexed places: single index, index-then-field, field-then-index and nested indexes all land (alias reads them back), the replaced field's weak answers None, the writes ride the get/set round-trip (4 boxes, 4 set-backs; the heap-field descents write the shared pointee), the scalar field reads answer through the direct strided loads (loadPacked, no twin), the two array-of-arrays chains keep the borrowed get, leak counter 0 (65)");
   }
 }
 
