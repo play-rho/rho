@@ -10,7 +10,7 @@ families inline — E0218 (calls and overloads), E0225 (traits, impls and
 methods), E0219 (type inference), E0226 (From conversion impls),
 E0220 (explicit type arguments, call sites and type expressions alike),
 E0228 (trait impl membership), E0221 (generic declarations & methods),
-E0222 (closure inference), E0213 (the Map/Set key-type law), E0229 (impl
+E0222 (closure inference), E0213 (the Map/Set key-type law), E0230 (impl
 ownership & extension methods), E0237 (the const-argument family); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
@@ -202,7 +202,7 @@ modules section).
   (E0205). An ext block takes the parameter form whole (`ext[const N: i32]
   Tile[N] { ... }`), its const parameters binding the target's const positions
   positionally and readable in the bodies; a fixed instance in an ext header is the
-  specialization the ext law already refuses (E0229).
+  specialization the ext law already refuses (E0230).
 - Across a binary package the boundary is the packaging law's, unchanged: a
   const-generic item is a generic item, and generics do not cross a binary interface.
   An instantiation reaches the consumer only through the list the package records —
@@ -243,9 +243,12 @@ modules section).
 - *The module law.* An inherent impl — an `impl` with no trait name, generic or
   concrete — is written only in the type's own module: the reader of one module
   resolves every inherent call from the type's own source, so a block in a third
-  module refuses by name (E0229), naming the type's module and the block's. The
+  module refuses by name (E0230), naming the type's module and the block's. The
   legal carriers are spelled in the refusal: move the block, or write the method as
-  an `ext` block, which any module may.
+  an `ext` block, which any module may (the ext block is a one-way edge — the
+  ext module imports the type's module to spell the target, and the type's own
+  module can never import the ext module back, because the import graph stays
+  acyclic, E0201).
 - *Partial inherent impls.* An inherent impl of a generic type may fix some of the
   type's parameters: `impl List[T] { ... }` leaves the parameter free, `impl
   List[i32] { ... }` fixes it, `impl Map2[K, i32] { ... }` fixes one of two. Each
@@ -267,7 +270,7 @@ modules section).
   every instance of the base, so its method names collide with every inherent
   pattern's same-named method (E0225).
 - *The orphan rule.* A trait impl of a user trait is written only in the trait's
-  module or the implementing type's — never in a third one (E0229). The rule is
+  module or the implementing type's — never in a third one (E0230). The rule is
   what lets a reader resolve a trait impl by looking at one of two modules, and it
   is what the extension methods buy back. The compiler-provided traits (the
   operator set, `Show`, `Drop`, `Clone`, the `From`/`FromJson` conversion pair)
@@ -301,12 +304,33 @@ modules section).
 - An ext block adds methods to a type from a module that does not own it: `ext[T]
   List[T] { pub fn sum() -> T { ... } }` in any module makes `.sum()` an ordinary
   method of every `List` instantiation — static dispatch, found by the ordinary
-  method lookup after the type's own surface misses, listed by `rho doc` under the
-  type, and offered by the dot completions beside the type's own methods.
-- The header takes the type's parameter form whole: the block's own parameters bind
-  the target's positionally (`ext[T] List[T]`, `ext[K, V] Map2[K, V]`), and a
-  non-generic target takes none (`ext Circle { ... }`). An ext of a parameterized
-  instance (`ext List[i32]`) is refused (E0229) — a fixed-argument ext is a
+  method lookup after the type's own surface misses and before the imported-unit
+  sugar (`s.g()` resolves the ext method even where an imported module also spells
+  a free `g(s)` taking the receiver), listed by `rho doc` in the ext block's own
+  module under the target type's name, and offered by the dot completions beside
+  the type's own methods. The edge is one-way: the ext module imports the type's
+  module to spell the target, and the type's own module can never import the ext
+  module back — the import graph stays acyclic (E0201).
+- The load law and the dispatch law. An ext block joins a program only when its
+  own module loads: a module nothing imports contributes nothing, and a call
+  naming one of its methods refuses with the plain no-method error wherever the
+  call sits — the type's own module's methods included. Once the module loads,
+  the methods dispatch program-wide: every call site of the type resolves them,
+  including modules that never import the ext module — the method is found
+  through the type, not through the caller's imports. The corollary a library
+  reads before it designs on ext: a package cannot carry its own type's
+  operations in a sibling module with ext, because the package's own calls
+  compile only while the program using the package imports that sibling —
+  package-internal organization spells more impl blocks (a same-module ext
+  block is legal and spells exactly the split a second `impl` block already
+  spells) and free functions. The ext block serves the program that extends a
+  library type it imports — the one shape nothing else on the surface spells.
+- The target names a user struct or enum: the primitives, the collections and
+  `Option`/`Result` refuse (E0230). The header takes the type's parameter form
+  whole: the block's own parameters bind the target's positionally (`ext[T]
+  List[T]`, `ext[K, V] Map2[K, V]`), and a non-generic target takes none (`ext
+  Circle { ... }`). An ext of a parameterized instance (`ext List[i32]`) is
+  refused (E0230) — a fixed-argument ext is a
   specialization, and specialization belongs to the inherent impls, which only the
   type's own module writes; the refusal names the owner-module impl and the
   parameter-form spelling.
@@ -314,7 +338,7 @@ modules section).
   mut spellings and the mut call's place law, trailing defaults, and — since the
   generic-method law — type parameters of their own. A method name is unique per
   type across its impls and every ext block: an ext method that names a method the
-  type's own impls already declare refuses (E0229, naming both), and two ext blocks
+  type's own impls already declare refuses (E0230, naming both), and two ext blocks
   adding the same name refuse as the equally-specific ambiguity they are (E0205).
   The type's own methods win the lookup; an ext method never shadows one.
 - The block itself cannot be `pub` — its methods join the target's surface through

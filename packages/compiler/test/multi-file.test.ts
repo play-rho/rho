@@ -272,6 +272,160 @@ describe("multi-file: qualified access", () => {
     assert.equal(value, 7);
   });
 
+  it("an ext method outranks the imported-unit sugar of the same name", async () => {
+    // The lookup's order: an ext method joins the type's surface ahead of
+    // the sugar, so `s.g()` resolves the ext method even where an imported
+    // module also spells a free `g` taking the receiver — the free fn stays
+    // reachable under its qualified spelling.
+    const { value } = await runProject(
+      `
+      import "geo";
+      import "exts";
+      fn main() -> i32 {
+        let p: geo.Point = geo.make(3, 4);
+        let viaExt = p.g();
+        let viaFn = exts.g(p);
+        if viaExt == 100 && viaFn == 7 {
+          return 0;
+        }
+        return 1;
+      }
+      ext geo.Point {
+        fn g(self) -> i32 {
+          return 100;
+        }
+      }
+      `,
+      {
+        "geo.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+        "exts.rho": `
+        import "geo";
+        pub fn g(p: geo.Point) -> i32 {
+          return p.len();
+        }
+        ext geo.Point {
+          fn len(self) -> i32 {
+            return self.x + self.y;
+          }
+        }
+        `,
+      },
+    );
+    assert.equal(value, 0);
+  });
+
+  it("an ext block joins the program only when its module loads", async () => {
+    // The load law: a module nothing imports contributes nothing — its ext
+    // methods do not exist, and a call naming one refuses with the plain
+    // no-method error even in the type's own helper's caller (here the root
+    // imports only geo, so exts never loads and `p.len()` has no answer).
+    expectProjectError(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let p: geo.Point = geo.make(3, 4);
+        return p.len();
+      }
+      `,
+      {
+        "geo.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+        "exts.rho": `
+        import "geo";
+        ext geo.Point {
+          fn len(self) -> i32 {
+            return self.x + self.y;
+          }
+        }
+        `,
+      },
+      "type 'geo.Point' has no method 'len'",
+    );
+    // The same program with the ext module imported: the method exists and
+    // dispatches.
+    const { value } = await runProject(
+      `
+      import "geo";
+      import "exts";
+      fn main() -> i32 {
+        let p: geo.Point = geo.make(3, 4);
+        return p.len();
+      }
+      `,
+      {
+        "geo.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+        "exts.rho": `
+        import "geo";
+        ext geo.Point {
+          fn len(self) -> i32 {
+            return self.x + self.y;
+          }
+        }
+        `,
+      },
+    );
+    assert.equal(value, 7);
+  });
+
+  it("an ext method dispatches at a call site that never imports the ext module", async () => {
+    // The dispatch law, once the ext module loads anywhere: the methods are
+    // found through the type, not through the caller's imports — a third
+    // module that imports only the type's module resolves the ext method.
+    // The pin names today's behavior: the ext surface is program-wide, so
+    // a call site can depend on a module its own import list never names.
+    const { value } = await runProject(
+      `
+      import "geo";
+      import "exts";
+      import "mid";
+      fn main() -> i32 {
+        let p: geo.Point = geo.make(3, 4);
+        if mid.check(p) != 7 {
+          return 1;
+        }
+        return p.len();
+      }
+      `,
+      {
+        "geo.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+        "exts.rho": `
+        import "geo";
+        ext geo.Point {
+          fn len(self) -> i32 {
+            return self.x + self.y;
+          }
+        }
+        `,
+        "mid.rho": `
+        import "geo";
+        pub fn check(p: geo.Point) -> i32 {
+          return p.len();
+        }
+        `,
+      },
+    );
+    assert.equal(value, 7);
+  });
+
   it("a trait impl of an imported trait for a local type stays legal (the orphan rule)", async () => {
     const { value } = await runProject(
       `

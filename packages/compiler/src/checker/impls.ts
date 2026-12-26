@@ -968,7 +968,7 @@ return class extends Base {
    * (`self` first, no variadic rest, the mut spellings, no `#[export]`), and
    * a method name is unique per type across the inherent impls and every
    * ext block: an ext that names a method the type already declares refuses
-   * (E0229), and two ext blocks adding the same name refuse as the
+   * (E0230), and two ext blocks adding the same name refuse as the
    * equally-specific ambiguity they are (E0205, naming both).
    */
   collectExtDecls(module: Module): void {
@@ -1079,7 +1079,7 @@ return class extends Base {
 
       // The uniqueness law across the type's whole surface: an inherent
       // method (eager or template, concrete or generic) of the same name
-      // refuses the ext method outright (E0229), and a name another ext
+      // refuses the ext method outright (E0230), and a name another ext
       // block already added refuses as the equally-specific ambiguity it is
       // (E0205, naming both blocks).
       for (const [methodName, method] of methodNames) {

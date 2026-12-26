@@ -107,8 +107,9 @@ The law:
   the formatter prints it back unchanged.
 - **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
   receiver's own surface cannot answer — built-in methods, impl and trait methods, the
-  enum vocabulary — resolves to an imported unit's free function `name` whose first
-  parameter takes the receiver: `import "std/text";` makes `s.contains(needle)` call
+  enum vocabulary, an ext block's additions — resolves to an imported unit's free
+  function `name` whose first parameter takes the receiver: `import "std/text";` makes
+  `s.contains(needle)` call
   `text.contains(s, needle)`. std is an ordinary dependency, so every imported unit
   participates; a root-file fn never does (its bare name is not reachable qualified).
   Resolution rides the ordinary call machinery — a plain function checks like the
