@@ -8,53 +8,32 @@
  * enclosing rho.toml project instead (see manifest.ts).
  */
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import type { Dirent, Stats } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { availableParallelism, loadavg, tmpdir } from "node:os";
-import { parseWasmSourceMap } from "@play-rho/runtime";
-import { isMainThread, Worker } from "node:worker_threads";
-import { basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Diagnostic, EmitOptions, EmitReport, EncoderTranscript, IrModule, MidiTranscript, ProjectCompileResult, ProjectDependency, ProjectModuleInfo, ProjectOptions, ProjectScope, RhoEnvSnapshot, SerialTranscript, WasiRead, WebglTranscript, WebgpuTranscript } from "@play-rho/compiler";
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, DYNAMIC_POOL_BASE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_EXTERN_BOUND, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_KIND_NEG_LEN, TRAP_KIND_NONE, TRAP_KIND_OOM, TRAP_KIND_OPTION_NONE, TRAP_KIND_RESULT_ERR, TRAP_KIND_STACK, TRAP_RECORD_ADDR, VERSION } from "@play-rho/compiler/constants";
-import { ALLOW_LEAKS_POLICY } from "@play-rho/compiler/capabilities";
-import { DIAGNOSTIC_CODES, errorsAnchor, registryEntry } from "@play-rho/compiler/diagnostics";
-import { formatDiagnostic, generateAbiJson, generateDeclarations, generateWit, instantiateRho, linkImportModule, locateDiagnostic, moduleAtOffset, offsetToLineCol, parseMidiTranscript, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, pruneLinkedModule, readMemoryLimits, readRhoAbi, readSharedMemoryImport, replayContextMaker, replayDeviceMaker, replayDeviceMakerForMidi, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoCanvasGroupFor, rhoClockGroupFor, rhoClockImports, rhoEnvGroupFor, rhoMidiGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoTsNames, rhoWebAudioGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, RhoExit, RhoOOM, RhoRefused, RHO_CANVAS_NAMESPACE, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, RHO_ENV_NAMESPACE, RHO_MIDI_NAMESPACE, RHO_PROCESS_NAMESPACE, RHO_SERIAL_NAMESPACE, RHO_WEBAUDIO_NAMESPACE, RHO_WEBCODECS_NAMESPACE, RHO_WEBGL_NAMESPACE, RHO_WEBGPU_NAMESPACE } from "@play-rho/compiler/host";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readSync, realpathSync, rmSync, writeFileSync, writeSync} from "node:fs";
+import type {Dirent} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {createRequire} from "node:module";
+import {availableParallelism, tmpdir} from "node:os";
+import {parseWasmSourceMap} from "@play-rho/runtime";
+import {isMainThread, Worker} from "node:worker_threads";
+import {basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep} from "node:path";
+import {fileURLToPath, pathToFileURL} from "node:url";
+import type {EmitOptions, EmitReport, EncoderTranscript, IrModule, MidiTranscript, ProjectCompileResult, ProjectOptions, ProjectScope, RhoEnvSnapshot, SerialTranscript, WasiRead, WebglTranscript, WebgpuTranscript} from "@play-rho/compiler";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, DYNAMIC_POOL_BASE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_EXTERN_BOUND, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_KIND_NEG_LEN, TRAP_KIND_NONE, TRAP_KIND_OOM, TRAP_KIND_OPTION_NONE, TRAP_KIND_RESULT_ERR, TRAP_KIND_STACK, TRAP_RECORD_ADDR} from "@play-rho/compiler/constants";
+import {formatDiagnostic, generateAbiJson, generateDeclarations, instantiateRho, linkImportModule, locateDiagnostic, moduleAtOffset, offsetToLineCol, parseMidiTranscript, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, pruneLinkedModule, readMemoryLimits, readRhoAbi, readSharedMemoryImport, replayContextMaker, replayDeviceMaker, replayDeviceMakerForMidi, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoCanvasGroupFor, rhoClockGroupFor, rhoEnvGroupFor, rhoMidiGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoTsNames, rhoWebAudioGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, RhoExit, RhoOOM, RhoRefused, RHO_CANVAS_NAMESPACE, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, RHO_ENV_NAMESPACE, RHO_MIDI_NAMESPACE, RHO_PROCESS_NAMESPACE, RHO_SERIAL_NAMESPACE, RHO_WEBAUDIO_NAMESPACE, RHO_WEBCODECS_NAMESPACE, RHO_WEBGL_NAMESPACE, RHO_WEBGPU_NAMESPACE} from "@play-rho/compiler/host";
 
-import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
-import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
-import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, renderVectorizeReport, moduleUnitOf } from "./report.js";
-import type { VectorizeReport } from "@play-rho/compiler";
-import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
-import type { RhoCacheResult, TypeTagRecord } from "./cache.js";
-import type { CapabilitiesUnit } from "./doc.js";
-import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
-import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
-import type { StandaloneDeclarationsOptions } from "./embed.js";
-import { wasiByteImports } from "./wasi.js";
-import { envBridgeWat, processBridgeWat } from "./envbridge.js";
-import { unifiedDiff } from "./diff.js";
-import { generateGlue, GlueConfigError } from "./glue.js";
-import type { GlueDebugCarry, ModuleImport } from "./glue.js";
-import { libRuntimeBundle, standalonePackageDts, standalonePackageJs } from "./libstandalone.js";
-import { lineStartsOf, RhoEmbedError } from "./embed.js";
-import { buildArtifactPath, DependencyScope, entryPath, findManifest, loadDependencyScopes, loadManifest, packageArchivePath, packStagingPath, publicationForPack, publicationProjectionFor, scaffoldFiles, scaffoldLibFiles, scaffoldName, BuildConfig, Manifest, WebConfig } from "./manifest.js";
-import { syncState } from "@play-rho/resolver";
-import { ProfileError, resolveActiveBuild } from "./profiles.js";
-import { applyWasmOpt, wasmOptLevel } from "./wasmopt.js";
-import { formatHostLine, resolveHostBuild } from "./hostmode.js";
-import type { HostLogLine } from "./hostmode.js";
-import { createZip } from "./zip.js";
-import { renderFmtJson, renderLintJson, renderLintSarif, renderTestJson, renderTestJunit } from "./reporters.js";
-import type { LintFindingRow, TestCoverageFile, TestFailureLocation, TestOutcome } from "./reporters.js";
-import { BENCH_ROUNDS, BENCH_WARMUP_RUNS, DEFAULT_NOISE_BAR, QUIET_LOADAVG_1M, BenchRefusal, aggregateKernel, baselineLine, benchGateDecision, benchSetMismatch, buildBenchRecord, compareWithBaseline, duplicateKernelMessage, fmtMs, gateSuffix, malformedLineMessage, parseBenchLine, quietSidecarPath, readBaselineRecord, readMockGate, regressionLine, renderGateLine, roundShapeMessage } from "./benchcmd.js";
-import type { BenchGate, BenchKernelStats, BenchSample } from "./benchcmd.js";
-import { calibrationReading } from "@play-rho/compiler/calibration";
-import { dependencyUnitsFor, stdRouteDeclared } from "./embed.js";
-import { commandManual, commandNames, renderCommandList, renderCommandManual } from "./help.js";
-import { generateExternDeclarations, resolveDeclarationFile } from "./externs-from.js";
+import {renderVectorizeReport} from "./report.js";
+import type {VectorizeReport} from "@play-rho/compiler";
+import type {RhoCacheResult, TypeTagRecord} from "./cache.js";
+import {wasiByteImports} from "./wasi.js";
+import {envBridgeWat, processBridgeWat} from "./envbridge.js";
+import {generateGlue, GlueConfigError} from "./glue.js";
+import type {GlueDebugCarry, ModuleImport} from "./glue.js";
+import {libRuntimeBundle, standalonePackageDts, standalonePackageJs} from "./libstandalone.js";
+import {RhoEmbedError} from "./embed.js";
+import {entryPath, loadManifest, Manifest, WebConfig} from "./manifest.js";
+import type {TestCoverageFile, TestFailureLocation, TestOutcome} from "./reporters.js";
+import {dependencyUnitsFor} from "./embed.js";
+import {commandManual, commandNames, renderCommandList, renderCommandManual} from "./help.js";
 
 
 /**
@@ -2981,33 +2960,33 @@ export function parseTestTitle(text: string): string | undefined {
 // serialize them (reporters.ts): the human reporter and `--reporter
 // junit|json` read one set of outcomes, collected once.
 export type { TestCoverageFile, TestOutcome, TestFailureLocation } from "./reporters.js";
-import { BUILD_FLAG_FLAGS, BUILD_VALUE_FLAGS, COMPILE_VALUE_FLAGS, activeBuildBase, buildFlagOverrides, enabledUnitFeatures, featuresFlagValue, inlineMaxBytesFlagValue, printModeLines, resolveBuildOptions, timeoutFlagValue, wasmOptPass } from "./commands/buildopts.js";
-import { runExplain } from "./commands/explain.js";
-import { runHelp } from "./commands/help.js";
-import { compilerScopes, diagnosticsMode, diskResolver, diskResolverFor, enclosingManifest, importableImport, isProjectInput, isTestSource, manifestFromInput, printCheckCodeNotes, printCheckTally, printDiagnostics, printProjectDiagnostics, projectDiagnosticsJson, projectInput, readSource, resolverGuard, sameFile, singleFileScopes, topmostModuleDirOf, unitsToModules } from "./commands/project.js";
-import { LOG, USAGE_EXIT, checkProject, closestMatch, compileProject, displayPath, formatResult, formatTraceLine, loadCompiler, logInfo, logStep, parseArgs, readTraceStack, withComponentErrors, withManifestErrors, withWasmOptErrors, writeStdout } from "./commands/shared.js";
-import { runVersion } from "./commands/version.js";
-import { gatePrebuiltModule, importsRhoOom, isWasmPath, loadLinkChain, readLinkManifest, readModuleBytes, refuseWasmInput } from "./commands/wasm.js";
-import type { LinkManifest } from "./commands/wasm.js";
-import type { CommandContext } from "./commands/context.js";
-import { discoverBenchFiles, discoverRhoFiles, discoverTests, expandLibraryRoots } from "./commands/discover.js";
-import { runTest } from "./commands/test.js";
-import { runRun } from "./commands/run.js";
-import { runBuild } from "./commands/build.js";
-import { runBench } from "./commands/bench.js";
-import { runWatch } from "./commands/watch.js";
-import { runFmt } from "./commands/fmt.js";
-import { runLint } from "./commands/lint.js";
-import { runCheck } from "./commands/check.js";
-import { runDoc } from "./commands/doc.js";
-import { runAbi } from "./commands/abi.js";
-import { runApi } from "./commands/api.js";
-import { runDts } from "./commands/dts.js";
-import { runExterns } from "./commands/externs.js";
-import { runInit } from "./commands/init.js";
-import { runPack } from "./commands/pack.js";
-import { runPackage } from "./commands/package.js";
-import { runSync } from "./commands/sync.js";
+import {BUILD_FLAG_FLAGS, BUILD_VALUE_FLAGS, COMPILE_VALUE_FLAGS, activeBuildBase, buildFlagOverrides, enabledUnitFeatures, featuresFlagValue, inlineMaxBytesFlagValue, printModeLines, resolveBuildOptions, timeoutFlagValue, wasmOptPass} from "./commands/buildopts.js";
+import {runExplain} from "./commands/explain.js";
+import {runHelp} from "./commands/help.js";
+import {compilerScopes, diagnosticsMode, diskResolver, diskResolverFor, enclosingManifest, importableImport, isProjectInput, isTestSource, manifestFromInput, printCheckCodeNotes, printCheckTally, printDiagnostics, printProjectDiagnostics, projectDiagnosticsJson, projectInput, readSource, resolverGuard, sameFile, singleFileScopes, topmostModuleDirOf, unitsToModules} from "./commands/project.js";
+import {LOG, USAGE_EXIT, checkProject, closestMatch, compileProject, displayPath, formatResult, formatTraceLine, loadCompiler, logInfo, logStep, parseArgs, readTraceStack, withComponentErrors, withManifestErrors, withWasmOptErrors, writeStdout} from "./commands/shared.js";
+import {runVersion} from "./commands/version.js";
+import {gatePrebuiltModule, importsRhoOom, isWasmPath, loadLinkChain, readLinkManifest, readModuleBytes, refuseWasmInput} from "./commands/wasm.js";
+import type {LinkManifest} from "./commands/wasm.js";
+import type {CommandContext} from "./commands/context.js";
+import {discoverBenchFiles, discoverRhoFiles, discoverTests, expandLibraryRoots} from "./commands/discover.js";
+import {runTest} from "./commands/test.js";
+import {runRun} from "./commands/run.js";
+import {runBuild} from "./commands/build.js";
+import {runBench} from "./commands/bench.js";
+import {runWatch} from "./commands/watch.js";
+import {runFmt} from "./commands/fmt.js";
+import {runLint} from "./commands/lint.js";
+import {runCheck} from "./commands/check.js";
+import {runDoc} from "./commands/doc.js";
+import {runAbi} from "./commands/abi.js";
+import {runApi} from "./commands/api.js";
+import {runDts} from "./commands/dts.js";
+import {runExterns} from "./commands/externs.js";
+import {runInit} from "./commands/init.js";
+import {runPack} from "./commands/pack.js";
+import {runPackage} from "./commands/package.js";
+import {runSync} from "./commands/sync.js";
 
 /** The optional observers a host hangs on one test file's run. */
 export interface TestRunHooks {
