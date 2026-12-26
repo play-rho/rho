@@ -771,3 +771,92 @@ describe("the conversion spellings: as and as?", () => {
     );
   });
 });
+
+/** The refusal held to exact message, code and pointed span (the house pin). */
+function expectExactDiagnostic(source: string, message: string, code: string, start: number, end: number): void {
+  const result = check(source);
+  assert.equal(result.ok, false, "expected a compile error");
+  const hit = result.diagnostics.find((d) => d.message === message);
+  assert.ok(
+    hit !== undefined,
+    `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+  );
+  assert.equal(hit.code, code, `wrong code for '${message}'`);
+  assert.equal(hit.start, start, `wrong span start for '${message}'`);
+  assert.equal(hit.end, end, `wrong span end for '${message}'`);
+}
+
+describe("the impl shape laws: exact pins", () => {
+  it("a From impl with two methods refuses naming the one-method law, at the first method's name", () => {
+    expectExactDiagnostic(
+      [
+        "struct A { n: i32 }",
+        "struct B { n: i32 }",
+        "impl From[A] for B {",
+        "  fn from(e: A) -> B { return B { n: e.n }; }",
+        "  fn extra(e: A) -> B { return B { n: e.n }; }",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "a From impl carries exactly one method 'fn from(e: A) -> B'",
+      "E0219",
+      66,
+      70,
+    );
+  });
+
+  it("a TryFrom impl with two methods refuses naming the one-method law, at the first method's name", () => {
+    expectExactDiagnostic(
+      [
+        "enum E { Ex }",
+        "struct Len { n: i32 }",
+        "impl TryFrom[string] for Len {",
+        "  fn tryFrom(s: string) -> Result[Len, E] { return Ok(Len { n: 1 }); }",
+        "  fn other(s: string) -> Result[Len, E] { return Ok(Len { n: 2 }); }",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "a TryFrom impl carries exactly one method 'fn tryFrom(s: string) -> Result[Len, E]'",
+      "E0219",
+      72,
+      79,
+    );
+  });
+
+  it("a self-taking tryFrom refuses: the method is a conversion function, not a method call", () => {
+    expectExactDiagnostic(
+      [
+        "enum E { Ex }",
+        "struct Len { n: i32 }",
+        "impl TryFrom[string] for Len {",
+        "  fn tryFrom(self, s: string) -> Result[Len, E] { return Ok(Len { n: 1 }); }",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "the 'tryFrom' method takes exactly one non-self parameter: write 'fn tryFrom(s: string) -> Result[Len, E]' — it is a conversion function, not a method call",
+      "E0219",
+      72,
+      79,
+    );
+  });
+
+  it("a duplicate TryFrom impl for the same pair refuses, at the second header's trait name", () => {
+    expectExactDiagnostic(
+      [
+        "enum E { Ex }",
+        "struct Len { n: i32 }",
+        "impl TryFrom[string] for Len {",
+        "  fn tryFrom(s: string) -> Result[Len, E] { return Ok(Len { n: 1 }); }",
+        "}",
+        "impl TryFrom[string] for Len {",
+        "  fn tryFrom(s: string) -> Result[Len, E] { return Ok(Len { n: 2 }); }",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "duplicate TryFrom impl: 'TryFrom[string] for Len' is already defined — one conversion per pair",
+      "E0219",
+      145,
+      160,
+    );
+  });
+});

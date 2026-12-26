@@ -106,6 +106,21 @@ describe("Result main: the checker's shape law", () => {
       true,
     );
   });
+
+  it("an async main refuses with the no-driver law, at the name, E0255", () => {
+    // The entry point has no driver for a future answer: the refusal names
+    // the callback form the async extern's call spells, and points at the
+    // `main` name itself.
+    const result = check("async fn main() -> i32 { return 0; }");
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find(
+      (d) => d.message === "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
+    );
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(hit.code, "E0255", "wrong code for the async-main refusal");
+    assert.equal(hit.start, 9, "the span opens at 'main'");
+    assert.equal(hit.end, 13, "the span closes after 'main'");
+  });
 });
 
 describe("Result main: the Ok path", () => {

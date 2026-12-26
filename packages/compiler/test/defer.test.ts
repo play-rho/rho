@@ -382,3 +382,27 @@ fn main() -> i32 {
     assert.equal(lines, "defer-in-make\ngot\ndrop 9\n");
   });
 });
+
+describe("defer: the async frame law", () => {
+  it("a defer inside an async fn refuses with the frame law, at the defer statement", () => {
+    // The registration law holds per wasm frame; an async fn's suspension
+    // ends the step's frame, so a registration would neither fire at the
+    // completion nor keep its captured operands. The async law speaks
+    // before the form or capture laws see the statement.
+    const hit = expectExactError(
+      [
+        'extern "host" async fn work(n: i32) -> i32;',
+        "async fn one() -> i32 {",
+        "  defer work(2);",
+        "  return 0;",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
+      "E0255",
+    );
+    // The span covers the whole defer statement, semicolon included.
+    assert.equal(hit.start, 70, "the span opens at the 'defer' keyword");
+    assert.equal(hit.end, 84, "the span closes after the statement's semicolon");
+  });
+});
