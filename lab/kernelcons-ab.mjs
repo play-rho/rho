@@ -661,12 +661,12 @@ const record = {
     {
       site: "audio/dsp convolve (the FIR)",
       reason:
-        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.233x of its scalar twin; lab/results/kernels149.json: the kernels cores read parity on V8), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
+        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; lab/results/kernels149.json: the kernels cores read parity on V8), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
     },
     {
       site: "audio/resample (Clip.resample)",
       reason:
-        "no kernels primitive expresses the resampler — every output frame blends two source frames at a data-dependent position (a gather), the hold-last tail is a branch per frame, and the f64x2 arm rides lane-local positions through trunc-saturate casts (lab/results/simd-library.json: resample 0.55x of its scalar twin at min). The pair and its bit-exactness pin stay untouched",
+        "no kernels primitive expresses the resampler — every output frame blends two source frames at a data-dependent position (a gather), the hold-last tail is a branch per frame, and the f64x2 arm rides lane-local positions through trunc-saturate casts (lab/results/simd-library.json: resample 0.717x of its scalar twin at min). The pair and its bit-exactness pin stay untouched",
     },
     {
       site: "graphics/image PNG row copies (copyRow16, addPrevRow16)",
@@ -676,27 +676,27 @@ const record = {
     {
       site: "graphics/image YUV converts (yuvFromRgbImage, rgbFromYuvImage)",
       reason:
-        "no kernels primitive applies — the converts are byte deinterleave + i32 fixed-point lane chains + narrowing packs over Bytes, none of which the typed-array kernels carry; the SIMD arms are the measured 30x class of win (lab/results/simd-library.json: yuv 0.033x of its scalar twin) and the byte-exact pins hold both arms under both builds. Untouched",
+        "no kernels primitive applies — the converts are byte deinterleave + i32 fixed-point lane chains + narrowing packs over Bytes, none of which the typed-array kernels carry; the SIMD arms are the measured 12x class of win (lab/results/simd-library.json: yuv 0.080x of its scalar twin) and the byte-exact pins hold both arms under both builds. Untouched",
     },
     {
       site: "nn/product matmul + matmulBlocked",
       reason:
-        "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders), but the measured default-build regression refuses it: nn's typed F32x4 column walk answers 64x64x64 at 0.93ms while the kernels call needs 5.69ms (6.13x slower; the nn-matmul-64 config) — kernels/gemm's strided-window shape refuses the vectorizer (lab/results/kernels149.json's gemm row) while nn's hand lanes do not. The gemm-shaped hands stay; the A/B row is the honest record",
+        "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders), but the measured default-build regression refuses it: nn's typed F32x4 column walk answers 64x64x64 at 0.948ms while the kernels call needs 5.803ms (6.12x slower; the nn-matmul-64 config) — kernels/gemm's strided-window shape refuses the vectorizer (lab/results/kernels149.json's gemm row) while nn's hand lanes do not. The gemm-shaped hands stay; the A/B row is the honest record",
     },
     {
       site: "nn/elementwise add/sub/hadamard/scale",
       reason:
-        "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits, but the measured default-build regressions refuse the family: 4.18x (add-4096), 4.04x (add-2050 tail), 2.25x (scale-4096) slower than the units' typed F32x4 walks — sub and hadamard are add's and scale's own shape and refuse with them. The arms, their baseline twins and the identical-results pins stay untouched",
+        "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits, but the measured default-build regressions refuse the family: 4.28x (add-4096), 4.06x (add-2050 tail), 2.22x (scale-4096) slower than the units' typed F32x4 walks — sub and hadamard are add's and scale's own shape and refuse with them. The arms, their baseline twins and the identical-results pins stay untouched",
     },
     {
       site: "nn/optim sgdStep + sgdMomentumStep",
       reason:
-        "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs), but the measured regression refuses them: the momentum pair at 4.76x slower on the default build (the nn-sgd-momentum-4096 config) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop",
+        "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs), but the measured regression refuses them: the momentum pair at 4.98x slower on the default build (the nn-sgd-momentum-4096 config) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop",
     },
     {
       site: "nn/conv conv2dValid/conv2dSame/maxpool2d + backward legs",
       reason:
-        "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the whole-array shape measured a tie at 0.974x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched",
+        "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the whole-array shape measured a tie at 0.934x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched",
     },
     {
       site: "nn/elementwise activations and vector stats beyond sum",

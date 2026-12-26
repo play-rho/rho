@@ -159,7 +159,7 @@ costs enough per element, and the record's `ratio_vs_serial` fields
 state where. `[build].max-pages` raises the shared memory's grow ceiling
 (not the region); the region's size is the emitter constant.
 
-## std/simd — determinism corners and the accelerated library arms
+## the SIMD families — determinism corners and the accelerated library arms
 
 **Float determinism boundary.** Reassociating a sum ACROSS lanes or over
 a loop rounds differently from the scalar left-to-right order — a
@@ -203,12 +203,13 @@ under both builds and requires identical output. The routines:
   in the record (the f64 divide per frame is the loop's floor, and the
   lanes halve it).
 - graphics/image `yuvFromRgbImage` / `rgbFromYuvImage` — the BT.601
-  image converts: i16x8 lanes from `load8x8U` + one `i8x16Shuffle` per
-  channel, the dot widening them to i32 lanes exactly (`i32x4DotI16x8S`
+  image converts: byte lanes from `load8x8U` + one byte `shuffle` per
+  channel, the dot widening them to i32 lanes exactly (`I32x4.dotI16x8S`
   against [1, 0] pairs — the raw weights (38470, 65536, 116130 ...)
   exceed the dot's signed i16 inputs, so the dot widens and the i32
-  lanes multiply), then each fixed-point chain as per-lane i32x4Mul /
-  i32x4Add with the weights the per-pixel doc spells. Integer ops wrap
+  lanes multiply), then each fixed-point chain as per-lane `*` and `+`
+  over the I32x4 lanes with the weights the per-pixel doc spells.
+  Integer ops wrap
   identically in any association, so the arms agree bit for bit on every
   image; 12x in the record.
 - The families the library does NOT reach, and why: the i16x8 audio

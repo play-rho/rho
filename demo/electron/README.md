@@ -32,7 +32,7 @@ in code (`renderer/app.ts`'s `DEMOS` — program comments carry prose only):
 | --- | --- | --- |
 | `fibonacci` | recursion, `if` as an expression | `main() -> 55` |
 | `word frequency` | traits, `Map`, sorted ranking | `#1 the × 4`, `#2 fox × 2`, `#3 quick × 1` |
-| `simd lanes` | four f32 lanes in one v128, std/simd | `main() -> 90` (disabled with a note when the engine lacks v128) |
+| `simd lanes` | four f32 lanes in one v128, the lane-typed families | `main() -> 90` (disabled with a note when the engine lacks v128) |
 | `picture ppm` | binary stdout as Latin-1 chars, std/image | `main() -> 203`, an 8×8 PPM rendered to the pane |
 
 ## Run it

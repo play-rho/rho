@@ -127,7 +127,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — bit-exactness documented on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -253,7 +253,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — bit-exactness documented on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":

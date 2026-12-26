@@ -1,6 +1,6 @@
 // The capability design's std-level pins: the identical-results
 // law for every accelerated/baseline pair std ships (the accelerated arm
-// under #[cfg(simd)] through std/simd's window ops, the baseline under
+// under #[cfg(simd)] through the lane-typed windows, the baseline under
 // #[cfg(not(simd))] — the same program compiles under both builds and the
 // runs agree byte for byte with a JS oracle), the empty-import-object
 // instantiation law (every unit the capability page marks pure compiles

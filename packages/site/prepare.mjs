@@ -1905,8 +1905,11 @@ function stdUnitBodyHtml(unit, info, linkTable) {
         .join("\n"),
     });
   }
-  if (sections.length === 0) {
+  if (!sections.some((section) => section.items.length > 0)) {
     // A unit that exports nothing pub: say so where the reference would be.
+    // The module doc (and a sub-modules map) still shows above it — a
+    // front-door unit like simd documents the family there while the
+    // surface itself is the builtin types its sub-modules document.
     sections.push({
       id: "surface",
       labelKey: "std-unit.functions",

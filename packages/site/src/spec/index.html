@@ -32,7 +32,7 @@
           <li class="spec-outline-top"><a href="#types">2 · Type system</a>
             <ol>
               <li><a href="#types-primitives">Primitive types</a></li>
-              <li><a href="#types-simd">SIMD vectors: <code>V128</code></a></li>
+              <li><a href="#types-simd">SIMD vectors: the lane-typed families</a></li>
               <li><a href="#types-composite">Composite types</a></li>
               <li><a href="#types-collections">Built-in generic and collection types</a></li>
               <li><a href="#types-literals">Collection literals and constructor sugar</a></li>
@@ -226,30 +226,44 @@
             fix that deletes the cast.
           </p>
 
-          <h3 id="types-simd">SIMD vectors: <code>V128</code></h3>
+          <h3 id="types-simd">SIMD vectors: the lane-typed families</h3>
           <p>
-            <code>V128</code> is the language's one vector primitive: sixteen raw bytes carried in
-            a wasm <code>v128</code> local — four <code>f32</code> lanes or four <code>i32</code>
-            lanes, named per operation (<code>a.f32x4Add(b)</code> versus
-            <code>a.i32x4Add(b)</code>) because a <code>V128</code> itself carries no lane type,
-            exactly like the wasm instructions underneath.
+            The language's vector surface is the six lane-typed primitives —
+            <code>F32x4</code>, <code>I32x4</code>, <code>F64x2</code>, <code>I64x2</code>,
+            <code>I16x8</code>, <code>I8x16</code> — builtin like <code>f32</code>: sixteen raw
+            bytes carried in a wasm <code>v128</code> local with the lane family in the type, so
+            the family rides every value through locals, parameters and returns and a
+            cross-family mix is the ordinary type error naming both families, never a silent bit
+            reinterpret. <code>F32x4.splat(x)</code> broadcasts one scalar into all four lanes —
+            there are no vector literals and no patterns, and a splat is the only
+            scalar-to-vector constructor. The operations ride the values as methods and
+            operators (<code>a * b + c</code>, the lane read <code>a.lane(0)</code>, the lane
+            write <code>a.withLane(1, x)</code>, the compare masks <code>a.lt(b)</code>, the
+            associated conversions, narrows and dot such as
+            <code>I32x4.truncSatF64x2SZero(fv)</code>), every one lowering to a single wasm SIMD
+            instruction with no runtime call. <code>std/simd/typed</code> documents the surface
+            and carries its free-function wrappers.
           </p>
           <p>
-            The operations live on the values as methods (documented with the builtin tables, and
-            wrapped as importable functions by <code>std/simd/raw</code>, the raw module the
-            family keeps for tuned kernels — the presented surface is the lane-typed families
-            of <code>std/simd/typed</code>): the
-            <code>*Splat</code> constructors broadcast one scalar into all four lanes — there are
-            no vector literals and no patterns. The per-lane arithmetic (<code>f32x4</code>
+            Beneath it sits the raw tier: the untyped <code>V128</code>, whose methods carry the
+            wasm mnemonic per operation (<code>a.f32x4Add(b)</code> versus
+            <code>a.i32x4Add(b)</code>) because a <code>V128</code> itself carries no lane type,
+            exactly like the wasm instructions underneath. Its importable wrappers
+            (<code>f32x4Splat</code>, <code>f32x4ExtractLane</code>, the whole instruction
+            inventory) live in <code>std/simd/raw</code> — the escape hatch for tuned kernels,
+            the compiler's probes and the instruction-coverage tests, not the recommended
+            spelling of anything. The bitcast bridges (<code>v.asF32x4()</code> and a family
+            value's <code>bits()</code> back) move values between the tiers with no
+            instruction. The per-lane arithmetic (<code>f32x4</code>
             add/sub/mul/div/min/max/abs/neg/sqrt, <code>i32x4</code> add/sub/mul, and the
             lane-blind 128-bit <code>v128.and</code>/<code>or</code>/<code>xor</code>) follows
             the scalar IEEE and wrapping laws lane for lane.
           </p>
           <p>
-            <code>f32x4ExtractLane(v, 1)</code>-shaped reads and their <code>ReplaceLane</code>
-            twins move single lanes across the scalar/vector line, the lane index a compile-time
-            literal in <code>0..3</code> — the wasm instruction carries it as an immediate, so a
-            runtime lane is a compile error, not a loop.
+            Single lanes cross the scalar/vector line through <code>a.lane(1)</code> and its
+            <code>a.withLane(1, x)</code> twin, the lane index a compile-time literal inside the
+            family's lane count — the wasm instruction carries it as an immediate, so a runtime
+            lane is a compile error, not a loop.
           </p>
           <p>
             Window loads and stores move whole vectors between memory and locals:
@@ -261,8 +275,9 @@
             hatch, the element-access hatch's own law.
           </p>
           <p>
-            A <code>V128</code> is a pure value type, like <code>f64</code>: it never lives on the
-            heap and is invisible to the reference counter. Field layout admits the 16-byte
+            A vector value — family-typed or raw — is a pure value type, like <code>f64</code>: it
+            never lives on the heap and is invisible to the reference counter. Field layout admits
+            the 16-byte
             slot, so a vector rides the value placements: struct fields and tuple elements
             (one whole 16-byte member at its natural alignment), <code>[T; N]</code> elements,
             <code>Array[T]</code> elements (a vector rides the inline-group family as the
@@ -278,7 +293,7 @@
             The host boundary refuses it in both directions: no <code>extern</code> parameter or
             result, no <code>pub fn</code> export signature (a member of an exported type
             included — the lane fields cross as scalars instead), no print, no string
-            interpolation (<code>f32x4ExtractLane</code> is how a lane reaches text). The
+            interpolation (the lane read <code>a.lane(0)</code> is how a lane reaches text). The
             carried placements stay allocation-free — locals, rho function parameters and
             returns, the operand stack between them, and the memory slots above — which is why
             every operation still lowers to ONE wasm SIMD instruction with no runtime call
@@ -330,19 +345,19 @@
             gather no window load spans — stays scalar: the library refuses it. A build without the
             <code>simd</code> feature runs the bit-identical scalar twin.
           </p>
-          <figure class="code-card" data-inline data-expect="6" data-name="simd-f32x4.rho">
+          <figure class="code-card" data-inline data-expect="6" data-name="simd-lanes.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">simd-f32x4.rho — runnable</span>
+              <span class="name">simd-lanes.rho — runnable</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @rho
 fn main() -> i32 {
-  let ones = (1.0f32).f32x4Splat();
-  let twos = (2.0f32).f32x4Splat();
-  let s = ones.f32x4Add(twos).f32x4Mul(ones);
-  (s.f32x4ExtractLane(0) + s.f32x4ExtractLane(3)) as i32
+  let ones = F32x4.splat(1.0);
+  let twos = F32x4.splat(2.0);
+  let s = ones * twos + ones;
+  (s.lane(0) + s.lane(3)) as i32
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

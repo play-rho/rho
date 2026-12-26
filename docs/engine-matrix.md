@@ -17,7 +17,7 @@ error.
 | Tier | Feature name | Status | Recorded when | Probe |
 | --- | --- | --- | --- | --- |
 | Baseline | — | the default; everything in rho including std lowers to it | never (no entry means baseline) | — |
-| SIMD | `simd` | today's default surface — the fixed-width families through std/simd (`f32x4`, `i32x4`, `f64x2`, `i64x2`, `i16x8`, `i8x16`, the compares, `bitselect`, the convert/trunc_sat/rounding families, the extended loads, the dot) — switchable (`features = []` turns it off; E0213 at the call sites). Floors: Chrome/Edge 91, Firefox 89, Safari/iOS 16.4, Node 16.4, Deno 1.9 — the same cutoffs `packages/cli/src/browserslist.ts` pins | the emitted code carries v128 | yes |
+| SIMD | `simd` | today's default surface — the lane-typed families (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`: the operators, methods and associated conversions, the compares, `select`, the convert/trunc-saturate/rounding families, the extended loads, the dot; documented by std/simd/typed, with the raw V128 mnemonics in std/simd/raw) — switchable (`features = []` turns it off; E0213 at the call sites). Floors: Chrome/Edge 91, Firefox 89, Safari/iOS 16.4, Node 16.4, Deno 1.9 — the same cutoffs `packages/cli/src/browserslist.ts` pins | the emitted code carries v128 | yes |
 | Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What each engine answers for it, in the grid below | the build declares it | yes |
 | Reserved | `relaxed-simd` | reserved — no codegen yet; every browser engine has it since Safari 27.3, Firefox 145 is its own floor, and Wasmer/wasm3 have none (the landscape section below) | the build declares it | yes |
 | Reserved | `tail-call` | reserved — no codegen yet; every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the build declares it | yes |
@@ -35,7 +35,8 @@ Two measured caveats, recorded by the tier probe
 `lab/notes/relaxsimd.md`): first, the proposal's spec change also
 re-defined the CORE `f32x4/f64x2` `min`/`max` — a NaN operand or a
 +0/-0 pair now returns an implementation-defined choice — so the default
-SIMD tier's `f32x4Min`/`f32x4Max`/`f64x2Min`/`f64x2Max` wrappers stand on
+SIMD tier's `min`/`max` lanes (the `f32x4Min`/`f32x4Max`/`f64x2Min`/
+`f64x2Max` instructions) stand on
 measured engine behavior for that corner, not on a spec guarantee
 (std/simd's documented law holds on both engines probed); second, the
 proposal's madd family answered the FUSED shape on both probed engines

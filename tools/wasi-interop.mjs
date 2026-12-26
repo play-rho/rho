@@ -48,8 +48,8 @@
 //   9. package  `rho package` (dts = true) ships the module, the sources,
 //              the manifest and the declarations; the archive unpacks into
 //              a project that rebuilds byte-identically.
-//  10. simd    a std/simd-importing program (v128 opcodes) compiles and
-//              runs identically in-process and under plain wasmtime —
+//  10. simd    a std/simd/typed-importing program (v128 opcodes) compiles
+//              and runs identically in-process and under plain wasmtime —
 //              the vector story holds in every engine the probe drives.
 //  11. parity  ONE multi-unit clock program (std/clock + std/bench + a
 //              std-only unit + a user unit, five rho files) compiles to
@@ -610,7 +610,7 @@ try {
     ].join("\n"),
   );
   const simdBuilt = rho(simdDir, "build", "-o", "app.wasm");
-  check("a std/simd program compiles", simdBuilt.status === 0, simdBuilt.stderr);
+  check("a std/simd/typed program compiles", simdBuilt.status === 0, simdBuilt.stderr);
   const simdWasm = readFileSync(join(simdDir, "app.wasm"));
   const simdRun = rho(simdDir, "run");
   check("rho run prints the v128 program's line", simdRun.stdout.includes("simd sum: 12"), simdRun.stdout);

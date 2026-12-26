@@ -76,22 +76,39 @@ the cast. An unsuffixed integer literal keeps its context law: it takes its type
 from its suffix or from the type around it (`let x: i64 = 7` is an i64 seven), and
 where no type surrounds it, it stays `i32`.
 
-### SIMD vectors: `V128`
+### SIMD vectors: the lane-typed families
 
-`V128` is the language's one vector primitive: sixteen raw bytes in a wasm
-`v128` local — four `f32` lanes or four `i32` lanes, named per operation
-(`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a `V128` carries no lane
-type, exactly like the wasm instructions underneath. The operations live on the
-values as methods (documented with the builtin tables and in `std/simd`, which wraps
-the kernel workhorses as importable functions): `f32x4Splat`/`i32x4Splat` broadcast
-one scalar into all four lanes (no vector literals, no patterns — a
-splat is the only scalar-to-vector constructor); per-lane arithmetic follows the
-scalar IEEE/wrapping laws lane for lane (`f32x4Min`/`f32x4Max` keep the scalar
-`min`/`max` NaN-and-signed-zero law per lane; the `i32x4` bit ops are the lane-blind
-128-bit `v128.and`/`or`/`xor`); `f32x4ExtractLane(v, 1)`-shaped reads and their
-`ReplaceLane` twins move single lanes across the scalar/vector line, their lane
-index a compile-time integer literal in `0..3` — the wasm instruction
-carries it as an immediate — so a runtime lane is a compile error, not a loop.
+The language's vector surface is the six lane-typed primitives — `F32x4`,
+`I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16` — builtin like `f32`: sixteen raw
+bytes in a wasm `v128` local with the lane family in the TYPE, so the family
+rides every value through locals, parameters and returns, and a cross-family
+mix is the ordinary type error naming both families, never a silent bit
+reinterpret. `F32x4.splat(x)` broadcasts one scalar into all four lanes (no
+vector literals, no patterns — a splat is the only scalar-to-vector
+constructor). The operations ride the values as methods and operators —
+`a * b + c` (the float families carry `+ - * /`, the wide integer families
+`+ - *` and the lane-blind `& | ^` with the shifts `<< >>`), the lane read
+`a.lane(0)` and its `a.withLane(1, x)` twin (the lane index a compile-time
+integer literal inside the family's lane count — the wasm instruction carries
+it as an immediate — so a runtime lane is a compile error, not a loop), the
+compare masks (`a.lt(b)` answering the family's lane mask), the associated
+conversions, narrows and dot (`I32x4.truncSatF64x2SZero(fv)`,
+`I16x8.narrowI32x4U(lo, hi)`, `I32x4.dotI16x8S(a, b)`), and the collection
+windows below. Per-lane arithmetic follows the scalar IEEE/wrapping laws lane
+for lane (`min`/`max` keep the scalar NaN-and-signed-zero law per lane; the
+wide integer families' bit ops are the lane-blind 128-bit
+`v128.and`/`or`/`xor`). `std/simd/typed` documents the surface and carries its
+free-function wrappers.
+
+Beneath it sits the raw tier: the untyped `V128`, whose methods carry the wasm
+mnemonic per operation (`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a
+`V128` itself carries no lane type, exactly like the wasm instructions
+underneath. Its importable wrappers (`f32x4Splat`, `f32x4ExtractLane`, the
+whole instruction inventory) live in `std/simd/raw` — the escape hatch for
+tuned kernels, the compiler's own probes and the instruction-coverage tests,
+not the recommended spelling of anything. The bitcast bridges
+(`v.asF32x4()` and a family value's `bits()` back) move values between the two
+tiers with no instruction.
 
 Window loads and stores move whole vectors between memory and locals:
 `Array[f32].loadF32x4(i)` / `Array[i32].loadI32x4(i)` index ELEMENTS (one 4-element
@@ -107,18 +124,28 @@ analysis elides the check where a loop proves the whole window in range (sliding
 wrap-safety law, which is what the `*Unchecked` escape-hatch spellings — the
 element-access hatch's own law — are for).
 
-`V128` is a pure value type, like `f64`: never on the heap, never holding or
-riding a reference, invisible to the reference counter. The checker refuses
-every placement that would put one in memory or behind a pointer, loudly and by
-name — `Array[V128]` and array literals, `Map`/`Set` keys and values, struct fields,
-enum payloads (so no `match` pattern can ever bind one), tuple elements, closure
-captures (boxed or by value), `Weak[V128]` — and the host boundary refuses it in
-both directions: no `extern` parameter or result, no `pub fn` export signature, no
-print and no string interpolation (`f32x4ExtractLane` is how a lane reaches text).
-What remains — locals, rho function parameters and returns, and the operand stack
-between them — is exactly the wasm machine model, which is why every operation here
-lowers to ONE wasm SIMD instruction (the `0xFD` opcode space) over v128 locals with
-no runtime call anywhere. A host that cannot run the fixed-width SIMD
+A vector value — family-typed or raw — is a pure value type, like `f64`: never
+boxed, never holding or riding a reference, invisible to the reference counter.
+Field layout admits the 16-byte slot, so a vector rides the value placements:
+struct fields (value and heap) and tuple elements carry one whole 16-byte member
+at its natural alignment, `[T; N]` elements and `Array[T]`/slice elements ride
+the inline-group family as the one-member group (one 16-byte slot per element at
+stride 16, loaded and stored with `v128.load`/`v128.store`), inline-enum payload
+slots admit one under the homogeneous-slot qualification law (a slot position
+any variant fills with a vector every variant reaching it fills with a vector;
+mixed spellings keep the boxed layout) so a `match` pattern binds the payload,
+and closure captures carry one in both the value-copy and boxed-cell forms. The
+refusals are the placements whose slot is a reference-sized word or a packed
+span — `Map`/`Set` members and `#[repr(packed)]` struct fields — plus every
+carrier that would box or point at one (`Weak[T]`, a `dyn` box). The host
+boundary refuses a vector in both directions: no `extern` parameter or result,
+no `pub fn` export signature (a member of an exported type included — the lane
+fields cross as scalars instead), no print and no string interpolation (the
+lane read `a.lane(0)` is how a lane reaches text). Hot loops stay
+allocation-free: locals, rho function parameters and returns, and the operand
+stack between them carry the value, and every operation still lowers to ONE
+wasm SIMD instruction (the `0xFD` opcode space) over v128 locals with no
+runtime call anywhere. A host that cannot run the fixed-width SIMD
 proposal fails before instantiate: `simdSupported()` (the compiler's host
 helper) validates a tiny probe module containing a v128 operation, and
 `instantiateRho` refuses a module the engine cannot validate with a named
@@ -130,6 +157,27 @@ reassociated across lanes or over a loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`)
 rounds differently from the scalar left-to-right order, so a reassociated SIMD
 reduction is not bit-identical to its scalar twin; code that needs the exact scalar
 order keeps the scalar loop, and everything else is deterministic run for run.
+
+The compiler also vectorizes ordinary scalar loops on its own — the third way
+to width, and the one most loops should take. A counting loop whose bound is a
+collection's length (`while i < a.len()`, `n` read once before the loop, a
+slice view's own length word included) and whose body is pure element-wise
+computation rewrites into a windowed main loop over 4-element (or 2-, or
+16-byte) windows plus the original loop as the scalar tail: the element-wise
+map over `Array[f32]`/`Array[f64]`/`Array[i32]`/`Array[i64]`, `Bytes` and
+`Array[byte]`, slice windows, the wrapping integer and lane-blind bitwise ops,
+the lane-exact float chains, and the exact-order reductions (`total += a[i]`
+and its `-=`, `*=`, min/max spellings — the lanes chained onto the accumulator
+in the scalar order, so every accumulation is bit-identical to the scalar
+loop). The guarantees the rewrite keeps: a widening that would trap earlier,
+change overflow behavior, drop an element's ownership or reorder observable
+effects refuses; integer division and remainder stay scalar (no per-lane trap
+parity); a build without the `simd` feature compiles byte for byte the scalar
+shape. A loop that stayed scalar is never a mystery: `rho build
+--vectorize-report` (or the `[build] vectorize-report` key) prints one line per
+candidate loop — the vectorized ones with their window width and lane family,
+the refused ones with the reason. The report is diagnostic only; the compiled
+bytes are identical with and without it.
 
 The std library rides the same law at the routine level. The hot routines —
 `audio/dsp`'s FIR `convolve`, `audio/audio`'s `resample`, `graphics/image`'s

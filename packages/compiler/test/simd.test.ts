@@ -19,8 +19,8 @@ import {
  * the arithmetic/splat/extract methods to wasm SIMD opcodes (pinned by
  * executing compiled modules in this engine), the window loads/stores over
  * Array[f32]/Array[i32]/Bytes (bounds law + trap parity + range-analysis
- * elision), the std/simd one-liner wrappers inlining to zero calls, and the
- * leak law (a V128 is not a heap object).
+ * elision), the std/simd/raw one-liner wrappers inlining to zero calls, and
+ * the leak law (a V128 is not a heap object).
  */
 
 /** Compile, run main, return { stdout, liveObjects, result }. */
@@ -888,34 +888,34 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   });
 });
 
-describe("std/simd wrappers", () => {
+describe("std/simd/raw wrappers", () => {
   it("are formatter-clean and flatten to zero runtime calls at call sites", async () => {
     const { readFileSync } = await import("node:fs");
-    const unit = readFileSync(new URL("../../../../packages/std/src/simd.rho", import.meta.url), "utf8");
-    assert.equal(format(unit), unit, "std/simd.rho must be formatter-clean");
+    const unit = readFileSync(new URL("../../../../packages/std/src/simd/raw.rho", import.meta.url), "utf8");
+    assert.equal(format(unit), unit, "std/simd/raw.rho must be formatter-clean");
     const driver = [
-      'import "simd";',
+      'import "simd/raw";',
       "",
       "fn main() -> i32 {",
-      "  let a = simd.f32x4Splat(3.0);",
-      "  let b = simd.f32x4Splat(4.0);",
-      "  let s = simd.f32x4Add(a, b);",
+      "  let a = raw.f32x4Splat(3.0);",
+      "  let b = raw.f32x4Splat(4.0);",
+      "  let s = raw.f32x4Add(a, b);",
       "  println(s.f32x4ExtractLane(1));",
       "  return 0;",
       "}",
     ].join("\n");
     const project = compileProject(driver, {
-      resolve: (p) => (p === "simd.rho" ? unit : null),
+      resolve: (p) => (p === "simd/raw.rho" ? unit : null),
     });
     assert.equal(project.result.ok, true, project.result.diagnostics.map((d) => d.message).join("; "));
-    // No call may name a simd wrapper anywhere in the merged module's IR:
+    // No call may name a raw wrapper anywhere in the merged module's IR:
     // every wrapper one-liner inlined into its callers, and the dead callees
     // drop out of the emitted module.
     let wrapperCalls = 0;
     for (const fn of project.result.ir!.funcs) {
       const walk = (instrs: { k: string; func?: string }[]): void => {
         for (const ins of instrs) {
-          if (ins.k === "call" && ins.func?.startsWith("simd.")) wrapperCalls += 1;
+          if (ins.k === "call" && ins.func?.startsWith("raw.")) wrapperCalls += 1;
         }
       };
       walk(fn.body as never);
@@ -931,18 +931,18 @@ describe("std/simd wrappers", () => {
 
   it("keeps a V128-heavy loop leak-free (V128 is not a heap object)", async () => {
     const { readFileSync } = await import("node:fs");
-    const unit = readFileSync(new URL("../../../../packages/std/src/simd.rho", import.meta.url), "utf8");
+    const unit = readFileSync(new URL("../../../../packages/std/src/simd/raw.rho", import.meta.url), "utf8");
     const driver = [
-      'import "simd";',
+      'import "simd/raw";',
       "",
       "fn fir(coeffs: Array[f32], samples: Array[f32]) -> f32 {",
       "  let mut acc = 0.0f32;",
       "  let n = samples.len();",
       "  let mut p = 0;",
       "  while p < n - 4 {",
-      "    let c = simd.loadF32x4(coeffs, p);",
-      "    let s = simd.loadF32x4(samples, p);",
-      "    let m = simd.f32x4Mul(c, s);",
+      "    let c = raw.loadF32x4(coeffs, p);",
+      "    let s = raw.loadF32x4(samples, p);",
+      "    let m = raw.f32x4Mul(c, s);",
       "    acc = acc + m.f32x4ExtractLane(0) + m.f32x4ExtractLane(1) + m.f32x4ExtractLane(2) + m.f32x4ExtractLane(3);",
       "    p = p + 1;",
       "  }",
@@ -963,7 +963,7 @@ describe("std/simd wrappers", () => {
       "}",
     ].join("\n");
     const project = compileProject(driver, {
-      resolve: (p) => (p === "simd.rho" ? unit : null),
+      resolve: (p) => (p === "simd/raw.rho" ? unit : null),
     });
     assert.equal(project.result.ok, true);
     assert.equal(project.result.rcVerify?.ok, true, "RC balance must hold with v128 locals in play");
