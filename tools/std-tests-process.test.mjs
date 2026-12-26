@@ -318,19 +318,25 @@ fn main() -> i32 {
 
   const wasmtimeOnPath = spawnSync("wasmtime", ["--version"], { encoding: "utf8" }).status === 0;
 
-  it("rho run --wasmtime: the engine's own process exits with the code", (t) => {
-    if (!wasmtimeOnPath) t.skip("no wasmtime on PATH");
-    const cli = join(root, "packages", "cli", "dist", "cli.js");
-    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
-    // the tree, and a scratch dir created and removed here raced that walk
-    // (an ENOENT mid-descent reded an unrelated law).
-    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
-    declareStdDependency(dir);
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, "exit7.rho");
-    writeFileSync(
-      file,
-      `import "std/process";
+  it(
+    "rho run --wasmtime: the engine's own process exits with the code",
+    // The skip option, not an in-body t.skip(): a skip mark does not stop
+    // the body, so the spawn below ran on wasmtime-less machines (the first
+    // CI legs had no wasmtime) and its ENOENT failure red what should have
+    // been a named skip.
+    { skip: wasmtimeOnPath ? false : "no wasmtime on PATH" },
+    () => {
+      const cli = join(root, "packages", "cli", "dist", "cli.js");
+      // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+      // the tree, and a scratch dir created and removed here raced that walk
+      // (an ENOENT mid-descent reded an unrelated law).
+      const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+      declareStdDependency(dir);
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "exit7.rho");
+      writeFileSync(
+        file,
+        `import "std/process";
 
 fn main() -> i32 {
   println("before");
@@ -338,32 +344,36 @@ fn main() -> i32 {
   0
 }
 `,
-    );
-    try {
-      const run = spawnSync(process.execPath, [cli, "run", "--wasmtime", file], {
-        encoding: "utf8",
-        timeout: 120000,
-      });
-      assert.equal(run.status, 7, `the engine exits with the relayed code, got ${run.status}: ${run.stderr}`);
-      assert.equal(run.stdout, "before\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+      );
+      try {
+        const run = spawnSync(process.execPath, [cli, "run", "--wasmtime", file], {
+          encoding: "utf8",
+          timeout: 120000,
+        });
+        assert.equal(run.status, 7, `the engine exits with the relayed code, got ${run.status}: ${run.stderr}`);
+        assert.equal(run.stdout, "before\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
-  it("rho run --wasmtime: the cancellation poll answers through the bridge; the registration refuses by name before the spawn", (t) => {
-    if (!wasmtimeOnPath) t.skip("no wasmtime on PATH");
-    const cli = join(root, "packages", "cli", "dist", "cli.js");
-    // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
-    // the tree, and a scratch dir created and removed here raced that walk
-    // (an ENOENT mid-descent reded an unrelated law).
-    const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
-    declareStdDependency(dir);
-    mkdirSync(dir, { recursive: true });
-    const poll = join(dir, "poll.rho");
-    writeFileSync(
-      poll,
-      `import "std/process";
+  it(
+    "rho run --wasmtime: the cancellation poll answers through the bridge; the registration refuses by name before the spawn",
+    // The same skip-option law as the exit-relay leg above.
+    { skip: wasmtimeOnPath ? false : "no wasmtime on PATH" },
+    () => {
+      const cli = join(root, "packages", "cli", "dist", "cli.js");
+      // The OS tmpdir, not the repo root: the toml leg's manifest walk sweeps
+      // the tree, and a scratch dir created and removed here raced that walk
+      // (an ENOENT mid-descent reded an unrelated law).
+      const dir = mkdtempSync(join(tmpdir(), "rho-process-run-"));
+      declareStdDependency(dir);
+      mkdirSync(dir, { recursive: true });
+      const poll = join(dir, "poll.rho");
+      writeFileSync(
+        poll,
+        `import "std/process";
 
 fn main() -> i32 {
   let mut spins = 0;
@@ -375,11 +385,11 @@ fn main() -> i32 {
   0
 }
 `,
-    );
-    const interrupt = join(dir, "interrupt.rho");
-    writeFileSync(
-      interrupt,
-      `import "std/process";
+      );
+      const interrupt = join(dir, "interrupt.rho");
+      writeFileSync(
+        interrupt,
+        `import "std/process";
 
 fn handler() -> () {
   println("cleanup")
@@ -390,25 +400,26 @@ fn main() -> i32 {
   0
 }
 `,
-    );
-    try {
-      const polled = spawnSync(process.execPath, [cli, "run", "--wasmtime", poll], {
-        encoding: "utf8",
-        timeout: 120000,
-      });
-      assert.equal(polled.status, 0, `the bridge serves the poll, got ${polled.status}: ${polled.stderr}`);
-      assert.equal(polled.stdout, "before=false\nspins=40\n");
-      const refused = spawnSync(process.execPath, [cli, "run", "--wasmtime", interrupt], {
-        encoding: "utf8",
-        timeout: 120000,
-      });
-      assert.equal(refused.status, 1);
-      assert.ok(
-        refused.stderr.includes("onInterrupt"),
-        `the refusal names the function, got: ${refused.stderr}`,
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+      try {
+        const polled = spawnSync(process.execPath, [cli, "run", "--wasmtime", poll], {
+          encoding: "utf8",
+          timeout: 120000,
+        });
+        assert.equal(polled.status, 0, `the bridge serves the poll, got ${polled.status}: ${polled.stderr}`);
+        assert.equal(polled.stdout, "before=false\nspins=40\n");
+        const refused = spawnSync(process.execPath, [cli, "run", "--wasmtime", interrupt], {
+          encoding: "utf8",
+          timeout: 120000,
+        });
+        assert.equal(refused.status, 1);
+        assert.ok(
+          refused.stderr.includes("onInterrupt"),
+          `the refusal names the function, got: ${refused.stderr}`,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -73,22 +73,83 @@ User-facing documents explain what a caller can do and link to the relevant
 guide or reference. Maintainer ledgers, measurement narratives and release
 checklists belong in `lab/notes/`, `docs/release-gates.md` or
 `docs/RELEASE-READINESS.md`, never in the README or package installation
-instructions.
+instructions. The two release documents carry a **Maintainer
+documentation** banner: their evidence cells are dated readings entered by
+hand from the cited commands' own output, re-entered at the cut — never
+numbers a reader should trust as current.
+
+Changing facts have one authority each, and user prose points at it instead
+of spelling the value: the public package inventory is
+`tools/public-packages.mjs` (the workflow, the pack gate and the docs read
+it), the library set is `tools/package-catalog.mjs`, the probe tally lives
+in the generated [status page](https://play-rho.github.io/rho/docs/status/)
+(regenerated from the claimcheck registry by `node tools/status-page.mjs`),
+and benchmark numbers live in the committed `lab/results/*.json` records —
+a lab note citing a record names it in a `source:` line, which
+`tools/doc-drift.test.mjs` holds against the committed file. The drift test
+also scans the user-facing prose (README, public docs, package READMEs,
+site copy) for hand-written totals, bare commit hashes and dated
+measurements; `docs/release-gates.md`, `docs/RELEASE-READINESS.md` (by
+their maintainer banners) and the generated pages are exempt by marker, and
+`AGENTS.md`'s measured counts are allowed with their stated counting basis.
 
 The published install is `npm install -g @play-rho/cli`; library consumers
 install packages such as `@play-rho/std` or `@rho-libs/ndarray` with npm. Until
-a release tag is published, maintainers can build the CLI from a checkout:
+a release tag is published, maintainers build the CLI from a checkout:
 
 ```sh
 pnpm install && pnpm build
 cd packages/cli && npm link && cd ../..
 ```
 
-For a local packaged toolchain, `pnpm pack` rewrites the inter-package
-`workspace:^` ranges to the published semver range; package several
-tarballs into one npm install so sibling dependencies resolve. The release
-workflow (`.github/workflows/release.yml`) is the authority for the full
-publish sequence and its verification steps.
+For a packaged toolchain, `pnpm pack` rewrites the inter-package
+`workspace:^` ranges to plain `^0.1.0`, where `npm pack` leaves the protocol
+in place and a consumer's npm refuses the tarball with
+`EUNSUPPORTEDPROTOCOL` — then install **all the tarballs in one npm
+command**: npm resolves the inter-package `^0.1.0` ranges against the sibling
+tarballs named together in that command, while a lone tarball install sends
+npm to the registry for its `@play-rho/*` dependencies. Every workspace
+package declares the compiler's version, so the ten tarballs share one
+`<version>` (`node packages/cli/dist/cli.js version` prints it from a built
+checkout); the third-party dependencies — vite and esbuild for the bundler
+plugins, the CodeMirror packages for the playground — come from the registry
+as usual. From the checkout root:
+
+```sh
+pnpm --filter @play-rho/compiler --filter @play-rho/runtime --filter @play-rho/resolver \
+    --filter @play-rho/cli --filter @play-rho/vite-plugin \
+    --filter @play-rho/register --filter @play-rho/esbuild-plugin \
+    --filter @play-rho/lsp --filter @play-rho/playground --filter @play-rho/std \
+    pack --pack-destination /tmp/rho-packs
+mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
+npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
+            /tmp/rho-packs/play-rho-runtime-<version>.tgz \
+            /tmp/rho-packs/play-rho-resolver-<version>.tgz \
+            /tmp/rho-packs/play-rho-cli-<version>.tgz \
+            /tmp/rho-packs/play-rho-vite-plugin-<version>.tgz \
+            /tmp/rho-packs/play-rho-register-<version>.tgz \
+            /tmp/rho-packs/play-rho-esbuild-plugin-<version>.tgz \
+            /tmp/rho-packs/play-rho-lsp-<version>.tgz \
+            /tmp/rho-packs/play-rho-playground-<version>.tgz \
+            /tmp/rho-packs/play-rho-std-<version>.tgz
+```
+
+The std package's own release check packs the sources and proves the
+installed copy serves the imports — run it from `packages/std` with the
+`rho` the `npm link` above put on your `PATH`:
+
+```sh
+pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
+mkdir -p /tmp/std-consumer/src && cd /tmp/std-consumer
+npm init -y >/dev/null
+npm install /tmp/std-pack/play-rho-std-<version>.tgz
+printf '[package]\nname = "hex-hello"\nversion = "0.1.0"\n\n[dependencies]\nstd = { package = "@play-rho/std", version = "^<version>" }\n' > rho.toml
+printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.encodeStr("No", false));\n  0\n}\n' > src/main.rho
+rho run                                          # 4e6f — the installed std answered
+```
+
+The release workflow (`.github/workflows/release.yml`) is the authority for
+the full publish sequence and its verification steps.
 
 ## Website and documentation checks
 

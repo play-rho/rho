@@ -42,9 +42,11 @@ measured engine behavior for that corner, not on a spec guarantee
 proposal's madd family answered the FUSED shape on both probed engines
 (V8, wasmtime 40) on this FMA-capable CPU while the spec permits either
 shape per environment — a non-FMA CPU flips the answer without any
-engine change. The probe itself: every one of the nineteen shipped
-relaxed opcodes validates and runs default-on on both engines, and all
-110 relaxed corner cases plus 95 core-twin corners answered bit-identically
+engine change. The probe itself: every shipped
+relaxed opcode validates and runs default-on on both engines, and the
+relaxed corner cases and core-twin corners of the committed record
+(`lab/results/relaxsimd.json`, read beside `lab/notes/relaxsimd.md`)
+answered bit-identically
 across them; the tier still stays reserved — implementation-defined
 answers are a fact of the spec, not of these two engines, and no std
 kernel exists whose calls could move to a relaxed op (the capabilities

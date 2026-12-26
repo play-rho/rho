@@ -22,7 +22,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.start":
       "From an empty directory to a tested, built, JavaScript-consumed library — every command shown is one that runs.",
     "docs.card.guide":
-      "The language, one runnable step at a time — twenty-two short sections, every card live.",
+      "The language, one runnable step at a time — short sections, every card live.",
     "docs.card.errors":
       "Failure is Result, absence is Option; how a diagnostic reads, rho --explain, and the whole code index.",
     "docs.card.modules":
@@ -68,7 +68,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.start":
       "从空目录到一套经过测试、构建完成、可被 JavaScript 消费的库——展示的每条命令都真实运行过。",
     "docs.card.guide":
-      "这门语言，一次一步、步步可运行——二十二个小节，每张卡片都是活的。",
+      "这门语言，一次一步、步步可运行——小节短小，每张卡片都是活的。",
     "docs.card.errors":
       "失败是 Result，缺席是 Option；诊断怎么读、rho --explain 与完整代码索引。",
     "docs.card.modules":

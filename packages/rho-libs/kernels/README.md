@@ -22,8 +22,16 @@ one version (spec/versions.md).
 ## The design
 
 Every hot loop in this package is **plain scalar code** — a simple counting
-loop over one or more whole arrays, no `#[cfg(simd)]` arm, no explicit
-vector spelling, no step-4 window. The compiler's element-wise loop vectorizer owns
+loop over one or more whole arrays, no explicit vector spelling, no step-4
+window — with one documented exception: the `kernels/gemm` matmul cores run
+a blocked, register-tiled vector walk under `#[cfg(simd)]` beside the plain
+scalar spelling under `#[cfg(not(simd))]`. The pair is the capability
+contract `std/simd` spells: one private name per width, the build's
+features list picks the arm, and the arms answer identical bits (every
+output cell still takes its k-ascending, one-multiply-one-add chain in a
+register accumulator — the vector walk moves no arithmetic). Everywhere
+else the
+compiler's element-wise loop vectorizer owns
 the widening: where a loop's shape is one it can prove safe (and under the
 default SIMD tier) it rewrites the loop into a windowed main pass plus the
 scalar tail, bit-identically. Where it cannot, the same source stays scalar
@@ -31,6 +39,15 @@ and still answers the documented order. A kernel's speed may therefore move
 with the compiler's vectorizer coverage; its **results never do** — every
 operation's accumulation order is fixed by this package's source and holds
 under every build, every engine and every vectorizer.
+
+The matmul cores' tile arithmetic (why four rows per register tile, why the
+32 KiB column blocks, where the remainders go) is stated once on the core
+pair's comment in `src/gemm.rho`; the measured three-way records — against
+nn's hand-written F32x4 walk, the plain optimized triple loop, and this
+package's own SIMD-off baseline, on both engines and across the small,
+medium, bulk, non-square and tail-unfriendly sizes — live in
+`lab/results/kernelsgemm155.json`, and the fast suite's calibrated gate
+holds the declared minimum speedup (`tools/kernelsgemm155.test.mjs`).
 
 Per operation the contract is:
 
@@ -63,7 +80,7 @@ Per operation the contract is:
 | `kernels/vector` | `f64` | the full one-dimensional set plus `KerErr` |
 | `kernels/vectorf32` | `f32` | the same set, f32 accumulation order |
 | `kernels/intvector` | `i32` | the exact set; division checked, dot in `i64` |
-| `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32` |
+| `kernels/gemm` | `f64` / `f32` | row-major dense matmul, `matmul` / `matmulF32`; the cores' gated vector walk beside the scalar twin |
 
 ## Example
 

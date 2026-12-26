@@ -78,7 +78,9 @@ editors complete (`spec/reference/builtins.md`), the diagnostics registry behind
   `#[real_time]` allocation-free contract), `stdlib.md` (the behavioral notes the std doc
   comments link to).
 - `spec/internals/` — the contributor-facing law: `memory.md` (the memory model),
-  `pipeline.md` (the compiler pipeline and the emitter analyses), `diagnostics.md` (the code
+  `pipeline.md` (the compiler pipeline and the emitter analyses),
+  `optimization-ir.md` (the optimizer's architecture decision record: the structured-SSA
+  optimization IR, its declared laws, and the migration order), `diagnostics.md` (the code
   registry and its allocation policy), `abi.md` (the module boundary: exports, imports,
   WASI), `primitives.md` (the runtime primitives' table), `core-builtins.md` (the builtin
   method surface the compiler emits calls to, and its move into rho source),

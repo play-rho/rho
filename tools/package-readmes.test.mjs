@@ -15,9 +15,10 @@
  * - command sessions: the CLI README's single-file commands and its
  *   init/build/run/test/package project session run against the real CLI
  *   in a scratch dir, with the documented exit codes, file paths and
- *   printed results pinned; the std README's pack recipe (pnpm pack +
- *   tarball install + rho run) runs end to end, `rho` served by a shim
- *   over the repo's own CLI — no registry step involved;
+ *   printed results pinned; the maintainer tarball recipes (the packaged
+ *   toolchain, the std release check) live in CONTRIBUTING.md and run end
+ *   to end there, `rho` served by a shim over the repo's own CLI — no
+ *   registry step involved;
  * - manifest/JSON shapes: the vite-plugin README's installed-package
  *   marker is parsed and its `abi` field must equal the compiler's ABI
  *   version pair (read from the compiler source, never hardcoded); the CLI README's rho.toml
@@ -65,6 +66,11 @@ const STD_DIR = join(ROOT, "packages", "std", "src");
 /** packages/<pkg>/README.md as text, for the public packages + vscode. */
 function readme(pkg) {
   return readFileSync(join(ROOT, "packages", pkg, "README.md"), "utf8");
+}
+
+/** CONTRIBUTING.md as text — the maintainer docs the recipes moved into. */
+function contributing() {
+  return readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8");
 }
 
 /**
@@ -217,8 +223,8 @@ describe("@play-rho/compiler README", () => {
   });
 });
 
-describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
-  const markdown = readme("compiler");
+describe("CONTRIBUTING.md, the maintainer tarball recipe (the package READMEs carry the npm install alone)", () => {
+  const markdown = contributing();
   const s = scratch("tarballs");
   after(() => s.clean());
 
@@ -235,7 +241,7 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
   const HERMETIC = ["compiler", "runtime", "resolver", "cli", "lsp", "std"];
 
   it("spells the whole recipe: ten pnpm packs, ten tarballs, one npm install", () => {
-    const block = fencedBlocks(markdown).find((b) => b.code.includes("pack-destination"));
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("/tmp/rho-packs"));
     assert.ok(block, "no tarball recipe block");
     assert.ok(block.code.includes("pnpm --filter"), "the pack command is a pnpm --filter pack");
     for (const stem of DOCUMENTED) {
@@ -248,6 +254,14 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
       markdown.includes("workspace:^"),
       "the recipe's prose says why pnpm packs (the workspace:^ rewrite npm pack leaves in place)",
     );
+    // The user surfaces keep the npm install alone: the recipe is
+    // maintainer workflow and belongs here, beside the release workflow it
+    // precedes.
+    for (const pkg of ["compiler", "cli"]) {
+      const user = readme(pkg);
+      assert.ok(!user.includes("pack-destination"), `packages/${pkg}/README.md still teaches the maintainer pack recipe`);
+      assert.ok(!user.includes("Before the packages are on a registry"), `packages/${pkg}/README.md still carries the pre-registry narration`);
+    }
   });
 
   it("the reduced recipe runs: one npm command installs the registry-free tarballs, the inter-package ^0.1.0 ranges resolve against them, and the installed compiler answers", () => {
@@ -325,13 +339,13 @@ describe("@play-rho/cli README", () => {
     assert.equal(installLine(markdown), "npm install -g @play-rho/cli");
   });
 
-  it("the tarball block names the cli and its compiler dependency in ONE global command (spelling only — global installs are never run here)", () => {
-    const block = fencedBlocks(markdown).find((b) => b.code.includes("npm install -g /tmp"));
-    assert.ok(block, "no tarball install block beside the registry install");
-    assert.ok(block.code.includes("pack-destination"), "the pnpm pack command is documented beside it");
-    assert.ok(block.code.includes("play-rho-cli-<version>.tgz"), "the cli tarball is named");
-    assert.ok(block.code.includes("play-rho-compiler-<version>.tgz"), "the compiler tarball rides the same command — a lone cli tarball sends npm to the registry");
-    assert.ok(block.code.includes("rho version"), "the block ends in the documented version check");
+  it("the install section is the published install alone — no pre-registry tarball fallback", () => {
+    // The user install path is `npm install -g @play-rho/cli`; the checkout
+    // tarball fallback is maintainer workflow and lives in CONTRIBUTING.md.
+    assert.ok(!markdown.includes("Before the packages are on a registry"), "the install section carries the pre-registry narration");
+    assert.ok(!fencedBlocks(markdown).some((b) => b.code.includes("npm install -g /tmp")), "the install section teaches a tarball fallback install");
+    assert.ok(!markdown.includes("pack-destination"), "the install section teaches the maintainer pack step");
+    assert.ok(contributing().includes("pnpm install && pnpm build"), "the checkout build lives in CONTRIBUTING.md");
   });
 
   describe("the Single files command table, run for real", () => {
@@ -598,7 +612,7 @@ describe("@play-rho/std README", () => {
     assert.equal(instance.exports.__rho_live_objects(), 0, "no objects left alive");
   });
 
-  describe("the Packaging recipe, run end to end (pnpm pack + tarball install, no registry)", () => {
+  describe("the std release check, run end to end from CONTRIBUTING.md (pnpm pack + tarball install, no registry)", () => {
     /** The `rho` the recipe sees: a shim over the repo's own CLI. */
     let bin;
     before(() => {
@@ -613,9 +627,9 @@ describe("@play-rho/std README", () => {
       const version = sourceVersion();
       const packDir = join(s.dir, "std-pack");
       const consumer = join(s.dir, "std-consumer");
-      const recipeBlock = fencedBlocks(markdown)
-        // The pinned recipe (not the one-line `pnpm pack` above it).
-        .find((b) => b.code.includes("pack-destination"))
+      const recipeBlock = fencedBlocks(contributing())
+        // The std release check (not the packaged-toolchain recipe above it).
+        .find((b) => b.code.includes("/tmp/std-pack"))
         .code.replaceAll("/tmp/std-pack", packDir)
         .replaceAll("/tmp/std-consumer", consumer)
         .replaceAll("<version>", version);
@@ -1081,5 +1095,46 @@ describe("@play-rho/prettier-plugin-rho README", () => {
 
   it("links only to files that exist beside it", () => {
     assertLinksResolve("prettier-plugin-rho", markdown);
+  });
+});
+
+describe("every package README, the user install path", () => {
+  // The published npm install is the first instruction in every package's
+  // README; the pre-registry tarball recipes and the checkout build are
+  // maintainer workflow, kept in CONTRIBUTING.md and pinned there.
+  const READMES = readdirSync(join(ROOT, "packages"))
+    .filter((pkg) => existsSync(join(ROOT, "packages", pkg, "README.md")))
+    .sort();
+
+  it("no README carries the pre-registry narration or a checkout install", () => {
+    assert.ok(READMES.length >= 12, "the package list itself drifted — rewrite the check");
+    for (const pkg of READMES) {
+      const markdown = readme(pkg);
+      for (const banned of [
+        "not on a registry yet",
+        "Before the packages are on a registry",
+        "The tarballs until the registry",
+        "npm link",
+        "pnpm install && pnpm build",
+      ]) {
+        assert.ok(!markdown.includes(banned), `packages/${pkg}/README.md carries '${banned}' — the maintainer recipe lives in CONTRIBUTING.md`);
+      }
+    }
+  });
+
+  it("each README's first npm install block names the published package", () => {
+    for (const pkg of READMES) {
+      const markdown = readme(pkg);
+      const block = fencedBlocks(markdown).find((b) => b.code.startsWith("npm install"));
+      if (!block) continue; // internal packages document no install; their hosts do
+      assert.ok(
+        block.code.includes("@play-rho/"),
+        `packages/${pkg}/README.md's install block installs an unnamed package`,
+      );
+      assert.ok(
+        !block.code.includes("tgz"),
+        `packages/${pkg}/README.md's install block installs a tarball instead of the published package`,
+      );
+    }
   });
 });

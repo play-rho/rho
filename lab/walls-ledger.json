@@ -2514,6 +2514,51 @@
       "kind": "absolute",
       "reason": "the A/B's two sides are two source trees (the harness reads RHO_AB_BEFORE, defaulting to lab/.csvsize-old — a snapshot of the pre-change rho-libs csv/ini sources that never landed in the tree, and the landing session's worktrees/csvsize copy is gone), and the harness writes its committed record path directly (lab/results/csvsize-writers.json, no --out redirect), so a retake today has no before side and would overwrite the original record — the re-take needs the harness to gain an out flag plus the pre-lever sources staged per its own header's recipe (copy packages/rho-libs/{csv,ini}/src/<module>.rho from commit c9ee77c03^ over lab/.csvsize-old/<pkg>/src/)",
       "note": "the csv and ini writers' presize A/B (the perfopt audit's below-the-line finding, landed at c9ee77c03): the output buffer built once from the plan's own counts against the push-per-byte doubling ladder, behavior identity proven per run; the within-record ratios are the reading (committed: the shipped hint presize flat-to-faster on every leg, the rejected exact-count cure's ~1.5x regression recorded in rejectedExactCountCure)"
+    },
+    {
+      "record": "kernelsgemm155.json",
+      "kind": "absolute",
+      "harness": "lab/kernelsgemm155-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm, min-of-N interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-N interleaved spawns, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); three arms per f32 config - nn's hand F32x4 walk spelled verbatim, the plain optimized triple loop, and the kernels gemm call under the default build and features:[]",
+      "note": "the gemm155 lane's three-way gate for the matmul vector walk (kernels/gemm's blocked register-tiled cores): the interleave-carried ratios are the claims - gemm over nn's hand arm, gemm over the plain loop, gemm over the SIMD-off baseline - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernelsgemm155-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8.configs.gemm155-f32-64.ratios.gemm over nn (default build, v8)",
+          "v8.configs.gemm155-f32-64.ratios.gemm over simdOff (v8)",
+          "wasmtime.configs.gemm155-f32-64.ratios.gemm over nn (default build, wasmtime)"
+        ]
+      }
+    },
+    {
+      "record": "ndarray155.json",
+      "kind": "absolute",
+      "harness": "lab/ndarray155-ab.mjs",
+      "engines": "rho on V8 (one instance per arm, 3 warm-ups then min-of-ROUNDS interleaved rounds — the --rounds flag, 3 by default — the order rotated per round, one calibration kernel read between rounds, the naive-JS arm interleaved beside the rho arms) and wasmtime when on PATH (one process per spawn, min of --wasmtimeSpawns timed spawns per side, 5 by default; both engines ride the same module bytes, the cross-engine checksum law asserted before any timing counts)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/ndarray155-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "advertisedGains.holdsCount",
+          "advertisedGains.missCount",
+          "engines.v8.configs.nd-add-4096.ratios",
+          "engines.wasmtime.configs.nd-add-4096.ratios",
+          "engines.v8.configs.nd-matmul-64.ratios",
+          "engines.wasmtime.configs.nd-matmul-64.ratios"
+        ]
+      },
+      "note": "the ndarray library paths' A/B (the ndarray lane's landing record): every benchmarked library path — the allocating elementwise family, the no-temporary/Into family, the broadcast zips, the reductions, the matmul — against the naive rho loop a consumer could hand-roll and, on the V8 leg, a naive Float32Array arm; the record's advertisedGains block carries the per-config verdicts under its 1.10 parity bar on both engines, and the misses stay named beside them (the 64-cell rows' wrapper share, the broadcast stretch walk)"
     }
   ]
 }

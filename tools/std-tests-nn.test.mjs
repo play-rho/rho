@@ -188,7 +188,7 @@ function num(token, f32 = false) {
  * within 4 ulp of the twin's transcendental value; everything else
  * bit-for-bit.
  */
-function expectLine(lines, at, label, want, { ulpTokens = [], f32Tokens = [] } = {}) {
+function expectLine(lines, at, label, want, { ulpTokens = [], f32Tokens = [], nan16Tokens = [] } = {}) {
   const got = lines[at];
   assert.ok(got !== undefined, `line ${at} missing: expected ${label}`);
   const eq = got.indexOf("=");
@@ -203,6 +203,27 @@ function expectLine(lines, at, label, want, { ulpTokens = [], f32Tokens = [] } =
   );
   for (const [i, w] of wantTokens.entries()) {
     const g = gotTokens[i];
+    if (nan16Tokens.includes(i)) {
+      // The token is a half-float bit pattern read as an integer, and the
+      // NaN sign is the spec's implementation-defined corner: which sign a
+      // narrowing or fused path propagates is the engine's answer,
+      // machine-dependent (the engine-matrix workflow's first CI run red
+      // this line with the sign flipped, run 51914150299). A NaN
+      // expectation accepts any quiet NaN in the half-float encoding; every
+      // non-NaN value still compares exactly.
+      const gw = BigInt(g);
+      const ww = BigInt(w);
+      const isNan16 = (v) => (v & 0x7c00n) === 0x7c00n && (v & 0x03ffn) !== 0n;
+      if (isNan16(ww)) {
+        assert.ok(
+          isNan16(gw) && (gw & 0x0200n) !== 0n,
+          `line ${at} (${label}) token ${i}: expected a quiet NaN, got ${g}`,
+        );
+      } else {
+        assert.equal(gw, ww, `line ${at} (${label}) token ${i}: got ${g}, twin ${w}`);
+      }
+      continue;
+    }
     if (w.includes("=")) {
       // A labeled token ("m4pt=11.0"): the label compares as text, the
       // value after the first "=" numerically (on the f32 grid when the
@@ -337,7 +358,7 @@ gatedDescribe("std/linalg", () => {
     expectLine(lines, 38, "f16", [0x3c00, 0xbc00, 0x3800, 0x4000, 0x7bff].join(" "));
     expectLine(lines, 39, "f16ovf", [0x7c00, 0x7c00, 0xfc00].join(" "));
     expectLine(lines, 40, "f16sub", [0x0001, 0x0002, 0x0000, 0x8000].join(" "));
-    expectLine(lines, 41, "f16nan", "32256");
+    expectLine(lines, 41, "f16nan", "32256", { nan16Tokens: [0] });
     // f16 -> f32 is the exact expansion; token 1 is a printed f32 (its
     // shortest f32 spelling — parse and round to the f32 grid).
     expectLine(lines, 42, "f16back", [1.0, Math.fround(2 ** -24), Infinity, -Infinity].join(" "), {

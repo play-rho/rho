@@ -1341,7 +1341,7 @@ export const GUIDE_FACTS: GuideFact[] = [
   {
     id: "modules.canvasExterns",
     want: 11,
-    claim: "web/canvas through eleven externs in the rho_canvas namespace",
+    claim: "web/canvas through the externs in the rho_canvas namespace",
   },
   {
     id: "modules.securerandomExterns",

@@ -1224,11 +1224,13 @@ describe("built website", () => {
     assert.ok(home.includes('href="./docs/spec/"'), "the landing links the spec page");
     assert.ok(home.includes('href="./changelog/"'), "the landing links the changelog page");
     assert.ok(!home.includes("git clone"), "the landing never teaches a checkout install");
-    // The install flow is the build-from-repository one (the packages are
-    // not on a registry yet): pnpm build, then npm link puts `rho` on PATH
-    // — the landing's own terminal block, echoed here.
-    assert.ok(home.includes("pnpm install &amp;&amp; pnpm build"), "the landing teaches the repository build");
-    assert.ok(home.includes("npm link"), "the landing teaches the npm link step");
+    // The install flow is the published one: `npm install -g @play-rho/cli`
+    // puts `rho` on PATH — the landing's own terminal block, echoed here.
+    // A repository build and a development link are maintainer workflow
+    // (CONTRIBUTING.md), never the product front door.
+    assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the published CLI install");
+    assert.ok(!home.includes("npm link"), "the landing teaches a development link instead of the published install");
+    assert.ok(!home.includes("pnpm build"), "the landing teaches a repository build instead of the published install");
     assert.ok(home.includes("rho init hello"), "the landing teaches rho init");
     // The spec page's safety contract is the page's own (the README is the
     // landing page since the docs redesign; the contract lives here): pin
@@ -1623,26 +1625,33 @@ describe("built website", () => {
   });
 
   it("no page teaches a checkout install or claims an npm publication", () => {
-    // The install copy is the as-if-published framing (the packages are
-    // "not on a registry yet"; the changelog states "prepared for npm"),
-    // everywhere; publishing is the owner's act, so no page may claim it —
-    // and no page may send a visitor to a git clone.
+    // The install copy is the published npm install everywhere; publishing
+    // is the owner's act, so no page may claim it — and no page may send a
+    // visitor to a git clone, a repository build or a development link. The
+    // one release-status note (the changelog's "prepared for npm") states
+    // what is not yet available without replacing any install instruction.
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
       assert.ok(!html.includes("git clone"), `${page} teaches a git clone`);
       for (const claim of ["published on npm", "available on npm", "now on npm", "is live on npm"]) {
         assert.ok(!html.includes(claim), `${page} claims an npm publication ('${claim}')`);
       }
+      for (const checkout of ["not on a registry yet", "as-if-published", "npm link", "pnpm install &amp;&amp; pnpm build", "packages/cli &amp;&amp; npm link"]) {
+        assert.ok(!html.includes(checkout), `${page} teaches the pre-registry checkout install ('${checkout}')`);
+      }
     }
     assert.ok(
       readFileSync(join(DIST, "changelog/index.html"), "utf8").includes("prepared for npm"),
-      "the changelog states the packages' as-if-published status",
+      "the changelog carries the release-status note",
     );
-    // The landing's flow is the repository build (pnpm install && pnpm
-    // build, then npm link), with the as-if-published framing in its lede.
+    // The landing and the getting-started page open with the published CLI
+    // install; the getting-started page also names the std install.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
-    assert.ok(home.includes("pnpm install &amp;&amp; pnpm build"), "the landing teaches the repository build");
-    assert.ok(home.includes("not on a registry yet"), "the landing states the packages' as-if-published status");
+    assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the published CLI install");
+    const start = readFileSync(join(DIST, "docs/start/index.html"), "utf8");
+    assert.ok(start.includes("npm install -g @play-rho/cli"), "the getting-started page teaches the published CLI install");
+    assert.ok(start.includes("npm install @play-rho/std"), "the getting-started page teaches the published std install");
+    assert.ok(!start.includes("not on a registry yet"), "the getting-started page carries pre-registry release narration");
   });
 
   it("the 404 page ships bilingual and self-contained", () => {
@@ -3109,8 +3118,13 @@ describe("built website", () => {
     // heaviest, and the small frames' own pins. The kernels and ndarray
     // packages carried the count from 45 to 53 modules and the
     // union to 1005.93; 1015 records it; ndarray/core (the element faces'
-    // shared-spine module) carried the count to 54. Raise when the
-    // libraries' docs or sources grow.
+    // shared-spine module) carried the count to 54. Re-measured after the
+    // std and libraries doc lanes (the okOr bridge, the loop-shape walks
+    // and the ndarray spine's voice among them): the union reads 1015.10
+    // on this tree, and the engine-matrix workflow's first composite run
+    // measured 1015.06 on the CI runner (run 51914150367 of 93246f153) —
+    // both past the 1015 the 1005.93 measurement recorded; 1025 records
+    // it. Raise when the libraries' docs or sources grow.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3122,7 +3136,7 @@ describe("built website", () => {
     }
     assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 1015,
+      libChunkTotal < 1025,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3256,8 +3270,13 @@ describe("built website", () => {
     // rest), the threads browser embedding's worker pool
     // futex/worker-heap shims and the rho_midi replay group beside the
     // other recorded groups, and the extern-handles boundary's checker
-    // bodies. The union measures 20.18; 21 records the union.
-    assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
+    // bodies. The union measures 20.18; 21 records the union. Re-measured:
+    // 20.91 on this tree, and the engine-matrix workflow's composite runner
+    // measured past 21 (run 51915405868 of 8943c8770 red this pin one
+    // assert after the union's) — chunk gzip sizes carry per-payload
+    // machine noise around a tenth of a KB, so a pin this close to its
+    // ceiling flips between machines; 22 records it.
+    assert.ok(gzipKb("run-worker") < 22, "run-worker grew past its budget");
     // The interop worker: one boundary call per message (measures 9.20
     // after the batch's compiler-side growth; 10 records it).
     assert.ok(gzipKb("interop-worker") < 10, "interop-worker grew past its budget");
@@ -3308,7 +3327,11 @@ describe("built website", () => {
     // 460 records — the same tight margin the pin has always kept, and
     // the union's growth is the size-review lane's to attribute. The SIMD
     // demote's lane-typed family tables measured 461.54; 466 records it.
-    assert.ok(gzipKb("compiler") < 466, "compiler.js grew past its budget");
+    // Re-measured on this tree: 466.78 (the engine-matrix workflow's first
+    // composite run failed the union pin one assert before this one, so
+    // its runner never read this chunk — run 51914150367 of 93246f153);
+    // 470 records it, the same tight margin.
+    assert.ok(gzipKb("compiler") < 470, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
