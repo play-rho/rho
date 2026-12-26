@@ -9,7 +9,7 @@
 /// on purpose: the mapping targets are characters no byte-cast can name
 /// (U+039C and above), so the tables ride in string literals that the
 /// compiler retains module-wide, and this unit keeps that weight off
-/// std/text's own import edge (the DCE budget the std suite pins).
+/// std/text's own import edge.
 ///
 /// THE LAW. The tables are Unicode's SIMPLE mappings — the UnicodeData.txt
 /// field-12/13 pairs, one character to one character, no context: characters
@@ -30,7 +30,7 @@
 ///
 /// Deterministic behavior: pure functions of the input; the same string
 /// always yields the same result; no input traps, and every run is
-/// leak-free (the test driver ends at zero live objects).
+/// leak-free.
 ///
 /// # Example
 ///

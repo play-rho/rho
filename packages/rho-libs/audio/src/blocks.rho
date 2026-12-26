@@ -36,7 +36,7 @@
 ///
 /// Deterministic behavior: every function is a pure function of its
 /// inputs and the processor state, no input traps, and every run is
-/// leak-free (the drivers end at zero live objects).
+/// leak-free.
 ///
 /// # Example
 ///
@@ -183,8 +183,8 @@ impl GainBlock {
 /// the two input and two output history frames carried BETWEEN calls —
 /// the block boundary is invisible in the arithmetic, so a signal cut
 /// into blocks answers bit for bit what one whole-block application
-/// answers (the streaming law the driver pins against the whole-clip
-/// `dsp.Biquad` `apply` over the joined signal). Build with `biquadBlock`.
+/// answers (the streaming law: one whole-clip `dsp.Biquad` `apply` over
+/// the joined signal). Build with `biquadBlock`.
 pub struct BiquadBlock {
   f: dsp.Biquad,
   x1: f64,

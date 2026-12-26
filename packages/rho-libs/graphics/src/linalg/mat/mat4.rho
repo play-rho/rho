@@ -343,9 +343,8 @@ impl Mat4[T] {
   /// The inverse, adjugate over determinant: each `inv[r][c]` is the
   /// signed cofactor of the transposed slot (a 3x3 minor) divided by
   /// `det()` — the exact algebraic inverse, so an exact input whose
-  /// inverse divides evenly answers bit-exactly, and the driver pins
-  /// `(m.inverseOr(z)) * m == identity` bit-for-bit over exact matrices
-  /// through the real pipeline. THE SINGULAR LAW: `det() == 0` answers
+  /// inverse divides evenly answers bit-exactly —
+  /// `(m.inverseOr(z)) * m == identity` over those inputs. THE SINGULAR LAW: `det() == 0` answers
   /// `fallback` unchanged — no epsilon, no NaN manufacture.
   ///
   /// # Example

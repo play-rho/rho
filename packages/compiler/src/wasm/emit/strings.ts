@@ -281,9 +281,7 @@ export function allocString(w: ByteWriter, len: number, ptr: number, ascii: { al
  * Above the fine band the classes are powers of two (256 B .. 32 MiB), and a
  * DOUBLED cap (`2 * cap`) straddles a class boundary most steps:
  * `rho_alloc(STR_DATA + cap)` then reserves the next power of two — up to a
- * block twice the size the string's bytes need, every growth step past
- * 224 B (a growth chain's final block of 256 KiB for 64 KiB of bytes was
- * observed). So when the
+ * block twice the size the string's bytes need. So when the
  * request's class is one of the table's power-of-two classes, the capacity
  * rounds UP to fill that class exactly (`classSize(idx) - STR_DATA`): the
  * allocation request lands on the class boundary it would have been rounded
@@ -974,9 +972,9 @@ export function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
  * the string `a` and return `a`'s bytes followed by the formatted scalar — the
  * exact result of `rho_str_concat(a, rho_fmt_<scalar>(v))` with no intermediate
  * one-value string. This is the append lever behind every `s += "${expr}"`
- * site whose interpolation carries a single scalar piece: the old lowering paid
- * one allocation and one drop per appended character or digit before the
- * concat could even look at `a`'s buffer.
+ * site whose interpolation carries a single scalar piece: without it, one
+ * allocation and one drop per appended character or digit precede the
+ * concat's look at `a`'s buffer.
  *
  * The buffer laws are `emitRhoStrConcatBody`'s own: when `a` is the only strong
  * reference to its object and the capacity has room, the piece is written into

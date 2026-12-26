@@ -1,8 +1,8 @@
 /// bitset — a set of non-negative i32 bit indices over i64 words, written in
 /// rho.
 ///
-/// SINCE 1.1: `has` — the builtin Map/Set membership spelling — answers
-/// exactly what the unit's historical `test` answers; they are one
+/// TWO NAMES, ONE FUNCTION: `has` — the builtin Map/Set membership
+/// spelling — answers exactly what `test` answers; they are one
 /// function under two names, kept as a pair so the hash-table
 /// vocabulary carries over. New code can pick either; the two will not
 /// drift (one calls the other).
@@ -179,7 +179,7 @@ impl Bitset {
   }
 
   /// Is bit `i` set? The builtin tables' `has` spelling — Map and Set both
-  /// answer membership with `has`, and this unit's historical name for the
+  /// answer membership with `has`, and this unit's other name for the
   /// same question is `test`; the two are the SAME function (this call
   /// spells `test`'s body through it), kept as a pair so a caller arriving
   /// from the hash-table vocabulary does not have to re-learn the name.

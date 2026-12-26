@@ -2134,8 +2134,8 @@ return class extends Base {
       // source shape for an enum) with the source site of the return that
       // produced it, then fails the run. A module without a `main` at all
       // stays allowed (rho check and rho build accept libraries); a present
-      // `main` with another shape is one clear error. i64 is admitted because
-      // the showcased benchmark programs return their i64 totals from main.
+      // `main` with another shape is one clear error. i64 is admitted so a
+      // benchmarking total can return from main without a narrowing cast.
       if (decl.name === 'main') {
         const returnsStatus =
           returnType.kind === 'error' || mainStatusShape(returnType) !== undefined;

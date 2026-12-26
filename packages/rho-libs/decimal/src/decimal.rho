@@ -808,8 +808,8 @@ fn isZeroDec(d: Dec) -> bool {
 }
 
 // The i128 bound as digits (least significant first): 2^127 - 1. One
-// aggregate constant — gtMax compares against it inside fitDec's drop
-// loop, so the per-call rebuild the helper used to spell is gone.
+// aggregate constant, so gtMax compares against it inside fitDec's drop
+// loop with no per-call rebuild.
 const MAX_DIGITS: Array[i32] = [
   7,
   2,

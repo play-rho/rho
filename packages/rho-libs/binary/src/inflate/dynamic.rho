@@ -413,7 +413,8 @@ pub fn deflateRaw(data: Bytes) -> Bytes {
 
 /// Raw DEFLATE with every block FIXED-Huffman: one LZ77 scan, one block.
 /// The smallest choice for very short inputs; kept public because the
-/// format distinguishes the two Huffman modes and the tests exercise both.
+/// format distinguishes the two Huffman modes, and short inputs answer
+/// here.
 pub fn deflateFixedRaw(data: Bytes) -> Bytes {
   fixedFrom(lzScan(data))
 }

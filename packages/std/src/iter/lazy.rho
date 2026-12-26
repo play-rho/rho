@@ -156,10 +156,10 @@ pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
 /// The view's state surface, carried as the `View` trait's impl (the trait
 /// names the element types as associated members and every same-element
 /// stage and terminal is its requirement — the mangled names and the
-/// dispatch are this impl's, so the call sites read exactly as they always
-/// did). Every wrap (filter/take) rebuilds the view value — fields are
+/// dispatch are this impl's, so the call sites read as ordinary method
+/// calls). Every wrap (filter/take) rebuilds the view value — fields are
 /// immutable, the input view is never touched — and every terminal
-/// (count/sum/sumI64/sumF64/collect/forEach/first/join, and since 1.5 the
+/// (count/sum/sumI64/sumF64/collect/forEach/first/join, and the
 /// producers enumerate/chunks/windows/chain — the exit-shaped terminals the
 /// block comment above the free spellings records) spells its one fused
 /// loop over the fields, hoisted to locals.

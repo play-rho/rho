@@ -53,9 +53,8 @@
 /// THE SECTION INDEX. `secIndex` is the section-name → position map the
 /// parser fills as it goes: a section header hashes its name once — the
 /// trimmed name bytes, copied — and the map answers the name's first
-/// position in O(1), so the per-header cost no longer grows with the
-/// section count (it was a linear walk over every section collected so
-/// far, O(S²) per file). The key is the name's BYTES, not a string: a
+/// position in O(1), so the per-header cost stays flat in the
+/// section count. The key is the name's BYTES, not a string: a
 /// section name is arbitrary source bytes, `Bytes` keys hash and compare
 /// by content exactly like strings, and no UTF-8 materialization can
 /// collapse two distinct names. The value is the section's first

@@ -22,16 +22,17 @@
  *
  * Explicitly out of scope — the internal registers: `spec/` (including
  * `spec/internals/`), `lab/` (including `lab/notes/`), `todo.md`,
- * `CHANGELOG.md`, the design and release documents, and every source
- * file's comments. Internal design records are never rewritten to
- * satisfy this audit.
+ * `CHANGELOG.md`, the design and release documents. Internal design
+ * records are never rewritten to satisfy this audit. Source-file comments
+ * are out of THIS scope and under their own (`auditSourceComments`,
+ * below): spec/style.md gives comments a register of their own.
  *
  * The scope above is the contract. `PENDING_CURES` (below the checks)
  * names the contract's pages a parallel documentation pass still has to
  * cure or create; the wired check the test asserts green is the full
  * scope minus that one list, and emptying the list flips the audit to
  * the full scope. A bare `node tools/prose-audit.mjs` always reports
- * the full scope.
+ * the full scope (both registers).
  *
  * Checks (all carries context allowlists — the ban targets the internal
  * sense, never the ordinary word):
@@ -47,11 +48,50 @@
  *                is about the status; those fences carry named entries
  *                in STALE_MAIN_ALLOW below.
  *
+ * The source-comment register (`auditSourceComments`): over
+ * `packages/compiler/src`, `packages/std/src`, `packages/rho-libs`,
+ * `packages/lsp/src` and `packages/cli/src`, the rules a comment lives by
+ * (spec/style.md's two shapes: a comment states the invariant or the
+ * non-obvious why beside the code; a `///` doc states the caller's
+ * contract — neither is a diary). Every rule carries its context
+ * allowlist, and the ban targets the chronicle sense, never the ordinary
+ * technical word:
+ * - `used-to`    — "X used to Y" past-change narration (the passive
+ *                  "is used to size" and the tombstone state transition
+ *                  "from used to tombstones" stay);
+ * - `old-thing`  — "the old gate/lowering/walk/…" implementation history
+ *                  (the data-structure "old buffer/value/length" stays);
+ * - `historical` — "historical law/behavior/name/…" (state the law that
+ *                  now holds, not its age);
+ * - `version-since` — "SINCE 1.2" / "since 1.2.0" version narration
+ *                  (a module's version is its package's, spec/versions.md);
+ * - `measurement` — copied measurement provenance in a comment: a
+ *                  `MEASURED (...)` header, "measured on/with/at/per ...",
+ *                  a dated observation ("observed 2026-12-19"). Copied
+ *                  measurements are data: they live in the lab results
+ *                  files and the calibration record, not beside the code;
+ * - `doc-test-narration` — `///` blocks only: a doc page that names the
+ *                  tests ("the suite pins…", "the driver pins…", "the
+ *                  test drivers end at zero live objects"). `rho doc`
+ *                  renders the run onto the site's API pages, so the page
+ *                  states the guarantee itself; the pinned-by header shape
+ *                  on a plain `//` comment stays legal
+ *                  (spec/style.md's `// LAW (pinned by std/tests/…)`).
+ *
+ * Two named exemptions, each the ordinary technical sense the rules must
+ * not touch: `packages/compiler/src/calibration.ts` is the calibration
+ * record — its date-and-machine provenance is the maintained contract
+ * AGENTS.md names (re-measured when the machine moves) — so it skips the
+ * measurement rule; `packages/std/src/time.rho` and
+ * `packages/std/src/clock.rho` skip the dated-observation shape only,
+ * because their ISO stamps are the modules' example outputs.
+ *
  * `node tools/prose-audit.mjs` prints the report and exits 1 on any
- * finding; `auditUserProse()` answers the finding list for the test.
+ * finding; `auditUserProse()` and `auditSourceComments()` answer the
+ * finding lists for the test.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PUBLIC } from "./public-packages.mjs";
@@ -236,6 +276,205 @@ export function fullScopePaths() {
     CLI_HELP,
     CLI_SCAFFOLD,
   ];
+}
+
+/* ------------------------------------------------------------------ */
+/* The source-comment register                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The source trees the comment register covers: the compiler, the std
+ * sources, the rho-libs sources, the LSP and the CLI — the trees a
+ * reader of the code lives in and the trees whose `///` runs `rho doc`
+ * renders onto the site's API pages.
+ */
+const SOURCE_TREES = [
+  "packages/compiler/src",
+  "packages/std/src",
+  "packages/rho-libs",
+  "packages/lsp/src",
+  "packages/cli/src",
+];
+
+/** The measurement rule's one named exemption: the calibration record.
+ * Its date-and-machine provenance is the maintained contract (re-measure
+ * when the machine moves, per the repo conventions), not copied history. */
+const SOURCE_MEASUREMENT_EXEMPT = new Set([
+  "packages/compiler/src/calibration.ts",
+]);
+
+/** The doc-test-narration rule's one named exemption: std/test.rho's
+ * "the suite" is the module's own API noun (the `Suite` it exports), not
+ * the test suite of the unit. */
+const SOURCE_DOC_TEST_EXEMPT = new Set(["packages/std/src/test.rho"]);
+
+/**
+ * The chronicle markers, one rule each. `allow` lines keep the ordinary
+ * technical sense; `docOnly` marks a rule that fires on `///` blocks only
+ * (the publishable pages), never on a plain comment.
+ */
+const COMMENT_RULES = [
+  {
+    rule: "used-to",
+    re: /\b[Uu]sed to\b/,
+    allow: [
+      // The passive ("a slot is used to hold the flag") and the tombstone
+      // state transition ("move one count from used to tombstones") are
+      // ordinary technical senses, not past narration.
+      /\b(?:is|are|was|were|be|been|being|get|gets|[Ii]s|[Aa]re)\s+used to\b/i,
+      /\bfrom used to\b/,
+    ],
+  },
+  {
+    rule: "old-thing",
+    re: /\b[Tt]he old (?:gate|lowering|approach|implementation|design|plan|behavior|behaviour|walk|form|window|permanent|version|code)\b/,
+  },
+  {
+    rule: "historical",
+    re: /\b[Hh]istorical (?:laws?|behavior|behaviour|name|walk|form|sketch|window)\b/,
+  },
+  {
+    rule: "version-since",
+    re: /\bSINCE \d|\bsince \d+\.\d+\b/,
+  },
+  {
+    rule: "measurement",
+    re: /\bMEASURED\b|\b[Mm]easured (?:on|with|at)\b|\b(?:[Mm]easured|observed|recorded) (?:at|on)?\s*20\d\d-\d\d-\d\d\b/,
+  },
+  {
+    rule: "doc-test-narration",
+    docOnly: true,
+    // Scanned over the whole block, not per line: the narration's subject
+    // and verb sit on different lines of an 80-column wrap ("...the
+    // test suite pins..."). The article is optional so a wrapped
+    // continuation line still matches.
+    wholeBlock: true,
+    re: /\b(?:test drivers?|drivers?|tests?|suite|test suite|JS oracle)[ \t\n]+(?:(?:pins?|pin)\b|keep pinning|exercise|exercised|feed|fed|ask|asserts?|re-?parses?|ends?|end\b|do\b|checks?|compares?|proves?|bounds?)|its probes pin\b/,
+  },
+];
+
+function* walkSources(dir) {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
+      yield* walkSources(p);
+    } else if (/\.(ts|mjs|rho)$/.test(entry.name) && !/\.(test|d)\.(ts|mjs|rho)$/.test(entry.name)) {
+      yield p;
+    }
+  }
+}
+
+/**
+ * Every comment block of a source file, as { line, kind, lines } where
+ * `kind` is "///" for a doc run and "//" for a plain run (a TS `/*...* /`
+ * block counts under "//": the register cares about the doc/plain class,
+ * not the delimiter). A block ends at a non-comment line, a blank line,
+ * or a switch between the classes.
+ */
+function commentBlocksOf(source) {
+  const blocks = [];
+  const raw = source.split("\n");
+  let i = 0;
+  while (i < raw.length) {
+    const line = raw[i];
+    const trimmed = line.trimStart();
+    const inBlockOpen = trimmed.startsWith("/*");
+    const isDoc = trimmed.startsWith("///");
+    const isPlain = trimmed.startsWith("//") || (inBlockOpen && !isDoc);
+    if (inBlockOpen) {
+      // A TS block comment: one block through its closing delimiter.
+      const kind = isDoc ? "///" : "//";
+      const start = i;
+      const lines = [];
+      while (i < raw.length) {
+        const t = raw[i].trimStart();
+        lines.push(raw[i]);
+        i++;
+        if (t.includes("*/")) break;
+      }
+      blocks.push({ line: start + 1, kind, lines });
+      continue;
+    }
+    if (!isDoc && !isPlain) {
+      i++;
+      continue;
+    }
+    const kind = isDoc ? "///" : "//";
+    const start = i;
+    const lines = [];
+    while (i < raw.length) {
+      const t = raw[i].trimStart();
+      const d = t.startsWith("///");
+      const c = t.startsWith("//");
+      if ((kind === "///" ? d : c) && t !== "") {
+        lines.push(raw[i]);
+        i++;
+        continue;
+      }
+      break;
+    }
+    blocks.push({ line: start + 1, kind, lines });
+  }
+  return blocks;
+}
+
+/**
+ * The source-comment register's findings over the five source trees. A
+ * blank line ends a block, so a `///` doc run with its example blank
+ * lines still scans whole (the example's indented comment lines belong to
+ * the run only when they are `///` lines themselves).
+ */
+export function auditSourceComments() {
+  const findings = [];
+  const report = (finding) => findings.push(finding);
+  for (const dir of SOURCE_TREES) {
+    for (const file of walkSources(join(ROOT, dir))) {
+      const rel = file.slice(ROOT.length).replace(/^[/\\]/, "");
+      const source = readFileSync(file, "utf8");
+      for (const block of commentBlocksOf(source)) {
+        for (const { rule, re, allow = [], docOnly, wholeBlock } of COMMENT_RULES) {
+          if (docOnly && block.kind !== "///") continue;
+          if (rule === "measurement" && SOURCE_MEASUREMENT_EXEMPT.has(rel)) continue;
+          if (rule === "doc-test-narration" && SOURCE_DOC_TEST_EXEMPT.has(rel)) continue;
+          if (wholeBlock) {
+            // The whole-block scan: a match may span a wrapped line, so
+            // the reported line is the match's first line.
+            const joined = block.lines.join("\n");
+            for (const match of joined.matchAll(new RegExp(re.source, "g" + (re.flags.includes("i") ? "i" : "")))) {
+              const at = joined.slice(0, match.index).split("\n").length - 1;
+              report({
+                file: rel,
+                line: block.line + at,
+                rule,
+                word: rule,
+                text: match[0].replace(/\s+/g, " ").slice(0, 160),
+              });
+            }
+            continue;
+          }
+          for (const [i, line] of block.lines.entries()) {
+            if (!re.test(line)) continue;
+            if (allow.some((a) => a.test(line))) continue;
+            report({
+              file: rel,
+              line: block.line + i,
+              rule,
+              word: rule,
+              text: line.trim().slice(0, 160),
+            });
+          }
+        }
+      }
+    }
+  }
+  return findings;
 }
 
 /* ------------------------------------------------------------------ */
@@ -652,6 +891,33 @@ export function probeRhoFence(code) {
   return found;
 }
 
+/**
+ * The comment-register probe: one synthetic source file's findings, no
+ * tree. `doc` true reads the text as a `///` doc run, false as a plain
+ * comment run.
+ */
+export function probeCommentBlock(text, doc) {
+  const found = [];
+  const block = { line: 1, kind: doc ? "///" : "//", lines: text.split("\n") };
+  for (const { rule, re, allow = [], docOnly, wholeBlock } of COMMENT_RULES) {
+    if (docOnly && block.kind !== "///") continue;
+    if (wholeBlock) {
+      const joined = block.lines.join("\n");
+      for (const match of joined.matchAll(new RegExp(re.source, "g"))) {
+        const at = joined.slice(0, match.index).split("\n").length - 1;
+        found.push({ rule, line: at + 1 });
+      }
+      continue;
+    }
+    for (const [i, line] of block.lines.entries()) {
+      if (!re.test(line)) continue;
+      if (allow.some((a) => a.test(line))) continue;
+      found.push({ rule, line: i + 1 });
+    }
+  }
+  return found;
+}
+
 /** The report the CLI prints: one line per finding, grouped by rule. */
 function printReport(findings) {
   const byRule = new Map();
@@ -660,7 +926,7 @@ function printReport(findings) {
     byRule.get(finding.rule).push(finding);
   }
   if (findings.length === 0) {
-    console.log("prose audit: 0 findings — the user documentation register holds");
+    console.log("prose audit: 0 findings — the user documentation and source-comment registers hold");
     return;
   }
   for (const [rule, list] of byRule) {
@@ -674,7 +940,7 @@ function printReport(findings) {
 
 const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-  const findings = auditUserProse();
+  const findings = [...auditUserProse(), ...auditSourceComments()];
   printReport(findings);
   process.exit(findings.length === 0 ? 0 : 1);
 }

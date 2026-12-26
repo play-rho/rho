@@ -207,9 +207,9 @@ fn denseBackwardImpl(
   // column over the same ascending rows as the scalar loop — the sum law
   // per lane, bit-exact. The Unchecked window spelling carries it:
   // j + 4 <= cols puts every row window inside gradOut.data, so the width
-  // check the row loop keeps is dead. (Measured: the win is small at
-  // 1.1x — the accumulator chain, not the loads, sets the pace — but it
-  // never regresses: short column counts run the scalar tail only.)
+  // check the row loop keeps is dead. (The win is small — the accumulator
+  // chain, not the loads, sets the pace — and never negative: short
+  // column counts run the scalar tail only.)
   let cols = gradOut.cols;
   let rows = gradOut.rows;
   let mut j = 0;

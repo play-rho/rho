@@ -270,9 +270,8 @@ fn lzScan(data: Bytes) -> Lz {
 // LSB-first bit writer, the mirror of the decoder's BitR: bits accumulate
 // in `acc` (at most 7 + 16 = 23 pending, a small positive i64), whole bytes
 // spill to `out`, and `wFinish` flushes a final partial byte zero-padded.
-// It stays a private twin of std/bits' writer because the fold onto the
-// public put measured 1.3x slower compression — the encoder puts one to
-// three narrow fields per symbol and the public put's wider register and
+// It stays a private twin of std/bits' writer: the encoder puts one to
+// three narrow fields per symbol, and the public put's wider register and
 // width clamps cost more than they return at that width (the interleaved
 // measurement lives in lab/results/inflate-bitreader.json).
 struct BitW {

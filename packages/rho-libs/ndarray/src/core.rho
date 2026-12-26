@@ -28,7 +28,7 @@
 /// for: a walk's working set is its O(rank) stride arrays, carved by the
 /// array-fill intrinsics, and every destination cell is written once, in
 /// the flat row-major order. Each instantiation lowers to exactly the
-/// per-type body the faces used to carry, byte for byte — the walk is the
+/// per-type body the typed faces spell, byte for byte — the walk is the
 /// walk, whatever the width.
 
 // ------------------------------------------------------------ errors --
@@ -619,7 +619,7 @@ pub fn broadcastZipCore[T](
 // and the display walk. Both are the faces' own laws verbatim — the
 // language's `==` per cell pair, the language's Show per cell — held
 // over generic element types so each face instantiates exactly the body
-// it used to carry.
+// its typed spelling carries.
 
 /// The elementwise equality walk: the two flats' cells compared pairwise
 /// in row-major order under the language's own `==` — a false cell stops

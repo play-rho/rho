@@ -354,7 +354,8 @@ export interface BrowserslistOptions {
 }
 
 /**
- * The SIMD row of the per-feature mapping, kept under its historical name:
+ * The SIMD row of the per-feature mapping, kept under the upstream
+ * data's name:
  * SIMD stays available only when EVERY query provably selects SIMD-capable
  * engines. One MIXED vote turns it off (conservative: a module with v128
  * instructions cannot even load in an engine without SIMD, so the safe

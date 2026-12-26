@@ -632,7 +632,7 @@ export function simdSplatEnc(lanes: string): { prefix: number; sub: number } {
  * Bulk-memory crossover points, in bytes. V8 lowers `memory.fill`/`memory.copy`
  * to builtin calls whose fixed cost exceeds a handful of inlined loop
  * iterations, so runtime paths branch: tight loop for small sizes, one bulk
- * instruction above the threshold. Measured on Node 24 / wasmtime 40, arm64.
+ * instruction above the threshold.
  */
 export const RT_BULK_FILL_MIN = 256;
 export const RT_BULK_COPY_MIN = 16;

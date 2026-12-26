@@ -342,7 +342,7 @@ pub fn mat4RotateAxis[T](axis: Vec3[T], rad: T) -> Mat4[T] {
 /// then z (extrinsic XYZ — the composed matrix is
 /// `Rz(rz) * Ry(ry) * Rx(rx)`), each right-handed about its own axis.
 /// Composed from the three single-axis constructors with `*`, so it
-/// matches that composition bit-for-bit — the driver pins the equality.
+/// matches that composition bit-for-bit.
 /// (One reading of "euler" of three common ones; a yaw-pitch-roll caller
 /// reorders its angles into this law's names.)
 ///

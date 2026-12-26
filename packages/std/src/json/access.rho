@@ -194,7 +194,7 @@ impl Json {
   }
 
   /// Is v the Null variant? (String interpolation cannot embed an enum,
-  /// so the driver tests ask this instead of printing the value.)
+  /// so a caller asks this instead of printing the value.)
   pub fn isNull(self) -> bool {
     match self {
       Json.Null => true,

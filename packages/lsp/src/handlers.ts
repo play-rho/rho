@@ -3314,7 +3314,7 @@ export class LspServer {
     // notification: its edits are stale, the stored state is already newer.
     // An equal-or-newer version is the document moving forward and is
     // analyzed. A client that omits the version (the interface types it as
-    // required, but the wire is not to be trusted) keeps the old behavior:
+    // required, but the wire is not to be trusted) keeps the safe default:
     // every change is analyzed.
     if (typeof version === "number" && typeof baseVersion === "number" && version < baseVersion) {
       return;

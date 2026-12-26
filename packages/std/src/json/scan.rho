@@ -32,7 +32,7 @@ fn hexVal(c: i32) -> i32 {
 
 // Read four hex digits at `i`; -1 if any is missing or not hex. A run
 // past the end answers -1 like a non-digit does, so the \u error sites
-// cannot tell the two apart — the historical behavior.
+// cannot tell the two apart — one answer, one diagnostic.
 fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
   let mut v = 0;
   let mut k = 0;
@@ -149,7 +149,7 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 //
 // Errors ride the cursor as a code + the position the code names; errJErr
 // maps them to the JErr the pub surface answers. The codes and positions
-// mirror the scanner's historical behavior exactly (the driver pins every
+// mirror the scanner's behavior exactly (the driver pins every
 // message and offset). The scanner layer:
 //
 //   StrTok — one scanned string: position past the closing quote, the raw
@@ -281,7 +281,7 @@ fn utf8Len(cp: i32) -> i32 {
 }
 
 // Scan one string body; the opening quote is at `pos`. This pass walks the
-// content once, validating exactly what the historical decode walk checked
+// content once, validating exactly what the decode walk checks
 // (control bytes, the escape dispatch, surrogate pairing) and folding each
 // escape's UTF-8 length into decLen — it materializes nothing. Escapes are
 // decoded by materializeStr; \uXXXX surrogate pairs combine to one astral
