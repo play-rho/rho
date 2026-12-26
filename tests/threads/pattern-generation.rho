@@ -17,6 +17,19 @@
 // draft put a ready flag at +12, inside the wide cell at +8..16, and
 // the wide waits answered 2^32 deterministically.
 //
+// THE BOUNDED WAITS are the proof's watchdog, not its protocol: every
+// flag spin main makes rides std/atomic's spinPastI32 — the WATCHDOG
+// pattern — with a budget orders of magnitude past any healthy round (a
+// healthy round is microseconds; the budget is ~1s of hot spinning on a
+// quiet laptop and still seconds on a starved runner) and far under the
+// suite's own run ceiling. A wake that never lands — a parked worker
+// whose notify was lost, or a worker that died before publishing its
+// flag — spends the budget, names the stuck site and the whole region
+// state on stderr, and fails the run with a named trap instead of hanging
+// the suite silently. The protocol's own law is unchanged: store the value
+// FIRST and notify SECOND, park on the counter value the blocking
+// decision read.
+//
 // Region layout (offsets from regionBase): +0 narrow epoch (i32); +8
 // wide epoch (i64); +16, +20 per-worker ready flags (i32); +24, +32
 // per-worker epoch sums (i64); +40, +44 per-worker last epochs (i32);
@@ -46,6 +59,37 @@ pub fn workerMain(workerId: i32) -> i32 {
   0
 }
 
+// The watchdog's spin budget, in loop iterations: ~1s of hot spinning on
+// a quiet laptop (the calibration is a plain counted loop over an
+// atomic load), orders of magnitude past any healthy round, and far
+// under the suite's run ceiling. A bound this generous can never fire
+// on a healthy run; its only job is to turn a lost wake into a named
+// fast failure instead of a silent hang.
+const WATCHDOG_SPINS: i32 = 500000000;
+
+// Spin on the flag at `addr` (waiting for it to stop holding 0) through
+// std/atomic's WATCHDOG pattern; 1 = observed, 0 = the budget ran out.
+fn spinUntil(addr: i32) -> i32 {
+  atomic.spinPastI32(addr, 0, WATCHDOG_SPINS)
+}
+
+// The watchdog's diagnostic: the stuck site's tag and every protocol
+// cell's current value, one stderr line. A parked worker keeps its
+// parked side visible here (its wide answer still 0, its done flag
+// still 0) while main names the flag it never saw rise.
+fn dump(tag: i32, base: i32, epoch: i32) {
+  let f0 = atomic.loadI32(base + 16);
+  let f1 = atomic.loadI32(base + 20);
+  let s0 = atomic.loadI64(base + 24);
+  let s1 = atomic.loadI64(base + 32);
+  let l0 = atomic.loadI32(base + 40);
+  let l1 = atomic.loadI32(base + 44);
+  let w = atomic.loadI64(base + 8);
+  let w0 = atomic.loadI32(base + 64);
+  let w1 = atomic.loadI32(base + 68);
+  eprintln("watchdog site=${tag} epoch=${epoch} flags=${f0},${f1} sums=${s0},${s1} lasts=${l0},${l1} wide=${w} wdone=${w0},${w1}");
+}
+
 fn main() -> i32 {
   let base = atomic.regionBase();
   let mut epoch = 0;
@@ -55,8 +99,14 @@ fn main() -> i32 {
     // The generation moves through the handoff: store first, notify
     // second — the order every parked waitPast's reload expects.
     atomic.handoffI32(base + 0, epoch, 2);
-    while atomic.loadI32(base + 16) == 0 {}
-    while atomic.loadI32(base + 20) == 0 {}
+    if spinUntil(base + 16) == 0 {
+      dump(0, base, epoch);
+      unreachable("watchdog");
+    }
+    if spinUntil(base + 20) == 0 {
+      dump(1, base, epoch);
+      unreachable("watchdog");
+    }
     atomic.storeI32(base + 16, 0);
     atomic.storeI32(base + 20, 0);
     round += 1;
@@ -64,8 +114,14 @@ fn main() -> i32 {
   // The wide round: the workers are parked on the fresh wide cell (or
   // reach it momentarily); the handoff answers either timing exactly 7.
   atomic.handoffI64(base + 8, 7i64, 2);
-  while atomic.loadI32(base + 64) == 0 {}
-  while atomic.loadI32(base + 68) == 0 {}
+  if spinUntil(base + 64) == 0 {
+    dump(2, base, epoch);
+    unreachable("watchdog");
+  }
+  if spinUntil(base + 68) == 0 {
+    dump(3, base, epoch);
+    unreachable("watchdog");
+  }
   let sum0 = atomic.loadI64(base + 24);
   let sum1 = atomic.loadI64(base + 32);
   let last0 = atomic.loadI32(base + 40);
