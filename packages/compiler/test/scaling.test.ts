@@ -59,9 +59,9 @@ import {
  * average against the saturation bar, a kernel re-read, the pin's own
  * round times spread-checked, the gate's probe re-run against its
  * gate-time floor), and a bound that BREACHES does not throw on the
- * first reading — it skips on load, or takes one more re-measure round on
- * a re-validated quiet clock (min across rounds: load inflates a reading,
- * never deflates it) and throws only a breach that survives it. The
+ * first reading — it skips on load, or takes re-measure rounds on a
+ * re-validated quiet clock (min across readings: load inflates a reading,
+ * never deflates it) and throws only a breach that survives them. The
  * ceilings therefore still bite a real regression exactly as they did on
  * a quiet machine.
  * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the spread-class

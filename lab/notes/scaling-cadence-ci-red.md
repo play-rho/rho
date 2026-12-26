@@ -83,5 +83,57 @@ order was measured taxing the second position ~6-8%):
   (x1.07 the other direction pre-fix), order-alternated base 4,148.9ms /
   tip 4,392.5ms (x1.06) — no stable delta, windows invalid per the pin's
   own law (the probe anchor inflated), recorded for the shape only.
-- Valid-window runs and their verdict: see the final section (filled when
-  the machine's quiet windows landed).
+- Valid-window runs and their verdict: the final section (2026-12-27, the
+  machine's quiet windows landed).
+
+## The verdict (2026-12-27, strict interleaved windows)
+
+`node lab/scaling-kernel.mjs --dist <base> --dist <tip> --strict`, base
+`3eeb76d6e` vs tip `226268860` (the pipeline-merge comparison the CI red
+was blamed on), both dists pre-built, order-alternated rounds, the
+window strict-quiet (calibration ratio <= 1.3, compile anchor healthy):
+
+| window | calibration before/after | kernel min base | kernel min tip | factor (slow side) |
+|---|---|---|---|---|
+| 1 (load 8.9 → 9.2) | 0.99x / 1.03x | 1251.95ms | 1306.44ms | 1.04x tip |
+| 2 (load 7.7 → 7.0) | 0.98x / 1.04x | 1137.65ms | 1278.86ms | 1.12x tip |
+| 3 (load 28.8 → 24.5, calib 1.07-1.13) | strict | 1432.88ms | 1417.26ms | 1.01x base |
+
+The sign is not stable: 1.04x tip, 1.12x tip, 1.01x base. The two trees
+read at parity within the harness's spread — **no compiler regression on
+the merged line**. Every strict-window min sits 3.5-4.4x under the pin's
+5,000ms ceiling. The reported 5,693ms is 4.3-4.7x the quiet cost of this
+shape; nothing in the compiler's own behavior produces it.
+
+Corroborating legs, same night:
+
+- The load-independent GC A/B (`lab/scaling-gc.mjs`, 4 pairs,
+  order-alternated, entries attributed by startTime into per-build
+  compile intervals): base scavenge 370 / mark-compact 5 / gcMs 527 vs
+  tip scavenge 378 / mark-compact 4 / gcMs 536 — allocation parity
+  (~2%). GC counts track allocations, not CPU speed, so this holds
+  regardless of the machine's load.
+- The solo legs of the same night went load-poisoned and were recorded
+  as such: each build alone read kernel mins of 4,381ms / 4,106ms while
+  the calibration kernel held 1.005x-1.18x — same-priority compile bursts
+  inflating the compiler's workload while the little kernel stays near
+  its band (the darwin corner, live: exactly the guard class the pins'
+  compile anchor exists for). Interleaving exists so one burst hits both
+  sides; the strict-window table above is the estimator that survives.
+
+Root cause, named: the CI red is load-shaped, not compiler-shaped. The
+sweep (previous section) found the pin skipping on the runner class
+everywhere, passing in the one window it ran, and no log line carrying
+the 5,693ms figure; the arithmetic puts the class's quiet cost at
+~2.0-2.3s with ~2.2x ceiling headroom, and a same-priority burst of
+2-3x compile inflation spanning the measurement and the single
+re-measure round — ending inside the next re-validation window — is the
+one residual the one-round shape cannot cover. The cure, landed with
+this record: the ceiling pin's breach path re-measures up to
+`BREACH_REMEASURE_ROUNDS` (2) extra rounds with full clock
+re-validation between them, throwing on the min when a breach survives
+— a real regression still reds exactly as before, the burst-shaped
+false red gets the chances the machine needed. No recorded quiet number
+moved: this machine's strict-window kernel cost (1.14-1.31s) sits where
+the pin's law comment says it does, and the probe anchor (30ms) held in
+every window.
