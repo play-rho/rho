@@ -298,16 +298,7 @@ impl Cache[V] {
   ///
   /// - never
   pub fn peek(self, k: string) -> Option[V] {
-    match self.m.get(k) {
-      Some(cell) => {
-        let some: Option[V] = Some(cell.v);
-        some
-      },
-      None => {
-        let none: Option[V] = None;
-        none
-      },
-    }
+    self.m.get(k).map(fn(c) => c.v)
   }
 
   /// Is `k` held? The builtin tables' `has`, recording no use (the `peek`
