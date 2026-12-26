@@ -66,12 +66,10 @@ for `.rho` files or the other, or prettier for everything else and the
 extension for rho, and the bytes never differ. Set `[rho]`'s
 `editor.defaultFormatter` to whichever you want driving Shift+Alt+F.
 
-## Development
+## Compatibility
 
-From the repository root: `pnpm build` compiles the plugin (and its
-compiler dependency) into `dist/`, and `pnpm --filter
-@play-rho/prettier-plugin-rho test` runs its suite — the fixpoint and
-parity contracts over every `examples/` and `std/` `.rho` file through real
-prettier invocations, plus the boundary shapes prettier's front end adds
-(range offsets, cursor mapping, `endOfLine` over a refused file, the pragma
-options).
+The plugin requires Node.js 24 or newer and declares no prettier version
+range: it rides prettier's stable plugin and parser APIs, and the canonical
+formatter it calls lives in the pinned
+[`@play-rho/compiler`](https://www.npmjs.com/package/@play-rho/compiler)
+dependency — the same release the `rho` command of that version carries.

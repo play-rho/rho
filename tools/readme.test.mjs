@@ -194,14 +194,27 @@ describe("README", () => {
     assert.ok(!markdown.includes("npm link"), "the README teaches a development link instead of the published install");
     assert.ok(!markdown.includes("not on a registry yet"), "the README carries pre-registry release narration");
     assert.ok(!markdown.includes("tarball recipe"), "the README carries maintainer packaging instructions");
+    assert.ok(!/from source/.test(markdown), "the README teaches a source build as the install path — npm is the installation");
     assert.match(markdown, /```sh\nrho run temps\.rho\n# 3 readings, average 12\.3 C\n```/);
   });
 
-  it("carries the library session from scaffold to TS consumer", () => {
-    // The session the front door teaches is the one that runs: scaffold,
-    // test, build, pack, install the tarball in a fresh directory, call it.
-    assert.match(markdown, /```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\n```/);
-    assert.match(markdown, /```sh\nmkdir \.\.\/consumer && cd \.\.\/consumer\nnpm init -y\nnpm install \.\.\/sample\/dist\/sample-0\.1\.0\.tgz\n```/);
+  it("carries no parent-relative filesystem path in any instruction", () => {
+    // The front door is read on npm and GitHub by someone with no checkout:
+    // an instruction spelled against a sibling directory (`mkdir ../consumer`,
+    // `npm install ../sample/dist/...tgz`) presumes the repo tree. The
+    // local-tarball consumer recipe is maintainer workflow and lives in
+    // CONTRIBUTING.md, pinned there by tools/package-readmes.test.mjs.
+    assert.ok(!markdown.includes("../"), "a `../` path is a checkout-tree instruction — spell the registry path instead");
+  });
+
+  it("carries the library session from scaffold to published consumer", () => {
+    // The session the front door teaches is the registry path: scaffold,
+    // test, build, pack, publish, install by package name, call it.
+    assert.match(
+      markdown,
+      /```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\nnpm publish dist\/sample-0\.1\.0\.tgz   # the manifest's \[package\] version is the npm version\n```/,
+    );
+    assert.match(markdown, /```sh\nnpm install sample\n```/);
     assert.match(markdown, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);
   });
 

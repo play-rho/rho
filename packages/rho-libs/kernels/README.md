@@ -23,10 +23,15 @@ with
 kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }
 ```
 
+```sh
+npm install @rho-libs/kernels
+```
+
 resolves import "kernels/<module>"; under node_modules/@rho-libs/kernels/
 (npm installs; the compiler never fetches). The modules import only each
 other — no std, no host — and the package's version is the toolchain's
-one version (spec/versions.md).
+one version. The generated API reference is on the
+[package page](https://play-rho.github.io/rho/libs/kernels/).
 
 ## The design
 
@@ -49,25 +54,21 @@ byte-identical under both builds. A kernel's speed is the source's stated
 class, not the recognizer's coverage.
 
 The matmul cores' tile arithmetic (why four rows per register tile, why the
-32 KiB column blocks, where the remainders go) is stated once on the core
-pair's comment in `src/gemm.rho`; the measured three-way records — against
-nn's hand-written F32x4 walk, the plain optimized triple loop, and this
-package's own SIMD-off baseline, on both engines and across the small,
-medium, bulk, non-square and tail-unfriendly sizes — live in
-`lab/results/kernelsgemm155.json`, and the fast suite's calibrated gate
-holds the declared minimum speedup (`tools/kernelsgemm155.test.mjs`).
+column blocks, where the remainders go) is stated once on the core pair's
+comment in `src/gemm.rho`; the measured records against the hand-written
+walks, the plain optimized loops and the SIMD-off baselines — on both
+engines and across the small, medium, bulk, non-square and tail-unfriendly
+sizes — live in the repository's
+[measurement records](https://github.com/play-rho/rho/tree/master/lab/results)
+and are held by the calibrated gates in the repository's test suite.
 
 The convolution cores state the same contract at window grain
-(`src/conv.rho`): the 2-D walks cover sixteen output cells per step on
+(`src/conv.rho`): the 2-D walks cover a block of output cells per step on
 four `F32x4` accumulators (one kernel splat per tap feeds all four), the
-FIR walks eight output cells per step on four `F64x2` accumulators over a
-zero-padded signal, and the same padding's out-of-range taps stay
+FIR walks a block of output cells per step on four `F64x2` accumulators
+over a zero-padded signal, and the same padding's out-of-range taps stay
 skipped — never added — so every rim cell keeps the `+0.0` a padded
-reimplementation would flip to `-0.0`. The measured records against nn's
-hand conv walks, audio's hand FIR arm, the plain scalar loops and the
-SIMD-off baselines, on both engines and across the size sweep, live in
-`lab/results/kernelsconv159.json`; the fast suite's calibrated gate holds
-the declared minimum speedup (`tools/kernelsconv159.test.mjs`).
+reimplementation would flip to `-0.0`.
 
 Per operation the contract is:
 
@@ -144,6 +145,15 @@ fn main() -> i32 {
 ```
 
 Prints `120.0 300.0`, then `19.0 22.0 43.0 50.0`.
+
+## Compatibility
+
+The package's version is the rho toolchain's version: a project pins the
+library and the toolchain
+([`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli)) to the same
+release. The sources compile to standard WebAssembly and run on any engine —
+Node and the browsers included; the vector arms answer on engines with wasm
+SIMD and the scalar twins run everywhere, with identical results either way.
 
 ## License
 

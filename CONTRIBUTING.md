@@ -134,6 +134,24 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-std-<version>.tgz
 ```
 
+The library artifact set gets the same kind of local verification: build a
+`--lib` project, pack it, and install the tarball into a sibling scratch
+consumer — the parent-relative spellings are fine here, because this is
+maintainer workflow over a checkout, not user documentation:
+
+```sh
+rho init --lib sample && cd sample
+npm run pack                        # dist/sample-0.1.0.tgz
+mkdir ../consumer && cd ../consumer
+npm init -y >/dev/null
+npm install ../sample/dist/sample-0.1.0.tgz
+node -e 'import("sample").then((m) => console.log(m.default.twice(21)))'   # 42
+```
+
+`tools/libpack.test.mjs` (the release gate's `consumer` row) runs this flow
+end to end — two packed artifact sets installed together, `tsc --strict`
+accepting and refusing across the boundary, Node running values through both.
+
 The std package's own release check packs the sources and proves the
 installed copy serves the imports — run it from `packages/std` with the
 `rho` the `npm link` above put on your `PATH`:
