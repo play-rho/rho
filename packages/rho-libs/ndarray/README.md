@@ -8,8 +8,10 @@ the elementwise operations — `add`/`sub`/`mul`/`div` with scalar operand
 forms, `map`/`zipMap`, comparisons answering masks, and the no-temporary
 `*Into`/`mulAddInto`/`scaleInPlace` forms — the scalar reductions
 (`sum`/`product`/`min`/`max`/`countTrue`), the linear algebra
-(`dot`, `matmul`, the `norm`/`norm1`/`normInf` norms), and the
-transposing copy. Layered on `@rho-libs/kernels`: the f64/f32/i32
+(`dot`, `matmul`, the `norm`/`norm1`/`normInf` norms), the transposing
+copy, and the windows and broadcasting — `window`/`row`/`col` sub-array
+reads, `broadcastTo` and the broadcast zips with their no-temporary
+`*BroadcastInto` twins. Layered on `@rho-libs/kernels`: the f64/f32/i32
 arithmetic rides its widened cores — the vector `*Into` family, the
 reduction folds, `dot` and the gemm — while i64 and the walks the
 kernels do not ship are ordinary loops the vectorizer handles. Pure
@@ -57,6 +59,21 @@ rho; no host, no unsafe surface, no vector types in any signature.
   widths the kernels ship none — i64 dot, the integer gemms — the plain
   loop is the honest answer), and every refuser checks its shape before
   any work.
+- **A window copies; a broadcast writes its own cells.** The same law
+  shapes the windows and the broadcasting: a rho slice is a borrowed
+  flat window that cannot live inside a struct or an `Option`, so no
+  array type can carry a view — and a strided view (a sub-matrix, a
+  transposing view) has no representation at all. `window`, `row` and
+  `col` therefore answer NEW arrays in one documented pass, and a set
+  through either side never reaches the other. Broadcasting follows
+  NumPy's law — ranks align from the right, a dimension of 1 stretches,
+  anything else is a typed shape refusal: `broadcastShape` names the
+  joined shape, `broadcastTo` answers a stretched copy, the four
+  broadcast zips answer joined-shape arrays, and the `*BroadcastInto`
+  twins write the same cells into the caller's own array, allocating
+  nothing. The walks read their sources strided and write their answers
+  in the flat row-major order, cell 0 through cell n-1 — one fixed
+  result under every build.
 - **Typed shape errors, no traps.** Every recoverable mistake — a shape of
   the wrong length, a zero or negative dimension, an index over its
   dimension, a cell-count disagreement, an elementwise shape mismatch —
@@ -101,7 +118,12 @@ and the no-temporary forms `addInto`/`subInto`/`mulInto`/`divInto`,
 `addScalarInto`/`subScalarInto`/`mulScalarInto`/`divScalarInto`,
 `mulAddInto` and `scaleInPlace` — plus the reductions `sum`/`product`/
 `min`/`max`/`countTrue`, the linear algebra `dot`/`matmul` and the norms
-`norm`/`norm1`/`normInf`, and `transpose`. The answers' widths at the
+`norm`/`norm1`/`normInf`, and `transpose` — plus the windows
+`window`/`row`/`col` and the broadcasting family `broadcastShape`/
+`broadcastTo`, the four broadcast zips `addBroadcast`/`subBroadcast`/
+`mulBroadcast`/`divBroadcast`, and their no-temporary twins
+`addBroadcastInto`/`subBroadcastInto`/`mulBroadcastInto`/
+`divBroadcastInto`. The answers' widths at the
 integer modules follow the kernels' own convention: `densei32.sum`,
 `product`, `dot` and `norm1`/`normInf` answer i64 (the cells widen into
 the chain), `densei32.norm` answers f64; everything else answers the
@@ -310,6 +332,129 @@ delta. The tools leg holds every scalar reduction and `dot` to zero real
 allocations in the generated IR, every plain core to no allocation of
 any kind, and every slice-c function to its documented callees — a
 hidden cells copy would be a call the pin refuses.
+
+## Windows and broadcasting
+
+A window is a read of part of the array, and in this package it answers
+its own array. The language has one borrowing view — a slice, a flat
+window over an array you hold in a variable — and the type system keeps
+it that way on purpose: a slice cannot be stored in a struct, an
+`Option` or an array, so no array type can carry a view of another
+array's cells, and a strided view (a sub-matrix, a transposing view)
+has no representation at all. Rather than hide a copy behind a
+view-shaped name, the windows say what they cost: `window(a, start,
+size)` answers a NEW array holding the cells it read, `row(a, i)` and
+`col(a, j)` answer a rank-1 array per row or column, and every one is
+one documented pass with the independence on both sides — a write
+through the window never reaches the source, and a write through the
+source never reaches the window. The refusals are the package's own
+typed shape errors: a window list with the wrong length,
+an extent below 1, a start outside its dimension, an extent that
+overshoots — each names its numbers, and nothing a caller can pass
+traps.
+
+```rho
+import "ndarray/dense";
+
+fn main() -> i32 {
+  let a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.row(a, 1) {
+    Ok(r) => println("${r}"),
+    Err(_) => println("refused"),
+  }
+  match dense.col(a, 0) {
+    Ok(r) => println("${r}"),
+    Err(_) => println("refused"),
+  }
+  match dense.window(a, [0, 1], [2, 2]) {
+    Ok(w) => println("${w}"),
+    Err(_) => println("refused"),
+  }
+  match dense.window(a, [0, 2], [2, 2]) {
+    Ok(_) => println("ok"),
+    Err(dense.NdErr.OutOfBounds(dim, index, size)) => println("refused ${dim} ${index} ${size}"),
+    Err(_) => println("refused"),
+  }
+  0
+}
+```
+
+Prints `[4.0, 5.0, 6.0]` — the row as its own rank-1 array; then
+`[1.0, 4.0]` — the column read down its stride; then
+`[[2.0, 3.0], [5.0, 6.0]]` — the right-hand 2x2 block; then
+`refused 1 3 3` — the window that would reach past the last column,
+naming dimension 1, the last cell it asked for (3), and the dimension's
+size (3).
+
+Broadcasting is the shape law that lets a (3, 1) meet a (1, 4). The
+ranks align from the right, a dimension of 1 stretches to its partner's
+size, equal dimensions hold, and anything else is a typed shape
+refusal — the same law NumPy spells. `broadcastShape(aShape, bShape)`
+names the joined shape; the four broadcast zips `addBroadcast`/
+`subBroadcast`/`mulBroadcast`/`divBroadcast` answer the joined-shape
+array, each stretched cell computing from the operand cells it follows
+(0 along a stretched dimension); `broadcastTo(a, shape)` answers the
+array read at a bigger shape. And the no-temporary register carries
+over: `addBroadcastInto(out, a, b)` and its twins write the same cells
+into `out` — the caller's own array — allocating nothing, with the
+whole join gate checked before the first write. Division keeps each
+width's own law: the floats answer infinities per IEEE at a zero
+divisor, the integers run the divisor pre-pass and refuse naming the
+first zero divisor's cell.
+
+```rho
+import "ndarray/dense";
+
+fn main() -> i32 {
+  let col = match dense.from([1.0, 2.0, 3.0], [3, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let row = match dense.from([10.0, 20.0, 30.0, 40.0], [1, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.addBroadcast(col, row) {
+    Ok(c) => println("${c}"),
+    Err(_) => println("refused"),
+  }
+  let mut out = match dense.zeros([3, 4]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.mulBroadcastInto(out, col, row) {
+    Ok(_) => println("${out} ${out.len()}"),
+    Err(_) => println("refused"),
+  }
+  match dense.broadcastShape([3, 1], [1, 4]) {
+    Ok(shape) => println("${shape[0]} ${shape[1]}"),
+    Err(_) => println("refused"),
+  }
+  0
+}
+```
+
+Prints `[[11.0, 21.0, 31.0, 41.0], [12.0, 22.0, 32.0, 42.0],
+[13.0, 23.0, 33.0, 43.0]]` — the (3, 1) column meeting the (1, 4) row,
+twelve cells, each one add; then `[[10.0, 20.0, 30.0, 40.0],
+[20.0, 40.0, 60.0, 80.0], [30.0, 60.0, 90.0, 120.0]] 12` — the outer
+product written straight into `out`, no new array anywhere on the Into
+path; then `3 4` — the joined shape the law names. Same-shape operands
+work too: the broadcast zips then answer what the plain `add` answers,
+and the plain forms stay the faster spelling, riding the kernels'
+widened cores.
+
+The tests compile and run the whole slice-d surface against
+hand-computed references at all four widths (`tests/ndarray`): the
+windows' cells and their independence both directions, the broadcast
+joins and stretches cell by cell, every refusal matched by variant and
+payload with the nothing-written proofs, the wrap and NaN corners, and
+the Into walk held to a rank-shaped cost — the tools leg's IR walker
+pins every `*BroadcastInto` form and every broadcast core to the same
+zero-real-allocation law the rest of the family carries.
 
 ## License
 

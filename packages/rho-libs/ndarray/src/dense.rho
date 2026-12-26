@@ -53,6 +53,18 @@
 /// the borrow model carries no strided view, so the copy is the answer
 /// and no transpose hides one.
 ///
+/// THE WINDOWS AND THE BROADCASTING. The windows (`window` at every
+/// rank, `row`/`col` at rank 2) answer NEW arrays — the borrow model
+/// carries no view (the language's `Slice` is a borrowed flat window
+/// that cannot live in a struct, an enum payload or an array), so a
+/// window is one documented pass and the independence both ways. The
+/// broadcasting follows the NumPy law — ranks align from the right, a
+/// dimension of 1 stretches, anything else refuses as `NdErr`:
+/// `broadcastShape` names the joined shape, `broadcastTo` answers a
+/// stretched copy, the four broadcast zips answer joined-shape arrays,
+/// and the `*BroadcastInto` twins write into the caller's own array,
+/// allocating nothing.
+///
 /// # Example
 ///
 /// ```rho
@@ -1643,6 +1655,771 @@ fn transposeCore(mut out: Array[f64], src: Array[f64], shape: Array[i32]) -> uni
     out[g] = src[f];
     f += 1;
   }
+}
+
+// ------------------------------------------ windows and broadcasting --
+//
+// The slice-d surface: the windows (`window` at every rank, `row`/`col`
+// at rank 2) and the broadcasting family (`broadcastShape`,
+// `broadcastTo`, the four broadcast zips and their no-temporary Into
+// twins). The shape of the surface follows the package's own law — two
+// ndarrays never share cells, and the borrow model carries no view: the
+// language's one borrowing view is the flat `Slice` window over an
+// Array binding, refused as a struct field, an enum payload and an
+// Array element, so no NdArray can carry one, and a strided view (a
+// two-dimensional window, a transposing view) has no representation at
+// all. Every window therefore answers a NEW array in one documented
+// pass — the name says copy, the cost is the pass, and a write through
+// either side never reaches the other. Broadcasting answers either a
+// NEW dense array (`broadcastTo`, the zips) or cells written straight
+// into the caller's own array (the Into twins, the no-temporary
+// register). The walks read their sources strided and write their
+// answers in the flat row-major order, cell 0 through cell n-1; the
+// arithmetic is the language's own IEEE law per cell, and every gate
+// runs before any work.
+
+/// The two shapes' broadcast join — the shape an elementwise operation
+/// over the two operands answers, under the law the whole family
+/// spells: the ranks align from the right (a shorter shape grows on the
+/// left with dimensions of 1), a dimension pair joins to its larger
+/// side when one side is 1 or the two sides are equal, and anything
+/// else refuses. The answer is a fresh shape array, free to mutate.
+///
+/// # Params
+///
+/// - x: the first shape, outermost first
+/// - y: the second shape, outermost first
+///
+/// # Returns
+///
+/// - `Ok(the joined shape)`, or `Err(NdErr.RankMismatch(1, 0))` when a
+///   list is empty, `Err(NdErr.BadShape(dim, value))` naming the first
+///   dimension below 1 or the dimension whose running cell count
+///   leaves i32's range (each list under the constructor's own shape
+///   law, then the joined shape under it too),
+///   `Err(NdErr.SizeMismatch(xDim, yDim))` naming the first
+///   right-aligned pair whose sides differ with neither side 1 — the
+///   pair no joined shape can carry
+///
+/// # Panics
+///
+/// - never
+pub fn broadcastShape(x: Array[i32], y: Array[i32]) -> Result[Array[i32], NdErr] {
+  match validate(x) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  match validate(y) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  let rank = if x.len() > y.len() { x.len() } else { y.len() };
+  let mut out: Array[i32] = Array.new(rank, 1);
+  let mut cells = 1;
+  let mut k = 0;
+  while k < rank {
+    let xo = k - (rank - x.len());
+    let yo = k - (rank - y.len());
+    let xd = if xo >= 0 { x[xo] } else { 1 };
+    let yd = if yo >= 0 { y[yo] } else { 1 };
+    let joined = if xd > yd { xd } else { yd };
+    if xd != joined && xd != 1 {
+      return Err(NdErr.SizeMismatch(xd, yd));
+    }
+    if yd != joined && yd != 1 {
+      return Err(NdErr.SizeMismatch(xd, yd));
+    }
+    match cells.checked_mul(joined) {
+      Some(next) => {
+        cells = next;
+      },
+      None => return Err(NdErr.BadShape(k, joined)),
+    }
+    out[k] = joined;
+    k += 1;
+  }
+  Ok(out)
+}
+
+/// The sub-array window: the cells of `a` whose per-dimension indices
+/// run `start[d] .. start[d] + size[d] - 1` — the answer's rank is
+/// `a`'s own, its shape `size`, and its cell `[i_0, …, i_(r-1)]` holds
+/// `a`'s cell `[start_0 + i_0, …]`. The answer is a NEW array holding
+/// its own copy of the cells (one documented pass over the window's
+/// cells — the `reshape` copy law; the borrow model carries no view for
+/// the copy to hide): a `set` through the window never reaches `a`, and
+/// a `set` through `a` never reaches the window. The window of the full
+/// extent at the origin answers `a`'s own cells under `a`'s own shape.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - start: the window's first index per dimension, outermost first —
+///   one entry per dimension of `a`
+/// - size: the window's extent per dimension, outermost first — one
+///   entry per dimension of `a`, every extent at least 1
+///
+/// # Returns
+///
+/// - `Ok(the window)`, or `Err(NdErr.RankMismatch(rank, len))` when
+///   `start` or `size` does not carry one entry per dimension,
+///   `Err(NdErr.BadShape(dim, value))` naming the first extent below 1,
+///   `Err(NdErr.OutOfBounds(dim, index, size))` naming the first
+///   dimension the window leaves — a start outside its dimension names
+///   the start, a start inside whose extent overshoots names the last
+///   cell the window asks for — with nothing read or written on any
+///   refusal
+///
+/// # Panics
+///
+/// - never
+pub fn window(a: NdArray, start: Array[i32], size: Array[i32]) -> Result[NdArray, NdErr] {
+  let rank = a.shape.len();
+  if start.len() != rank {
+    return Err(NdErr.RankMismatch(rank, start.len()));
+  }
+  if size.len() != rank {
+    return Err(NdErr.RankMismatch(rank, size.len()));
+  }
+  for d in 0..rank {
+    let extent = size[d];
+    if extent < 1 {
+      return Err(NdErr.BadShape(d, extent));
+    }
+    let first = start[d];
+    if first < 0 || first >= a.shape[d] {
+      return Err(NdErr.OutOfBounds(d, first, a.shape[d]));
+    }
+    if first + extent > a.shape[d] {
+      return Err(NdErr.OutOfBounds(d, first + extent - 1, a.shape[d]));
+    }
+  }
+  let mut out: Array[f64] = Array.new(joinedCells(size), 0.0);
+  windowCore(out, size, a.data, a.shape, start);
+  Ok(NdArray { data: out, shape: size.clone() })
+}
+
+/// One row of a rank-2 array as a rank-1 array: the cells
+/// `a[i, 0] .. a[i, cols - 1]`, read off their contiguous run and
+/// written row-major — the `window` copy law (a NEW array, one
+/// documented pass, the independence both ways; the rank-1 spelling of
+/// `window(a, [i, 0], [1, cols])` without the extra reshape pass).
+///
+/// # Params
+///
+/// - a: the operand, rank 2, read only
+/// - i: the row index
+///
+/// # Returns
+///
+/// - `Ok(the row, shape [cols])`, or
+///   `Err(NdErr.RankMismatch(2, got))` when `a`'s rank is not 2,
+///   `Err(NdErr.OutOfBounds(0, i, rows))` when `i` overshoots the row
+///   count — with nothing read or written on any refusal
+///
+/// # Panics
+///
+/// - never
+pub fn row(a: NdArray, i: i32) -> Result[NdArray, NdErr] {
+  if a.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, a.shape.len()));
+  }
+  let rows = a.shape[0];
+  let cols = a.shape[1];
+  if i < 0 || i >= rows {
+    return Err(NdErr.OutOfBounds(0, i, rows));
+  }
+  let shape: Array[i32] = [cols];
+  let mut cells: Array[f64] = Array.new(cols, 0.0);
+  let base = i * cols;
+  for j in 0..cols {
+    cells[j] = a.data[base + j];
+  }
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// One column of a rank-2 array as a rank-1 array: the cells
+/// `a[0, j] .. a[rows - 1, j]`, read down the column stride and written
+/// row-major — the `window` copy law (a NEW array, one documented pass,
+/// the independence both ways; the read is the strided side, the write
+/// contiguous).
+///
+/// # Params
+///
+/// - a: the operand, rank 2, read only
+/// - j: the column index
+///
+/// # Returns
+///
+/// - `Ok(the column, shape [rows])`, or
+///   `Err(NdErr.RankMismatch(2, got))` when `a`'s rank is not 2,
+///   `Err(NdErr.OutOfBounds(1, j, cols))` when `j` overshoots the
+///   column count — with nothing read or written on any refusal
+///
+/// # Panics
+///
+/// - never
+pub fn col(a: NdArray, j: i32) -> Result[NdArray, NdErr] {
+  if a.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, a.shape.len()));
+  }
+  let rows = a.shape[0];
+  let cols = a.shape[1];
+  if j < 0 || j >= cols {
+    return Err(NdErr.OutOfBounds(1, j, cols));
+  }
+  let shape: Array[i32] = [rows];
+  let mut cells: Array[f64] = Array.new(rows, 0.0);
+  for r in 0..rows {
+    cells[r] = a.data[r * cols + j];
+  }
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// The array read at a bigger shape: every cell of `shape` holds the
+/// source cell its indices name under the broadcast law — the ranks
+/// align from the right (the target's rank must reach the source's),
+/// a source dimension of 1 stretches to the target's (every stretched
+/// cell reads the same source cell), a source dimension above 1 must
+/// equal the target's. The answer is a NEW dense array (one documented
+/// pass over `shape`'s cells — the `reshape` copy law): the stretch
+/// copies, it never shares, so a `set` through the answer never
+/// reaches `a`. `broadcastTo(a, a.shape())` answers a values-equal
+/// copy of `a`.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - shape: the target dimensions, outermost first; rank at least the
+///   source's, every dimension at least 1
+///
+/// # Returns
+///
+/// - `Ok(the stretched copy)`, or the constructor shape refusals
+///   (`RankMismatch`, `BadShape`),
+///   `Err(NdErr.RankMismatch(srcRank, tgtRank))` when the target's rank
+///   is below the source's,
+///   `Err(NdErr.SizeMismatch(srcDim, tgtDim))` naming the first
+///   right-aligned dimension the source cannot follow the target
+///   through — with nothing written on any refusal
+///
+/// # Panics
+///
+/// - never
+pub fn broadcastTo(a: NdArray, shape: Array[i32]) -> Result[NdArray, NdErr] {
+  match validate(shape) {
+    Ok(cells) => {
+      let srcRank = a.shape.len();
+      if shape.len() < srcRank {
+        return Err(NdErr.RankMismatch(srcRank, shape.len()));
+      }
+      let mut k = 0;
+      while k < shape.len() {
+        let off = k - (shape.len() - srcRank);
+        let srcDim = if off >= 0 { a.shape[off] } else { 1 };
+        let tgtDim = shape[k];
+        if srcDim != tgtDim && srcDim != 1 {
+          return Err(NdErr.SizeMismatch(srcDim, tgtDim));
+        }
+        k += 1;
+      }
+      let mut out: Array[f64] = Array.new(cells, 0.0);
+      broadcastCopyCore(out, shape, a.data, a.shape);
+      Ok(NdArray { data: out, shape: shape.clone() })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// `a + b` cellwise under the broadcast join — the readable convenience
+/// over shapes that follow `broadcastShape`'s law, answering a NEW
+/// array of the joined shape. Cell `[i_0, …, i_(r-1)]` of the answer is
+/// `a[i'_0, …] + b[i''_0, …]` — each operand index its own cell's
+/// index, 0 wherever that operand's dimension is the stretching 1 —
+/// one IEEE add per cell, the cells written in the flat row-major
+/// order. Same-shape operands included; the equal-shape fast spelling
+/// is the plain `add`, which rides the kernels' widened cores. The
+/// no-temporary spelling is `addBroadcastInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must follow the broadcast law
+///   against `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the joined-shape sum)`, or the `broadcastShape` refusals —
+///   nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn addBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  match broadcastShape(a.shape, b.shape) {
+    Ok(shape) => {
+      let mut cells: Array[f64] = Array.new(joinedCells(shape), 0.0);
+      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, addCell);
+      Ok(NdArray { data: cells, shape: shape })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// `a - b` cellwise under the broadcast join — the `addBroadcast`
+/// convenience and allocation law with one IEEE subtract per cell; the
+/// no-temporary spelling is `subBroadcastInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must follow the broadcast law
+///   against `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the joined-shape difference)`, or the `broadcastShape`
+///   refusals — nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn subBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  match broadcastShape(a.shape, b.shape) {
+    Ok(shape) => {
+      let mut cells: Array[f64] = Array.new(joinedCells(shape), 0.0);
+      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, subCell);
+      Ok(NdArray { data: cells, shape: shape })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// `a * b` cellwise under the broadcast join — the `addBroadcast`
+/// convenience and allocation law with one IEEE multiply per cell; the
+/// no-temporary spelling is `mulBroadcastInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must follow the broadcast law
+///   against `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the joined-shape product)`, or the `broadcastShape` refusals —
+///   nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn mulBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  match broadcastShape(a.shape, b.shape) {
+    Ok(shape) => {
+      let mut cells: Array[f64] = Array.new(joinedCells(shape), 0.0);
+      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, mulCell);
+      Ok(NdArray { data: cells, shape: shape })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// `a / b` cellwise under the broadcast join — the `addBroadcast`
+/// convenience and allocation law with one IEEE divide per cell.
+/// Division is the language's own IEEE float law: a zero divisor
+/// answers an infinity with a non-zero dividend and a NaN with a zero
+/// or NaN dividend — never a refusal, the same law the plain `div`
+/// spells. The no-temporary spelling is `divBroadcastInto`.
+///
+/// # Params
+///
+/// - a: the dividend operand, read only
+/// - b: the divisor operand; its shape must follow the broadcast law
+///   against `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the joined-shape quotient)`, or the `broadcastShape` refusals
+///   — nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn divBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  match broadcastShape(a.shape, b.shape) {
+    Ok(shape) => {
+      let mut cells: Array[f64] = Array.new(joinedCells(shape), 0.0);
+      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, divCell);
+      Ok(NdArray { data: cells, shape: shape })
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// `out := a + b` cellwise under the broadcast join, into the caller's
+/// own array — allocates nothing. The gate, checked whole before the
+/// first write: `out`'s shape must BE the operands' joined shape. An
+/// operand rank above the output's refuses
+/// `Err(NdErr.RankMismatch(outRank, operandRank))`; an operand
+/// dimension that is neither the output's nor 1 refuses
+/// `Err(NdErr.SizeMismatch(outDim, operandDim))`; an output dimension
+/// the join does not carry (the all-ones corner: two dimension-1
+/// operands under a wider output stretch nothing) refuses
+/// `Err(NdErr.SizeMismatch(outDim, joinedDim))` — the first offender in
+/// dimension order, nothing written on any error. `out` may be the same
+/// array as either input when the shapes are equal (the core reads each
+/// cell before it writes it); a stretched operand shares no cell with
+/// `out`, so the alias idiom is the equal-shape corner alone.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the join gate's refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn addBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  match intoJoinErr(out.shape, a.shape, b.shape) {
+    Some(e) => return Err(e),
+    None => {},
+  }
+  broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, addCell);
+  Ok(())
+}
+
+/// `out := a - b` cellwise under the broadcast join, into the caller's
+/// own array — allocates nothing. The `addBroadcastInto` gate and
+/// allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addBroadcastInto` gate refusals — nothing
+///   written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn subBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  match intoJoinErr(out.shape, a.shape, b.shape) {
+    Some(e) => return Err(e),
+    None => {},
+  }
+  broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, subCell);
+  Ok(())
+}
+
+/// `out := a * b` cellwise under the broadcast join, into the caller's
+/// own array — allocates nothing. The `addBroadcastInto` gate and
+/// allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addBroadcastInto` gate refusals — nothing
+///   written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn mulBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  match intoJoinErr(out.shape, a.shape, b.shape) {
+    Some(e) => return Err(e),
+    None => {},
+  }
+  broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, mulCell);
+  Ok(())
+}
+
+/// `out := a / b` cellwise under the broadcast join, into the caller's
+/// own array — allocates nothing. Division is the language's own IEEE
+/// float law: a zero divisor answers an infinity or a NaN per cell,
+/// never a refusal. The `addBroadcastInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the dividend operand, read only
+/// - b: the divisor operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addBroadcastInto` gate refusals — nothing
+///   written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn divBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  match intoJoinErr(out.shape, a.shape, b.shape) {
+    Some(e) => return Err(e),
+    None => {},
+  }
+  broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, divCell);
+  Ok(())
+}
+
+/// The broadcast zip pass: `out` — the flat of the operands' joined
+/// shape — reads `a` and `b` so answer cell `[i_0, …]` holds
+/// `f(a[i'_0, …], b[i''_0, …])`, each operand index its own cell's
+/// index with 0 wherever that operand's dimension is the stretching 1.
+/// Each destination flat index decomposes against the destination's
+/// row-major strides and re-Horners against each operand's, so the walk
+/// is one pass over the answer's cells, the index arithmetic the rank's,
+/// and every destination cell is written once, in the flat order.
+/// Private; the walk's working set is its O(rank) stride arrays, and it
+/// allocates nothing.
+fn broadcastZipCore(
+  mut out: Array[f64],
+  outShape: Array[i32],
+  a: Array[f64],
+  aShape: Array[i32],
+  b: Array[f64],
+  bShape: Array[i32],
+  f: (f64, f64) -> f64,
+) -> unit {
+  let rank = outShape.len();
+  let aRank = aShape.len();
+  let bRank = bShape.len();
+  let mut dstStride: Array[i32] = Array.new(rank, 1);
+  let mut run = 1;
+  let mut d = rank;
+  while d > 0 {
+    d -= 1;
+    dstStride[d] = run;
+    run *= outShape[d];
+  }
+  let mut aStride: Array[i32] = Array.new(aRank, 1);
+  run = 1;
+  d = aRank;
+  while d > 0 {
+    d -= 1;
+    aStride[d] = run;
+    run *= aShape[d];
+  }
+  let mut bStride: Array[i32] = Array.new(bRank, 1);
+  run = 1;
+  d = bRank;
+  while d > 0 {
+    d -= 1;
+    bStride[d] = run;
+    run *= bShape[d];
+  }
+  let n = out.len();
+  let mut flat = 0;
+  while flat < n {
+    let mut rem = flat;
+    let mut ga = 0;
+    let mut gb = 0;
+    let mut k = 0;
+    while k < rank {
+      let i = rem / dstStride[k];
+      rem -= i * dstStride[k];
+      let ao = k - (rank - aRank);
+      if ao >= 0 {
+        let sd = aShape[ao];
+        let si = if sd == 1 { 0 } else { i };
+        ga += si * aStride[ao];
+      }
+      let bo = k - (rank - bRank);
+      if bo >= 0 {
+        let sd = bShape[bo];
+        let si = if sd == 1 { 0 } else { i };
+        gb += si * bStride[bo];
+      }
+      k += 1;
+    }
+    out[flat] = f(a[ga], b[gb]);
+    flat += 1;
+  }
+}
+
+/// The broadcast stretch pass: `out` — the flat of the target shape —
+/// reads `src` so answer cell `[i_0, …]` holds the source cell its
+/// indices name under the broadcast law, 0 at every stretching
+/// dimension. One pass over the answer's cells, written in the flat
+/// order; the working set and the allocation law are the zip core's.
+/// Private.
+fn broadcastCopyCore(
+  mut out: Array[f64],
+  outShape: Array[i32],
+  src: Array[f64],
+  srcShape: Array[i32],
+) -> unit {
+  let rank = outShape.len();
+  let srcRank = srcShape.len();
+  let mut dstStride: Array[i32] = Array.new(rank, 1);
+  let mut run = 1;
+  let mut d = rank;
+  while d > 0 {
+    d -= 1;
+    dstStride[d] = run;
+    run *= outShape[d];
+  }
+  let mut srcStride: Array[i32] = Array.new(srcRank, 1);
+  run = 1;
+  d = srcRank;
+  while d > 0 {
+    d -= 1;
+    srcStride[d] = run;
+    run *= srcShape[d];
+  }
+  let n = out.len();
+  let mut flat = 0;
+  while flat < n {
+    let mut rem = flat;
+    let mut g = 0;
+    let mut k = 0;
+    while k < rank {
+      let i = rem / dstStride[k];
+      rem -= i * dstStride[k];
+      let so = k - (rank - srcRank);
+      if so >= 0 {
+        let sd = srcShape[so];
+        let si = if sd == 1 { 0 } else { i };
+        g += si * srcStride[so];
+      }
+      k += 1;
+    }
+    out[flat] = src[g];
+    flat += 1;
+  }
+}
+
+/// The window gather pass: `out` — the flat of the `size` shape — reads
+/// `src` so answer cell `[i_0, …]` holds source cell
+/// `[start_0 + i_0, …]`. One pass over the window's cells, written in
+/// the flat order; the working set and the allocation law are the zip
+/// core's. Private.
+fn windowCore(
+  mut out: Array[f64],
+  size: Array[i32],
+  src: Array[f64],
+  srcShape: Array[i32],
+  start: Array[i32],
+) -> unit {
+  let rank = size.len();
+  let mut dstStride: Array[i32] = Array.new(rank, 1);
+  let mut run = 1;
+  let mut d = rank;
+  while d > 0 {
+    d -= 1;
+    dstStride[d] = run;
+    run *= size[d];
+  }
+  let mut srcStride: Array[i32] = Array.new(rank, 1);
+  run = 1;
+  d = rank;
+  while d > 0 {
+    d -= 1;
+    srcStride[d] = run;
+    run *= srcShape[d];
+  }
+  let n = out.len();
+  let mut flat = 0;
+  while flat < n {
+    let mut rem = flat;
+    let mut g = 0;
+    let mut k = 0;
+    while k < rank {
+      let i = rem / dstStride[k];
+      rem -= i * dstStride[k];
+      g += (i + start[k]) * srcStride[k];
+      k += 1;
+    }
+    out[flat] = src[g];
+    flat += 1;
+  }
+}
+
+/// The Into join gate: `out`'s shape must BE the two operands' joined
+/// shape — both operand ranks within the output's, every output
+/// dimension the join's own. `None` when the law holds; `Some(err)`
+/// naming the first offender in dimension order, the payloads the Into
+/// family's docs spell. Private; the enumerations are the Some/Err
+/// answer boxes alone.
+fn intoJoinErr(outShape: Array[i32], x: Array[i32], y: Array[i32]) -> Option[NdErr] {
+  let rank = outShape.len();
+  if x.len() > rank {
+    return Some(NdErr.RankMismatch(rank, x.len()));
+  }
+  if y.len() > rank {
+    return Some(NdErr.RankMismatch(rank, y.len()));
+  }
+  let mut k = 0;
+  while k < rank {
+    let xo = k - (rank - x.len());
+    let yo = k - (rank - y.len());
+    let xd = if xo >= 0 { x[xo] } else { 1 };
+    let yd = if yo >= 0 { y[yo] } else { 1 };
+    let joined = if xd > yd { xd } else { yd };
+    if outShape[k] != joined {
+      if xd != 1 && xd != outShape[k] {
+        return Some(NdErr.SizeMismatch(outShape[k], xd));
+      }
+      if yd != 1 && yd != outShape[k] {
+        return Some(NdErr.SizeMismatch(outShape[k], yd));
+      }
+      return Some(NdErr.SizeMismatch(outShape[k], joined));
+    }
+    k += 1;
+  }
+  None
+}
+
+/// A validated shape's cell count — the product of the dimensions. The
+/// caller's shape passed `broadcastShape` or the `window` gates, so the
+/// product cannot overflow: every dimension is at least 1 and the
+/// running count was checked. Private.
+fn joinedCells(shape: Array[i32]) -> i32 {
+  let rank = shape.len();
+  let mut cells = 1;
+  let mut d = 0;
+  while d < rank {
+    cells *= shape[d];
+    d += 1;
+  }
+  cells
+}
+
+/// The broadcast zip's per-cell add — the language's own IEEE add.
+fn addCell(x: f64, y: f64) -> f64 {
+  x + y
+}
+
+/// The broadcast zip's per-cell subtract — the language's own IEEE
+/// subtract.
+fn subCell(x: f64, y: f64) -> f64 {
+  x - y
+}
+
+/// The broadcast zip's per-cell multiply — the language's own IEEE
+/// multiply.
+fn mulCell(x: f64, y: f64) -> f64 {
+  x * y
+}
+
+/// The broadcast zip's per-cell divide — the language's own IEEE
+/// divide, a zero divisor an infinity or a NaN, never a refusal.
+fn divCell(x: f64, y: f64) -> f64 {
+  x / y
 }
 
 /// A fresh copy of `src`, cell 0 through cell n-1 — kernels' widened
