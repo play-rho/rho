@@ -542,9 +542,11 @@ export function simdFamilyOf(type: RhoType): SimdLanes | undefined {
  * Whether this is a SIMD vector value of either surface: the raw `V128` or
  * one of the six lane-typed family primitives. Both are pure value types
  * like f64 — never heap-allocated, never reference-counted — and the
- * placement law (the E0214 family) refuses both identically: locals,
- * parameters, returns and the operand stack between them are their whole
- * world.
+ * placement law (the E0214 family) refuses both at every carrier that
+ * boxes one or points at one (a dyn box, a Map/Set slot, a weak inner, a
+ * packed span, the host boundary). Field layout admits the 16-byte slot:
+ * struct fields, tuples, fixed arrays, group-array elements at stride 16,
+ * enum payload slots and closure captures embed one whole.
  */
 export function isVecValue(type: RhoType): boolean {
   return isV128(type) || simdFamilyOf(type) !== undefined;
@@ -717,22 +719,39 @@ export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number;
 /**
  * Whether an enum definition QUALIFIES for the inline layout: every variant
  * payload is a non-heap type (scalars; value structs and tuples; inline
- * enums — anything `isHeap` answers false for, V128 excepted, which stays
- * out of every embedding until field layout admits 16-byte members), and the
- * widest variant's flattened payload fits TWO wasm words beside the tag.
- * Payload-less enums qualify trivially. This is the pure type question —
+ * enums; a SIMD vector value — the 16-byte slot the field layout carries),
+ * the widest variant's flattened payload fits TWO wasm words beside the tag,
+ * and every slot position any variant fills with a vector word is filled
+ * with a vector word by EVERY variant that reaches it (the slot words are
+ * variant-independent; the copy law's width cast is bit-preserving among
+ * the 4/8-byte scalars only, so a v128 position cannot share with a scalar
+ * one — a mixed spelling boxes instead). Payload-less enums qualify
+ * trivially. This is the pure type question —
  * `layoutEnumVariants` stamps the answer onto the def's `inline` flag, and
  * the checker consults it over the same resolved payload lists to decide
  * whether the enum-payload refusal applies at all.
  */
 export function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
+  // The slot positions' width classes, keyed `slot:member`: a position whose
+  // first fill is a v128 member refuses a later scalar fill (and vice
+  // versa) — the enum keeps the boxed layout, whose slots are per-variant.
+  const positionClass = new Map<string, "v128" | "scalar">();
   for (const variant of variants) {
     let words = 0;
-    for (const payload of variant.payloads ?? []) {
-      if (isVecValue(payload)) return false;
+    const payloads = variant.payloads ?? [];
+    for (let s = 0; s < payloads.length; s++) {
+      const payload = payloads[s]!;
       if (isHeap(payload)) return false;
-      words += flatPayloadMembers(payload).length;
+      const members = flatPayloadMembers(payload);
+      words += members.length;
       if (words > 2) return false;
+      for (let k = 0; k < members.length; k++) {
+        const cls = members[k]!.wasm === "v128" ? "v128" : "scalar";
+        const key = `${s}:${k}`;
+        const prev = positionClass.get(key);
+        if (prev === undefined) positionClass.set(key, cls);
+        else if (prev !== cls) return false;
+      }
     }
   }
   return true;
@@ -1124,7 +1143,8 @@ export function alignTo(offset: number, align: number): number {
 export function alignOfType(type: RhoType): number {
   // A group-typed field (a value struct, or an inline enum) embeds the
   // group's members inline: its alignment is the strictest member alignment
-  // (V128 can never appear — the checker refuses it inside struct fields).
+  // (a v128 member answers 16 — the placement law the widened field layout
+  // speaks).
   // A PACKED group embeds with alignment 1 — the packed law's own answer,
   // the field sits byte-packed and the containing cursor advances by the
   // packed size with no rounding.
@@ -1136,8 +1156,8 @@ export function alignOfType(type: RhoType): number {
     return Math.max(4, ...members.map((m) => m.align));
   }
   const wasm = wasmOf(type);
+  if (wasm === "v128") return 16; // the 16-byte SIMD slot
   if (wasm === "i64" || wasm === "f64") return 8;
-  if (wasm === "v128") return 16; // never reached: V128 is refused inside heap objects
   return 4;
 }
 
@@ -1161,7 +1181,7 @@ export function sizeOfType(type: RhoType): number {
     case "f64":
       return 8;
     case "v128":
-      return 16; // never reached: V128 is refused inside heap objects
+      return 16; // the 16-byte SIMD slot
     case "none":
       return 0;
     default:

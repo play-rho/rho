@@ -111,7 +111,11 @@ describe("build gates: the SIMD tier off", () => {
   // The sources take the family values as PARAMETERS (the type surface is
   // not gated — the producers are), so the E0213 each pin reads names THAT
   // surface, not a gated producer feeding it.
-  const TYPED_SURFACES: { name: string; source: string; message: RegExp }[] = [
+  // `clause` overrides the shared features-clause assert for the one shape
+  // whose FIRST SIMD use is the type spelling itself (the receiver's
+  // annotation): the type-spelling gate answers there, with its own
+  // wording of the same omission.
+  const TYPED_SURFACES: { name: string; source: string; message: RegExp; clause?: RegExp }[] = [
     {
       name: "an associated splat",
       source: `fn main() -> i32 { let v = F32x4.splat(1.0); 0 }`,
@@ -165,7 +169,11 @@ describe("build gates: the SIMD tier off", () => {
     {
       name: "a bitcast bridge to a family",
       source: `fn probe(raw: V128) -> i32 { let r = raw.asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
-      message: /SIMD method 'asF32x4' is disabled by this build/,
+      // The receiver's annotation is the first SIMD use in this shape, so
+      // the type-spelling gate answers first (E0213, the same code the
+      // method gates carry) — the type wording IS the named refusal here.
+      message: /the SIMD vector type 'V128' is disabled by this build/,
+      clause: /'features' list omits 'simd' rejects every use of the raw SIMD surface/,
     },
     {
       name: "the bitcast bridge back",
@@ -207,7 +215,7 @@ describe("build gates: the SIMD tier off", () => {
         const diag = off.diagnostics.find((d) => d.code === "E0213");
         assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
         assert.match(diag.message, surface.message);
-        assert.match(diag.message, /'features' list omits 'simd' rejects every SIMD builtin call/);
+        assert.match(diag.message, surface.clause ?? /'features' list omits 'simd' rejects every SIMD builtin call/);
       });
 
       it(`compiles ${surface.name} with the default and with simd spelled explicitly`, () => {

@@ -5,7 +5,7 @@ import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
 import { Span, closestName, makeWarning, MAX_DIAGNOSTICS } from "../span.js";
-import { FnSignature, RhoType, isPackedView, isSlice, isVecValue, typeName } from "../types.js";
+import { FnSignature, RhoType, isPackedView, isSlice, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { suggestionClause } from "./names.js";
@@ -645,23 +645,15 @@ return class extends Base {
     // cell. The capture's env slot holds the cell pointer; recording it is
     // idempotent per binding, so later references (reads, writes, or captures
     // by further closures) all see the same boxed law.
-    // A V128 never boxes and never rides the env object (heap placement), so
-    // a capture of one is refused loudly instead. An INLINE GROUP capture (a
-    // value struct, or an inline enum) rides the env object too: the
+    // An INLINE GROUP capture (a value struct, an inline enum, or a SIMD
+    // vector value — the 16-byte capture word) rides the env object too: the
     // group-capture layout packs the member words into the
     // capture span (`layoutClosureCaptures` is group-aware — one slot per
-    // member under the same alignment rule struct fields keep), the creation
+    // member under the same alignment rule struct fields keep, a vector
+    // member at its 16-byte alignment), the creation
     // stores them member-wise, and every read copies them back out — no heap
     // object, no RC word per capture. The aggregate law below moves the
     // value (a `let mut` one boxes into a cell whose field is the group).
-    if (isVecValue(binding.type)) {
-      this.error(
-        `cannot capture '${name}' in a closure: its type ${typeName(binding.type)} is a pure value that never lives on the heap — pass it as a closure parameter instead`,
-        span,
-        "E0214",
-      );
-      return;
-    }
     if (isSlice(binding.type)) {
       // The dispatch answered for slices (E0216, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive

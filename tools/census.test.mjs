@@ -81,12 +81,17 @@ const SKIP_FILES = new Set([
   join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
   join(REPO, "lab", "notes", "suggest-quadratic.md"),
   join(REPO, "lab", "notes", "typed-vectors.md"),
+  // The docs-redesign plan is the merger's execution record for the cut:
+  // its steps name the branches they sequence behind as identifiers.
+  join(REPO, "lab", "notes", "docs-redesign-2026-12.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
 // SIMD lane compound.
 const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
+  "lane-exact",
+  "lane-exactly",
   "lane-mappable",
   "lane-width",
   "lane-immediate",

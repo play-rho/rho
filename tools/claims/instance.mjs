@@ -418,9 +418,11 @@ export const instance = [
   // loop must end leak-free (a V128 never allocates) with the exact sum.
   ["simd/v128-loop-leak-free", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 32 {\n    xs.push(2.0);\n    i = i + 1;\n  }\n  let n = xs.len();\n  let mut acc = 0.0f32;\n  let mut p = 0;\n  while p < n - 4 {\n    let s = xs.loadF32x4(p).bits();\n    acc = acc + s.f32x4Add(s).f32x4ExtractLane(1);\n    p = p + 1;\n  }\n  let mut q = 0;\n  while q < n - 4 {\n    let s2 = xs.loadF32x4(q).bits();\n    xs.storeF32x4(q, s2.f32x4Mul(s2).asF32x4());\n    q = q + 4;\n  }\n  let k = (7).i32x4Splat().i32x4ReplaceLane(1, 9);\n  let kk = k.i32x4Add(k);\n  let laneSum = kk.i32x4ExtractLane(0) + kk.i32x4ExtractLane(1) + kk.i32x4ExtractLane(3);\n  let accI = acc as i32;\n  let head = xs.get(0) as i32;\n  return accI * 1000 + head * 10 + laneSum;\n}\n', "", 112086],
   ["simd/extern-v128-reject", 'extern "env" fn take(v: V128) -> unit;\nfn main() -> i32 {\n  return 0;\n}\n', "DIAG", { message: "takes a V128 parameter" }],
-  // Every heap placement refuses with its own pointed message: a struct
-  // field here (the vector never lives behind a pointer).
-  ["simd/struct-field-reject", 'struct Lane {\n  v: V128\n}\nfn main() -> i32 {\n  return 0;\n}\n', "DIAG", { message: "field 'v' of struct 'Lane'" }],
+  // The field layout admits the 16-byte slot: the struct field compiles and
+  // the reference-sized Map slot keeps its pointed refusal (the placement
+  // law's remaining carriers).
+  ["simd/struct-field-carried", 'struct Lane {\n  v: V128\n}\nfn main() -> i32 {\n  let l = Lane { v: (3.0f32).f32x4Splat() };\n  return l.v.f32x4ExtractLane(0) as i32;\n}\n', "", 3],
+  ["simd/map-value-reject", 'fn main() -> i32 {\n  let m: Map[i32, V128] = Map.new();\n  return 0;\n}\n', "DIAG", { message: "values cannot hold V128" }],
   // Array and Bytes window bounds: trap parity with element access — same
   // trap kind, the failing index and the length in the record.
   ["simd/window-trap-record", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push(1.0);\n    i = i + 1;\n  }\n  let v = xs.loadF32x4(5);\n  return 0;\n}\n', "TRAP-OOB", [5, 8]],

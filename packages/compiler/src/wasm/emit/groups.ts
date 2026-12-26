@@ -3,7 +3,7 @@
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
+import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
 import { GroupArrayLayout, GroupArrayMember, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
@@ -35,7 +35,8 @@ import { rt } from "./state.js";
  * The load/store width one group member speaks: the MEMORY byte width picks
  * the packed forms (1 byte BYTE_SLOT, 2 bytes HALF_SLOT) when the member is
  * narrower than its wasm lane; the word-slot widths keep their real scalar
- * ops (f32 keeps its real width in the group family).
+ * ops (f32 keeps its real width in the group family); a v128 member is the
+ * whole 16-byte vector slot (v128.load/store).
  */
 export function groupMemberSlot(member: {
   wasm: WasmVal;
@@ -57,6 +58,8 @@ export function groupMemberSlot(member: {
       return F32_SLOT;
     case "f64":
       return F64_SLOT;
+    case "v128":
+      return V128_SLOT;
     default:
       return WORD_SLOT;
   }

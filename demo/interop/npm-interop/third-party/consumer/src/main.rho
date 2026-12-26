@@ -7,7 +7,7 @@
 import "rho-demo-cipher/caesar";
 import "rho-demo-cipher/roman";
 
-fn main() -> i32 {
+fn main() {
   let secret = caesar.encode("attack at dawn", 3);
   println("== rho-demo-cipher: a rho project importing an npm rho source package ==");
   println("caesar.encode(\"attack at dawn\", 3) = ${secret}");
@@ -16,5 +16,4 @@ fn main() -> i32 {
   println("roman.toRoman(2026) = ${roman.toRoman(2026)}");
   println("roman.fromRoman(\"XLII\") = ${roman.fromRoman("XLII")}");
   println("fromRoman(toRoman(41)) = ${roman.fromRoman(roman.toRoman(41))}");
-  0
 }

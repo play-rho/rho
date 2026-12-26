@@ -31,6 +31,29 @@
 /// to itself, and the display renders each cell through the language's
 /// number law at f32 precision.
 ///
+/// THE ELEMENTWISE SURFACE. The arithmetic (`add`/`sub`/`mul`/`div` and
+/// their scalar operand forms), `map`/`zipMap` and the six comparisons
+/// are the readable conveniences: each answers a NEW array, one
+/// documented allocation per answer, and every two-operand form gates the
+/// shapes first — same rank, same every dimension, `NdErr.SizeMismatch`
+/// naming the cell counts, never a trap. The `*Into` forms and
+/// `scaleInPlace` write into the caller's own array and allocate nothing;
+/// `out` may be the same array as any input (each cell is read before it
+/// is written). Division is the language's own IEEE law at this width: a
+/// zero divisor answers an infinity or a NaN per cell, never a refusal.
+///
+/// THE REDUCTIONS AND THE LINEAR ALGEBRA. `sum`, `product`, `min`, `max`
+/// and `countTrue` read the cells in one pass and answer a scalar — each
+/// function's doc carries its own order, NaN and empty-input law (the
+/// shape law keeps at least one cell, so no fold is ever empty).
+/// `dot`/`matmul` ride the kernels' own cores (`vectorf32.dot`,
+/// `gemm.matmulF32`) through the one row-major layout `toArray` spells,
+/// and the norms (`norm`/`norm1`/`normInf`) fold the same flat order.
+/// `transpose` answers a NEW array — the shape reversed, the cells
+/// transposed, one documented pass: two ndarrays never share cells and
+/// the borrow model carries no strided view, so the copy is the answer
+/// and no transpose hides one.
+///
 /// # Example
 ///
 /// ```rho
@@ -53,6 +76,7 @@
 /// Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6` — cell
 /// (1, 2), the last of six, set through its row-major index.
 
+import "kernels/gemm";
 import "kernels/vectorf32";
 
 // ------------------------------------------------------------ errors --
@@ -400,6 +424,1220 @@ fn flatOf(shape: Array[i32], idx: Array[i32]) -> Result[i32, NdErr] {
     flat = flat * size + i;
   }
   Ok(flat)
+}
+
+// ------------------------------------------------ elementwise arithmetic --
+//
+// The slice-b surface: cellwise `+ - * /` with their scalar operand forms,
+// `map`/`zipMap`, the six comparisons answering masks, and the
+// no-temporary `*Into`/`scaleInPlace` forms. The dividing line every
+// function states in its own doc: the convenience forms answer a NEW
+// array (readable, one documented allocation per answer); the Into forms
+// write into the caller's output and allocate nothing (the IR-level pin
+// in the package's test wiring holds this).
+
+/// The elementwise shape gate: same rank, same every dimension. Equal
+/// cell counts alone never pass — `[2, 3]` and `[3, 2]` both hold six
+/// cells and refuse.
+fn sameShape(x: Array[i32], y: Array[i32]) -> bool {
+  if x.len() != y.len() {
+    return false;
+  }
+  let mut same = true;
+  for d in 0..x.len() {
+    if x[d] != y[d] {
+      same = false;
+    }
+  }
+  same
+}
+
+/// `a + b` cellwise, row-major — the readable convenience. The answer is
+/// a NEW array (one documented allocation: its cells, its shape's copy,
+/// the array itself); the no-temporary spelling is `addInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s — same rank, same
+///   every dimension (equal cell counts alone refuse)
+///
+/// # Returns
+///
+/// - `Ok(the sum)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn add(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.addInto(cells, a.data, b.data).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a - b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `subInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the difference)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn sub(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.subInto(cells, a.data, b.data).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a * b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `mulInto`.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the product)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn mul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.mulInto(cells, a.data, b.data).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a / b` cellwise, row-major — the readable convenience answering a NEW
+/// array (the `add` allocation law); the no-temporary spelling is
+/// `divInto`. Division is the language's own IEEE float law: a zero
+/// divisor answers an infinity with a non-zero dividend and a NaN with a
+/// zero or NaN dividend — never a refusal, the same law the language's
+/// own `/` spells.
+///
+/// # Params
+///
+/// - a: the dividend operand, read only
+/// - b: the divisor operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the quotient)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))`
+///   when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn div(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.divInto(cells, a.data, b.data).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// `a + s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law). There is no shape to refuse, so the answer
+/// carries no Err; the no-temporary spelling is `addScalarInto`.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] + s`
+///
+/// # Panics
+///
+/// - never
+pub fn addScalar(a: NdArray, s: f32) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.addScalarInto(cells, a.data, s).unwrapOr(());
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a - s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law); the no-temporary spelling is
+/// `subScalarInto`.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] - s`
+///
+/// # Panics
+///
+/// - never
+pub fn subScalar(a: NdArray, s: f32) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.subScalarInto(cells, a.data, s).unwrapOr(());
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a * s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law); the no-temporary spellings are
+/// `mulScalarInto` and, onto the array itself, `scaleInPlace`.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - s: the scale factor of every cell
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] * s`
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalar(a: NdArray, s: f32) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.mulScalarInto(cells, a.data, s).unwrapOr(());
+  NdArray { data: cells, shape: shape }
+}
+
+/// `a / s` in every cell — the scalar convenience answering a NEW array
+/// (the `add` allocation law). Division is the language's own IEEE float
+/// law: `s == 0.0` answers infinities and NaNs per cell, never a refusal.
+/// The no-temporary spelling is `divScalarInto`.
+///
+/// # Params
+///
+/// - a: the dividend operand, read only
+/// - s: the divisor of every cell
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `a[i] / s`
+///
+/// # Panics
+///
+/// - never
+pub fn divScalar(a: NdArray, s: f32) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.divScalarInto(cells, a.data, s).unwrapOr(());
+  NdArray { data: cells, shape: shape }
+}
+
+/// `f` over every cell, row-major — the readable convenience answering a
+/// NEW array (the `add` allocation law). The walk is per cell: cell i of
+/// the answer is `f(a[i])` alone, so there is no cross-cell order to
+/// state.
+///
+/// # Params
+///
+/// - a: the operand, read only
+/// - f: the per-cell function
+///
+/// # Returns
+///
+/// - a new array of `a`'s shape, every cell `f(a[i])`
+///
+/// # Panics
+///
+/// - never
+pub fn map(a: NdArray, f: (f32) -> f32) -> NdArray {
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.mapInto(cells, a.data, f).unwrapOr(());
+  NdArray { data: cells, shape: shape }
+}
+
+/// `f` over every aligned cell pair, row-major — the readable convenience
+/// answering a NEW array (the `add` allocation law). Cell i of the answer
+/// is `f(a[i], b[i])` alone.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+/// - f: the per-pair function
+///
+/// # Returns
+///
+/// - `Ok(the mapped array)`, or `Err(NdErr.SizeMismatch(a.len(),
+///   b.len()))` when the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn zipMap(a: NdArray, b: NdArray, f: (f32, f32) -> f32) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.zipMapInto(cells, a.data, b.data, f).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+// ------------------------------------------------------------- masks --
+
+// The six per-pair mask classifiers: the comparison's own cell, 1.0 when
+// it holds and 0.0 when it does not, under the language's own IEEE
+// comparison law (a NaN pair compares unequal and unordered — `!=`
+// answers 1.0 on it, every ordered comparison 0.0; the signed zeros
+// compare equal).
+
+fn maskEqCell(x: f32, y: f32) -> f32 {
+  if x == y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+fn maskNeCell(x: f32, y: f32) -> f32 {
+  if x != y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+fn maskLtCell(x: f32, y: f32) -> f32 {
+  if x < y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+fn maskLeCell(x: f32, y: f32) -> f32 {
+  if x <= y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+fn maskGtCell(x: f32, y: f32) -> f32 {
+  if x > y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+fn maskGeCell(x: f32, y: f32) -> f32 {
+  if x >= y {
+    1.0
+  } else {
+    0.0
+  }
+}
+
+/// The mask builder behind the six comparisons: a NEW array of the
+/// operands' shape whose cells are exactly `keep(x, y)` — 1.0 where the
+/// comparison holds, 0.0 where it does not.
+fn maskOf(a: NdArray, b: NdArray, keep: (f32, f32) -> f32) -> Result[NdArray, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  let shape = a.shape.clone();
+  let mut cells: Array[f32] = Array.new(a.data.len(), 0.0);
+  vectorf32.zipMapInto(cells, a.data, b.data, keep).unwrapOr(());
+  Ok(NdArray { data: cells, shape: shape })
+}
+
+/// The equality mask: a NEW array of `a`'s shape, cell i exactly `1.0`
+/// where `a[i] == b[i]` and `0.0` where it does not — the language's own
+/// IEEE `==`, so signed zeros mask equal and a NaN pair masks unequal.
+/// A mask composes with the arithmetic (`mul` by it zeroes the masked
+/// cells). The allocating convenience; the comparisons allocate (the
+/// `add` law).
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the shapes disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn eqMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskEqCell)
+}
+
+/// The inequality mask: cells exactly `1.0` where `a[i] != b[i]` — the
+/// IEEE negation of `==`, so a NaN pair masks 1.0. The `eqMask` shape and
+/// allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn neMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskNeCell)
+}
+
+/// The less-than mask: cells exactly `1.0` where `a[i] < b[i]` — IEEE
+/// ordered comparison, false on any NaN cell. The `eqMask` shape and
+/// allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn ltMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskLtCell)
+}
+
+/// The less-or-equal mask: cells exactly `1.0` where `a[i] <= b[i]` —
+/// false on any NaN cell. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn leMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskLeCell)
+}
+
+/// The greater-than mask: cells exactly `1.0` where `a[i] > b[i]` — false
+/// on any NaN cell. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn gtMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskGtCell)
+}
+
+/// The greater-or-equal mask: cells exactly `1.0` where `a[i] >= b[i]` —
+/// false on any NaN cell. The `eqMask` shape and allocation law.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its shape must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the mask)`, or the `eqMask` shape refusal
+///
+/// # Panics
+///
+/// - never
+pub fn geMask(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  maskOf(a, b, maskGeCell)
+}
+
+// ------------------------------------------------- the no-temporary forms --
+//
+// Every form here writes into `out` — the caller's own array — and
+// allocates NOTHING (the only enumerations are the language's own Ok/Err
+// answer boxes, the Result layout every checked function carries; the IR
+// pin in the package's test wiring holds the zero-real-allocation law).
+// `out` may be the same array as any input: the delegated kernels' cores
+// read only same-index cells and write each cell after its reads, so the
+// in-place spellings are defined and exact. Every refusal is checked
+// before the first write, so a refused call leaves every cell of `out`
+// — and of every input — untouched.
+
+/// `out := a + b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The shape gate: `out`, `a` and `b` need the same
+/// shape (equal cell counts alone refuse).
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when `a`
+///   and `b` disagree, `Err(NdErr.SizeMismatch(a.len(), out.len()))` when
+///   `out`'s shape disagrees with theirs — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn addInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.addInto(out.data, a.data, b.data).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a - b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addInto` shape refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn subInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.subInto(out.data, a.data, b.data).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a * b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the left operand, read only
+/// - b: the right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addInto` shape refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn mulInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.mulInto(out.data, a.data, b.data).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a / b` cellwise, row-major, into the caller's own array —
+/// allocates nothing. Division is the language's own IEEE float law: a
+/// zero divisor answers an infinity or a NaN per cell, never a refusal.
+/// The `addInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the dividend operand, read only
+/// - b: the divisor operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addInto` shape refusals — nothing written on any
+///   error
+///
+/// # Panics
+///
+/// - never
+pub fn divInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.divInto(out.data, a.data, b.data).unwrapOr(());
+  Ok(())
+}
+
+/// The fused multiply-add core: `out[i] = a[i] * b[i] + c[i]`, one
+/// multiply then one add per cell in the flat order, every cell read
+/// before its write — the shape that keeps `out` free to be any of the
+/// three inputs (in-place `mulAddInto(c, a, b, c)` is the `c = a*b + c`
+/// idiom, exact). Private; this single fused pass is what the vectorizer
+/// sees.
+fn mulAddCore(mut out: Array[f32], a: Array[f32], b: Array[f32], c: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] * b[i] + c[i];
+    i += 1;
+  }
+}
+
+/// `out := a * b + c` cellwise, row-major, into the caller's own array —
+/// the fused form the operator expression would spend two temporaries on,
+/// allocating nothing. One multiply then one add per cell, left to right
+/// in the flat order; `out` may be the same array as any input (the core
+/// reads each cell before it writes it).
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the multiply's left operand, read only
+/// - b: the multiply's right operand
+/// - c: the add's right operand
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when `a`
+///   and `b` disagree, `Err(NdErr.SizeMismatch(a.len(), c.len()))` when
+///   `c`'s shape disagrees with theirs, `Err(NdErr.SizeMismatch(a.len(),
+///   out.len()))` when `out`'s shape does — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn mulAddInto(mut out: NdArray, a: NdArray, b: NdArray, c: NdArray) -> Result[unit, NdErr] {
+  if !sameShape(a.shape, b.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  if !sameShape(a.shape, c.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), c.data.len()));
+  }
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  mulAddCore(out.data, a.data, b.data, c.data);
+  Ok(())
+}
+
+/// Every cell of `a` takes `a[i] * k` — in place, allocating nothing,
+/// refusing nothing (there is no shape to check and no divisor to
+/// refuse). The steady-state scale the hot loops call; `mulScalar` is the
+/// convenience that answers a new array instead.
+///
+/// # Params
+///
+/// - a: the array scaled in place, written whole
+/// - k: the scale factor of every cell
+///
+/// # Panics
+///
+/// - never
+pub fn scaleInPlace(mut a: NdArray, k: f32) -> unit {
+  vectorf32.mulScalarInto(a.data, a.data, k).unwrapOr(());
+}
+
+/// `out := a + s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The out gate only (a scalar carries no shape):
+/// `out` and `a` need the same shape.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(NdErr.SizeMismatch(a.len(), out.len()))` when the
+///   shapes disagree — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn addScalarInto(mut out: NdArray, a: NdArray, s: f32) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.addScalarInto(out.data, a.data, s).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a - s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addScalarInto` shape refusal — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn subScalarInto(mut out: NdArray, a: NdArray, s: f32) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.subScalarInto(out.data, a.data, s).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a * s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. The `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the operand, read only
+/// - s: the scale factor of every cell
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addScalarInto` shape refusal — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalarInto(mut out: NdArray, a: NdArray, s: f32) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.mulScalarInto(out.data, a.data, s).unwrapOr(());
+  Ok(())
+}
+
+/// `out := a / s` cellwise, row-major, into the caller's own array —
+/// allocates nothing. Division is the language's own IEEE float law: `s
+/// == 0.0` answers infinities and NaNs per cell, never a refusal. The
+/// `addScalarInto` gate and allocation law.
+///
+/// # Params
+///
+/// - out: the output array, written whole
+/// - a: the dividend operand, read only
+/// - s: the divisor of every cell
+///
+/// # Returns
+///
+/// - `Ok(())`, or the `addScalarInto` shape refusal — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn divScalarInto(mut out: NdArray, a: NdArray, s: f32) -> Result[unit, NdErr] {
+  if !sameShape(out.shape, a.shape) {
+    return Err(NdErr.SizeMismatch(a.data.len(), out.data.len()));
+  }
+  vectorf32.divScalarInto(out.data, a.data, s).unwrapOr(());
+  Ok(())
+}
+
+// ------------------------------------------------------------ reductions --
+//
+// The slice-c reductions: `sum`, `product`, `min`, `max` and `countTrue`.
+// Each reads the array's own cells in one pass and answers a scalar —
+// nothing copies (the IR pin in the package's test wiring holds the
+// zero-real-allocation law). Every float fold here is THE order: cell 0
+// through cell n-1, one IEEE operation per cell onto the running value
+// at f32 precision, so each answer is one fixed bit pattern for one
+// array under every build. There is no empty case anywhere on this
+// surface: the shape law keeps every array at least one cell (rank at
+// least 1, every dimension at least 1, refused at construction), so a
+// fold always has its first cell and the kernels' own empty answers
+// (0.0 / None) are unreachable through here.
+
+/// The cells' sum — kernels' own `vectorf32.sum` over the array's flat
+/// cells, folded left to right: one IEEE add per cell onto the running
+/// f32 value, so the answer is one fixed bit pattern for one array under
+/// every build. The NaN law is the IEEE add's: a NaN cell turns the
+/// running value NaN and every later cell keeps it NaN — a NaN anywhere
+/// answers NaN. The empty-input law: the shape law keeps at least one
+/// cell, so the fold always has its first cell; the kernels' empty `0.0`
+/// is unreachable through this surface.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the left-to-right f32 IEEE sum; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn sum(a: NdArray) -> f32 {
+  vectorf32.sum(a.data)
+}
+
+/// The cells' product, folded left to right — one IEEE multiply per cell
+/// onto the running f32 value, cell 0 through cell n-1, the same order
+/// `sum` spells (the kernels ship no product core, so the walk is this
+/// module's own ordinary loop the vectorizer handles). The NaN law is
+/// the IEEE multiply's: a NaN cell turns the running value NaN and the
+/// answer stays NaN. The empty-input law: the shape law keeps at least
+/// one cell, so the fold always has its first cell — no empty product
+/// (the multiplicative identity) is ever answered here.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the left-to-right f32 IEEE product; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn product(a: NdArray) -> f32 {
+  let mut acc: f32 = 1.0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    acc *= a.data[i];
+    i += 1;
+  }
+  acc
+}
+
+/// The smallest cell — kernels' own fold, left to right through the
+/// builtin f32 `.min()`. The NaN law is the builtin's: `min` propagates
+/// NaN whenever either side is NaN, so a NaN anywhere answers NaN; the
+/// signed zeros answer whichever the fold meets under `.min()`'s own
+/// rule (`min(+0.0, -0.0)` is `-0.0`). The empty-input law: the shape law
+/// keeps at least one cell, so the fold always has its first cell — the
+/// kernels' `None` (its empty answer) is unreachable through this
+/// surface, and the arm below never fires.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the smallest cell; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn min(a: NdArray) -> f32 {
+  match vectorf32.min(a.data) {
+    Some(v) => v,
+    None => {
+      // Unreachable: the shape law keeps at least one cell, so the
+      // kernels' empty fold cannot fire.
+      0.0
+    },
+  }
+}
+
+/// The largest cell — kernels' own fold, left to right through the
+/// builtin f32 `.max()`. The NaN law is the builtin's: `max` propagates
+/// NaN whenever either side is NaN, so a NaN anywhere answers NaN; the
+/// signed zeros answer whichever the fold meets under `.max()`'s own
+/// rule (`max(+0.0, -0.0)` is `+0.0`). The `min` empty-input law: the
+/// shape law keeps at least one cell, so the fold always has its first
+/// cell — the kernels' `None` is unreachable through this surface, and
+/// the arm below never fires.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the largest cell; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn max(a: NdArray) -> f32 {
+  match vectorf32.max(a.data) {
+    Some(v) => v,
+    None => {
+      // Unreachable: the shape law keeps at least one cell, so the
+      // kernels' empty fold cannot fire.
+      0.0
+    },
+  }
+}
+
+/// The true cells of a mask, counted: a cell counts when its value
+/// compares not equal to zero — `a[i] != 0.0` — one left-to-right walk
+/// over the flat cells (an ordinary loop at this width; the kernels ship
+/// no countTrue core). The six comparisons answer exactly-1/0 masks, so
+/// counted over one of those the answer is the count of the 1 cells. The
+/// corners are the language's own comparison law: a NaN cell compares
+/// `!= 0.0` and counts, the signed zeros compare `== 0.0` and do not.
+/// The empty-input law: the shape law keeps at least one cell, so the
+/// walk always has its first cell.
+///
+/// # Params
+///
+/// - a: the mask (or any array) counted, read only
+///
+/// # Returns
+///
+/// - the count of non-zero cells; `0` when every cell is zero
+///
+/// # Panics
+///
+/// - never
+pub fn countTrue(a: NdArray) -> i32 {
+  let mut c = 0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    if a.data[i] != 0.0 {
+      c += 1;
+    }
+    i += 1;
+  }
+  c
+}
+
+// ------------------------------------------------------- linear algebra --
+//
+// `dot`, `matmul` and the norms. The floats ride the kernels' own cores
+// where the kernels ship them — `dot`'s multiply-add chain and gemm's
+// f32 i-k-j walk, both entered with the flats in the one row-major
+// layout `toArray` spells — and the walks the kernels do not ship are
+// this module's own ordinary loops the vectorizer handles. No V128 and
+// no wasm mnemonic anywhere: what the caller sees is shapes, cells and
+// one documented order per answer.
+
+/// The inner product: the two arrays' cells paired by row-major position
+/// — kernels' own `vectorf32.dot` over the flats, element 0's multiply
+/// first, one IEEE multiply then one IEEE add per pair onto the running
+/// f32 value, so the answer is one fixed bit pattern for one input pair.
+/// The gate is the equal cell count, whatever the ranks (rank-1 arrays
+/// give the usual vector inner product); the NaN law is the IEEE chain's:
+/// a NaN in any pair turns the running value NaN and the answer stays
+/// NaN. The empty-input law: the shape law keeps at least one cell, so
+/// the chain always has its first term; the kernels' empty `0.0` is
+/// unreachable.
+///
+/// # Params
+///
+/// - a: the left operand, read only
+/// - b: the right operand; its cell count must equal `a`'s
+///
+/// # Returns
+///
+/// - `Ok(the dot)`, or `Err(NdErr.SizeMismatch(a.len(), b.len()))` when
+///   the cell counts disagree — nothing computed
+///
+/// # Panics
+///
+/// - never
+pub fn dot(a: NdArray, b: NdArray) -> Result[f32, NdErr] {
+  if a.data.len() != b.data.len() {
+    return Err(NdErr.SizeMismatch(a.data.len(), b.data.len()));
+  }
+  match vectorf32.dot(a.data, b.data) {
+    Ok(v) => Ok(v),
+    Err(_) => {
+      // Unreachable: the gate above pins the two lengths equal, so the
+      // kernels' length refusal cannot fire.
+      Ok(0.0)
+    },
+  }
+}
+
+/// The matrix product `a * b`: `a` (m x k) times `b` (k x n) answering a
+/// NEW m x n array, row-major — kernels' own `gemm.matmulF32` over the
+/// two arrays' flat cells (the one layout it spells; `toArray`'s copy is
+/// the documented pass), so each output cell accumulates over k
+/// ascending, one IEEE multiply and one IEEE add per term at f32
+/// precision, in the exact scalar order. The gates, before any work:
+/// both ranks must be 2 (`RankMismatch(2, got)` naming the rank that is
+/// not), and `a`'s columns must equal `b`'s rows
+/// (`SizeMismatch(aCols, bRows)`). The NaN law is the IEEE chain's: a
+/// NaN in any term of a cell turns that cell NaN. The empty-input law:
+/// the shape law keeps every dimension at least 1, so the product always
+/// has cells — the kernels' `k == 0` empty-product arm is unreachable.
+///
+/// # Params
+///
+/// - a: the left matrix, rank 2, read only
+/// - b: the right matrix, rank 2; its row count must equal `a`'s column
+///   count
+///
+/// # Returns
+///
+/// - `Ok(the m x n product)`, or the rank and inner-dimension refusals —
+///   nothing computed on any error
+///
+/// # Panics
+///
+/// - never
+pub fn matmul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
+  if a.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, a.shape.len()));
+  }
+  if b.shape.len() != 2 {
+    return Err(NdErr.RankMismatch(2, b.shape.len()));
+  }
+  let m = a.shape[0];
+  let k = a.shape[1];
+  if b.shape[0] != k {
+    return Err(NdErr.SizeMismatch(k, b.shape[0]));
+  }
+  let n = b.shape[1];
+  match gemm.matmulF32(a.toArray(), b.toArray(), m, k, n) {
+    Ok(cells) => {
+      let shape: Array[i32] = [m, n];
+      Ok(NdArray { data: cells, shape: shape })
+    },
+    Err(_) => {
+      // Unreachable: the gates above pin m, k, n at least 1 and the two
+      // flats exactly their shapes' cells — the kernels' negative
+      // dimension and buffer laws cannot fire.
+      Err(NdErr.SizeMismatch(m * n, 0))
+    },
+  }
+}
+
+/// The Euclidean norm: the square root of the cells' sum of squares —
+/// the sum folded left to right (the `sum` order, one IEEE multiply then
+/// one IEEE add per cell at f32 precision), kernels' own `vectorf32.dot`
+/// of the array with itself under the hood, then the language's own
+/// correctly rounded f32 `sqrt`. The NaN law: a NaN cell turns the sum
+/// NaN and the answer is NaN. The empty-input law: the shape law keeps
+/// at least one cell, so the sum always has its first square.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the f32 square root of the f32 sum of squares; NaN when any cell is
+///   NaN
+///
+/// # Panics
+///
+/// - never
+pub fn norm(a: NdArray) -> f32 {
+  match vectorf32.dot(a.data, a.data) {
+    Ok(s) => s.sqrt(),
+    Err(_) => {
+      // Unreachable: both sides are the same array's own cells, so the
+      // kernels' length gate cannot fire.
+      0.0
+    },
+  }
+}
+
+/// The L1 norm: the cells' absolute values added left to right — one
+/// `.abs()` then one IEEE add per cell onto the running f32 value, cell
+/// 0 through cell n-1 (an ordinary loop at this width; the kernels ship
+/// no abs-reduction core). The NaN law: a NaN cell turns the running
+/// value NaN and the answer is NaN; the signed zeros lose their sign
+/// under `.abs()`, so an all-zeros array answers `+0.0`. The `norm`
+/// empty-input law: the shape law keeps at least one cell, so the fold
+/// always has its first cell.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the sum of absolute values; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn norm1(a: NdArray) -> f32 {
+  let mut acc: f32 = 0.0;
+  let n = a.data.len();
+  let mut i = 0;
+  while i < n {
+    acc += a.data[i].abs();
+    i += 1;
+  }
+  acc
+}
+
+/// The infinity norm: the largest absolute value — `.abs()` of cell 0
+/// seeded, then folded left to right through the builtin f32 `.max()`.
+/// The NaN law is the builtin's: a NaN anywhere answers NaN; the signed
+/// zeros lose their sign under `.abs()`, so an all-zeros array answers
+/// `+0.0`. The `norm` empty-input law: the shape law keeps at least one
+/// cell, so the fold always has its first cell.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - the largest absolute value; NaN when any cell is NaN
+///
+/// # Panics
+///
+/// - never
+pub fn normInf(a: NdArray) -> f32 {
+  let mut cur = a.data[0].abs();
+  let n = a.data.len();
+  let mut i = 1;
+  while i < n {
+    cur = cur.max(a.data[i].abs());
+    i += 1;
+  }
+  cur
+}
+
+// ----------------------------------------------------------- transpose --
+
+/// The transpose: the same cells read against the reversed shape — the
+/// answer's cell `[i_(r-1), …, i_0]` holds the receiver's cell
+/// `[i_0, …, i_(r-1)]`, and the answer's shape is the receiver's
+/// dimensions reversed. The answer is a NEW array holding its own copy
+/// of the cells (one documented pass over `len` cells — the
+/// `reshape` copy law): two ndarrays never share cells and the borrow
+/// model carries no strided view, so the copy IS the answer and no
+/// transpose hides one. Rank 1 answers a copy of the same shape (the
+/// cells unchanged, the independence kept); the round trip
+/// `transpose(transpose(a))` is `a` at every rank, exact. Infallible:
+/// every legal shape transposes.
+///
+/// # Params
+///
+/// - a: the operand, read only
+///
+/// # Returns
+///
+/// - a new array of the reversed shape, its cells transposed
+///
+/// # Panics
+///
+/// - never
+pub fn transpose(a: NdArray) -> NdArray {
+  let rank = a.shape.len();
+  let mut outShape: Array[i32] = Array.new(rank, 0);
+  let mut k = 0;
+  while k < rank {
+    outShape[k] = a.shape[rank - 1 - k];
+    k += 1;
+  }
+  let mut out: Array[f32] = Array.new(a.data.len(), 0.0);
+  transposeCore(out, a.data, a.shape);
+  NdArray { data: out, shape: outShape }
+}
+
+/// The transpose pass: `out` — the flat of an array whose shape is
+/// `shape` reversed — reads `src` so answer cell
+/// `[i_(r-1), …, i_0]` holds source cell `[i_0, …, i_(r-1)]`. Each
+/// source flat index decomposes against the source's row-major strides
+/// and re-Horners against the destination's (source dimension d steps by
+/// the product of the dimensions before it in the reversed order), so
+/// the walk is one pass over the cells, the index arithmetic the rank's.
+/// Private; allocates nothing.
+fn transposeCore(mut out: Array[f32], src: Array[f32], shape: Array[i32]) -> unit {
+  let rank = shape.len();
+  // The source's row-major strides: dimension d steps by the product of
+  // the dimensions after it.
+  let mut srcStride: Array[i32] = Array.new(rank, 1);
+  let mut run = 1;
+  let mut d = rank;
+  while d > 0 {
+    d -= 1;
+    srcStride[d] = run;
+    run *= shape[d];
+  }
+  // The destination strides: source dimension d is the answer's
+  // dimension rank-1-d, which steps by the product of the source
+  // dimensions before d (they follow it in the reversed shape).
+  let mut dstStride: Array[i32] = Array.new(rank, 1);
+  run = 1;
+  d = 0;
+  while d < rank {
+    dstStride[d] = run;
+    run *= shape[d];
+    d += 1;
+  }
+  let n = src.len();
+  let mut f = 0;
+  while f < n {
+    let mut rem = f;
+    let mut g = 0;
+    let mut k = 0;
+    while k < rank {
+      let i = rem / srcStride[k];
+      rem -= i * srcStride[k];
+      g += i * dstStride[k];
+      k += 1;
+    }
+    out[g] = src[f];
+    f += 1;
+  }
 }
 
 /// A fresh copy of `src`, cell 0 through cell n-1 — kernels' widened

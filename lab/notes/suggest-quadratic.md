@@ -1,6 +1,6 @@
 # The did-you-mean error-path quadratic: budget gate, length window, direct iterables
 
-The complexity survey's item 1
+The complexity survey's first finding
 (`lab/results/complexity-survey-2026-12-23.json`'s did-you-mean entry, re-verified
 on `master` a4091c253 before fixing): every unresolved call site spread a fresh
 `[...functions.keys(), ...genericFns.keys(), ...overloadSets.keys(), ...consts.keys()]`

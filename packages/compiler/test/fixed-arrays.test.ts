@@ -710,11 +710,21 @@ describe("fixed arrays: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses V128 elements through the shared non-heap law", () => {
-    expectError(
-      "fn main() -> i32 { let a: [V128; 2] = [zero_i32x4(), zero_i32x4()]; 0 }",
-      "cannot",
+  it("carries V128 elements inline; a slice element still refuses", () => {
+    // The layout widening: a vector element rides the anonymous value
+    // struct's member list (one 16-byte member per element).
+    const ok = compile(
+      "fn main() -> i32 { let a: [V128; 2] = [(0.0f32).f32x4Splat(), (1.0f32).f32x4Splat()]; return if a[1].f32x4ExtractLane(0) == 1.0 { 1 } else { 0 }; }",
     );
+    assert.equal(ok.ok, true, ok.diagnostics.map((d) => `${d.code} ${d.message}`).join("; "));
+    // The view's own law fires first (E0216, the slice voice) — the
+    // element cannot ride the slot it would outlive.
+    expectError(
+      "fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }",
+      "fixed arrays cannot hold",
+    );
+    const errs = errorsOf("fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }");
+    assert.ok(errs.some((e) => e.code === "E0216"), JSON.stringify(errs));
   });
 
   it("refuses whole-group compound assignment — no arithmetic on '[T; N]'", () => {

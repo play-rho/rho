@@ -1413,15 +1413,12 @@ pub fn lexemeStr(t: srcin.SrcText, tok: Tok) -> string {
       le
     };
     let chars = t.lineChars[line];
-    let mut ci = 0;
     let mut off = ls;
-    while ci < chars.len() {
-      let c = chars[ci];
+    for c in chars {
       let w = text.utf8Width(c as i32);
       if off + w > a && off < b {
         out = out + "${c}";
       }
-      ci += 1;
       off += w;
     }
     if b < end {
@@ -1455,12 +1452,9 @@ fn printToken(t: srcin.SrcText, tok: Tok) {
   members.push(json.Member { key: "lexeme".intoBytes(), val: json.Json.Str(lex) });
   members.push(json.Member { key: "line".intoBytes(), val: json.Json.Int(tok.line as i64) });
   // The serializer's bytes are valid UTF-8, so fromBytes cannot fail.
-  match string.fromBytes(json.Json.Obj(members).serialize()) {
-    Some(line) => {
-      print(line);
-      print("\n");
-    },
-    None => {},
+  if let Some(line) = string.fromBytes(json.Json.Obj(members).serialize()) {
+    print(line);
+    print("\n");
   }
 }
 

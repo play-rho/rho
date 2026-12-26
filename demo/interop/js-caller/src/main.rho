@@ -12,10 +12,9 @@ import "format";
 import "geom";
 import "std/fmt";
 
-fn main() -> i32 {
+fn main() {
   println("area(r = 1) = ${format.fixed(geom.circleArea(1.0), 3)}");
   println("column(42, 6) = |${format.column(42, 6)}|");
-  0
 }
 
 /// The distance between the two points, through geom's hypot.

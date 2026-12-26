@@ -72,15 +72,13 @@ return class extends Base {
 
   /**
    * The element laws a derived element type must pass before an array of it
-   * can exist — the ordinary collection-element family (V128's heap-value
-   * refusal, then the value-struct E0214 carrier). Returns the element type
+   * can exist — the ordinary collection-element family (the value-struct
+   * E0214 carrier; a SIMD vector element rides the one-member group slot).
+   * Returns the element type
    * unchanged when legal, the error type when refused (the diagnostic is
    * already on the tape).
    */
   checkArrayElemLaws(elem: RhoType, span: Span): RhoType {
-    if (!this.refuseHeapValue(elem, span, `array of '${typeName(elem)}' elements`)) {
-      return { kind: "error" };
-    }
     if (!this.refuseGroupArrayElem(elem, span, `array of '${typeName(elem)}' elements`)) {
       return { kind: "error" };
     }

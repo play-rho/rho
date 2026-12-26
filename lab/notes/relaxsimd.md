@@ -113,7 +113,7 @@ proposal did not only add opcodes; its spec change re-defined the CORE
 a +0/-0 pair returns an implementation-defined choice ("Relaxed min and
 max", the proposal's Overview). Every engine shipping today ships that
 amendment. rho's DEFAULT simd tier wraps those four instructions
-(`f32x4Min`/`f32x4Max`/`f64x2Min`/`f64x2Max` in `packages/std/simd.rho`)
+(`f32x4Min`/`f32x4Max`/`f64x2Min`/`f64x2Max` in `packages/std/src/simd.rho`)
 and documents the wasm NaN/zero law — which is now the engines' CHOICE,
 not the spec's. On the two engines probed the choice lands exactly where
 the documentation says (NaN propagates, min(-0,+0) = -0), so the
@@ -167,7 +167,7 @@ exist.
 
 `record.std_gain` in the JSON carries the grep-verified facts:
 
-- The ONLY V128 consumer in std is `packages/std/simd.rho` itself (its
+- The ONLY V128 consumer in std is `packages/std/src/simd.rho` itself (its
   wrappers, all `#[cfg(simd)]`). Outside std: `examples/simd-lanes.rho` and
   three test programs.
 - The cfg(simd)/cfg(not(simd)) PAIRS the capabilities page names —

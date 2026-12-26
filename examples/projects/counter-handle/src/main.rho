@@ -44,12 +44,11 @@ impl Counter {
 
 // The rho-side story of the same sequence the JS driver runs: construct,
 // tick twice, read, reset.
-fn main() -> i32 {
+fn main() {
   let mut c = Counter { count: 10, label: "ticks" };
   c.tick();
   c.tick();
   println("counter: ${c.value()} ${c.greet()}");
   c.reset();
   println("counter: ${c.value()} after reset");
-  0
 }

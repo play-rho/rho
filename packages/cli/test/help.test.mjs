@@ -107,6 +107,7 @@ const FLAGS = [
   "--build-id",
   "--opt",
   "--sourcemap",
+  "--vectorize-report",
   "--build-info",
   "--no-cache",
   "--wasmtime",

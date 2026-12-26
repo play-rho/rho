@@ -2370,6 +2370,29 @@
    "kind": "ab-eras",
    "reason": "the paired A/B harness was the landing lane's session tooling and never committed (the pre-fix side is master's tip a4091c253 built in a scratch tree per the record's provenance), so the row keeps the coverage law's hand on the record without a re-take plan until a harness lands",
    "note": "the did-you-mean suggestion scan's quadratic-lever A/B: the pre-fix scan against the budget gate, length-window prefilter and direct map iterables fix, both compilers interleaved in one process so every leg samples the same load window, check-dominated legs carrying the lever; the ratios are the claim and the load caveat rides the record"
+  },
+  {
+   "record": "vec148-coverage.json",
+   "kind": "absolute",
+   "harness": "lab/vec148-coverage-ab.mjs",
+   "engines": "rho on V8 (one process, kernels timed whole per side per round, side order alternating, min of 9 rounds after 2 warm-ups; a zero-rep base timed as a third interleaved side gives the kernel-only ratio by subtraction; stdout bit-equality and live-objects==0 enforced per run; the SIMD-off differential compiles and runs every kernel before any timing counts)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vec148-coverage-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/vec148-coverage.json",
+    "headlines": [
+     "configs.sliceaxpy-2m.ratio",
+     "configs.sliceaxpy-2m.kernel_ratio",
+     "configs.axpyf32-2m.kernel_ratio",
+     "configs.bytexor-4m.kernel_ratio"
+    ]
+   },
+   "note": "the vectorizer coverage slice's A/B (the SIMD item's first slice): the same scalar kernel compiled twice by the current compiler — the len-bound spelling the pass fires on (slice-window, byte-packed and exact-order reduction shapes among them) against the computed-count spelling it refuses — era-free, so the quiet re-take re-runs both arms; the landing run's per-round calibrations read healthy-to-mild (cal_max 1.02-1.07) while the after-run calibration caught a sibling lane (~22x), so the absolute walls are floors and a quiet re-take is owed before any wall is quoted, the within-record min-of-rounds ratios standing (the record's verdict names the two takes' agreement)"
   }
  ]
 }

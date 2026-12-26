@@ -24,7 +24,7 @@ import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
 import { unswitchInvariantLoops } from "./unswitch.js";
-import { vectorizeElementwiseLoops } from "./vec.js";
+import { vectorizeElementwiseLoops, VectorizeReport } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
@@ -103,6 +103,14 @@ export interface CompileResult {
    * sharing law's pinnable number (constprop.test.ts).
    */
   constProp?: ConstPropResult;
+  /**
+   * The loop vectorizer's per-loop remarks (vec.ts), present when the caller
+   * asked (`vectorizeReport`): every candidate loop's decision — the loops
+   * that vectorized (window width, lane family, shape) and the loops that
+   * stayed scalar with the reason. A diagnostic surface only: the compiled
+   * bytes are identical with and without it.
+   */
+  vectorizeReport?: VectorizeReport;
   diagnostics: Diagnostic[];
   /**
    * The build's Source Map v3 JSON (`build.sourcemap`): the wasm debugging
@@ -555,6 +563,12 @@ function compileChecked(
     /** The division-by-constant strength reduction's switch (default on). */
     strengthDivRemOpt?: boolean;
     /**
+     * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
+     * result's `vectorizeReport`. Diagnostic only — the compiled bytes are
+     * identical with and without it.
+     */
+    vectorizeReport?: boolean;
+    /**
      * The composite source's files, for a source-map build's `sources` and
      * `sourcesContent`: the root file first (base 0), each imported file at
      * its composite offset. `compileProject` passes its module list,
@@ -720,6 +734,13 @@ function compileChecked(
   // counting-loop unroll) are the size level's casualties: each duplicates
   // code for speed, so a size build runs without them and a none build with
   // none of the passes above.
+  // The vectorizer's on-request remarks: the sink lives at the function's
+  // scope so the result attaches it; a size/none build reports nothing (the
+  // pass stood down with the other growth passes).
+  const vecReport =
+    opts?.vectorizeReport === true || opts?.build?.vectorizeReport === true
+      ? ([] as import("./vec.js").VectorizeRemark[])
+      : undefined;
   if (!skipOpts && !sizeMode) {
     unrollLcgRecurrences(ir);
     // Loop unswitching sits before rc-insert (like the loop rewrites it
@@ -733,7 +754,7 @@ function compileChecked(
     // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
     // loop plus the original scalar body as the tail) is ordinary code to
     // rc-insert like the rewrites above; see vec.ts for the firing law.
-    vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
+    vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build), vecReport);
     // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
     // the two body copies are ordinary code to rc-insert, and the hoist,
     // strength-reduction and coalescing passes annotate and fold each copy
@@ -869,6 +890,7 @@ function compileChecked(
     ir,
     rcVerify,
     ...(constProp !== undefined ? { constProp } : {}),
+    ...(vecReport !== undefined ? { vectorizeReport: { remarks: vecReport } } : {}),
     diagnostics: checked.diagnostics,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
   };
@@ -1675,6 +1697,7 @@ export { RHO_MIDI_NAMESPACE, MIDI_ENOENT, MIDI_EBADF, MIDI_EINVAL, MIDI_EIO, MID
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
+export type { VectorizeRemark, VectorizeReport } from "./vec.js";
 export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, WASI_SETTINGS, DEFAULT_WASI_SETTING, isWasiSettingName, wasiSettingAllows, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, BUILD_TARGETS, DEFAULT_BUILD_TARGET, isBuildTargetName, buildTarget, buildTargetPolicyName, BUILD_TARGET_POLICY_PREFIX, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName, WasiTierName, WasiSetting, BuildTargetName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";

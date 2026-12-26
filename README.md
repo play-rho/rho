@@ -310,7 +310,7 @@ prettier, answering the same canonical bytes `rho fmt` writes), `register`
 the resolver and the shared runtime. **`@rho-libs/*`** are the extension
 libraries a program installs on purpose — `collections`, `binary`,
 `crypto`, `decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn`,
-`kernels` — each naming exactly its catalog's dependencies, so installing
+`kernels`, `ndarray` — each naming exactly its catalog's dependencies, so installing
 one package brings what its imports need and nothing else. The site
 documents every unit from its `rho doc` output
 ([std](https://play-rho.github.io/rho/std/),

@@ -366,10 +366,8 @@ fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   };
   let mut rings = outer.xy;
   let innerN = inner.xy.len() / 2;
-  let mut ii = 0;
-  while ii < inner.xy.len() {
-    rings.push(inner.xy[ii]);
-    ii += 1;
+  for p in inner.xy {
+    rings.push(p);
   }
   let annulus = geom.Poly {
     xy: rings,

@@ -633,6 +633,45 @@ describe("the project-aware DAP session: the three-tier law", () => {
     }
   });
 
+  it("a test-file launch with no manifest above it refuses naming the std declaration cure", async () => {
+    // `rho test`-style launches lean on the manifest for the std route and
+    // every dependency. A test file with no rho.toml anywhere above it is
+    // not a project — and its `import "std/test"` cannot resolve — so the
+    // launch refuses with the same declaration-and-install cure the CLI
+    // and the plain-runner path print, never a bare unresolved-import
+    // shape and never a crash.
+    const dir = scratch("manifestless");
+    try {
+      const testPath = join(dir, "vec.test.rho");
+      writeFileSync(
+        testPath,
+        [
+          'import "std/test";',
+          "",
+          "fn main() -> i32 {",
+          "  let mut s = test.suite();",
+          '  s.eqI32("two", 2, 1 + 1);',
+          "  println(s.report());",
+          "  s.exitCode()",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const client = new ProjectDapStub();
+      await client.request("initialize", {});
+      const refused = await client.request("launch", { program: testPath });
+      assert.equal(refused.success, false, "the manifest-less test file refuses the launch");
+      assert.match(
+        refused.message ?? "",
+        /imports 'std\/test' — the standard library is an ordinary package: declare it in rho\.toml's \[dependencies\] \('std = \{ package = "@play-rho\/std", version = "\^0\.1\.0" \}'\) and run 'npm install @play-rho\/std'/,
+        `the cure names the entry and the install: ${refused.message ?? ""}`,
+      );
+      await client.request("disconnect", {});
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("maps a compile error to the file that owns it, in the file's own coordinates", async () => {
     const dir = scratch("diag");
     try {

@@ -19,7 +19,7 @@
 import "filter" as blur;
 import "web/canvas";
 
-fn main() -> i32 {
+fn main() {
   // The report a `rho run` shows: the same module the TypeScript host
   // loads, on the CLI's built-in canvas.
   let scene = render(16, 12);
@@ -28,7 +28,6 @@ fn main() -> i32 {
   println("blurred bytes: ${blurred.len()}");
   let rt = roundTrip(scene, 16, 12);
   println("roundtrip: ${sameBytes(rt, scene)}");
-  0
 }
 
 /// The demo scene, `w` x `h`: the background fill, the panel, the
