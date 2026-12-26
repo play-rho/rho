@@ -1,0 +1,94 @@
+// std/bench test driver: the unit's own API laws, every answer printed as
+// an argument-derived number or a law's boolean so the run is deterministic
+// — the host clock supplies the spans, never an expected wall number (the
+// module's measurement law: the stats obey the ordering laws, not a
+// figure). Pinned here: bench is benchBatches at the five-batch default,
+// the meter runs the body exactly batches x iters times, counts below 1
+// clamp to 1 (never a trap, never an empty batch), the name rides through,
+// min-of-N ordering (0 <= min <= median <= total, total the whole run's
+// sum), the ns-per-op forms as the exact arithmetic on a reconstructed
+// result, the summary line's exact shape, and a fresh meter per run (the
+// second run's counts are its own; the first result's fields stand). The
+// Node side compiles and runs this through the real pipeline with the host
+// clock bound and leak-checks the run; the checks ride the GENERIC std/test
+// assertions (isTrue / eq), the failure report printing only on failure.
+import "std/bench";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // THE METER: the body runs exactly batches x iters times, the counts
+  // recorded as requested — the closure's counter is the meter's read.
+  let mut calls = 0;
+  let r = bench.bench("meter", 7, fn() -> unit {
+    calls += 1;
+  });
+  s.eq("bench is the five-batch default", 5, r.batches);
+  s.eq("the iters recorded as requested", 7, r.iters);
+  s.eq("the body ran batches x iters times", 35, calls);
+  s.isTrue("the name rides through", r.name == "meter");
+
+  // THE CLAMP: counts below 1 run as 1.
+  let mut clampedCalls = 0;
+  let c = bench.benchBatches("clamp", 0, -3, fn() -> unit {
+    clampedCalls += 1;
+  });
+  s.eq("batches below 1 run as 1", 1, c.batches);
+  s.eq("iters below 1 run as 1", 1, c.iters);
+  s.eq("the clamped run called the body once", 1, clampedCalls);
+
+  // MIN-OF-N: the stats over five batch spans obey the ordering laws any
+  // run must satisfy — non-negative spans, min the fastest batch, median
+  // the lower middle, total every batch added.
+  let busy = bench.benchBatches("busy", 5, 40, fn() -> unit {
+    let mut x = 0;
+    while x < 2000 {
+      x += 1;
+    }
+  });
+  s.isTrue("the spans are non-negative", busy.minMs >= 0.0);
+  s.isTrue("min <= median <= total", busy.minMs <= busy.medianMs && busy.medianMs <= busy.totalMs);
+  s.isTrue("total is at least five mins", busy.totalMs >= busy.minMs * 5.0);
+
+  // THE NS-PER-OP FORMS: exact arithmetic on a reconstructed result —
+  // minMs * 1e6 / iters and the median twin.
+  let pinned = bench.BenchResult {
+    name: "sum",
+    batches: 5,
+    iters: 40,
+    minMs: 1.25,
+    medianMs: 1.5,
+    totalMs: 7.0,
+  };
+  s.eq("nsPerOpMin scales the fastest batch", 31250.0, pinned.nsPerOpMin());
+  s.eq("nsPerOpMedian scales the median batch", 37500.0, pinned.nsPerOpMedian());
+
+  // THE SUMMARY LINE: counts and shape deterministic, the spans the
+  // machine's — on the reconstructed result the whole line is exact.
+  s.eq(
+    "summarize renders the one plain line",
+    "sum: batches=5 iters=40 min=1.25ms median=1.5ms",
+    pinned.summarize(),
+  );
+
+  // A FRESH METER PER RUN: the second run's counts are its own, the first
+  // result's recorded fields stand, and the second run obeys the same laws.
+  let mut secondCalls = 0;
+  let r2 = bench.bench("meter", 2, fn() -> unit {
+    secondCalls += 1;
+  });
+  s.eq("the second run's meter is its own", 10, secondCalls);
+  s.eq("the first result's batches stand", 5, r.batches);
+  s.eq("the first result's iters stand", 7, r.iters);
+  s.isTrue(
+    "the second run obeys the ordering laws too",
+    r2.minMs >= 0.0 && r2.minMs <= r2.medianMs,
+  );
+
+  if s.failed() {
+    println(s.report());
+  }
+  println("failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()}");
+  s.exitCode()
+}

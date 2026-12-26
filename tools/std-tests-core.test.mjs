@@ -857,6 +857,35 @@ gatedDescribe("std/test", () => {
   });
 });
 
+// -------------------------------------------------------------- bench --
+//
+// std/bench: the unit's own API law. The spans are the host clock's (the
+// leg binds the rho_clock group, the way the clock driver's leg does); the
+// pinned line is the meter's verdict — the counts, the clamp, the
+// min-of-N ordering, the ns-per-op arithmetic and the summary shape — and
+// a failing check prints its report line ahead of the verdict.
+
+gatedDescribe("std/bench", () => {
+  it("driver: the meter's counts, the clamp, min-of-N ordering, the ns-per-op forms and the summary shape", async () => {
+    const out = await driverLines("bench_api.rho", true); // the host clock binds (rho_clock)
+    assert.deepEqual(out.split("\n"), ["failed=false checked=17 exit=0", ""]);
+  });
+});
+
+// -------------------------------------------------------------- error --
+//
+// std/error: the unit's own API law — context on Err vs Ok, the chained
+// wraps printing newest-message-first, the wrapped answer staying a
+// Result, a second T/E pair instantiating the same wrap, the hand-built
+// layer reading and rendering by the same "msg: inner" law.
+
+gatedDescribe("std/error", () => {
+  it("driver: context on Err vs Ok, the nested chains, the generic instantiations, the hand-built layer", async () => {
+    const out = await driverLines("error_api.rho");
+    assert.deepEqual(out.split("\n"), ["failed=false checked=9 exit=0", ""]);
+  });
+});
+
 // ------------------------------------------------------------ omap --
 //
 // std/omap: the fixed driver pins the documented laws; the generated grid
