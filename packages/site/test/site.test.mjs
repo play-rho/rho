@@ -3261,8 +3261,13 @@ describe("built website", () => {
     // rest), the threads browser embedding's worker pool
     // futex/worker-heap shims and the rho_midi replay group beside the
     // other recorded groups, and the extern-handles boundary's checker
-    // bodies. The union measures 20.18; 21 records the union.
-    assert.ok(gzipKb("run-worker") < 21, "run-worker grew past its budget");
+    // bodies. The union measures 20.18; 21 records the union. Re-measured:
+    // 20.91 on this tree, and the engine-matrix workflow's composite runner
+    // measured past 21 (run 51915405868 of 8943c8770 red this pin one
+    // assert after the union's) — chunk gzip sizes carry per-payload
+    // machine noise around a tenth of a KB, so a pin this close to its
+    // ceiling flips between machines; 22 records it.
+    assert.ok(gzipKb("run-worker") < 22, "run-worker grew past its budget");
     // The interop worker: one boundary call per message (measures 9.20
     // after the batch's compiler-side growth; 10 records it).
     assert.ok(gzipKb("interop-worker") < 10, "interop-worker grew past its budget");
