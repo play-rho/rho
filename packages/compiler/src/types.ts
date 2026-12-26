@@ -677,6 +677,15 @@ const TAG_MEMBER_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap:
 export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
   const cached = inlineEnumMembersCache.get(def);
   if (cached !== undefined) return cached;
+  // A body-collection-order guard, shared with valueStructMembers: the first
+  // ask can arrive while this enum's own variant bodies are still being
+  // collected (a struct declared earlier lays out its fields first, and an
+  // alignOfType over an inline-enum field re-enters here with the variant
+  // list not yet gathered). Caching that empty walk would poison every later
+  // reader — the members answer [] forever. An empty variant list has no
+  // members to speak of; answer the walk's (empty) result UNCACHED so the
+  // post-collection walk installs the real list.
+  if (def.variants.length === 0) return [];
   inlineEnumMembersCache.set(def, []); // in-progress: a cyclic walk re-enters to []
   const out: ValueStructMember[] = [
     { type: TAG_MEMBER_TYPE, wasm: "i32", offset: 0, align: 4, size: 4, index: 0 },
@@ -1438,6 +1447,15 @@ export function packedFieldTypeLegal(type: RhoType): boolean {
 export function valueStructMembers(def: StructDef): ValueStructMember[] {
   const cached = valueMembersCache.get(def);
   if (cached !== undefined) return cached;
+  // The body-collection-order guard, inlineEnumMembers' twin: the first ask
+  // can arrive while this struct's own field bodies are still being collected
+  // (a struct declared earlier lays out its fields first, and an alignOfType
+  // or sizeOfType over a field of THIS struct's type re-enters here with the
+  // field list not yet gathered). Caching that empty walk would poison every
+  // later reader — the members answer [] forever and the group places crash.
+  // An empty field list has no members; answer the walk's (empty) result
+  // UNCACHED so the post-collection walk installs the real list.
+  if (def.fields.length === 0) return [];
   valueMembersCache.set(def, []); // in-progress: cycle re-entry reads []
   const out: ValueStructMember[] = [];
   let cursor = 0;

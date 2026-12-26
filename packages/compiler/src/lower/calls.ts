@@ -1,6 +1,6 @@
 // The lowering pass, user function and method calls.
 
-import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
+import { CallExpr, Expr, FieldExpr, IdentExpr, IndexExpr, SpreadExpr } from "../ast.js";
 import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
@@ -663,34 +663,115 @@ return class extends Base {
    */
   /**
    * The unboxed-struct element mut receiver (`items[0].mut()`'s receiver):
-   * the chain must be exactly one index step over an unboxed-element array
-   * rooted at a borrowed place — spelled as `items[0]` or as the array's
-   * own `items.get(0)` (the same step the borrowed walk would take, which
-   * cannot hold for an inline element). Answers the receiver index, the
-   * evaluated index temp and the element type — the facts the get/set
-   * round-trip spells. Undefined for every other shape (the caller keeps
-   * its own receiver laws).
+   * the chain's TERMINAL step is an index step over an unboxed-element array
+   * — spelled as `items[0]` or as the array's own `items.get(0)` — rooted at
+   * a borrowed place, with any number of steps above it (field hops over the
+   * intermediate twins' shared words, and index steps over arrays whose own
+   * elements also unbox: each of those boxes an OWNED snapshot twin whose
+   * array-field words still name the shared arrays, so the terminal
+   * round-trip lands in the one true element). Answers the terminal
+   * receiver, its evaluated index temp and the element type — the facts the
+   * get/set round-trip spells. Undefined for every other shape (the caller
+   * keeps its own receiver laws).
    */
   resolveUnboxedElemMutReceiver(expr: Expr): { recv: number; idx: IrLocal; elem: RhoType } | undefined {
-    let arrayExpr: Expr;
-    let indexExpr: Expr;
-    if (expr.kind === "IndexExpr") {
-      arrayExpr = expr.object;
-      indexExpr = expr.index;
-    } else if (expr.kind === "CallExpr" && this.getStepIndexOf(expr) === 0) {
-      arrayExpr = (expr.callee as FieldExpr).object;
-      indexExpr = (expr as CallExpr).args[0]!;
-    } else {
-      return undefined;
+    // Collect the chain steps down to the root, the borrowed walk's order.
+    const steps: Expr[] = [];
+    let object: Expr = expr;
+    let depth = 0;
+    while (depth++ < 64) {
+      if (object.kind === "FieldExpr") {
+        steps.unshift(object);
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        steps.unshift(object);
+        object = (object as IndexExpr).object;
+        continue;
+      }
+      if (object.kind === "CallExpr" && this.getStepIndexOf(object as CallExpr) !== undefined) {
+        steps.unshift(object);
+        object = ((object as CallExpr).callee as FieldExpr).object;
+        continue;
+      }
+      break;
     }
-    const objType = this.typeOf(arrayExpr);
+    if (steps.length === 0) return undefined;
+    // The terminal step: an index step whose element type unboxes.
+    const terminal = steps[steps.length - 1]!;
+    if (terminal.kind === "FieldExpr") return undefined;
+    let terminalArray: Expr;
+    let terminalIndex: Expr;
+    if (terminal.kind === "IndexExpr") {
+      terminalArray = (terminal as IndexExpr).object;
+      terminalIndex = (terminal as IndexExpr).index;
+    } else {
+      terminalArray = ((terminal as CallExpr).callee as FieldExpr).object;
+      terminalIndex = (terminal as CallExpr).args[0]!;
+    }
+    const objType = this.typeOf(terminalArray);
     if (objType.kind !== "array") return undefined;
     if (unboxedArrayElem(objType.elem) === undefined) return undefined;
-    const recv = this.evalBorrowedReceiver(arrayExpr);
-    if (recv === undefined) return undefined;
-    const idx = this.evalToTemp(indexExpr, "mutRecvIdx");
+    // The root: a borrowed place with no index step of its own.
+    const root = this.evalBorrowedReceiver(object);
+    if (root === undefined) return undefined;
+    // Walk the steps above the terminal. A heap-field hop reads the shared
+    // word borrowed; an intermediate unboxed index step boxes an owned
+    // snapshot twin (the s get borrows its receiver); an intermediate
+    // pointer-array step keeps the borrowed read.
+    let current = root;
+    for (let si = 0; si < steps.length - 1; si++) {
+      const step = steps[si]!;
+      if (step.kind === "FieldExpr") {
+        const objType2 = this.typeOf((step as FieldExpr).object);
+        if (objType2.kind !== "struct" || objType2.def.value === true) return undefined;
+        const field = objType2.def.fields.find((f) => f.name === (step as FieldExpr).field);
+        if (field === undefined || field.size === 0 || !field.heap) return undefined;
+        const temp = this.newTemp(field.type, "mutRecvStep");
+        this.emit({
+          k: "loadField",
+          dst: temp.index,
+          local: current,
+          offset: field.offset,
+          wasm: wasmOf(field.type) as WasmVal,
+          heap: field.heap,
+          borrowed: true,
+        });
+        current = temp.index;
+        continue;
+      }
+      const stepIsGet = step.kind === "CallExpr";
+      const stepArray = stepIsGet
+        ? ((step as CallExpr).callee as FieldExpr).object
+        : (step as IndexExpr).object;
+      const stepIndex = stepIsGet ? (step as CallExpr).args[0]! : (step as IndexExpr).index;
+      const elemType = this.typeOf(stepArray).kind === "array" ? (this.typeOf(stepArray) as { elem: RhoType }).elem : undefined;
+      if (elemType === undefined || !isHeap(elemType)) return undefined;
+      const ubStep = unboxedArrayElem(elemType);
+      const stepIdx = this.evalToTemp(stepIndex, "mutRecvStepIdx");
+      if (stepIdx === undefined) return undefined;
+      if (ubStep !== undefined) {
+        const twin = this.newTemp(elemType, "mutRecvTwin");
+        const tag = this.emitConstI32(ubStep.structTypeId, "mutRecvStepTag");
+        this.emit({
+          k: "call",
+          dst: twin.index,
+          func: unboxedHelperName("get", ubStep.layout, false),
+          args: [current, stepIdx.index, tag.index],
+          borrowRecv: true,
+          span: step.span,
+        });
+        current = twin.index;
+      } else {
+        const next = this.emitBorrowedElementRead(current, stepIndex, elemType, step.span);
+        if (next === undefined) return undefined;
+        current = next.index;
+      }
+    }
+    const idx = this.evalToTemp(terminalIndex, "mutRecvIdx");
     if (idx === undefined) return undefined;
-    return { recv, idx, elem: objType.elem };
+    return { recv: current, idx, elem: objType.elem };
   }
 
   lowerHandleMemberCall(expr: CallExpr, sig: FnSignature, dst: IrLocal | undefined): void {

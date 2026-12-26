@@ -571,7 +571,11 @@ function boxedFieldLaw(wasm: WasmVal): { bytes: number; align: number } {
  * later caller reads the same answer.
  */
 export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefined {
-  if (elem.kind !== "struct" || elem.def.value === true) return undefined;
+  // A TUPLE keeps the group law: its def carries `isTuple`, not `value` —
+  // the value-struct guard above misses it, and an unboxed tuple would
+  // re-lay every tuple array out at the element stride (the fill, the get
+  // family and the group reads all miscompile — the comb3 corruption).
+  if (elem.kind !== "struct" || elem.def.value === true || elem.def.isTuple === true) return undefined;
   const def = elem.def;
   if (def.slice !== undefined || def.view !== undefined) return undefined;
   if (def.dropFunc !== undefined) return undefined;
