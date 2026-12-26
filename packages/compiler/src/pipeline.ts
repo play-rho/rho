@@ -314,8 +314,8 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     rewritesControlFlow: true,
     dialect: "pre-insert",
     // User-function inlining: see inline.ts for the eligibility/budget laws.
-    // The size level runs the same pass with the budgets at half (the
-    // per-caller growth cap floors to 1, the global budget to half). It sits
+    // The size level runs the same pass with the global instruction budget at
+    // half; the per-caller growth caps stay at the unscaled constant. It sits
     // after tailrec (rewritten tail-recursion loops are never re-inlined
     // through) and before elision (inlined loop bodies feed the range
     // analysis) and rc-insert (the merged body receives its RC operations

@@ -1080,8 +1080,9 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
 /**
  * Run user-function inlining over every function of the module, to a fixpoint
  * or until a budget closes. Mutates function bodies and caller local lists in
- * place, like the other IR passes. `budgetScale` (default 1) scales both the
- * per-caller growth caps and the global instruction budget down — the size
+ * place, like the other IR passes. `budgetScale` (default 1) scales the
+ * global instruction budget down — the per-caller growth caps stay at the
+ * unscaled constant — so the size
  * level passes 0.5 ("the inline budgets down"): the same pass, the same
  * deterministic order, fewer sites admitted.
  */
