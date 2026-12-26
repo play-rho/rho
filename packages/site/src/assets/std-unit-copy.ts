@@ -37,7 +37,7 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.toc.aria": "On this page",
 
     "std-unit.nofns":
-      "This unit exports nothing pub to an importer; its functions serve other units.",
+      "This unit exports nothing pub to an importer; the surface it documents lives in the language's builtin types and its sub-modules.",
 
     "std-unit.fns.count": "pub fns",
     "std-unit.types.count": "types",
@@ -64,7 +64,7 @@ export const STD_UNIT_COPY: Copy = {
 
     "std-unit.toc.aria": "本页导航",
 
-    "std-unit.nofns": "这个单元没有向导入方导出任何 pub 项；它的函数服务于其它单元。",
+    "std-unit.nofns": "这个单元没有向导入方导出任何 pub 项；它所记录的表面活在语言的内建类型与其子模块里。",
 
     "std-unit.fns.count": "个 pub 函数",
     "std-unit.types.count": "个类型",

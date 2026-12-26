@@ -10,7 +10,7 @@ import "std/bigint";
 import "std/bits";
 import "std/checked";
 import "std/iter";
-import "std/simd";
+import "std/simd/raw";
 import "std/test";
 import "std/text";
 
@@ -86,16 +86,16 @@ fn castsEx12() -> i32 {
 
 fn simdEx53() -> i32 {
   let two: f32 = 2.0;
-  let scale = simd.f32x4Splat(two);
-  let fromScale = scale.f32x4ExtractLane(2);
+  let scale = F32x4.splat(two);
+  let fromScale = scale.lane(2);
   let mut xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
   let n = xs.len();
   let mut p = 0;
   while p < n {
-    xs.storeF32x4(p, xs.loadF32x4(p).bits().f32x4Mul(scale).asF32x4());
+    xs.storeF32x4(p, xs.loadF32x4(p) * scale);
     p += 4;
   }
-  let last = xs.loadF32x4(4).bits().f32x4ExtractLane(3);
+  let last = xs.loadF32x4(4).lane(3);
   let mut total: i32 = 0;
   for x in xs {
     total += x as i32;

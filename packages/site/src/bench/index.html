@@ -88,10 +88,11 @@
           columns are your machine's and compare with nothing else on this page.
         </p>
         <p class="lab-note muted" data-i18n-html="live.nosimd">
-          Honesty about the SIMD column: only <code>fir</code> carries a SIMD variant. <code>mandel</code>
-          iterates in f64, and the std/simd surface carries four-lane f32 and i32 arithmetic only;
-          <code>luma</code>'s byte-oriented fill and packed-RGBA reduce need per-lane shifts and byte shuffles
-          the surface does not carry; <code>fnv</code> is one serial dependency chain — each step multiplies
+          Honesty about the SIMD column: only <code>fir</code> carries a SIMD variant. <code>mandel</code>'s
+          inner loop runs a different trip count per pixel — the lanes would step to the longest and mask the
+          rest, spending the iterations the walk saves; <code>luma</code>'s reduction rides the RGBA byte
+          layout — deinterleave, widen, per-channel integer weights — a byte-shuffle shape the four-lane float
+          walk does not spell; <code>fnv</code> is one serial dependency chain — each step multiplies
           the previous digest — with nothing to put in lanes. <code>fir</code>'s variant computes four outputs
           per step at the scalar order per lane, so its checksum is bit-identical to the scalar's.
         </p>

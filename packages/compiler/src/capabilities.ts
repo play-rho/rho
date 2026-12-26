@@ -618,6 +618,23 @@ export function inferSourceCapabilities(
       const segs = node.segments as unknown[];
       const last = segs[segs.length - 1];
       if (typeof last === "string" && simdMethodNames.has(last)) features.add("simd");
+      // A call path naming a vector type — the typed surface's associated
+      // heads (`F32x4.splat(x)`, `I32x4.truncSatF64x2SZero(fv)`) and the
+      // raw `V128` in a qualified spelling — infers the tier exactly as a
+      // family-typed signature does.
+      for (const seg of segs) {
+        if (
+          seg === "V128" ||
+          seg === "F32x4" ||
+          seg === "I32x4" ||
+          seg === "F64x2" ||
+          seg === "I64x2" ||
+          seg === "I16x8" ||
+          seg === "I8x16"
+        ) {
+          features.add("simd");
+        }
+      }
     }
     const method = node.method ?? node.field;
     if (typeof method === "string" && simdMethodNames.has(method)) features.add("simd");

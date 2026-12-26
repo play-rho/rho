@@ -1183,7 +1183,7 @@ describe("built website", () => {
     // port (spec/roadmap.md owns the version plan; the overview is the tour).
     // Pinned from both sides so a drift in either fails loudly.
     for (const [mdFile, mdHeading, pageSentinel] of [
-      ["spec/reference/types.md", "### SIMD vectors: `V128`", "SIMD vectors: <code>V128</code>"],
+      ["spec/reference/types.md", "### SIMD vectors: the lane-typed families", "SIMD vectors: the lane-typed families"],
       ["spec/reference/types.md", "### Collection literals and constructor sugar", "Collection literals and constructor sugar"],
       ["spec/reference/generics.md", "### Function overloads", "Function overloads"],
       ["spec/reference/modules.md", "### Documentation", "Documentation"],

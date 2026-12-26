@@ -1,5 +1,6 @@
-/// simd/typed — the lane-typed SIMD surface: the same operations std/simd's
-/// raw wrappers pin, carried by six family-typed primitive values (`F32x4`,
+/// simd/typed — the lane-typed SIMD surface, the API the SIMD family
+/// presents: the same operations std/simd/raw's raw wrappers pin, carried
+/// by six family-typed primitive values (`F32x4`,
 /// `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`) instead of the raw `V128`.
 ///
 /// THE TYPES. A family value is the same 16-byte wasm v128 local the raw
@@ -10,8 +11,9 @@
 /// here mirrors the raw wrapper of the same name one for one: same name,
 /// same argument order, same per-lane law, same single wasm instruction —
 /// only the types differ (`typed.f32x4Add(a, b)` takes `F32x4` values where
-/// `simd.f32x4Add(a, b)` takes `V128`). The raw module keeps compiling
-/// beside this one; the `V128 <-> family` bridges move bits between the two
+/// `raw.f32x4Add(a, b)` takes `V128`). The raw module (std/simd/raw, the
+/// implementation escape hatch) keeps compiling beside this one; the
+/// `V128 <-> family` bridges move bits between the two
 /// surfaces with no instruction.
 ///
 /// THE METHODS ARE THE SURFACE. These wrappers are the free-function
@@ -1013,7 +1015,7 @@ pub fn i8x16NarrowI16x8U(low: I16x8, high: I16x8) -> I8x16 {
 /// fn main() -> i32 {
 ///   // The typed window: the family rides the value, the operators ride
 ///   // the family.
-///   let xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
+///   let mut xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
 ///   let sum = xs.loadF32x4(0) + xs.loadF32x4(4);
 ///   xs.storeF32x4(0, sum);
 ///   println("${xs.get(0)} ${xs.get(3)}");
@@ -1021,7 +1023,7 @@ pub fn i8x16NarrowI16x8U(low: I16x8, high: I16x8) -> I8x16 {
 /// }
 /// ```
 ///
-/// Prints `11 44` — two windows added lane-wise in one instruction.
+/// Prints `11.0 44.0` — two windows added lane-wise in one instruction.
 #[cfg(simd)]
 pub fn loadF32x4(a: Array[f32], index: i32) -> F32x4 {
   a.loadF32x4(index)

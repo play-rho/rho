@@ -1,20 +1,20 @@
 // title: SIMD — four lanes at once
 
-// A V128 carries four f32 lanes (or four i32 lanes) in one wasm vector
+// A lane-typed vector (`F32x4`) carries four f32 lanes in one wasm vector
 // local, and every operation on it is one WebAssembly SIMD instruction.
-// There are no vector literals: a splat broadcasts one scalar into all
-// four lanes, ExtractLane reads one back, and both lane indexes are
-// compile-time literals — the instruction carries the lane as an
-// immediate. std/simd wraps each instruction as an importable function;
-// the method spellings on the value are the same one instruction.
-import "std/simd";
+// There are no vector literals: `F32x4.splat` broadcasts one scalar into
+// all four lanes, `lane(2)` reads one back, and the lane index is a
+// compile-time literal — the instruction carries the lane as an
+// immediate. The family primitives and the collection windows are
+// builtin; std/simd/typed carries their free-function wrappers and
+// std/simd/raw the raw wasm mnemonics.
 
 fn main() {
   // The one scalar-to-vector constructor: a splat. Any lane of a splat
   // reads the broadcast value back.
   let two: f32 = 2.0;
-  let scale = simd.f32x4Splat(two);
-  let fromScale = scale.f32x4ExtractLane(2);
+  let scale = F32x4.splat(two);
+  let fromScale = scale.lane(2);
 
   // The four-lane walk: load a window of four elements with one read,
   // scale every lane with one multiply, store it back with one write.
@@ -24,13 +24,13 @@ fn main() {
   let n = xs.len();
   let mut p = 0;
   while p < n {
-    xs.storeF32x4(p, xs.loadF32x4(p).bits().f32x4Mul(scale).asF32x4());
+    xs.storeF32x4(p, xs.loadF32x4(p) * scale);
     p += 4;
   }
 
   // One lane read proves the walk covered both windows: the window
   // starting at element 4 has 8.0 * 2.0 in its lane 3.
-  let last = xs.loadF32x4(4).bits().f32x4ExtractLane(3);
+  let last = xs.loadF32x4(4).lane(3);
 
   // A scalar fold over the four-lane result pins the values:
   // 2 + 4 + ... + 16 = 72.

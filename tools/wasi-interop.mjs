@@ -48,8 +48,8 @@
 //   9. package  `rho package` (dts = true) ships the module, the sources,
 //              the manifest and the declarations; the archive unpacks into
 //              a project that rebuilds byte-identically.
-//  10. simd    a std/simd-importing program (v128 opcodes) compiles and
-//              runs identically in-process and under plain wasmtime —
+//  10. simd    a std/simd/typed-importing program (v128 opcodes) compiles
+//              and runs identically in-process and under plain wasmtime —
 //              the vector story holds in every engine the probe drives.
 //  11. parity  ONE multi-unit clock program (std/clock + std/bench + a
 //              std-only unit + a user unit, five rho files) compiles to
@@ -590,7 +590,7 @@ try {
   writeFileSync(
     join(simdDir, "src", "main.rho"),
     [
-      'import "std/simd";',
+      'import "std/simd/typed";',
       "",
       "fn main() -> i32 {",
       "  let mut xs: Array[f32] = Array.new();",
@@ -600,9 +600,9 @@ try {
       "    i += 1;",
       "  }",
       "  let v = xs.loadF32x4(0);",
-      "  let w = simd.f32x4Splat(2.0);",
-      "  let r = v.f32x4Mul(w);",
-      "  let sum = r.f32x4ExtractLane(0) + r.f32x4ExtractLane(1) + r.f32x4ExtractLane(2) + r.f32x4ExtractLane(3);",
+      "  let w = typed.f32x4Splat(2.0);",
+      "  let r = typed.f32x4Mul(v, w);",
+      "  let sum = r.lane(0) + r.lane(1) + r.lane(2) + r.lane(3);",
       '  println("simd sum: ${sum as i32}");',
       "  7",
       "}",
@@ -610,7 +610,7 @@ try {
     ].join("\n"),
   );
   const simdBuilt = rho(simdDir, "build", "-o", "app.wasm");
-  check("a std/simd program compiles", simdBuilt.status === 0, simdBuilt.stderr);
+  check("a std/simd/typed program compiles", simdBuilt.status === 0, simdBuilt.stderr);
   const simdWasm = readFileSync(join(simdDir, "app.wasm"));
   const simdRun = rho(simdDir, "run");
   check("rho run prints the v128 program's line", simdRun.stdout.includes("simd sum: 12"), simdRun.stdout);

@@ -16,7 +16,7 @@ import "std/checked";
 import "std/fmt";
 import "std/math";
 import "std/random";
-import "std/simd";
+import "std/simd/raw";
 import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
@@ -435,10 +435,10 @@ fn exRandomRngRestore() -> string {
 
 fn exSimdSplat() -> string {
   let mut out = "";
-  let twos = simd.f32x4Splat(2.0);
+  let twos = raw.f32x4Splat(2.0);
   out += "${twos.f32x4ExtractLane(0)} ${twos.f32x4ExtractLane(1)} ${twos.f32x4ExtractLane(2)} ${twos.f32x4ExtractLane(3)}\n";
-  let x = simd.loadF32x4([1.0, 2.0, 3.0, 4.0], 0);
-  let sq = simd.f32x4Mul(x, x);
+  let x = raw.loadF32x4([1.0, 2.0, 3.0, 4.0], 0);
+  let sq = raw.f32x4Mul(x, x);
   out += "${sq.f32x4ExtractLane(0)} ${sq.f32x4ExtractLane(1)} ${sq.f32x4ExtractLane(2)} ${sq.f32x4ExtractLane(3)}\n";
   out
 }
@@ -446,9 +446,9 @@ fn exSimdSplat() -> string {
 fn exSimdWindows() -> string {
   let mut out = "";
   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
-  let x = simd.loadF32x4(a, 0);
-  let y = simd.loadF32x4(a, 4);
-  simd.storeF32x4(a, 0, simd.f32x4Add(x, y));
+  let x = raw.loadF32x4(a, 0);
+  let y = raw.loadF32x4(a, 4);
+  raw.storeF32x4(a, 0, raw.f32x4Add(x, y));
   out += "${a[0]} ${a[1]} ${a[2]} ${a[3]}\n";
   out
 }
@@ -456,42 +456,42 @@ fn exSimdWindows() -> string {
 fn exSimdF64x2() -> string {
   let mut out = "";
   let mut a: Array[f64] = [1.5, 2.5, 3.5, 4.5];
-  let gain = simd.f64x2Splat(2.0);
-  let d = simd.f64x2Sub(a.loadF64x2(2).bits(), a.loadF64x2(0).bits());
-  let m = simd.f64x2Mul(d, gain);
+  let gain = raw.f64x2Splat(2.0);
+  let d = raw.f64x2Sub(a.loadF64x2(2).bits(), a.loadF64x2(0).bits());
+  let m = raw.f64x2Mul(d, gain);
   out += "${m.f64x2ExtractLane(0)} ${m.f64x2ExtractLane(1)}\n";
   out
 }
 
 fn exSimdI16x8Mix() -> string {
   let mut out = "";
-  let loud = simd.i16x8Splat(20000);
-  let mix = simd.i16x8AddSatS(loud, loud);
+  let loud = raw.i16x8Splat(20000);
+  let mix = raw.i16x8AddSatS(loud, loud);
   out += "${mix.i16x8ExtractLaneS(0)}\n";
   out
 }
 
 fn exSimdI8x16Narrow() -> string {
   let mut out = "";
-  let wide = simd.i16x8Splat(300);
-  let n = simd.i8x16NarrowI16x8U(wide, wide);
+  let wide = raw.i16x8Splat(300);
+  let n = raw.i8x16NarrowI16x8U(wide, wide);
   out += "${n.i8x16ExtractLaneU(0)} ${n.i8x16ExtractLaneU(8)}\n";
   out
 }
 
 fn exSimdI64x2() -> string {
   let mut out = "";
-  let w = simd.i64x2Splat(4000000000i64);
-  let s = simd.i64x2Add(w, w);
+  let w = raw.i64x2Splat(4000000000i64);
+  let s = raw.i64x2Add(w, w);
   out += "${s.i64x2ExtractLane(1)}\n";
   out
 }
 
 fn exSimdBitSelect() -> string {
   let mut out = "";
-  let hi = simd.f64x2Splat(9.0);
-  let mask = simd.f64x2Splat(1.0).f64x2Lt(hi);
-  let sel = simd.v128BitSelect(hi, simd.f64x2Splat(1.0), mask);
+  let hi = raw.f64x2Splat(9.0);
+  let mask = raw.f64x2Splat(1.0).f64x2Lt(hi);
+  let sel = raw.v128BitSelect(hi, raw.f64x2Splat(1.0), mask);
   out += "${sel.f64x2ExtractLane(0)}\n";
   out
 }
@@ -514,6 +514,15 @@ fn exSimdExtLoads() -> string {
   bs.set(0, 120);
   let small = bs.load8x8S(0).bits();
   out += "${small.i16x8ExtractLaneS(0)}\n";
+  out
+}
+
+fn exSimdTypedWindows() -> string {
+  let mut out = "";
+  let mut xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
+  let sum = xs.loadF32x4(0) + xs.loadF32x4(4);
+  xs.storeF32x4(0, sum);
+  out += "${xs.get(0)} ${xs.get(3)}\n";
   out
 }
 
@@ -1260,15 +1269,16 @@ fn main() -> i32 {
   );
   check(s, "random.Rng.save", "52\n52\n", exRandomRngSave());
   check(s, "random.restore", "574\n283\n283\n", exRandomRngRestore());
-  check(s, "simd.f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
-  check(s, "simd.storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
-  check(s, "simd.f64x2Splat", "4.0 4.0\n", exSimdF64x2());
-  check(s, "simd.i16x8AddSatS", "32767\n", exSimdI16x8Mix());
-  check(s, "simd.i8x16NarrowI16x8U", "255 255\n", exSimdI8x16Narrow());
-  check(s, "simd.i64x2Add", "8000000000\n", exSimdI64x2());
-  check(s, "simd.v128BitSelect", "9.0\n", exSimdBitSelect());
-  check(s, "simd.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
-  check(s, "simd.load8x8S", "120\n", exSimdExtLoads());
+  check(s, "raw.f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
+  check(s, "raw.storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
+  check(s, "raw.f64x2Splat", "4.0 4.0\n", exSimdF64x2());
+  check(s, "raw.i16x8AddSatS", "32767\n", exSimdI16x8Mix());
+  check(s, "raw.i8x16NarrowI16x8U", "255 255\n", exSimdI8x16Narrow());
+  check(s, "raw.i64x2Add", "8000000000\n", exSimdI64x2());
+  check(s, "raw.v128BitSelect", "9.0\n", exSimdBitSelect());
+  check(s, "raw.i32x4TruncSatF64x2SZero", "-1 0\n", exSimdTruncSat());
+  check(s, "raw.load8x8S", "120\n", exSimdExtLoads());
+  check(s, "simd typed windows", "11.0 44.0\n", exSimdTypedWindows());
   check(s, "decimal.fromI64", "-9223372036854775808\n0\n", exDecimalFromI64());
   check(s, "decimal.Dec.add", "true\n0.3\n", exDecimalAdd());
   check(s, "decimal.Dec.sub", "0.80\n-2\n", exDecimalSub());

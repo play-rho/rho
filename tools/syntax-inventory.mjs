@@ -325,7 +325,7 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: ["V128", "f32x4Splat", "f32x4ExtractLane"],
     spec: ["SIMD", "f32x4Splat", "f32x4ExtractLane"],
-    sections: ["SIMD vectors: `V128`"],
+    sections: ["SIMD vectors: the lane-typed families"],
   },
   {
     file: "tuples.rho",

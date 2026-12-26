@@ -161,7 +161,7 @@ export const STD_COPY: Copy = {
     "std.unit.sort":
       "stable merge sort and ordered-array helpers, written in rho.",
     "std.unit.simd":
-      "explicit 128-bit SIMD over the wasm vector instructions, written as the language's total std surface.",
+      "the 128-bit SIMD family's front door: the map of the three modules the family lives in.",
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
     "std.unit.text":
       "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
@@ -314,7 +314,7 @@ export const STD_COPY: Copy = {
     "std.unit.regex":
       "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟——对一个整个程序就是单个线性内存模块的 wasm 语言来说，这是诚实的工程答案。",
     "std.unit.sort": "稳定的归并排序与有序数组帮手，用 rho 写成。",
-    "std.unit.simd": "基于 wasm 向量指令的显式 128 位 SIMD，以语言自身编写。",
+    "std.unit.simd": "128 位 SIMD 家族的正门：家族所在的三个模块的地图。",
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
     "std.unit.text":
       "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
