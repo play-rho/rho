@@ -909,7 +909,8 @@ function genCastProgram(r) {
 
 /**
  * Collection literals and the Type.new() sugar: annotated and unannotated
- * array literals (nested rows, [] under an annotation), map literals over
+ * array literals (nested rows, [] under an annotation, widths to 400 so
+ * the per-element lowering temps are walked), map literals over
  * one legal key type with last-wins duplicate keys, set literals with
  * dedup and the one-element trailing comma, the four constructor spellings
  * (Bytes.new with a runtime count), statement-leading brace blocks that
@@ -921,7 +922,11 @@ function genCollectionLiteralProgram(r) {
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
   // An array literal, annotated or not: the element sum is the mirror.
-  const elems = Array.from({ length: r.int(1, 4) }, () => r.int(0, 99));
+  // The width draw reaches 400 so the literal lowerings' per-element temp
+  // behavior is walked on ordinary programs too — the mirror stays exact
+  // at any width, and the widths here stay far below the engine's own
+  // local budget (the stress mode's wide-literal draw walks that).
+  const elems = Array.from({ length: r.int(1, 400) }, () => r.int(0, 99));
   if (r.chance(0.5)) {
     main += `  let a: Array[i32] = [${elems.join(", ")}];\n`;
   } else {
@@ -5306,10 +5311,32 @@ function mutate(r, src) {
 }
 
 // ---------- stress ----------
+/**
+ * The stress generators. One returns a `{ src, meta }` shape: the
+ * wide-literal draw (case 10) carries `engineBoundary`, telling the runner
+ * the engine's own validation refusal at instantiate is a legal verdict —
+ * the checker imposes no size budget, so the draw must COMPILE (a refusal
+ * there is the regression the draw hunts), and past the engine's local
+ * budget the instantiate refuses in the engine's own voice, the boundary
+ * the feature-edges pin holds AS IT IS. Values are unpinned on this draw.
+ */
 function genStress(r) {
-  const kind = r.int(0, 9);
+  const kind = r.int(0, 10);
   const n = r.int(20, 300);
   switch (kind) {
+    case 10: {
+      // The wide array literal: the per-element temp lowering at widths
+      // the ordinary draws never reach. One push pair of temps per
+      // element, so the draw crosses the engine's local budget around the
+      // tens of thousands — the compile must succeed either way, the run
+      // is either clean or exactly that refusal.
+      const width = r.int(1, 30000);
+      const elems = Array.from({ length: width }, () => r.int(0, 99));
+      const src = r.chance(0.5)
+        ? `fn main() -> i32 {\n  let a: Array[i32] = [${elems.join(", ")}];\n  let mut acc = 0;\n  for v in a { acc += v; }\n  return acc % 97;\n}\n`
+        : `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut acc = 0;\n  for v in a { acc += v; }\n  return acc % 97;\n}\n`;
+      return { src, meta: { engineBoundary: true } };
+    }
     case 0: { // deep paren chain
       let e = "1";
       for (let i = 0; i < n; i++) e = `(${e} + ${r.int(1, 9)})`;
@@ -5779,23 +5806,34 @@ function deterministicClockImports(wasm) {
   return { [ns]: det };
 }
 
-async function runCompiled(wasm, label, seed, mode, src, hostImports) {
+async function runCompiled(wasm, label, seed, mode, src, hostImports, meta) {
   if (mode === "mut") return runCompiledWorker(wasm, label, seed, mode, src);
   const clock = deterministicClockImports(wasm);
   const imports =
     hostImports !== undefined || clock !== undefined
       ? { imports: { ...(hostImports !== undefined ? { env: hostImports } : {}), ...(clock ?? {}) } }
       : undefined;
+  // An engineBoundary draw runs once: its values are unpinned (a mirror
+  // would check nothing at the widths past the engine's budget anyway) and
+  // the second full run of a tens-of-thousands-temps function buys only
+  // wall time. The leak check rides the one round.
+  const rounds = meta?.engineBoundary === true ? 1 : 2;
   const runs = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < rounds; i++) {
     let out = "";
     let instance;
     try {
       instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, imports);
     } catch (e) {
       // RhoExit is a defined program behavior (exit()); OOM on a bounded
-      // generated program is not.
+      // generated program is not. An engineBoundary draw's own legal
+      // verdict is the engine's validation refusal at instantiate — the
+      // boundary answered, counted, no failure.
       if (e && e.name === "RhoExit") return null;
+      if (meta?.engineBoundary === true && e instanceof WebAssembly.CompileError) {
+        engineBoundaryHits++;
+        return null;
+      }
       fail(label, seed, mode, src, `instantiation/run threw: ${e.stack || e}`);
       return null;
     }
@@ -5804,10 +5842,12 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports) {
     const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
     runs.push({ out, ret });
     ranOk++;
-    if (live > 0 && i === 1) fail(label, seed, mode, src, `leaked ${live} objects after main()`);
+    if (live > 0 && i === rounds - 1) fail(label, seed, mode, src, `leaked ${live} objects after main()`);
   }
-  if (runs[0].out !== runs[1].out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
-  if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, mode, src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  if (runs.length === 2) {
+    if (runs[0].out !== runs[1].out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+    if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, mode, src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  }
   return runs[0];
 }
 
@@ -6095,6 +6135,11 @@ async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
   }
   spanLaw(c.diagnostics, src, label, seed, mode);
   if (!c.ok) rejected++;
+  if (meta?.engineBoundary === true && !c.ok) {
+    // The wide-literal draw must compile: the checker imposes no size
+    // budget, so a refusal here is exactly the regression the draw hunts.
+    return fail(label, seed, mode, src, `wide-literal program refused: ${c.diagnostics[0]?.message}`);
+  }
   if (mode === "expr") {
     if (!c.ok) fail(label, seed, mode, src, `oracle program rejected: ${c.diagnostics[0]?.message}`);
     return runCompiled(c.wasm, label, seed, mode, src);
@@ -6120,7 +6165,7 @@ async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
     } catch (e) {
       fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
     }
-    const orig = await runCompiled(c.wasm, label, seed, mode, src, hostImports);
+    const orig = await runCompiled(c.wasm, label, seed, mode, src, hostImports, meta);
     if (meta?.expect !== undefined) {
       // The generator's JS mirror of the loop semantics: main() must equal
       // it exactly (i32 wrap included), elided accesses included.
@@ -8065,6 +8110,9 @@ let ranOk = 0;
 let rejected = 0;
 let processed = 0;
 let mirrorChecked = 0;
+// The wide-literal stress draws whose instantiate died in the engine's own
+// voice: the boundary answered, legal, counted.
+let engineBoundaryHits = 0;
 function fail(label, seed, mode, src, why) {
   failures++;
   mkdirSync(failDir, { recursive: true });
@@ -8362,7 +8410,12 @@ async function fuzzSeed(r, seed, mode, label) {
     for (let i = 0; i < rounds; i++) src = mutate(r, src);
     await fuzzOne(r, seed, "mut", src, label);
   } else if (mode === "stress") {
-    await fuzzOne(r, seed, "stress", genStress(r), label);
+    const drawn = genStress(r);
+    if (typeof drawn === "string") {
+      await fuzzOne(r, seed, "stress", drawn, label);
+    } else {
+      await fuzzOne(r, seed, "stress", drawn.src, label, undefined, drawn.meta);
+    }
   } else if (mode === "multi") {
     const gen = genMulti(r);
     const files = Array.isArray(gen) ? gen : gen.files;
@@ -8580,6 +8633,6 @@ const trapSummary = trappedTotal === 0
   ? ""
   : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
 console.log(failures === 0
-  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
+  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned, ${engineBoundaryHits} engine-boundary refusals${trapSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
   : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
 process.exit(failures === 0 ? 0 : 1);
