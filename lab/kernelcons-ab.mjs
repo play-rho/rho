@@ -30,7 +30,10 @@
  * sums, adam's fused per-cell chain) are structural — kernels carries
  * fill/copy/map/zipMap/scale/axpy, the elementwise arithmetic with scalar
  * forms, the exact reductions, dot and row-major gemm over contiguous
- * typed arrays, and none of those shapes is that.
+ * typed arrays, and none of those shapes is that. The rows citing a
+ * config are built after the configs time, so they embed the same run's
+ * fresh numbers and the verdict those numbers name — a refresh re-takes
+ * the record with no stale cell anywhere.
  *
  * Usage: pnpm build && node lab/kernelcons-ab.mjs [--rounds 3]
  */
@@ -640,28 +643,41 @@ async function instantiateArm(wasm) {
   };
 }
 
-const record = {
-  lane: "kernelcons",
-  date: new Date().toISOString().slice(0, 10),
-  machine: {
-    node: process.version,
-    platform: `${osMod.platform()} ${osMod.arch()}`,
-    cpus: osMod.cpus().length,
-    cpu: osMod.cpus()[0]?.model ?? "unknown",
-  },
-  method:
-    "lab/kernelcons-ab.mjs — every adoption candidate's OLD consumer loop (spelled verbatim from the @rho-libs unit it lives in, as the units' own #[cfg(simd)] / #[cfg(not(simd))] capability pair) against the NEW kernels-call spelling (exactly what the adoption writes), interleaved in one Node process under the default build, with the pair build (features: []) beside the configs whose adoption replaces a #[cfg(simd)] arm (the arms' baseline twins must keep agreeing). One timed run = one main() call = the fixed fill + reps passes + one checksum line, the scaffolding (allocation, guard, checksum) byte-identical across a config's sides — only the hot walk differs. Laws before timing: byte-identical checksum lines across sides AND builds (a divergence is a bug, not a rounding story), live objects == 0 after every run; 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it, so the min is the outlier-immune statistic), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples. Only within-record ratios are claims, every absolute wall is provisional under its load",
-  loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
-  loadCaveat:
-    "the working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
-  // The refused sites, one row each: the shape that refuses (structural)
-  // or the measured regression that refuses (a config above), and what
-  // stays in the tree because of it.
-  noGos: [
+// The refused sites, one row each: the shape that refuses (structural)
+// or the measured comparison that refuses (a config above), and what
+// stays in the tree because of it. Built AFTER the configs time, so every
+// row that cites a config embeds the fresh numbers this same run took —
+// the refresh law: no cell cites a superseded record, and the rows the
+// fresh numbers could flip carry the verdict the fresh ratio names.
+function fmtMs(v) {
+  return v.toFixed(3);
+}
+
+function buildNoGos(configs) {
+  const ratio = (name) => configs[name].ratios["kernels over old (default build)"];
+  const flipBar = 1.1;
+  const verdict = (names, what) => {
+    const worst = Math.max(...names.map(ratio));
+    const numbers = names.map((n) => `${ratio(n)}x at ${n}`).join(", ");
+    if (worst <= flipBar) {
+      return {
+        refused: false,
+        text: `the refreshed default-build numbers read parity-or-better (${numbers}) — the measured refusal on ${what} lifts and the site re-opens for the consumers migration to decide`,
+      };
+    }
+    return {
+      refused: true,
+      text: `the refreshed default-build numbers still refuse ${what} (${numbers})`,
+    };
+  };
+  const matmul = verdict(["nn-matmul-64"], "the gemm-shaped adoption");
+  const elementwise = verdict(["nn-add-4096", "nn-add-2050", "nn-scale-4096"], "the elementwise family");
+  const momentum = verdict(["nn-sgd-momentum-4096"], "the momentum step");
+  return [
     {
       site: "audio/dsp convolve (the FIR)",
       reason:
-        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; lab/results/kernels149.json: the kernels cores read parity on V8), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
+        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels155 lane's, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
     },
     {
       site: "audio/resample (Clip.resample)",
@@ -681,29 +697,89 @@ const record = {
     {
       site: "nn/product matmul + matmulBlocked",
       reason:
-        "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders), but the measured default-build regression refuses it: nn's typed F32x4 column walk answers 64x64x64 at 0.948ms while the kernels call needs 5.803ms (6.12x slower; the nn-matmul-64 config) — kernels/gemm's strided-window shape refuses the vectorizer (lab/results/kernels149.json's gemm row) while nn's hand lanes do not. The gemm-shaped hands stay; the A/B row is the honest record",
+        `the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders): nn's typed F32x4 column walk answers 64x64x64 at ${fmtMs(
+          configs["nn-matmul-64"].minMs["old/on"],
+        )}ms while the kernels call needs ${fmtMs(configs["nn-matmul-64"].minMs["kernels/on"])}ms; ${
+          matmul.text
+        }. ${
+          matmul.refused
+            ? "The gemm-shaped hands stay while the refusal stands"
+            : "The hands may move onto the kernels call as the migration lands, their identical-results pins moving with them"
+        }; the A/B row is the honest record. The kernel-side context this row's fresh numbers ride beside is the kernels155 lane's: lab/results/kernels155.json and lab/results/kernelsgemm155.json, pending at this record's writing — no kernels149 number is cited above`,
     },
     {
       site: "nn/elementwise add/sub/hadamard/scale",
       reason:
-        "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits, but the measured default-build regressions refuse the family: 4.28x (add-4096), 4.06x (add-2050 tail), 2.22x (scale-4096) slower than the units' typed F32x4 walks — sub and hadamard are add's and scale's own shape and refuse with them. The arms, their baseline twins and the identical-results pins stay untouched",
+        `the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits; the refreshed default-build numbers across the family: add ${fmtMs(
+          configs["nn-add-4096"].minMs["old/on"],
+        )}ms old vs ${fmtMs(configs["nn-add-4096"].minMs["kernels/on"])}ms kernels at 4096, tail ${fmtMs(
+          configs["nn-add-2050"].minMs["old/on"],
+        )}ms vs ${fmtMs(configs["nn-add-2050"].minMs["kernels/on"])}ms at 2050, scale ${fmtMs(
+          configs["nn-scale-4096"].minMs["old/on"],
+        )}ms vs ${fmtMs(configs["nn-scale-4096"].minMs["kernels/on"])}ms; ${
+          elementwise.text
+        } — sub and hadamard are add's and scale's own shape and move with them. ${
+          elementwise.refused
+            ? "The arms, their baseline twins and the identical-results pins stay untouched while the refusal stands"
+            : "The arms may move onto the kernels calls as the migration lands, their baseline twins and identical-results pins moving with them"
+        }`,
     },
     {
       site: "nn/optim sgdStep + sgdMomentumStep",
       reason:
-        "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs), but the measured regression refuses them: the momentum pair at 4.98x slower on the default build (the nn-sgd-momentum-4096 config) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop",
+        `the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs): the momentum pair reads ${fmtMs(
+          configs["nn-sgd-momentum-4096"].minMs["old/on"],
+        )}ms old vs ${fmtMs(configs["nn-sgd-momentum-4096"].minMs["kernels/on"])}ms kernels on the default build; ${
+          momentum.text
+        } — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop`,
     },
     {
       site: "nn/conv conv2dValid/conv2dSame/maxpool2d + backward legs",
       reason:
-        "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the whole-array shape measured a tie at 0.934x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched",
+        `stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the refreshed whole-array shape reads ${ratio(
+          "nn-dot-col-1024",
+        )}x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched`,
     },
     {
       site: "nn/elementwise activations and vector stats beyond sum",
       reason:
-        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — kernels149's map-closure row — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
+        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels155 lane's, pending at this record's writing: lab/results/kernels155.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
     },
-  ],
+  ];
+}
+
+const record = {
+  lane: "kernelcons",
+  date: new Date().toISOString().slice(0, 10),
+  machine: {
+    node: process.version,
+    platform: `${osMod.platform()} ${osMod.arch()}`,
+    cpus: osMod.cpus().length,
+    cpu: osMod.cpus()[0]?.model ?? "unknown",
+  },
+  method:
+    "lab/kernelcons-ab.mjs — every adoption candidate's OLD consumer loop (spelled verbatim from the @rho-libs unit it lives in, as the units' own #[cfg(simd)] / #[cfg(not(simd))] capability pair) against the NEW kernels-call spelling (exactly what the adoption writes), interleaved in one Node process under the default build, with the pair build (features: []) beside the configs whose adoption replaces a #[cfg(simd)] arm (the arms' baseline twins must keep agreeing). One timed run = one main() call = the fixed fill + reps passes + one checksum line, the scaffolding (allocation, guard, checksum) byte-identical across a config's sides — only the hot walk differs. Laws before timing: byte-identical checksum lines across sides AND builds (a divergence is a bug, not a rounding story), live objects == 0 after every run; 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it, so the min is the outlier-immune statistic), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples. Only within-record ratios are claims, every absolute wall is provisional under its load",
+  loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
+  loadCaveat:
+    "the working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  // The record's own sources: what every number and every no-go row cites,
+  // taken at this run's time — the pending lanes' records are named by
+  // their paths, never substituted with stale numbers.
+  sources: {
+    "configs (this record)":
+      "lab/kernelcons-ab.mjs's own run on the current build — every minMs and ratio above is this run's, taken back to back under the load caveat",
+    "ndarray context":
+      "lab/results/ndarray155.json — the ndarray library paths ride the same kernels cores; its elementwise/Into/reduction/matmul rows are the library-shaped view of the same substrate at the same build",
+    "raw-kernel refresh":
+      "PENDING lab/results/kernels155.json — the kernels155 lane's three-way re-take of every kernels operation; until it lands the no-go rows cite only this record's own numbers and simd-library.json",
+    "gemm refresh":
+      "PENDING lab/results/kernelsgemm155.json — the gemm re-take the matmul row's kernel side rides beside",
+    "structural rows (FIR, resample, YUV wins)":
+      "lab/results/simd-library.json — still the current record for the scalar-twin comparisons the structural no-go rows cite",
+  },
+  // Filled after the configs time: buildNoGos(record.configs) embeds the
+  // fresh numbers into the rows that cite a config.
+  noGos: [],
   configs: {},
 };
 
@@ -807,6 +883,11 @@ for (const config of CONFIGS) {
   };
   console.log(`${config.name}: ${JSON.stringify(mins)} -> ${JSON.stringify(ratios)}`);
 }
+
+// The no-go rows last: they cite the configs' fresh numbers, so they are
+// built only after every config has timed (the refresh law — no cell
+// cites a superseded record).
+record.noGos = buildNoGos(record.configs);
 
 const outPath = join(args.values.outDir, "kernelcons.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
