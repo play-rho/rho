@@ -60,7 +60,14 @@ import ts from "typescript";
 
 const ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LSP_DIST = join(ROOT, "packages/lsp/dist/src");
-const OLD_REF = "master";
+// The old leg's ref: `master` by default (the record's original A/B pitted
+// the pre-prune master against the built prune), `--old-ref <ref>` for a
+// retake once master itself carries the lever — the memreuse-retention
+// pattern, so a retake can pit any pinned ref against the built tree.
+const OLD_REF = (() => {
+  const flag = process.argv.indexOf("--old-ref");
+  return flag !== -1 && process.argv[flag + 1] !== undefined ? process.argv[flag + 1] : "master";
+})();
 
 async function readFromGit(rel, ref) {
   const { execFileSync } = await import("node:child_process");
