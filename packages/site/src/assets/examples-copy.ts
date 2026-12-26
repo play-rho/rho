@@ -18,7 +18,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.basics": "First steps",
     "examples.group.basics.lede":
-      "A function, a loop, the primitive types, and what printing looks like — the shortest tour of the language's daily vocabulary.",
+      "A function, a loop, the primitive types, what printing looks like, and the first words a program hears — standard input, the arguments on the command line, the standard error stream: the shortest tour of the language's daily vocabulary.",
 
     "examples.group.functions": "Functions and closures",
     "examples.group.functions.lede":
@@ -26,7 +26,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.types": "Structs, enums and traits",
     "examples.group.types.lede":
-      "Your own types, the methods they provide, the operators they overload, and the dyn objects that dispatch through a vtable.",
+      "Your own types, the methods they provide, the operators they overload, and the dyn objects that dispatch through a vtable — plus the casts between the numeric kinds, and the byte rules that keep 8-bit arithmetic honest.",
 
     "examples.group.patterns": "Pattern matching",
     "examples.group.patterns.lede":
@@ -36,21 +36,37 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.collections.lede":
       "Arrays, maps and sets with their memory managed like every other value — snapshots, Options and all.",
 
-    "examples.group.text": "Strings and bytes",
+    "examples.group.text": "Strings and text",
     "examples.group.text.lede":
-      "Text and byte strings, the casts between numeric kinds, and the byte rules that keep 8-bit arithmetic honest.",
+      "Strings walked character by character, lazy views that answer each question in one fused pass, case mapping across scripts, the encodings a string travels in, and log lines parsed with regex.",
 
-    "examples.group.errors": "Errors and IO",
+    "examples.group.errors": "Errors and cleanup",
     "examples.group.errors.lede":
-      "Failure as a value with Result and ?, plus the two standard streams and stdin — what a program says and what it hears.",
+      "Failure as a value with Result and ?, and defer — the cleanup action a block replays at every exit: how a program reports failure, and how it tidies up no matter which way out it takes.",
 
     "examples.group.memory": "Memory",
     "examples.group.memory.lede":
-      "Deterministic lifetimes with Weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.",
+      "The whole ownership story in one section: slices borrowing a view of another owner's bytes, walks that re-slice without copying, Weak[T]'s deterministic lifetimes, packed structs read straight out of their bytes, and the bounds story — checks everywhere, elided where the compiler can prove them.",
 
-    "examples.group.stdlib": "The standard library",
-    "examples.group.stdlib.lede":
-      "Real jobs through std's units — a checksummed payload, a pendulum table, weather readings from CSV to JSON, a sounded wave file and its spectrum, an MLP answering XOR, a PPM picture onto standard output. The imports name the units, and each card compiles as a project over the real sources.",
+    "examples.group.data": "Data formats",
+    "examples.group.data.lede":
+      "Real data through the format units: CSV in and JSON out, a JSON document walked, a TOML config parsed and canonically rewritten, an INI file read back normalized, a tiny binary format written and read back, fields packed narrower than a byte, a checksummed payload, hex encoded and decoded strictly, a corpus through DEFLATE both ways, and a device session that mends its byte stream. The imports name the units, and each card compiles as a project over the real sources.",
+
+    "examples.group.compute": "Numbers and computation",
+    "examples.group.compute.lede":
+      "Arithmetic that stays honest and jobs that stay quick: overflow becomes a value, counting goes past 64 bits exactly, money math keeps exact in decimal, civil dates compute with no host clock, one sort feeds many binary searches, a leaderboard sorts stably over an ordered map, a queue answers on both ends, a sieve lives in 64-bit words, and one seed draws every shape a simulation asks for.",
+
+    "examples.group.media": "Images, sound and video",
+    "examples.group.media.lede":
+      "The media units end to end: PNG encode, decode, resize and gray, a PPM picture written straight to stdout, bezier and arc drawings rendered onto a canvas, a sine tone as a WAV file with its spectrum and its chained effects, y4m frames built and analyzed in memory, a Standard MIDI File, and the two loaders that carry your own file in over stdin.",
+
+    "examples.group.science": "Models and tests",
+    "examples.group.science.lede":
+      "A fixed-weight MLP answering XOR, Adam training a seeded MLP to convergence, property-based testing that shrinks a failure to its smallest case, and the std/test suite that records, reports and exits.",
+
+    "examples.group.interop": "The host boundary",
+    "examples.group.interop.lede":
+      "The three wasm-boundary lessons: the extern imports a host must supply, an async fetch raced against the clock and delivered on a later turn, and four SIMD lanes computing at once. The example projects carry the multi-file half of the interop story, in the playground.",
 
     "examples.group.files": "The file seam",
     "examples.group.files.lede":
@@ -76,7 +92,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.basics": "第一步",
     "examples.group.basics.lede":
-      "一个函数、一个循环、基本类型，还有打印的样子——这门语言日常词汇的最短导览。",
+      "一个函数、一个循环、基本类型，打印的样子，还有程序最先听到的声音——标准输入、命令行参数与标准错误流——这门语言日常词汇的最短导览。",
 
     "examples.group.functions": "函数与闭包",
     "examples.group.functions.lede":
@@ -84,7 +100,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.types": "结构体、enum 与 trait",
     "examples.group.types.lede":
-      "自定义类型、它们提供的方法、可以重载的运算符，以及经 vtable 派发的 dyn 对象。",
+      "自定义类型、它们提供的方法、可以重载的运算符，以及经 vtable 派发的 dyn 对象——再加上数值类型之间的转换，和让 8 位算术老老实实的 byte 规则。",
 
     "examples.group.patterns": "模式匹配",
     "examples.group.patterns.lede":
@@ -94,21 +110,37 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.collections.lede":
       "数组、Map 与 Set，内存管理和其它值一样——快照、Option，一个都不少。",
 
-    "examples.group.text": "字符串与字节",
+    "examples.group.text": "字符串与文本",
     "examples.group.text.lede":
-      "文本与字节串、数值类型之间的转换，以及让 8 位算术老老实实的 byte 规则。",
+      "逐个字符处理字符串、一次融合遍历回答一个问题的惰性视图、跨文字系统的大小写映射、字符串旅行的各种编码，还有用 regex 解析日志行。",
 
-    "examples.group.errors": "错误与 IO",
+    "examples.group.errors": "错误与清理",
     "examples.group.errors.lede":
-      "失败是值：用 Result 和 ? 表达；再加上两条标准流和 stdin——程序说什么、听到什么。",
+      "失败是值：用 Result 和 ? 表达；再加上 defer——块在每次退出时重放的清理动作：程序如何说出失败，又如何在每一次退出时收拾干净。",
 
     "examples.group.memory": "内存",
     "examples.group.memory.lede":
-      "Weak[T] 带来的确定生命周期，还有边界检查的完整故事：处处检查，能证明的地方自动省去。",
+      "一节讲完整个所有权的故事：借用他人字节的切片、不复制地再切片的遍历、Weak[T] 的确定生命周期、直接从字节里读出的 packed 结构体，还有边界检查的完整故事：处处检查，能证明的地方自动省去。",
 
-    "examples.group.stdlib": "标准库",
-    "examples.group.stdlib.lede":
-      "用 std 的单元做真实的事——带校验和的传输、单摆笔记、从 CSV 到 JSON 的气象读数、被发声的 WAV 文件和从它取出的频谱、回答 XOR 的 MLP、以 PPM 写到标准输出的图片。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
+    "examples.group.data": "数据格式",
+    "examples.group.data.lede":
+      "用格式单元做真实的事：CSV 进 JSON 出、遍历 JSON 文档、解析 TOML 配置并规范化重写、INI 解析后规范化读回、写读一个微型二进制格式、装下比一个字节更窄的字段、带校验和的传输、十六进制的编码与严格解码、一段语料经 DEFLATE 的双向检验，还有会修复字节流的设备会话。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
+
+    "examples.group.compute": "数值与计算",
+    "examples.group.compute.lede":
+      "算术保持诚实、任务保持迅捷：溢出变成一个值、越过 64 位的精确计数、十进制里始终精确的金额、不碰宿主时钟的日历日期、排序一次喂养多次二分查找、有序 Map 上的稳定排行、两端应答的队列、64 位字里的筛子，还有一颗种子画出模拟要问的各种形状。",
+
+    "examples.group.media": "图像、声音与视频",
+    "examples.group.media.lede":
+      "媒体单元的端到端：PNG 的编码、解码、缩放与灰度、直接写到标准输出的 PPM、渲染到画布的贝塞尔与圆弧、作成 WAV 文件的正弦音与其频谱和链式效果、在内存里拼出并分析的 y4m 帧、标准 MIDI 文件，还有把你自己的文件经 stdin 送进来的两个加载器。",
+
+    "examples.group.science": "模型与测试",
+    "examples.group.science.lede":
+      "用固定权重回答 XOR 的 MLP、Adam 把带种子的 MLP 带到收敛、把失败收缩到最小反例的性质测试，以及记录、报告并给出退出码的 std/test 套件。",
+
+    "examples.group.interop": "宿主边界",
+    "examples.group.interop.lede":
+      "wasm 边界的三课：宿主必须提供的 extern 导入、与时钟赛跑并在下一个回合送达的异步请求、一次计算四条通道的 SIMD；examples/projects/ 下的示例工程承载互操作故事的多文件那一半，在 playground 里。",
 
     "examples.group.files": "文件接缝",
     "examples.group.files.lede":

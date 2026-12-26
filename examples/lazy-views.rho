@@ -1,4 +1,4 @@
-// title: Word census — one lazy pass per question
+// title: Lazy views — one pass per question
 
 // A census over a page of prose. The tokenization is the only eager
 // array in the program: maximal letter runs, built once. Every question

@@ -353,7 +353,7 @@ fn showTraitEx80() -> i32 {
   tree.kids.len()
 }
 
-// --- word-census.rho: lazy views, one fused pass per question ---
+// --- lazy-views.rho: lazy views, one fused pass per question ---
 
 // Maximal ASCII-letter runs — the census's corpus, as the example builds it.
 fn wordsEx83(doc: string) -> Array[string] {
@@ -435,20 +435,20 @@ fn main() -> i32 {
   s.eqI32("show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();
-  s.eqI32("word-census: the rare-word count is main()'s answer", 7, censusValue);
-  s.eqStr("word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  s.eqI32("lazy-views: the rare-word count is main()'s answer", 7, censusValue);
+  s.eqStr("lazy-views: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two
   // SURVIVORS of the filter, not the first two raw slots, and count
   // answers over the fused loop without a collect.
   s.eqStr(
-    "word-census: take bounds the filter's survivors",
+    "lazy-views: take bounds the filter's survivors",
     "the theory",
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       w.startsWith("th")
     }).take(2).join(" "),
   );
   s.eqI32(
-    "word-census: count answers without a collect",
+    "lazy-views: count answers without a collect",
     3,
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       w.startsWith("th")

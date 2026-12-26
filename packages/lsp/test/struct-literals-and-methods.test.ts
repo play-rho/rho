@@ -35,7 +35,7 @@ const KEYWORD_TOKEN_INDEX = SEMANTIC_TOKEN_TYPES.indexOf("keyword");
  *   then every impl method, an enum receiver its impl methods, the detail
  *   line carries the signature, and the surfaces answer inside impl method
  *   bodies too (`self.`, a parameter receiver) — where the corpus's own
- *   impls (examples/structs-and-traits, dynamic-dispatch, constructor-sugar) do their work. The checker registers each
+ *   impls (examples/structs-and-traits, dynamic-dispatch, collection-literals) do their work. The checker registers each
  *   impl method callable (`pub` on methods is inert notation, there is no
  *   private set), so the list filters nothing.
  * - Hover for enum constructors and methods: bare and qualified builtin

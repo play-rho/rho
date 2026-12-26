@@ -279,7 +279,7 @@ fn checkedEx56() -> i32 {
   }
 }
 
-// --- big-integer.rho: exact counting past 64 bits ---
+// --- bigint-counting.rho: exact counting past 64 bits ---
 
 fn factorialEx68(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
@@ -441,8 +441,8 @@ fn main() -> i32 {
   s.eqI32("checked-arith: eight multiplies survive, the ninth is None", 8, checkedEx56());
   s.eqStr("checked-arith: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None\nlaws hold: true", checkedLinesEx56());
 
-  s.eqI32("big-integer: 34! stands above 2^100", 1, bigintEx68());
-  s.eqStr("big-integer: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true\n34! above 2^100: true", bigintLinesEx68());
+  s.eqI32("bigint: 34! stands above 2^100", 1, bigintEx68());
+  s.eqStr("bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true\n34! above 2^100: true", bigintLinesEx68());
 
   let (decValue, decLines) = decimalMoneyEx94();
   s.eqI32("decimal-money: the receipt answers 1746 cents", 1746, decValue);

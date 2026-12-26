@@ -47,9 +47,13 @@ export const GROUP_ORDER: readonly string[] = [
   "text",
   "errors",
   "memory",
-  "stdlib",
+  "data",
+  "compute",
+  "media",
+  "science",
   "files",
   "threads",
+  "interop",
   "capstone",
 ];
 
@@ -58,23 +62,19 @@ export const GROUP_ORDER: readonly string[] = [
 export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   // basics
   {
+    file: "printing.rho",
+    group: "basics",
+    title: { en: "Printing and string interpolation", zh: "打印与字符串插值" },
+  },
+  {
     file: "fibonacci.rho",
     group: "basics",
     title: { en: "Fibonacci", zh: "斐波那契" },
   },
-  { file: "loops.rho", group: "basics", title: { en: "Loops", zh: "循环" } },
   {
-    file: "loop-labels.rho",
+    file: "loops.rho",
     group: "basics",
-    title: { en: "Labeled loops", zh: "带标签的循环" },
-  },
-  {
-    file: "loop-consts.rho",
-    group: "basics",
-    title: {
-      en: "Loops, constants and early exits",
-      zh: "循环、常量与提前退出",
-    },
+    title: { en: "Loops", zh: "循环" },
   },
   {
     file: "numbers.rho",
@@ -87,9 +87,37 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: { en: "Method sugar on the primitives", zh: "原始类型上的方法调用" },
   },
   {
-    file: "printing.rho",
+    file: "read-line.rho",
     group: "basics",
-    title: { en: "Printing and string interpolation", zh: "打印与字符串插值" },
+    title: { en: "Reading standard input", zh: "读取标准输入" },
+  },
+  {
+    file: "stderr.rho",
+    group: "basics",
+    title: { en: "Writing to standard error", zh: "写入标准错误" },
+  },
+  {
+    file: "greet.rho",
+    group: "basics",
+    title: { en: "Greeting the command line", zh: "向命令行问好" },
+  },
+  {
+    file: "deferred-init.rho",
+    group: "basics",
+    title: { en: "Deferred initialization", zh: "延迟初始化" },
+  },
+  {
+    file: "loop-consts.rho",
+    group: "basics",
+    title: {
+      en: "Loops, constants and early exits",
+      zh: "循环、常量与提前退出",
+    },
+  },
+  {
+    file: "loop-labels.rho",
+    group: "basics",
+    title: { en: "Labeled loops", zh: "带标签的循环" },
   },
   {
     file: "format-specs.rho",
@@ -99,12 +127,6 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "字符串插值的格式说明符",
     },
   },
-  {
-    file: "deferred-init.rho",
-    group: "basics",
-    title: { en: "Deferred initialization", zh: "延迟初始化" },
-  },
-
   // functions
   {
     file: "closures.rho",
@@ -126,7 +148,6 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     group: "functions",
     title: { en: "Function overloads", zh: "函数重载" },
   },
-
   // types
   {
     file: "structs-and-traits.rho",
@@ -165,56 +186,6 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    file: "slices.rho",
-    group: "types",
-    title: {
-      en: "Slices: borrowing views at no allocation",
-      zh: "切片：零分配的借用视图",
-    },
-  },
-  {
-    file: "load-report.rho",
-    group: "types",
-    title: {
-      en: "Load report — pages and windows over borrowed views",
-      zh: "负载报告：借用视图上的分页与窗口",
-    },
-  },
-  {
-    file: "slice-walks.rho",
-    group: "types",
-    title: {
-      en: "Slice walks: sectors over one owner",
-      zh: "切片遍历 —— 单一属主上的扇区",
-    },
-  },
-  {
-    file: "mutating-methods.rho",
-    group: "types",
-    title: {
-      en: "Mutating methods: fn bump(mut self)",
-      zh: "可变方法：fn bump(mut self)",
-    },
-  },
-  {
-    file: "struct-punning.rho",
-    group: "types",
-    title: { en: "Field punning", zh: "字段双关" },
-  },
-  {
-    file: "show-trait.rho",
-    group: "types",
-    title: { en: "Show: printing user types", zh: "Show：打印用户类型" },
-  },
-  {
-    file: "typed-args.rho",
-    group: "types",
-    title: {
-      en: "Explicit type arguments",
-      zh: "显式类型实参：零样本构造器的钥匙",
-    },
-  },
-  {
     file: "tuples-and-operators.rho",
     group: "types",
     title: { en: "Tuples and operators", zh: "元组与运算符" },
@@ -225,6 +196,32 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: { en: "Synthesized Eq and Cmp", zh: "合成 Eq 与 Cmp" },
   },
   {
+    file: "show-trait.rho",
+    group: "types",
+    title: { en: "Show: printing user types", zh: "Show：打印用户类型" },
+  },
+  {
+    file: "struct-punning.rho",
+    group: "types",
+    title: { en: "Field punning", zh: "字段双关" },
+  },
+  {
+    file: "mutating-methods.rho",
+    group: "types",
+    title: {
+      en: "Mutating methods: fn bump(mut self)",
+      zh: "可变方法：fn bump(mut self)",
+    },
+  },
+  {
+    file: "typed-args.rho",
+    group: "types",
+    title: {
+      en: "Explicit type arguments",
+      zh: "显式类型实参：零样本构造器的钥匙",
+    },
+  },
+  {
     file: "index-and-conversions.rho",
     group: "types",
     title: {
@@ -232,7 +229,11 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "索引与转换 —— 通过 impl Index 的 t[i]，以及 s as T 和 s as? T",
     },
   },
-
+  {
+    file: "casts-and-bytes.rho",
+    group: "types",
+    title: { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },
+  },
   // patterns
   {
     file: "for-and-patterns.rho",
@@ -260,7 +261,6 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "匹配字符串与字符范围",
     },
   },
-
   // collections
   {
     file: "collections.rho",
@@ -268,29 +268,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: { en: "Collections", zh: "集合" },
   },
   {
-    file: "sets-bytes-maps.rho",
-    group: "collections",
-    title: { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
-  },
-  {
-    file: "indexing.rho",
-    group: "collections",
-    title: { en: "Indexing sugar", zh: "索引语法糖" },
-  },
-  {
-    file: "for-with-index.rho",
-    group: "collections",
-    title: { en: "For with index", zh: "for 与下标" },
-  },
-  {
     file: "collection-literals.rho",
     group: "collections",
     title: { en: "Collection literals", zh: "集合字面量" },
   },
   {
-    file: "constructor-sugar.rho",
+    file: "sets-bytes-maps.rho",
     group: "collections",
-    title: { en: "Constructor sugar", zh: "构造器语法糖" },
+    title: { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
   },
   {
     file: "route-ledger.rho",
@@ -300,47 +285,49 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "路由台账：一次调用完成的计数读取",
     },
   },
-
   // text
-  {
-    file: "casts-and-bytes.rho",
-    group: "text",
-    title: { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },
-  },
   {
     file: "strings.rho",
     group: "text",
     title: { en: "Strings, character by character", zh: "逐个字符处理字符串" },
   },
   {
-    file: "word-census.rho",
+    file: "lazy-views.rho",
     group: "text",
     title: {
-      en: "Word census — one lazy pass per question",
-      zh: "词频普查：每个问题一次惰性遍历",
+      en: "Lazy views — one pass per question",
+      zh: "惰性视图：每个问题一次遍历",
     },
   },
-
+  {
+    file: "case-map.rho",
+    group: "text",
+    title: {
+      en: "Case mapping — one sentence from Latin-1 accents to Cyrillic",
+      zh: "大小写映射：一句话从拉丁文重音到西里尔字母",
+    },
+  },
+  {
+    file: "text-encodings.rho",
+    group: "text",
+    title: {
+      en: "One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1",
+      zh: "一个字符串，三种编码：UTF-8 流、UTF-16 代理对、Latin-1",
+    },
+  },
+  {
+    file: "regex-log.rho",
+    group: "text",
+    title: {
+      en: "Log lines — parsing text with std/regex",
+      zh: "日志解析：用 std/regex 解析文本",
+    },
+  },
   // errors
   {
     file: "result.rho",
     group: "errors",
     title: { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
-  },
-  {
-    file: "read-line.rho",
-    group: "errors",
-    title: { en: "Reading standard input", zh: "读取标准输入" },
-  },
-  {
-    file: "stderr.rho",
-    group: "errors",
-    title: { en: "Writing to standard error", zh: "写入标准错误" },
-  },
-  {
-    file: "greet.rho",
-    group: "errors",
-    title: { en: "Greeting the command line", zh: "向命令行问好" },
   },
   {
     file: "defer-cleanup.rho",
@@ -350,8 +337,23 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "用 defer 清理：块在每次退出时重放的动作",
     },
   },
-
   // memory
+  {
+    file: "slices.rho",
+    group: "memory",
+    title: {
+      en: "Slices: borrowing views at no allocation",
+      zh: "切片：零分配的借用视图",
+    },
+  },
+  {
+    file: "slice-walks.rho",
+    group: "memory",
+    title: {
+      en: "Slice walks: sectors over one owner",
+      zh: "切片遍历 —— 单一属主上的扇区",
+    },
+  },
   {
     file: "weak.rho",
     group: "memory",
@@ -368,256 +370,212 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "边界检查与 unchecked 逃生门",
     },
   },
-
-  // stdlib
   {
-    file: "transport-checksum.rho",
-    group: "stdlib",
+    file: "packed-frames.rho",
+    group: "memory",
     title: {
-      en: "Transport checksum — base64 and CRC-32 together",
-      zh: "传输校验和：base64 与 CRC-32",
+      en: "Packed structs — layout as a promise, zero-copy views over bytes",
+      zh: "packed 结构体 —— 布局即承诺，字节上的零拷贝视图",
     },
   },
-  {
-    file: "pendulum-table.rho",
-    group: "stdlib",
-    title: {
-      en: "A pendulum notebook — math and fmt together",
-      zh: "单摆笔记：math 与 fmt",
-    },
-  },
-  {
-    file: "sine-tone.rho",
-    group: "stdlib",
-    title: {
-      en: "A sine tone as a WAV file — wav and bytesio together",
-      zh: "正弦波 WAV：wav 与 bytesio",
-    },
-  },
-  {
-    file: "print-queue.rho",
-    group: "stdlib",
-    title: {
-      en: "The print queue — pqueue and deque together",
-      zh: "打印队列：pqueue 与 deque",
-    },
-  },
-  {
-    file: "seeded-darts.rho",
-    group: "stdlib",
-    title: {
-      en: "Seeded darts — a Monte Carlo estimate that repeats forever",
-      zh: "带种子的飞镖：永远可复现的蒙特卡洛",
-    },
-  },
-  {
-    file: "leaderboard.rho",
-    group: "stdlib",
-    title: {
-      en: "The club leaderboard — stable sort over an ordered map",
-      zh: "俱乐部排行榜：有序 Map 上的稳定排序",
-    },
-  },
+  // data
   {
     file: "csv-to-json.rho",
-    group: "stdlib",
+    group: "data",
     title: {
       en: "Weather table — CSV in, JSON out",
       zh: "气象读数：CSV 进，JSON 出",
     },
   },
   {
-    file: "image-pipeline.rho",
-    group: "stdlib",
+    file: "json-walk.rho",
+    group: "data",
     title: {
-      en: "Image pipeline — PNG encode, decode, resize, gray",
-      zh: "图像流水线：PNG 编码、解码、缩放、灰度",
+      en: "The other half of JSON — parse a document, walk it, compare it",
+      zh: "JSON 的另一半：解析文档、遍历与比较",
     },
   },
   {
-    file: "audio-spectrum.rho",
-    group: "stdlib",
+    file: "toml-config.rho",
+    group: "data",
     title: {
-      en: "An audio spectrum — wav and dsp together",
-      zh: "音频频谱：wav 与 dsp 协作",
-    },
-  },
-  {
-    file: "video-motion.rho",
-    group: "stdlib",
-    title: {
-      en: "Video motion — a y4m stream built and analyzed in memory",
-      zh: "视频运动：在内存里拼出并分析 y4m 流",
-    },
-  },
-  {
-    file: "mlp-xor.rho",
-    group: "stdlib",
-    title: {
-      en: "A fixed-weight MLP — the XOR gate through nn/nn",
-      zh: "固定权重的 MLP：跑在 nn/nn 上的 XOR 门",
-    },
-  },
-  {
-    file: "audio-chain.rho",
-    group: "stdlib",
-    title: {
-      en: "An audio chain — from one sine to a level, in audio/audio calls",
-      zh: "音频链路：从一声正弦到一段电平的 std/audio 调用",
-    },
-  },
-  {
-    file: "nn-train.rho",
-    group: "stdlib",
-    title: {
-      en: "Training XOR — Adam drives a seeded MLP to convergence",
-      zh: "训练出 XOR：Adam 把带种子的 MLP 带到收敛",
-    },
-  },
-  {
-    file: "clock-bench.rho",
-    group: "stdlib",
-    title: {
-      en: "Bench a busy loop — clock and bench together",
-      zh: "给热循环计时：clock 与 bench 同行",
-    },
-  },
-  {
-    file: "compress.rho",
-    group: "stdlib",
-    title: {
-      en: "Compression — one corpus through binary/inflate's DEFLATE, both ways",
-      zh: "压缩：一段语料经 std/inflate 的 DEFLATE 双向检验",
-    },
-  },
-  {
-    file: "picture-ppm.rho",
-    group: "stdlib",
-    title: {
-      en: "A picture for the canvas — a PPM written straight to stdout",
-      zh: "给画布的图片：直接写到标准输出的 PPM",
-    },
-  },
-  {
-    file: "case-map.rho",
-    group: "stdlib",
-    title: {
-      en: "Case mapping — one sentence from Latin-1 accents to Cyrillic",
-      zh: "大小写映射：一句话从拉丁文重音到西里尔字母",
-    },
-  },
-  {
-    file: "image-from-stdin.rho",
-    group: "stdlib",
-    title: {
-      en: "A picture from your file — load one, gray it, show it",
-      zh: "来自你文件的图片：载入、灰度、显示",
-    },
-  },
-  {
-    file: "audio-from-stdin.rho",
-    group: "stdlib",
-    title: {
-      en: "A sound from your file — load one, gain it, play it",
-      zh: "来自你文件的声音：载入、增益、播放",
-    },
-  },
-  {
-    file: "simd-lanes.rho",
-    group: "stdlib",
-    title: { en: "SIMD — four lanes at once", zh: "SIMD：四条通道一起算" },
-  },
-  {
-    file: "bit-writers.rho",
-    group: "stdlib",
-    title: {
-      en: "Bit-level writers — fields narrower than a byte",
-      zh: "位级写入：装下比一个字节更窄的字段",
-    },
-  },
-  {
-    file: "bitset.rho",
-    group: "stdlib",
-    title: {
-      en: "Bitset — a presence map in 64-bit words",
-      zh: "位数组：64 位字里的在场表",
-    },
-  },
-  {
-    file: "checked-arith.rho",
-    group: "stdlib",
-    title: {
-      en: "Checked arithmetic — overflow becomes a value",
-      zh: "受检算术：溢出变成一个值",
-    },
-  },
-  {
-    file: "hex-codec.rho",
-    group: "stdlib",
-    title: {
-      en: "Hex — encode bytes, decode strictly",
-      zh: "十六进制：编码字节，严格解码",
+      en: "TOML — a config file parsed, read and canonically rewritten",
+      zh: "TOML —— 配置文件的解析、读取与规范化重写",
     },
   },
   {
     file: "ini.rho",
-    group: "stdlib",
+    group: "data",
     title: {
       en: "INI — parse a config, read it back normalized",
       zh: "INI：解析配置，规范化读回",
     },
   },
   {
-    file: "property-testing.rho",
-    group: "stdlib",
+    file: "bytesio-format.rho",
+    group: "data",
     title: {
-      en: "Property-based testing — seeded draws, shrinking to the case",
-      zh: "性质测试：种子抽样，收缩到最小反例",
+      en: "A tiny binary format — bytesio's append-only writer, checked cursor",
+      zh: "一个微型二进制格式：bytesio 的只增写入器与受检游标",
     },
   },
   {
-    file: "test-suite.rho",
-    group: "stdlib",
+    file: "bit-writers.rho",
+    group: "data",
     title: {
-      en: "std/test — a suite that records, reports and exits",
-      zh: "std/test：记录、报告并给出退出码的套件",
+      en: "Bit-level writers — fields narrower than a byte",
+      zh: "位级写入：装下比一个字节更窄的字段",
+    },
+  },
+  {
+    file: "transport-checksum.rho",
+    group: "data",
+    title: {
+      en: "Transport checksum — base64 and CRC-32 together",
+      zh: "传输校验和：base64 与 CRC-32",
+    },
+  },
+  {
+    file: "hex-codec.rho",
+    group: "data",
+    title: {
+      en: "Hex — encode bytes, decode strictly",
+      zh: "十六进制：编码字节，严格解码",
+    },
+  },
+  {
+    file: "compress.rho",
+    group: "data",
+    title: {
+      en: "Compression — one corpus through binary/inflate's DEFLATE, both ways",
+      zh: "压缩：一段语料经 std/inflate 的 DEFLATE 双向检验",
+    },
+  },
+  {
+    file: "device-session.rho",
+    group: "data",
+    title: {
+      en: "A device session — replies matched, timeouts named, streams mended",
+      zh: "设备会话 —— 按序号匹配应答、点名超时、修复字节流",
+    },
+  },
+  // compute
+  {
+    file: "checked-arith.rho",
+    group: "compute",
+    title: {
+      en: "Checked arithmetic — overflow becomes a value",
+      zh: "受检算术：溢出变成一个值",
+    },
+  },
+  {
+    file: "bigint-counting.rho",
+    group: "compute",
+    title: {
+      en: "Numbers past 64 bits — exact counting in std/bigint",
+      zh: "越过 64 位的数字：std/bigint 的精确计数",
+    },
+  },
+  {
+    file: "decimal-money.rho",
+    group: "compute",
+    title: {
+      en: "Decimal — money math that stays exact",
+      zh: "Decimal —— 始终精确的金额计算",
+    },
+  },
+  {
+    file: "pendulum-table.rho",
+    group: "compute",
+    title: {
+      en: "A pendulum notebook — math and fmt together",
+      zh: "单摆笔记：math 与 fmt",
     },
   },
   {
     file: "civil-time.rho",
-    group: "stdlib",
+    group: "compute",
     title: {
       en: "std/time — civil dates and durations with no host clock",
       zh: "std/time：不碰宿主时钟的日期与时长",
     },
   },
   {
-    file: "extern-clock.rho",
-    group: "stdlib",
+    file: "sort-once.rho",
+    group: "compute",
     title: {
-      en: "Externs — the imports a host must supply",
-      zh: "extern：宿主必须提供的导入",
+      en: "Sort once, search many times — the sorted array as an index",
+      zh: "排序一次，查找多次：把有序数组当索引用",
     },
   },
   {
-    file: "async-timeout.rho",
-    group: "stdlib",
+    file: "leaderboard.rho",
+    group: "compute",
     title: {
-      en: "Async — the recorded fetch raced against the clock",
-      zh: "异步 —— 录制的网络请求与时钟的赛跑",
+      en: "The club leaderboard — stable sort over an ordered map",
+      zh: "俱乐部排行榜：有序 Map 上的稳定排序",
     },
   },
   {
-    file: "video-write.rho",
-    group: "stdlib",
+    file: "print-queue.rho",
+    group: "compute",
     title: {
-      en: "Video write — a generated animation into a y4m stream",
-      zh: "视频写入：把生成的动画装进 y4m 流",
+      en: "The print queue — pqueue and deque together",
+      zh: "打印队列：pqueue 与 deque",
+    },
+  },
+  {
+    file: "bitset.rho",
+    group: "compute",
+    title: {
+      en: "Bitset — a presence map in 64-bit words",
+      zh: "位数组：64 位字里的在场表",
+    },
+  },
+  {
+    file: "seeded-darts.rho",
+    group: "compute",
+    title: {
+      en: "Seeded darts — a Monte Carlo estimate that repeats forever",
+      zh: "带种子的飞镖：永远可复现的蒙特卡洛",
+    },
+  },
+  {
+    file: "random-shapes.rho",
+    group: "compute",
+    title: {
+      en: "Beyond uniform — one seed, the shapes a simulation asks for",
+      zh: "不止均匀分布：一颗种子，模拟要问的各种形状",
+    },
+  },
+  {
+    file: "clock-bench.rho",
+    group: "compute",
+    title: {
+      en: "Bench a busy loop — clock and bench together",
+      zh: "给热循环计时：clock 与 bench 同行",
+    },
+  },
+  // media
+  {
+    file: "image-pipeline.rho",
+    group: "media",
+    title: {
+      en: "Image pipeline — PNG encode, decode, resize, gray",
+      zh: "图像流水线：PNG 编码、解码、缩放、灰度",
+    },
+  },
+  {
+    file: "picture-ppm.rho",
+    group: "media",
+    title: {
+      en: "A picture for the canvas — a PPM written straight to stdout",
+      zh: "给画布的图片：直接写到标准输出的 PPM",
     },
   },
   {
     file: "heart-svg.rho",
-    group: "stdlib",
+    group: "media",
     title: {
       en: "A heart from path data — graphics/svg renders a bezier heart onto a canvas",
       zh: "路径数据画出的心形：std/svg 把一颗贝塞尔心形渲染到画布上",
@@ -625,109 +583,109 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   },
   {
     file: "arc-dial.rho",
-    group: "stdlib",
+    group: "media",
     title: {
       en: "A dial from arcs — graphics/svg strokes the ring, the ticks and the sweep",
       zh: "圆弧拼出的表盘：std/svg 描出圆环、刻度与扫弧",
     },
   },
   {
-    file: "big-integer.rho",
-    group: "stdlib",
+    file: "sine-tone.rho",
+    group: "media",
     title: {
-      en: "Numbers past 64 bits — exact counting in std/bigint",
-      zh: "越过 64 位的数字：std/bigint 的精确计数",
+      en: "A sine tone as a WAV file — wav and bytesio together",
+      zh: "正弦波 WAV：wav 与 bytesio",
     },
   },
   {
-    file: "json-walk.rho",
-    group: "stdlib",
+    file: "audio-spectrum.rho",
+    group: "media",
     title: {
-      en: "The other half of JSON — parse a document, walk it, compare it",
-      zh: "JSON 的另一半：解析文档、遍历与比较",
+      en: "An audio spectrum — wav and dsp together",
+      zh: "音频频谱：wav 与 dsp 协作",
     },
   },
   {
-    file: "text-encodings.rho",
-    group: "stdlib",
+    file: "audio-chain.rho",
+    group: "media",
     title: {
-      en: "One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1",
-      zh: "一个字符串，三种编码：UTF-8 流、UTF-16 代理对、Latin-1",
+      en: "An audio chain — from one sine to a level, in audio/audio calls",
+      zh: "音频链路：从一声正弦到一段电平的 std/audio 调用",
     },
   },
   {
-    file: "random-shapes.rho",
-    group: "stdlib",
+    file: "video-write.rho",
+    group: "media",
     title: {
-      en: "Beyond uniform — one seed, the shapes a simulation asks for",
-      zh: "不止均匀分布：一颗种子，模拟要问的各种形状",
+      en: "Video write — a generated animation into a y4m stream",
+      zh: "视频写入：把生成的动画装进 y4m 流",
     },
   },
   {
-    file: "sort-once.rho",
-    group: "stdlib",
+    file: "video-motion.rho",
+    group: "media",
     title: {
-      en: "Sort once, search many times — the sorted array as an index",
-      zh: "排序一次，查找多次：把有序数组当索引用",
-    },
-  },
-  {
-    file: "bytesio-format.rho",
-    group: "stdlib",
-    title: {
-      en: "A tiny binary format — bytesio's append-only writer, checked cursor",
-      zh: "一个微型二进制格式：bytesio 的只增写入器与受检游标",
-    },
-  },
-  {
-    file: "regex-log.rho",
-    group: "stdlib",
-    title: {
-      en: "Log lines — parsing text with std/regex",
-      zh: "日志解析：用 std/regex 解析文本",
-    },
-  },
-  {
-    file: "toml-config.rho",
-    group: "stdlib",
-    title: {
-      en: "TOML — a config file parsed, read and canonically rewritten",
-      zh: "TOML —— 配置文件的解析、读取与规范化重写",
-    },
-  },
-  {
-    file: "decimal-money.rho",
-    group: "stdlib",
-    title: {
-      en: "Decimal — money math that stays exact",
-      zh: "Decimal —— 始终精确的金额计算",
-    },
-  },
-  {
-    file: "device-session.rho",
-    group: "stdlib",
-    title: {
-      en: "A device session — replies matched, timeouts named, streams mended",
-      zh: "设备会话 —— 按序号匹配应答、点名超时、修复字节流",
+      en: "Video motion — a y4m stream built and analyzed in memory",
+      zh: "视频运动：在内存里拼出并分析 y4m 流",
     },
   },
   {
     file: "midi-scale.rho",
-    group: "stdlib",
+    group: "media",
     title: {
       en: "MIDI — the message format and a Standard MIDI File",
       zh: "MIDI —— 消息格式与标准 MIDI 文件",
     },
   },
   {
-    file: "packed-frames.rho",
-    group: "stdlib",
+    file: "image-from-stdin.rho",
+    group: "media",
     title: {
-      en: "Packed structs — layout as a promise, zero-copy views over bytes",
-      zh: "packed 结构体 —— 布局即承诺，字节上的零拷贝视图",
+      en: "A picture from your file — load one, gray it, show it",
+      zh: "来自你文件的图片：载入、灰度、显示",
     },
   },
-
+  {
+    file: "audio-from-stdin.rho",
+    group: "media",
+    title: {
+      en: "A sound from your file — load one, gain it, play it",
+      zh: "来自你文件的声音：载入、增益、播放",
+    },
+  },
+  // science
+  {
+    file: "mlp-xor.rho",
+    group: "science",
+    title: {
+      en: "A fixed-weight MLP — the XOR gate through nn/nn",
+      zh: "固定权重的 MLP：跑在 nn/nn 上的 XOR 门",
+    },
+  },
+  {
+    file: "nn-train.rho",
+    group: "science",
+    title: {
+      en: "Training XOR — Adam drives a seeded MLP to convergence",
+      zh: "训练出 XOR：Adam 把带种子的 MLP 带到收敛",
+    },
+  },
+  {
+    file: "property-testing.rho",
+    group: "science",
+    title: {
+      en: "Property-based testing — seeded draws, shrinking to the case",
+      zh: "性质测试：种子抽样，收缩到最小反例",
+    },
+  },
+  {
+    file: "test-suite.rho",
+    group: "science",
+    title: {
+      en: "std/test — a suite that records, reports and exits",
+      zh: "std/test：记录、报告并给出退出码的套件",
+    },
+  },
   // files
   {
     file: "cat.rho",
@@ -753,7 +711,6 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "grep —— 打印文件里含模式的行",
     },
   },
-
   // threads
   {
     file: "parallel-filter.rho",
@@ -779,7 +736,28 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
       zh: "CAS 账本 —— 共享区域上受保护的余额",
     },
   },
-
+  // interop
+  {
+    file: "extern-clock.rho",
+    group: "interop",
+    title: {
+      en: "Externs — the imports a host must supply",
+      zh: "extern：宿主必须提供的导入",
+    },
+  },
+  {
+    file: "async-timeout.rho",
+    group: "interop",
+    title: {
+      en: "Async — the recorded fetch raced against the clock",
+      zh: "异步 —— 录制的网络请求与时钟的赛跑",
+    },
+  },
+  {
+    file: "simd-lanes.rho",
+    group: "interop",
+    title: { en: "SIMD — four lanes at once", zh: "SIMD：四条通道一起算" },
+  },
   // capstone
   {
     file: "word-frequency.rho",

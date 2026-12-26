@@ -26,7 +26,7 @@
       <div class="docs-body">
       <section class="examples-group" id="basics">
         <h2 data-i18n="examples.group.basics">First steps</h2>
-        <p data-i18n="examples.group.basics.lede">A function, a loop, the primitive types, and what printing looks like — the shortest tour of the language's daily vocabulary.</p>
+        <p data-i18n="examples.group.basics.lede">A function, a loop, the primitive types, what printing looks like, and the first words a program hears — standard input, the arguments on the command line, the standard error stream: the shortest tour of the language's daily vocabulary.</p>
         <div class="examples-grid">
           <!-- @examples:basics -->
         </div>
@@ -42,7 +42,7 @@
 
       <section class="examples-group" id="types">
         <h2 data-i18n="examples.group.types">Structs, enums and traits</h2>
-        <p data-i18n="examples.group.types.lede">Your own types, the methods they provide, the operators they overload, and the dyn objects that dispatch through a vtable.</p>
+        <p data-i18n="examples.group.types.lede">Your own types, the methods they provide, the operators they overload, and the dyn objects that dispatch through a vtable — plus the casts between the numeric kinds, and the byte rules that keep 8-bit arithmetic honest.</p>
         <div class="examples-grid">
           <!-- @examples:types -->
         </div>
@@ -65,16 +65,16 @@
       </section>
 
       <section class="examples-group" id="text">
-        <h2 data-i18n="examples.group.text">Strings and bytes</h2>
-        <p data-i18n="examples.group.text.lede">Text and byte strings, the casts between numeric kinds, and the byte rules that keep 8-bit arithmetic honest.</p>
+        <h2 data-i18n="examples.group.text">Strings and text</h2>
+        <p data-i18n="examples.group.text.lede">Strings walked character by character, lazy views that answer each question in one fused pass, case mapping across scripts, the encodings a string travels in, and log lines parsed with regex.</p>
         <div class="examples-grid">
           <!-- @examples:text -->
         </div>
       </section>
 
       <section class="examples-group" id="errors">
-        <h2 data-i18n="examples.group.errors">Errors and IO</h2>
-        <p data-i18n="examples.group.errors.lede">Failure as a value with Result and ?, plus the two standard streams and stdin — what a program says and what it hears.</p>
+        <h2 data-i18n="examples.group.errors">Errors and cleanup</h2>
+        <p data-i18n="examples.group.errors.lede">Failure as a value with Result and ?, and defer — the cleanup action a block replays at every exit: how a program reports failure, and how it tidies up no matter which way out it takes.</p>
         <div class="examples-grid">
           <!-- @examples:errors -->
         </div>
@@ -82,17 +82,41 @@
 
       <section class="examples-group" id="memory">
         <h2 data-i18n="examples.group.memory">Memory</h2>
-        <p data-i18n="examples.group.memory.lede">Deterministic lifetimes with Weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.</p>
+        <p data-i18n="examples.group.memory.lede">The whole ownership story in one section: slices borrowing a view of another owner's bytes, walks that re-slice without copying, Weak[T]'s deterministic lifetimes, packed structs read straight out of their bytes, and the bounds story — checks everywhere, elided where the compiler can prove them.</p>
         <div class="examples-grid">
           <!-- @examples:memory -->
         </div>
       </section>
 
-      <section class="examples-group" id="stdlib">
-        <h2 data-i18n="examples.group.stdlib">The standard library</h2>
-        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units — a checksummed payload, a pendulum table, weather readings from CSV to JSON, a sounded wave file and its spectrum, an MLP answering XOR, a PPM picture onto standard output. The imports name the units, and each card compiles as a project over the real sources.</p>
+      <section class="examples-group" id="data">
+        <h2 data-i18n="examples.group.data">Data formats</h2>
+        <p data-i18n="examples.group.data.lede">Real data through the format units: CSV in and JSON out, a JSON document walked, a TOML config parsed and canonically rewritten, an INI file read back normalized, a tiny binary format written and read back, fields packed narrower than a byte, a checksummed payload, hex encoded and decoded strictly, a corpus through DEFLATE both ways, and a device session that mends its byte stream. The imports name the units, and each card compiles as a project over the real sources.</p>
         <div class="examples-grid">
-          <!-- @examples:stdlib -->
+          <!-- @examples:data -->
+        </div>
+      </section>
+
+      <section class="examples-group" id="compute">
+        <h2 data-i18n="examples.group.compute">Numbers and computation</h2>
+        <p data-i18n="examples.group.compute.lede">Arithmetic that stays honest and jobs that stay quick: overflow becomes a value, counting goes past 64 bits exactly, money math keeps exact in decimal, civil dates compute with no host clock, one sort feeds many binary searches, a leaderboard sorts stably over an ordered map, a queue answers on both ends, a sieve lives in 64-bit words, and one seed draws every shape a simulation asks for.</p>
+        <div class="examples-grid">
+          <!-- @examples:compute -->
+        </div>
+      </section>
+
+      <section class="examples-group" id="media">
+        <h2 data-i18n="examples.group.media">Images, sound and video</h2>
+        <p data-i18n="examples.group.media.lede">The media units end to end: PNG encode, decode, resize and gray, a PPM picture written straight to stdout, bezier and arc drawings rendered onto a canvas, a sine tone as a WAV file with its spectrum and its chained effects, y4m frames built and analyzed in memory, a Standard MIDI File, and the two loaders that carry your own file in over stdin.</p>
+        <div class="examples-grid">
+          <!-- @examples:media -->
+        </div>
+      </section>
+
+      <section class="examples-group" id="science">
+        <h2 data-i18n="examples.group.science">Models and tests</h2>
+        <p data-i18n="examples.group.science.lede">A fixed-weight MLP answering XOR, Adam training a seeded MLP to convergence, property-based testing that shrinks a failure to its smallest case, and the std/test suite that records, reports and exits.</p>
+        <div class="examples-grid">
+          <!-- @examples:science -->
         </div>
       </section>
 
@@ -109,6 +133,14 @@
         <p data-i18n="examples.group.threads.lede">The threads tier's three shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, a bounded ring pipelines readings between main and the pool with backpressure parking on both sides, and a CAS lock guards one balance under 400 racing postings with the ticket-order replay proving every update took effect. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.</p>
         <div class="examples-grid">
           <!-- @examples:threads -->
+        </div>
+      </section>
+
+      <section class="examples-group" id="interop">
+        <h2 data-i18n="examples.group.interop">The host boundary</h2>
+        <p data-i18n="examples.group.interop.lede">The three wasm-boundary lessons: the extern imports a host must supply, an async fetch raced against the clock and delivered on a later turn, and four SIMD lanes computing at once. The example projects carry the multi-file half of the interop story, in the playground.</p>
+        <div class="examples-grid">
+          <!-- @examples:interop -->
         </div>
       </section>
 

@@ -4,7 +4,6 @@
 // the example's computation and holds it to the exact value the example
 // answers (and, where it prints, the exact lines it writes).
 
-import "std/fmt";
 import "std/hex";
 import "std/test";
 
@@ -64,7 +63,8 @@ fn structPatternsEx16() -> i32 {
   score
 }
 
-// --- collection-literals.rho: array/map/set literals, if let ---
+// --- collection-literals.rho: array/map/set literals, if let, and the
+// .new() constructor spellings ---
 
 fn collectionLiteralsEx30() -> i32 {
   let stops: Array[i32] = [3, 1, 4];
@@ -92,7 +92,8 @@ fn collectionLiteralsEx30() -> i32 {
   total
 }
 
-// --- constructor-sugar.rho: Array.new/Map.new/Set.new/Bytes.new ---
+// The example's constructor section, pinned the same way: the .new()
+// spellings with Bytes.new(n)'s reserved capacity.
 
 fn constructorSugarEx32() -> i32 {
   let mut a: Array[i32] = Array.new();
@@ -376,87 +377,6 @@ fn structPunningLinesEx79() -> string {
   out
 }
 
-// --- load-report.rho: pages and windows over borrowed views ---
-
-fn pageStatsEx84(v: Slice[f64]) -> (f64, f64, f64) {
-  let mut total = 0.0;
-  let mut lo = v[0];
-  let mut hi = v[0];
-  for x in v {
-    total += x;
-    if x < lo {
-      lo = x;
-    }
-    if x > hi {
-      hi = x;
-    }
-  }
-  (lo, hi, total / v.len() as f64)
-}
-
-fn windowMeanEx84(v: Slice[f64]) -> f64 {
-  let mut total = 0.0;
-  for x in v {
-    total += x;
-  }
-  total / v.len() as f64
-}
-
-// The example's dataset: fifty hours of demand, deterministic.
-fn loadDatasetEx84() -> Array[f64] {
-  let mut data: Array[f64] = Array.new();
-  for h in 0..50 {
-    let hour = h % 24;
-    let peak = if hour >= 10 && hour < 16 {
-      28.0
-    } else {
-      0.0
-    };
-    let wobble = h * 7 % 5 - 2;
-    data.push(40.0 + peak + wobble as f64);
-  }
-  data
-}
-
-// The example's exact printed lines and main's answer, built the same way:
-// one root view, pages re-slicing it (the last one short), the best-window
-// scan as one walk of re-slices, and the empty range read. The page and
-// window knobs ride as literals here — consts are module-scope in rho.
-fn loadReportEx84() -> (i32, string) {
-  let data = loadDatasetEx84();
-  let n = data.len();
-  let all = data[0..n];
-  let mut out = "${n} readings";
-  let mut done = 0;
-  let mut pages = 0;
-  while done < n {
-    let end = if done + 8 < n {
-      done + 8
-    } else {
-      n
-    };
-    let (lo, hi, mean) = pageStatsEx84(all[done..end]);
-    pages += 1;
-    out += "\npage ${pages}: ${end - done} h, mean ${fmt.fixed(mean, 1)}, low ${fmt.fixed(lo, 1)}, high ${fmt.fixed(hi, 1)}";
-    done = end;
-  }
-  let mut best = 0;
-  let mut bestMean = windowMeanEx84(all[0..6]);
-  let mut w = 1;
-  while w + 6 <= n {
-    let m = windowMeanEx84(all[w..w + 6]);
-    if m > bestMean {
-      bestMean = m;
-      best = w;
-    }
-    w += 1;
-  }
-  out += "\nbest 6 h window: hours ${best}-${best + 6}, mean ${fmt.fixed(bestMean, 1)}";
-  out += "\nempty view: ${all[7..7].len()} readings";
-  out += "\npages: ${pages}, best window starts at hour ${best}";
-  (pages * 10 + best, out)
-}
-
 fn structPunningEx79() -> i32 {
   let x = 1;
   let y = 2;
@@ -624,9 +544,13 @@ fn main() -> i32 {
 
   s.eqI32("struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
 
-  s.eqI32("collection-literals: main()", 86, collectionLiteralsEx30());
+  s.eqI32("collection-literals: main() (literal census)", 86, collectionLiteralsEx30());
 
-  s.eqI32("constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
+  s.eqI32(
+    "collection-literals: .new() spellings (1000 + 100 + 10 + 4)",
+    1114,
+    constructorSugarEx32(),
+  );
 
   s.eqI32("value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
 
@@ -640,26 +564,6 @@ fn main() -> i32 {
     structPunningLinesEx79(),
   );
   s.eqI32("struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
-
-  let (loadValue, loadLines) = loadReportEx84();
-  s.eqI32("load-report: main() (7 pages, best at 34)", 104, loadValue);
-  s.eqStr("load-report: printed lines", "50 readings\npage 1: 8 h, mean 40.0, low 38.0, high 42.0\npage 2: 8 h, mean 60.8, low 39.0, high 70.0\npage 3: 8 h, mean 40.1, low 38.0, high 42.0\npage 4: 8 h, mean 39.9, low 38.0, high 42.0\npage 5: 8 h, mean 61.3, low 39.0, high 70.0\npage 6: 8 h, mean 40.0, low 38.0, high 42.0\npage 7: 2 h, mean 40.0, low 39.0, high 41.0\nbest 6 h window: hours 34-40, mean 68.2\nempty view: 0 readings\npages: 7, best window starts at hour 34", loadLines);
-  // The view law on the side: a page re-slice reads the very elements the
-  // array holds — the borrowed mean equals the hand walk over the same
-  // slots, no copy in between.
-  let ds = loadDatasetEx84();
-  let page = ds[10..16];
-  let mut direct = 0.0;
-  for i in 10..16 {
-    direct += ds[i];
-  }
-  s.approx(
-    "load-report: the borrowed page reads the live elements",
-    direct / 6.0,
-    windowMeanEx84(page),
-    8,
-    1e-9,
-  );
 
   let (packedValue, packedLines) = packedFramesEx97();
   s.eqI32("packed-frames: the gains read before and after the write", 232, packedValue);
