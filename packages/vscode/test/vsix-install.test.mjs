@@ -265,27 +265,51 @@ describe("the VSIX installs and activates in a clean profile", () => {
       // wedges the extension-test window on a machine whose editor has that
       // checkout open (the window never finishes its test bootstrap), while
       // the same file outside any repository runs clean. The copy is the
-      // same checks; the path is the only difference.
+      // same checks; the path is the only difference. The runner's trace
+      // file rides beside it: the editor's extension-test mode has been
+      // observed to swallow the runner's failure report, so the file — not
+      // the console — is the verdict channel this launcher reads.
       const runner = join(work, "vsix-runner.cjs");
       writeFileSync(runner, readFileSync(join(HERE, "test", "vsix-runner.cjs"), "utf8"), "utf8");
+      const runnerTrace = join(work, "vsix-runner.log");
 
-      await testElectron.runTests({
-        vscodeExecutablePath: executablePath,
-        extensionDevelopmentPath: placeholder,
-        extensionTestsPath: runner,
-        launchArgs: [
-          workspace,
-          // No --disable-extensions: the installed VSIX must load. The
-          // profile is clean, so nothing else can interfere.
-          "--extensions-dir", extensionsDir,
-          "--user-data-dir", userDataDir,
-          "--disable-workspace-trust",
-        ],
-        extensionTestsEnv: {
-          RHO_VSIX_EXTENSIONS_DIR: extensionsDir,
-          RHO_VSIX_PROGRAM: program,
-        },
-      });
+      try {
+        await testElectron.runTests({
+          vscodeExecutablePath: executablePath,
+          extensionDevelopmentPath: placeholder,
+          extensionTestsPath: runner,
+          launchArgs: [
+            workspace,
+            // No blanket --disable-extensions: the installed VSIX must load.
+            // The profile is clean, so nothing else CAN interfere — but the
+            // app's own heavyweight builtins still start, and their startup
+            // work (repository scanning, the agent host's catalog churn)
+            // has been observed to starve the extension-test bootstrap's
+            // synchronous frame on a loaded machine. Mute those two by id;
+            // everything installed stays enabled.
+            "--extensions-dir", extensionsDir,
+            "--user-data-dir", userDataDir,
+            "--disable-workspace-trust",
+            "--disable-extension", "ms-vscode.remote-repositories",
+            "--disable-extension", "github.vscode-pull-request-github",
+          ],
+          extensionTestsEnv: {
+            RHO_VSIX_EXTENSIONS_DIR: extensionsDir,
+            RHO_VSIX_PROGRAM: program,
+            RHO_VSIX_RUNNER_LOG: runnerTrace,
+          },
+        });
+      } catch (err) {
+        // surface the runner's own trace beside the harness's bare exit
+        // code — the steps it took and the failure it hit, on the record.
+        let tail = "";
+        try {
+          tail = readFileSync(runnerTrace, "utf8").split("\n").slice(-12).join("\n");
+        } catch {
+          tail = "(the runner never wrote its trace)";
+        }
+        throw new Error(`${err?.message ?? err}\n--- the runner's trace ---\n${tail}`);
+      }
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

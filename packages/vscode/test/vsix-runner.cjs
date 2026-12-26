@@ -18,17 +18,50 @@
  */
 
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { appendFileSync, readFileSync } = require("node:fs");
+
+console.log("[vsix-runner] module loaded");
+
+/**
+ * The runner's own trace: console output AND, when RHO_VSIX_RUNNER_LOG
+ * names a file, an append there. The editor's extension-test mode has been
+ * observed to swallow the runner's failure report (the window then waits
+ * forever instead of exiting with the error), so the file is the verdict
+ * channel the launcher can always read — every step and every failure
+ * lands in it before anything rethrows.
+ */
+function trace(line) {
+  console.log(`[vsix-runner] ${line}`);
+  const logFile = process.env.RHO_VSIX_RUNNER_LOG;
+  if (logFile !== undefined && logFile !== "") {
+    try {
+      appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, "utf8");
+    } catch {
+      // The file channel is best-effort; the console line already flew.
+    }
+  }
+}
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** A deadline every wait answers to: a wait that never settles becomes a
+ * named failure, never a wedged window. */
+function bounded(promise, what, timeoutMs = 45000) {
+  return Promise.race([
+    promise,
+    delay(timeoutMs).then(() => {
+      throw new Error(`timed out waiting for ${what} (${timeoutMs}ms)`);
+    }),
+  ]);
 }
 
 async function until(what, probe, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   let latest;
   while (Date.now() < deadline) {
-    latest = await probe();
+    latest = await bounded(probe(), `${what} (probe)`, 10000);
     if (latest) return latest;
     await delay(100);
   }
@@ -37,16 +70,18 @@ async function until(what, probe, timeoutMs = 30000) {
 
 function run() {
   const vscode = require("vscode");
+  trace("run() entered");
   return (async () => {
-    const log = (what) => console.log(`[vsix-runner] ${what}`);
-    const extensionsDir = process.env.RHO_VSIX_EXTENSIONS_DIR;
-    const program = process.env.RHO_VSIX_PROGRAM;
-    assert.ok(extensionsDir, "RHO_VSIX_EXTENSIONS_DIR is not set");
-    assert.ok(program, "RHO_VSIX_PROGRAM is not set");
+    try {
+      const extensionsDir = process.env.RHO_VSIX_EXTENSIONS_DIR;
+      const program = process.env.RHO_VSIX_PROGRAM;
+      assert.ok(extensionsDir, "RHO_VSIX_EXTENSIONS_DIR is not set");
+      assert.ok(program, "RHO_VSIX_PROGRAM is not set");
 
-    const extension = vscode.extensions.getExtension("play-rho.rho");
-    assert.ok(extension, "the rho extension is not installed in the clean profile");
-    log(`the installed copy is at ${extension.extensionPath}`);
+      trace("looking up the installed extension");
+      const extension = vscode.extensions.getExtension("play-rho.rho");
+      assert.ok(extension, "the rho extension is not installed in the clean profile");
+      trace(`the installed copy is at ${extension.extensionPath}`);
 
     // The loaded copy is the installed archive's, not the checkout's: the
     // clean extensions directory is the only place it could have come from.
@@ -59,30 +94,35 @@ function run() {
     // Activation: open a .rho document (the manifest's onLanguage:rho
     // event). A bundle missing its client runtime throws here.
     const uri = vscode.Uri.file(program);
-    const document = await vscode.workspace.openTextDocument(uri);
-    log(`the .rho document opened with languageId=${document.languageId}`);
+    const document = await bounded(vscode.workspace.openTextDocument(uri), "the .rho document open");
+    trace(`the .rho document opened with languageId=${document.languageId}`);
     assert.equal(document.languageId, "rho", "the VSIX grammar must route .rho to the rho language");
     await until("the rho extension's activation", async () => {
       try {
-        await extension.activate();
+        await bounded(extension.activate(), "the extension's activation", 45000);
         return extension.isActive;
       } catch (err) {
         throw new Error(`the installed VSIX failed to activate: ${err?.message ?? err}`);
       }
     });
-    log("the extension activated");
+    trace("the extension activated");
 
     // The activation's command wiring ran: the contributed commands exist.
-    const commands = await vscode.commands.getCommands(true);
+    const commands = await bounded(vscode.commands.getCommands(true), "the command listing");
     for (const expected of ["rho.restartServer", "rho.build", "rho.showToolchainMenu"]) {
       assert.ok(commands.includes(expected), `the contributed command ${expected} is missing after activation`);
     }
-    log("the contributed commands are registered");
+    trace("the contributed commands are registered");
 
     // The version the archive carries is the manifest's one-version law.
     const manifest = JSON.parse(readFileSync(join(extension.extensionPath, "package.json"), "utf8"));
     assert.equal(manifest.name, "rho");
     assert.ok(manifest.version, "the installed manifest carries a version");
+    trace("the installed manifest checks out");
+    } catch (err) {
+      trace(`FAILED: ${err && err.stack ? err.stack : err}`);
+      throw err;
+    }
   });
 }
 
