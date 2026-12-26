@@ -1,4 +1,4 @@
-// title: Struct patterns
+// title: Struct and slice patterns
 
 struct Reading {
   sensor: string,
@@ -18,6 +18,28 @@ fn classify(r: Reading) -> i32 {
   }
 }
 
+// The positional cousin: a slice pattern lists elements by position
+// instead of fields by name, and its own `..` rest binds the tail it
+// does not name — an Array's run-time length, checked arm by arm, with
+// the catch-all the run-time question requires.
+fn batchScore(samples: Array[i32]) -> i32 {
+  match samples {
+    [] => 0,
+    [only] => only,
+    [a, b] => a * 10 + b,
+    [a, b, ..rest] => a * 100 + b * 10 + rest.len(),
+    _ => 0 - 1,
+  }
+}
+
+// A fixed array's length is the type's, so its pattern is exact — no
+// run-time arm, no rest.
+fn triple(g: [i32; 3]) -> i32 {
+  match g {
+    [a, b, c] => a * 100 + b * 10 + c,
+  }
+}
+
 fn main() {
   let mut feed: Array[Reading] = Array.new();
   feed.push(Reading { sensor: "core", celsius: 55, ok: true });
@@ -30,4 +52,10 @@ fn main() {
     score += classify(r);
   }
   println("classified feed score: ${score}");
+
+  // The positional cousins beside the named fields: the slice arms
+  // answer by length (the empty batch, the lone sample, the pair, the
+  // longer batch whose rest counts what it absorbs), the fixed array's
+  // pattern exact at the type's own length.
+  println("batches: ${batchScore([])}, ${batchScore([7])}, ${batchScore([2, 3])}, ${batchScore([4, 5, 6, 7])}; triple: ${triple([1, 2, 3])}");
 }

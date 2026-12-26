@@ -90,6 +90,70 @@ fn outlivesScopeEx() -> i32 {
   return d.id * 100 + d.vals.get(1);
 }
 
+// --- clone.rho: the example's walk, replicated ---
+
+struct LogEx {
+  unit: string,
+  readings: Array[i32],
+}
+
+fn lineEx(log: LogEx) -> string {
+  "${log.unit} [${log.readings.get(0)}, ${log.readings.get(1)}, ${log.readings.get(2)}]"
+}
+
+// The example's four faces, replayed: the retain's shared write, the
+// clone's isolated write, the array clone's standing element, the copy
+// that outlives its scope.
+fn cloneValueEx() -> i32 {
+  let mast = LogEx { unit: "mast", readings: [10, 20, 30] };
+  let mut alias = mast;
+  alias.readings.set(0, 99);
+  let shore = LogEx { unit: "shore", readings: [4, 5, 6] };
+  let mut copy = shore.clone();
+  copy.readings.set(0, 44);
+  let fleet = [
+    LogEx { unit: "skiff", readings: [1, 2, 3] },
+    LogEx { unit: "barge", readings: [7, 8, 9] },
+  ];
+  let mut fleetCopy = fleet.clone();
+  fleetCopy.set(0, LogEx { unit: "dinghy", readings: [0, 0, 0] });
+  let kept: LogEx;
+  {
+    let inner = LogEx { unit: "tide", readings: [7, 7, 7] };
+    kept = inner.clone();
+  }
+  mast.readings.get(0) * 1000000 + copy.readings.get(0) * 1000 + fleet.get(0).readings.get(0) * 10 +
+    kept.readings.get(2)
+}
+
+fn cloneLinesEx() -> string {
+  let mast = LogEx { unit: "mast", readings: [10, 20, 30] };
+  let mut alias = mast;
+  alias.readings.set(0, 99);
+  let mut out = "retained — one object behind both names:";
+  out += "\n  ${lineEx(mast)}";
+  let shore = LogEx { unit: "shore", readings: [4, 5, 6] };
+  let mut copy = shore.clone();
+  copy.readings.set(0, 44);
+  out += "\ncloned — the write through the copy misses the original:";
+  out += "\n  ${lineEx(shore)}";
+  out += "\n  ${lineEx(copy)}";
+  let fleet = [
+    LogEx { unit: "skiff", readings: [1, 2, 3] },
+    LogEx { unit: "barge", readings: [7, 8, 9] },
+  ];
+  let mut fleetCopy = fleet.clone();
+  fleetCopy.set(0, LogEx { unit: "dinghy", readings: [0, 0, 0] });
+  out += "\narray cloned — original first ${lineEx(fleet.get(0))}, copy first ${fleetCopy.get(0).unit}";
+  let kept: LogEx;
+  {
+    let inner = LogEx { unit: "tide", readings: [7, 7, 7] };
+    kept = inner.clone();
+  }
+  out += "\noutlived — the scope is gone, the copy stands: ${lineEx(kept)}";
+  out
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -102,6 +166,9 @@ fn main() -> i32 {
   s.eq("clone: enum variant rebuilt (r 7, equal)", 8, enumWalkEx());
 
   s.eq("clone: the copy outlives the original's scope (id 2, val 5)", 205, outlivesScopeEx());
+
+  s.eq("clone.rho: main() (the retained write reads 99 through both names, the copy carries 44, the array's element stands, the scope's copy answers)", 99044017, cloneValueEx());
+  s.eq("clone.rho: printed lines (the retained write, the isolated write, the array clone, the outlived copy)", "retained — one object behind both names:\n  mast [99, 20, 30]\ncloned — the write through the copy misses the original:\n  shore [4, 5, 6]\n  shore [44, 5, 6]\narray cloned — original first skiff [1, 2, 3], copy first dinghy\noutlived — the scope is gone, the copy stands: tide [7, 7, 7]", cloneLinesEx());
 
   println(s.report());
   s.exitCode()

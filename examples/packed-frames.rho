@@ -49,8 +49,10 @@ fn main() {
   );
 
   // Two frames arrive as fourteen raw bytes — the sensor's frame
-  // format IS this byte stream, headers and all.
-  let buf = hex.decode("01200040e20100026400201e0000").unwrapOr(Bytes.new());
+  // format IS this byte stream, headers and all, spelled with a bytes
+  // literal: raw content, never text, one `\xHH` escape per byte (no
+  // decoding step, no hex text to misread).
+  let buf = b"\x01\x20\x00\x40\xe2\x01\x00\x02\x64\x00\x20\x1e\x00\x00";
   let first = frameLine(buf, 0);
   let second = frameLine(buf, sizeOf(Frame));
 

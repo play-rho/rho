@@ -183,11 +183,14 @@ describe("showcased examples (examples/)", () => {
  * alive fails the run, so status 0 is the clean-and-leak-free verdict).
  * Three rounds per pool size: a flaky verdict says so.
  */
-it("async-timeout.rho: the recorded fetch wins the first race, the clock wins the second", async () => {
+it("async-timeout.rho: the recorded fetch wins the first race, the clock wins the second, and the awaited pair answers on the host's turns", async () => {
   const example = playground.find((e) => e.file === "async-timeout.rho");
   assert.ok(example, "the async timeout example is on the playground list");
   const { stdout, live } = await run(example.text, example.file);
-  assert.equal(stdout, "got hello from the recorded net\ntimed out\n");
+  assert.equal(
+    stdout,
+    "got hello from the recorded net\nawait: got hello from the recorded net\ntimed out\nawait: refused — no recorded page by that name\n",
+  );
   assert.equal(live, 0, "the losing deliveries cost nothing and the run leaks nothing");
 });
 

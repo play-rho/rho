@@ -33,7 +33,8 @@ fn structsAndTraitsEx02() -> i32 {
   order.total() + chargeEx02(order)
 }
 
-// --- struct-patterns.rho: field patterns, guards, `..` rests ---
+// --- struct-patterns.rho: field patterns, guards, `..` rests, slice
+// patterns ---
 
 struct ReadingEx16 {
   sensor: string,
@@ -61,6 +62,31 @@ fn structPatternsEx16() -> i32 {
     score += classifyEx16(r);
   }
   score
+}
+
+// The positional cousins: the slice arms answer by length (the rest
+// binds the tail it absorbs), the fixed array's pattern exact at the
+// type's own length.
+fn batchScoreEx16(samples: Array[i32]) -> i32 {
+  match samples {
+    [] => 0,
+    [only] => only,
+    [a, b] => a * 10 + b,
+    [a, b, ..rest] => a * 100 + b * 10 + rest.len(),
+    _ => 0 - 1,
+  }
+}
+
+fn tripleEx16(g: [i32; 3]) -> i32 {
+  match g {
+    [a, b, c] => a * 100 + b * 10 + c,
+  }
+}
+
+fn slicePatternsEx16() -> i32 {
+  batchScoreEx16([]) * 1000 + batchScoreEx16([7]) * 100 + batchScoreEx16([2, 3]) * 10 +
+    batchScoreEx16([4, 5, 6, 7]) +
+    tripleEx16([1, 2, 3])
 }
 
 // --- collection-literals.rho: array/map/set literals, if let, and the
@@ -543,6 +569,12 @@ fn main() -> i32 {
   s.eq("structs-and-traits: static 2100 + dyn 2100", 4200, structsAndTraitsEx02());
 
   s.eq("struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
+
+  s.eq(
+    "struct-patterns: the slice faces 0, 7, 23, 452 and the fixed triple 123",
+    1505,
+    slicePatternsEx16(),
+  );
 
   s.eq("collection-literals: main() (literal census)", 86, collectionLiteralsEx30());
 

@@ -1,12 +1,35 @@
-// title: A sine tone as a WAV file — wav and bytesio together
+// title: A sine tone as a WAV file — the real-time render, wav and bytesio together
 
 // Sound a 440 Hz tone for a twentieth of a second and write the PCM wave
 // bytes, then put the reader hat on: check the header fields with
 // std/bytesio's little-endian readers and decode the whole file back
-// with audio/wav to find the peak amplitude.
+// with audio/wav to find the peak amplitude. The sample generator is the
+// shape an audio callback takes: a `#[real_time]` render that writes the
+// caller's preallocated buffer, its whole transitive call graph proven
+// allocation-free at compile time.
 import "audio/wav";
 import "std/bytesio";
 import "std/math";
+
+// The DSP callback, stated under the real-time law: the render thread
+// runs against a deadline budget, and one allocation — one buffer
+// growth, one string build — could blow it. `#[real_time]` makes the
+// compiler prove the whole transitive call graph allocation-free before
+// the program ever runs: the body constructs nothing, writes in bounds
+// into the buffer the caller laid out, and math.sin's own proof (pure
+// scalar computation, no construction anywhere it reaches) holds. An
+// allocating shape anywhere below this mark refuses the build (E0242).
+#[real_time]
+fn render(mut out: Array[i32], frames: i32, rate: i32, norm: f64) -> i32 {
+  let twoPi = 2.0 * math.pi();
+  let mut i = 0;
+  while i < frames {
+    let t = i as f64 / rate as f64;
+    out[i] = (norm * math.sin(twoPi * 440.0 * t)) as i32;
+    i += 1;
+  }
+  frames
+}
 
 // One little-endian header field, read at `at` (0 when the run is short).
 fn header32(data: Bytes, at: i32) -> i32 {
@@ -30,17 +53,12 @@ fn main() {
 
   // audio/wav speaks i32-normalized samples: every width stores the same
   // value's top bits, so one generator feeds any bit width. A 16-bit
-  // half scale of 12000 sits at 12000 * 2^16 in the i32 lane.
+  // half scale of 12000 sits at 12000 * 2^16 in the i32 lane. The
+  // buffer is laid out here, at allocation liberty; the real-time
+  // render below fills it — the callback law's division of labor.
   let norm = halfScale as f64 * 65536.0;
-  let twoPi = 2.0 * math.pi();
-
-  let mut samples: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < frames {
-    let t = i as f64 / rate as f64;
-    samples.push((norm * math.sin(twoPi * 440.0 * t)) as i32);
-    i += 1;
-  }
+  let mut samples: Array[i32] = Array.new(frames, 0);
+  render(samples, frames, rate, norm);
 
   let data = wav.write(rate, 1, 16, samples);
   println("wrote ${data.len()} bytes for ${frames} frames");

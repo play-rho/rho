@@ -98,7 +98,7 @@ fn numbersEx07() -> i32 {
   geometryEx07() + gradingEx07() + demographicsEx07() + name.len()
 }
 
-// --- for-and-patterns.rho: enum match, ranges, while let ---
+// --- for-and-patterns.rho: enum match, ranges, while let, let-else ---
 
 enum TreeEx08 {
   Tip,
@@ -135,6 +135,26 @@ fn forAndPatternsEx08() -> i32 {
     i += 1;
   }
   total
+}
+
+// The statement-shaped unwrap: a match binds into the enclosing block,
+// a miss leaves through the else — an early return here, a miss's own
+// answer there.
+fn headCodeEx08(word: string) -> i32 {
+  let Some(c) = word.charAt(0) else { return 0 - 1; };
+  c as i32
+}
+
+fn depthEx08(t: TreeEx08) -> i32 {
+  let TreeEx08.Fork(_, _, _) = t else { return 0; };
+  1
+}
+
+fn letElseEx08() -> i32 {
+  let Some(first) = Some("ab") else { return 0 - 2; };
+  first.len() * 1000 + headCodeEx08("rho") * 10 + headCodeEx08("") +
+    depthEx08(TreeEx08.Fork(TreeEx08.Tip, 9, TreeEx08.Tip)) * 10 +
+    depthEx08(TreeEx08.Tip)
 }
 
 // --- tail-recursion.rho: a million-deep self call in one frame ---
@@ -300,6 +320,12 @@ fn main() -> i32 {
     "for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
     359,
     forAndPatternsEx08(),
+  );
+
+  s.eq(
+    "for-and-patterns: the let-else faces (head 2, codes 114 and -1, depths 1 and 0)",
+    3149,
+    letElseEx08(),
   );
 
   s.eq("tail-recursion: sumUpTo(1_000_000)", 500000500000i64, sumUpToEx19(1_000_000i64, 0i64));
