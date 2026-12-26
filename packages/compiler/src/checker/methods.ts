@@ -1,5 +1,4 @@
 // The type checker, method-call resolution: the receiver/arity/mutability law over user, enum and dyn methods.
-
 import {
   ArrayLitExpr,
   BinaryExpr,
@@ -2806,6 +2805,5 @@ return class extends Base {
     this.handlePropWrites.set(stmt, setter.mangled);
     return this.ctx.unit;
   }
-
 };
 }
