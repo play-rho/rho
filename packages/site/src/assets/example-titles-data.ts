@@ -44,6 +44,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "show-trait.rho": { en: "Show: printing user types", zh: "Show：打印用户类型" },
   "struct-punning.rho": { en: "Field punning", zh: "字段双关" },
   "mutating-methods.rho": { en: "Mutating methods: fn bump(mut self)", zh: "可变方法：fn bump(mut self)" },
+  "ext-methods.rho": { en: "Methods on types you don't own — ext blocks add them from any module", zh: "不属于你的类型上的方法 —— ext 块从任意模块添加" },
   "typed-args.rho": { en: "Explicit type arguments", zh: "显式类型实参：零样本构造器的钥匙" },
   "index-and-conversions.rho": { en: "Index and conversions — t[i] through impl Index, s as T and s as? T", zh: "索引与转换 —— 通过 impl Index 的 t[i]，以及 s as T 和 s as? T" },
   "casts-and-bytes.rho": { en: "Casts and the byte rules", zh: "类型转换与 byte 规则" },

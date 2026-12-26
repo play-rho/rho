@@ -214,6 +214,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "ext-methods.rho",
+    group: "types",
+    title: {
+      en: "Methods on types you don't own — ext blocks add them from any module",
+      zh: "不属于你的类型上的方法 —— ext 块从任意模块添加",
+    },
+  },
+  {
     file: "typed-args.rho",
     group: "types",
     title: {

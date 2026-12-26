@@ -1,0 +1,114 @@
+// title: examples — methods on types you don't own (ext blocks)
+//
+// In-code pins for the ext-methods example: an ext block extends a type
+// from another module with the consumer's own methods — the header binds
+// the target's parameter positionally, dispatch rides the ordinary static
+// lookup, and the call sites infer the element type from the receiver.
+// The checks hold the example's board to the exact lines and answers.
+
+import "collections/deque";
+import "std/test";
+
+// --- ext-methods.rho: the example's own walk, replicated ---
+
+struct ItemEx84 {
+  kind: string,
+  grams: i32,
+}
+
+ext[T] deque.Deque[T] {
+  pub fn reportEx84(self, show: (T) -> string, sep: string = " | ") -> string {
+    let items = self.toFrontArray();
+    let mut line = "";
+    let mut i = 0;
+    while i < items.len() {
+      if i > 0 {
+        line += sep;
+      }
+      line += show(items[i]);
+      i += 1;
+    }
+    line
+  }
+
+  pub fn heaviestEx84(self, weight: (T) -> i32) -> Option[T] {
+    let items = self.toFrontArray();
+    let mut best: Option[T] = None;
+    let mut bestW = 0;
+    for v in items {
+      let w = weight(v);
+      if w > bestW {
+        bestW = w;
+        best = Some(v);
+      }
+    }
+    best
+  }
+}
+
+fn itemLineEx84(item: ItemEx84) -> string {
+  "${item.kind} ${item.grams}g"
+}
+
+fn queueEx84() -> deque.Deque[ItemEx84] {
+  let mut q = deque.from(
+    [
+      ItemEx84 { kind: "generator", grams: 410 },
+      ItemEx84 { kind: "pallet", grams: 80 },
+      ItemEx84 { kind: "crate", grams: 210 },
+    ],
+  );
+  q.pushBack(ItemEx84 { kind: "pallet", grams: 95 });
+  q
+}
+
+// The example's four printed lines, replayed: the vendor's surface, the
+// board line under the default separator, the heaviest entry, and the
+// second element type dispatching the same ext methods.
+fn extLinesEx84() -> string {
+  let q = queueEx84();
+  let mut out = "queue: ${q.len()} items, front ${itemLineEx84(q.front().unwrapOr(ItemEx84 { kind: "?", grams: 0 }))}";
+  out += "\nboard: ${q.reportEx84(itemLineEx84)}";
+  let heavy = q.heaviestEx84(fn(item: ItemEx84) -> i32 {
+    item.grams
+  });
+  out += "\nheaviest: ${itemLineEx84(heavy.unwrapOr(ItemEx84 { kind: "?", grams: 0 }))}";
+  let names = deque.from(["anchor", "boiler", "capstan"]);
+  out += "\nnames: ${names.reportEx84(fn(s: string) -> string {
+    s
+  })} — heaviest word ${names.heaviestEx84(fn(s: string) -> i32 {
+    s.len()
+  }).unwrapOr("?")}";
+  out
+}
+
+// The ext block is a value surface too: the sums the consumer folds
+// through it, one number the checks hold.
+fn extValueEx84() -> i32 {
+  let q = queueEx84();
+  let heavy = q.heaviestEx84(fn(item: ItemEx84) -> i32 {
+    item.grams
+  }).unwrapOr(ItemEx84 { kind: "", grams: 0 });
+  let names = deque.from(["anchor", "boiler", "capstan"]);
+  let word = names.heaviestEx84(fn(s: string) -> i32 {
+    s.len()
+  }).unwrapOr("!");
+  q.len() * 1000000 + heavy.grams * 1000 + word.len() * 10 +
+    names.reportEx84(fn(s: string) -> string {
+      s
+    }, ", ").len()
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eq(
+    "ext-methods: main() (4 items, generator 410g heaviest, capstan the longest word)",
+    4410093,
+    extValueEx84(),
+  );
+  s.eq("ext-methods: printed lines (the vendor's surface, the board line, the ext methods on two element types)", "queue: 4 items, front generator 410g\nboard: generator 410g | pallet 80g | crate 210g | pallet 95g\nheaviest: generator 410g\nnames: anchor | boiler | capstan — heaviest word capstan", extLinesEx84());
+
+  println(s.report());
+  s.exitCode()
+}
