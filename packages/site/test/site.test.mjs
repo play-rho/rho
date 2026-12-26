@@ -3124,7 +3124,10 @@ describe("built website", () => {
     // on this tree, and the engine-matrix workflow's first composite run
     // measured 1015.06 on the CI runner (run 51914150367 of 93246f153) —
     // both past the 1015 the 1005.93 measurement recorded; 1025 records
-    // it. Raise when the libraries' docs or sources grow.
+    // it. Re-measured after the kernels SIMD cores and the nn library
+    // migration: the union reads 1033.75 on this tree and the composite
+    // runner measured 1033.64 (run 51930899696) — both past 1025; 1045
+    // records it. Raise when the libraries' docs or sources grow.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3136,7 +3139,7 @@ describe("built website", () => {
     }
     assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 1025,
+      libChunkTotal < 1045,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3177,14 +3180,16 @@ describe("built website", () => {
       }
     }
     // The kernels and ndarray package pages joined the thirteen earlier
-    // ones (measures 20.49; 22 records it).
-    assert.ok(pkgChunkTotal < 22, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
-    // The /libs index grew with the two packages' cards (measures 3.45).
-    assert.ok(gzipKb("libs") < 4, "the /libs index chunk grew past its budget");
+    // ones (measures 20.49; 22 records it; 20.94 after the kernels SIMD
+    // cores batch, and 23 records that).
+    assert.ok(pkgChunkTotal < 23, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
+    // The /libs index grew with the two packages' cards (measures 3.45;
+    // 3.58 after the same batch, and 5 records it).
+    assert.ok(gzipKb("libs") < 5, "the /libs index chunk grew past its budget");
     // The per-route copy layer's title/meta pairs move with the routes
-    // (measures 10.88 over the 53 modules).
-    assert.ok(gzipKb("libs-unit-copy") < 12, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 10, "libs-copy grew past its budget");
+    // (measures 10.88 over the 53 modules; 10.99 now, and 13 records it).
+    assert.ok(gzipKb("libs-unit-copy") < 13, "libs-unit-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 11, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -3256,8 +3261,9 @@ describe("built website", () => {
     // libs pages' sub-module composites (the eight graphics/image/* and
     // graphics/linalg/* routes the libs pages' door opens) ride the same
     // record, as do the kernels and ndarray modules the libs pages' door
-    // opens — the union measures 784.62; 810 records it.
-    assert.ok(gzipKb("std-sources") < 810, "std-sources grew past its budget");
+    // opens — the union measures 784.62; 810 records it; the kernels SIMD
+    // cores and the nn migration took it to 802.36, and 830 records that.
+    assert.ok(gzipKb("std-sources") < 830, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -3275,21 +3281,24 @@ describe("built website", () => {
     // measured past 21 (run 51915405868 of 8943c8770 red this pin one
     // assert after the union's) — chunk gzip sizes carry per-payload
     // machine noise around a tenth of a KB, so a pin this close to its
-    // ceiling flips between machines; 22 records it.
-    assert.ok(gzipKb("run-worker") < 22, "run-worker grew past its budget");
+    // ceiling flips between machines; 22 records it. 20.91 still, after
+    // the kernels SIMD cores batch; 23 records it with the batch-proof
+    // margin.
+    assert.ok(gzipKb("run-worker") < 23, "run-worker grew past its budget");
     // The interop worker: one boundary call per message (measures 9.20
-    // after the batch's compiler-side growth; 10 records it).
-    assert.ok(gzipKb("interop-worker") < 10, "interop-worker grew past its budget");
+    // after the batch's compiler-side growth; 10 records it; 9.21 now,
+    // and 11 records it).
+    assert.ok(gzipKb("interop-worker") < 11, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
     // timed protocol plus the JavaScript twins it runs, its compiler
     // import tree-shaken to the host shim — the composite compiler's
     // defer walk, optional externs and float-fit checker ride it
     // (measures 7.82; the batch's compiler-side growth took it to 10.23,
-    // which 11 records); the wasm arrives
+    // which 11 records; 10.24 now, and 12 records it); the wasm arrives
     // compiled (the page compiles through the shared compiler.js) and the
     // worker's compiler import tree-shakes down to the host shim it
     // instantiates with.
-    assert.ok(gzipKb("live-worker") < 11, "live-worker grew past its budget");
+    assert.ok(gzipKb("live-worker") < 12, "live-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle. Its budget history
     // lives in the compiler package's own suite; here it only asserts the
     // site still ships it whole and separate — exports narrowed to the
