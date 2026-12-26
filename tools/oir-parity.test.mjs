@@ -141,10 +141,15 @@ describe("oir differential gate (fast subset, both engines)", () => {
   it("the modeled shapes' bytes differ (an OIR pass that changed nothing would be suspect)", async () => {
     if (loadSkip !== false) return assert.ok(true, loadSkip);
     // The canary points at an entry where the rewrite demonstrably fires
-    // (the i64 counting loops' cross-block GVN). The loops fixture, by
-    // contrast, legalizes back byte-identical — its simple shape gives the
-    // two engines the same spellings — which the sweep records as fact.
-    const verdict = await parityEntry(entryOf("examples/bigint-counting.rho"));
+    // under the surface law the step-2 A/B forced: the straight-line
+    // cast/convert chains' cross-block fold and GVN (casts-and-bytes has
+    // no loop, so the conversion owns it). The loop-shaped canary the pin
+    // first carried (bigint-counting's i64 counting loops) now bails to
+    // the MIR pass byte for byte — the ADR's amended step 2 declines
+    // while-bearing bodies until the loop passes migrate — and the loops
+    // fixture legalizes back byte-identical, which the sweep records as
+    // fact.
+    const verdict = await parityEntry(entryOf("examples/casts-and-bytes.rho"));
     assert.equal(verdict.class, "ok");
     assert.equal(verdict.bytesDiffer, true, "the OIR engine's point is to change bytes where it fires");
   });
