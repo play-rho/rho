@@ -149,12 +149,11 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     out.push(0);
     k += 1;
   }
-  for i in 0..a.len() {
-    let av = a[i];
+  for i, av in a {
     if av != 0 {
       let mut carry: i64 = 0;
-      for j in 0..b.len() {
-        let acc = out[i + j] + av * b[j] + carry;
+      for j, bv in b {
+        let acc = out[i + j] + av * bv + carry;
         out[i + j] = acc & limbMask();
         carry = acc >> limbBits();
       }
@@ -260,13 +259,13 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
 fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
-  for i in 0..a.len() {
+  for i, av in a {
     let bv: i64 = if i < b.len() {
       b[i]
     } else {
       0
     };
-    let acc = a[i] - bv - borrow;
+    let acc = av - bv - borrow;
     if acc < 0 {
       out.push(acc + (1 << limbBits()));
       borrow = 1;
