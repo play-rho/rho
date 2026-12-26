@@ -80,6 +80,32 @@
  * overflow-stamped add/sub/mul refuse the same way: their per-statement
  * effects must stay with the statement.
  *
+ * THE GUARD ADMISSION. One early-return shape the scan now reads: an `if`
+ * whose one arm is a straight-line stretch ending in `return` (the exit
+ * path — it never reaches the loop) and whose other arm falls through.
+ * What executes on the way to the loop is the condition's own computation
+ * and the fall-through arm, so the scan reads those and skips the exit arm
+ * — but the `if` is admitted only when the discharge law reads its
+ * condition: one side is the loop's bound `end`, the other a candidate
+ * receiver's length, and the operator exits unless `len(Y) >= end` holds
+ * (`len(Y) < end`, `end > len(Y)`, or `len(Y) != end` — the checked
+ * wrapper's BufferTooSmall/LengthMismatch spellings). Then the guard has
+ * PROVEN, on the fall-through path the loop executes, exactly what the
+ * min-bound prelude would have demanded for Y — `len(Y) >= end` at loop
+ * entry — so Y gains no prelude conjunct of its own (the main condition's
+ * `i + step <= end` bounds Y's windows through the proven fact and the
+ * stretch's length stability), and the remark names how many receivers a
+ * plan's guards discharged. A guard-shaped `if` the law cannot read (a
+ * data-dependent divisor scan, an `n == 0` empty check, the mirrored
+ * `len(Y) > end` polarity, lengths with no end side, nested control in the
+ * exit arm) refuses with `guard is not a length proof`; a guard nested
+ * under a non-guard `if` may still be admitted for the scan (the length
+ * law never needed dominance) but proves nothing there — facts are
+ * recorded only on the dominated path, the region prefixes and guard
+ * fall-throughs, where the guard runs unconditionally on the way to the
+ * loop. Anything else a candidate might write stays refused (`bounds`),
+ * the guard's exit arm included.
+ *
  * THE OPS. Exactly the std/simd vocabulary, mapped 1:1: f32 add/sub/mul/div
  * and the min/max/abs/neg/sqrt method spellings over f32 windows; wrapping
  * i32 add/sub/mul and the lane-blind and/or/xor over i32 windows; and/or/xor
@@ -159,13 +185,15 @@
  *
  * THE REMARKS. On request (the `vectorizeReport` option) every candidate
  * loop's decision lands in the report: the vectorized loops with their
- * window width, lane family and shape, and the refused loops with the
- * reason (not a counting loop, bounds, body shape, unsupported call, alias,
- * integer division, trap parity, unsupported op, narrow mask, mixed
- * families, reassociation, heap element, size budget, operand shape, shift
- * count, byte-uniform constant, family budget). The report is a diagnostic
- * surface only — never a gate; a compile that asked for no report behaves
- * byte-identically to one that did.
+ * window width, lane family and shape (plus, when the guard admission
+ * carried them, the receiver count the stretch guards discharged), and the
+ * refused loops with the reason (not a counting loop, bounds, body shape,
+ * unsupported call, alias, integer division, trap parity, unsupported op,
+ * narrow mask, mixed families, reassociation, heap element, size budget,
+ * operand shape, shift count, byte-uniform constant, family budget, guard
+ * is not a length proof). The report is a diagnostic surface only — never a
+ * gate; a compile that asked for no report behaves byte-identically to one
+ * that did.
  *
  * Deterministic like every pass: same IR in, same IR out.
  */
@@ -188,6 +216,12 @@ export interface VectorizeRemark {
   /** `"map"` (element-wise stores), `"reduce"` (the exact-order chain), or
    * `"copy"` (window moves with no lane ops) — vectorized loops only. */
   shape?: string | undefined;
+  /** How many widened receivers a proven stretch guard discharged — the
+   * guard's own length check replaces the min-bound prelude's conjunct for
+   * that receiver, so the emitted main condition stays the plain
+   * `i + step <= end`. Present (and > 0) only on vectorized loops that
+   * fired through the guard admission. */
+  guardsDischarged?: number | undefined;
   /** Why the loop stayed scalar — refused loops only. */
   reason?: string | undefined;
 }
@@ -619,6 +653,12 @@ interface Plan {
    */
   minBound: { local: number; view: boolean; lenFunc: "rho_array_len" | "rho_bytes_len" }[];
   /**
+   * How many widened receivers a proven stretch guard discharged (the
+   * guard's own length check proved `len(Y) >= end` at loop entry, so Y
+   * takes no min-bound prelude conjunct). The remark surfaces it.
+   */
+  discharged: number;
+  /**
    * The reduction shape (the exact-order chain): the accumulator slot, the
    * slot of the final image whose lanes chain onto it in exact scalar
    * order, and the scalar op + width the accumulation spells. Undefined on
@@ -663,6 +703,7 @@ function rewriteFunc(fn: IrFunc, fnName: string, report: VectorizeRemark[] | und
         width: plan.step,
         family: plan.ops.length > 0 ? `${plan.fam} ${plan.ops.join(",")}` : plan.fam,
         shape: plan.shape,
+        ...(plan.discharged > 0 ? { guardsDischarged: plan.discharged } : {}),
       });
     }
   }
@@ -1356,6 +1397,10 @@ function recognize(
   //    object; the conjunct is what carries the bounds). A build-proven
   //    receiver keeps the exact pre-widening shape.
   const receivers = new Set<number>([x]);
+  /** The facts proven guards established during the stretch scan below:
+   * `recv -> true` names `len(recv) >= end` at loop entry (the guard's
+   * fall-through path is the only one the loop executes on). */
+  const guardFacts = new Map<number, boolean>();
   for (const v of sliceViews) receivers.add(v);
   /** Each plain receiver's window carrier (for the min-bound len helper's
    * name) — a receiver's sites all carry one carrier. */
@@ -1372,9 +1417,18 @@ function recognize(
       if (!recvCarrier.has(store.recv)) recvCarrier.set(store.recv, store.carrier);
     }
   }
-  const gapReason = gapClean(list, pos, path, receivers);
+  const gapReason = gapClean(list, pos, path, receivers, {
+    end,
+    x,
+    fn,
+    producerOfSlot,
+    resolveSlot,
+    candidates: receivers,
+    facts: guardFacts,
+  });
   if (gapReason !== undefined) return fail(gapReason);
   const minBound: Plan["minBound"] = [];
+  let discharged = 0;
   for (const recv of receivers) {
     if (recv === x) continue;
     // A slice view (a non-heap group local with recognized sites) hoists its
@@ -1382,6 +1436,15 @@ function recognize(
     const isView = sliceViews.has(recv) && (fn.locals[recv]?.heap) !== true;
     if (isView) {
       minBound.push({ local: recv, view: true, lenFunc: "rho_array_len" });
+      continue;
+    }
+    // The guard discharge: a scanned-stretch guard proved `len(recv) >= end`
+    // at loop entry (the checked wrapper's own BufferTooSmall /
+    // LengthMismatch check), so the main condition's `i + step <= end`
+    // bounds this receiver's windows through the proven fact and the
+    // stretch's length stability — no prelude conjunct of its own.
+    if (guardFacts.get(recv) === true) {
+      discharged++;
       continue;
     }
     if (proveReceiver(fn, recv, x, producerOfSlot)) continue;
@@ -1402,6 +1465,7 @@ function recognize(
     vectors,
     stores,
     minBound,
+    discharged,
     reduce:
       reduce === undefined
         ? undefined
@@ -1642,29 +1706,155 @@ function valueSource(slot: number, fn: IrFunc, producerOfSlot: (slot: number) =>
 }
 
 /**
+ * What the guard admission needs from the recognizer's own view of the
+ * function: the loop's bound slot, the locals and the write-once producer
+ * map, the identity chase, and the sink for the facts proven guards
+ * establish (`recv -> true` names `len(recv) >= end` at loop entry).
+ */
+interface GuardContext {
+  end: number;
+  /** The bound's own receiver: a guard may compare against a second len
+   * read of it (the checked wrapper spells `let n = x.len()` where the
+   * inlined core's loop bound is another such read) — the bound law names
+   * both equal at loop entry, and the stretch scan holds X's length stable. */
+  x: number;
+  fn: IrFunc;
+  producerOfSlot: (slot: number) => IrInstr | undefined;
+  resolveSlot: (slot: number) => number;
+  /** The widened receiver set (the min-bound law's candidates): a guard
+   * proves something only about a receiver the rewrite actually windows. */
+  candidates: Set<number>;
+  facts: Map<number, boolean>;
+}
+
+/**
+ * The early-return guards the discharge law reads: `rho_*_len` on one side
+ * (possibly hoisted into a write-once local first — `let m = y.len()`), the
+ * loop's bound on the other, and an operator whose exit arm runs exactly
+ * when the fact fails. The proven fact is `len(Y) >= end` at loop entry:
+ *
+ * - `if len(Y) <  end { return }` — exits while `len(Y) <  end`,
+ * - `if end   >  len(Y) { return }` — the same comparison, mirrored,
+ * - `if len(Y) != end { return }` — exits while they differ, so the
+ *   fall-through holds them equal (equality implies the bound).
+ *
+ * The mirrored `len(Y) > end`, `eq`, `le` and `ge` either prove the wrong
+ * direction or nothing the trip count can use — they refuse (the receiver
+ * rides no discharge; the loop keeps its scalar answer). The receiver must
+ * be a heap local the candidate loop actually widens, or the fact names
+ * nothing the rewrite needs.
+ */
+function guardDischargeOf(ins: Extract<IrInstr, { k: "if" }>, ctx: GuardContext): number | undefined {
+  const p = ctx.producerOfSlot(ins.cond);
+  if (p === undefined || p.k !== "binop" || p.wasm !== "i32") return undefined;
+  if (p.op !== "lt" && p.op !== "gt" && p.op !== "ne") return undefined;
+  const sideOf = (slot: number): { kind: "end" } | { kind: "len"; recv: number } | undefined => {
+    const node = ctx.resolveSlot(slot);
+    if (node === ctx.end) return { kind: "end" };
+    const prod = ctx.producerOfSlot(node);
+    let call: Extract<IrInstr, { k: "call" }> | undefined = prod !== undefined && prod.k === "call" ? prod : undefined;
+    if (call === undefined && prod !== undefined && (prod.k === "declareLocal" || prod.k === "storeLocal")) {
+      const v = prod.k === "declareLocal" ? prod.init : prod.src;
+      if (v !== undefined) {
+        const pv = ctx.producerOfSlot(v);
+        if (pv !== undefined && pv.k === "call") call = pv;
+      }
+    }
+    if (call === undefined) return undefined;
+    if (!/^rho_(array|bytes)_len(_unchecked)?(_b)?$/.test(call.func) || call.args.length !== 1) return undefined;
+    return { kind: "len", recv: ctx.resolveSlot(call.args[0]!) };
+  };
+  const lhs = sideOf(p.lhs);
+  const rhs = sideOf(p.rhs);
+  // The end side: the bound slot itself, or a len read of the bound's own
+  // receiver (both name `len(X)` — the value the loop bound carries).
+  const isEnd = (side: { kind: "end" } | { kind: "len"; recv: number } | undefined): boolean =>
+    side !== undefined && (side.kind === "end" || side.recv === ctx.x);
+  let recv: number | undefined;
+  if (p.op === "lt") {
+    if (lhs !== undefined && lhs.kind === "len" && isEnd(rhs)) recv = lhs.recv;
+  } else if (p.op === "gt") {
+    if (rhs !== undefined && rhs.kind === "len" && isEnd(lhs)) recv = rhs.recv;
+  } else {
+    if (lhs !== undefined && lhs.kind === "len" && isEnd(rhs)) recv = lhs.recv;
+    else if (rhs !== undefined && rhs.kind === "len" && isEnd(lhs)) recv = rhs.recv;
+  }
+  if (recv === undefined) return undefined;
+  const local = ctx.fn.locals[recv];
+  if (local === undefined || !local.heap) return undefined;
+  if (!ctx.candidates.has(recv)) return undefined;
+  return recv;
+}
+
+/**
+ * The guard's exit arm: an instruction list every path through which hits
+ * its trailing `return` — flat (no nested control), non-empty, last
+ * instruction a return. Exactly one arm of the `if` may be such an arm (the
+ * other falls through to the loop); returns buried under nested control
+ * leave the shape unread and the old whole-subtree scan in charge.
+ */
+function guardExitArmOf(ins: Extract<IrInstr, { k: "if" }>): { exit: IrInstr[]; fall: IrInstr[] } | undefined {
+  const flatReturn = (arm: IrInstr[]): boolean => {
+    if (arm.length === 0) return false;
+    for (const ins of arm) {
+      if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") return false;
+    }
+    return arm[arm.length - 1]!.k === "return";
+  };
+  const returnsSomewhere = (arm: IrInstr[]): boolean => {
+    const stack: IrInstr[][] = [arm];
+    while (stack.length > 0) {
+      for (const ins of stack.pop()!) {
+        if (ins.k === "return") return true;
+        if (ins.k === "if") stack.push(ins.then, ins.else);
+        else if (ins.k === "while") stack.push(ins.condInstrs, ins.body);
+        else if (ins.k === "switch") stack.push(...ins.cases.map((c) => c.body), ins.fallback);
+        else if (ins.k === "blockScope") stack.push(ins.body);
+      }
+    }
+    return false;
+  };
+  if (flatReturn(ins.then) && !returnsSomewhere(ins.else)) return { exit: ins.then, fall: ins.else };
+  if (flatReturn(ins.else) && !returnsSomewhere(ins.then)) return { exit: ins.else, fall: ins.then };
+  return undefined;
+}
+
+/**
  * The strict scan over the instructions executed before the loop — every
  * region down the container chain (the knowledge-walk's prefix shape): plain
  * scalar computation, the length-preserving element accesses, the builds and
  * trap guards themselves, and nested control carrying the same law, writing
- * no candidate slot anywhere. Everything else refuses.
+ * no candidate slot anywhere. Everything else refuses. The optional guard
+ * context turns the scan on for the early-return length guards: a
+ * guard-shaped `if` is admitted when the discharge law reads its condition
+ * (and the proven fact lands in the context's sink, on the dominated path
+ * only), and refused with its own reason otherwise.
  */
 function gapClean(
   list: IrInstr[],
   pos: number,
   path: PathNode | undefined,
   candidates: Set<number>,
+  guard: GuardContext | undefined,
 ): string | undefined {
   // Pure predicate over the scanned instructions: every instruction in the
   // given subtree must be admitted, and the explicit stack visits each one
   // once regardless of how deep the nesting runs. The answer names the law
   // that refused: a candidate slot's rebind is a stability refusal
-  // (`bounds` — a length the proof rides could move), any other
-  // un-admitted instruction is `unsupported call` (the stretch admits
-  // only the calls the length law knows).
-  const clean = (instrs: IrInstr[]): string | undefined => {
-    const stack: IrInstr[][] = [instrs];
+  // (`bounds` — a length the proof rides could move), a guard-shaped `if`
+  // the discharge law cannot read is `guard is not a length proof`, any
+  // other un-admitted instruction is `unsupported call` (the stretch admits
+  // only the calls the length law knows). Each stack entry carries whether
+  // its list is DOMINATED — reached unconditionally on every path from the
+  // function entry to the loop — because a proven guard's fact holds at the
+  // loop only when the guard itself ran: region prefixes and guard
+  // fall-throughs stay dominated, the arms of a non-guard `if` and the
+  // bodies of loops and switches do not.
+  const clean = (instrs: IrInstr[], dominated: boolean): string | undefined => {
+    const stack: { instrs: IrInstr[]; dominated: boolean }[] = [{ instrs, dominated }];
     while (stack.length > 0) {
-      for (const ins of stack.pop()!) {
+      const frame = stack.pop()!;
+      for (const ins of frame.instrs) {
         switch (ins.k) {
           case "const":
           case "loadLocal":
@@ -1697,21 +1887,39 @@ function gapClean(
             const writes = new Set<number>();
             collectWrites([ins], writes);
             for (const c of candidates) if (writes.has(c)) return "bounds";
-            stack.push(ins.then, ins.else);
+            const arms = guardExitArmOf(ins);
+            if (arms !== undefined && guard !== undefined) {
+              // The early-return guard: the loop executes only its
+              // fall-through. Admitted only when the discharge law reads
+              // the condition — and the fact lands in the sink only where
+              // the guard dominates the loop (a guard under a non-guard
+              // `if` still scans, it just proves nothing).
+              const recv = guardDischargeOf(ins, guard);
+              if (recv === undefined) return "guard is not a length proof";
+              if (frame.dominated) guard.facts.set(recv, true);
+              stack.push({ instrs: arms.fall, dominated: frame.dominated });
+              break;
+            }
+            stack.push({ instrs: ins.else, dominated: false });
+            stack.push({ instrs: ins.then, dominated: false });
             break;
           }
           case "while": {
             const writes = new Set<number>();
             collectWrites([ins], writes);
             for (const c of candidates) if (writes.has(c)) return "bounds";
-            stack.push(ins.condInstrs, ins.body);
+            stack.push({ instrs: ins.condInstrs, dominated: false });
+            stack.push({ instrs: ins.body, dominated: false });
             break;
           }
           case "switch": {
             const writes = new Set<number>();
             collectWrites([ins], writes);
             for (const c of candidates) if (writes.has(c)) return "bounds";
-            stack.push(...ins.cases.map((arm) => arm.body), ins.fallback);
+            stack.push(...ins.cases.map((arm) => ({ instrs: arm.body, dominated: false })), {
+              instrs: ins.fallback,
+              dominated: false,
+            });
             break;
           }
           case "call": {
@@ -1745,15 +1953,16 @@ function gapClean(
     return undefined;
   };
   // The executed stretch: each ancestor list's prefix down to the container
-  // the next level descended through, then this list's prefix to the loop.
+  // the next level descended through, then this list's prefix to the loop —
+  // every region dominated (it runs unconditionally on the way down).
   const regions: PathNode[] = [];
   for (let node = path; node !== undefined; node = node.parent) regions.push(node);
   for (let i = regions.length - 1; i >= 0; i--) {
     const region = regions[i]!;
-    const reason = clean(region.list.slice(0, region.index));
+    const reason = clean(region.list.slice(0, region.index), true);
     if (reason !== undefined) return reason;
   }
-  return clean(list.slice(0, pos));
+  return clean(list.slice(0, pos), true);
 }
 
 /**

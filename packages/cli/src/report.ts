@@ -310,9 +310,11 @@ export function moduleUnitOf(
  * The loop vectorizer's per-loop remarks (`rho build --vectorize-report`,
  * or the `[build] vectorize-report` key): one line per candidate loop —
  * the loops that vectorized with their window width, lane family and
- * shape, and the loops that stayed scalar with the reason. Machine-stable
- * like the size report's lines: every fact sits on a `vec ` line with
- * fixed fields, so a script can parse it without knowing the module.
+ * shape (plus, when the recognizer's guard admission discharged proven
+ * stretch guards, the receiver count they carried — `guards=N`), and the
+ * loops that stayed scalar with the reason. Machine-stable like the size
+ * report's lines: every fact sits on a `vec ` line with fixed fields, so a
+ * script can parse it without knowing the module.
  */
 export function renderVectorizeReport(report: VectorizeReport | undefined): string {
   if (report === undefined || report.remarks.length === 0) {
@@ -322,7 +324,8 @@ export function renderVectorizeReport(report: VectorizeReport | undefined): stri
   for (const rem of report.remarks) {
     const at = rem.span !== undefined ? ` @${rem.span.start}` : "";
     if (rem.vectorized) {
-      lines.push(`vec ${rem.fn}${at} vectorized width=${rem.width} family="${rem.family}" shape=${rem.shape}`);
+      const guards = rem.guardsDischarged !== undefined ? ` guards=${rem.guardsDischarged}` : "";
+      lines.push(`vec ${rem.fn}${at} vectorized width=${rem.width} family="${rem.family}" shape=${rem.shape}${guards}`);
     } else {
       lines.push(`vec ${rem.fn}${at} scalar reason="${rem.reason}"`);
     }
