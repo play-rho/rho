@@ -273,42 +273,77 @@ describe("the VSIX installs and activates in a clean profile", () => {
       writeFileSync(runner, readFileSync(join(HERE, "test", "vsix-runner.cjs"), "utf8"), "utf8");
       const runnerTrace = join(work, "vsix-runner.log");
 
+      /** The launch's own deadline, inside the test's timeout: every wait
+       * the runner performs is bounded, so a window that outlives this has
+       * wedged below the runner's reach (the harness never signalled). The
+       * deadline turns that into a named failure with the trace — never a
+       * silent hang until the job timeout. */
+      const launchDeadlineMs = 300_000;
+      const traceTail = () => {
+        try {
+          return readFileSync(runnerTrace, "utf8").split("\n").filter((l) => l.length > 0).slice(-12).join("\n");
+        } catch {
+          return "(the runner never wrote its trace)";
+        }
+      };
+
+      let deadlineTimer;
+      const launchDeadline = new Promise((_, reject) => {
+        deadlineTimer = setTimeout(() => {
+          // A wedged window never signals, and runTests' child handle would
+          // keep this process alive forever after. The launch's processes
+          // are the only ones carrying this run's user-data dir (an mkdtemp
+          // path no other process holds), so reap them best-effort — then
+          // name the failure. Windows has no pkill; the smoke runs on macOS
+          // and Linux (the release job is ubuntu).
+          if (process.platform !== "win32") {
+            spawnSync("pkill", ["-f", userDataDir]);
+          }
+          reject(new Error(`the extension-test window never finished inside ${launchDeadlineMs}ms (wedged launch)`));
+        }, launchDeadlineMs);
+        // The timer alone never holds the event loop: on the success path it
+        // is cleared below, and on the wedge path the editor's own handles
+        // keep the run alive until the reap.
+        deadlineTimer.unref?.();
+      });
+
       try {
-        await testElectron.runTests({
-          vscodeExecutablePath: executablePath,
-          extensionDevelopmentPath: placeholder,
-          extensionTestsPath: runner,
-          launchArgs: [
-            workspace,
-            // No blanket --disable-extensions: the installed VSIX must load.
-            // The profile is clean, so nothing else CAN interfere — but the
-            // app's own heavyweight builtins still start, and their startup
-            // work (repository scanning, the agent host's catalog churn)
-            // has been observed to starve the extension-test bootstrap's
-            // synchronous frame on a loaded machine. Mute those two by id;
-            // everything installed stays enabled.
-            "--extensions-dir", extensionsDir,
-            "--user-data-dir", userDataDir,
-            "--disable-workspace-trust",
-            "--disable-extension", "ms-vscode.remote-repositories",
-            "--disable-extension", "github.vscode-pull-request-github",
-          ],
-          extensionTestsEnv: {
-            RHO_VSIX_EXTENSIONS_DIR: extensionsDir,
-            RHO_VSIX_PROGRAM: program,
-            RHO_VSIX_RUNNER_LOG: runnerTrace,
-          },
-        });
+        await Promise.race([
+          testElectron.runTests({
+            vscodeExecutablePath: executablePath,
+            extensionDevelopmentPath: placeholder,
+            extensionTestsPath: runner,
+            launchArgs: [
+              workspace,
+              // No blanket --disable-extensions: the installed VSIX must load.
+              // The profile is clean, so nothing else CAN interfere — but the
+              // app's own heavyweight builtins still start, and their startup
+              // work (repository scanning, the agent host's catalog churn)
+              // has been observed to starve the extension-test bootstrap's
+              // synchronous frame on a loaded machine. Mute those two by id;
+              // everything installed stays enabled.
+              "--extensions-dir", extensionsDir,
+              "--user-data-dir", userDataDir,
+              "--disable-workspace-trust",
+              "--disable-extension", "ms-vscode.remote-repositories",
+              "--disable-extension", "github.vscode-pull-request-github",
+            ],
+            extensionTestsEnv: {
+              RHO_VSIX_EXTENSIONS_DIR: extensionsDir,
+              RHO_VSIX_PROGRAM: program,
+              RHO_VSIX_RUNNER_LOG: runnerTrace,
+            },
+          }),
+          launchDeadline,
+        ]);
       } catch (err) {
         // surface the runner's own trace beside the harness's bare exit
         // code — the steps it took and the failure it hit, on the record.
-        let tail = "";
-        try {
-          tail = readFileSync(runnerTrace, "utf8").split("\n").slice(-12).join("\n");
-        } catch {
-          tail = "(the runner never wrote its trace)";
-        }
-        throw new Error(`${err?.message ?? err}\n--- the runner's trace ---\n${tail}`);
+        // The deadline's rejection lands here too, so a wedge reports the
+        // same way: the steps taken, then the failure.
+        throw new Error(`${err?.message ?? err}\n--- the runner's trace ---\n${traceTail()}`);
+      } finally {
+        clearTimeout(deadlineTimer);
       }
     } finally {
       rmSync(work, { recursive: true, force: true });
