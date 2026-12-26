@@ -48,10 +48,21 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * into `copied`/`copyInto`/a kernels routine and the sets refuse it.
  * `transpose` and `matmul` answer new arrays: their law is the answer's
  * own struct as the one real allocation, their callees the documented
- * helpers. The copy-taking operations (`from`,
+ * helpers. The slice-d surface rides the same pins: the broadcast Into
+ * family joins the no-temporary list, the broadcast walks
+ * (`windowCore`, `broadcastCopyCore`, `broadcastZipCore`) join the plain
+ * cores (their working set is the O(rank) stride arrays the array-fill
+ * intrinsics carve — the same shape transposeCore spells), the join
+ * gate `intoJoinErr` and the counter `joinedCells` carry real == 0, and
+ * the call-target pin extends to every slice-d function — the windows
+ * call their gather core and nothing else, the broadcast family calls
+ * the join law and the zip core and nothing else. The copy-taking
+ * operations (`from`,
  * `zeros`, `filled`, `reshape`, `flatten`, `toArray`, `clone`, `shape`,
  * and the allocating elementwise conveniences: `add` and its scalar
- * forms, `map`/`zipMap`, the six mask comparisons) are the documented
+ * forms, `map`/`zipMap`, the six mask comparisons, and the slice-d
+ * answers-a-new-array faces `window`/`row`/`col`/`broadcastTo`/the
+ * broadcast zips) are the documented
  * passes — deliberately not pinned here; the suites hold their
  * independence and their costs to the docs' words.
  */
@@ -360,6 +371,110 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       "  densei64.normInf(ow);",
       "  densei64.transpose(ow);",
       '  println("${oa} ${of} ${oi} ${ow}");',
+      "",
+      "  // The slice-d calls: every window read, the broadcast shape, the",
+      "  // stretch, the four zips and the four Into forms at every width,",
+      "  // so the compiled bodies are the ones the slice-d pins name.",
+      "  dense.window(oa, [0, 0], [1, 2]);",
+      "  dense.row(oa, 0);",
+      "  dense.col(oa, 1);",
+      "  dense.broadcastShape([3, 1], [1, 2]);",
+      "  dense.broadcastTo(ia, [2, 2]);",
+      "  let bc = match dense.filled([2, 1], 2.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let br = match dense.filled([1, 2], 3.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  dense.addBroadcast(bc, br);",
+      "  dense.subBroadcast(bc, br);",
+      "  dense.mulBroadcast(bc, br);",
+      "  dense.divBroadcast(bc, br);",
+      "  dense.addBroadcastInto(oa, bc, br);",
+      "  dense.subBroadcastInto(oa, bc, br);",
+      "  dense.mulBroadcastInto(oa, bc, br);",
+      "  dense.divBroadcastInto(oa, bc, br);",
+      "",
+      "  let bcf = match densef32.filled([2, 1], 2.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let brf = match densef32.filled([1, 2], 3.0) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let obf = match densef32.zeros([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densef32.window(obf, [0, 0], [1, 2]);",
+      "  densef32.row(obf, 1);",
+      "  densef32.col(obf, 0);",
+      "  densef32.broadcastShape([3, 1], [1, 2]);",
+      "  densef32.broadcastTo(brf, [2, 2]);",
+      "  densef32.addBroadcast(bcf, brf);",
+      "  densef32.subBroadcast(bcf, brf);",
+      "  densef32.mulBroadcast(bcf, brf);",
+      "  densef32.divBroadcast(bcf, brf);",
+      "  densef32.addBroadcastInto(obf, bcf, brf);",
+      "  densef32.subBroadcastInto(obf, bcf, brf);",
+      "  densef32.mulBroadcastInto(obf, bcf, brf);",
+      "  densef32.divBroadcastInto(obf, bcf, brf);",
+      "",
+      "  let bci = match densei32.filled([2, 1], 2) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let bri = match densei32.filled([1, 2], 3) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let obi = match densei32.zeros([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densei32.window(obi, [0, 0], [1, 2]);",
+      "  densei32.row(obi, 1);",
+      "  densei32.col(obi, 0);",
+      "  densei32.broadcastShape([3, 1], [1, 2]);",
+      "  densei32.broadcastTo(bri, [2, 2]);",
+      "  densei32.addBroadcast(bci, bri);",
+      "  densei32.subBroadcast(bci, bri);",
+      "  densei32.mulBroadcast(bci, bri);",
+      "  densei32.divBroadcast(bci, bri);",
+      "  densei32.addBroadcastInto(obi, bci, bri);",
+      "  densei32.subBroadcastInto(obi, bci, bri);",
+      "  densei32.mulBroadcastInto(obi, bci, bri);",
+      "  densei32.divBroadcastInto(obi, bci, bri);",
+      "",
+      "  let bcw = match densei64.filled([2, 1], 2) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let brw = match densei64.filled([1, 2], 3) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let obw = match densei64.zeros([2, 2]) {",
+      "    Ok(x) => x,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  densei64.window(obw, [0, 0], [1, 2]);",
+      "  densei64.row(obw, 1);",
+      "  densei64.col(obw, 0);",
+      "  densei64.broadcastShape([3, 1], [1, 2]);",
+      "  densei64.broadcastTo(brw, [2, 2]);",
+      "  densei64.addBroadcast(bcw, brw);",
+      "  densei64.subBroadcast(bcw, brw);",
+      "  densei64.mulBroadcast(bcw, brw);",
+      "  densei64.divBroadcast(bcw, brw);",
+      "  densei64.addBroadcastInto(obw, bcw, brw);",
+      "  densei64.subBroadcastInto(obw, bcw, brw);",
+      "  densei64.mulBroadcastInto(obw, bcw, brw);",
+      "  densei64.divBroadcastInto(obw, bcw, brw);",
+      '  println("${oa} ${of} ${oi} ${ow} ${obf} ${obi} ${obw}");',
       "  0",
       "}",
       "",
@@ -434,6 +549,10 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       "subScalarInto",
       "mulScalarInto",
       "divScalarInto",
+      "addBroadcastInto",
+      "subBroadcastInto",
+      "mulBroadcastInto",
+      "divBroadcastInto",
     ];
     for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
       for (const method of intoFamily) {
@@ -450,8 +569,9 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       }
       // The fused core and the boolean shape walk: no allocation of any
       // kind — the fused pass reads then writes, the walk compares, and
-      // neither delegates anything the inliner could fold in.
-      for (const helper of ["sameShape", "mulAddCore"]) {
+      // neither delegates anything the inliner could fold in. The
+      // slice-d counter (joinedCells) rides the same law.
+      for (const helper of ["sameShape", "mulAddCore", "joinedCells"]) {
         const { real, enums } = allocsIn(ir, (name) => name === `${unit}.${helper}`);
         assert.equal(
           real + enums,
@@ -459,14 +579,25 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.${helper} allocates (${real} real, ${enums} enum) — the core allocates`,
         );
       }
-      // The integer widths' divisor pre-pass: its Option answer is enum
-      // boxes alone, no real allocation a divisor re-copy could hide in.
-      if (unit === "densei32" || unit === "densei64") {
-        const { real } = allocsIn(ir, (name) => name === `${unit}.firstZeroDivisor`);
+      // The integer widths' divisor pre-pass and the broadcast join
+      // gate: their Option answers are enum boxes alone, no real
+      // allocation a divisor re-copy or a shape re-build could hide in.
+      for (const helper of ["firstZeroDivisor", "intoJoinErr"]) {
+        if (helper === "firstZeroDivisor" && unit !== "densei32" && unit !== "densei64") continue;
+        if (helper === "intoJoinErr") {
+          const { real } = allocsIn(ir, (name) => name === `${unit}.${helper}`);
+          assert.equal(
+            real,
+            0,
+            `${unit}.${helper} makes a real allocation — the gate allocates`,
+          );
+          continue;
+        }
+        const { real } = allocsIn(ir, (name) => name === `${unit}.${helper}`);
         assert.equal(
           real,
           0,
-          `${unit}.firstZeroDivisor makes a real allocation — the pre-pass allocates`,
+          `${unit}.${helper} makes a real allocation — the pre-pass allocates`,
         );
       }
     }
@@ -525,6 +656,9 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       "normCore",
       "norm1Core",
       "normInfCore",
+      "windowCore",
+      "broadcastCopyCore",
+      "broadcastZipCore",
     ];
     for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
       for (const helper of plainCores) {
@@ -611,6 +745,37 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         normInf: allowedOf("normInf"),
         dot: allowedOf("dot"),
         transpose: new Set([`${unit}.transposeCore`]),
+        // The slice-d faces: the windows call their gather cores (row
+        // and col are bare loops), the stretch calls its copy core, the
+        // join law calls the constructor's validator, and the zips call
+        // the join law and the zip core — the inliner may fold any of
+        // them in, so the sets admit the folded names beside the calls.
+        window: new Set([`${unit}.windowCore`, `${unit}.joinedCells`]),
+        row: new Set([]),
+        col: new Set([]),
+        broadcastShape: new Set([`${unit}.validate`]),
+        broadcastTo: new Set([`${unit}.broadcastCopyCore`, `${unit}.validate`]),
+        addBroadcast: new Set([
+          `${unit}.broadcastShape`,
+          `${unit}.broadcastZipCore`,
+          `${unit}.validate`,
+          `${unit}.joinedCells`,
+        ]),
+        subBroadcast: new Set([
+          `${unit}.broadcastShape`,
+          `${unit}.broadcastZipCore`,
+          `${unit}.validate`,
+          `${unit}.joinedCells`,
+        ]),
+        mulBroadcast: new Set([
+          `${unit}.broadcastShape`,
+          `${unit}.broadcastZipCore`,
+          `${unit}.validate`,
+          `${unit}.joinedCells`,
+        ]),
+        addBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
+        subBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
+        mulBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
       };
       // matmul's documented helpers: the two toArray reads (which the
       // inliner may fold into `copied` calls) and the kernels' gemm —
@@ -622,9 +787,29 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           : unit === "densef32"
             ? new Set([`${unit}.copied`, `${unit}.NdArray__toArray`, "gemm.matmulF32"])
             : new Set([`${unit}.matmulCore`]);
+      // The integer widths' divides carry the divisor pre-pass beside
+      // their family's helpers.
+      allowed.divBroadcast = new Set([
+        `${unit}.broadcastShape`,
+        `${unit}.broadcastZipCore`,
+        `${unit}.validate`,
+        `${unit}.joinedCells`,
+        ...(unit === "densei32" || unit === "densei64" ? [`${unit}.firstZeroDivisor`] : []),
+      ]);
+      allowed.divBroadcastInto = new Set([
+        `${unit}.broadcastZipCore`,
+        `${unit}.intoJoinErr`,
+        ...(unit === "densei32" || unit === "densei64" ? [`${unit}.firstZeroDivisor`] : []),
+      ]);
       for (const [method, allowedSet] of Object.entries(allowed)) {
         const targets = callTargetsIn(ir, `${unit}.${method}`);
-        const stray = targets.filter((t) => !allowedSet.has(t));
+        // The devirtualizer's specializations of a documented callee
+        // carry a `$dN` suffix on the callee's own name — the same
+        // helper one level in, so the set check reads the stripped
+        // spelling; anything else is a stray call path.
+        const stray = targets.filter(
+          (t) => !allowedSet.has(t) && !allowedSet.has(t.replace(/\$d\d+$/, "")),
+        );
         assert.deepEqual(
           stray,
           [],
@@ -670,6 +855,31 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         mm.enums <= 12,
         `${unit}.matmul allocates ${mm.enums} enum boxes — beyond its gates and the kernels' Result`,
       );
+      // The slice-d answers-a-new-array faces: the answer's own struct
+      // is the one real allocation (its cells and shape ride the
+      // array-fill intrinsics), and the enumerations are the gates'
+      // refusal boxes plus the Ok — the bounds leave the measured
+      // shapes headroom while a stray extra still trips.
+      for (const method of [
+        "window",
+        "row",
+        "col",
+        "broadcastTo",
+        "addBroadcast",
+        "subBroadcast",
+        "mulBroadcast",
+        "divBroadcast",
+      ]) {
+        const a = allocsIn(ir, (name) => name === `${unit}.${method}`);
+        assert.ok(
+          a.real <= 1,
+          `${unit}.${method} makes ${a.real} real allocations — beyond the answer's own struct`,
+        );
+        assert.ok(
+          a.enums <= 12,
+          `${unit}.${method} allocates ${a.enums} enum boxes — beyond its gates`,
+        );
+      }
     }
   });
 });

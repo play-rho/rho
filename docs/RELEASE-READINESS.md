@@ -73,7 +73,7 @@ by `node --test tools/release-gates.test.mjs` (green, run 2026-12-25: pass 10).
 
 ## 3. Item closure — todo.md's remaining items and what each owes the release
 
-todo.md (revision 2026-12-24) holds six items: 118, 139, 146, 148, 149, 150.
+todo.md (read 2026-12-26) holds three items: 118, 139, 148.
 "An item leaves this file in the commit that meets its acceptance" — at the
 moment of release todo.md must carry no item whose acceptance the release
 claims.
@@ -88,7 +88,7 @@ claims.
 | I6 | **146 — PENDING_CURES empty.** The prose audit's wired scope passes over every user-facing page | The wired scope is the full scope: `PENDING_CURES` reads length 0 and the audit reports 0 findings | `tools/prose-audit.mjs` + `node --test tools/prose-audit.test.mjs` (run 2026-12-26: 0 findings, 7/7; item 146's acceptance audited clause-by-clause and cured on lane-item146 — writing standard, glossary, eight-page IA with working links in both languages, fences compiled and run, EN/zh parity, the fresh-reader walkthrough cured to `npm link` after the alias spelling failed a real fresh machine) | green |
 | I7 | **148 — SIMD for users (vectorizer, typed vectors, demoted raw surface).** Decision row — see the recommendation below | Only the design note rides the release, if at all: lane-vecdesign lands a docs-only note ("typed explicit vectors — family values over the generic, the decision and the slices") | `git show lane-vecdesign` (the note); `todo.md` §148 | decided — **does not gate**; design note pending-lane (lane-vecdesign), implementation is debt D1 |
 | I8 | **149 — `@rho-libs/kernels`.** Decision row | Landed 2026-12-26 (`2732ebdf4`): `packages/rho-libs/kernels` ships the numeric kernels; the row's gate call stands | `ls packages/rho-libs/kernels/`; `git log master..lane-kernels149` (empty — the lane's commits ride master) | decided — **does not gate**; debt D1 |
-| I9 | **150 — `@rho-libs/ndarray`.** Decision row | Landed 2026-12-26 (`2732ebdf4`): `packages/rho-libs/ndarray` ships the dense array kit; the row's gate call stands | `ls packages/rho-libs/ndarray/`; `todo.md` §150 (the item stays in the working list across the release) | decided — **does not gate**; debt D1 |
+| I9 | **150 — `@rho-libs/ndarray`.** Decision row | Landed 2026-12-26 (`2732ebdf4`): `packages/rho-libs/ndarray` ships the dense array kit; all four slices landed the same day, 150d closing the item with named-copy windows and the broadcast family after the borrow-model analysis showed a strided view has no representation (a slice field is refused, `Slice` carries no stride word) | `ls packages/rho-libs/ndarray/`; `rho test tests/ndarray` (8 suites); `node --test tools/ndarray-tests.test.mjs` | decided — **does not gate**; debt D1; the item left todo.md in this merge |
 
 **The 148/149/150 gating recommendation: they do not gate 0.1.0.** Reasoning:
 
