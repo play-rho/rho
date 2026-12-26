@@ -257,7 +257,7 @@ describe("ssair queries: dominance and use-def", () => {
 // -- the declared-law rewrite ---------------------------------------------------
 
 describe("ssair rewrite: fold and GVN under the declared laws", () => {
-  it("folds the integer constant, commons the duplicated product, and keeps floats", () => {
+  it("folds the integer constant, commons the duplicated product, and folds floats by the finiteness law", () => {
     const FLOAT_SRC = LOOP_SRC.replace("let base = 2 + 3;", "let baseF = 1.0 + 2.0;").replace("+ base;", "+ baseF as i32;");
     const plain = ssaOf(LOOP_SRC);
     const mulsBefore = liveInstrs(plain.ssa).filter((s) => s.raw.k === "binop" && s.raw.op === "mul").length;
@@ -271,12 +271,19 @@ describe("ssair rewrite: fold and GVN under the declared laws", () => {
     for (const v of dead) {
       assert.equal(usesOf(plain.ssa, v).length, 0, "a commoned-away value has no uses");
     }
-    // The float law: the f64 add stays an instruction.
+    // The float law, widened with its gate evidence: finite operands and
+    // a finite result fold (an f32 answer through Math.fround); a
+    // division whose answer would not be finite keeps the instruction;
+    // the float consts keep their bit-exact keys (a -0.0 const never
+    // commons into a +0.0); the order-sensitive ops (fmin/fmax/copysign)
+    // never common.
     const floatSsa = ssaOf(FLOAT_SRC).ssa;
-    foldAndGvn(floatSsa);
+    const floatReport = foldAndGvn(floatSsa);
+    assert.ok(floatReport.folded >= 1, "the finite f64 add folds to its exact result");
+    const consts = liveInstrs(floatSsa).filter((s) => s.raw.k === "const" && s.raw.wasm === "f64");
     assert.ok(
-      liveInstrs(floatSsa).some((s) => s.raw.k === "binop" && s.raw.wasm === "f64"),
-      "the f64 add survives the rewrite (the NaN/-0 law keeps float instructions)",
+      consts.some((s) => s.raw.k === "const" && s.raw.value === 3),
+      "the folded constant is the exact double (3.0)",
     );
   });
 

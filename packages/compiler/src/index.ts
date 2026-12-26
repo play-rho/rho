@@ -459,7 +459,9 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   if (opts === undefined) return undefined;
   const switches: PipelineOverrides = {};
   let any = false;
-  const pick = (value: boolean | undefined, key: keyof PipelineOverrides) => {
+  // The boolean levers, one spelling each; the engine spelling
+  // (optPipeline) is the bag's one non-boolean field and maps below.
+  const pick = (value: boolean | undefined, key: Exclude<keyof PipelineOverrides, "optPipeline">) => {
     if (value !== undefined) {
       switches[key] = value;
       any = true;
@@ -473,6 +475,13 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
   pick(opts.devirtInterOpt, "devirtInterOpt");
   pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
+  // The optimizer's engine is the pass manager's own configuration (the
+  // ADR's gated migration): an explicit spelling maps into the bag, the
+  // default resolves in the pipeline (legacy).
+  if (opts.optPipeline !== undefined) {
+    switches.optPipeline = opts.optPipeline;
+    any = true;
+  }
   return any ? switches : undefined;
 }
 
