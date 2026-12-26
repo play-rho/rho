@@ -2800,6 +2800,14 @@
       "engines": "rho on V8, two arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
       "reason": "the arms are commit eras of the compiler front-end (master's era at the run (10b12e967 \u2014 post-lexparse, post-unboxarr, the arm the harness resolved) against the lane's spanbase tip 77f4a2ceb; master's tip at record time (7fcd87615) carries no compiler delta over the measured arm, so the ratio lives): the lane's merge changes what the current dist is, so the recorded pair's ratio lives in its era; a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> with the wanted eras",
       "note": "the lane-spanbase front-end A/B, two valid same-era windows (30 rounds x 4 reps = 120 readings per leg per arm; the primary rode load 139->107, the twin 52->41 \u2014 both calibrations healthy 1.005-1.052 with no leg anchor inflated, the bursty-churn window the interleaved mins are built for; ratios consistent across the windows): the span base rides the parse birth so a multi-module load with no supply parses every file in composite coordinates and the loader takes the parse result as-is \u2014 the in-place span walk (lexparse's follow-up lever) retires. scale (150-file project check, the lever's target) reads 1.098/1.121 min and 1.082/1.129 p27 across the windows; midsize 1.158/1.118 min; wide \u2014 the no-loader control whose code path is byte-identical \u2014 straddles 1.0 (0.966/1.103 min), the noise band. The twin's ratios live in the primary record's stabilityTwin block and in spanbase-ab-twin.json"
+    },
+    {
+      "record": "spanbase-ab-twin.json",
+      "kind": "ab-eras",
+      "harness": "lab/lexparse-ab.mjs",
+      "engines": "rho on V8, two arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
+      "reason": "the same-era stability twin of spanbase-ab.json (re-run minutes later in its own window, load 52->41 versus the primary's 139->107; both calibrations healthy, no leg anchor inflated, and the ratios agree: scale 1.121 min / 1.129 p27 against the primary's 1.098 / 1.082, midsize 1.118 min, wide the no-loader control straddling 1.0); no re-take of its own",
+      "note": "row exists so the twin window's full rounds ride the ledger's coverage law; the lane-spanbase verdict and its basis live in spanbase-ab.json's row and the primary record's stabilityTwin block"
     }
   ]
 }
