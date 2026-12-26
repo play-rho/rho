@@ -250,38 +250,30 @@ impl Tokenizer {
   /// Prints `img 1 true at 0`, then `x.png`, then `true` — one Open token
   /// carrying the attribute and the self-closing bit.
   pub fn next(mut self) -> Option[Tok] {
-    let none: Option[Tok] = None;
     if self.done {
-      return none;
+      return None;
     }
     if self.b >= self.n {
       self.done = true;
-      let eof: Tok = Tok.Eof;
-      let some: Option[Tok] = Some(eof);
-      return some;
+      return Some(Tok.Eof);
     }
     let c = self.peek();
     if c == '<' as i32 && self.b + 1 < self.n {
       let c2 = self.peekAt(self.b + 1);
       if c2 == '/' as i32 {
-        let some: Option[Tok] = Some(self.scanClose());
-        return some;
+        return Some(self.scanClose());
       }
       if c2 == '!' as i32 {
-        let some: Option[Tok] = Some(self.scanBang());
-        return some;
+        return Some(self.scanBang());
       }
       if c2 == '?' as i32 {
-        let some: Option[Tok] = Some(self.scanPI());
-        return some;
+        return Some(self.scanPI());
       }
       if isNameStartCp(c2) {
-        let some: Option[Tok] = Some(self.scanOpen());
-        return some;
+        return Some(self.scanOpen());
       }
     }
-    let some: Option[Tok] = Some(self.scanText());
-    some
+    Some(self.scanText())
   }
 
   /// The recoveries so far, as a NEW array of `{msg, pos}` — a snapshot

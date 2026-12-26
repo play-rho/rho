@@ -156,22 +156,21 @@ pub fn levelOf(rank: i32) -> Level {
 pub fn levelParse(s: string) -> Option[Level] {
   let folded = foldAscii(s);
   if folded == "trace" {
-    return someLevel(Level.Trace);
+    return Some(Level.Trace);
   }
   if folded == "debug" {
-    return someLevel(Level.Debug);
+    return Some(Level.Debug);
   }
   if folded == "info" {
-    return someLevel(Level.Info);
+    return Some(Level.Info);
   }
   if folded == "warn" {
-    return someLevel(Level.Warn);
+    return Some(Level.Warn);
   }
   if folded == "error" {
-    return someLevel(Level.Error);
+    return Some(Level.Error);
   }
-  let none: Option[Level] = None;
-  none
+  None
 }
 
 // The folded lowercase form of `s` — ASCII letters only fold, every other
@@ -188,13 +187,6 @@ fn foldAscii(s: string) -> string {
     }
   }
   out
-}
-
-// The Some spelling target-typed positions refuse to infer from a bare
-// variant (the std/style note): one annotated local per construction site.
-fn someLevel(l: Level) -> Option[Level] {
-  let some: Option[Level] = Some(l);
-  some
 }
 
 /// The logger: a gate rank, the sink, and the two counters. Build one

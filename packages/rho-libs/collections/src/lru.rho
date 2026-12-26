@@ -276,13 +276,9 @@ impl Cache[V] {
         let mut c = cell;
         c.stamp = self.tick;
         c.hits += 1;
-        let some: Option[V] = Some(c.v);
-        some
+        Some(c.v)
       },
-      None => {
-        let none: Option[V] = None;
-        none
-      },
+      None => None,
     }
   }
 

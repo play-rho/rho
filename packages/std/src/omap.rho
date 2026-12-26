@@ -260,13 +260,11 @@ impl Omap[K, V] {
   ///
   /// Prints `apple`, then `none`.
   pub fn get(self, k: K) -> Option[V] {
-    let none: Option[V] = None;
     let idx = sort.lowerBound(self.ks, k, self.less);
     if !self.slotHas(idx, k) {
-      return none;
+      return None;
     }
-    let some: Option[V] = Some(self.vs[idx]);
-    some
+    Some(self.vs[idx])
   }
 
   /// The value at `k`, or `fallback` when no equivalent key is present —
@@ -447,35 +445,29 @@ impl Omap[K, V] {
   ///
   /// Prints `5 e`, `7 g`, then `true` — the bracketed range, slot by slot.
   pub fn at(self, i: i32) -> Option[(K, V)] {
-    let none: Option[(K, V)] = None;
     if i < 0 || i >= self.ks.len() {
-      return none;
+      return None;
     }
-    let some: Option[(K, V)] = Some((self.ks[i], self.vs[i]));
-    some
+    Some((self.ks[i], self.vs[i]))
   }
 
   /// The (key, value) entry with the least key, None on an empty map — slot
   /// 0, the front of the sorted arrays.
   pub fn min(self) -> Option[(K, V)] {
-    let none: Option[(K, V)] = None;
     if self.ks.len() == 0 {
-      return none;
+      return None;
     }
-    let some: Option[(K, V)] = Some((self.ks[0], self.vs[0]));
-    some
+    Some((self.ks[0], self.vs[0]))
   }
 
   /// The (key, value) entry with the greatest key, None on an empty map —
   /// the last slot of the sorted arrays.
   pub fn max(self) -> Option[(K, V)] {
-    let none: Option[(K, V)] = None;
     let n = self.ks.len();
     if n == 0 {
-      return none;
+      return None;
     }
-    let some: Option[(K, V)] = Some((self.ks[n - 1], self.vs[n - 1]));
-    some
+    Some((self.ks[n - 1], self.vs[n - 1]))
   }
 }
 

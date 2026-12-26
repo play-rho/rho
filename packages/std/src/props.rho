@@ -382,6 +382,11 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
   let mut st = random.xoshiro256new(seed);
   let mut i = 0;
+  // The None fields bind through an annotated local: a bare `None` field
+  // defaults a struct literal's parameter to i32 (rho 0.1's enum-constructor
+  // default), and only a literal standing in the fn's own tail position
+  // takes the expected type instead — a let initializer does not.
+  // `Some(v)` needs no local: the variant's argument carries `T`.
   let noneV: Option[T] = None;
   let mut report = Report { pass: true, attempts: 0, failure: noneV, shrunk: noneV };
   while i < iterations {
@@ -397,9 +402,12 @@ pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Rep
     };
     if !prop(v) {
       let minimal = shrinkTo(prop, g, v);
-      let someF: Option[T] = Some(v);
-      let someS: Option[T] = Some(minimal);
-      let failed = Report { pass: false, attempts: report.attempts, failure: someF, shrunk: someS };
+      let failed = Report {
+        pass: false,
+        attempts: report.attempts,
+        failure: Some(v),
+        shrunk: Some(minimal),
+      };
       return failed;
     }
     i += 1;
